@@ -1646,8 +1646,12 @@ fn main() {
             ];
             Some(bedrock::Cliff::new(
                 bedrock::child(0x67656e, seed as i64),
+                bedrock::Column {
+                    seed: bedrock::child(0x67656e, 1000 + seed as i64),
+                    rocks: &[r[0], r[3], r[0], r[1], r[2], r[3]],
+                },
+                900.,
                 320.,
-                &[r[0], r[3], r[0], r[1], r[2], r[3]],
                 0.68,
                 70.,
             ))
