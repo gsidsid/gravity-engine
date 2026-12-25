@@ -59,7 +59,7 @@ NATIVE = {
 }
 # Integration executables are separate to ensure --ignored never swallows ordinary tests.
 DB = {
-    "store": ("store,connect,conflicts,passages,placement,upgrade", "G18"),
+    "store": ("checkpoints,store,connect,conflicts,passages,placement,upgrade", "G18"),
     "cosmos": ("postgres", "G22"),
     "exchange": ("authority", "G21"),
     "berthing": ("corridor", "G20,G21"),

@@ -117,7 +117,10 @@ impl Maintenance {
             .execute(&mut *tx)
             .await?;
         let cutoff: i64 = sqlx::query_scalar(
-            "SELECT checkpoint FROM frontier WHERE universe=$1 AND domain=$2 AND fence=$3",
+            // An extra checkpoint goes away again, so it can't cover anything.
+            "SELECT (SELECT max(tick) FROM cuts c WHERE c.universe=f.universe
+               AND c.domain=f.domain AND NOT c.extra)
+             FROM frontier f WHERE universe=$1 AND domain=$2 AND fence=$3",
         )
         .bind(&k.universe)
         .bind(&k.domain)
