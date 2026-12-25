@@ -1,4 +1,5 @@
 import {Engine} from '@babylonjs/core/Engines/engine'
+import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
 import {DirectionalLight} from '@babylonjs/core/Lights/directionalLight'
@@ -410,12 +411,17 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     frame.running=running||hangar
     frame.cabin=seated?6:0
     const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>}).__weather:undefined
-    frame.weather.time=t
-    // Stand-in until the simulation reports the snow on the ground.
-    frame.weather.snowDepth=world?.theme==='ice'?.06:0
-    if(trial)Object.assign(frame.weather,trial)
+    // The frozen port keeps its snow. Everything else follows the air.
+    const frozen=world?.theme==='ice'
+    climate(frame.weather,t,frozen?.09:0,air?.environment,undefined,[],clearance)
+    frame.weather.yard=frozen?1:0
+    if(trial){
+      Object.assign(frame.weather,trial)
+      const {rain,snowfall}=frame.weather,sky=frame.airborne
+      if(rain||snowfall)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0,amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
+    }
     const open=planetScene?.ground,seen=planetScene?.weather
-    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(.35,seen.visibility_m*.001),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
     const h=flight?sample.hardware:undefined
     const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
     const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))

@@ -1,4 +1,6 @@
 import { polarFloor } from './workFloor'
+import { webOf } from '../light/web'
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { brine, rime } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -487,6 +489,10 @@ export function iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.material = mat
   mesh.isPickable = false
   mesh.parent = root
+  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+    out.r = out.g = out.b = 0.32
+    out.rough = 0.8
+  })
   return () => {
     mat.dispose()
     image.dispose()

@@ -44,19 +44,21 @@ impl Relief<'_> {
         // steepest parent. Each endpoint may move by the full amplitude.
         (self.patch.slope_bound() + 2. * self.height / self.spacing) * std::f64::consts::SQRT_2
     }
+    /// `slope_bound` for the cells around a rectangle only. See
+    /// `Patch::slope_near`.
+    pub fn slope_near(self, low: [f64; 2], high: [f64; 2]) -> Option<f64> {
+        let d = self.spacing;
+        let near = self
+            .patch
+            .slope_near(low.map(|v| v - d), high.map(|v| v + d))?;
+        Some((near + 2. * self.height / d) * std::f64::consts::SQRT_2)
+    }
     fn vertex(self, x: f64, z: f64) -> Result<Surface, String> {
         let p = self.patch;
-        let (i, j) = (p.index(x)?, p.index(z)?);
-        let n = p.axis.len();
-        let k = i + j * n;
-        let (a, b, c, d) = (
-            p.vertices[k],
-            p.vertices[k + 1],
-            p.vertices[k + n],
-            p.vertices[k + n + 1],
-        );
-        let u = ((x - p.axis[i]) / (p.axis[i + 1] - p.axis[i])).clamp(0., 1.);
-        let v = ((z - p.axis[j]) / (p.axis[j + 1] - p.axis[j])).clamp(0., 1.);
+        let cell = p.cell(x, z)?;
+        let [a, b, c, d] = cell.corners;
+        let u = ((x - cell.low[0]) / cell.size[0]).clamp(0., 1.);
+        let v = ((z - cell.low[1]) / cell.size[1]).clamp(0., 1.);
         let (a, u, v) = if u + v <= 1. {
             (a, u, v)
         } else {
@@ -65,6 +67,7 @@ impl Relief<'_> {
         let mix = |a: f64, b: f64, c: f64| a + u * (b - a) + v * (c - a);
         let interpolate = |get: fn(Surface) -> f64| mix(get(a), get(b), get(c));
         let rock = interpolate(|s| s.rock);
+        let loose = interpolate(|s| s.loose);
         let site = if a.site == b.site && b.site == c.site {
             a.site
         } else {
@@ -94,7 +97,7 @@ impl Relief<'_> {
             };
             let grain = ((block * 0.69 + grit * 0.31) * (1. - 0.28 * fine) + 0.28 * fine * accent)
                 * (0.34 + 0.66 * rock);
-            (coarse + self.height * natural * grain).clamp(0., p.max_m)
+            (coarse + self.height * natural * (1. - loose) * grain).clamp(0., p.max_m)
         };
         let [aa, bb, cc] = [a, b, c].map(|s| s.cover.layers());
         let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] =
@@ -119,6 +122,10 @@ impl Relief<'_> {
         Ok(Surface {
             height_m,
             rock,
+            crest: interpolate(|s| s.crest),
+            uplift: interpolate(|s| s.uplift),
+            face: interpolate(|s| s.face),
+            loose,
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,

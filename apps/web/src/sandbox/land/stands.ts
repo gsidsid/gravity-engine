@@ -19,8 +19,8 @@ import { blocks } from '../genesis/blocks'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
-import { locate, type refine } from './detail'
-import { triangle, smooth, type LandData } from './field'
+import type { refine } from './detail'
+import { elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { stoneShape } from './stone'
 import { floorShape, floorVertex, floorFragment } from './bracken'
@@ -388,17 +388,7 @@ export function stands(
     far = '',
     lightDirty = false
   function ground(x: number, y: number, z: number) {
-    const { axis, vertices } = data
-    const i = locate(axis, x),
-      j = locate(axis, z)
-    const h = triangle(
-      vertices,
-      axis.length,
-      j * axis.length + i,
-      (x - axis[i]) / (axis[i + 1] - axis[i]),
-      (z - axis[j]) / (axis[j + 1] - axis[j]),
-      0,
-    )
+    const h = heightOf(data, x, z)
     if (Math.abs(y - h) > 87) {
       if (close) {
         blades?.([])
@@ -522,9 +512,7 @@ export function stands(
       if (cascade && fastLight) {
         const cx = x - 0.52 * camera.x,
           cz = z - 0.52 * camera.z
-        const i = locate(data.axis, cx),
-          j = locate(data.axis, cz)
-        const local = y - data.vertices[(i + j * data.axis.length) * 4]
+        const local = y - heightOf(data, cx, cz)
         if (cascade.update(cx, cz, light, local < 515)) fastLight.update(cascade.map)
         const p = cascade.origin
         const strength = smooth((515 - local) / 227)

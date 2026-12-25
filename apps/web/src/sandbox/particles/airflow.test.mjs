@@ -88,3 +88,29 @@ test('the scoured patch ends where the wash drops to the given speed', () => {
   air.update({ ...calm, jets: [{ ...burn, at: [0, 900, 0] }] })
   assert.equal(air.scours(air.burning[0], 10), undefined)
 })
+
+test('peak is never below the wash found on the ground, and close to it', () => {
+  const air = new Airflow()
+  for (const height of [12, 30, 80]) {
+    air.update({ ...calm, jets: [{ ...burn, at: [0, height, 0] }] })
+    let most = 0
+    for (let r = 0.5; r < 6 * height; r += 0.5) most = Math.max(most, speed(air.at([r, 0, 0])))
+    assert.ok(air.peak >= most && air.peak < most * 1.35, `${height} m: ${air.peak} against ${most}`)
+  }
+  air.update({ ...calm, wind_m_s: [3, 0, 4], gust_m_s: 2 })
+  assert.equal(air.peak, 7)
+})
+
+test('in vacuum the air stays at rest, and exhaust presses on the ground below', () => {
+  const air = new Airflow(), jet = { ...burn, at: [0, 25, 0], thrust_n: 45000 }
+  air.update({ ...calm, density_kg_m3: 0, jets: [jet] })
+  assert.deepEqual(air.at([3, 1, 0]), [0, 0, 0, 0])
+  assert.equal(air.scours(jet, 10), undefined)
+  const near = air.presses(air.burning[0], 4), far = air.presses({ ...jet, at: [0, 60, 0] }, 4)
+  assert.ok(near.most_pa > far.most_pa && near.radius_m > 20, JSON.stringify([near, far]))
+  // All of the thrust arrives on a flat ground, less what flies off sideways.
+  let sum = 0
+  for (let r = 0.05; r < 2500; r += 0.1) sum += near.most_pa * (1 + (r / 25) ** 2) ** (-13 / 2) * 2 * Math.PI * r * 0.1
+  assert.ok(sum / 45000 > 0.85 && sum / 45000 < 1, String(sum))
+  assert.equal(air.presses({ ...jet, at: [0, 5000, 0] }, 4), undefined)
+})
