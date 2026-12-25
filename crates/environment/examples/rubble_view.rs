@@ -119,11 +119,13 @@ fn main() {
                     child(key, 50 + i),
                     i as usize % 4,
                     &rocks[i as usize % 4],
-                    [x, 0., z],
-                    [0., 1., 0.],
                     0.48,
-                    0.06,
-                    0.1,
+                    Rest {
+                        foot: [x, 0., z],
+                        flat: [0., 1., 0.],
+                        sunk: 0.06,
+                        travel: 0.1,
+                    },
                 )
             })
             .collect()
@@ -162,7 +164,11 @@ fn main() {
             if f.distance < (px * t * 0.5).max(0.0004) {
                 return Some((t, f));
             }
-            near = Some((t, f)).filter(|_| f.distance < px * t * 6.);
+            near = if f.distance < px * t * 6. {
+                Some((t, f))
+            } else {
+                None
+            };
             t += f.distance;
             if t > far {
                 return None;

@@ -64,6 +64,18 @@ pub struct Stone {
     sheets: f64,
 }
 
+/// How a stone came to lie.
+#[derive(Clone, Copy)]
+pub struct Rest {
+    pub foot: P,
+    /// Up from the ground below it. Thin stones lie across this.
+    pub flat: P,
+    /// Share below the ground.
+    pub sunk: f64,
+    /// Wear on the way: 0 fresh, 1 far.
+    pub travel: f64,
+}
+
 /// A line of random heights joined by straight pieces.
 fn fold(k: Key, t: f64) -> f64 {
     let i = down(t);
@@ -161,17 +173,13 @@ fn plane(c: &[f64; 4], q: P) -> f64 {
 }
 
 impl Stone {
-    /// `flat` is the way down the thin side faces, `sunk` the share below ground.
-    pub fn new(
-        key: Key,
-        rock: usize,
-        r: &Rock,
-        foot: P,
-        flat: P,
-        half: f64,
-        sunk: f64,
-        travel: f64,
-    ) -> Self {
+    pub fn new(key: Key, rock: usize, r: &Rock, half: f64, rest: Rest) -> Self {
+        let Rest {
+            foot,
+            flat,
+            sunk,
+            travel,
+        } = rest;
         // Beds limit the thickness and cracks the width of what can fall.
         let d = |n: i64| draw(key, n);
         let thick = (r.bed_m / (2. * half)).min(1.);
@@ -626,12 +634,10 @@ impl Rubble {
             for (i, j) in corners(x, z, pitch) {
                 let slot = self.fill(nest, lie, c, i, j);
                 for s in &nest.slots[slot].4 {
-                    if let Some((h, f)) = s.top(x, z) {
-                        if h > y {
-                            y = h;
-                            n = f;
-                            on = true
-                        }
+                    if let Some((h, f)) = s.top(x, z).filter(|t| t.0 > y) {
+                        y = h;
+                        n = f;
+                        on = true
                     }
                 }
             }
@@ -718,11 +724,13 @@ impl Rubble {
             key,
             rock,
             &self.rocks[rock],
-            [x, y, z],
-            n,
             half,
-            sunk,
-            travel,
+            Rest {
+                foot: [x, y, z],
+                flat: n,
+                sunk,
+                travel,
+            },
         ));
         // Pieces that broke off lie beside it, more of them below a wall.
         if on || half < 0.02 {
@@ -743,24 +751,24 @@ impl Rubble {
                 (z + way[2] * far).clamp(j as f64 * pitch - room, (j + 1) as f64 * pitch + room);
             let g = lie.ground(px, pz);
             let (mut y, mut n) = (g.height, g.normal);
-            if let Some((h, f)) = out[0].top(px, pz) {
-                if h > y {
-                    if f[1] < 0.75 {
-                        continue;
-                    }
-                    y = h;
-                    n = f
+            if let Some((h, f)) = out[0].top(px, pz).filter(|t| t.0 > y) {
+                if f[1] < 0.75 {
+                    continue;
                 }
+                y = h;
+                n = f
             }
             out.push(Stone::new(
                 k,
                 rock,
                 &self.rocks[rock],
-                [px, y, pz],
-                n,
                 small,
-                0.3 * draw(k, 6),
-                travel,
+                Rest {
+                    foot: [px, y, pz],
+                    flat: n,
+                    sunk: 0.3 * draw(k, 6),
+                    travel,
+                },
             ));
         }
         out
