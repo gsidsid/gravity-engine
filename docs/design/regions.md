@@ -66,7 +66,7 @@ to the time of the universe along its orbit, and from there to the time of the v
 
 ## Speed
 
-`Pace` measures whole passes of the writer. The mean of the last eight, without the longest,
+`Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight, without the longest,
 is the load. The clock goes down to the load quickly and returns slowly, and works lateness
 off over eight ticks. One pause of the host costs no speed. A slow database slows a region
 and no longer stops it.

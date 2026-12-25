@@ -43,6 +43,7 @@ mod end;
 mod gate;
 use end::End;
 mod operator;
+mod pace;
 mod regions;
 pub use regions::{Control, Orders, control};
 use regions::{Hub, Open, Post, Region, Time};

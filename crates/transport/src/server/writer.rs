@@ -1,5 +1,6 @@
 //! A print must not end the world, so every line goes through [`notice`].
 #![deny(clippy::print_stdout, clippy::print_stderr)]
+use super::pace::Pace;
 use super::*;
 use gravity_authority::MAX_INPUTS;
 use serde_json::{Value, json};
@@ -56,94 +57,6 @@ impl Interval {
         *self = Self::default();
     }
 }
-/// How late the world may run before slow steps move its clock.
-const LATE: Duration = Duration::from_millis(100);
-/// The most that steps may add to the lateness that pauses excuse. Without a limit, a
-/// crowd and a database that is often slow would add up until the world stops.
-const STEPS: Duration = Duration::from_millis(50);
-/// Tells steps that take too long from pauses of the host or the database.
-///
-/// A crowd of touching ships can make every step longer than its tick. Stopping
-/// would not help, because the same crowd is there after a restart. So the world
-/// runs slowly instead: every tick is still computed and committed in order, and
-/// only the wall clock each one is due at moves. Pauses still count as lag, and the
-/// world catches up after them. A pause inside a step can't be told from a slow step.
-struct Pace {
-    /// How much of the lateness comes from pauses.
-    pause: Duration,
-    /// Time of the steps next to long pauses, at most [`STEPS`]. They delay the world
-    /// too, but only for as long as it takes to catch up.
-    steps: Duration,
-    tick: Duration,
-    /// Time given to slow steps since the last report.
-    given: Duration,
-    /// The last tick that needed more time, while the world is slow.
-    slow: Option<u64>,
-    /// The mean time between two ticks lately, in seconds.
-    mean: f64,
-}
-impl Pace {
-    fn new(hz: u32) -> Self {
-        Self {
-            pause: Duration::ZERO,
-            steps: Duration::ZERO,
-            // A tick is one microsecond longer now and then. This is their mean.
-            tick: Duration::from_secs(1) / hz,
-            given: Duration::ZERO,
-            slow: None,
-            mean: 1. / f64::from(hz),
-        }
-    }
-    /// How fast the clock runs, from what the last ticks were given.
-    fn rate(&mut self, more: Duration) -> f64 {
-        let tick = self.tick.as_secs_f64();
-        self.mean += ((tick + more.as_secs_f64()) - self.mean) * 0.1;
-        (tick / self.mean).min(1.)
-    }
-    /// Account for one pass of the loop, of which `step` was simulation.
-    fn worked(&mut self, pass: Duration, step: Duration) {
-        let rest = pass.saturating_sub(step);
-        if rest > self.tick {
-            self.pause += rest - self.tick;
-            self.steps = (self.steps + step.min(self.tick)).min(STEPS);
-            return;
-        }
-        // A world that keeps up works a pause off in the time its steps leave. If they
-        // leave less than a tenth of a tick, or it is slow already, they are the reason
-        // that it stays late. Otherwise short pauses would add up until it stops.
-        let caught_up = if self.slow.is_some() {
-            self.tick - rest
-        } else {
-            self.tick.saturating_sub(pass).max(self.tick / 10)
-        };
-        let left = caught_up.saturating_sub(self.pause);
-        self.pause = self.pause.saturating_sub(caught_up);
-        self.steps = self.steps.saturating_sub(left);
-    }
-    /// The world is `late` for no other reason than a pause, or not late at all.
-    fn only_paused(&mut self, late: Duration) {
-        self.pause = late;
-        self.steps = Duration::ZERO;
-    }
-    /// How far to move the clock, given how late the next tick is. The pass with the
-    /// pause also had a step in it, which takes up to a tick more to work off.
-    fn give(&mut self, behind: Duration) -> Duration {
-        let more = behind.saturating_sub((self.pause + self.steps + self.tick).max(LATE));
-        self.given += more;
-        more
-    }
-    /// True when the world becomes slow, and false when it has kept up for a second.
-    fn changed(&mut self, tick: u64, hz: u32, more: Duration) -> Option<bool> {
-        if !more.is_zero() {
-            return self.slow.replace(tick).is_none().then_some(true);
-        }
-        let since = self.slow?;
-        (tick.saturating_sub(since) >= u64::from(hz)).then(|| {
-            self.slow = None;
-            false
-        })
-    }
-}
 type Leaving = (Option<Vec<u64>>, String, oneshot::Sender<Result<bool>>);
 /// Entities on their way out of this region and into it. Each step takes one group,
 /// checked against the state it starts from. One that can't go now must not stop a world.
@@ -177,6 +90,7 @@ impl<M: Model> Crossing<M> {
         &mut self,
         journal: &Journal<M>,
         inputs: &mut Vec<gravity_authority::Sealed<M>>,
+        full: bool,
     ) -> Result<Option<oneshot::Sender<Result<bool>>>> {
         if std::mem::take(&mut self.look) {
             self.waiting = journal.waiting().await?.into();
@@ -185,7 +99,8 @@ impl<M: Model> Crossing<M> {
             }
         }
         let state = journal.state();
-        if let Some((passage, cargo)) = self.waiting.pop_front() {
+        let next = (!full).then(|| self.waiting.pop_front()).flatten();
+        if let Some((passage, cargo)) = next {
             match state.may_arrive(&cargo) {
                 Ok(()) => {
                     inputs.push(Input::Arrive { passage, cargo });
@@ -288,7 +203,8 @@ pub(super) async fn run<M: Model>(
             .boundary(next_tick)
             .map_err(anyhow::Error::msg)?;
         let mut wake = start + Duration::from_micros(u64::try_from(boundary - origin)?);
-        let early = Instant::now() < wake;
+        let ready = Instant::now();
+        let early = ready < wake;
         tokio::select! {
             _=&mut exit=>break,
             _=sleep_until(wake)=>{}
@@ -296,13 +212,13 @@ pub(super) async fn run<M: Model>(
         // Retain the actual late wake in timing statistics. A stalled
         // clock can only resume after committing an exclusive barrier and
         // invalidating every stream. No old sample can arm that generation.
-        let woke = Instant::now();
         let mut behind = wake.elapsed();
-        if early {
-            // The steps were done in time, so only the host can have been late.
-            pace.only_paused(behind);
-        } else if let Some((before, step)) = last {
-            pace.worked(woke - before, step);
+        // If the last pass was done in time, only the host can have been late since.
+        let paused = early.then_some(behind);
+        match (last, paused) {
+            (Some((pass, step)), _) => pace.passed(ready - pass, step, paused),
+            (None, Some(late)) => pace.only_paused(late),
+            (None, None) => {}
         }
         let prior = last_hold.map_or(u64::MAX, |t| next_tick.saturating_sub(t));
         // One long step after normal ones looks like a pause of the host. Hold for it
@@ -319,6 +235,12 @@ pub(super) async fn run<M: Model>(
         start = start.checked_add(more).context("pacing range exhausted")?;
         wake += more;
         behind = behind.saturating_sub(more);
+        // A slow clock is even: the tick can be due later than now.
+        tokio::select! {
+            _=&mut exit=>break,
+            _=sleep_until(wake)=>{}
+        }
+        let woke = Instant::now();
         if post.sky && !more.is_zero() {
             post.time.set(start, origin);
         }
@@ -327,7 +249,7 @@ pub(super) async fn run<M: Model>(
         if post.sky {
             universe_us = boundary;
         }
-        let rate = pace.rate(more);
+        let rate = pace.rate();
         if let Some(slow) = pace.changed(next_tick, journal.state().hz, more) {
             notice(
                 &json!({"slow":{"world":journal.key().universe,"domain":journal.key().domain,
@@ -447,7 +369,8 @@ pub(super) async fn run<M: Model>(
         }
         let mut left = None;
         if !stalled {
-            left = crossing.next(&journal, &mut inputs).await?;
+            let full = !post.sky && pace.is_full();
+            left = crossing.next(&journal, &mut inputs, full).await?;
         }
         let (effects, timing) = journal.commit_timed(&inputs).await?;
         let step = Duration::from_micros(timing.simulation_us);
@@ -679,93 +602,5 @@ impl Background {
             interval.delivered += self.delivery.take().unwrap().await??;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    const TICK: Duration = Duration::from_micros(16_667);
-    fn ms(n: u64) -> Duration {
-        Duration::from_millis(n)
-    }
-    /// Runs `ticks` passes. `pause` is the extra time the database takes in each.
-    /// Returns the greatest lateness, the last one, and the time given to slow steps.
-    fn run(ticks: u32, step: Duration, rest: Duration, pause: fn(u32) -> u64) -> [Duration; 3] {
-        let mut pace = Pace::new(60);
-        let (mut behind, mut worst) = <(Duration, Duration)>::default();
-        for n in 1..=ticks {
-            let more = pace.give(behind);
-            pace.changed(n.into(), 60, more);
-            behind -= more;
-            worst = worst.max(behind);
-            let rest = rest + ms(pause(n));
-            behind = (behind + step + rest).saturating_sub(TICK);
-            if behind.is_zero() {
-                pace.only_paused(behind);
-            } else {
-                pace.worked(step + rest, step);
-            }
-        }
-        [worst, behind, pace.given]
-    }
-    #[test]
-    fn slow_steps_never_reach_the_limit() {
-        // At 14 ms neither part fills a tick alone, but together they do. At 12 ms they
-        // almost do, so the world can hardly work off the short pauses.
-        for step in [12, 14, 16, 17, 20, 50, 400, 3_000] {
-            let pause = |n| if n % 100 == 0 { 50 } else { 0 };
-            let [worst, _, given] = run(20_000, ms(step), ms(4), pause);
-            assert!(worst <= LATE, "{step} ms: {worst:?}");
-            assert_eq!(given > Duration::ZERO, step > 12, "{step} ms");
-        }
-    }
-    #[test]
-    fn a_crowd_and_frequent_slow_commits_do_not_stop_a_world() {
-        let often: [fn(u32) -> u64; 4] = [
-            |n| if n % 2 == 0 { 20 } else { 0 },
-            |n| if n % 5 < 2 { 20 } else { 0 },
-            |n| if n % 5 == 0 { 40 } else { 0 },
-            |n| if n % 20 == 0 { 40 } else { 0 },
-        ];
-        // Steps of 12 ms fit in a tick, but not together with these commits.
-        for step in [12, 14, 20, 50] {
-            for (kind, pause) in often.into_iter().enumerate() {
-                let [worst, ..] = run(20_000, ms(step), ms(3), pause);
-                assert!(worst < ms(350), "{step} ms, {kind}: {worst:?}");
-            }
-        }
-    }
-    #[test]
-    fn a_world_that_keeps_up_catches_up_after_a_pause() {
-        for step in [1, 8, 12] {
-            let pause = |n| if n % 1_000 == 100 { 450 } else { 0 };
-            let [worst, last, given] = run(5_000, ms(step), ms(3), pause);
-            assert!(worst > ms(430), "{step} ms: {worst:?}");
-            assert_eq!((last, given), Default::default(), "{step} ms");
-        }
-        // Also after several slow commits in a row.
-        let pause = |n| if (100..103).contains(&n) { 100 } else { 0 };
-        let [worst, last, given] = run(5_000, ms(8), ms(3), pause);
-        assert!(worst > ms(250), "{worst:?}");
-        assert_eq!((last, given), Default::default());
-    }
-    #[test]
-    fn pauses_and_a_slow_database_still_count_as_lag() {
-        assert!(run(200, ms(4), ms(30), |_| 0)[0] >= ms(500));
-        // Also while steps are slow.
-        let long = |n| if n == 300 { 700 } else { 0 };
-        assert!(run(400, ms(20), ms(3), long)[0] >= ms(500));
-    }
-    #[test]
-    fn being_slow_is_said_once_and_taken_back_once() {
-        let mut pace = Pace::new(60);
-        let said: Vec<_> = (0..200)
-            .filter_map(|t| {
-                let more = if (20..60).contains(&t) { ms(1) } else { ms(0) };
-                pace.changed(t, 60, more).map(|slow| (t, slow))
-            })
-            .collect();
-        assert_eq!(said, [(20, true), (119, false)]);
     }
 }
