@@ -242,7 +242,8 @@ export function form(k: number, m: Make, w: Weather, at: Place) {
   const up = at.n[1]
   // Beds bend. Everything that is layered follows the bent bed.
   const bend = noise(sub(k, 1), times(p, 2))
-  const bed = at.bed + m.folded * (0.11 * bend + 0.035 * noise(sub(k, 2), times(p, 7)))
+    const fold = noise(sub(k, 6), times(p, 0.7))
+  const bed = at.bed + m.folded * (0.34 * fold + 0.1 * bend + 0.012 * noise(sub(k, 2), times(p, 7)))
 
   // Flakes that broke off: a hollow with a sharp rim, and a younger face.
   const ragged = noise(sub(k, 3), times(p, 33))
@@ -298,7 +299,10 @@ export function form(k: number, m: Make, w: Weather, at: Place) {
     const bed_m = m.layer_m * 41
     const wide = layer(sub(k, 23), bed / bed_m + 0.02 * bend)
     const c = (draw(wide.id, 1) - 0.5) * seen(bed_m, fine)
-    band = m.layers * (0.9 * c + 1.5 * a * s + 1.1 * b * mix(1, seen(m.layer_m * 6.3, fine), 0.8))
+    // Now and then a thick layer is nearly all light minerals.
+    const pale = draw(fat.id, 2) < 0.13 ? 1.1 : 0
+    const broad = mix(1, seen(m.layer_m * 6.3, fine), 0.8)
+    band = m.layers * (1.1 * c + 0.8 * a * s * (1 - 0.7 * pale) + (1.2 * b + pale) * broad)
     // Between two layers lies a seam that opens first.
     const gap = min(0.22 * m.layer_m, 0.004) * (0.6 + 1.6 * abs(ragged))
     const seam = (1 - rise(thin.rim * m.layer_m, 0, 1.6 * gap + fine)) * rise(ragged + 1.4 * draw(thin.id, 4), 0.35, 0.75)
@@ -309,8 +313,8 @@ export function form(k: number, m: Make, w: Weather, at: Place) {
   // Grains. They gather in clusters, which stay visible when one grain is not.
   const near = whole(1 / m.grain_m),
     along = max(whole(near / m.flat), 1)
-  band += 1.1 * noise(sub(k, 32), times(p, whole(0.23 * near))) * seen(4.3 * m.grain_m, fine) + 0.7 * noise(sub(k, 33), times(p, whole(0.071 * near))) * seen(14 * m.grain_m, fine)
-  const sharp = seen(m.grain_m, fine)
+  band += 0.9 * noise(sub(k, 32), times(p, whole(0.23 * near))) * seen(4.3 * m.grain_m, fine) + 0.45 * noise(sub(k, 33), times(p, whole(0.071 * near))) * seen(14 * m.grain_m, fine)
+  const sharp = rise(m.grain_m / fine, 1.6, 6)
   const jag = sharp > 0 ? 0.3 * noise(sub(k, 34), times(p, 3 * near)) : 0
   const g = grain(sub(k, 31), add([p[0] * along, bed * near, p[2] * along], [1, -0.8, 0.7], jag))
   let lumps = 0
@@ -404,8 +408,7 @@ function pick(m: Make, band: number, u: number) {
 }
 
 const colonies = [
-  [6, 0.32],
-  [14, 0.24],
+  [4, 0.32], [11, 0.2],
   [33, 0.14],
   [90, 0.12],
 ] as const
@@ -415,12 +418,12 @@ function lichen(k: number, w: Weather, at: Place, old: number, bend: number, rag
   const best = { id: 0, inside: -1, r: 1, thick: 0, patch: 0, plate: 0, rim: 0, plates: 0 }
   if (w.air.life <= 0) return best
   const { p, fine } = at
-  const likes = w.air.life * w.seep * rise(at.open, 0.12, 0.55) * clamp(0.35 + 2.8 * bend + 1.6 * noise(sub(k, 67), times(p, 7)) + 0.4 * at.n[1])
+  const likes = w.air.life * w.seep * rise(at.open, 0.12, 0.55) * clamp(0.35 + 2.8 * bend + 1.6 * noise(sub(k, 67), times(p, 7)) + 0.4 * at.n[1]) * rise(noise(sub(k, 65), times(p, 1.1)), -0.28, 0.1)
   if (likes <= 0.02) return best
   const lobes = noise(sub(k, 61), times(turn(p), 24)) * seen(0.0139, fine) + 0.55 * noise(sub(k, 62), times(p, 231)) * seen(0.0043, fine) + 0.8 * noise(sub(k, 64), times(p, 27))
   colonies.forEach(([per_m, least], n) => {
     if (0.6 / per_m < fine) return
-    const b = ball(sub(k, 68 + n), add(times(p, per_m), [0.7, 0.5, -0.6], 0.16 * ragged), clamp(likes * 1.5), least)
+    const b = ball(sub(k, 68 + n), add(times(p, per_m), [0.7, 0.5, -0.6], 0.16 * ragged), clamp(likes * [0.75, 0.8, 0.9, 1][n]), least)
     if (b.deep <= 0) return
     const r = b.r / per_m
     // A colony is no older than the face it sits on.
@@ -478,7 +481,7 @@ export function paint(k: number, m: Make, w: Weather, at: Place, f: Form): Paint
   let rough = mix(0.9, mix(0.85, 0.22, one.shine * draw(f.pick, 6)), f.seen * (1 - f.old * w.rind))
   // Grains never average out fully: clusters of them stay visible.
   const clump = noise(sub(k, 58), times(turn(p), 6)) * seen(0.055, fine) + 0.6 * noise(sub(k, 72), times(p, 47)) * seen(0.021, fine)
-  tone = times(tone, 1 + 0.2 * clump)
+  tone = times(tone, 1 + 0.3 * clump)
   tone = blend(tone, [0.62, 0.6, 0.55], 0.85 * f.vein)
 
   // Old faces: light minerals turn chalky, iron turns to rust and spreads.
@@ -489,7 +492,10 @@ export function paint(k: number, m: Make, w: Weather, at: Place, f: Form): Paint
     0.6 * noise(sub(k, 80), [p[0] * 0.45, p[1] * 0.22, p[2] * 0.45]) * seen(2.2, fine) +
     0.4 * noise(sub(k, 73), [p[0] * 1.7, p[1] * 0.8, p[2] * 1.7]) * seen(0.6, fine) +
     0.3 * noise(sub(k, 74), [p[0] * 6, p[1] * 2.5, p[2] * 6]) * seen(0.17, fine)
-  tone = blend(tone, [grey * 0.97, grey * 0.94, grey * 0.89], 0.6 * w.rind * old)
+  // The chalky skin is thick in patches and gone between them.
+  const crust = w.rind * old * rise(noise(sub(k, 7), times(p, 3)) + 0.5 * noise(sub(k, 8), times(p, 11)) * seen(0.09, fine) + 0.3 * clump, -0.3, 0.3)
+  const chalk = grey * 0.86 + 0.09 * crust
+  tone = blend(tone, [chalk * 0.99, chalk * 0.985, chalk * 0.96], 0.25 * w.rind * old + 0.5 * crust)
   const stain = w.rust * old * clamp(iron * mix(0.55, 0.25, f.seen) + mean_iron * (0.25 + 2.6 * broad) + 0.5 * f.pit * mean_iron)
   const rust = blend([0.3, 0.115, 0.032], [0.42, 0.23, 0.085], clamp(0.5 + 1.4 * clump))
   const lit = 0.22 + 1.5 * grey
@@ -508,11 +514,14 @@ export function paint(k: number, m: Make, w: Weather, at: Place, f: Form): Paint
     0.6 * noise(sub(k, 77), [x * 13, p[1] * 0.35, z * 13]) * seen(0.077, fine) +
     0.35 * noise(sub(k, 78), [p[0] * 47, p[1] * 1.3, p[2] * 47]) * seen(0.021, fine)
   // Each lane reaches its own way down and thins out there.
-  const reach = 1.3 * lane - 0.02 - (0.1 * at.drop) / (1 + 0.12 * at.drop)
-  const run = w.seep * steep * rise(reach, 0, 0.22) * old
+  // Liquid leaves a ledge at a few places only, and fades over a way that
+  // depends on how much comes.
+  const spring = rise(noise(sub(k, 59), [p[0] * 0.12, p[1] * 0.012, p[2] * 0.12]) + 0.6 * noise(sub(k, 60), [p[0] * 0.37, p[1] * 0.02, p[2] * 0.37]), 0.02, 0.5)
+  const left = 1 / (1 + at.drop / (3 + 22 * spring))
+  const run = w.seep * steep * rise(lane + 1.1 * spring * left - 0.17, 0, 0.5) * left * old
   // It is thick or not there: thin films wear off as fast as they grow.
   const gate = noise(sub(k, 57), [p[0] * 0.047, p[1] * 0.06, p[2] * 0.047])
-  const film = w.coat * (1.25 + 1.3 * gate + 0.45 * broad + (1.1 + 1.5 * gate) * lane * steep + 0.25 * clump - 0.7 * at.edge) * rise(at.open, 0.05, 0.4) + 0.5 * w.coat * run
+  const film = w.coat * (0.62 + 2.3 * gate + 0.45 * broad + (0.35 + 1.3 * spring) * lane * steep + 0.6 * spring * left * steep + 0.25 * clump - 0.7 * at.edge) * rise(at.open, 0.05, 0.4) + 0.5 * w.coat * run
   const coat = old * rise(film, 0, 1.05)
   tone = blend(tone, times(w.coat_tone, 0.8 + 0.5 * clamp(0.5 + clump)), 0.93 * coat)
   rough = mix(rough, 0.5, coat * 0.8)

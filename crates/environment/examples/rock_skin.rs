@@ -383,7 +383,9 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     let (p, fine) = (at.p, at.fine);
     // Beds bend. Everything that is layered follows the bent bed.
     let bend = noise(sub(k, 1), times(p, 2.));
-    let bed = at.bed + m.folded * (0.11 * bend + 0.035 * noise(sub(k, 2), times(p, 7.)));
+    let fold = noise(sub(k, 6), times(p, 0.7));
+    let bed =
+        at.bed + m.folded * (0.34 * fold + 0.1 * bend + 0.012 * noise(sub(k, 2), times(p, 7.)));
 
     // Flakes that broke off: a hollow with a sharp rim, and a younger face.
     let ragged = noise(sub(k, 3), times(p, 33.));
@@ -461,8 +463,10 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
         let bed_m = m.layer_m * 41.;
         let wide = layer(sub(k, 23), bed / bed_m + 0.02 * bend);
         let c = (draw(wide.id, 1) - 0.5) * seen(bed_m, fine);
-        band = m.layers
-            * (0.9 * c + 1.5 * a * s + 1.1 * b * mix(1., seen(m.layer_m * 6.3, fine), 0.8));
+        // Now and then a thick layer is nearly all light minerals.
+        let pale = if draw(fat.id, 2) < 0.13 { 1.1 } else { 0. };
+        let broad = mix(1., seen(m.layer_m * 6.3, fine), 0.8);
+        band = m.layers * (1.1 * c + 0.8 * a * s * (1. - 0.7 * pale) + (1.2 * b + pale) * broad);
         // Between two layers lies a seam that opens first.
         let gap = (0.22 * m.layer_m).min(0.004) * (0.6 + 1.6 * ragged.abs());
         let seam = (1. - rise(thin.rim * m.layer_m, 0., 1.6 * gap + fine))
@@ -478,9 +482,9 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     // Grains. They gather in clusters, which stay visible when one grain is not.
     let near = whole(1. / m.grain_m);
     let along = whole(near / m.flat).max(1.);
-    band += 1.1 * noise(sub(k, 32), times(p, whole(0.23 * near))) * seen(4.3 * m.grain_m, fine)
-        + 0.7 * noise(sub(k, 33), times(p, whole(0.071 * near))) * seen(14. * m.grain_m, fine);
-    let sharp = seen(m.grain_m, fine);
+    band += 0.9 * noise(sub(k, 32), times(p, whole(0.23 * near))) * seen(4.3 * m.grain_m, fine)
+        + 0.45 * noise(sub(k, 33), times(p, whole(0.071 * near))) * seen(14. * m.grain_m, fine);
+    let sharp = rise(m.grain_m / fine, 1.6, 6.);
     let jag = if sharp > 0. {
         0.3 * noise(sub(k, 34), times(p, 3. * near))
     } else {
@@ -665,14 +669,15 @@ fn lichen(k: u32, w: &Weather, at: &Place, old: f64, bend: f64, ragged: f64) -> 
     let likes = w.air.life
         * wet
         * rise(at.open, 0.12, 0.55)
-        * clamp(0.35 + 2.8 * bend + 1.6 * noise(sub(k, 67), times(p, 7.)) + 0.4 * at.n[1]);
+        * clamp(0.35 + 2.8 * bend + 1.6 * noise(sub(k, 67), times(p, 7.)) + 0.4 * at.n[1])
+        * rise(noise(sub(k, 65), times(p, 1.1)), -0.28, 0.1);
     if likes <= 0.02 {
         return best;
     }
     let lobes = noise(sub(k, 61), times(turn(p), 24.)) * seen(0.0139, fine)
         + 0.55 * noise(sub(k, 62), times(p, 231.)) * seen(0.0043, fine)
         + 0.8 * noise(sub(k, 64), times(p, 27.));
-    for (n, per_m) in [(0, 6.), (1, 14.), (2, 33.), (3, 90.)] {
+    for (n, per_m) in [(0, 4.), (1, 11.), (2, 33.), (3, 90.)] {
         if 0.6 / per_m < fine {
             continue;
         }
@@ -680,8 +685,8 @@ fn lichen(k: u32, w: &Weather, at: &Place, old: f64, bend: f64, ragged: f64) -> 
         let b = ball(
             sub(k, 68 + n),
             q,
-            clamp(likes * 1.5),
-            [0.32, 0.24, 0.14, 0.12][n as usize],
+            clamp(likes * [0.75, 0.8, 0.9, 1.][n as usize]),
+            [0.32, 0.2, 0.14, 0.12][n as usize],
         );
         if b.deep <= 0. {
             continue;
@@ -775,7 +780,7 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
     // Grains never average out fully: clusters of them stay visible.
     let clump = noise(sub(k, 58), times(turn(p), 6.)) * seen(0.055, at.fine)
         + 0.6 * noise(sub(k, 72), times(p, 47.)) * seen(0.021, at.fine);
-    tone = times(tone, 1. + 0.2 * clump);
+    tone = times(tone, 1. + 0.3 * clump);
     tone = blend(tone, [0.62, 0.6, 0.55], 0.85 * f.vein);
 
     // Old faces: light minerals turn chalky, iron turns to rust and spreads.
@@ -786,10 +791,21 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
         + 0.6 * noise(sub(k, 80), [p[0] * 0.45, p[1] * 0.22, p[2] * 0.45]) * seen(2.2, fine)
         + 0.4 * noise(sub(k, 73), [p[0] * 1.7, p[1] * 0.8, p[2] * 1.7]) * seen(0.6, fine)
         + 0.3 * noise(sub(k, 74), [p[0] * 6., p[1] * 2.5, p[2] * 6.]) * seen(0.17, fine);
+    // The chalky skin is thick in patches and gone between them.
+    let skin = w.rind
+        * old
+        * rise(
+            noise(sub(k, 7), times(p, 3.))
+                + 0.5 * noise(sub(k, 8), times(p, 11.)) * seen(0.09, fine)
+                + 0.3 * clump,
+            -0.3,
+            0.3,
+        );
+    let chalk = grey * 0.86 + 0.09 * skin;
     tone = blend(
         tone,
-        [grey * 0.97, grey * 0.94, grey * 0.89],
-        0.6 * w.rind * old,
+        [chalk * 0.99, chalk * 0.985, chalk * 0.96],
+        0.25 * w.rind * old + 0.5 * skin,
     );
     let stain = w.rust
         * old
@@ -838,12 +854,25 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
             * seen(0.077, fine)
         + 0.35 * noise(sub(k, 78), [p[0] * 47., p[1] * 1.3, p[2] * 47.]) * seen(0.021, at.fine);
     // Each lane reaches its own way down and thins out there.
-    let reach = 1.3 * lane - 0.02 - 0.1 * at.drop / (1. + 0.12 * at.drop);
-    let run = w.seep * steep * rise(reach, 0., 0.22) * old;
+    // Liquid leaves a ledge at a few places only, and fades over a way that
+    // depends on how much comes.
+    let spring = rise(
+        noise(sub(k, 59), [p[0] * 0.12, p[1] * 0.012, p[2] * 0.12])
+            + 0.6 * noise(sub(k, 60), [p[0] * 0.37, p[1] * 0.02, p[2] * 0.37]),
+        0.02,
+        0.5,
+    );
+    let left = 1. / (1. + at.drop / (3. + 22. * spring));
+    let run = w.seep * steep * rise(lane + 1.1 * spring * left - 0.17, 0., 0.5) * left * old;
     // It is thick or not there: thin films wear off as fast as they grow.
     let gate = noise(sub(k, 57), [p[0] * 0.047, p[1] * 0.06, p[2] * 0.047]);
     let film = w.coat
-        * (1.25 + 1.3 * gate + 0.45 * broad + (1.1 + 1.5 * gate) * lane * steep + 0.25 * clump
+        * (0.62
+            + 2.3 * gate
+            + 0.45 * broad
+            + (0.35 + 1.3 * spring) * lane * steep
+            + 0.6 * spring * left * steep
+            + 0.25 * clump
             - 0.7 * at.edge)
         * rise(at.open, 0.05, 0.4)
         + 0.5 * w.coat * run;
