@@ -28,6 +28,8 @@ pub struct Client {
     pub gaps: u64,
     pub missing_bases: u64,
     pub keyframes: u64,
+    /// How often the pilot entered a region with another clock.
+    pub moves: u64,
 }
 impl Client {
     pub async fn connect(
@@ -75,6 +77,7 @@ impl Client {
             gaps: 0,
             missing_bases: 0,
             keyframes: 0,
+            moves: 0,
         };
         c.send(Body::Join(join)).await?;
         let Body::Welcome(hello) = c.read().await? else {
@@ -124,10 +127,16 @@ impl Client {
             ensure!(p.session == self.session, "invalid server session");
             self.received += 1;
             let body = p.body.context("empty server message")?;
-            if let Body::Error(e) = body {
-                bail!("{e}")
+            match body {
+                Body::Error(e) => bail!("{e}"),
+                // The pilot is in another region now. Frames that follow start anew.
+                Body::Welcome(hello) if self.received > 1 => {
+                    self.replica.restart();
+                    self.welcome = hello;
+                    self.moves += 1;
+                }
+                body => return Ok(body),
             }
-            return Ok(body);
         }
     }
     pub async fn install(&mut self, f: wire::Frame) -> Result<bool> {
