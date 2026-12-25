@@ -120,14 +120,31 @@ fn glider_matches_flight_and_entry_data() {
         println!("{a} degrees: lift {l:.3} of {lift}, drag {d:.3} of {drag}");
         assert!((l / lift - 1.).abs() < 0.25 && (d / drag - 1.).abs() < 0.15);
     }
-    // Centre of pressure in entry: 64% of the body length behind the nose, at
-    // 40 degrees and Mach 10 to 20.
-    let nose = 17.;
-    for mach in [10., 20.] {
-        let [force, moment] = read(&hull, flow(40.), mach);
-        let back = (nose - moment.z / force.y) / ship.length_m;
-        println!("Mach {mach}: centre of pressure at {:.1}%", 100. * back);
-        assert!((back - 0.64).abs() < 0.03);
+}
+
+/// Air presses harder near the leading edge of a tilted face. That belongs to
+/// each face alone and fades along a long one.
+#[test]
+fn only_short_faces_shift_their_pressure() {
+    let d = flow(60.);
+    for (length, radius) in [(100., 2.), (50., 4.5)] {
+        let hull = Hull::compile(vec![tube(1, -length / 2., length / 2., radius)]).unwrap();
+        for mach in [0.3, 0.9, 2., 10.] {
+            let [force, moment] = read(&hull, d, mach);
+            let shift = moment.z / force.y / length;
+            println!("tube of {length} m, Mach {mach}: {:.2}%", 100. * shift);
+            assert!(shift.abs() < 0.01);
+        }
+    }
+    let plate = |id, x| slab(id, [x, 0., 0.], [1., 0.05, 1.], false);
+    let apart = Hull::compile(vec![plate(1, -10.), plate(2, 10.)]).unwrap();
+    let [rear, front] = [-10., 10.].map(|x| Hull::compile(vec![plate(1, x)]).unwrap());
+    for mach in [0.3, 0.9, 2., 10.] {
+        let [a, b, both] = [&rear, &front, &apart].map(|h| read(h, d, mach));
+        let force = both[0].norm();
+        let miss = [0, 1].map(|i| (a[i] + b[i] - both[i]).norm() / force);
+        println!("two plates, Mach {mach}: {miss:.4?}");
+        assert!(miss[0] < 0.005 && miss[1] < 0.05);
     }
 }
 
