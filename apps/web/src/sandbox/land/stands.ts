@@ -13,6 +13,9 @@ import { vertexSource, fragmentSource } from './foliage'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
+import { gardener, grove, type Near } from '../genesis/grove'
+import { sprays } from '../genesis/spray'
+import { blocks } from '../genesis/blocks'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
@@ -151,6 +154,8 @@ export function stands(
   }
   let elevation = heights(new Float32Array(1), 1)
   const bounds = new Vector4()
+  // `?shared` keeps the shared shapes, to compare pictures and frame times.
+  const hire = album && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
   const materials: ShaderMaterial[] = []
   const streams = new Set<Buffer>()
   function layer(name: string, index: number, species = 0) {
@@ -172,7 +177,8 @@ export function stands(
           : traits
             ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
             : ([{ vertexSource, fragmentSource }, growth.cards] as const)
-    const shader = pipelineOf(scene) ? lit(drawn) : drawn
+    const plain = pipelineOf(scene) ? lit(drawn) : drawn
+    const shader = index < 0 && hire ? blocks(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
@@ -288,12 +294,50 @@ export function stands(
     }
     for (const [i, draw] of mediumTrees.entries()) draw([timber[i]])
   }
+  // Near trees with a body of their own. The shared shapes above stand in
+  // for a tree that has not been grown yet.
+  function own(name: string, slots: number, room: number, fine: boolean) {
+    const mesh = new Mesh(name, scene)
+    mesh.isPickable = false
+    mesh.parent = root
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.metadata = { skipRadiance: true }
+    const mat = new ShaderMaterial(name, scene, sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })), {
+      ...common,
+      attributes: ['position', 'own', 'trait', 'treeNormal'],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
+      samplers: [...common.samplers, 'heightfield', 'cover', 'roots'],
+    })
+    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
+    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!)
+    mesh.material = mat
+    materials.push(mat)
+    return plot
+  }
+  const close20 = hire && own('Grown trees', 14, 6144, true),
+    close55 = hire && own('Grown trees further off', 110, 1200, false)
+  const last: [number, number, number, number | null] = [0, 0, 0, null]
+  if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
+  // Trees that arrive together are taken up together.
+  let due = 0
+  if (hire)
+    hire.onArrival = () => {
+      if (due) return
+      due = window.setTimeout(() => {
+        due = 0
+        if (close) groves(...last)
+      }, 60)
+    }
   function groves(x: number, y: number, z: number, angle: number | null) {
     if (!timber.length) return
+    last.splice(0, 4, x, y, z, angle)
+    const near: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
-    for (const p of patches) {
+    for (const [patch, p] of patches.entries()) {
       if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
       for (let i = 0; i < p.trees.length; i += 8) {
         if (p.trees[i + 7] === 7) continue
@@ -301,9 +345,24 @@ export function stands(
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
         if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
+        if (hire && p.trees[i + 7] < 4 && p.trees[i + 3] >= 4.5) {
+          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far: dx * dx + dy * dy + dz * dz })
+          continue
+        }
         const bucket = trees[Math.min(5, p.trees[i + 7])]
         for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
       }
+    }
+    if (close20 && close55) {
+      near.sort((a, b) => a.far - b.far)
+      const first = near.filter((n) => n.far < 22 * 22).slice(0, 14)
+      close20.want(first)
+      close55.want(near)
+      const fine = new Set(first.filter((n) => close20.has(n.id)).map((n) => n.id))
+      close20.show([...fine])
+      close55.show(near.filter((n) => !fine.has(n.id)).map((n) => n.id))
+      for (const n of near)
+        if (!fine.has(n.id) && !close55.has(n.id)) for (let k = 0; k < 8; k++) trees[n.record[n.at + 7]].push(n.record[n.at + k])
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
@@ -348,6 +407,8 @@ export function stands(
         flowers?.([])
         reeds?.([])
         for (const draw of timber) draw([])
+        close20?.show([])
+        close55?.show([])
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -491,6 +552,10 @@ export function stands(
     },
     dispose() {
       for (const buffer of streams) buffer.dispose()
+      clearTimeout(due)
+      hire?.dispose()
+      close20?.dispose()
+      close55?.dispose()
       elevation.dispose()
       atlas.dispose()
       album?.dispose()
