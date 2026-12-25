@@ -150,10 +150,8 @@ export function clearance(data: LandData, x: number, z: number) {
   if (!data.port) return Infinity
   const site = portSite(data.theme)
   let perimeter =
-    Math.max(
-      Math.abs(x - site.center[0]) - site.half[0],
-      Math.abs(z - site.center[1]) - site.half[1],
-    ) - 17
+    Math.max(Math.abs(x - site.center[0]) - site.half[0], Math.abs(z - site.center[1]) - site.half[1]) -
+    17
   const nearby = data.districts && parcels(data.districts, x, z)
   if (nearby)
     for (const d of nearby) {

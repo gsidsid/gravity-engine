@@ -521,7 +521,9 @@ pub(super) fn plan(
     for s in sections {
         let along = |t: f64| [0, 1].map(|i| s.a[i] + t * (s.b[i] - s.a[i]));
         let level = survey.level(s.a);
-        let parts = if (1..=8).all(|i| survey.level(along(f64::from(i) / 8.)) == level) {
+        // The last piece is the straight one into the gate.
+        let last = gates.iter().any(|g| s.b == [g[0], g[1]]);
+        let parts = if last || (1..=8).all(|i| survey.level(along(f64::from(i) / 8.)) == level) {
             1
         } else {
             (s.length() / 8.).ceil() as u32

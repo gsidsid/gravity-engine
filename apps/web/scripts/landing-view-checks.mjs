@@ -125,7 +125,25 @@ function overhead(world, east, south, clearance) {
   const [alpha, beta, radius, fov, roll] = surfaceLens[world.theme]
   const lens = { alpha, beta, radius, roll, fov }
   const none = Vector3.Zero()
-  const { eye } = dolly(2, lens, mapLens(), horizon, pose, altitude, clearance + foot, none, 1.6).view
+  const ground = (x, z) => contact(world, east + x, south + z).height - altitude - foot
+  const view = dolly(
+    2,
+    lens,
+    mapLens(),
+    horizon,
+    pose,
+    altitude,
+    clearance + foot,
+    none,
+    1.6,
+    ground,
+  ).view
+  const { eye, nose } = view
+  // The ship stays in the middle, however far the lens has to swing.
+  assert.ok(
+    Vector3.Dot(eye.normalizeToNew(), nose) < -0.97,
+    `${name(world)} ${east} ${south} loses the ship`,
+  )
   return eye.y + altitude + foot - contact(world, east + eye.x, south + eye.z).height
 }
 test('high above the ground the camera is never under it', () => {
@@ -134,24 +152,20 @@ test('high above the ground the camera is never under it', () => {
     assert.ok(overhead(world, east, south, 450) > 0, name(world))
   }
 })
-test(
-  'the camera stays above the drawn ground with the ship at 2 m',
-  fault('the camera keeps above the ground under the ship, not the ground under itself'),
-  (t) => {
-    const under = worst()
-    let places = 0,
-      buried = 0
-    for (const world of lands) {
-      const random = stream(world.seed + 5)
-      for (let k = 0; k < 40; k++) {
-        const [east, south] = [0, 0].map(() => Math.round(random.range(-4000, 4000)))
-        const over = overhead(world, east, south, 2)
-        places++
-        buried += Number(over < 0)
-        under.add(-over, [name(world), east, south])
-      }
+test('the camera stays above the drawn ground with the ship at 2 m', (t) => {
+  const under = worst()
+  let places = 0,
+    buried = 0
+  for (const world of lands) {
+    const random = stream(world.seed + 5)
+    for (let k = 0; k < 40; k++) {
+      const [east, south] = [0, 0].map(() => Math.round(random.range(-4000, 4000)))
+      const over = overhead(world, east, south, 2)
+      places++
+      buried += Number(over < 0)
+      under.add(-over, [name(world), east, south])
     }
-    t.diagnostic(`under the ground at ${buried} of ${places} places, deepest ${under}`)
-    assert.equal(buried, 0, `${buried} of ${places}, deepest ${under}`)
-  },
-)
+  }
+  t.diagnostic(`under the ground at ${buried} of ${places} places, deepest ${under}`)
+  assert.equal(buried, 0, `${buried} of ${places}, deepest ${under}`)
+})

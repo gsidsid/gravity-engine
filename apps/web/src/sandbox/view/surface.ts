@@ -187,7 +187,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root:undefined,
      ready:!!data,detail:!!focus,chart:atlas?.getSize().width??0}
  }
- return {world,update,get fleet(){
+ return {world,update,get sounding(){return sounding},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     disposed=true;job.terminate();for(const digger of diggers)digger.terminate()

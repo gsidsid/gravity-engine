@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { landscape } from '../src/pkg/gravity.js'
 import { refine } from '../src/sandbox/land/detail.ts'
-import { unit } from '../src/sandbox/simulation/frames.ts'
+import { initialPose, unit } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 import { approaches } from '../src/sandbox/simulation/worlds.ts'
@@ -152,18 +152,22 @@ test(
   },
 )
 
-test('every approach saves in flight and on the ground and restores to the same flight', async () => {
+/** The worker that flies the ship in the browser. */
+async function cockpit() {
   const replies = []
   const old = globalThis.self
   const port = (globalThis.self = { postMessage: (reply) => replies.push(structuredClone(reply)) })
   after(() => (globalThis.self = old))
-  await import('../src/sandbox/simulation/flight.worker.ts')
-  const send = async (data) => {
+  await import('../src/sandbox/simulation/flight.worker.ts?' + Math.random())
+  return async (data) => {
     await port.onmessage({ data: structuredClone(data) })
     const reply = replies.pop()
     assert.equal(reply.kind, 'tick', reply.message)
     return reply.tick
   }
+}
+test('every approach saves in flight and on the ground and restores to the same flight', async () => {
+  const send = await cockpit()
   const fly = (dt) =>
     send({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
   for (const mission of Object.keys(approaches))
@@ -222,8 +226,46 @@ function moved(ships) {
 test('a ship that version 0.1.0 parked on a pad still stands on it', () => {
   assert.deepEqual(moved(parked.filter(([, , port]) => port)), [])
 })
-test(
-  'a ship that version 0.1.0 landed in the open still stands on its ground',
-  fault('a saved flight does not say which generator made its land'),
-  () => assert.deepEqual(moved(parked.filter(([, , port]) => !port)), []),
-)
+/** How high a flight is over the ground below it. */
+const clearance = ({ craft, air }) => Math.hypot(...craft.state.position_m) - RADIUS - air.ground_m
+test('a flight that version 0.1.0 saved in the open comes back on or above the new ground', async (t) => {
+  const send = await cockpit()
+  const away = worst()
+  for (const [mission, seed, port, east, south, height] of parked) {
+    if (port) continue
+    const at = `${mission} ${seed} at ${east} ${south}`
+    const { air, ...fresh } = saveFrame(
+      await send({ kind: 'reset', setup: { ...preset(mission), seed } }),
+    )
+    // The land has moved here, or this test shows nothing.
+    assert.ok(Math.abs(contact({ theme: mission, seed, port }, east, south).height - height) > 1, at)
+    for (const up of [0, 40]) {
+      const { fuel_kg } = fresh.craft
+      const craft = { ...state(east, south, height + up), fuel_kg }
+      const save = {
+        ...fresh,
+        craft,
+        pose: initialPose(craft, true),
+        air: { ...air, state: craft, ground_m: height, landed: !up },
+      }
+      assert.ok(validSave(save), at)
+      const back = await send({ kind: 'restore', save })
+      assert.equal(back.air.landed, !up, at)
+      assert.equal(back.air.crashed, false, at)
+      if (up) assert.ok(clearance(back) > up - 0.01, `${at}: ${clearance(back)}`)
+      else {
+        assert.ok(Math.abs(clearance(back)) < 0.001, `${at}: ${clearance(back)}`)
+        const [x, z] = back.air.environment.offset_m
+        away.add(Math.hypot(x - east, z - south), at)
+      }
+      assert.equal(back.craft.state.fuel_kg, fuel_kg)
+      assert.equal(back.craft.state.time_s, craft.time_s)
+      // It has a ground of its own from here on.
+      const again = saveFrame(back)
+      assert.deepEqual(saveFrame(await send({ kind: 'restore', save: again })), again, at)
+    }
+  }
+  t.diagnostic(`a landed ship moves by ${away}`)
+  // Out of the marsh is the longest way.
+  assert.ok(away.value < 600)
+})

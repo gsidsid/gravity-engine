@@ -63,7 +63,14 @@ for (const [k, { a, b, deck }] of sections.entries()) {
   for (let i = 0; i <= steps; i++) {
     const x = a[0] + ((b[0] - a[0]) * i) / steps,
       z = a[1] + ((b[1] - a[1]) * i) / steps
-    road.push({ k, x, z, run: length / steps, planned: deck[0] + ((deck[1] - deck[0]) * i) / steps, ...contact(world, x, z) })
+    road.push({
+      k,
+      x,
+      z,
+      run: length / steps,
+      planned: deck[0] + ((deck[1] - deck[0]) * i) / steps,
+      ...contact(world, x, z),
+    })
   }
 }
 const lanes = serviceLanes(data)
