@@ -18,7 +18,9 @@ pub struct Region<'a> {
 }
 impl Region<'_> {
     /// The craft of `other` as this region sees them. Its orbit carries them to the time
-    /// of the universe, and the orbit of this region from there to its own time.
+    /// of the universe, and the orbit of this region from there to its own time. Their
+    /// speeds are those of the places shown, on the clock of this region. A client that
+    /// draws or predicts with them is right until the next state comes.
     pub fn sees(&self, other: &Region) -> Result<BTreeMap<u64, Outside>, String> {
         let since = (self.universe_us - other.universe_us) as f64;
         // The two were not published at the same moment. Its clock went on since.
@@ -44,8 +46,11 @@ impl Region<'_> {
                 let (r, v) = coast(mu, body.r_m.into(), body.v_m_s.into(), on / 1e6)?;
                 (body.r_m, body.v_m_s) = (r.into(), v.into());
             }
-            for way in [&there, &here].into_iter().flatten() {
-                body = way.body(&body);
+            if let Some(there) = &there {
+                body = there.seen(&body, other.rate);
+            }
+            if let Some(here) = &here {
+                body = here.seen(&body, 1. / self.rate);
             }
             let craft = Outside {
                 body,
