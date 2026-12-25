@@ -1,4 +1,4 @@
-import { clearance, clamp, lattice, random, smooth, triangle, type LandData } from './field.ts'
+import { clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
 import { locate } from './detail.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 
@@ -37,7 +37,7 @@ export function thickets(data: LandData, groves: Woodland) {
         dz = axis[b + 1] - axis[b]
       const u = (x - axis[a]) / dx,
         v = (z - axis[b]) / dz
-      const h = triangle(vertices, n, c, u, v, 0)
+      const h = elevation(data, x, z)
       const slope = Math.max(
         Math.abs(vertices[c * 4 + 4] - vertices[c * 4]) / dx,
         Math.abs(vertices[(c + n) * 4] - vertices[c * 4]) / dz,

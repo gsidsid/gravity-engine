@@ -1,16 +1,20 @@
 import type {AirLane} from './aviation.ts'
 import type {SitePlan} from './sites.ts'
 import type {WorldKey} from './worlds.ts'
+import type {TileData,TileKey} from '../land/tile.ts'
 
 type Wave=[number,number,number,number,number]
 export type Region={
  east:Float64Array,south:Float64Array,vertices:Float32Array,biomes:Float32Array,
  sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[]
 }
+/** Plants and rocks reach 4.55 km from the site. Their ground is a grid of
+ * 16 m, every second contact vertex, `rows` to a side. */
+export const seating={step:16,half:288,rows:577}
 export type SurveyRequest={world:WorldKey}&(
- {kind:'terrain'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}
+ {kind:'terrain'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}
 )
-export type SurveyResult={kind:'terrain'|'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain'|'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.
