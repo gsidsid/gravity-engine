@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${CARGO_BUILD_TARGET_DIR:-target}}"
 mkdir -p .local
 apps/host/check-bindings.sh
-GRAVITY_WASM_PROFILE=release tools/wasm.sh predictive,stream apps/host/sdk/pkg
+GRAVITY_WASM_PROFILE=release tools/wasm.sh predictive,foresight apps/host/sdk/pkg
 # The bundle must carry the notices of the crates inside it.
 python3 -m tools.notices --sdk-wasm apps/host/sdk/pkg/gravity_bg.wasm
 cp apps/host/sdk/rust-notices.txt apps/host/sdk/pkg/

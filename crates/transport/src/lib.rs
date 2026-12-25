@@ -9,6 +9,7 @@ use prost::Message;
 use std::collections::BTreeMap;
 #[cfg(feature = "client")]
 pub mod client;
+pub mod foresight;
 pub mod replication;
 #[cfg(feature = "server")]
 pub mod server;
@@ -27,6 +28,16 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn action(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Action>;
     fn control(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Control>;
     fn project(&self, world: &Domain<Self::Simulation>, actor: Actor) -> Result<Sections>;
+    /// How clients predict these sections. A client that names the same rules when it
+    /// joins gets a section only when its own prediction is noticeably wrong.
+    fn foresight(&self) -> &'static dyn foresight::Foresight {
+        &foresight::Still
+    }
+    /// The view of a client that predicts. It may hold more than [`Self::project`],
+    /// because what the client foresees is not sent again.
+    fn survey(&self, world: &Domain<Self::Simulation>, actor: Actor) -> Result<Sections> {
+        self.project(world, actor)
+    }
     fn query(&self, _view: &Sections, _payload: &wire::Payload) -> Result<wire::Payload> {
         anyhow::bail!("unsupported query")
     }

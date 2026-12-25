@@ -97,6 +97,25 @@ pub fn report<W: Wear>(d: &Domain<Space<W>>) -> Result<Value> {
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
 }
+fn with_systems<W: Wear>(mut view: Sections, world: &Space<W>, actor: Actor) -> Sections {
+    if let Some(id) = world.fleet.subject(actor) {
+        let r = &world.rigs[&id];
+        let reading = api::Engineering {
+            orientation_xyzw: canonical(&r.orientation).into(),
+            spin_rad_s: Some(vector(r.spin)),
+            members: r.cells.len() as u32,
+            constrained: world.is_active(id),
+            failed: r.failed,
+            peak_core_k: r.core_peak(),
+            spent_mj: r.consumed_mj,
+            last_contact_us: r.last_hit_us,
+            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
+            core_k: r.cells.iter().map(|t| t.core_k).collect(),
+        };
+        view.insert("systems".into(), payload(ENGINEERING, &reading));
+    }
+    view
+}
 impl Adapter for Combined {
     type Simulation = Physical;
     fn features(&self) -> &[&str] {
@@ -122,7 +141,17 @@ impl Adapter for Combined {
         Orbital.control(p)
     }
     fn project(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
-        systems(world, actor)
+        let fleet = &world.model.fleet;
+        let view = project_fleet(fleet, world.now, &world.leases, actor)?;
+        Ok(with_systems(view, &world.model, actor))
+    }
+    fn foresight(&self) -> &'static dyn Foresight {
+        &gravity_foresight::Orbit
+    }
+    fn survey(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
+        let fleet = &world.model.fleet;
+        let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
+        Ok(with_systems(view, &world.model, actor))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)
@@ -130,28 +159,6 @@ impl Adapter for Combined {
     fn query(&self, s: &Sections, p: &wire::Payload) -> Result<wire::Payload> {
         Orbital.query(s, p)
     }
-}
-
-fn systems<W: Wear>(world: &Domain<Space<W>>, actor: Actor) -> Result<Sections> {
-    let fleet = &world.model.fleet;
-    let mut view = project_fleet(fleet, world.now, &world.leases, actor)?;
-    if let Some(id) = fleet.subject(actor) {
-        let r = &world.model.rigs[&id];
-        let reading = api::Engineering {
-            orientation_xyzw: canonical(&r.orientation).into(),
-            spin_rad_s: Some(vector(r.spin)),
-            members: r.cells.len() as u32,
-            constrained: world.model.is_active(id),
-            failed: r.failed,
-            peak_core_k: r.core_peak(),
-            spent_mj: r.consumed_mj,
-            last_contact_us: r.last_hit_us,
-            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
-            core_k: r.cells.iter().map(|t| t.core_k).collect(),
-        };
-        view.insert("systems".into(), payload(ENGINEERING, &reading));
-    }
-    Ok(view)
 }
 
 /// The same worlds with damage by degrees instead of one failure for the ship.
@@ -200,6 +207,29 @@ fn damage(record: &Record, lost: bool) -> wire::Payload {
     };
     payload(DAMAGE, &body)
 }
+/// Damage of the pilot's own ship and of the ships in this view, under the handles
+/// this pilot has for them. A ship's own number stays private.
+fn with_damage(view: Sections, world: &Damaged, actor: Actor) -> Sections {
+    let mut view = with_systems(view, world, actor);
+    let seen = view
+        .keys()
+        .filter_map(|k| k.strip_prefix("contact.")?.parse().ok());
+    let seen = seen.collect::<std::collections::BTreeSet<u64>>();
+    let mut show = |key: String, id: u64| {
+        if let Some(record) = world.damage().ship(id) {
+            view.insert(key, damage(record, world.rigs[&id].failed));
+        }
+    };
+    if let Some(own) = world.fleet.subject(actor) {
+        show("damage".into(), own);
+    }
+    for (id, handle) in world.fleet.scopes.get(&actor).into_iter().flatten() {
+        if seen.contains(&handle.0) {
+            show(format!("damage.{}", handle.0), id.0);
+        }
+    }
+    view
+}
 impl Adapter for Worn {
     type Simulation = Damaged;
     fn features(&self) -> &[&str] {
@@ -218,27 +248,17 @@ impl Adapter for Worn {
         Orbital.control(p)
     }
     fn project(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
-        let mut view = systems(world, actor)?;
         let fleet = &world.model.fleet;
-        let Some(own) = fleet.subject(actor) else {
-            return Ok(view);
-        };
-        let mut show = |key: String, id: u64| {
-            if let Some(record) = world.model.damage().ship(id) {
-                view.insert(key, damage(record, world.model.rigs[&id].failed));
-            }
-        };
-        show("damage".into(), own);
-        // Only ships this pilot can see now, under the handles this pilot has
-        // for them. The ship's own number stays private.
-        let seen = fleet.observe(actor, own).map_err(anyhow::Error::msg)?;
-        let scope = fleet.scopes.get(&actor);
-        for (id, handle) in scope.into_iter().flatten() {
-            if seen.contacts.iter().any(|c| c.handle == handle.0) {
-                show(format!("damage.{}", handle.0), id.0);
-            }
-        }
-        Ok(view)
+        let view = project_fleet(fleet, world.now, &world.leases, actor)?;
+        Ok(with_damage(view, &world.model, actor))
+    }
+    fn foresight(&self) -> &'static dyn Foresight {
+        &gravity_foresight::Orbit
+    }
+    fn survey(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
+        let fleet = &world.model.fleet;
+        let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
+        Ok(with_damage(view, &world.model, actor))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)
