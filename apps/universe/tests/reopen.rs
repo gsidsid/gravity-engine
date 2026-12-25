@@ -42,7 +42,8 @@ async fn a_crowded_world_opens_after_every_restart() -> anyhow::Result<()> {
 async fn a_saved_world_goes_on_with_damage_after_an_upgrade() -> anyhow::Result<()> {
     const NEW: &str = "reopen.damage";
     let pool = connect().await?;
-    let key = Key::new("reopen", "damage")?;
+    // The pilots reuse their command numbers, so this world needs its own universe.
+    let key = Key::new("upgraded", "crowd")?;
     let initial = || -> anyhow::Result<Domain<Damaged>> { Worn::initial(crowd(12)) };
     let mut old = Journal::acquire(pool.clone(), key.clone(), RULES, crowd(12)).await?;
     while old.state().tick < 300 {

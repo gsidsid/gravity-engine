@@ -1,9 +1,12 @@
 //! Cost of damage by degrees with many large ships. The same flight runs with and
-//! without damage, first in quiet flight, then while all ships collide in pairs.
+//! without damage. All ships collide in pairs after two seconds, so the ticks before
+//! show ships without a mark, and the ticks after show ships that all carry damage.
 //!
 //!   cargo run --release -p gravity-coupling --example damage_bench [SHIPS] [PARTS]
+//!
+//! Both worlds take turns at every tick, so a busy machine slows both alike.
 use gravity_authority::Domain;
-use gravity_coupling::{Physical, Space, damage::Wear, fixture};
+use gravity_coupling::{Damaged, Physical, fixture};
 use gravity_fleet::Access;
 use gravity_flight::Vector;
 use std::time::Instant;
@@ -26,43 +29,19 @@ fn start(ships: u32, parts: u32) -> Result<Domain<Physical>, String> {
     let world = Physical::new(fleet, base.reference, base.definitions, base.rigs)?;
     Domain::new(E, HZ, world)
 }
-fn percentile(mut v: Vec<f64>, q: usize) -> f64 {
-    v.sort_by(f64::total_cmp);
-    v[(v.len() * q).div_ceil(100) - 1]
+/// Milliseconds for one step and for encoding the new state.
+fn tick<M: gravity_authority::Model>(world: &mut Domain<M>) -> Result<[f64; 2], String> {
+    let clock = Instant::now();
+    *world = world.propose(&[])?.0;
+    let step = clock.elapsed().as_secs_f64() * 1e3;
+    let clock = Instant::now();
+    let bytes = bincode::serialize(world).map_err(|e| e.to_string())?;
+    std::hint::black_box(bytes);
+    Ok([step, clock.elapsed().as_secs_f64() * 1e3])
 }
-fn run<W: Wear>(name: &str, mut world: Domain<Space<W>>) -> Result<(), String> {
-    let mut ticks = [vec![], vec![], vec![]];
-    let mut before = 0;
-    for tick in 0..6 * HZ {
-        let clock = Instant::now();
-        let (next, _) = world.propose(&[])?;
-        let ms = clock.elapsed().as_secs_f64() * 1e3;
-        let hits = next.model.contacts;
-        let phase = match () {
-            _ if hits > before => 1,
-            _ if hits == 0 => 0,
-            _ => 2,
-        };
-        // The first ticks warm up.
-        if tick >= 10 {
-            ticks[phase].push(ms);
-        }
-        before = hits;
-        world = next;
-    }
-    let bytes = bincode::serialize(&world).map_err(|e| e.to_string())?.len();
-    let harmed = world.model.wear().damage().map_or(0, |d| {
-        let ids = world.model.rigs.keys();
-        ids.filter(|&&id| d.ship(id).is_some()).count()
-    });
-    for (phase, ms) in ["before", "impact", "after"].iter().zip(ticks) {
-        if !ms.is_empty() {
-            let (n, half, high) = (ms.len(), percentile(ms.clone(), 50), percentile(ms, 95));
-            println!("{name:8} {phase:7} {n:4} ticks  median {half:7.3} ms  p95 {high:7.3} ms");
-        }
-    }
-    println!("{name:8} saved world {bytes} bytes, {harmed} ships harmed");
-    Ok(())
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
 }
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
@@ -71,13 +50,46 @@ fn main() -> Result<(), String> {
         None => Ok(or),
     };
     let (ships, parts) = (number(100)?, number(256)?);
-    println!("{ships} ships of {parts} parts");
-    let world = start(ships, parts)?;
-    let worn = Domain::new(E, HZ, world.model.clone().with_damage())?;
-    // Twice in turn, so that a busy machine shows as a difference between equals.
-    for _ in 0..2 {
-        run("plain", world.clone())?;
-        run("damage", worn.clone())?;
+    let mut plain = start(ships, parts)?;
+    let mut worn: Domain<Damaged> = Domain::new(E, HZ, plain.model.clone().with_damage())?;
+    let mut phases = [vec![], vec![]];
+    for i in 0..10 * HZ {
+        // Whoever goes second finds a warmer cache, so change the order.
+        let (a, b) = if i % 2 == 0 {
+            let a = tick(&mut plain)?;
+            (a, tick(&mut worn)?)
+        } else {
+            let b = tick(&mut worn)?;
+            (tick(&mut plain)?, b)
+        };
+        let hit = worn.model.contacts > 0;
+        if i >= 10 {
+            phases[usize::from(hit)].push([a, b]);
+        }
     }
+    let harmed = worn.model.rigs.keys();
+    let harmed = harmed.filter(|&&id| worn.model.damage().ship(id).is_some());
+    println!("{ships} ships of {parts} parts, {} damaged", harmed.count());
+    for (name, list) in ["before the hits", "after the hits"].iter().zip(phases) {
+        println!("{name}, {} ticks, median ms", list.len());
+        for (k, what) in ["step", "encode"].iter().enumerate() {
+            let of = |f: fn(&[[f64; 2]; 2], usize) -> f64| {
+                median(list.iter().map(|t| f(t, k)).collect())
+            };
+            println!(
+                "  {what:6}  plain {:7.3}  damage {:7.3}  difference {:+7.3}",
+                of(|t, k| t[0][k]),
+                of(|t, k| t[1][k]),
+                of(|t, k| t[1][k] - t[0][k]),
+            );
+        }
+    }
+    let size = |bytes: Result<Vec<u8>, bincode::Error>| bytes.map_or(0, |b| b.len());
+    let (a, b) = (bincode::serialize(&plain), bincode::serialize(&worn));
+    println!(
+        "saved world: plain {} bytes, damage {} bytes",
+        size(a),
+        size(b)
+    );
     Ok(())
 }
