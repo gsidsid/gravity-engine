@@ -1,3 +1,6 @@
+import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
+import { pipelineOf } from '../light/pipeline'
+import { response } from '../light/glsl'
 import { Effect } from '@babylonjs/core/Materials/effect'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -209,11 +212,20 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
  const floor=poolMap(scene,region,sun)
  const [height,density,r,g,b]=phases[theme]
  const inverse=Matrix.Identity()
- const pass=new PostProcess('Valley atmosphere','gravityValley',
-   ['inverseProjection','screenProjection','cameraWorld','weather','sun','drift','positionLocal','clipRange','phase','altitudeMix','tint'],
+ const light=pipelineOf(scene)
+ const uniforms=['inverseProjection','screenProjection','cameraWorld','weather','sun','drift','positionLocal','clipRange','phase','altitudeMix','tint']
+ const pass=light?undefined:new PostProcess('Valley atmosphere','gravityValley',
+   uniforms,
    ['sceneDepth','bottom','bank'],1,null,Texture.BILINEAR_SAMPLINGMODE,engine,false,null,sceneFormat(scene))
+ // In the light pipeline the same integral runs over the shaded frame.
+ const wrapper=light&&new EffectWrapper({engine,name:'Valley atmosphere',
+   fragmentShader:Effect.ShadersStore.gravityValleyFragmentShader
+     .replace('float sat(',response+'float sat(')
+     .replace('source.rgb*opacity+result','source.rgb*opacity+adopt(result/max(.001,1.-opacity))*(1.-opacity)')
+     .replace('float obstacle=contact(','float obstacle=0.*contact('),
+   uniformNames:uniforms,samplerNames:['sceneDepth','bottom','bank','textureSampler']})
  let attached=false
- pass.onSizeChangedObservable.add(()=>{
+ pass?.onSizeChangedObservable.add(()=>{
    const input=pass.inputTexture
    if(!input.depthStencilTexture)input.createDepthStencilTexture(0,false,false,1,Constants.TEXTUREFORMAT_DEPTH24)
  })
@@ -221,8 +233,7 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
  let amount=0
  const origin=new Vector3()
  const incoming=sun.clone()
- pass.onApplyObservable.add(effect=>{
-   effect._bindTexture('sceneDepth',pass.inputTexture.depthStencilTexture)
+ const apply=(effect:Effect)=>{
    effect.setTexture('bottom',floor)
    effect.setTexture('bank',volume)
    camera.getProjectionMatrix().invertToRef(inverse)
@@ -241,13 +252,19 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
    effect.setFloat3('tint',r,g,b)
    effect.setFloat4('weather',height,density*(.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45),
       theme==='marsh'?.73+.27*state.precipitation:state.precipitation,state.cloud)
+ }
+ pass?.onApplyObservable.add(effect=>{
+   effect._bindTexture('sceneDepth',pass.inputTexture.depthStencilTexture)
+   apply(effect)
  })
+ if(light&&wrapper)light.veil={wrapper,apply,active:()=>amount>0}
  return {
     update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number){
       state=weather
       origin.set(eye.x+east,eye.y+altitude,eye.z+south)
       incoming.copyFrom(light)
       amount=active?1-smooth(2500,7100,origin.y):0
+      if(!pass)return
       const draw=amount>0&&pass.isReady()
       if(draw!==attached){
         attached=draw
@@ -256,8 +273,9 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
       }
     },
     dispose(){
-      if(attached)camera.detachPostProcess(pass)
-      pass.dispose();floor.dispose()
+      if(attached&&pass)camera.detachPostProcess(pass)
+      if(light?.veil?.wrapper===wrapper)light!.veil=undefined
+      pass?.dispose();wrapper?.dispose();floor.dispose()
     }
  }
 }

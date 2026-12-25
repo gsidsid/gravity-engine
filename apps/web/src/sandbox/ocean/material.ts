@@ -1,3 +1,4 @@
+import { airflowGLSL } from '../particles/airflow'
 import { bathymetrySource } from './bathymetry'
 import { bands, swellCount, tileMetres } from './waves'
 
@@ -10,6 +11,8 @@ uniform vec4 impact;
 uniform vec2 contactPoint;
 varying vec3 location;
 varying vec3 worldPoint;
+// Air just above the water that the ship adds to the wind, and its speed.
+varying vec4 blow;
 float saturate(float x) { return clamp(x,0.,1.); }
 // A wake travels through moving water. Let the wind carry spray and
 // refract the front around the disturbed patch instead of concentric rings.
@@ -26,6 +29,7 @@ float wake(vec2 p,float age) {
 
 export const vertexSource =
   shared +
+  airflowGLSL +
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection, world;
@@ -54,6 +58,8 @@ void main(){
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   worldPoint=(world*vec4(location,1.)).xyz;
+  blow=vec4(airAt(worldPoint+vec3(0.,.5,0.)).xyz-airWind.xyz,0.);
+  blow.w=max(0.,length(blow.xyz)-1.5*airPlace.w);
   gl_Position=worldViewProjection*vec4(location,1.);
 }`
 
@@ -139,6 +145,7 @@ float gloss(vec3 n,vec3 v, float width){
 }
 // A sun-to-capsule distance gives a continuous, softened hull shadow that
 // follows the actual attitude and the varying height of the receiving wave.
+float breakupOf(float a,float b){return clamp(.5+1.1*a+.7*b,0.,1.);}
 float hullShadow(){
   if(dot(hullAxis,hullAxis)<.2||sun.y<=.01)return 0.;
   vec3 q=location-vec3(0.,13.+impact.w+impact.z,0.);
@@ -181,7 +188,11 @@ void main(){
   vec2 turbulent=middle.rg*.689+.494*reach.rg;
   slope=slope*mix(.79,.393,smoothstep(45.,721.,dist))+turbulent;
   vec2 radial=p/max(.01,radius);
+  // Gusts from the exhaust and the wake roughen the skin of the water first,
+  // then tear its short waves into streaks of foam.
+  float gale=blow.w*blow.w/(blow.w*blow.w+90.);
   slope+=small*(.827+wash*1.65);
+  slope+=(1.15*glitter.rg+.95*ripple.rg)*gale-blow.xz/max(1.,length(blow.xz))*.07*gale*(.5+breakupOf(shortWave.b,ripple.a));
   float swirl=sin(dot(p,vec2(.29,.117))-t)+.71*sin(dot(p,vec2(-.11,.51))+1.15*t);
   slope+=radial*.171*wash*cos(radius*1.64+swirl-11.*t);
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
@@ -257,7 +268,7 @@ void main(){
   float h=clamp(dot(p,contactPoint)/len,0.,1.);
   float wakeWidth=3.1+2.37*age+breakup*6.4;
   float churn=wet*exp(-length(p-h*contactPoint)/wakeWidth);
-  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+churn*.66+.42*(breakup-.5));
+  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+1.25*gale*gale*smoothstep(.3,.85,breakup)+churn*.66+.42*(breakup-.5));
   // Spent wavelets wash up in patches on shallow shelves. Use measured
   // depth, shoal refraction, and a phase in shore coordinates so that
   // moving the camera doesn't drag a painted line along the water.

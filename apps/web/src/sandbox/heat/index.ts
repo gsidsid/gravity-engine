@@ -50,6 +50,8 @@ export function createHeat(scene: Scene, root: TransformNode) {
     shield: number,
     failed: boolean,
     velocity: Vector3,
+    /** False when the light pipeline draws the hot air itself. */
+    air = true,
   ) {
     const power = fraction(heat),
       remaining = fraction(shield)
@@ -73,7 +75,7 @@ export function createHeat(scene: Scene, root: TransformNode) {
       wind.scaleToRef(fore + 0.49 - 1.571 * length, stream.position)
     }
     const visible = visibility(root)
-    plasma.update(phase, power * visible, failed && visible > 0)
+    plasma.update(phase, air ? power * visible : 0, failed && visible > 0)
     fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)

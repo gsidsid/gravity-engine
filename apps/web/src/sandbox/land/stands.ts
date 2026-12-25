@@ -10,6 +10,9 @@ import { castCrowns, scatter, understory, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { vertexSource, fragmentSource } from './foliage'
+import { pipelineOf } from '../light/pipeline'
+import * as growth from '../light/growth'
+import { grow, portraits } from '../light/trees'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
@@ -26,8 +29,10 @@ import { thickets, floorContacts } from './understorey'
 function shape(
   layer: number,
   species: number,
+  grown: boolean,
 ): { positions: number[]; indices: number[]; traits?: number[]; normals?: number[] } {
   if (layer >= 9) return floorShape(layer)
+  if (layer === 6 && grown) return grow(species)
   if (layer === 6 || layer === 6.5) return treeShape(species, layer === 6.5)
   if (layer >= 3) return plantShape(layer)
   const positions: number[] = [],
@@ -95,6 +100,7 @@ export function stands(
   )
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
+  const album = pipelineOf(scene) && atlasSize > 1 ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -149,7 +155,7 @@ export function stands(
   const streams = new Set<Buffer>()
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
-    const { positions, indices, traits, normals } = shape(index, species)
+    const { positions, indices, traits, normals } = shape(index, species, !!album)
     mesh.setVerticesData('position', positions)
     if (traits) mesh.setVerticesData('trait', traits, false, 4)
     if (normals) mesh.setVerticesData('treeNormal', normals, false, 3)
@@ -158,14 +164,15 @@ export function stands(
     mesh.parent = root
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    const shader =
+    const [drawn, lit] =
       index >= 9
-        ? { vertexSource: floorVertex, fragmentSource: floorFragment }
+        ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth] as const)
         : index === 6 || index === 6.5
-          ? { vertexSource: treeVertex, fragmentSource: treeFragment }
+          ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs] as const)
           : traits
-            ? { vertexSource: plantVertex, fragmentSource: plantFragment }
-            : { vertexSource, fragmentSource }
+            ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
+            : ([{ vertexSource, fragmentSource }, growth.cards] as const)
+    const shader = pipelineOf(scene) ? lit(drawn) : drawn
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
@@ -176,8 +183,9 @@ export function stands(
         ...(normals ? ['treeNormal'] : []),
       ],
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows'],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(album ? ['crownTone', 'crownShape'] : [])],
     })
+    if (album) mat.setTexture('crownTone', album.tone).setTexture('crownShape', album.shape)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
     mat
@@ -248,7 +256,8 @@ export function stands(
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
   const timber = forest ? species.map((name, i) => layer(name, 6, i === 5 ? 6 : i)) : []
 
-  const mediumTrees = cascade
+  // Portraits take over where the near trees end.
+  const mediumTrees = cascade && !album
     ? species.slice(0, 4).map((name, i) => layer(name + ' boughs', 6.5, i))
     : []
   let canopyKey = ''
@@ -484,6 +493,7 @@ export function stands(
       for (const buffer of streams) buffer.dispose()
       elevation.dispose()
       atlas.dispose()
+      album?.dispose()
       shoots.dispose()
       cover.dispose()
       shadows.dispose()

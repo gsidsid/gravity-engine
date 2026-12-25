@@ -1,3 +1,5 @@
+import { pipelineOf } from '../light/pipeline'
+import { response, surfaceOutputs } from '../light/glsl'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
 import type { Scene } from '@babylonjs/core/scene'
@@ -67,6 +69,10 @@ void main(){
 
 const fragmentSource = `
 precision highp float;
+#ifdef LUMEN
+${surfaceOutputs}
+${response}
+#endif
 varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 uniform sampler2D marks;
@@ -212,7 +218,12 @@ void main(){
   base*=atlas*atlas;
   if(kind>3.5){
     float signal=kind>5.5?.24+beacon*1.35:1.;
+    #ifdef LUMEN
+      gl_FragColor=vec4(pack(base*signal*4.),0.);
+      lumenSurface(N,vec3(.1),.4,0.,1.,1.,1.,0.);
+    #else
     gl_FragColor=vec4(sqrt(max(vec3(0.),base))*signal,1.);
+    #endif
     return;
   }
   float scale=.32;
@@ -230,7 +241,13 @@ void main(){
   }
   if(kind>3.5){
     float k=kind>5.5?.56+.8*beacon:(kind>4.5?.69+power*.73:1.);
-    gl_FragColor=vec4(base*k,1.);return;
+    #ifdef LUMEN
+      gl_FragColor=vec4(pack(pow(base,vec3(2.2))*k*k*6.),0.);
+      lumenSurface(N,vec3(.1),.3,0.,1.,1.,1.,1.);
+    #else
+    gl_FragColor=vec4(base*k,1.);
+    #endif
+    return;
   }
   base=pow(base,vec3(2.2));
   float scale=1.;
@@ -401,6 +418,10 @@ void main(){
   }
   float microShadow=sat(dot(N,normalize(key))+.18+ao);
   vec3 c=indirect*ao+bounce+direct*(.51+.32*ao)*(.69+.31*microShadow)+specular*mix(.217,1.,ao);
+#ifdef LUMEN
+  // The light stage supplies sun, sky and reflections. Keep the lamps.
+  c=vec3(0.);
+#endif
 #ifdef STATION
   float radius=length(local.xy);
   c+=vec3(.18,.237,.299)*base*max(0.,N.z)*ao*(.18+.82*pow(sat(dot(N,normalize(vec3(.132,.61,.534)))),3.));
@@ -422,7 +443,9 @@ void main(){
   // and suppress it inside a blocked pressure well.
   float grazing=sq(1.-nv)*(1.-nv)*(1.-.43*rough)*ao;
   float glint=smoothstep(-.124,.421,dot(normalize(key),N));
+#ifndef LUMEN
   c+=grazing*(.182*sky+.109*keyTint*glint*sunVisibility+.145*env);
+#endif
   float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
   float trace=lamp(side,vec3(-9.65,4.381,6.34),.363);
   vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
@@ -450,6 +473,22 @@ void main(){
   if(kind>1.5&&kind<2.5)c=mix(c,vec3(1.39,.695,.142)*dot(c,vec3(.49,.425,.085)),.47);
 
 #endif
+#ifdef LUMEN
+  {
+    float kindOut=1.,frame=1.;
+    vec3 albedo=clamp(base,0.,.92);
+    if(kind>2.5){kindOut=2.;albedo=vec3(.01,.013,.016);rough=kind<3.125?.02:.12;metal=0.;}
+    if(kind>1.5&&kind<2.5){metal=.95;albedo=clamp(base,0.,1.)*vec3(1.,.82,.5);}
+    #ifdef STATION
+      frame=0.;
+    #endif
+    vec3 nx=dFdx(N),ny=dFdy(N);
+    rough=sqrt(sqrt(clamp(pow(rough,4.)+min(.18,.25*(dot(nx,nx)+dot(ny,ny))),0.,1.)));
+    gl_FragColor=vec4(pack(max(c,vec3(0.))*.6),0.);
+    lumenSurface(N,albedo,rough,metal,1.,mix(.5,1.,ao),kindOut,frame);
+    return;
+  }
+#endif
   // A continuous highlight shoulder retains hot metallic detail in LDR.
   c=max(c,vec3(.0009));
   c=c/(1.+max(c-.735,vec3(0.)));
@@ -465,7 +504,7 @@ export function hardware(scene: Scene, name: string, pixels: Uint8Array, station
       attributes: ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer'],
       uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal'],
       samplers: ['marks'],
-      defines: station ? ['STATION'] : [],
+      defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
   )
   const marks = RawTexture.CreateRGBATexture(

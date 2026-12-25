@@ -13,9 +13,12 @@ import { castShadows, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { stands } from './stands'
 import { coverExtent } from './scatter'
-import { relief, gradients } from './relief'
+import { relief, gradients, skin } from './relief'
 import { bedSize, woodlandSoil } from './duff'
-import { vertexSource, fragmentSource } from './slopes'
+import * as slopeSource from './slopes'
+import * as groundSource from './ground'
+import { pipelineOf } from '../light/pipeline'
+import { ground } from '../light/ground'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -67,8 +70,9 @@ export function createLand(scene: Scene, data: LandData) {
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
   const size = 512
   const veins = relief(data.seed, size)
+  const rays = !!pipelineOf(scene)
   const gradientsMap = RawTexture.CreateRGBATexture(
-    gradients(veins, size),
+    rays ? skin(veins, size) : gradients(veins, size),
     size,
     size,
     scene,
@@ -168,7 +172,7 @@ export function createLand(scene: Scene, data: LandData) {
     const slopes = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource },
+      rays ? ground(groundSource) : { vertexSource: slopeSource.vertexSource, fragmentSource: slopeSource.fragmentSource },
       {
         ...common,
         defines: [
@@ -180,10 +184,9 @@ export function createLand(scene: Scene, data: LandData) {
         uniforms,
         samplers: [
           ...common.samplers,
-          'relief',
+          ...(rays ? ['skin'] : ['relief', 'reliefNormal']),
           'cover',
           'shadows',
-          'reliefNormal',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -198,8 +201,10 @@ export function createLand(scene: Scene, data: LandData) {
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
-    slopes.setTexture('relief', tile).setTexture('cover', growth.cover).setFloat('extent', coverExtent)
-    slopes.setTexture('shadows', growth.shadows).setTexture('reliefNormal', gradientsMap)
+    slopes.setTexture('cover', growth.cover).setFloat('extent', coverExtent)
+    slopes.setTexture('shadows', growth.shadows)
+    if (rays) slopes.setTexture('skin', gradientsMap)
+    else slopes.setTexture('relief', tile).setTexture('reliefNormal', gradientsMap)
     return slopes
   }
   const slopes = geology('Mountain ecology')
