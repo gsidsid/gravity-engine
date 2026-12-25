@@ -31,15 +31,16 @@ try {
     }
     await page.evaluate(async s => {
       const scene = __scene
-      let node
+      let node, held
       Object.defineProperty(window, '__lens', { configurable: true, get() {
+        if (held) return held
         node ??= s.craft ? scene.meshes.find(m => m.name.startsWith(s.craft)) : scene.meshes.find(m => m.name.includes('launch facilities')) ?? __light?.frame.site
         if (s.site) node = __light?.frame.site
         if (!node) return
         if (s.parcel !== undefined) {
           const m = node._thinInstanceDataStorage.matrixData, w = node.computeWorldMatrix(true), M = w.constructor.FromArray(m, 16 * s.parcel).multiply(w).m
           const at = p => [0,1,2].map(i => p[0]*M[i]+p[1]*M[4+i]+p[2]*M[8+i]+M[12+i])
-          return { eye: at(s.eye), at: at(s.at), fov: s.fov }
+          return (held = { eye: at(s.eye), at: at(s.at), fov: s.fov })
         }
         const m = node.computeWorldMatrix(true).m
         const at = p => [0,1,2].map(i => p[0]*m[i]+p[1]*m[4+i]+p[2]*m[8+i]+m[12+i])
