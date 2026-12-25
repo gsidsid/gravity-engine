@@ -1,0 +1,390 @@
+//! Regions of one world, each with its own writer thread, clock and saved history. The
+//! first region is the sky. Its clock is the time of the universe, and it holds every
+//! entity that needs no slower one.
+//!
+//! One task starts and ends regions, one order at a time. Entities change regions through
+//! a passage in the database, so a server that ends at any moment loses and doubles none.
+use super::*;
+use gravity_store::Key;
+use std::sync::RwLock;
+use tokio::sync::watch::{Receiver, Sender};
+
+/// Where the pilots of a region and the other regions find it.
+pub(super) struct Region<M: Model> {
+    pub domain: String,
+    pub tx: mpsc::Sender<Queued<M>>,
+    pub view: Receiver<Arc<View<M>>>,
+}
+impl<M: Model> Region<M> {
+    pub fn enqueue(&self, stats: &Counters, body: Ingress<M>) -> Result<()> {
+        let received = Instant::now();
+        self.tx
+            .try_send(Queued { received, body })
+            .map_err(|refused| match refused {
+                mpsc::error::TrySendError::Full(_) => {
+                    stats.rejected.add(1);
+                    End::Busy.into()
+                }
+                mpsc::error::TrySendError::Closed(_) => End::Stopping.into(),
+            })
+    }
+}
+/// All open regions, the sky first.
+pub(super) type Open<M> = Arc<Vec<Arc<Region<M>>>>;
+
+/// The time of the universe on this machine's clock. Only the sky's writer moves it.
+pub(super) struct Time(RwLock<(Instant, i64)>);
+impl Time {
+    pub fn new(start: Instant, origin: i64) -> Self {
+        Self(RwLock::new((start, origin)))
+    }
+    pub fn set(&self, start: Instant, origin: i64) {
+        *self.0.write().unwrap() = (start, origin);
+    }
+    pub fn at(&self, when: Instant) -> i64 {
+        let (start, origin) = *self.0.read().unwrap();
+        let after = when.saturating_duration_since(start).as_micros() as i64;
+        let before = start.saturating_duration_since(when).as_micros() as i64;
+        origin + after - before
+    }
+    /// When the universe reaches or reached this time, if this machine ran then.
+    pub fn when(&self, at_us: i64) -> Option<Instant> {
+        let (start, origin) = *self.0.read().unwrap();
+        let span = Duration::from_micros(at_us.abs_diff(origin));
+        if at_us >= origin {
+            start.checked_add(span)
+        } else {
+            start.checked_sub(span)
+        }
+    }
+}
+/// What a writer has to know about the region it runs.
+pub(super) struct Post {
+    pub sky: bool,
+    pub time: Arc<Time>,
+    /// How far the clock of this region is behind that of the universe.
+    pub lag_us: i64,
+    /// Counts entities that have entered a region, so that their pilots follow them.
+    pub entered: Arc<Sender<u64>>,
+}
+
+enum Order {
+    Split(Vec<u64>, oneshot::Sender<Result<String>>),
+    Merge(String, oneshot::Sender<Result<()>>),
+}
+/// Moves entities between the regions of a running server.
+#[derive(Clone)]
+pub struct Control(mpsc::Sender<Order>);
+/// The other end of a [`Control`], for [`run_regions`].
+pub struct Orders(mpsc::Receiver<Order>);
+pub fn control() -> (Control, Orders) {
+    let (tx, rx) = mpsc::channel(16);
+    (Control(tx), Orders(rx))
+}
+impl Control {
+    /// Gives these entities of the sky a region of their own and returns its name. It
+    /// fails, and changes nothing, while one of them is in contact.
+    pub async fn split(&self, ids: Vec<u64>) -> Result<String> {
+        let (tx, rx) = oneshot::channel();
+        self.0
+            .send(Order::Split(ids, tx))
+            .await
+            .ok()
+            .context(GONE)?;
+        rx.await.context(GONE)?
+    }
+    /// Puts everything in this region back into the sky, at the sky's time.
+    pub async fn merge(&self, domain: &str) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        let order = Order::Merge(domain.into(), tx);
+        self.0.send(order).await.ok().context(GONE)?;
+        rx.await.context(GONE)?
+    }
+}
+const GONE: &str = "the server has stopped";
+
+struct Running {
+    exit: oneshot::Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+/// Starts and ends the regions besides the sky.
+pub(super) struct Hub<A: Adapter> {
+    pub pool: gravity_store::Pool,
+    pub universe: String,
+    pub adapter: A,
+    pub settings: Settings,
+    pub stats: Arc<Counters>,
+    pub time: Arc<Time>,
+    pub open: Sender<Open<A::Simulation>>,
+    pub entered: Arc<Sender<u64>>,
+    /// The end of a writer that nobody asked to end.
+    pub failed: mpsc::UnboundedSender<anyhow::Error>,
+    running: BTreeMap<String, Running>,
+}
+impl<A: Adapter> Hub<A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        pool: gravity_store::Pool,
+        universe: String,
+        adapter: A,
+        settings: &Settings,
+        stats: Arc<Counters>,
+        time: Arc<Time>,
+        open: Sender<Open<A::Simulation>>,
+        entered: Arc<Sender<u64>>,
+        failed: mpsc::UnboundedSender<anyhow::Error>,
+    ) -> Self {
+        Self {
+            pool,
+            universe,
+            adapter,
+            // These two are about a whole run, which the sky counts.
+            settings: Settings {
+                stop_at_tick: None,
+                measure: None,
+                ..settings.clone()
+            },
+            stats,
+            time,
+            open,
+            entered,
+            failed,
+            running: BTreeMap::new(),
+        }
+    }
+    fn sky(&self) -> Arc<Region<A::Simulation>> {
+        self.open.borrow()[0].clone()
+    }
+    /// Opens the regions that were open when the last server ended, each at its own time.
+    pub async fn reopen(&mut self) -> Result<()> {
+        let sky_us = self.sky().view.borrow().state.now;
+        for domain in gravity_store::regions(&self.pool, &self.universe).await? {
+            let key = Key::new(&self.universe, &domain)?;
+            let mut journal =
+                Journal::<A::Simulation>::resume(self.pool.clone(), key, self.adapter.rules())
+                    .await?;
+            if journal.state().model.members().is_empty() && journal.waiting().await?.is_empty() {
+                // The last server ended just before it could close this one.
+                gravity_store::close_region(&self.pool, &self.universe, &domain).await?;
+                continue;
+            }
+            if journal.state().tick > 0 {
+                journal.commit(&[Input::Resume]).await?;
+            }
+            let lag = sky_us - journal.state().now;
+            self.start(journal, lag.max(0)).await?;
+        }
+        Ok(())
+    }
+    async fn start(&mut self, journal: Journal<A::Simulation>, lag_us: i64) -> Result<()> {
+        let domain = journal.key().domain.clone();
+        let post = Post {
+            sky: false,
+            time: self.time.clone(),
+            lag_us,
+            entered: self.entered.clone(),
+        };
+        let (tx, rx) = mpsc::channel(1024);
+        let (publish, view) = watch::channel(Arc::new(opening(&journal, lag_us).await?));
+        let (exit, exits) = oneshot::channel();
+        let failed = self.failed.clone();
+        let (settings, stats) = (self.settings.clone(), self.stats.clone());
+        let ended = domain.clone();
+        let thread = spawn(
+            journal,
+            settings,
+            stats,
+            rx,
+            publish,
+            exits,
+            post,
+            move |r| {
+                if let Err(error) = r {
+                    let _ = failed.send(error.context(format!("region {ended} stopped")));
+                }
+            },
+        )?;
+        self.running
+            .insert(domain.clone(), Running { exit, thread });
+        self.open.send_modify(|open| {
+            Arc::make_mut(open).push(Arc::new(Region { domain, tx, view }));
+        });
+        Ok(())
+    }
+    pub async fn obey(mut self, orders: Option<Orders>, mut exit: oneshot::Receiver<()>) {
+        let mut orders = orders.map(|o| o.0);
+        loop {
+            let next = async {
+                match &mut orders {
+                    Some(orders) => orders.recv().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let order = tokio::select! {
+                _ = &mut exit => break,
+                order = next => order,
+            };
+            match order {
+                Some(Order::Split(ids, done)) => _ = done.send(self.split(ids).await),
+                Some(Order::Merge(domain, done)) => _ = done.send(self.merge(&domain).await),
+                // Nobody can ask for anything any more.
+                None => orders = None,
+            }
+        }
+        for (_, region) in std::mem::take(&mut self.running) {
+            let _ = region.exit.send(());
+            let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
+        }
+    }
+    async fn split(&mut self, mut ids: Vec<u64>) -> Result<String> {
+        ids.sort_unstable();
+        ids.dedup();
+        let sky = self.sky();
+        let view = sky.view.borrow().clone();
+        view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
+        let model = view.state.model.region(view.state.now, &ids);
+        let world = Domain::new(
+            view.state.now,
+            view.state.hz,
+            model.map_err(anyhow::Error::msg)?,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let domain = format!("region.{}", token());
+        let key = Key::new(&self.universe, &domain)?;
+        let rules = self.adapter.rules().to_owned();
+        let journal = Journal::region(self.pool.clone(), key, &rules, world).await?;
+        self.start(journal, 0).await?;
+        let moved = self.pass(&sky, Some(ids), &domain).await;
+        if moved.is_err() {
+            self.close(&domain).await?;
+        }
+        moved.map(|_| domain)
+    }
+    async fn merge(&mut self, domain: &str) -> Result<()> {
+        let sky = self.sky();
+        let region = self
+            .open
+            .borrow()
+            .iter()
+            .skip(1)
+            .find(|r| r.domain == domain)
+            .cloned();
+        let region = region.context("no such region")?;
+        self.pass(&region, None, &sky.domain).await?;
+        self.close(domain).await
+    }
+    /// Sends entities on their way and returns when they have entered.
+    async fn pass(
+        &self,
+        from: &Region<A::Simulation>,
+        ids: Option<Vec<u64>>,
+        target: &str,
+    ) -> Result<()> {
+        let to = self
+            .open
+            .borrow()
+            .iter()
+            .find(|r| r.domain == target)
+            .cloned();
+        let to = to.context("no such region")?;
+        let (left_tx, left) = oneshot::channel();
+        let depart = Ingress::Depart {
+            ids,
+            target: target.into(),
+            done: left_tx,
+        };
+        from.enqueue(&self.stats, depart)?;
+        if left.await.context(GONE)?? {
+            let (tx, entered) = oneshot::channel();
+            to.enqueue(&self.stats, Ingress::Expect(tx))?;
+            entered.await.context(GONE)?;
+        }
+        Ok(())
+    }
+    async fn close(&mut self, domain: &str) -> Result<()> {
+        let region = self
+            .open
+            .borrow()
+            .iter()
+            .find(|r| r.domain == domain)
+            .cloned();
+        self.open
+            .send_modify(|open| Arc::make_mut(open).retain(|r| r.domain != domain));
+        self.entered.send_modify(|n| *n += 1);
+        if let Some(region) = region {
+            // Its pilots have followed their craft. Let the last of them leave.
+            let mut view = region.view.clone();
+            let _ = timeout(TIMEOUT, view.wait_for(|v| v.sessions.is_empty())).await;
+        }
+        if let Some(region) = self.running.remove(domain) {
+            let _ = region.exit.send(());
+            tokio::task::spawn_blocking(|| region.thread.join())
+                .await?
+                .map_err(|_| anyhow::anyhow!("writer panic"))?;
+        }
+        gravity_store::close_region(&self.pool, &self.universe, domain).await
+    }
+}
+/// The view of a region before its first step on this server.
+pub(super) async fn opening<M: Model>(journal: &Journal<M>, lag_us: i64) -> Result<View<M>> {
+    let mut history = BTreeMap::new();
+    for actor in journal.state().cursors.keys() {
+        let rows = journal.recent(*actor, 64).await?;
+        if !rows.is_empty() {
+            history.insert(*actor, VecDeque::from(rows));
+        }
+    }
+    Ok(View {
+        state: journal.state().clone(),
+        history,
+        sessions: Default::default(),
+        fence: journal.fence() as u64,
+        universe_us: journal.state().now + lag_us,
+        rate: 1.,
+    })
+}
+/// Runs the writer of one region on a thread of its own.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn<M: Model>(
+    journal: Journal<M>,
+    settings: Settings,
+    stats: Arc<Counters>,
+    rx: mpsc::Receiver<Queued<M>>,
+    publish: Sender<Arc<View<M>>>,
+    exit: oneshot::Receiver<()>,
+    post: Post,
+    done: impl FnOnce(Result<()>) + Send + 'static,
+) -> Result<std::thread::JoinHandle<()>> {
+    let rt = tokio::runtime::Handle::current();
+    Ok(std::thread::Builder::new()
+        .name("gravity-writer".into())
+        .spawn(move || {
+            // Pilots learn that the writer ended when the last sender is gone. Log the
+            // cause first, because the process may not live long after that.
+            let last = publish.clone();
+            let run = writer::run(journal, settings, stats, rx, publish, exit, post);
+            let result = rt.block_on(run);
+            if let Err(error) = &result {
+                tracing::error!("writer stopped: {error:#}");
+            }
+            drop(last);
+            done(result);
+        })?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_time_of_the_universe_runs_both_ways() {
+        let start = Instant::now();
+        let time = Time::new(start, 1_000_000);
+        let later = start + Duration::from_millis(250);
+        assert_eq!(time.at(later), 1_250_000);
+        assert_eq!(time.when(1_250_000), Some(later));
+        assert_eq!(time.at(time.when(990_000).unwrap()), 990_000);
+        // The sky gave a slow step 40 ms.
+        time.set(start + Duration::from_millis(40), 1_000_000);
+        assert_eq!(time.at(later), 1_210_000);
+    }
+}

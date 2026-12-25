@@ -43,6 +43,9 @@ mod end;
 mod gate;
 use end::End;
 mod operator;
+mod regions;
+pub use regions::{Control, Orders, control};
+use regions::{Hub, Open, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -272,13 +275,36 @@ struct View<M> {
     history: BTreeMap<Actor, VecDeque<Event>>,
     sessions: BTreeMap<Actor, String>,
     fence: u64,
+    /// The time of the universe when this state was due.
+    universe_us: i64,
+    /// How fast the clock of this region runs, where 1 is as fast as the universe.
+    rate: f64,
+}
+impl<M: Model> View<M> {
+    fn seen(&self, sky: bool) -> Seen<'_, M> {
+        Seen {
+            state: &self.state,
+            universe_us: self.universe_us,
+            rate: self.rate,
+            sky,
+        }
+    }
 }
 enum Ingress<M: Model> {
-    Join(Session),
+    /// The flag is set for a pilot who comes from another region of this server.
+    Join(Session, bool),
     Leave(Session),
     Action(Request<M::Action>, oneshot::Sender<Receipt>),
     Sample(Sample<M::Control>),
     Lookup(Session, String, oneshot::Sender<Option<Receipt>>),
+    /// Send these entities, or all, to another region. Answers whether there were any.
+    Depart {
+        ids: Option<Vec<u64>>,
+        target: String,
+        done: oneshot::Sender<Result<bool>>,
+    },
+    /// Something is on its way here. Answers when all of it has entered.
+    Expect(oneshot::Sender<()>),
 }
 struct Queued<M: Model> {
     received: Instant,
@@ -293,22 +319,16 @@ struct App<A: Adapter> {
     capacity: Arc<Semaphore>,
     tx: mpsc::Sender<Queued<A::Simulation>>,
     view: watch::Receiver<Arc<View<A::Simulation>>>,
+    regions: watch::Receiver<Open<A::Simulation>>,
+    entered: watch::Receiver<u64>,
     stats: Arc<Counters>,
 }
 impl<A: Adapter> App<A> {
-    fn enqueue(&self, body: Ingress<A::Simulation>) -> Result<()> {
-        self.tx
-            .try_send(Queued {
-                received: Instant::now(),
-                body,
-            })
-            .map_err(|refused| match refused {
-                mpsc::error::TrySendError::Full(_) => {
-                    self.stats.rejected.add(1);
-                    End::Busy.into()
-                }
-                mpsc::error::TrySendError::Closed(_) => End::Stopping.into(),
-            })
+    /// The region that holds this pilot's own entity, if any does.
+    fn home(&self, actor: Actor) -> Option<Arc<Region<A::Simulation>>> {
+        let open = self.regions.borrow().clone();
+        let here = |r: &&Arc<Region<_>>| self.adapter.home(&r.view.borrow().state, actor);
+        open.iter().find(here).cloned()
     }
     fn origin<'a>(&self, headers: &'a HeaderMap) -> Option<&'a str> {
         let s = headers.get(header::ORIGIN)?.to_str().ok()?;
@@ -429,16 +449,36 @@ fn stop_signal() -> Result<impl Future<Output = ()>> {
     })
 }
 /// Serves one world until its stop tick, a stop signal or a failure. A signal stops new
-/// work, then waits for the last commit and for committed events to be delivered.
+/// work, then waits for the last commit and for committed events to be delivered. Regions
+/// that were open when the world was saved go on, each at its own time.
 ///
 /// The optional operator listener answers `GET /healthz`, `/readyz` and `/metrics`.
 pub async fn run<A: Adapter>(
     listeners: impl Into<Listeners>,
-    mut journal: Journal<A::Simulation>,
+    journal: Journal<A::Simulation>,
     adapter: A,
     settings: Settings,
 ) -> Result<()> {
-    let Listeners { pilots, operator } = listeners.into();
+    serve(listeners.into(), journal, adapter, settings, None).await
+}
+/// Like [`run`], for a world that can be divided into regions while it runs.
+pub async fn run_regions<A: Adapter>(
+    listeners: impl Into<Listeners>,
+    journal: Journal<A::Simulation>,
+    adapter: A,
+    settings: Settings,
+    orders: Orders,
+) -> Result<()> {
+    serve(listeners.into(), journal, adapter, settings, Some(orders)).await
+}
+async fn serve<A: Adapter>(
+    listeners: Listeners,
+    mut journal: Journal<A::Simulation>,
+    adapter: A,
+    settings: Settings,
+    orders: Option<Orders>,
+) -> Result<()> {
+    let Listeners { pilots, operator } = listeners;
     let operator_ip = operator.as_ref().map(TcpListener::local_addr).transpose()?;
     settings.check(pilots.local_addr()?.ip(), operator_ip.map(|a| a.ip()))?;
     ensure!(journal.rules() == adapter.rules(), "server settings");
@@ -457,20 +497,31 @@ pub async fn run<A: Adapter>(
             return Ok(());
         }
     }
-    let mut history = BTreeMap::new();
-    for actor in journal.state().cursors.keys() {
-        let rows = journal.recent(*actor, 64).await?;
-        history.insert(*actor, VecDeque::from(rows));
-    }
     let (tx, rx) = mpsc::channel(1024);
-    let initial = View {
-        state: journal.state().clone(),
-        history,
-        sessions: Default::default(),
-        fence: journal.fence() as u64,
-    };
-    let (publish, view) = watch::channel(Arc::new(initial));
+    let (publish, view) = watch::channel(Arc::new(regions::opening(&journal, 0).await?));
     let stats = Arc::new(Counters::default());
+    let time = Arc::new(Time::new(Instant::now(), journal.state().now));
+    let (enter, entered) = watch::channel(0);
+    let entered_tx = Arc::new(enter);
+    let sky = Region {
+        domain: journal.key().domain.clone(),
+        tx: tx.clone(),
+        view: view.clone(),
+    };
+    let (open, regions) = watch::channel(Arc::new(vec![Arc::new(sky)]));
+    let (failed, mut failures) = mpsc::unbounded_channel();
+    let mut hub = Hub::new(
+        journal.pool().clone(),
+        journal.key().universe.clone(),
+        adapter.clone(),
+        &settings,
+        stats.clone(),
+        time.clone(),
+        open,
+        entered_tx.clone(),
+        failed,
+    );
+    hub.reopen().await?;
     let app = Arc::new(App {
         adapter,
         settings: settings.clone(),
@@ -480,6 +531,8 @@ pub async fn run<A: Adapter>(
         capacity: Arc::new(Semaphore::new(settings.max_sessions)),
         tx,
         view,
+        regions,
+        entered,
         stats: stats.clone(),
     });
     let router = Router::new()
@@ -499,23 +552,25 @@ pub async fn run<A: Adapter>(
     let _operator = operator.map(|listener| watch.clone().serve(listener));
     let (done_tx, done_rx) = oneshot::channel();
     let (exit_tx, exit_rx) = oneshot::channel();
-    let rt = tokio::runtime::Handle::current();
-    let join = std::thread::Builder::new()
-        .name("gravity-writer".into())
-        .spawn(move || {
-            // Pilots learn that the writer ended when the last sender is gone. Log the
-            // cause first, because the process may not live long after that.
-            let last = publish.clone();
-            let result = rt.block_on(writer::run(journal, settings, stats, rx, publish, exit_rx));
-            if let Err(error) = &result {
-                tracing::error!("writer stopped: {error:#}");
-            }
-            drop(last);
-            let _ = done_tx.send(result);
-        })?;
+    let post = Post {
+        sky: true,
+        time,
+        lag_us: 0,
+        entered: entered_tx,
+    };
+    let join = regions::spawn(journal, settings, stats, rx, publish, exit_rx, post, |r| {
+        let _ = done_tx.send(r);
+    })?;
+    let (hub_exit, hub_exits) = oneshot::channel();
+    let hub = tokio::spawn(hub.obey(orders, hub_exits));
     let mut done = done_rx;
     let result = tokio::select! {
         result=&mut done=>result.context("writer exited")?,
+        // A world can't go on without one of its regions.
+        Some(error)=failures.recv()=>{
+            let _=exit_tx.send(());
+            done.await??;Err(error)
+        }
         result=axum::serve(gate,router.into_make_service_with_connect_info::<gate::Pass>())=>{
             let _=exit_tx.send(());
             done.await??;Ok(result?)
@@ -527,6 +582,8 @@ pub async fn run<A: Adapter>(
         }
     };
     join.join().map_err(|_| anyhow::anyhow!("writer panic"))?;
+    let _ = hub_exit.send(());
+    let _ = hub.await;
     // Every pilot holds a permit until the socket is closed. Give them time to say why.
     let _ = timeout(end::PARTING * 2, capacity.acquire_many(sockets)).await;
     result

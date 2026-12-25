@@ -1,8 +1,9 @@
 //! The combined profile is an optional composition. The smaller wire and
 //! database packages compile without Rapier or this application root.
 use crate::*;
-use gravity_coupling::{Physical, fixture, traffic::Survey};
+use gravity_coupling::{Physical, Region, fixture, traffic::Survey};
 use gravity_spatial::canonical;
+use gravity_transport::Seen;
 use serde_json::{Value, json};
 
 pub const ENGINEERING: &str = "engineering.v1";
@@ -142,6 +143,34 @@ impl Adapter for Combined {
         let fleet = &world.model.fleet;
         let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
         Ok(with_systems(view, &world.model, actor))
+    }
+    fn home(&self, world: &Domain<Physical>, actor: Actor) -> bool {
+        world.model.fleet.subject(actor).is_some()
+    }
+    fn look(
+        &self,
+        own: Seen<Physical>,
+        others: &[Seen<Physical>],
+        actor: Actor,
+        ahead: bool,
+    ) -> Result<Sections> {
+        fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
+            Region {
+                world: &s.state.model,
+                universe_us: s.universe_us,
+                rate: s.rate,
+                sky: s.sky,
+            }
+        }
+        let (state, own) = (own.state, region(&own));
+        let mut outside = std::collections::BTreeMap::new();
+        for other in others {
+            outside.extend(own.sees(&region(other)).map_err(anyhow::Error::msg)?);
+        }
+        let cap = if ahead { IN_SIGHT } else { 10 };
+        let fleet = &state.model.fleet;
+        let view = survey_among(fleet, state.now, &state.leases, actor, cap, &outside)?;
+        Ok(with_systems(view, &state.model, actor))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)

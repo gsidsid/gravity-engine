@@ -3,6 +3,7 @@
 use super::*;
 use gravity_authority::MAX_INPUTS;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Write;
 /// Prints one line for the operator. `println!` panics once nobody reads the output any
 /// more, for example after a supervisor is gone. The world runs on without its lines.
@@ -78,6 +79,8 @@ struct Pace {
     given: Duration,
     /// The last tick that needed more time, while the world is slow.
     slow: Option<u64>,
+    /// The mean time between two ticks lately, in seconds.
+    mean: f64,
 }
 impl Pace {
     fn new(hz: u32) -> Self {
@@ -88,7 +91,14 @@ impl Pace {
             tick: Duration::from_secs(1) / hz,
             given: Duration::ZERO,
             slow: None,
+            mean: 1. / f64::from(hz),
         }
+    }
+    /// How fast the clock runs, from what the last ticks were given.
+    fn rate(&mut self, more: Duration) -> f64 {
+        let tick = self.tick.as_secs_f64();
+        self.mean += ((tick + more.as_secs_f64()) - self.mean) * 0.1;
+        (tick / self.mean).min(1.)
     }
     /// Account for one pass of the loop, of which `step` was simulation.
     fn worked(&mut self, pass: Duration, step: Duration) {
@@ -134,6 +144,94 @@ impl Pace {
         })
     }
 }
+type Leaving = (Option<Vec<u64>>, String, oneshot::Sender<Result<bool>>);
+/// Entities on their way out of this region and into it. Each step takes one group,
+/// checked against the state it starts from. One that can't go now must not stop a world.
+struct Crossing<M: Model> {
+    leaving: VecDeque<Leaving>,
+    /// Something may wait in the database that is not in `waiting`.
+    look: bool,
+    waiting: VecDeque<(String, Vec<u8>)>,
+    expected: Vec<oneshot::Sender<()>>,
+    /// What left and has not come back. Its pilots may not have noticed yet.
+    gone: BTreeSet<u64>,
+    /// Sessions that ended while their leases were on the way.
+    orphans: Vec<gravity_authority::Sealed<M>>,
+}
+impl<M: Model> Default for Crossing<M> {
+    fn default() -> Self {
+        Self {
+            leaving: VecDeque::new(),
+            look: true,
+            waiting: VecDeque::new(),
+            expected: vec![],
+            gone: BTreeSet::new(),
+            orphans: vec![],
+        }
+    }
+}
+impl<M: Model> Crossing<M> {
+    /// Adds at most one passage to a step, always as its last input. For a group that
+    /// leaves with this step, returns who waits to hear of it.
+    async fn next(
+        &mut self,
+        journal: &Journal<M>,
+        inputs: &mut Vec<gravity_authority::Sealed<M>>,
+    ) -> Result<Option<oneshot::Sender<Result<bool>>>> {
+        if std::mem::take(&mut self.look) {
+            self.waiting = journal.waiting().await?.into();
+            if self.waiting.is_empty() {
+                self.entered();
+            }
+        }
+        let state = journal.state();
+        if let Some((passage, cargo)) = self.waiting.pop_front() {
+            match state.may_arrive(&cargo) {
+                Ok(()) => {
+                    inputs.push(Input::Arrive { passage, cargo });
+                    return Ok(None);
+                }
+                // Try it again in the next step, after the others.
+                Err(_) => self.waiting.push_back((passage, cargo)),
+            }
+        }
+        let Some((ids, target, done)) = self.leaving.pop_front() else {
+            return Ok(None);
+        };
+        // Whoever holds the slow clock sets the way. The first region goes to a region
+        // by that region's orbit, and a region goes anywhere by its own.
+        let (ids, guide) = match ids {
+            Some(ids) => (ids, false),
+            None => (state.model.members(), true),
+        };
+        let asked = |i: &gravity_authority::Sealed<M>| matches!(i, Input::Command(c) if ids.contains(&c.order.slot.entity));
+        if inputs.iter().any(asked) {
+            // Its pilot has just asked for something. Do that here first.
+            let ids = (!guide).then_some(ids);
+            self.leaving.push_front((ids, target, done));
+        } else if ids.is_empty() {
+            let _ = done.send(Ok(false));
+        } else if let Err(error) = state.may_depart(&ids) {
+            let _ = done.send(Err(anyhow::Error::msg(error)));
+        } else {
+            inputs.push(Input::Depart {
+                passage: token(),
+                target,
+                ids,
+                guide,
+            });
+            return Ok(Some(done));
+        }
+        Ok(None)
+    }
+    fn entered(&mut self) {
+        if self.waiting.is_empty() && !self.look {
+            for done in self.expected.drain(..) {
+                let _ = done.send(());
+            }
+        }
+    }
+}
 pub(super) async fn run<M: Model>(
     mut journal: Journal<M>,
     settings: Settings,
@@ -141,15 +239,26 @@ pub(super) async fn run<M: Model>(
     mut rx: mpsc::Receiver<Queued<M>>,
     publish: watch::Sender<Arc<View<M>>>,
     mut exit: oneshot::Receiver<()>,
+    post: Post,
 ) -> Result<()> {
-    let mut sessions = BTreeMap::new();
+    let mut sessions = BTreeMap::<Actor, String>::new();
+    let mut crossing = Crossing::<M>::default();
     let mut history = publish.borrow().history.clone();
-    let mut start = Instant::now();
+    let origin = journal.state().now;
+    // A new region was made for a moment that has just passed. It catches that up.
+    let mut start = if post.sky {
+        Instant::now()
+    } else {
+        let due = post.time.when(origin + post.lag_us);
+        due.context("region clock out of range")?
+    };
+    if post.sky {
+        post.time.set(start, origin);
+    }
     let mut last_hold = None;
     let mut pace = Pace::new(journal.state().hz);
     let mut sudden = false;
     let mut last = None;
-    let origin = journal.state().now;
     let mut metrics = Interval::default();
     let mut timings = Timings::default();
     let mut dirty = true;
@@ -210,6 +319,15 @@ pub(super) async fn run<M: Model>(
         start = start.checked_add(more).context("pacing range exhausted")?;
         wake += more;
         behind = behind.saturating_sub(more);
+        if post.sky && !more.is_zero() {
+            post.time.set(start, origin);
+        }
+        // Everybody else sees this region at the time of the universe when a step is due.
+        let mut universe_us = post.time.at(wake);
+        if post.sky {
+            universe_us = boundary;
+        }
+        let rate = pace.rate(more);
         if let Some(slow) = pace.changed(next_tick, journal.state().hz, more) {
             notice(
                 &json!({"slow":{"world":journal.key().universe,"domain":journal.key().domain,
@@ -239,7 +357,10 @@ pub(super) async fn run<M: Model>(
                 audience: sessions.keys().copied().collect(),
             });
         }
-        for _ in 0..if stalled { 0 } else { MAX_INPUTS } {
+        inputs.append(&mut crossing.orphans);
+        // One message can add a few inputs, and a passage comes last.
+        let room = if stalled { 0 } else { MAX_INPUTS - 16 };
+        while inputs.len() < room {
             let Ok(queued) = rx.try_recv() else { break };
             let age = queued.received.elapsed().as_micros() as u64;
             if measured {
@@ -247,14 +368,29 @@ pub(super) async fn run<M: Model>(
             }
             metrics.queue.push(age);
             match queued.body {
-                Ingress::Join(session) => {
-                    if let Some(old) = sessions.insert(session.actor, session.id) {
-                        inputs.push(Input::Leave(Session {
-                            actor: session.actor,
-                            id: old,
-                        }));
-                    }
+                Ingress::Join(session, moved) => {
+                    let actor = session.actor;
                     dirty = true;
+                    // Somebody who joined while this pilot was on the way comes first.
+                    if moved && sessions.contains_key(&actor) {
+                        continue;
+                    }
+                    // A lease can have come here without the session that holds it.
+                    let leases = journal.state().leases.values();
+                    let mut old: BTreeSet<_> = leases
+                        .filter(|l| l.session.actor == actor && l.session.id != session.id)
+                        .map(|l| l.session.id.clone())
+                        .collect();
+                    old.extend(sessions.insert(actor, session.id));
+                    let leave = |id| Input::Leave(Session { actor, id });
+                    inputs.extend(old.into_iter().map(leave));
+                }
+                Ingress::Depart { ids, target, done } => {
+                    crossing.leaving.push_back((ids, target, done));
+                }
+                Ingress::Expect(done) => {
+                    crossing.look = true;
+                    crossing.expected.push(done);
                 }
                 Ingress::Leave(session) => {
                     if sessions.get(&session.actor) == Some(&session.id) {
@@ -270,6 +406,17 @@ pub(super) async fn run<M: Model>(
                     }
                     if let Some(reply) = journal.lookup(actor, &req.order).await? {
                         let _ = waiter.send(reply);
+                        continue;
+                    }
+                    if crossing.gone.contains(&req.order.slot.entity) {
+                        // It is not recorded, so the pilot can send it again there.
+                        let _ = waiter.send(Receipt {
+                            actor,
+                            id: req.order.id,
+                            at_us: boundary,
+                            earliest_us: 0,
+                            outcome: "MOVED".into(),
+                        });
                         continue;
                     }
                     let key = (actor, req.order.id.clone());
@@ -298,6 +445,10 @@ pub(super) async fn run<M: Model>(
                 }
             }
         }
+        let mut left = None;
+        if !stalled {
+            left = crossing.next(&journal, &mut inputs).await?;
+        }
         let (effects, timing) = journal.commit_timed(&inputs).await?;
         let step = Duration::from_micros(timing.simulation_us);
         committed = true;
@@ -314,6 +465,9 @@ pub(super) async fn run<M: Model>(
                 .context("pacing range exhausted")?;
             last_hold = Some(now.tick);
             pace.only_paused(Duration::ZERO);
+            if post.sky {
+                post.time.set(start, origin);
+            }
             dirty = true;
             notice(
                 &json!({"hold":{"world":journal.key().universe,"domain":journal.key().domain,
@@ -343,14 +497,36 @@ pub(super) async fn run<M: Model>(
         metrics.peak_history = metrics
             .peak_history
             .max(history.values().map(|events| events.len()).sum());
+        let entered = matches!(inputs.last(), Some(Input::Arrive { .. }));
+        dirty |= entered || left.is_some();
         if dirty || now.tick.is_multiple_of(3) {
             publish.send_replace(Arc::new(View {
                 state: now.clone(),
                 history: history.clone(),
                 sessions: sessions.clone(),
                 fence: journal.fence() as u64,
+                universe_us,
+                rate,
             }));
             dirty = false;
+        }
+        if let Some(done) = left {
+            let _ = done.send(Ok(true));
+        }
+        if let Some(Input::Depart { ids, .. }) = inputs.last() {
+            crossing.gone.extend(ids);
+        }
+        if entered {
+            crossing.entered();
+            let here = now.model.members();
+            crossing.gone.retain(|id| !here.contains(id));
+            // A pilot who joined here again no longer has the session of this lease.
+            let replaced = now.leases.values().map(|l| &l.session).filter(|s| {
+                let current = sessions.get(&s.actor);
+                current.is_some_and(|id| *id != s.id)
+            });
+            crossing.orphans = replaced.cloned().map(Input::Leave).collect();
+            post.entered.send_modify(|n| *n += 1);
         }
         for (waiter, reply) in waiters.into_iter().zip(effects.receipts) {
             let _ = waiter.send(reply);
