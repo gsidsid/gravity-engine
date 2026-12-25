@@ -1,4 +1,4 @@
-import { clearance, clamp, lattice, random, smooth, triangle, type LandData } from './field.ts'
+import { clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
 import { locate } from './detail.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
@@ -30,7 +30,7 @@ export function nursery(data: LandData) {
           dv = (b - axis[v]) / (axis[v + 1] - axis[v])
         const weight = (channel: number, fallback: number) =>
           biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
-        const h = triangle(vertices, n, k, du, dv, 0)
+        const h = elevation(data, a, b)
         const rock = triangle(vertices, n, k, du, dv, 2)
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
@@ -65,7 +65,7 @@ export function nursery(data: LandData) {
             row = locate(axis, south)
           const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
             t = (south - axis[row]) / (axis[row + 1] - axis[row])
-          const y = triangle(vertices, n, row * n + col, s, t, 0)
+          const y = elevation(data, east, south)
           if (theme === 'marsh' && y + height < 119.48) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }

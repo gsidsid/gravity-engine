@@ -21,3 +21,18 @@ https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
 Third-party software, fonts, imagery and licenses are listed in /credits.txt.
 
 Extended daylight, bathymetry and night imagery credits are in /planet/credits.txt.
+
+Surface recipes
+The ground, rock, concrete, asphalt and bark in the ray-traced view are generated.
+Their contrast, colour range and roughness follow statistics measured on nine
+Poly Haven scans, released under CC0 1.0. No scan is included.
+https://polyhaven.com/a/concrete_floor_worn_001
+https://polyhaven.com/a/asphalt_02
+https://polyhaven.com/a/rock_face_03
+https://polyhaven.com/a/forest_ground_04
+https://polyhaven.com/a/leafy_grass
+https://polyhaven.com/a/snow_02
+https://polyhaven.com/a/coast_sand_01
+https://polyhaven.com/a/aerial_grass_rock
+https://polyhaven.com/a/pine_bark
+https://creativecommons.org/publicdomain/zero/1.0/

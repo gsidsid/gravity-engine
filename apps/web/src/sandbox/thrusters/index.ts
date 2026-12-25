@@ -10,6 +10,10 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Shell, type V, X, Y, Z, add, mul, along, tau } from '../vessel/geometry'
 import { vesselCoating } from '../vessel/environment'
 import { flightPaint as p } from '../vessel/finish'
+import { airflowOf } from '../particles/airflow'
+import { createExhaust } from '../particles/exhaust'
+import { attitudeJet } from '../particles/nozzle'
+import { pipelineOf } from '../light/pipeline'
 
 type Port = { mount: V; direction: V; command: V }
 
@@ -234,13 +238,30 @@ export function createThrusters(scene: Scene, root: TransformNode) {
   gas.isPickable = false
   const output = new Vector3()
   gas.setEnabled(false)
+  const puffs = pipelineOf(scene)
+    ? createExhaust(
+        scene,
+        root,
+        'Kestrel • attitude jets, gas',
+        attitudeJet,
+        layout().map((port) => ({
+          at: exitPoint(port),
+          direction: port.direction,
+          radius: 0.19,
+          command: port.command,
+        })),
+        { recess: 0.2, small: true },
+      )
+    : undefined
   return {
     update(t: number, jets: readonly number[]) {
       output.set(value(jets[0]), value(jets[1]), value(jets[2]))
-      gas.setEnabled(output.lengthSquared() > 0)
+      puffs?.update(t, [output.x, output.y, output.z], airflowOf(scene))
+      gas.setEnabled(!puffs && output.lengthSquared() > 0)
       m.setVector3('jets', output).setFloat('t', Number.isFinite(t) ? t % tau : 0)
     },
     dispose() {
+      puffs?.dispose()
       gas.dispose()
       ports.dispose()
       m.dispose()

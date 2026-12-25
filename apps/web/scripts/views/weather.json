@@ -1,0 +1,196 @@
+{
+  "ship": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "name": "front",
+        "on": "shuttle",
+        "eye": [-140, 46, 14],
+        "at": [-20, 8, 0],
+        "wait": 4
+      },
+      {
+        "name": "flank",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2
+      },
+      {
+        "name": "under",
+        "on": "shuttle",
+        "eye": [-22, 21, 46],
+        "at": [-10, 15, 33],
+        "wait": 5
+      },
+      {
+        "name": "close",
+        "on": "shuttle",
+        "eye": [10, 30, 42],
+        "at": [2, 17, 24],
+        "wait": 2
+      },
+      {
+        "name": "edge",
+        "on": "shuttle",
+        "eye": [-9, 22.5, 38],
+        "at": [0, 18.5, 27],
+        "wait": 2
+      }
+    ]
+  },
+  "street": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "name": "port",
+        "eye": [-200, 60, -1100],
+        "at": [-320, 0, -700],
+        "wait": 3
+      },
+      {
+        "name": "kiosk",
+        "eye": [-206, 4.6, -1160],
+        "at": [-190, 3.6, -1150],
+        "wait": 2,
+        "weather": {
+          "hoar": 0.9,
+          "snowDepth": 0.09
+        }
+      },
+      {
+        "name": "rime",
+        "eye": [-200.8, 4.2, -1158.3],
+        "at": [-199.6, 3.9, -1157.3],
+        "wait": 2,
+        "weather": {
+          "hoar": 0.9,
+          "snowDepth": 0.09
+        }
+      },
+      {
+        "name": "blizzard",
+        "eye": [-216, 5, -1160],
+        "at": [-150, 2, -1120],
+        "wait": 3,
+        "weather": {
+          "snowfall": 9,
+          "wind": [17, 0, 7],
+          "snowDepth": 0.12
+        }
+      }
+    ]
+  },
+  "rain": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "name": "street",
+        "eye": [-216, 5, -1160],
+        "at": [-150, 2, -1120],
+        "wait": 3,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        }
+      },
+      {
+        "name": "walls",
+        "eye": [-208.6, 4.4, -1148.6],
+        "at": [-203, 4, -1142],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        }
+      },
+      {
+        "name": "shuttle",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        }
+      }
+    ]
+  },
+  "wash": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "name": "snow",
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 6,
+        "weather": {
+          "snowfall": 3,
+          "wind": [2, 0, 1],
+          "snowDepth": 0.09
+        },
+        "jet": {
+          "at": [-203, 12, -1152],
+          "thrust_n": 300000,
+          "ground": 0
+        }
+      },
+      {
+        "name": "rain",
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 4,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "wind": [2, 0, 1]
+        },
+        "jet": {
+          "at": [-203, 12, -1152],
+          "thrust_n": 300000,
+          "ground": 0
+        }
+      }
+    ]
+  },
+  "dust": {
+    "query": "flight=dustport",
+    "views": [
+      {
+        "name": "street",
+        "eye": [-60, 6, -60],
+        "at": [0, 3, 0],
+        "wait": 3,
+        "weather": {
+          "drift": 0.8,
+          "wind": [13, 0, 5]
+        }
+      },
+      {
+        "name": "above",
+        "eye": [-60, 30, -90],
+        "at": [0, 3, 0],
+        "wait": 3,
+        "weather": {
+          "drift": 0.8,
+          "wind": [13, 0, 5]
+        }
+      }
+    ]
+  }
+}

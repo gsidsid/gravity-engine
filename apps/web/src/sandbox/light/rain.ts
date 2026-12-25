@@ -1,0 +1,449 @@
+import { camera } from './glsl'
+import { bankLimit, sheets } from './ledger'
+import { deposits, liquids, type Deposit, type Liquid } from './matter'
+import { snowNoise, snowRead } from './snow'
+import { traversal } from './trace'
+
+/** What the weather does to surfaces and to the air in front of the lens.
+ * All values come from the simulation, so a seek shows the same state. */
+export type Weather = {
+  /** Water held by the ground, 0 dry to 1 soaked. It outlasts the rain. */
+  wet: number
+  /** Rate of the falling rain, mm per hour. */
+  rain: number
+  /** Settled snow, metres, and falling snow, mm per hour of water. */
+  snowDepth: number
+  snowfall: number
+  /** Wind over the site, metres per second, in site axes. */
+  wind: [number, number, number]
+  time: number
+  /** Of the air at the ground, kelvin. */
+  temperature: number
+  /** Hoar frost on cold open metal, 0 to 1. */
+  hoar: number
+  /** Snow lying on the ship, metres, and water on it, 0 to 1. */
+  shipSnow: number
+  shipWet: number
+  /** Lanes are ploughed as in the frozen port (1) or the others (0). */
+  yard: number
+  /** What settles and what rains on this world. */
+  deposit: Deposit
+  liquid: Liquid
+}
+export const calmWeather = (): Weather => ({
+  wet: 0,
+  rain: 0,
+  snowDepth: 0,
+  snowfall: 0,
+  wind: [0, 0, 0],
+  time: 0,
+  temperature: 288,
+  hoar: 0,
+  shipSnow: 0,
+  shipWet: 0,
+  yard: 0,
+  deposit: deposits.snow,
+  liquid: liquids.water,
+})
+
+const head = `
+precision highp float;
+precision highp int;
+in vec2 vUV;
+`
+/** Height of the first roof under the sky, traced once from above. */
+export const roofShader =
+  head +
+  'layout(location=0) out vec4 outColor;' +
+  traversal +
+  String.raw`
+uniform vec4 plan;
+void main(){
+  vec3 o=vec3(plan.x+vUV.x*plan.z,900.,plan.y+vUV.y*plan.w);
+  Hit h=castRay(o,vec3(.0003,-1.,.0002),1000.);
+  outColor=vec4(h.solid<0?-50.:900.-h.t,0.,0.,1.);
+}`
+
+export const shelter = String.raw`
+uniform sampler2D roof;
+uniform vec4 plan;
+float open(vec3 site){
+  vec2 uv=(site.xz-plan.xy)/plan.zw,t=1./vec2(textureSize(roof,0));
+  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 1.;
+  float s=0.;
+  for(int i=0;i<4;i++){
+    float h=textureLod(roof,uv+(vec2(i&1,i>>1)-.5)*t*1.2,0.).r;
+    s+=1.-smoothstep(.25,.9,h-site.y);
+  }
+  return s*.25;
+}
+`
+/** Rewrites normal, colour, roughness, and the share of light of every surface
+ * the weather reached, whatever material drew it. Later stages read the result. */
+export const soakShader =
+  head +
+  `layout(location=0) out vec4 outNormal;
+layout(location=1) out vec4 outBase;
+layout(location=2) out vec4 outMeta;` +
+  camera +
+  shelter +
+  snowNoise +
+  snowRead +
+  String.raw`
+uniform highp sampler2D depthMap;
+uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
+uniform vec2 full;
+uniform mat4 toSite,toShip,toCoat;
+uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
+uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
+uniform vec4 stream;
+uniform vec3 sunward;
+uniform vec4 shipSheet,coatSheet;
+uniform vec4 liquid;      // soaked reflectance, gloss
+uniform float ice,most,yard;
+const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
+const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
+// Rings from drops that landed in a cell at different times.
+vec2 rings(vec2 p,float t,float amount){
+  vec2 sum=vec2(0.);
+  for(int k=0;k<3;k++){
+    vec2 q=p*(2.6+float(k)*1.1)+float(k)*7.7,c=floor(q);
+    float h=hash(c+.5),beat=t*(1.1+.5*h)+h*9.;
+    vec2 centre=.25+.5*vec2(hash(c+floor(beat)*1.7),hash(c+floor(beat)*2.3+4.));
+    if(hash(c+floor(beat)*3.1)>amount)continue;
+    vec2 d=fract(q)-centre;float r=length(d),age=fract(beat);
+    float edge=min(1.,4.*(.5-max(abs(fract(q.x)-.5),abs(fract(q.y)-.5))));
+    float w=sin(clamp((r-age*.52)*46.,-6.283,3.1416))*(1.-age)*(1.-age)*edge;
+    sum+=d/max(r,.02)*w;
+  }
+  return sum;
+}
+vec3 spot(ivec2 q){return worldAt((vec2(q)+.5)/full,metres(texelFetch(depthMap,q,0).r));}
+// The flat face under a pixel, without the relief its material painted on.
+vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
+  ivec2 top=ivec2(full)-1;
+  vec3 a=spot(min(p+ivec2(1,0),top))-P,b=P-spot(max(p-ivec2(1,0),ivec2(0)));
+  vec3 c=spot(min(p+ivec2(0,1),top))-P,d=P-spot(max(p-ivec2(0,1),ivec2(0)));
+  vec3 x=dot(a,a)<dot(b,b)?a:b,y=dot(c,c)<dot(d,d)?c:d;
+  vec3 g=cross(x,y);float k=dot(g,g);
+  if(k<1e-16)return N;
+  g*=inversesqrt(k);if(dot(g,V)<0.)g=-g;
+  return dot(g,N)>.6?g:N;
+}
+// The form of a surface: its normals averaged over a hand's breadth, so that
+// neither facets nor painted seams show through what lies on it.
+vec3 broad(ivec2 p,vec3 N,float px,int code){
+  int r=int(clamp(.09/px,1.,9.));
+  vec3 sum=N;ivec2 top=ivec2(full)-1;
+  for(int i=0;i<8;i++){
+    ivec2 d=ivec2((i&1)*2-1,(i>>1&1)*2-1)*(i<4?r:max(1,r/2));
+    if(i>=4)d=i==4?ivec2(r,0):i==5?ivec2(-r,0):i==6?ivec2(0,r):ivec2(0,-r);
+    vec3 m=normalOf(texelFetch(surfaceNormal,clamp(p+d,ivec2(0),top),0));
+    float w=smoothstep(.75,.93,dot(m,N));
+    sum+=m*w;
+  }
+  return normalize(sum);
+}
+// Share of open sky a few steps around a place with something above it, 0 to 1.
+float beside(highp sampler2D heights,vec2 t,float y,float texel,bool wraps,float turn_,float above){
+  // The higher the roof, the further in it snows.
+  float under=0.,wide=clamp(above*.6,1.,6.);ivec2 size=textureSize(heights,0);
+  for(int i=0;i<9;i++){
+    float a=turn_+2.4*float(i),far=(.3+2.5*float(i)/9.)*wide/texel;
+    ivec2 k=ivec2(floor(t+far*vec2(cos(a),sin(a))));
+    k=wraps?k&(size-1):clamp(k,ivec2(0),size-1);
+    under+=texelFetch(heights,k,0).r>y+.6?1.:0.;
+  }
+  return 1.-under/9.;
+}
+// The height near a place that fits a surface best. At a rim the nearest texel
+// can already belong to what lies below it.
+float fitting(highp sampler2D heights,vec2 t,float y){
+  ivec2 k=ivec2(floor(t)),size=textureSize(heights,0)-1;
+  float best=texelFetch(heights,clamp(k,ivec2(0),size),0).r;
+  for(int i=0;i<4;i++){
+    ivec2 d=i==0?ivec2(1,0):i==1?ivec2(-1,0):i==2?ivec2(0,1):ivec2(0,-1);
+    float h=texelFetch(heights,clamp(k+d,ivec2(0),size),0).r;
+    if(abs(h-y)<abs(best-y))best=h;
+  }
+  return best;
+}
+vec2 facePlane(vec3 p,vec3 n){vec3 w=abs(n);return w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy;}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  outNormal=texelFetch(surfaceNormal,p,0);
+  outBase=texelFetch(surfaceBase,p,0);
+  vec4 meta=texelFetch(surfaceMeta,p,0);
+  outMeta=meta;
+  int code=int(meta.a*255.+.5),kind=code&7;
+  if(kind==0)return;
+  float depth=metres(texelFetch(depthMap,p,0).r);
+  if(depth>9000.)return;
+  float px=depth*lens.y*2./full.y;
+  vec3 P=worldAt((vec2(p)+.5)/full,depth),N=normalOf(outNormal);
+  vec3 V=normalize(observer[3].xyz-P);
+  vec3 site=(toSite*vec4(P,1.)).xyz;
+  mat3 turn=mat3(toSite);
+  vec3 n=turn*N;
+  bool ship=code/8==1;
+  vec3 albedo=outBase.rgb*outBase.rgb;
+  float rough=outBase.a,metal=meta.r;
+
+  // Which axes this surface lives in, and whether anything lies above it.
+  vec3 gw=N,at=site;mat3 axes=turn;
+  int sheet=0;          // 1 ship, 2 parked solid, 3 near, 4 wide
+  float skyline=-200.,gap=0.,shade=1.;
+  bool settled=fall.z>0.&&kind!=3,frosty=chill.x>0.||ice>0.;
+  if(settled||frosty){
+    gw=face(p,P,N,V);
+    if(ship){
+      at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
+      if(shipSheet.w>.5){
+        vec2 uv=(at.xz-shipSheet.xy)/shipSheet.z;
+        skyline=fitting(shipHeights,uv*vec2(textureSize(shipHeights,0)),at.y);
+        sheet=1;
+      }
+    }else{
+      if(coatSheet.w>.5){
+        vec3 q=(toCoat*vec4(P,1.)).xyz;
+        vec2 uv=(q.xz-coatSheet.xy)/coatSheet.z;
+        if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
+          float h=fitting(coatHeights,uv*vec2(textureSize(coatHeights,0)),q.y);
+          if(h>-150.&&q.y>-1.&&q.y>h-1.){at=q;axes=mat3(toCoat);skyline=h;sheet=2;}
+          else if(h>-150.&&q.y>-3.){
+            // Ground under its wings: flakes drift in from the side, but not far.
+            shade=beside(coatHeights,uv*vec2(textureSize(coatHeights,0)),q.y,coatSheet.z/float(textureSize(coatHeights,0).x),false,6.2831853*hash(site.xz),h-q.y);
+            shade=smoothstep(.05,.5,shade);
+          }
+        }
+      }
+      if(sheet==0){
+        ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
+        if(abs(texelFetch(nearBed,t&${sheets.near.size - 1},0).b-pieceCode(floor(site.xz/NEARPIECE)))<.5){
+          sheet=3;skyline=texelFetch(nearHeights,t&${sheets.near.size - 1},0).r;
+        }else{
+          t=ivec2(floor(site.xz/${sheets.wide.texel}));
+          if(abs(texelFetch(wideBed,t&${sheets.wide.size - 1},0).b-pieceCode(floor(site.xz/WIDEPIECE)))<.5){sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;}
+        }
+      }
+    }
+  }
+  vec3 g=axes*gw;
+  // Whether something is above depends on the true face, the snow on the form.
+  vec3 form=g;
+  if(settled&&sheet>0&&sheet<3){
+    vec2 dip=sheet==1?textureLod(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,0.).ba:textureLod(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,0.).ba;
+    form=normalize(vec3(-dip.x,1.,-dip.y));
+  }else if(settled)form=normalize(axes*broad(p,N,px,code));
+  // At a rim the sheet also holds the slope of what lies below it.
+  form=normalize(mix(g,form,smoothstep(.86,.95,dot(form,g))));
+  if(sheet==3&&settled&&skyline>-150.&&at.y-skyline>.14&&g.y>.8){
+    // A footing below open ground is not what the snow lies on.
+    ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
+    for(int i=0;i<4;i++){
+      ivec2 d=ivec2((i&1)*2-1,(i>>1)*2-1)*40;
+      if(texelFetch(nearHeights,(t+d)&${sheets.near.size - 1},0).r<=-150.){skyline=-200.;break;}
+    }
+  }
+  bool blind=sheet>2&&skyline<=-150.;
+  gap=skyline>-150.?at.y-skyline:0.;
+  // Within a texel a slope climbs by this much.
+  float cell=sheet==1?shipSheet.z/float(textureSize(shipHeights,0).x):sheet==2?coatSheet.z/float(textureSize(coatHeights,0).x):.06;
+  float slack=.14+(.06+cell)*length(g.xz)/max(g.y,.3);
+
+  // A wide texel can straddle an edge, so it needs more play.
+  if(sheet==4)slack=1.2+.6*length(g.xz)/max(g.y,.3);
+  bool below=sheet>2&&!blind&&gap<-slack;
+  // The ground and low plinths have a thickness of their own, also under a roof.
+  bool low=sheet>2&&site.y<1.2&&g.y>.3&&gap<.3;
+  // One wide texel cannot tell a pipe from the ground beneath it.
+  bool vague=sheet==4&&!blind&&abs(gap)>.3+.6*length(g.xz)/max(g.y,.3);
+  if(below&&settled){
+    float open_=sheet==3?beside(nearHeights,site.xz/${sheets.near.texel},site.y,${sheets.near.texel},true,6.2831853*hash(site.xz),-gap):
+      beside(wideHeights,site.xz/${sheets.wide.texel},site.y,${sheets.wide.texel},true,6.2831853*hash(site.xz),-gap);
+    // At the drip line half the sky is open, and there the full depth begins.
+    // Under low pipes it drifts in. From afar their texels would show as steps.
+    if(sheet==4)open_=mix(1.,open_,smoothstep(2.5,6.,-gap));
+    shade*=smoothstep(.05,.5,open_);
+  }
+  float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
+  float wetness=ship?chill.z:fall.x;
+  if(wetness>.01&&reach>0.){
+    float level=smoothstep(.9,.985,n.y);
+    float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
+    float fine=value(at.xz*3.1+at.y*2.)*.6+value(at.xz*11.)*.4;
+    // Open, porous places dry first. Hollows keep their water longest.
+    float dry=.55*broad+.45*fine;
+    float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
+    // Water leaves a wall in runs from its top edge, so it is never evenly wet.
+    float steep=1.-smoothstep(.35,.8,g.y);
+    float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
+    float runs=steep>0.?smoothed(vec2(across*1.7,at.y*.11))*.5+smoothed(vec2(across*7.,at.y*.31+3.))*.5:0.;
+    // While it rains a closed film runs down.
+    damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
+    // Hulls and walls are painted or sealed. Open ground drinks.
+    float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
+    float grey=dot(albedo,vec3(.3,.6,.1));
+    // Water in the pores traps light: darker and a little more saturated.
+    vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
+    albedo=mix(albedo,max(soaked,vec3(0.)),damp);
+    // Paint and metal carry a film with a sheen, darker for the light it traps.
+    albedo*=1.-.36*damp*(1.-porous)*(1.-metal);
+    // Rough ground only darkens. It turns to a mirror where water stands.
+    float sheen=mix(min(rough,liquid.a*.6),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    rough=mix(rough,min(rough,sheen),damp);
+    // Water runs down walls in threads.
+    if(level<.5&&fall.y>0.){
+      float lane=across*23.+1.3*(smoothed(vec2(across*3.,at.y*.9))-.5);
+      float thread=smoothstep(.56,.72,value(vec2(lane,at.y*.35+fall.w*1.3)))*smoothstep(.02,.004,px);
+      rough=mix(rough,.05,thread*damp*.8);
+      // A bead of water bends the light to both sides.
+      vec3 side=normalize(vec3(-g.z,0.,g.x)+1e-5);
+      N=normalize(N+(side*axes)*(value(vec2(lane+.35,at.y*.35+fall.w*1.3))-value(vec2(lane-.35,at.y*.35+fall.w*1.3)))*1.1*thread*damp);
+    }
+    if(!ship&&kind==1){
+      // Low places fill first, with a shore as uneven as the ground.
+      float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
+      float fill=mix(.95,.565,smoothstep(.12,.95,wetness));
+      float pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness);
+      if(pool>0.){
+        // Wind keeps open water from being a perfect mirror.
+        vec2 w=at.xz*3.1+fall.w*vec2(.9,.5);
+        float near=1.-smoothstep(.02,.12,px);
+        vec3 flat_=normalize(vec3((smoothed(w)-.5)*.05*near,1.,(smoothed(w+37.)-.5)*.05*near));
+        if(depth<70.&&fall.y>0.){
+          vec2 r=rings(site.xz,fall.w,clamp(fall.y/14.,.08,1.))*(1.-smoothstep(25.,70.,depth));
+          flat_=normalize(flat_+vec3(-r.x*.16,0.,-r.y*.16));
+        }
+        N=normalize(normalize(mix(n,flat_,pool))*turn);
+        rough=mix(rough,.05,pool);
+        albedo*=mix(1.,.62,pool);
+      }
+    }
+  }
+
+  Snow o;o.cover=0.;o.sun=1.;o.ao=1.;o.deep=0.;o.crust=0.;o.n=g;o.at=at.xz;
+  float share=ship?chill.y/max(fall.z,.001):1.;
+  share*=shade;
+  if(settled&&share>.02){
+    vec3 v=axes*V,l=axes*sunward;
+    if((sheet==0||(below||vague)&&!low)&&!ship){
+      // Too far for a sheet, or not laid out yet: the same rules, without depth.
+      float roofed=below||vague?1.:smoothstep(.2,.7,open(site+n*.3));
+      float bare=site.y<1.8?lanes(site.xz,yard).x:0.;
+      vec4 grit=grainAt(at.xz,px);
+      float hold=smoothstep(-.1,.12,limit(at.xz)-length(form.xz)/max(form.y,.2)+.1*(grit.b-.5));
+      o.cover=hold*roofed*(1.-.93*bare)*step(.25,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
+      o.deep=fall.z*o.cover;o.n=form;
+    }else if(g.y>.3&&(abs(gap)<=slack||blind||low)){
+      const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
+      if(sheet==1)layer(shipBed,TOP,share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
+      else if(sheet==2)layer(coatBed,TOP,1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
+      else if(sheet==3){layer(nearBed,pick,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
+      else{
+        layer(wideBed,pick,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+        if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
+      }
+    }else if(g.y>.3&&gap>slack){
+      // Small parts that the sheet does not know. What drives about on the
+      // site has no axes here, so its dusting carries no pattern.
+      bool rides=sheet==3;
+      vec4 grit=rides?vec4(0.,0.,.5,0.):grainAt(at.xz,px);
+      float lie=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2)+.1*(grit.b-.5));
+      o.deep=.5*most/${bankLimit.toFixed(1)}*lie*share;
+      o.cover=lie*(rides?.35:smoothstep(.2,.5,grit.b+share*.4));
+      o.n=normalize(g-vec3(grit.r,0.,grit.g)*.25);
+    }else if(g.y<=.3&&sheet==3){
+      // The foot of a wall behind a bank.
+      vec2 away=normalize(g.xz+1e-5)*${sheets.near.texel},q=at.xz+away*3.;
+      float foot=texelFetch(nearHeights,ivec2(floor(q/${sheets.near.texel}))&${sheets.near.size - 1},0).r;
+      if(foot<-150.||foot>1.2&&at.y<1.2)foot=0.;
+      vec4 pick=at.y<1.2?vec4(0.,0.,0.,1.):vec4(1.,0.,0.,0.);
+      // Two texels of the sheet can still lie in the wall itself.
+      float s=dot(textureLod(nearBed,(q-away*.5)/NEAR,0.)+textureLod(nearBed,(q+away*.5)/NEAR,0.)+textureLod(nearBed,(q+away*1.5)/NEAR,0.),pick)/3.;
+      vec4 grit=grainAt(vec2(at.x+at.z,at.y),px);
+      float over=foot+s-at.y+.03*(grit.b-.5);
+      if(foot<at.y+.2&&over>-.2){
+        o.cover=smoothstep(-.012-px,.012+px,over);o.deep=max(0.,over);
+        o.n=normalize(vec3(g.xz*.75,1.).xzy);o.ao=.8;
+      }
+    }
+  }
+  if(o.cover>0.){
+    vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
+    tone*=.9+.13*smoothed(o.at*.37)+.07*smoothed(o.at*2.3);
+    // The last centimetre lets the ground through.
+    tone=mix(tone*mix(vec3(1.),sqrt(albedo+.02),.55),tone,smoothstep(.0,.014,o.deep));
+    N=normalize(mix(axes*N,o.n,o.cover)*axes);
+    albedo=mix(albedo,tone,o.cover);
+    rough=mix(rough,deposit[0].a*(1.-.2*o.crust),o.cover);
+    metal*=1.-o.cover;
+    if(o.cover>.6)kind=4;else if(kind==2&&o.cover>.3)kind=1;
+    // Single crystals turn a facet to the lens.
+    if(deposit[1].a>0.&&px<.006){
+      vec4 facet=textureLod(snowGrain,o.at/.31,0.);
+      float lit=step(1.-deposit[1].a,facet.a)*(1.-smoothstep(.002,.006,px))*o.cover;
+      rough=mix(rough,.16,lit);
+      N=normalize(N+lit*.5*((facet.xyz*2.-1.)*axes));
+    }
+  }
+  outMeta.g=mix(meta.g,1.,smoothstep(.2,.95,o.cover))*o.sun;
+  // Seams under a full cover must not shade it.
+  outMeta.b=mix(meta.b,1.,smoothstep(.2,.95,o.cover))*o.ao;
+
+  // Hoar frost is a skin of fine needles, not a layer. It dulls gloss and pales
+  // dark metal, most along seams and rims that cool first. Snow hides it.
+  if(!ship&&chill.x>0.&&kind!=3&&sheet!=4&&!(sheet==3&&gap>slack)){
+    vec2 q=facePlane(at,g);
+    float lod=log2(max(1.,px*1024./.5));
+    vec4 fern=textureLod(frostFern,q/.5,lod);
+    // A second reading, far larger and turned, breaks up the tile.
+    vec2 far_=vec2(.6*q.x-.8*q.y,.8*q.x+.6*q.y)/3.7;
+    float zone=textureLod(frostFern,far_,max(2.,log2(max(1.,px*1024./3.7)))).a*.4+.6*value(q*.9+7.);
+    float rim=smoothstep(.08,.5,1.-meta.b);
+    // It starts at edges and seams and creeps inwards as the cold lasts.
+    float grown=chill.x*(.45+.75*rim+.35*zone+.15*max(0.,g.y));
+    // Close by one sees single needles, from further off only how dense they are.
+    float close=1.-smoothstep(.0012,.005,px);
+    float there=mix(smoothstep(.15,1.,grown),smoothstep(-.25,.25,grown-2.4*(1.-fern.a)),close);
+    float k=(1.-o.cover)*mix(there*.22,.06*grown+there*(.06+.6*fern.b),close);
+    albedo=mix(albedo,vec3(.70,.755,.79),k);
+    // Needles are clear ice with white ridges: dull, with a broken shine.
+    rough=mix(rough,mix(.6,mix(.34,.7,fern.b),close),min(1.,there*.8)*(1.-o.cover));
+    if(px<.009){
+      vec2 tilt=(fern.rg*2.-1.)*.55*there*(1.-o.cover)*close;
+      vec3 w=abs(g),bump=w.x>w.y&&w.x>w.z?vec3(0.,tilt.y,tilt.x):w.y>w.z?vec3(tilt.x,0.,tilt.y):vec3(tilt,0.);
+      N=normalize(N-bump*axes);
+    }
+    metal*=1.-.8*k;
+  }
+  if(ship&&ice>0.&&meta.g>0.){
+    // In flight, drops freeze where the air meets the hull head on.
+    vec3 ln=normalize(axes*N);
+    float head_=pow(max(0.,dot(g,stream.xyz)),2.2);
+    float rim=smoothstep(.06,.5,1.-meta.b);
+    float grown=clamp(ice*110.,0.,1.6);
+    // Feathers point into the wind, so their grain is drawn out along it.
+    vec3 a=normalize(stream.xyz+1e-4),b=normalize(cross(g,a)+1e-4);
+    vec2 q=vec2(dot(at,a)*mix(.8,2.4,head_),dot(at,b)*2.4);
+    vec4 grit=grainAt(q,px*2.4);
+    float close=1.-smoothstep(.004,.04,px);
+    float body=grown*(1.35*head_+.42*rim)-.30-.55*mix(.5,1.-grit.b,close);
+    float crust=smoothstep(-.03-px,.10+px,body);
+    // Around it a glaze that is seen by its gloss alone.
+    float glaze=clamp(grown*(.55*head_+.35*rim+.22),0.,1.)*(1.-crust);
+    float hoar=grown*.10*mix(.5,smoothstep(.45,.75,grit.b),close)*(1.-crust);
+    albedo=mix(albedo*(1.-.12*glaze),vec3(.62,.68,.72),hoar);
+    rough=mix(rough,.10+.25*grit.b,glaze*.7);
+    albedo=mix(albedo,vec3(.70,.76,.80)*(.72+.42*grit.b),crust);
+    rough=mix(rough,.52,crust);metal*=1.-crust;
+    ln=normalize(ln-(a*grit.r+b*grit.g)*(.12*glaze+.45*crust)*close);
+    N=normalize(ln*axes);
+  }
+  outMeta.r=metal;
+  outMeta.a=float(kind+(ship?8:0))/255.;
+  outBase=vec4(sqrt(clamp(albedo,0.,1.)),clamp(rough,.02,1.));
+  vec2 oct=clamp(octEncode(N)*.5+.5,0.,1.)*65535.;
+  vec2 hi=floor(oct/256.),lo=oct-hi*256.;
+  outNormal=vec4(hi,floor(lo))/255.;
+}`

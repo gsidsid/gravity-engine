@@ -1,5 +1,5 @@
 import { locate } from './detail.ts'
-import { clearance, clamp, lattice, random, smooth, triangle, type LandData } from './field.ts'
+import { clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
 
 export const coverExtent = 9100
 
@@ -49,7 +49,7 @@ export function scatter(data: LandData, climate: Float32Array) {
     const x = axis[i] + (axis[i + 1] - axis[i]) * u,
       z = axis[j] + (axis[j + 1] - axis[j]) * v
     if (clearance(data, x, z) <= 0) return
-    const h = triangle(vertices, n, k, u, v, 0)
+    const h = elevation(data, x, z)
     if (theme === 'marsh' && h < 119.4) return
     const shape = variation ?? rand()
     // A sloping cell can span the entire flooded margin. Use the individual
@@ -161,7 +161,11 @@ export function scatter(data: LandData, climate: Float32Array) {
           for (let r = 0; r < count; r++) {
             const u = frond(),
               v = frond(),
-              h = triangle(vertices, n, k, u, v, 0)
+              h = elevation(
+                data,
+                axis[i] + u * (axis[i + 1] - axis[i]),
+                axis[j] + v * (axis[j + 1] - axis[j]),
+              )
             if (h < 119.41 || h > 122.1) continue
             const xx = axis[i] + u * (axis[i + 1] - axis[i]),
               zz = axis[j] + v * (axis[j + 1] - axis[j])
@@ -312,7 +316,7 @@ export function understory(data: LandData, x: number, z: number, span: number) {
             row = locate(axis, b)
           const u = (a - axis[col]) / (axis[col + 1] - axis[col]),
             v = (b - axis[row]) / (axis[row + 1] - axis[row])
-          const h = triangle(vertices, n, row * n + col, u, v, 0)
+          const h = elevation(data, a, b)
           if (h > 1720 || (theme === 'marsh' && h < 119.6)) continue
           list.push(
             a,
@@ -411,7 +415,7 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
         k = a + b * n
       const u = (east - axis[a]) / (axis[a + 1] - axis[a]),
         v = (south - axis[b]) / (axis[b + 1] - axis[b])
-      const h = triangle(vertices, n, k, u, v, 0)
+      const h = elevation(data, east, south)
       const rock = triangle(vertices, n, k, u, v, 2)
       const green = biomes
         ? triangle(biomes, n, k, u, v, 0, 8) +

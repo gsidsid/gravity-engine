@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const { deposits, liquids, packDeposit } = await import('./matter.ts')
+
+test('every deposit packs to four vectors of finite numbers', () => {
+  for (const d of Object.values(deposits)) {
+    const v = packDeposit(d)
+    assert.equal(v.length, 16)
+    assert.ok(v.every(Number.isFinite))
+    assert.ok(d.fresh.every((c, i) => c > 0 && c <= 1 && c >= d.worn[i]))
+  }
+})
+test('regolith without air does not drift, and minerals do not melt', () => {
+  assert.equal(deposits.regolith.drifts, 0)
+  assert.equal(deposits.sand.melts, Infinity)
+  assert.ok(liquids.methane.boils < liquids.water.freezes)
+})
+
+const { Ledger, sheets, slotOf, wanted } = await import('./ledger.ts')
+
+test('a treadmill sheet never asks for two pieces in one place', () => {
+  for (const [x, z] of [[0, 0], [-1234.5, 777], [7.99, -8.01]])
+    for (const sheet of Object.values(sheets)) {
+      const all = wanted(sheet, x, z)
+      const places = new Set(all.map((p) => slotOf(sheet, p).i + ',' + slotOf(sheet, p).j))
+      assert.equal(places.size, (sheet.size / sheet.piece) ** 2)
+    }
+})
+test('snow settles only where all neighbours have heights, and work ends', () => {
+  const l = new Ledger(sheets.near)
+  let traced = 0, settled = 0, steps = 0
+  for (; steps < 500; steps++) {
+    const w = l.next(3, 4, 1, 2, 2)
+    for (const p of w.settle)
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) assert.ok(l.known({ x: p.x + i, z: p.z + j }))
+    traced += w.trace.length; settled += w.settle.length
+    if (!w.trace.length && !w.settle.length) break
+  }
+  assert.equal(traced, 64); assert.equal(settled, 36); assert.ok(steps < 60)
+  // A new depth settles again without new rays. A walk renews one edge only.
+  const again = l.next(3, 4, 2, 2, 99)
+  assert.equal(again.trace.length, 0); assert.equal(again.settle.length, 36)
+  const moved = l.next(3 + 16, 4, 2, 99, 99)
+  assert.equal(moved.trace.length, 8)
+})

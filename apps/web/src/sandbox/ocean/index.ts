@@ -21,6 +21,9 @@ import {
   type OceanFrame,
 } from './waves'
 import { createSpray } from './spray'
+import { airflowOf, airUniforms } from '../particles/airflow'
+import { pipelineOf } from '../light/pipeline'
+import { water as traced } from '../light/water'
 
 export type { OceanFrame } from './waves'
 
@@ -182,10 +185,11 @@ function reflection(scene: Scene, root: TransformNode, mesh: Mesh, water: Shader
 export function createOcean(scene: Scene) {
   const root = new TransformNode('Sea level', scene)
   const mesh = sheet(scene, root)
+  const rays = !!pipelineOf(scene)
   const water = new ShaderMaterial(
     'Swell and whitecaps',
     scene,
-    { vertexSource, fragmentSource },
+    rays ? traced({ vertexSource, fragmentSource }) : { vertexSource, fragmentSource },
     {
       attributes: ['position'],
       uniforms: [
@@ -206,8 +210,9 @@ export function createOcean(scene: Scene) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
+        ...airUniforms,
       ],
-      samplers: ['early', 'late', 'mirrorMap', 'shelf', 'shallows'],
+      samplers: ['early', 'late', ...(rays ? [] : ['mirrorMap']), 'shelf', 'shallows'],
     },
   )
   mesh.material = water
@@ -216,7 +221,7 @@ export function createOcean(scene: Scene) {
   const coast = bathymetry(scene, water)
   const shoreOrigin = new Vector2()
   const bands = spectrumPair(scene, water)
-  const hull = reflection(scene, root, mesh, water)
+  const hull = rays ? undefined : reflection(scene, root, mesh, water)
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
     impact = new Vector4()
@@ -260,7 +265,8 @@ export function createOcean(scene: Scene) {
       .setArray4('drift', drift)
       .setVector2('airflow', flow.set(wind.x, wind.z))
       .setVector2('viewport', viewport.set(engine.getRenderWidth(), engine.getRenderHeight()))
-    hull.update(clearance)
+    airflowOf(scene).bind(water)
+    hull?.update(clearance)
     spray.update(params, impact, point, wind)
   }
   return {
@@ -269,7 +275,7 @@ export function createOcean(scene: Scene) {
     setSeabed: coast.set,
     dispose() {
       coast.dispose()
-      hull.dispose()
+      hull?.dispose()
       bands.dispose()
       spray.dispose()
       water.dispose()
