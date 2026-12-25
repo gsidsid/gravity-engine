@@ -265,7 +265,7 @@ impl Hull {
                 find_rims(&pieces[part].solid, &mut patches[first..]);
             }
         }
-        find_leads(&mut patches);
+        find_leads(&mut patches, size);
         // Suction behind blunt rear faces, which a wing profile leaves out.
         for (i, piece) in pieces.iter_mut().enumerate() {
             let Some(l) = &mut piece.lift else { continue };
@@ -653,42 +653,90 @@ fn lay(pieces: &[Piece], part: usize, tile: Tile, size: f64, depth: usize, out: 
     });
 }
 
-/// Find where each patch lies on the face around it. A face is everything on
-/// the craft that turns away from the patch by less than 35 degrees, so cutting
-/// a part in two changes nothing and every patch of a ball is in the middle.
-fn find_leads(patches: &mut [Patch]) {
-    let key = |n: Vec3| [n.x, n.y, n.z].map(|v| (v * 1e6).round() as i64);
-    // Area, first and second moment of all patches that share a normal.
+/// Number the patches so that those of one unbroken face share a number. They
+/// belong together when they are neighbours and turn by less than 35 degrees.
+fn find_faces(patches: &[Patch], size: f64) -> Vec<usize> {
+    fn top(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    let reach = 1.3 * size;
+    let cell = |at: Vec3| [at.x, at.y, at.z].map(|v| (v / reach).floor() as i64);
+    let mut cells: BTreeMap<[i64; 3], Vec<usize>> = BTreeMap::new();
+    let mut up: Vec<usize> = (0..patches.len()).collect();
+    for (i, p) in patches.iter().enumerate() {
+        if !p.covers.is_empty() || p.rim.is_some() {
+            continue;
+        }
+        let [x, y, z] = cell(p.at_m);
+        for n in 0..27 {
+            let at = [x + n % 3 - 1, y + n / 3 % 3 - 1, z + n / 9 - 1];
+            for &j in cells.get(&at).into_iter().flatten() {
+                let q = &patches[j];
+                if (q.at_m - p.at_m).norm_squared() < reach * reach
+                    && q.normal.dot(&p.normal) > 0.82
+                {
+                    let (a, b) = (top(&mut up, i), top(&mut up, j));
+                    up[a.max(b)] = a.min(b);
+                }
+            }
+        }
+        cells.entry([x, y, z]).or_default().push(i);
+    }
+    (0..patches.len()).map(|i| top(&mut up, i)).collect()
+}
+
+/// Find where each patch lies on the face around it. That is everything on the
+/// same unbroken face that turns away from it by less than 35 degrees, so
+/// cutting a part in two changes nothing, separate plates stay separate and
+/// every patch of a ball is in the middle.
+fn find_leads(patches: &mut [Patch], size: f64) {
+    let faces = find_faces(patches, size);
+    let key = |face: usize, n: Vec3| (face, [n.x, n.y, n.z].map(|v| (v * 1e6).round() as i64));
+    // Area, first and second moment of all patches of a face with one normal.
     let mut sides: BTreeMap<_, (Vec3, f64, Vec3, Matrix3<f64>)> = BTreeMap::new();
-    for p in patches
-        .iter()
-        .filter(|p| p.covers.is_empty() && p.rim.is_none())
-    {
+    for (p, &face) in patches.iter().zip(&faces) {
+        if !p.covers.is_empty() || p.rim.is_some() {
+            continue;
+        }
         let zero = (p.normal, 0., Vec3::zeros(), Matrix3::zeros());
-        let s = sides.entry(key(p.normal)).or_insert(zero);
+        let s = sides.entry(key(face, p.normal)).or_insert(zero);
         s.1 += p.area_m2;
         s.2 += p.at_m * p.area_m2;
         s.3 += p.at_m * p.at_m.transpose() * p.area_m2;
     }
     let mut found = BTreeMap::new();
-    for p in patches.iter_mut().filter(|p| p.rim.is_none()) {
-        let (middle, scale) = *found.entry(key(p.normal)).or_insert_with(|| {
-            let face = || sides.values().filter(|s| s.0.dot(&p.normal) > 0.82);
+    for (p, &number) in patches.iter_mut().zip(&faces) {
+        if !p.covers.is_empty() || p.rim.is_some() {
+            continue;
+        }
+        let (middle, scale) = *found.entry(key(number, p.normal)).or_insert_with(|| {
+            let whole = (number, [i64::MIN; 3])..=(number, [i64::MAX; 3]);
+            let face = || {
+                let all = sides.range(whole.clone()).map(|(_, s)| s);
+                all.filter(|s| s.0.dot(&p.normal) > 0.82)
+            };
             let area: f64 = face().map(|s| s.1).sum();
-            if area <= 0. {
-                return (Vec3::zeros(), Matrix3::zeros());
-            }
             let middle = face().map(|s| s.2).sum::<Vec3>() / area;
             let square = face().fold(Matrix3::zeros(), |m, s| m + s.3 / area);
             let out = face().map(|s| s.0 * s.1).sum::<Vec3>().normalize();
             let along = Matrix3::identity() - out * out.transpose();
             let spread = along * (square - middle * middle.transpose()) * along;
             let axes = spread.symmetric_eigen();
-            let most = axes.eigenvalues.max();
+            let mut order = [0, 1, 2];
+            order.sort_by(|&a, &b| axes.eigenvalues[b].total_cmp(&axes.eigenvalues[a]));
+            let [long, short, _] = order.map(|i| axes.eigenvalues[i]);
             let mut scale = Matrix3::zeros();
-            for i in (0..3).filter(|&i| axes.eigenvalues[i] > 1e-6 * most) {
-                let v = axes.eigenvectors.column(i);
-                scale += v * v.transpose() / axes.eigenvalues[i].sqrt();
+            if short > 1e-6 * long {
+                // Flow along a long face only shifts the pressure near its
+                // ends, so the shift falls with the square of width by length.
+                for (i, share) in [(order[0], short / long), (order[1], 1.)] {
+                    let v = axes.eigenvectors.column(i);
+                    scale += v * v.transpose() * (share / axes.eigenvalues[i].sqrt());
+                }
             }
             (middle, scale * along)
         });

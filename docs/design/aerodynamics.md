@@ -104,7 +104,7 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 | Booster, similar vehicle (NASA TP-3704), side force slope | Mach 0.7 to 4 | 4.3 to 6.9 per radian for 4.3 to 5.2 | no data |
 | Single stage | | no data found | no data found |
 
-**Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The glider's centre of pressure at 40 degrees and Mach 10 to 20 is 63% of its length behind the nose, for 64% published. That was not fitted.
+**Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The shift toward the leading edge belongs to each unbroken face and falls with the square of its width over its length, so long bodies and separate plates get no false torque. That rule is chosen, not measured. The glider's centre of pressure is about 63% of its length behind the nose at 40 degrees and Mach 10 to 20. No published value was found to compare it with.
 
 The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
 
@@ -118,7 +118,7 @@ The targets of section 7 are met for the capsule's drag and missed for the glide
 | Lifting body | 5,539 | 1.0%, 6.0% | 2.5%, 8.6% | 0.5 MB | 1.5 µs |
 | Single stage | 6,792 | 0.7%, 3.2% | 0.3%, 0.7% | 2.2 MB | 4 µs |
 
-Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. A 260-part craft compiles in about 20 to 30 ms. The first read of a craft fills three entries and takes 0.3 to 0.6 ms, or 5 ms for 128 round parts that overlap. `cargo run --release -p gravity-aero --example hull_timing` measures this.
+Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. The search for narrow rounded edges depends on the patch size, which causes most of the lifting body's patch error. A 260-part craft compiles in about 20 to 30 ms. The first read of a craft fills three entries and takes 0.3 to 0.6 ms, or 5 ms for 128 round parts that overlap. `cargo run --release -p gravity-aero --example hull_timing` measures this.
 
 **After a loss,** the quick answer is within 0.1 to 3% of a new table on average, over every part of three craft. The worst direction is 28% off, when the main body of the single-stage craft goes and shading changes most.
 
