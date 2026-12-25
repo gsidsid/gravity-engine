@@ -19,14 +19,14 @@ impl Physical {
         {
             return Err("ACTIVE_CONTROL".into());
         }
+        if self.is_active(id) || self.incident.iter().any(|pair| pair.contains(&id)) {
+            return Err("CONTACT_CUSTODY".into());
+        }
         self.lift(id)
     }
     /// Take a craft out, with the pilot's hand still on the controls.
     fn lift(&mut self, id: u64) -> Result<(Ship, Rig), String> {
-        if self.is_active(id)
-            || self.incident.iter().any(|pair| pair.contains(&id))
-            || self.failures.contains_key(&id)
-        {
+        if self.failures.contains_key(&id) {
             return Err("CONTACT_CUSTODY".into());
         }
         let ship = self.fleet.ships.get(&id).ok_or("unknown vehicle")?;
@@ -37,6 +37,9 @@ impl Physical {
             .and_then(|f| f.checked_sub(ship.vehicle.spent_mg()))
             .ok_or("fuel endowment underflow")?;
         self.fleet.fuel_endowment_mg = endowment;
+        if self.is_active(id) {
+            self.island.remove(id)?;
+        }
         Ok((
             self.fleet.ships.remove(&id).unwrap(),
             self.rigs.remove(&id).unwrap(),
@@ -130,6 +133,31 @@ impl Physical {
         sum.v_m_s /= sum.mass_kg;
         Ok(sum)
     }
+    /// The contact between these craft, for the region that they are about to enter.
+    /// There is none if they touch nobody. A pair that touches can't be parted.
+    pub(super) fn touching(&self, ids: &[u64], guide: bool) -> Result<Option<Touching>, String> {
+        let inside = |id: &u64| ids.contains(id);
+        let part = |pair: &&[u64; 2]| pair.iter().any(inside);
+        let incident: BTreeSet<_> = self.incident.iter().filter(part).copied().collect();
+        if incident.is_empty() {
+            return Ok(None);
+        }
+        // Two solvers can't be joined, so a contact enters only a new region. When all
+        // leave, they are on their way back to the others.
+        let back = guide || self.rigs.keys().all(inside);
+        if back || !incident.iter().flatten().all(inside) {
+            return Err("CONTACT_CUSTODY".into());
+        }
+        let mut island = self.island.clone();
+        for id in self.island.ids().filter(|id| !inside(id)) {
+            island.remove(id)?;
+        }
+        Ok(Some(Touching {
+            reference: self.reference,
+            island,
+            incident,
+        }))
+    }
     pub(super) fn load(&mut self, ids: &[u64], guide: bool) -> Result<Load, String> {
         let mut load = Load {
             guide: guide.then_some(self.reference),
@@ -151,7 +179,17 @@ impl Physical {
         }
         Ok(load)
     }
-    pub(super) fn unload(&mut self, load: Load, left: i64, now: i64) -> Result<(), String> {
+    pub(super) fn unload(
+        &mut self,
+        load: Load,
+        touching: Option<Touching>,
+        left: i64,
+        now: i64,
+    ) -> Result<(), String> {
+        // A region that ever held a craft still has its definition.
+        if touching.is_some() && !self.definitions.is_empty() {
+            return Err("a contact enters only a new region".into());
+        }
         let bytes = |h: &Hardware| bincode::serialize(h).map_err(|e| e.to_string());
         for (id, hardware) in load.definitions {
             match self.definitions.get(&id) {
@@ -170,6 +208,17 @@ impl Physical {
             way.take(&mut ship.vehicle, &mut rig)?;
             self.place(id, ship, rig)?;
         }
+        // At another time the axes are turned, which a solver can't follow. It then begins
+        // anew from the same motion, so nobody is lost between two regions.
+        if let Some(touching) = touching
+            && left == now
+        {
+            let (from, to) = (touching.reference.at(now)?, self.reference.at(now)?);
+            self.island = touching.island;
+            self.island
+                .shift(from.r_m - to.r_m, from.v_m_s - to.v_m_s)?;
+            self.incident = touching.incident;
+        }
         Ok(())
     }
 }
@@ -182,6 +231,15 @@ pub(super) struct Load {
     craft: Vec<(u64, Ship, Rig)>,
     definitions: BTreeMap<u64, Hardware>,
     scopes: BTreeMap<Actor, BTreeMap<gravity_runtime::Id, gravity_runtime::Id>>,
+}
+
+/// The solver of craft that leave while they touch, as it was where they come from. It
+/// follows the [`Load`] in the cargo. Without a contact nothing follows.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Touching {
+    reference: Reference,
+    island: Island,
+    incident: BTreeSet<[u64; 2]>,
 }
 
 impl Load {

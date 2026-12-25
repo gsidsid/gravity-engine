@@ -22,9 +22,10 @@ version. Read the checks in its commit message before you rely on it.
 4. Lost time is not given back. A returning ship is carried along its orbit to the time of
    the universe. Its fuel, heat, power and cooldowns continue where they were.
 5. Regions follow interaction, not place. Watching a fight does not join it.
-6. Nothing enters or leaves a contact in progress. The contact solver restarts at a
-   crossing, which changed the later course by 1.3 to 4.3 m in a test. Apart from contacts
-   the difference was 3e-11 m after a loss of 60 s.
+6. A contact is never cut and never enters a region with a history. All craft that touch
+   leave together, only into a new region, and their solver goes with them. So a fight that
+   surprises the server can still leave. Nobody returns or changes regions during a contact,
+   because two solvers can't be joined.
 7. What a region tells outsiders must not reveal hidden ships. Its speed is shown in steps
    of 5 percent.
 
@@ -101,9 +102,22 @@ certain only when it is too late to leave, so a group has to leave while it appr
   far. A docking that fits stays in the sky.
 - Merge a region back when nothing in it is in contact or about to be.
 - Wait between the two, so that a group on the edge does not go back and forth.
-- To test: a group that is already in contact might leave by copying the whole region, solver
-  included, and removing everybody else from the copy. If the course then stays the same as
-  without the split, rule 6 is needed only for merging.
+- A group that is already in contact leaves by copy. The cargo holds the solver without
+  everybody else. The new region has its own orbit through the centre of the group, and the
+  solver is shifted to it.
+
+The course after such a split is not the one without it. The solver goes through contacts in
+the order of a list, which changes when others leave it, and a burn elsewhere no longer
+divides the tick. In tests of ten seconds beside other contacts the two were up to 4 m apart.
+Neither is more right: a change of 1e-12 m/s grew to 0.2 m in one of these fights. What holds
+is that nothing jumps, momentum and stocks balance, and replay and restart are exact.
+
+A contact has to enter at the tick it left, so the new region must stand still until its cargo
+comes and then run its empty ticks up to that moment. If it enters at another time, its solver
+begins anew from the same motion. The server doesn't wait yet.
+
+`may_depart` refuses a contact when all craft of a world would leave, because that is how a
+region returns. So a fight that holds every ship of the sky stays there.
 
 ## Several machines
 

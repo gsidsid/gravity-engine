@@ -285,9 +285,10 @@ fn a_lease_goes_along_and_old_controls_do_not() {
 }
 
 #[test]
-fn nothing_leaves_in_the_middle_of_a_contact() {
+fn a_held_craft_stays_and_an_invalid_departure_is_refused() {
     let start = fixture(E, 3, 2, RIG, Access::SharedService).unwrap();
     let start = Domain::new(E, 60, start).unwrap();
+    // These two are held in the solver by the test stand.
     assert!(start.model.is_active(1));
     start.may_depart(&[1]).unwrap_err();
     start.may_depart(&[3]).unwrap();
@@ -367,4 +368,175 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
     let back = (state(&far, 4).r_m - now[&1].body.r_m).norm();
     assert!((there - back).abs() < 1e-6, "{there} {back}");
+}
+
+/// Four ships in a row, pressed together by the outer two, and one that coasts far away.
+/// In a wild fight they meet at a speed that wrecks them.
+fn fight(wild: bool) -> World {
+    let mut p = fixture(E, 5, 0, RIG, Access::SharedService).unwrap();
+    // The orbit of this region is far from the fight, as the sky's can be.
+    let o = p.reference.orbit;
+    let middle = Vector::new(300., 400., 1_200.);
+    for (id, ship) in p.fleet.ships.iter_mut().take(4) {
+        let side = *id as f64 - 2.5;
+        let gap = if wild { 1.2 } else { 0.51 };
+        let at = Vector::new(0.1 * side, gap * side, 0.02 * side);
+        let speed = if wild { -8. } else { 0. };
+        let v = &mut ship.vehicle;
+        let to = Vector::y() * (speed * side);
+        v.set_motion(o.r_m + middle + at, o.v_m_s + to).unwrap();
+        if !wild && side.abs() > 1. {
+            let power = Power {
+                axis: Vector::y() * -side.signum(),
+                throttle_ppm: 100_000,
+            };
+            assert!(v.set_manual(Some(power)).unwrap());
+        }
+    }
+    let mut world = Domain::new(E, 60, p).unwrap();
+    for _ in 0..120 {
+        if world.model.contacts >= 3 {
+            return world;
+        }
+        world = run(world, 1);
+    }
+    panic!("nobody touched");
+}
+const ALL: [u64; 4] = [1, 2, 3, 4];
+/// The same tick of the sky without them and of their new region with them.
+fn leave(from: &World) -> (World, World) {
+    let near = region(from, &ALL);
+    from.may_depart(&ALL).unwrap();
+    let (far, cargo) = step(from, &[depart(&ALL, false)]);
+    near.may_arrive(&cargo[0]).unwrap();
+    (step(&near, &[arrive(&cargo[0])]).0, far)
+}
+/// The farthest that a ship is from itself, and the largest difference in speed.
+fn apart(a: &World, b: &World) -> (f64, f64) {
+    let gap = |id: &u64| {
+        let (a, b) = (state(a, *id), state(b, *id));
+        ((a.r_m - b.r_m).norm(), (a.v_m_s - b.v_m_s).norm())
+    };
+    let gaps = ALL.iter().map(gap);
+    gaps.fold((0., 0.), |m, g| (f64::max(m.0, g.0), f64::max(m.1, g.1)))
+}
+
+#[test]
+fn a_fight_leaves_while_its_ships_touch() {
+    for wild in [false, true] {
+        let start = fight(wild);
+        let (mut near, mut far) = leave(&start);
+        let mut whole = run(start, 1);
+        let gap = apart(&whole, &near);
+        assert!(gap.0 < 1e-9 && gap.1 < 1e-9, "a jump, wild {wild}: {gap:?}");
+        assert_eq!(far.model.active_count(), 0);
+        let promoted = near.model.promotions;
+        assert_eq!(promoted, 0, "the solver began anew");
+        for tick in 0..120 {
+            for id in ALL {
+                assert_eq!(
+                    stock(&whole, id),
+                    stock(&near, id),
+                    "tick {tick}, craft {id}"
+                );
+            }
+            (whole, near, far) = (run(whole, 1), run(near, 1), run(far, 1));
+        }
+        assert_eq!(bytes(&state(&whole, 5)), bytes(&state(&far, 5)));
+        // Only the rounding differs.
+        let gap = apart(&whole, &near);
+        assert!(gap.0 < 1e-7, "wild {wild}: {gap:?} after two seconds");
+        let wrecks = near.model.rigs.values().filter(|r| r.failed).count();
+        assert_eq!(wrecks > 0, wild);
+    }
+}
+
+#[test]
+fn a_contact_is_never_cut_and_enters_only_a_new_region() {
+    let start = fight(false);
+    for ids in [&[1][..], &[1, 2], &[2, 3, 4], &[1, 2, 3, 5]] {
+        start.may_depart(ids).unwrap_err();
+    }
+    start.may_depart(&[5]).unwrap();
+    // Everybody at once is the way back, where a solver is already running.
+    start.may_depart(&[1, 2, 3, 4, 5]).unwrap_err();
+    let (near, _) = leave(&start);
+    near.may_depart(&ALL).unwrap_err();
+
+    let cargo = step(&start, &[depart(&ALL, false)]).1;
+    let used = region(&start, &[5]);
+    let (rest, one) = step(&start, &[depart(&[5], false)]);
+    let used = step(&used, &[arrive(&one[0])]).0;
+    let empty = step(&used, &[depart(&[5], true)]).0;
+    for world in [&rest, &used, &empty] {
+        world.may_arrive(&cargo[0]).unwrap_err();
+    }
+    let mut broken = cargo[0].clone();
+    broken.truncate(broken.len() - 9);
+    region(&start, &ALL).may_arrive(&broken).unwrap_err();
+}
+
+/// A region has only its first state and the cargo, and a server may end at any tick.
+#[test]
+fn the_history_of_a_fight_that_left_can_be_replayed_alone() {
+    let start = fight(true);
+    let first = bytes(&region(&start, &ALL));
+    let cargo = step(&start, &[depart(&ALL, false)]).1;
+    let read = |saved: &[u8]| bincode::deserialize::<World>(saved).unwrap();
+    let enter = |w: World| step(&w, &[arrive(&cargo[0])]).0;
+    let (mut one, mut two) = (enter(read(&first)), enter(read(&first)));
+    for tick in 0..180 {
+        assert!(bytes(&one) == bytes(&two), "tick {tick}");
+        two = read(&bytes(&two));
+        (one, two) = (run(one, 1), run(two, 1));
+    }
+}
+
+#[test]
+fn wrecks_return_as_they_lie_after_a_minute_lost() {
+    let (near, far) = leave(&fight(true));
+    let mut near = near;
+    let mut ticks = 0;
+    // They may leave as soon as nobody touches.
+    while near.may_depart(&ALL).is_err() {
+        near = run(near, 1);
+        ticks += 1;
+        assert!(ticks < 1_200, "they never part");
+    }
+    let far = run(far, ticks + 3_600);
+    let cargo = step(&near, &[depart(&ALL, true)]).1;
+    let joined = step(&far, &[arrive(&cargo[0])]).0;
+    let way = Way::along(&near.model.reference, near.now, far.now).unwrap();
+    let after = run(near, 1);
+    for id in ALL {
+        assert_eq!(stock(&joined, id), stock(&after, id), "craft {id}");
+        let was = way.turn() * (state(&after, id).r_m - state(&after, 1).r_m);
+        let is = state(&joined, id).r_m - state(&joined, 1).r_m;
+        assert!(
+            (was - is).norm() < 1e-6,
+            "craft {id}: {}",
+            (was - is).norm()
+        );
+        assert!(joined.model.rigs[&id].failed == after.model.rigs[&id].failed);
+    }
+}
+
+/// The server should let them in at the tick they left. If it can't, they still enter.
+#[test]
+fn a_fight_that_enters_late_begins_a_new_solver_and_does_not_jump() {
+    let start = fight(false);
+    let near = run(region(&start, &ALL), 3);
+    let cargo = step(&start, &[depart(&ALL, false)]).1;
+    let way = Way::along(&near.model.reference, start.now, near.now).unwrap();
+    let late = step(&near, &[arrive(&cargo[0])]).0;
+    assert_eq!(late.model.promotions, 4);
+    let dt = (late.now - near.now) as f64 / 1e6;
+    for id in ALL {
+        let was = way.body(&state(&start, id));
+        let free = was.r_m + was.v_m_s * dt;
+        assert!(
+            (state(&late, id).r_m - free).norm() < 1e-3,
+            "craft {id} jumped"
+        );
+    }
 }
