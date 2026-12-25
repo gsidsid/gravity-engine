@@ -320,22 +320,22 @@ impl Cliff {
                 let pitch = size * 1.75;
                 let (ci, cj) = ((p[0] / pitch).floor() as i64, (p[2] / pitch).floor() as i64);
                 let kc = child(k, 100 + class);
+                let share = match class { 0 => 0.05, 1 => 0.09, 2 => 0.15, 3 => 0.24, 4 => 0.33, _ => 0.55 };
                 for i in ci - 1..=ci + 1 {
                     for j in cj - 1..=cj + 1 {
                         let key = child(child(kc, i), j);
                         let c = [(i as f64 + 0.15 + 0.7 * draw(key, 1)) * pitch, (j as f64 + 0.15 + 0.7 * draw(key, 2)) * pitch];
+                        let half = 0.5 * size * (0.55 + 0.45 * draw(key, 4));
+                        let (dx, dz) = (p[0] - c[0], p[2] - c[1]);
+                        if dx * dx + dz * dz > half * half * 2.4 + 0.3 * size * size || draw(key, 3) > share * 4.5 { continue }
                         // Stones come down in tongues, and large ones roll furthest.
                         let tongue = noise(child(k, 2), [c[0] / 19., 0., c[1] / 47.]) + 0.5 * noise(child(k, 3), [c[0] / 5., 0., c[1] / 8.]);
-                        let share = match class { 0 => 0.05, 1 => 0.09, 2 => 0.15, 3 => 0.24, 4 => 0.33, _ => 0.55 };
                         // Debris is thick on the cones and thins out on the flat. Large
                         // pieces carry most speed, so they lie furthest out.
                         let h = self.debris(c[0], c[1]);
                         let cone = rise(h, 1.5, 12.);
                         let sort = if class < 4 { 1.5 - cone } else { 0.25 + 0.9 * cone };
                         if draw(key, 3) > share * sort * (1. + 1.7 * tongue) { continue }
-                        let half = 0.5 * size * (0.55 + 0.45 * draw(key, 4));
-                        let (dx, dz) = (p[0] - c[0], p[2] - c[1]);
-                        if dx * dx + dz * dz > half * half * 2.4 + 0.3 * size * size { continue }
                         let y = h + half * (0.6 * draw(key, 5) - 0.33);
                         let q = [dx, p[1] - y, dz];
                         let far = dot(q, q).sqrt() - half * 1.25;

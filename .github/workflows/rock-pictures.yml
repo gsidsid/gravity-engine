@@ -1,0 +1,28 @@
+name: Rock pictures
+on:
+  push:
+    branches: [work/cliffs]
+permissions:
+  contents: read
+concurrency:
+  group: rock-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    name: ${{ matrix.view }} ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        view: [far, mid, near, foot, stones]
+        seed: [7, 12]
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/genesis/draw.sh rock ${{ matrix.view }} 1280 720 ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.view }}-${{ matrix.seed }}
+          path: target/genesis/*.png
+          retention-days: 5
