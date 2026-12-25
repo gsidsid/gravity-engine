@@ -1,0 +1,24 @@
+#!/bin/sh
+# Offline pictures and measurements of the generator. No browser or graphics card.
+#   tools/genesis/draw.sh lineup plants|leaves|flora   specimens side by side
+#   tools/genesis/draw.sh stones                       stones of seven kinds
+#   tools/genesis/draw.sh world NAME [seconds]         a settled region: temperate, mars, moon, titan ...
+#   tools/genesis/draw.sh rock far|mid|near|foot|stones [WIDTH HEIGHT SEED]   solid cliffs and loose stones
+#   tools/genesis/draw.sh variety [n]                  likeness of nearest neighbours, old against new
+#   tools/genesis/draw.sh survey NAME [n]              heights and covers of a settled region, as numbers
+# Pictures go to target/genesis. Needs node 24, a C++ compiler with zlib, rustc and python3.
+set -e
+cd "$(dirname "$0")/../.."
+out=target/genesis; mkdir -p $out
+tracer() { [ $out/trace -nt tools/genesis/trace.cpp ] || c++ -O3 -std=c++17 tools/genesis/trace.cpp -lz -o $out/trace; }
+case "$1" in
+  lineup) tracer; node tools/genesis/lineup.mjs "$2" "$2"; $out/trace $out/$2.bin $out/$2.png 40 ;;
+  stones) tracer; node tools/genesis/stones.mjs; $out/trace $out/stones.bin $out/stones.png 40 ;;
+  world) tracer; node tools/genesis/region.mjs "$2" 2; $out/trace $out/$2.bin $out/$2.png "${3:-20}" ;;
+  rock) rustc -O crates/environment/examples/rock_view.rs -o $out/rock_view
+    $out/rock_view $out/$2.ppm "${3:-640}" "${4:-360}" "$2" "${5:-7}"
+    python3 tools/genesis/png.py $out/$2.ppm $out/$2.png ;;
+  variety) node tools/genesis/measure.mjs "${2:-8}" ;;
+  survey) node tools/genesis/survey.mjs "$2" "${3:-128}" ;;
+  *) sed -n '2,10p' "$0" ;;
+esac
