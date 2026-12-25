@@ -97,7 +97,10 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     g.orders >= 0.5
       ? (height * g.reach * pow(g.ratio, Math.max(0, Math.round(g.orders) - 1)) * 0.6) / g.leaf_m
       : 0
-  const want = Math.max(1, (twig * twig) / (62 * g.slim * (g.leaflets >= 2 ? 2.4 : 1) * Math.max(1, g.stems)))
+  const want = Math.max(
+    1,
+    (twig * twig) / (62 * g.slim * (g.leaflets >= 2 ? 2.4 : 1) * Math.max(1, g.stems)),
+  )
   const about =
     g.stems * g.units * g.whorl * pow(5 * g.crowd, Math.max(0, g.orders - 1)) * 4 * g.leaves * g.tuft
   const more = Math.min(want, Math.max(1, 160000 / about), 9),
