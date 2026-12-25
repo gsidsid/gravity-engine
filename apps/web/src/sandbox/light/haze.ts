@@ -55,7 +55,7 @@ export function adaptation(air: Air) {
     /** For surfaces and haze that were drawn for daylight. */
     shown,
     /** Scene light per cd/m². */
-    lamp: Math.min(40, Math.max(1, shown / Math.max(1e-6, real))) / 17900,
+    lamp: Math.min(24, Math.max(1, shown / Math.max(1e-6, real))) / 17900,
   }
 }
 

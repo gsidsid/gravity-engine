@@ -237,7 +237,7 @@ export class Pipeline {
         'shading',
         shadeShader,
         [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky'],
       ),
       resolve: stage(
         'supersampling',
