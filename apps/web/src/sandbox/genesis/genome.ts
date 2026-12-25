@@ -10,7 +10,7 @@ import type { World } from './world.ts'
 export const genes = {
   // Body
   height_m: [0.03, 70, 0.5, 'log'],
-  stout: [0.004, 0.09, 0.4, 'log'], // stem radius at the foot per height
+  stout: [0.004, 0.6, 0.25, 'log'], // stem radius at the foot per height
   taper: [0.4, 1.6, 0.3],
   units: [3, 34, 0.4], // steps in the main stem
   stems: [1, 60, 0.4, 'log'],
@@ -25,7 +25,7 @@ export const genes = {
   apical: [0, 1, 0.6], // 1: one leader rules, 0: all branches equal
   middle: [0, 1, 0.5], // longest branches: 0 at the foot, 1 near the top
   orders: [0, 4, 0.35],
-  ratio: [0.2, 0.75, 0.4], // child length per parent length
+  ratio: [0.2, 1, 0.28], // child length per parent length
   crowd: [0.5, 2.2, 0.4], // branches per length on side branches
   flat: [0, 1, 0.5], // side branches lie in one plane
   // Bending
@@ -42,11 +42,11 @@ export const genes = {
   widest: [0.12, 0.85, 0.4],
   tip: [0.35, 2.6, 0.4], // 0.4 blunt, 2 drawn out
   heart: [0, 1, 0.35], // lobes at the base
-  lobes: [0, 7, 0.5],
+  lobes: [0, 27, 0.13],
   cut: [0, 0.92, 0.55], // how deep the lobes are cut
   teeth: [0, 22, 0.5],
   bite: [0, 0.16, 0.5],
-  leaflets: [0, 17, 0.5], // divided leaf, below 2 it is whole
+  leaflets: [0, 90, 0.095], // divided leaf, below 2 it is whole
   fan: [0, 1, 0.5], // 0 leaflets along a rib, 1 from one point
   fold: [0, 0.9, 0.5],
   curl: [-0.7, 1.3, 0.5],
@@ -61,7 +61,7 @@ export const genes = {
   pale: [0, 1, 0.5],
   // Flowers: leaves that changed their work
   bloom: [0, 1, 0.5],
-  petals: [3, 13, 0.4],
+  petals: [3, 34, 0.13],
   petal_m: [0.002, 0.09, 0.4, 'log'],
   hue: [0, 1, 0.8],
   spike: [0, 1, 0.5],
@@ -70,12 +70,46 @@ export const genes = {
   ribs: [0, 24, 0.4],
   spines: [0, 1, 0.5],
   // Where it can live
-  warm_k: [255, 318, 0.2],
+  warm_k: [60, 700, 0.02],
   width_k: [3, 22, 0.3],
   wet: [0, 1, 0.3],
   shade: [0, 1, 0.4], // tolerates shade
   root_m: [0.01, 1.5, 0.4, 'log'],
   wood: [0.05, 1, 0.3], // stiffness
+  // Later genes go at the end, so that the draws of the ones above stay.
+  // Most rest at 0. Descent moves them a little, and they show from about 0.15.
+  // How a leaf is built
+  palm: [0, 1, 0.3], // 0 one midrib, 1 veins spread from the stalk
+  shield: [0, 0.5, 0.3], // stalk joins inside the blade
+  parallel: [0, 1, 0.3], // veins run side by side
+  again: [1, 3, 0.2], // how often a divided leaf is divided
+  thick: [0, 0.7, 0.35], // flesh, per half width
+  roll: [0, 1, 0.3], // margins meet: a tube at 1
+  split: [0, 1, 0.4], // tears or parts between the veins
+  stalk: [0, 1.4, 0.3], // length per blade
+  coil: [0, 1, 0.4], // young leaves unroll
+  holds: [0.02, 1, 0.3], // share of the stem that keeps its leaves
+  skirt: [0, 1, 0.4], // dead leaves stay on
+  // How a stem is built
+  joint: [0, 1, 0.3], // grows between nodes
+  hollow: [0, 0.95, 0.3],
+  pinch: [0, 1, 0.3], // each axis is one flush, narrow where it starts
+  flatten: [0, 0.92, 0.3],
+  warts: [0, 1, 0.4], // ribs break up into bumps
+  areole: [0.12, 2.5, 0.4, 'log'], // from one cushion of spines to the next, per radius
+  thorn: [0.05, 1.6, 0.4, 'log'], // length per radius
+  // Bark: dead skin on a stem that keeps getting thicker
+  cork: [0, 1, 0.4], // how fast it builds up
+  yields: [0, 1, 0.4], // how far it stretches before it cracks
+  sheds: [0, 1, 0.4], // how easily plates come off
+  strand: [1, 12, 0.4, 'log'], // plate length per width
+  // How flowers stand together
+  scape: [0, 9, 0.2], // bare flower stalk, per leaf length
+  umbel: [0, 1, 0.3], // stalks spread from one point
+  disc: [0, 1, 0.3], // a cushion of tiny flowers inside the petals
+  cob: [0, 1, 0.3], // flowers packed along a thick spike
+  plume: [0, 1, 0.3], // loose, nodding seed heads
+  pigment: [0, 1, 0.15], // what catches the light: green, red, black, pale
 } as const satisfies Record<string, readonly [number, number, number, 'log'?]>
 export type Gene = keyof typeof genes
 export type Genome = Record<Gene, number>
@@ -89,6 +123,9 @@ const plain: Genome = {
   fold: 0.2, curl: 0.2, ripple: 0.06, gloss: 0.4, green: 0.4, dark: 0.45, hairy: 0.05, turned: 0.3, bark: 0.4, pale: 0.35,
   bloom: 0, petals: 5, petal_m: 0.012, hue: 0.5, spike: 0.3, swell: 0, ribs: 0, spines: 0,
   warm_k: 284, width_k: 9, wet: 0.5, shade: 0.4, root_m: 0.3, wood: 0.5,
+  palm: 0, shield: 0, parallel: 0, again: 1, thick: 0, roll: 0, split: 0, stalk: 0.16, coil: 0, holds: 1, skirt: 0,
+  joint: 0, hollow: 0, pinch: 0, flatten: 0, warts: 0, areole: 0.5, thorn: 0.3, cork: 0.4, yields: 0.3, sheds: 0.1, strand: 3,
+  scape: 0, umbel: 0, disc: 0, cob: 0, plume: 0, pigment: 0,
 }
 export const founder = (g: Partial<Genome>): Genome => ({ ...plain, ...g })
 
@@ -133,6 +170,7 @@ export function flora(key: Key, founders: Record<string, Genome>, use: readonly 
   return list
 }
 
+const fixed = ['fan', 'swell', 'palm', 'shield', 'again', 'roll', 'joint', 'pinch', 'flatten', 'coil', 'umbel', 'disc', 'cob', 'plume', 'pigment'] as const satisfies readonly Gene[]
 /** Genes of one individual: its species, the drift of its valley, itself. */
 export function individual(s: Species, key: Key, x: number, z: number): Genome {
   const out = {} as Genome
@@ -143,8 +181,7 @@ export function individual(s: Species, key: Key, x: number, z: number): Genome {
   // Traits that switch are fixed in a species. They do not flicker inside it.
   if (s.genome.leaflets < 2) out.leaflets = 0
   else out.leaflets = Math.max(3, out.leaflets)
-  out.fan = s.genome.fan
-  out.swell = s.genome.swell
+  for (const n of fixed) out[n] = s.genome[n]
   return out
 }
 
@@ -167,9 +204,11 @@ export function thrives(g: Genome, at: { kelvin: number; moist: number; soil: nu
 export function tallest(g: Genome, w: World) {
   const stiff = mix(2e8, 1.1e10, g.wood),
     dense = 750
-  // Allowed height for a radius of stout * height, with a margin of 4.
+  // Allowed height for a radius of stout * height. Real trees stand at about
+  // half the height at which they would buckle (McMahon 1973), a margin of 2.
   const k = (0.792 * 0.792 * 0.792 * stiff * 4) / (dense * w.gravity_m_s2)
-  return k * g.stout * g.stout * 0.0156
+  // A tube carries more than a rod of the same weight.
+  return k * g.stout * g.stout * 0.125 * (1 + g.hollow * g.hollow)
 }
 export const limits = (g: Genome, w: World) => Math.min(g.height_m, tallest(g, w))
 

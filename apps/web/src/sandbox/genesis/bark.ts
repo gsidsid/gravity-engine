@@ -1,0 +1,84 @@
+import { child, clamp, log2, mix, smooth, type Key } from './exact.ts'
+import type { Genome } from './genome.ts'
+import { draw, noise } from './swift.ts'
+
+// Bark is the skin of a stem that went on growing. A stem that has become
+// fifty times as thick has stretched its skin fifty times. Skin that yields
+// stays smooth, and its pores widen into bands. Skin that does not yield
+// cracks, and thick cork cracks further apart than thin cork. Plates that hold
+// badly fall off and show the younger layer below. So one stem carries young
+// smooth bark at the top and old furrowed bark at the foot, without a picture.
+
+export type Rind = {
+  /** Metres out from the mean surface. */
+  lift: number
+  tone: number
+  /** 0 weathered to 1 just uncovered. */
+  fresh: number
+  /** 1 at the bottom of a crack. */
+  crack: number
+}
+/** Radius of the shoot when its skin formed. */
+const young = 0.004
+/** At a point of the stem: `x` and `z` across it in metres from its middle,
+ * `v` metres along it. */
+export function rind(g: Genome, key: Key, x: number, v: number, z: number, radius: number, fine = 0): Rind {
+  const strain = Math.max(0, log2(radius / young))
+  const cracked = smooth((strain - 0.8 - 5.5 * g.yields) / 2.2)
+  const cork = Math.min(0.05, g.cork * g.cork * 0.11 * radius * cracked + 0.0006 * g.cork)
+  let lift = 0,
+    tone = 1,
+    fresh = 0,
+    crack = 0
+  if (cracked > 0.02 && radius > 4 * fine) {
+    // Cracks stand about three times as far apart as they are deep.
+    const wide = 0.006 + 3 * cork,
+      long = wide * g.strand
+    const bend = 0.55
+    const px = x / wide + bend * noise(key, (x / wide) * 0.7, (v / long) * 1.9, (z / wide) * 0.7),
+      pz = z / wide + bend * noise(key, (x / wide) * 0.7 + 9, (v / long) * 1.9, (z / wide) * 0.7 + 4),
+      pv = v / long + 0.3 * noise(key, (x / wide) * 0.9, (v / long) * 0.8 + 7, (z / wide) * 0.9)
+    const i = Math.floor(px),
+      j = Math.floor(pv),
+      k = Math.floor(pz)
+    let near = 9,
+      next = 9,
+      who: Key = key
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++)
+        for (let c = -1; c <= 1; c++) {
+          const cell = child(child(child(key, i + a), j + b), k + c)
+          const dx = i + a + 0.15 + 0.7 * draw(cell, 0) - px,
+            dy = j + b + 0.1 + 0.8 * draw(cell, 1) - pv,
+            dz = k + c + 0.15 + 0.7 * draw(cell, 2) - pz
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
+          if (d < near) {
+            next = near
+            near = d
+            who = cell
+          } else if (d < next) next = d
+        }
+    const gap = next - near
+    crack = cracked * (1 - smooth(gap / (0.18 + 0.3 * g.cork)))
+    // Plates curl up at the rim before they fall.
+    const loose = smooth(g.sheds * 1.7 - draw(who, 3)) * smooth(g.sheds * 5 - 0.6)
+    fresh = loose * (0.35 + 0.65 * draw(who, 4))
+    lift = cork * (0.35 - 1.15 * crack) - 0.45 * cork * fresh + 0.12 * cork * g.sheds * (1 - smooth((gap - 0.2) * 4))
+    tone = (0.86 + 0.28 * draw(who, 5)) * mix(1, 0.4, crack)
+  }
+  // Pores, pulled into bands by the growth around the stem.
+  const bands = smooth(g.yields * 2 - 0.5) * smooth((strain - 1.5) / 2)
+  if (bands > 0.02) {
+    const pull = 0.006 + 0.0035 * strain
+    const pore = smooth((noise(key, x / pull, v / 0.0042, z / pull) - 0.36) * 7) * smooth(noise(key, x / 0.3 + 5, v / 0.05, z / 0.3) * 2 + 0.6)
+    tone *= 1 - 0.6 * bands * pore
+    lift += 0.0008 * bands * pore
+    // Scars of dropped twigs.
+    const scar = smooth((noise(key, x / 0.07 + 31, v / 0.11, z / 0.07) - 0.5) * 6)
+    tone *= 1 - 0.7 * scar * bands
+  }
+  // Fibres and lichen.
+  tone *= 1 + 0.16 * noise(key, x / 0.004, v / 0.05, z / 0.004) * (1 - bands) + 0.16 * noise(key, x / 0.09, v / 0.12 + 3, z / 0.09)
+  lift += 0.05 * cork * noise(key, x / 0.005, v / 0.02, z / 0.005)
+  return { lift, tone: clamp(tone, 0.2, 1.8), fresh, crack }
+}
