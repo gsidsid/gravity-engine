@@ -400,6 +400,15 @@ async fn a_runtime_role_runs_a_migrated_world_and_changes_no_schema() -> Result<
         .await?
         .execute(rights.as_str())
         .await?;
+    // An installation from before the last migration has all rights but one.
+    admin
+        .execute("REVOKE DELETE ON gravity.cuts FROM gravity_runtime")
+        .await?;
+    let outdated = failure(&runtime).await;
+    assert!(outdated.contains("gravity.cuts"), "{outdated}");
+    admin
+        .execute("GRANT DELETE ON gravity.cuts TO gravity_runtime")
+        .await?;
 
     // A whole life of a world: write, checkpoint, deliver, pack, recover, audit.
     let pool = Managed::parse(&runtime)?.connect().await?;
