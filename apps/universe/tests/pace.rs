@@ -20,7 +20,7 @@ use gravity_universe::{
     DOMAIN, EPOCH,
     orbit::v1::Engineering,
     physical::{Combined, PHYSICAL_RULES},
-    pilot::local_grant,
+    pilot::{self, local_grant},
 };
 use prost::Message;
 use std::time::Duration;
@@ -123,10 +123,17 @@ impl Clock {
         self.shown.iter().map(percent).sum::<f64>() / self.shown.len() as f64
     }
 }
+/// When the ship of this pilot last touched another.
+fn touched(c: &Client) -> Result<Option<i64>> {
+    let systems = c.replica.visible.get("systems").context("no systems")?;
+    Ok(Engineering::decode(systems.data.as_slice())?.last_contact_us)
+}
 /// Reads frames, and measures from `settle` on for `wall`.
 async fn watch(mut c: Client, settle: Duration, wall: Duration) -> Result<Clock> {
     let begin = Instant::now() + settle;
-    while Instant::now() < begin {
+    // A very slow fight takes longer to close in. Its ships must touch first.
+    let fights = pilot::own(&c)?.subject > 2;
+    while Instant::now() < begin || fights && touched(&c)?.is_none() {
         c.update().await?;
     }
     let (from, started) = (c.replica.at_us, Instant::now());
@@ -134,9 +141,7 @@ async fn watch(mut c: Client, settle: Duration, wall: Duration) -> Result<Clock>
     while started.elapsed() < wall {
         c.update().await?;
         shown.push(c.replica.speed);
-        let systems = c.replica.visible.get("systems").context("no systems")?;
-        let hit = Engineering::decode(systems.data.as_slice())?.last_contact_us;
-        apart_us = apart_us.max(hit.map_or(i64::MAX, |at| c.replica.at_us - at));
+        apart_us = apart_us.max(touched(&c)?.map_or(i64::MAX, |at| c.replica.at_us - at));
     }
     let speed = (c.replica.at_us - from) as f64 / started.elapsed().as_micros() as f64;
     Ok(Clock {

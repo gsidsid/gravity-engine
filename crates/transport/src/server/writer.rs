@@ -13,6 +13,8 @@ fn notice(line: &Value) {
 }
 #[derive(Default)]
 struct Interval {
+    /// Whole passes of the loop. Their mean time sets the speed.
+    pass: Vec<u64>,
     sim: Vec<u64>,
     sql: Vec<u64>,
     lag: Vec<u64>,
@@ -40,9 +42,14 @@ fn dist(samples: &mut [u64]) -> Value {
     json!({"n":samples.len(),"p50":p(50),"p95":p(95),"p99":p(99),"max":p(100)})
 }
 impl Interval {
-    fn report(&mut self, tick: u64, sessions: usize, metrics: &Counters) {
+    fn report(&mut self, domain: &str, now: (u64, u32), sessions: usize, metrics: &Counters) {
+        let (tick, hz) = now;
+        // How fast the clock ran since the last report, where 1 is real time.
+        let ran = self.sim.len() as f64 / f64::from(hz);
+        let speed = ran / (ran + self.slowed_us as f64 / 1e6);
         let take = |v: &AtomicU64| v.swap(0, Ordering::Relaxed);
         let report = json!({
+            "domain":domain,"speed":speed,"pass_us":dist(&mut self.pass),
             "tick":tick,"sessions":sessions,"simulation_us":dist(&mut self.sim),
             "sql_us":dist(&mut self.sql),"lag_us":dist(&mut self.lag),"slowed_us":self.slowed_us,"queue_us":dist(&mut self.queue),
             "checkpoint_us":dist(&mut self.checkpoints),"bytes":take(&metrics.bytes),
@@ -179,7 +186,7 @@ pub(super) async fn run<M: Model>(
     let mut last_hold = None;
     let mut pace = Pace::new(journal.state().hz);
     let mut sudden = false;
-    let mut last = None;
+    let mut last: Option<(Instant, Duration)> = None;
     let mut metrics = Interval::default();
     let mut timings = Timings::default();
     let mut dirty = true;
@@ -222,7 +229,10 @@ pub(super) async fn run<M: Model>(
         // If the last pass was done in time, only the host can have been late since.
         let paused = early.then_some(behind);
         match (last, paused) {
-            (Some((pass, step)), _) => pace.passed(ready - pass, step, paused),
+            (Some((pass, step)), _) => {
+                metrics.pass.push((ready - pass).as_micros() as u64);
+                pace.passed(ready - pass, step, paused);
+            }
             (None, Some(late)) => pace.only_paused(late),
             (None, None) => {}
         }
@@ -518,7 +528,12 @@ pub(super) async fn run<M: Model>(
         last = Some((woke, step));
         if metrics.sim.len() as u64 >= settings.metrics_interval.min(36_000) {
             metrics.slowed_us = std::mem::take(&mut pace.given).as_micros() as u64;
-            metrics.report(now.tick, sessions.len(), &stats);
+            metrics.report(
+                &journal.key().domain,
+                (now.tick, now.hz),
+                sessions.len(),
+                &stats,
+            );
         }
     }
     jobs.collect(true, &mut metrics, &mut timings).await?;
@@ -531,7 +546,13 @@ pub(super) async fn run<M: Model>(
         }
         if !metrics.sim.is_empty() || metrics.packed > 0 || metrics.delivered > 0 {
             metrics.slowed_us = std::mem::take(&mut pace.given).as_micros() as u64;
-            metrics.report(journal.state().tick, sessions.len(), &stats)
+            let now = journal.state();
+            metrics.report(
+                &journal.key().domain,
+                (now.tick, now.hz),
+                sessions.len(),
+                &stats,
+            )
         }
     }
     Ok(())

@@ -406,6 +406,15 @@ pub(super) async fn opening<M: Model>(journal: &Journal<M>, lag_us: i64) -> Resu
         rate: 1.,
     })
 }
+/// Lets the sky go first when there are more regions than processors. On Linux this is
+/// about the calling thread alone, and no rights are needed to ask for less. Elsewhere it
+/// would slow the whole server, so all threads stay equal there.
+fn step_back() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::process::nice(5) {
+        tracing::warn!("a region runs with the priority of the sky: {error}");
+    }
+}
 /// Runs the writer of one region on a thread of its own.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn<M: Model>(
@@ -422,6 +431,9 @@ pub(super) fn spawn<M: Model>(
     Ok(std::thread::Builder::new()
         .name("gravity-writer".into())
         .spawn(move || {
+            if !post.sky {
+                step_back();
+            }
             // Pilots learn that the writer ended when the last sender is gone. Log the
             // cause first, because the process may not live long after that.
             let last = publish.clone();
