@@ -14,6 +14,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris. Not yet compiled into the crate |
+| Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
 | Likeness | `variety.ts` | nearest-neighbour likeness, so that "nothing repeats" is a test |
 
 `tools/genesis/draw.sh` without arguments lists the offline pictures and measurements. They run on one processor core and need no browser. `node --test apps/web/src/sandbox/genesis/*.test.mjs` runs the tests.
