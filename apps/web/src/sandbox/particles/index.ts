@@ -138,12 +138,12 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     const flicker = 1 + 0.05 * Math.sin(clock * 61) + 0.04 * Math.sin(clock * 97 + 1)
     const k = (0.25 + 0.75 * s.throttle) * flicker
     const thick = 1 - g.free
-    flame.from.copyFrom(exit).addInPlace(along.scale(0.5))
+    flame.from.copyFrom(exit).addInPlace(along.scale(1.8))
     const hit = air.jets[9] > 0 ? air.jets[9] : 1e6
     along.scaleToRef(Math.min(4 + 12 * s.throttle, Math.max(0.8, hit - 0.4)), flame.to).addInPlace(exit)
-    flame.color[0] = k * (26 + 150 * thick)
-    flame.color[1] = k * (36 + 92 * thick)
-    flame.color[2] = k * (78 + 150 * thick)
+    flame.color[0] = k * (8 + 168 * thick)
+    flame.color[1] = k * (11 + 117 * thick)
+    flame.color[2] = k * (17 + 211 * thick)
     pipeline?.lamps.add(flame)
     Vector3.LerpToRef(flame.from, flame.to, 0.6, glow.at)
     glow.light.set(flame.color[0], flame.color[1], flame.color[2])
@@ -157,24 +157,24 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     const wash = air.scours(jet, below.lifts_m_s)
     if (wash && below.dust > 0) {
       const [cx, , cz] = wash.center
-      const reach = Math.min(wash.radius_m, 85)
+      const reach = Math.min(wash.radius_m, 62)
       // Fastest wind on the ground against the wind that lifts this bed.
       const vigour = Math.min(1, ((3.76 * air.jets[3]) / air.jets[9] / below.lifts_m_s - 1) / 4)
-      for (let n = due('wash', 5 + 70 * vigour); n > 0; n--) {
+      for (let n = due('wash', 5 + 85 * vigour); n > 0; n--) {
         // Most is torn loose where the wash is fastest, a little further out.
-        const r = reach * (0.12 + 0.78 * rand() ** 1.5), a = wrap(rand())
+        const r = reach * (0.08 + 0.72 * rand() ** 1.3), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z)
         if (rand() > g.dust) continue
         const y = s.heightAt(ox + x, oz + z)
         if (!Number.isFinite(y)) continue
         const [u, , w] = air.at([x, y - oy + 0.5, z])
-        const size = between(1.3, 2.8) * (0.7 + 0.5 * vigour)
+        const size = (2 + 4.6 * rand() ** 1.6) * (0.7 + 0.5 * vigour)
         puffs.add({
           x: ox + x, y: y + size * 0.3, z: oz + z,
           vx: u * 0.55, vy: between(0.2, 1.8), vz: w * 0.55,
-          age: 0, life: between(5, 9.5) * g.hangs, size, spread: between(0.5, 1.15),
-          matter: between(26, 62) * (0.45 + 0.75 * vigour) * g.thick,
+          age: 0, life: between(5, 9.5) * g.hangs, size, spread: between(0.8, 1.7),
+          matter: between(0.75, 1.5) * size * size * (0.45 + 0.75 * vigour) * g.thick,
           tone: shaded(g.tone), lift: between(0, 1.6), seed: rand(), floor: y,
         })
       }
@@ -202,7 +202,7 @@ export function createEffects(scene: Scene, ship: TransformNode) {
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(1.4, 2.6), spread: between(0.9, 1.6), matter: between(11, 26),
+          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13),
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }
@@ -216,20 +216,20 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     const [ox, oy, oz] = s.origin_m
     const here = s.heightAt(ox, oz), clear = oy - here
     if (!(clear < 60)) return
-    const force = Math.min(1.6, (speed / 130) ** 2 * Math.exp(-Math.max(0, clear - 5) / 13))
+    const force = Math.min(1.6, (speed / 95) ** 2 * Math.exp(-Math.max(0, clear - 5) / 13))
     if (force < 0.03) return
     const step = speed * dt
-    for (let n = due('wake', 85 * Math.min(1, force * 1.3)); n > 0; n--) {
+    for (let n = due('wake', Math.min(170, speed * 1.6)); n > 0; n--) {
       // The two vortices behind the wing tips strike the surface beside the track.
       const back = 9 + clear * 0.8 + rand() * step, side = (rand() < 0.5 ? -1 : 1) * (between(2, 7) + clear * 0.25)
       const x = (-vx * back - vz * side) / speed, z = (-vz * back + vx * side) / speed
       const g = s.groundAt(ox + x, oz + z), y = s.heightAt(ox + x, oz + z)
       if (!Number.isFinite(y) || rand() > g.dust) continue
-      const out = (between(2, 8) * Math.sign(side) * force) / speed, size = between(1.1, 2.4)
+      const out = (between(2, 8) * Math.sign(side) * force) / speed, size = between(1.5, 3.2) * (1 + Math.min(1.4, speed / 130))
       puffs.add({
         x: ox + x, y: y + 0.4, z: oz + z,
-        vx: vx * 0.12 - vz * out, vy: between(2, 8.5) * Math.sqrt(force), vz: vz * 0.12 + vx * out,
-        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(12, 34) * force * g.thick,
+        vx: vx * between(0.18, 0.42) - vz * out, vy: between(2, 8.5) * Math.sqrt(force), vz: vz * between(0.18, 0.42) + vx * out,
+        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(2.6, 5) * size * size * Math.sqrt(force) * g.thick,
         tone: shaded(g.tone), lift: between(1, 3), seed: rand(), floor: y,
       })
       for (let i = 0; i < 3; i++)

@@ -3,6 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { buildTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
@@ -23,7 +24,7 @@ type Shape = {
   triangles: Float32Array
   root: number
 }
-type Placement = { shape: number; matrices: ArrayLike<number>; count: () => number }
+type Placement = { shape: number; matrices: ArrayLike<number>; count: () => number; mesh?: AbstractMesh }
 
 /** All solid geometry a ray can meet, in the site's own metres. */
 export class Web {
@@ -109,12 +110,50 @@ export class Web {
       gone = false
     this.shape(position, index, paint, (shape) => {
       if (gone) return
-      entry = { shape, matrices, count }
+      entry = { shape, matrices, count, mesh }
       this.movers.add(entry)
     })
     return () => {
       gone = true
       if (entry) this.movers.delete(entry)
+    }
+  }
+
+  /** Trees of the solids that belong to a node, for rays in its own axes. */
+  rootsOf(node: TransformNode): [number, number] | undefined {
+    const roots: number[] = []
+    for (const p of this.movers)
+      if (p.mesh?.isDescendantOf(node) && p.count()) roots.push(this.shapes[p.shape].root)
+    return roots.length ? [roots[0], roots[1] ?? 0] : undefined
+  }
+  /** Copy of a moving solid with at least `radius`, nearest to a site point. */
+  nearestMover(x: number, y: number, z: number, radius: number, reach: number) {
+    let best = reach,
+      pick: { p: Placement; at: number } | undefined
+    for (const p of this.movers) {
+      const { low, high } = this.shapes[p.shape]
+      const size = Math.hypot(high[0] - low[0], high[2] - low[2]) / 2
+      if (size < radius || size > 90) continue
+      for (let i = 0; i < p.count(); i++) {
+        const m = p.matrices,
+          o = i * 16
+        // The ship is a mover too, but it has a sheet of its own.
+        if (p.mesh?.name.startsWith('Kestrel')) continue
+        const d = Math.hypot(m[o + 12] - x, m[o + 13] - y, m[o + 14] - z) - size
+        if (d < best) {
+          best = d
+          pick = { p, at: o }
+        }
+      }
+    }
+    if (!pick) return
+    const s = this.shapes[pick.p.shape]
+    const span = Math.max(s.high[0] - s.low[0], s.high[2] - s.low[2]) + 0.5
+    const low: [number, number] = [(s.low[0] + s.high[0] - span) / 2, (s.low[2] + s.high[2] - span) / 2]
+    return {
+      id: 'solid ' + pick.p.shape,
+      matrix: Array.from({ length: 16 }, (_, k) => pick!.p.matrices[pick!.at + k]),
+      coat: { roots: [s.root, 0] as [number, number], low, span },
     }
   }
 
