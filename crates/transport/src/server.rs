@@ -46,7 +46,7 @@ mod operator;
 mod pace;
 mod regions;
 pub use regions::{Control, Orders, control};
-use regions::{Hub, Open, Post, Region, Time};
+use regions::{Hub, Open, Passing, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -288,6 +288,7 @@ impl<M: Model> View<M> {
             universe_us: self.universe_us,
             rate: self.rate,
             sky,
+            only: None,
         }
     }
 }
@@ -322,6 +323,7 @@ struct App<A: Adapter> {
     view: watch::Receiver<Arc<View<A::Simulation>>>,
     regions: watch::Receiver<Open<A::Simulation>>,
     entered: watch::Receiver<u64>,
+    passing: Arc<Passing<A::Simulation>>,
     stats: Arc<Counters>,
 }
 impl<A: Adapter> App<A> {
@@ -502,6 +504,7 @@ async fn serve<A: Adapter>(
     let (publish, view) = watch::channel(Arc::new(regions::opening(&journal, 0).await?));
     let stats = Arc::new(Counters::default());
     let time = Arc::new(Time::new(Instant::now(), journal.state().now));
+    let passing = Arc::new(Passing::default());
     let (enter, entered) = watch::channel(0);
     let entered_tx = Arc::new(enter);
     let sky = Region {
@@ -518,6 +521,7 @@ async fn serve<A: Adapter>(
         &settings,
         stats.clone(),
         time.clone(),
+        passing.clone(),
         open,
         entered_tx.clone(),
         failed,
@@ -534,6 +538,7 @@ async fn serve<A: Adapter>(
         view,
         regions,
         entered,
+        passing: passing.clone(),
         stats: stats.clone(),
     });
     let router = Router::new()
@@ -556,6 +561,7 @@ async fn serve<A: Adapter>(
     let post = Post {
         sky: true,
         time,
+        passing,
         lag_us: 0,
         entered: entered_tx,
     };

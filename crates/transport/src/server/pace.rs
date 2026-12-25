@@ -89,18 +89,23 @@ impl Pace {
         self.steps = Duration::ZERO;
     }
     /// How far to move the clock, given how late the next tick is. It follows the load
-    /// quickly down and slowly up, and works lateness off over the next passes.
+    /// quickly down and slowly up, and steers to [`MARGIN`] of lateness over the next
+    /// passes. That much work waiting keeps the processor busy when passes are uneven.
     pub fn give(&mut self, behind: Duration) -> Duration {
         let tick = self.tick.as_secs_f64();
         let excused = self.pause + self.steps;
-        let over = behind.saturating_sub(excused + MARGIN).as_secs_f64();
+        // The next tick is due one tick after the last. A slow clock moves it by this much
+        // anyway, so that part is no lateness. Below zero the clock is slower than needed.
+        let planned = self.period - tick;
+        let late = behind.as_secs_f64() - planned - MARGIN.as_secs_f64();
+        let over = late.min((late - excused.as_secs_f64()).max(0.));
         let load = self.load();
         let want = if load > tick || over > 0. {
             tick.max(load + over / PASSES as f64)
         } else {
             tick
         };
-        let follow = if want > self.period { 0.5 } else { 0.12 };
+        let follow = if want > self.period { 0.5 } else { 0.15 };
         self.period += (want - self.period) * follow;
         if self.period < tick * 1.005 {
             self.period = tick;
@@ -109,6 +114,9 @@ impl Pace {
         let hard = behind.saturating_sub((excused + self.tick).max(LATE));
         let more = Duration::from_secs_f64(self.period - tick).max(hard);
         self.given += more;
+        // Lateness that the clock has given away needs no excuse any more. Otherwise a
+        // slow database would excuse any delay after it.
+        self.pause = self.pause.min(behind.saturating_sub(more));
         more
     }
     /// True when the world becomes slow, and false when it has kept up for a second.
@@ -192,6 +200,42 @@ mod tests {
                 let worst = run(20_000, ms(step), ms(3), pause).worst;
                 assert!(worst < ms(150), "{step} ms, {kind}: {worst:?}");
             }
+        }
+    }
+    #[test]
+    fn a_database_that_was_slow_excuses_nothing_later() {
+        // Without a bound, 1,000 slow commits would excuse 13 s of lateness.
+        let mut pace = Pace::new(60);
+        let mut behind = Duration::ZERO;
+        let mut worst = Duration::ZERO;
+        for n in 0..2_000 {
+            let (step, rest) = if n < 1_000 { (4, 30) } else { (60 + n % 40, 3) };
+            let more = pace.give(behind);
+            behind = behind.saturating_sub(more);
+            worst = worst.max(behind);
+            behind = (behind + ms(step + rest)).saturating_sub(TICK);
+            pace.passed(ms(step + rest), ms(step), None);
+        }
+        assert!(worst < ms(150), "{worst:?}");
+    }
+    #[test]
+    fn uneven_steps_cost_no_more_speed_than_their_mean() {
+        // From half to one and a half times the mean, in no order. A long pass is longer
+        // than all the lateness allowed, so after some of them the writer has to wait.
+        for (mean, least) in [(30u64, 0.99), (100, 0.96), (300, 0.93)] {
+            let mut pace = Pace::new(60);
+            let (mut behind, mut spent) = <(Duration, Duration)>::default();
+            for n in 0..6_000u64 {
+                let more = pace.give(behind);
+                behind = behind.saturating_sub(more);
+                let odd = (n * 7_919 + n * n * 104_729) % 1_000;
+                let pass = Duration::from_micros(mean * (500 + odd));
+                spent += pass;
+                behind = (behind + pass).saturating_sub(TICK);
+                pace.passed(pass, pass - ms(3), behind.is_zero().then_some(behind));
+            }
+            let busy = spent.as_secs_f64() / (TICK * 6_000 + pace.given).as_secs_f64();
+            assert!(busy > least, "{mean} ms: busy for {busy:.3} of the time");
         }
     }
     #[test]

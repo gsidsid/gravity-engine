@@ -287,7 +287,15 @@ fn look<A: Adapter>(
         .filter(|r| r.domain != region.domain)
         .map(|r| (sky(&r.domain), r.view.borrow().clone()))
         .collect();
-    let others: Vec<_> = others.iter().map(|(sky, v)| v.seen(*sky)).collect();
+    let passing = app.passing.all();
+    // A region that has an entity knows better than the state from before its passage.
+    let between = passing.iter().map(|p| Seen {
+        only: Some(&p.ids),
+        // Its orbit carries it on for as long as the passage takes.
+        ..p.view.seen(false)
+    });
+    let others = others.iter().map(|(sky, v)| v.seen(*sky));
+    let others: Vec<_> = between.chain(others).collect();
     let own = v.seen(sky(&region.domain));
     app.adapter.look(own, &others, actor, ahead)
 }
@@ -518,7 +526,15 @@ async fn serve<A: Adapter>(
             ensure!(since.elapsed() < TIMEOUT, End::Late);
         }
         tokio::select! {
-            _=entered.changed(),if away.is_some()=>{}
+            _=entered.changed(),if away.is_some()||!here=>{
+                // This pilot joined while their own entity was on its way elsewhere.
+                if away.is_none()
+                    && let Some(next)=app.home(actor)
+                    && next.domain!=region.domain
+                {
+                    return Ok(next);
+                }
+            }
             _=tokio::time::sleep(Duration::from_millis(100)),if away.is_some()=>{}
             changed=view.changed(),if away.is_none()=>{
                 changed.map_err(|_|End::Stopping)?;

@@ -47,6 +47,10 @@ finds the open rows and goes on. `audit` checks the rows against both histories.
 - Leases go along with the next generation. Controls stamped with the old clock are dropped,
   and the last one stays in force for the rest of its time.
 - Two regions exchange ships through the sky.
+- For a moment nobody computes the ship. Until it has entered, views show its last state,
+  carried on along its orbit.
+- A pilot who joins during a passage follows the ship when it enters. If the pilot of a
+  lease does not come within 4 s, the lease ends.
 - A pilot with ships in two regions can get two events with the same number. This is a
   known limit.
 
@@ -66,10 +70,37 @@ to the time of the universe along its orbit, and from there to the time of the v
 
 ## Speed
 
-`Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight, without the longest,
-is the load. The clock goes down to the load quickly and returns slowly, and works lateness
-off over eight ticks. One pause of the host costs no speed. A slow database slows a region
-and no longer stops it.
+`Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight,
+without the longest, is the load. The clock goes down to the load quickly and returns
+slowly, and steers to 50 ms of lateness over eight ticks. That much waiting work keeps the
+processor busy when ticks are uneven, so no speed is lost next to the load. One pause of the
+host costs no speed. A slow database slows a region and no longer stops it.
+
+Measured with `apps/universe/tests/pace.rs` on a cloud machine with four cores at 2.1 GHz:
+ships of 32 uneven parts, pressed together by their engines, with a pilot and a database.
+The time is that of a whole pass. *Allowed* is 16.67 ms over that time.
+
+| Ships in the fight | Pass | Allowed | Speed | Sky |
+| --- | --- | --- | --- | --- |
+| 16 | 7.6 ms | 100% | 100% | 100% |
+| 32 | 14.1 ms | 100% | 100% | 100% |
+| 40 | 18.1 ms | 92% | 92% | 100% |
+| 48 | 22.9 ms | 73% | 73% | 100% |
+| 64 | 33.4 ms | 50% | 49% | 100% |
+| 90 | 48.9 ms | 34% | 34% | 100% |
+| 125 | 70.3 ms | 24% | 25% | 100% |
+
+Three fights of 40 ships at once, with everything on the same cores:
+
+| Cores | Speed of the fights | Sky |
+| --- | --- | --- |
+| 4 | 80 to 86% | 100% |
+| 2 | 43 to 47% | 100% |
+| 1 | 13 to 14% | 77% |
+
+With one core for three slow fights, the sky waits for the processor like everybody else.
+Its thread has no precedence yet. The fights then run at about 80% of what their own passes
+allow, because the time a thread waits before its pass also makes it late.
 
 A new arrival waits only while a tick of the region takes more than half of the 2 s after
 which connections are dropped.
@@ -117,4 +148,7 @@ What is missing:
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
   the middle of the region, the error in orbital energy equals about 65 mm/s.
+- A restart computes the steps since the last checkpoint again before it lets pilots in. A
+  checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
+  the speed can take minutes.
 - Reinforcements arrive sooner, as a slow fight sees it.
