@@ -291,11 +291,11 @@ void main(){
   // the engine and the splash.
   float force=smoothstep(4.,16.,wind);
   float ridge=max(smoothstep(.2,.42,crowd+.5*w0.z*.1),.75*smoothstep(.2,.42,before));
-  float torn=.7*w0.a+1.05*w1.a+.2*w2.a;
+  float torn=.7*w0.a+1.05*w1.a+.35*w2.a*smoothstep(.02,.3,w1.a+.6*w0.a);
   float foam=torn*mix(.62,1.4,ridge)*smoothstep(4.,40.,longest)+.45*ridge*force*(.3+w1.a+.3*gust);
   // In a gale the wind draws old foam out into rows.
-  float rows=value(vec2(row.x*.021,row.y*.31+bent*4.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
-  foam=1.35*foam+.5*smoothstep(13.,24.,wind)*smoothstep(.52,.8,rows)*(.5+gust);
+  float rows=value(vec2(row.x*.017+bent,row.y*.23+bent*7.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
+  foam=1.35*foam+.36*smoothstep(13.,24.,wind)*smoothstep(.52,.8,rows)*(.5+gust);
   foam=max(foam,wave.z*1.1);
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
