@@ -1,5 +1,4 @@
 use gravity_environment::{
-    Atmosphere,
     column::{Column, Layer},
     planet::{
         Biome, Chance, Climate, Definition, Grade, Ground, Inclemency, Kind, Placed, Planet,
