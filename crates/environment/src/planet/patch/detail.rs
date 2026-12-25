@@ -67,6 +67,7 @@ impl Relief<'_> {
         let mix = |a: f64, b: f64, c: f64| a + u * (b - a) + v * (c - a);
         let interpolate = |get: fn(Surface) -> f64| mix(get(a), get(b), get(c));
         let rock = interpolate(|s| s.rock);
+        let loose = interpolate(|s| s.loose);
         let site = if a.site == b.site && b.site == c.site {
             a.site
         } else {
@@ -96,7 +97,7 @@ impl Relief<'_> {
             };
             let grain = ((block * 0.69 + grit * 0.31) * (1. - 0.28 * fine) + 0.28 * fine * accent)
                 * (0.34 + 0.66 * rock);
-            (coarse + self.height * natural * grain).clamp(0., p.max_m)
+            (coarse + self.height * natural * (1. - loose) * grain).clamp(0., p.max_m)
         };
         let [aa, bb, cc] = [a, b, c].map(|s| s.cover.layers());
         let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] =
@@ -123,6 +124,8 @@ impl Relief<'_> {
             rock,
             crest: interpolate(|s| s.crest),
             uplift: interpolate(|s| s.uplift),
+            face: interpolate(|s| s.face),
+            loose,
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,

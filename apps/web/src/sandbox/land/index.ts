@@ -304,7 +304,6 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     /** Choose tiles for a camera in site metres. */
     follow(eye: Vector3) {
       tiles?.update(eye)
-      // Lens tool only, not for merging.
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
     get tiles() {
