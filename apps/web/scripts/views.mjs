@@ -80,6 +80,8 @@ try {
         const own = air.update
         window.__jet = () => (air.update = own)
         air.update = (state) => {
+          // The flight stands still here, but the ground has to feel the wash go on.
+          window.__weather.time = (window.__weather.time ?? state.time_s) + 0.2
           const site = frame.site.getWorldMatrix()
           const place = (y) => Vector.TransformCoordinates(new Vector(jet.at[0], y, jet.at[2]), site)
           own.call(air, {

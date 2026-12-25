@@ -341,13 +341,14 @@ float clodAt(vec2 p,float px){
 // p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
 // axes. from, span: its low corner and width in metres. px: metres per pixel.
 // pick: which thickness of the sheet, on top or at ground level.
-// ragged: how much a clod shifts the edge, in units of slope. On a broad roof the
-// slope hardly changes over metres, so there a little has to be enough.
-void layer(highp sampler2D bed_,vec4 pick,float ragged,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
+// hang: how much a clod shifts the edge, in units of slope, and how steep the
+// surface is over some metres. On a broad roof the slope hardly changes, so there
+// a little has to be enough. The facets of a mesh must not draw the edge.
+void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
   vec2 slope=g.xz/max(g.y,.25);
   // Where the ground gets too steep it tears off, and single clods stay behind
   // further down. How much more it could hold here, in units of slope:
-  float spare=limit(p.xz)-length(slope);
+  float ragged=hang.x,spare=limit(p.xz)-hang.y;
   if(spare<-.52*ragged-.04)return;
   float step_=span/float(textureSize(bed_,0).x);
   // A shift within a texel, or a rim across the grid would show its steps.

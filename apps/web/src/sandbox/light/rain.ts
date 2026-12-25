@@ -170,10 +170,25 @@ float fitting(highp sampler2D heights,vec2 t,float y){
 }
 // How far clods may shift an edge on a hull: by the change of its slope over a
 // step, so that tight curves tear and flat plates keep or lose their snow whole.
-float raggedOn(highp sampler2D bed_,vec2 uv,float e){
-  vec2 x=textureLod(bed_,uv+vec2(e,0.),0.).ba-textureLod(bed_,uv-vec2(e,0.),0.).ba;
-  vec2 z=textureLod(bed_,uv+vec2(0.,e),0.).ba-textureLod(bed_,uv-vec2(0.,e),0.).ba;
-  return clamp(.25+1.1*max(length(x),length(z)),.3,1.5);
+// Then how steep it is there, across the facets of its mesh. s: its own slope.
+vec2 hangOn(highp sampler2D bed_,vec2 uv,float e,vec2 s){
+  vec2 a=textureLod(bed_,uv+vec2(e,0.),0.).ba,b=textureLod(bed_,uv-vec2(e,0.),0.).ba;
+  vec2 c=textureLod(bed_,uv+vec2(0.,e),0.).ba,d=textureLod(bed_,uv-vec2(0.,e),0.).ba;
+  vec2 mean=.25*(a+b+c+d);
+  float same=1.-smoothstep(.25,.6,length(mean-s));
+  return vec2(clamp(.25+1.1*max(length(a-b),length(c-d)),.3,1.5),length(mix(s,mean,same)));
+}
+// The same for the site, from its heights five metres either way. Where these
+// jump, a wall or an eave is near, and the surface speaks for itself.
+vec2 hangOver(highp sampler2D heights,vec2 at,float texel,vec2 s){
+  if(dot(s,s)<.02)return vec2(.3,length(s));
+  int r=int(5./texel+.5);
+  ivec2 t=ivec2(floor(at/texel)),m=textureSize(heights,0)-1;
+  float c=texelFetch(heights,t&m,0).r,run=float(r)*texel;
+  vec2 up=(vec2(texelFetch(heights,(t+ivec2(r,0))&m,0).r,texelFetch(heights,(t+ivec2(0,r))&m,0).r)-c)/run;
+  vec2 down=(c-vec2(texelFetch(heights,(t-ivec2(r,0))&m,0).r,texelFetch(heights,(t-ivec2(0,r))&m,0).r))/run;
+  up=mix(up,s,smoothstep(.4,.8,abs(up-s)));down=mix(down,s,smoothstep(.4,.8,abs(down-s)));
+  return vec2(.3,length(.5*(up+down)));
 }
 vec2 facePlane(vec3 p,vec3 n){vec3 w=abs(n);return w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy;}
 void main(){
@@ -348,12 +363,13 @@ void main(){
       o.cover=hold*roofed*(1.-.93*bare)*step(.25,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
       o.deep=fall.z*o.cover;o.n=form;
     }else if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
+      vec2 lean=-form.xz/max(form.y,.25);
       const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
-      if(sheet==1)layer(shipBed,TOP,raggedOn(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
-      else if(sheet==2)layer(coatBed,TOP,raggedOn(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
-      else if(sheet==3){layer(nearBed,pick,.3,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
+      if(sheet==1)layer(shipBed,TOP,hangOn(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z,lean),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
+      else if(sheet==2)layer(coatBed,TOP,hangOn(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z,lean),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
+      else if(sheet==3){layer(nearBed,pick,hangOver(nearHeights,at.xz,${sheets.near.texel},lean),share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
       else{
-        layer(wideBed,pick,.3,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+        layer(wideBed,pick,hangOver(wideHeights,at.xz,${sheets.wide.texel},lean),share,vec2(0.),WIDE,at,form,v,l,px,most,o);
         if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
       }
     }else if(g.y>.3&&(gap>slack||rides)){
