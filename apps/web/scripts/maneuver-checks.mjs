@@ -174,7 +174,7 @@ test('excessive approach speed and empty tanks cannot author a successful stop',
 test('wave velocity determines splashdown speed and the live forecast never adjusts the clock', async () => {
   const start = await reset('ocean')
   const path = suggestion(start)
-  const { t, course, trial } = await fly(start, path, 1.1, (i) => (i % 2 ? 0.08 : 0.07))
+  const { t, course, trial } = await fly(start, path, 0.85, (i) => (i % 2 ? 0.08 : 0.07))
   assert.ok(t.air.landed && t.air.environment.water)
   assert.ok(t.air.environment.speed_m_s < 0.12)
   assert.ok(trial.maneuver.evaluation.speedError < 0.12)

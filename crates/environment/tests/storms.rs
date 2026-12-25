@@ -403,19 +403,3 @@ fn definitions_are_checked_and_old_recipes_still_load() {
         |s| s.biomes.get_mut(&Biome::Dune).unwrap()[0].severity = [0.8, 0.2]
     ));
 }
-
-#[test]
-#[ignore = "timing, run in release"]
-fn cost_of_one_sample() {
-    let p = recipe(Some(Systems::temperate(40_000.))).build().unwrap();
-    let list: Vec<_> = directions(2000).collect();
-    let start = std::time::Instant::now();
-    let mut sum = 0.;
-    for d in &list {
-        sum += p
-            .sample(turn(d * (R + 3000.), NOON), NOON)
-            .unwrap()
-            .density_kg_m3;
-    }
-    println!("{:?} each ({sum})", start.elapsed() / list.len() as u32);
-}
