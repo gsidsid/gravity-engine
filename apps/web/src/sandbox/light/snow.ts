@@ -53,6 +53,8 @@ void main(){
 }`
 
 export const snowNoise = String.raw`
+// Names a piece of the world in one number that a half float holds exactly.
+float pieceCode(vec2 piece){vec2 m=mod(piece,32.);return 1.+m.x*32.+m.y;}
 float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -96,10 +98,13 @@ vec2 lanes(vec2 at,float yard){
 }
 `
 
-/** Thickness of the snow (r), how trodden it is (g), and which piece of the
- * world this is (ba). */
+/** On the site: thickness on top (r), how trodden (g), which piece of the world
+ * this is (b), and thickness at ground level (a), also below roofs, so that a
+ * floor stays whole where something hangs above it. On an object: thickness,
+ * trodden, and the slope of its form (ba). */
 export const settleShader =
   head +
+  traversal +
   depositGLSL +
   snowNoise +
   cleared +
@@ -138,6 +143,27 @@ float waves(vec2 p){
   heap=max(0.,heap-.42)*(.8+1.8*smoothstep(.4,.7,smoothed(w*.11+77.)));
   return mix(1.,.12+1.15*swell+1.3*heap+.42*(smoothed(w*vec2(.55,1.3)+warp*3.)-.5)+patchy*(1.3*plate+.5*fine),deposit[2].w);
 }
+// What ploughs, wheels and engines did to snow at ground level.
+float worked(float s,vec2 at,float level,inout float crust){
+  vec2 way=lanes(at,bed.y)*level;
+  float gone=way.x,edge=way.y;
+  // The plough leaves its load beside the lane, in lumps.
+  float clods=smoothed(at*1.7)*.5+smoothed(at*4.3)*.3+smoothed(at*7.7)*.2;
+  float bank=edge*min(.55,bed.x*4.)*(.35+1.1*clods);
+  // What stays on the lane is pressed thin along the traffic.
+  float film=bed.x*.22*smoothstep(.52,.86,smoothed(at*vec2(.7,.11)+31.)*.62+smoothed(at*vec2(2.3,.9))*.28+smoothed(at*5.3)*.1);
+  s=mix(s+bank,film,gone);
+  crust=max(gone,edge*.12);
+  for(int i=0;i<6;i++){
+    vec4 c=scars[i];
+    if(c.w<=0.)continue;
+    float r=length(at-c.xy)/c.z,torn=r+.3*(value(at*.8+9.)-.5)+.12*(value(at*3.1)-.5);
+    float blown=(1.-smoothstep(.72,1.,torn))*c.w;
+    s=s*(1.-blown)+bed.x*.9*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
+    crust=max(crust,blown*.6);
+  }
+  return max(0.,s);
+}
 void main(){
   mask=textureSize(heights,0)-1;
   ivec2 t=ivec2(gl_FragCoord.xy);
@@ -152,7 +178,7 @@ void main(){
   float mound=smoothed(at*.23+7.)*.5+smoothed(at*.8)*.3+smoothed(at*2.3+4.)*.2;
   float open_=bed.x*(object?max(.12,.1+3.2*(mound-.22)):waves(at));
   // Ring by ring: how near is an edge to round off, how near a wall.
-  float bare=9.,wall=9.,rise=0.,lee=0.;
+  float bare=9.,wall=9.,rise=0.,lee=0.;vec2 toWall=vec2(0.);
   float reach=min(1.6,max(.35,bed.x*5.));
   int rings=min(10,int(ceil(reach/texel)));
   for(int r=1;r<=rings;r++)for(int k=0;k<10;k++){
@@ -163,7 +189,7 @@ void main(){
     float off=there-h-dot(g,vec2(o))*texel,far=length(vec2(o))*texel;
     if(off<-max(.14,.55*far)||(object&&there<-150.))bare=min(bare,far);
     else if(off>max(.12,.5*far)){
-      if(far<wall){wall=far;rise=off;lee=dot(d,-WIND)/float(r);}
+      if(far<wall){wall=far;rise=off;lee=dot(d,-WIND)/float(r);toWall=d/float(r);}
     }
   }
   // It has broken away from a rim here and there.
@@ -174,6 +200,8 @@ void main(){
   float radius=max(object?2.2*texel:.02,open_*deposit[3].x);
   if(texel<.2){float e=1.-clamp((bare-.5*texel)/radius,0.,1.);s*=sqrt(max(0.,1.-e*e));}
   float crust=0.;
+  // Seen from above, a wing or a roof looks like a wall. Feel for it.
+  if(!object&&wall<9.&&rise>.6&&!blocked(vec3(at.x,h+.35,at.y),normalize(vec3(toWall.x,.001,toWall.y)),wall+2.*texel))wall=9.;
   // Against a wall: a bank in its lee, a scoop first on the windward side.
   if(wall<9.){
     float width=(bed.x*mix(3.,7.,.5+.5*lee)+.05)*(.45+1.1*smoothed(at*.6+21.)),u=clamp(1.-wall/width,0.,1.);
@@ -182,25 +210,12 @@ void main(){
     float scoop=object?0.:max(0.,-lee)*(1.-smoothstep(.0,.5,wall))*bed.x*.8;
     s=max(0.,s+(high*u*u*hold-scoop)*deposit[2].w);
   }
+  float ground=0.;
   if(!object){
     float level=1.-smoothstep(1.,2.2,h);
-    vec2 way=lanes(at,bed.y)*level;
-    float gone=way.x,edge=way.y;
-    // The plough leaves its load beside the lane, in lumps.
-    float clods=smoothed(at*1.7)*.5+smoothed(at*4.3)*.3+smoothed(at*7.7)*.2;
-    float bank=edge*min(.55,bed.x*4.)*(.35+1.1*clods);
-    // What stays on the lane is pressed thin along the traffic.
-    float film=bed.x*.22*smoothstep(.52,.86,smoothed(at*vec2(.7,.11)+31.)*.62+smoothed(at*vec2(2.3,.9))*.28+smoothed(at*5.3)*.1);
-    s=mix(s+bank,film,gone);
-    crust=max(gone,edge*.12);
-  }
-  for(int i=0;i<6;i++){
-    vec4 c=scars[i];
-    if(c.w<=0.)continue;
-    float r=length(at-c.xy)/c.z,torn=r+.3*(value(at*.8+9.)-.5)+.12*(value(at*3.1)-.5);
-    float blown=(1.-smoothstep(.72,1.,torn))*c.w;
-    s=s*(1.-blown)+bed.x*.9*c.w*smoothstep(.8,1.02,torn)*(1.-smoothstep(1.02,1.3,torn));
-    crust=max(crust,blown*.6);
+    s=worked(s,at,level,crust);
+    ground=s;
+    if(h>1.2)ground=worked(open_,at,1.,crust);
   }
   // A solid keeps its broad slope here. Its painted relief must not show in snow.
   vec2 form=g*2.;float sum=2.;
@@ -210,7 +225,7 @@ void main(){
     float w=there<-150.?0.:1.-smoothstep(.25,.6,length(q-g));
     form+=q*w;sum+=w;
   }
-  outColor=vec4(max(0.,s),crust,object?form/sum:tag);
+  outColor=object?vec4(max(0.,s),crust,form/sum):vec4(s,crust,pieceCode(tag),ground);
 }`
 
 /** A small tile of snow grain: slope (rg), height (b), facets (a). Read at two
@@ -325,7 +340,8 @@ float clodAt(vec2 p,float px){
 }
 // p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
 // axes. from, span: its low corner and width in metres. px: metres per pixel.
-void layer(highp sampler2D bed_,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
+// pick: which thickness of the sheet, on top or at ground level.
+void layer(highp sampler2D bed_,vec4 pick,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
   vec2 slope=g.xz/max(g.y,.25);
   // Where the ground gets too steep it tears off, and single clods stay behind
   // further down. How much more it could hold here, in units of slope:
@@ -338,7 +354,7 @@ void layer(highp sampler2D bed_,float share,vec2 from,float span,vec3 p,vec3 g,v
   // what is behind it. From afar one value per pixel does.
   float fine=1.-smoothstep(.014,.03,px),still=clodAt(p.xz,px);
   #define CLOD(q) (fine>0.?mix(still,clodAt(q,px),fine):still)
-  #define BED(q) (share*textureLod(bed_,((q)+stray-from)/span,0.).r)
+  #define BED(q) (share*dot(textureLod(bed_,((q)+stray-from)/span,0.),pick))
   #define SHAPE(b) (tear(spare+1.5*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
   #define THICK(q) (BED(q)*SHAPE(CLOD(q)))
   vec2 q=p.xz;
@@ -474,6 +490,8 @@ export class SnowSheets {
       effect._bindTexture('heights', from.texture!)
       effect.setFloat4('bed', this.depth, yard, object, 0)
       effect.setFloat2('tag', ...tag)
+      effect.setFloat4('roots', web.root, 0, 0, 1)
+      effect._bindTexture('web', web.texture)
       effect.setFloatArray4('deposit', packDeposit(matter))
       effect.setFloatArray4('scars', object ? new Array(24).fill(0) : this.scars)
     }
