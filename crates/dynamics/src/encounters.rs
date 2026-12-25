@@ -96,7 +96,7 @@ impl<'a> Course<'a> {
         track: &Track,
         seconds: f64,
     ) -> Result<Self, String> {
-        if !(0.0..=604800.).contains(&seconds) || !(track.extent_m >= 0. && track.error_m >= 0.) {
+        if !((0.0..=604800.).contains(&seconds) && track.extent_m >= 0. && track.error_m >= 0.) {
             return Err("invalid course horizon, radius or error".into());
         }
         track.start.check()?;

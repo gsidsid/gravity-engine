@@ -26,6 +26,8 @@ A control with empty braces releases the wheel and requests zero flow and neutra
 
 The [report](../crates/aero/src/state.rs) contains start and end telemetry, extrema, a mass, heat and impulse balance, ordered physical events and optional trace. A trace stride of zero disables the trace. The diagnostic periapsis and apoapsis use the instantaneous two-body conic and the spherical reference radius. A path through air or terrain needs further propagation. Altitude telemetry subtracts the actual local surface.
 
+For an asteroid or comet, put its mesh, pull and spin in `planet.body`. It then replaces the sphere for gravity, contact, altitude and the local vertical. See [Bodies that are not round](irregular-bodies.md).
+
 ## Reproduce the consequences
 
 These are authored test worlds, with no real-vehicle calibration. The launch and landing use a compact primary of radius 100 km and angular speed 0.0002 rad/s. The entry uses a separate 6,371 km primary, starting 115 km above datum with radial and transverse velocities of −600 and 7,550 m/s. All seven cases below were run at 60 Hz. The [case runner](../examples/surface/cases.py) changes only the stated variable and disables trace collection. It checks the complete report bytes across three separate processes per input. [Measured results](../evidence/surface/cases.json) include input, binary and report digests, elapsed time, events, balances and extrema.
