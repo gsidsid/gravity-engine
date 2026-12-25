@@ -16,6 +16,8 @@ pub mod server;
 
 pub const VERSION: u32 = 1;
 pub const FRAME_LIMIT: usize = 65_536;
+/// Sections in the view of one recipient.
+pub const SECTION_LIMIT: usize = 2048;
 pub const ORIGIN: &str = "http://127.0.0.1:5173";
 pub type Sections = BTreeMap<String, wire::Payload>;
 /// All wire translation is in the application root. The host cannot serialize

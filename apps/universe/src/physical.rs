@@ -3,11 +3,16 @@
 use crate::*;
 use gravity_coupling::{
     Damaged, Physical, Space,
-    damage::{Record, Wear},
+    breakup::Wreck,
+    damage::{Mark, Record, Wear},
     fixture,
     traffic::Survey,
 };
-use gravity_spatial::canonical;
+use gravity_dynamics::coast;
+use gravity_flight::Vector;
+use gravity_foresight::{DEBRIS, WRECK, compact};
+use gravity_spatial::{Point, Rotation, canonical};
+use gravity_transport::SECTION_LIMIT;
 use serde_json::{Value, json};
 
 pub const ENGINEERING: &str = "engineering.v1";
@@ -190,26 +195,50 @@ impl Worn {
         }
     }
 }
-fn damage(record: &Record, lost: bool) -> wire::Payload {
-    let marks = record.marks.iter().map(|m| api::HitMark {
+fn marks<'a>(list: impl IntoIterator<Item = &'a Mark>) -> Vec<api::HitMark> {
+    let mark = |m: &Mark| api::HitMark {
         part: m.part.into(),
         cause: m.cause as u32,
         at_us: m.at_us,
         point_m: m.point_m.into(),
         normal: m.normal.into(),
         size_m: m.size_m,
-    });
+    };
+    list.into_iter().map(mark).collect()
+}
+/// Ascending part numbers as pairs: how many to skip, then how many to take.
+fn runs(parts: impl IntoIterator<Item = u16>) -> Vec<u32> {
+    let (mut list, mut next) = (vec![], 0);
+    for part in parts.into_iter().map(u32::from) {
+        match list.last_mut() {
+            Some(count) if part == next => *count += 1,
+            _ => list.extend([part - next, 1]),
+        }
+        next = part + 1;
+    }
+    list
+}
+fn floats<'a>(v: impl IntoIterator<Item = &'a f64>) -> Vec<f32> {
+    v.into_iter().map(|&n| n as f32).collect()
+}
+fn damage(record: &Record, lost: bool, center: Option<Point>) -> wire::Payload {
+    let all = 0..record.parts.len() as u16;
+    // To 1 cm, so that burning fuel does not send all of it again each time.
+    let center = center.filter(|_| record.broken());
+    let center = center.map(|c| floats(&c.map(|n| (n * 100.).round() / 100.).coords));
     let body = api::ShipDamage {
         parts: record.parts.len() as u32,
         levels: record.parts.iter().flat_map(|p| p.bytes()).collect(),
-        marks: marks.collect(),
+        marks: marks(&record.marks),
         lost,
+        away: runs(all.filter(|&i| record.is_away(i.into()))),
+        center_m: center.unwrap_or_default(),
     };
     payload(DAMAGE, &body)
 }
 /// Damage of the pilot's own ship and of the ships in this view, under the handles
 /// this pilot has for them. A ship's own number stays private.
-fn with_damage(view: Sections, world: &Damaged, actor: Actor) -> Sections {
+fn with_damage(view: Sections, world: &Damaged, actor: Actor, cap: usize) -> Result<Sections> {
     let mut view = with_systems(view, world, actor);
     let seen = view
         .keys()
@@ -217,7 +246,10 @@ fn with_damage(view: Sections, world: &Damaged, actor: Actor) -> Sections {
     let seen = seen.collect::<std::collections::BTreeSet<u64>>();
     let mut show = |key: String, id: u64| {
         if let Some(record) = world.damage().ship(id) {
-            view.insert(key, damage(record, world.rigs[&id].failed));
+            view.insert(
+                key,
+                damage(record, world.rigs[&id].failed, world.center_of_mass(id)),
+            );
         }
     };
     if let Some(own) = world.fleet.subject(actor) {
@@ -228,12 +260,96 @@ fn with_damage(view: Sections, world: &Damaged, actor: Actor) -> Sections {
             show(format!("damage.{}", handle.0), id.0);
         }
     }
-    view
+    with_wreckage(&mut view, world, actor, cap)?;
+    Ok(view)
+}
+fn drift(r_m: Vector, v_m_s: Vector, turn: &Rotation, spin: Vector) -> Option<api::Drift> {
+    Some(api::Drift {
+        position_m: Some(vector(r_m)),
+        velocity_m_s: Some(vector(v_m_s)),
+        orientation_xyzw: compact(turn),
+        spin_rad_s: floats(&spin),
+    })
+}
+fn piece(design: u64, parts: &[u16], center_m: Point) -> Option<api::Piece> {
+    Some(api::Piece {
+        design,
+        parts: runs(parts.iter().copied()),
+        center_m: floats(&center_m.coords),
+    })
+}
+fn wreck(w: &Wreck) -> [(String, wire::Payload); 2] {
+    let motion = api::Wreck {
+        drift: drift(w.body.r_m, w.body.v_m_s, &w.orientation, w.spin),
+        radius_m: w.radius_m as f32,
+    };
+    let levels: Vec<u8> = w.levels.iter().flat_map(|l| l.bytes()).collect();
+    let harmed = levels.iter().any(|&b| b > 0);
+    let hull = api::WreckHull {
+        piece: piece(w.hardware, &w.parts, w.center_m),
+        levels: if harmed { levels } else { vec![] },
+        marks: marks(&w.marks),
+        born_us: w.born_us,
+    };
+    [
+        (format!("wreck.{}", w.handle), payload(WRECK, &motion)),
+        (format!("hull.{}", w.handle), payload(WRECK, &hull)),
+    ]
+}
+fn nearest<T>(list: &mut Vec<(f64, T)>, cap: usize) {
+    list.sort_by(|a, b| a.0.total_cmp(&b.0));
+    list.truncate(cap);
+}
+/// The nearest `cap` wrecks and as many debris messages in sight. A
+/// message stays in the view for as long as the world keeps it, about a second. That
+/// is enough to send it once, and nobody gets an older one.
+fn with_wreckage(view: &mut Sections, world: &Damaged, actor: Actor, cap: usize) -> Result<()> {
+    let Some(own) = world.fleet.subject(actor) else {
+        return Ok(());
+    };
+    let vehicle = &world.fleet.ships[&own].vehicle;
+    let eye = vehicle.state().map_err(anyhow::Error::msg)?.r_m;
+    let wreckage = world.damage().wreckage();
+    let seen = wreckage.wrecks().values();
+    let seen = seen.filter_map(|w| Some((world.fleet.in_sight(eye, w.body.r_m)?, w)));
+    let mut seen = seen.collect::<Vec<_>>();
+    nearest(&mut seen, cap);
+    for (_, w) in seen {
+        if view.len() + 2 <= SECTION_LIMIT {
+            view.extend(wreck(w));
+        }
+    }
+
+    let mu = world.reference.mu;
+    let thrown = wreckage.debris(i64::MIN).filter_map(|d| {
+        // It is where it drifted since, and not where it broke off.
+        let time_s = (vehicle.now() - d.at_us) as f64 / 1e6;
+        let (r, _) = coast(mu, d.body.r_m.into(), d.body.v_m_s.into(), time_s).ok()?;
+        Some((world.fleet.in_sight(eye, r.into())?, d))
+    });
+    let mut thrown = thrown.collect::<Vec<_>>();
+    nearest(&mut thrown, cap);
+    for (_, d) in thrown {
+        if view.len() < SECTION_LIMIT {
+            let body = api::Debris {
+                piece: piece(d.hardware, &d.parts, d.center_m),
+                drift: drift(d.body.r_m, d.body.v_m_s, &d.orientation, d.spin),
+                at_us: d.at_us,
+                why: d.why as u32,
+                mass_kg: d.body.mass_kg,
+                fuel_mg: d.fuel_mg,
+                cargo_mg: d.cargo_mg,
+                seed: d.seed,
+            };
+            view.insert(format!("debris.{}", d.seed), payload(DEBRIS, &body));
+        }
+    }
+    Ok(())
 }
 impl Adapter for Worn {
     type Simulation = Damaged;
     fn features(&self) -> &[&str] {
-        &[FEATURE, ENGINEERING, DAMAGE]
+        &[FEATURE, ENGINEERING, DAMAGE, WRECK, DEBRIS]
     }
     fn rules(&self) -> &str {
         &self.rules
@@ -250,7 +366,7 @@ impl Adapter for Worn {
     fn project(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
         let fleet = &world.model.fleet;
         let view = project_fleet(fleet, world.now, &world.leases, actor)?;
-        Ok(with_damage(view, &world.model, actor))
+        with_damage(view, &world.model, actor, 10)
     }
     fn foresight(&self) -> &'static dyn Foresight {
         &gravity_foresight::Orbit
@@ -258,7 +374,7 @@ impl Adapter for Worn {
     fn survey(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
         let fleet = &world.model.fleet;
         let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
-        Ok(with_damage(view, &world.model, actor))
+        with_damage(view, &world.model, actor, IN_SIGHT)
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)

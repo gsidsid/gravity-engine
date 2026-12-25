@@ -1,6 +1,6 @@
 # Damage by degrees, and ships that break all the time
 
-Ships should show wear before they fail, and a world should stay fast while ships of any size are damaged and destroyed in it all the time. This is the design for both. Damage on each ship part and breaking up are built in `crates/coupling`. Clients do not receive wrecks and debris yet.
+Ships should show wear before they fail, and a world should stay fast while ships of any size are damaged and destroyed in it all the time. This is the design for both. Damage on each ship part and breaking up are built in `crates/coupling`. Clients receive damage, wrecks and debris. [Ship damage](../ship-damage.md) describes the messages.
 
 ## What is built
 

@@ -91,4 +91,54 @@ message ShipDamage {
   bytes levels = 2;
   repeated HitMark marks = 3;
   bool lost = 4;
+  // Parts that broke off, as pairs: how many parts to skip, then how many are gone.
+  repeated uint32 away = 5;
+  // Once parts are gone: the center of mass in the frame of the design, to 1 cm.
+  // The position of a ship is that of its center of mass.
+  repeated float center_m = 6;
+}
+// A body without thrust: it follows its orbit and turns at a constant rate.
+message Drift {
+  // Motion of the center of mass.
+  gravity.flight.v1.Vec3 position_m = 1;
+  gravity.flight.v1.Vec3 velocity_m_s = 2;
+  // From the frame of the design.
+  repeated float orientation_xyzw = 3;
+  repeated float spin_rad_s = 4;
+}
+// Which parts of a design one piece has. They keep their places in the design, seen
+// from the center of mass.
+message Piece {
+  uint64 design = 1;
+  // Pairs: how many parts to skip, then how many belong to the piece.
+  repeated uint32 parts = 2;
+  repeated float center_m = 3;
+}
+// A solid piece of a ship, at the time of the frame. It has the same handle for
+// everyone. What it is made of has a message of its own, because it rarely changes.
+message Wreck {
+  Drift drift = 1;
+  // No part is farther than this from the center of mass.
+  float radius_m = 2;
+}
+message WreckHull {
+  Piece piece = 1;
+  // As in ShipDamage, for the parts of the piece. Empty if none was harmed.
+  bytes levels = 2;
+  repeated HitMark marks = 3;
+  int64 born_us = 4;
+}
+// Everything that left one ship or wreck at one instant. It is sent once and only
+// for show. The same seed gives every viewer the same fragments.
+message Debris {
+  Piece piece = 1;
+  // At at_us.
+  Drift drift = 2;
+  int64 at_us = 3;
+  // 1 broken, 2 an old wreck that made room, 3 fallen onto the planet.
+  uint32 why = 4;
+  double mass_kg = 5;
+  uint64 fuel_mg = 6;
+  uint64 cargo_mg = 7;
+  fixed64 seed = 8;
 }

@@ -23,6 +23,8 @@ pub struct Ship {
     pub service: BTreeSet<Actor>,
     pub beacon_w: f64,
 }
+/// Nothing is seen from farther away than this.
+const SIGHT_M: f64 = 250_000.;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Fleet {
     pub access: Access,
@@ -147,6 +149,18 @@ impl Fleet {
     pub fn observe(&self, actor: Actor, subject: u64) -> Result<Observation, String> {
         self.observe_up_to(actor, subject, 10)
     }
+    fn primary(&self) -> Occluder {
+        Occluder {
+            center_m: Vector::zeros(),
+            radius_m: self.primary_radius_m,
+        }
+    }
+    /// How far away something without a beacon is, if it can be seen from `eye`. Range
+    /// and the primary limit it in the same way as a ship.
+    pub fn in_sight(&self, eye: Vector, at: Vector) -> Option<f64> {
+        let far = (at - eye).norm();
+        (far <= SIGHT_M && !self.primary().hides(eye, at)).then_some(far)
+    }
     /// The nearest `cap` contacts, at most 1024.
     pub fn observe_up_to(
         &self,
@@ -167,7 +181,7 @@ impl Fleet {
             position_m: position,
             channel: 1,
             threshold_w_m2: 1e-11,
-            max_m: 250_000.,
+            max_m: SIGHT_M,
             scope,
             validity_us: 500_000,
         };
@@ -189,16 +203,7 @@ impl Fleet {
             });
             velocities.insert(handle, state);
         }
-        let view = sensor.project(
-            at,
-            Id(1),
-            &sources,
-            &[Occluder {
-                center_m: Vector::zeros(),
-                radius_m: self.primary_radius_m,
-            }],
-            cap,
-        )?;
+        let view = sensor.project(at, Id(1), &sources, &[self.primary()], cap)?;
         let contacts = view
             .hits
             .into_iter()

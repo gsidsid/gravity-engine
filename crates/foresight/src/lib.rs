@@ -1,5 +1,5 @@
 //! What a pilot's client can work out about orbital sections without being told: its own
-//! ship from the ship's plan, other ships along their orbits, and turning hulls.
+//! ship from the ship's plan, other ships and wrecks along their orbits, and turning hulls.
 //! The server runs the same code, and sends what this gets noticeably wrong.
 pub mod flight {
     pub mod v1 {
@@ -22,11 +22,13 @@ use gravity_transport::{
     wire::Payload,
 };
 use nalgebra::Quaternion;
-use orbit::v1::{Engineering, Measurement, OwnShip};
+use orbit::v1::{Drift, Engineering, Measurement, OwnShip, Wreck};
 use prost::Message;
 
 pub const FLIGHT: &str = "flight.v1";
 pub const ENGINEERING: &str = "engineering.v1";
+pub const WRECK: &str = "wreck.v1";
+pub const DEBRIS: &str = "debris.v1";
 const MAX_CUT: u64 = 1 << 20;
 
 /// Half a pixel in a view 60 degrees high on a screen of 1080 lines, in radians.
@@ -39,6 +41,9 @@ const OWN_M_S: f64 = 1e-2;
 const TURN: f64 = 1e-3;
 const HEAT_K: f64 = 0.5;
 const WORK_MJ: f64 = 1e6;
+/// New ships are sent before new wrecks, and those before small corrections.
+const NEW_SHIP: f64 = 1e12;
+const NEW_WRECK: f64 = 1e9;
 /// A signal may be this share stronger or weaker.
 const SIGNAL: f64 = 0.05;
 
@@ -122,6 +127,37 @@ impl Orbit {
         }
         Some(e)
     }
+    fn wreck(k: &Kept, now: i64, mu: f64) -> Option<Wreck> {
+        let mut w: Wreck = message(&k.value, WRECK)?;
+        let d = w.drift.as_mut()?;
+        let time_s = now.checked_sub(k.at_us)? as f64 / 1e6;
+        let (r, v) = (read(&d.position_m)?, read(&d.velocity_m_s)?);
+        let (r, v) = coast(mu, r.into(), v.into(), time_s).ok()?;
+        d.position_m = Some(vector(r.into()));
+        d.velocity_m_s = Some(vector(v.into()));
+        let turn = triple(&d.spin_rad_s)? * time_s;
+        d.orientation_xyzw = compact(&(Rotation::from_scaled_axis(turn) * facing(d)?));
+        Some(w)
+    }
+}
+/// An orientation in the precision that is enough to draw it.
+pub fn compact(q: &Rotation) -> Vec<f32> {
+    canonical(q).map(|n| n as f32).into()
+}
+fn triple(v: &[f32]) -> Option<Vector> {
+    let [x, y, z] = *v else {
+        return None;
+    };
+    let v = Vector::new(x.into(), y.into(), z.into());
+    v.iter().all(|n| n.is_finite()).then_some(v)
+}
+fn facing(d: &Drift) -> Option<Rotation> {
+    let [x, y, z, w] = d.orientation_xyzw[..] else {
+        return None;
+    };
+    let q = Quaternion::<f64>::new(w.into(), x.into(), y.into(), z.into());
+    let whole = (q.norm() - 1.).abs() < 1e-3;
+    whole.then(|| Rotation::new_normalize(q))
 }
 fn attitude(e: &Engineering) -> Option<Rotation> {
     let [x, y, z, w] = e.orientation_xyzw[..] else {
@@ -137,7 +173,7 @@ fn payload(like: &Payload, m: &impl Message) -> Payload {
 }
 impl Foresight for Orbit {
     fn name(&self) -> &'static str {
-        "foresight.orbit.1"
+        "foresight.orbit.2"
     }
     fn foresee(&self, held: &Held, now: i64) -> Sections {
         let own = held.get("ship").and_then(|k| Self::ship(k, now));
@@ -151,6 +187,9 @@ impl Foresight for Orbit {
                 } else if key.starts_with("contact.") {
                     mu.and_then(|mu| Self::contact(k, now, mu))
                         .map(|m| payload(&k.value, &m))
+                } else if key.starts_with("wreck.") {
+                    mu.and_then(|mu| Self::wreck(k, now, mu))
+                        .map(|w| payload(&k.value, &w))
                 } else {
                     None
                 };
@@ -168,6 +207,14 @@ impl Foresight for Orbit {
             hull_error(shown, new)
         } else if key.starts_with("contact.") {
             contact_error(shown, new, view)
+        } else if key.starts_with("wreck.") {
+            wreck_error(shown, new, view)
+        } else if let Some(handle) = key.strip_prefix("hull.") {
+            // It is as urgent as its wreck is near.
+            view.get(&format!("wreck.{handle}"))
+                .and_then(|w| wreck_error(None, w, view))
+        } else if key.starts_with("debris.") {
+            debris_error(new, view)
         } else {
             None
         };
@@ -189,6 +236,33 @@ fn own_error(shown: Option<&Payload>, new: &Payload) -> Option<f64> {
     };
     (plans && rest(a) == rest(b)).then(|| moved.max(faster))
 }
+fn eye(view: &Sections) -> Option<Vector> {
+    read(&message::<OwnShip>(view.get("ship")?, FLIGHT)?.position_m)
+}
+fn wreck_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Option<f64> {
+    let b: Wreck = message(new, WRECK)?;
+    let e = b.drift.as_ref()?;
+    let at = read(&e.position_m)?;
+    let far = (at - eye(view)?).norm().max(NEAREST_M);
+    let Some(shown) = shown else {
+        return Some(NEW_WRECK / far);
+    };
+    let a: Wreck = message(shown, WRECK)?;
+    let d = a.drift.as_ref()?;
+    let size = f64::from(b.radius_m);
+    let moved = (read(&d.position_m)? - at).norm();
+    let turned = facing(d)?.angle_to(&facing(e)?) * size;
+    // An error that would show within a tenth of a second counts now.
+    let faster = (read(&d.velocity_m_s)? - read(&e.velocity_m_s)?).norm() * 0.1;
+    let spun = (triple(&d.spin_rad_s)? - triple(&e.spin_rad_s)?).norm() * size * 0.1;
+    let worst = moved.max(turned).max(faster).max(spun);
+    (a.radius_m == b.radius_m).then_some(worst / (far * NOTICED))
+}
+fn debris_error(new: &Payload, view: &Sections) -> Option<f64> {
+    let d: orbit::v1::Debris = message(new, DEBRIS)?;
+    let far = (read(&d.drift?.position_m)? - eye(view)?).norm();
+    Some(NEW_WRECK / far.max(NEAREST_M))
+}
 fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Option<f64> {
     let b: Measurement = message(new, FLIGHT)?;
     let own: OwnShip = message(view.get("ship")?, FLIGHT)?;
@@ -196,7 +270,7 @@ fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Opt
     let far = (at - read(&own.position_m)?).norm().max(NEAREST_M);
     let Some(shown) = shown else {
         // New to the client: near ones first, all of them before small corrections.
-        return Some(1e12 / far);
+        return Some(NEW_SHIP / far);
     };
     let a: Measurement = message(shown, FLIGHT)?;
     let allowed = far * NOTICED;
