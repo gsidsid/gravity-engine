@@ -30,11 +30,29 @@ A storm is computed from the seed, the place and the time in whole microseconds.
 
 The browser worker returns the last three together from `outlook`. Weather does not change the collision mesh.
 
+## Another gas, another rain
+
+Set `Definition.medium` for a planet that is not like Earth. Without it the air is Earth's and water rains, and results stay as they were. The numbers are in [`medium`](../crates/environment/src/medium.rs).
+
+```rust
+let titan = Medium::new(Gas::NITROGEN, Some(Substance::METHANE), 1.352, &air.layers[0]);
+```
+
+- `gas` sets the pressure, the heat that air carries to a ship and the heat of entry.
+- `condensate` is the one substance that rains, snows, freezes on a ship and dries. Its melting point decides between rain and snow. Its triple point pressure decides whether it can be liquid. With `None` the sky stays clear and storms bring only wind and dust.
+- `Medium::new` derives the speed of rain and snow and the air needed to lift dust from the gravity and the air at the ground. You can also set them yourself.
+
+`rain`, `snow`, `ice` and `water` in other names then mean that substance. `rain_mm_h` is a depth of its liquid.
+
+Air, nitrogen, carbon dioxide, water and methane are built in. [Tests](../crates/environment/tests/worlds.rs) run an airless world, Mars, Titan and an invented hot dense world with the same code.
+
+Limits: one substance for each planet. Biomes, plants and cloud height still follow Earth's temperatures. Radiation from a hot shock layer is not included. A ship that flies between planets carries its ice over as the new planet's substance.
+
 ## Heat, ice and water on a ship
 
 [`skin`](../crates/environment/src/skin.rs) computes what the air does to each part of a hull. Describe a part as a `Patch` with its position, normal, area and edge radius, and the air as a `Flow`.
 
-- `Patch::load` gives the heat path and the force. Heat flows toward the temperature of air brought to rest, so the same law cools a ship at low speed and heats it on entry. It is an engineering estimate for air and does not resolve shocks between parts.
+- `Patch::load` gives the heat path and the force. Heat flows toward the temperature of air brought to rest, so the same law cools a ship at low speed and heats it on entry. It is an engineering estimate and does not resolve shocks between parts. Call `Flow::in_medium` and `Patch::surface_in` on a planet with its own `medium`.
 - `Frost::advance` grows ice from cloud droplets and freezing rain, settles snow on upward faces, wets the skin in rain and removes all three by melting, airflow and drying. Drying depends on sunlight, humidity, temperature and speed. Store `Frost` per part.
 
 Ice adds no weight and does not reduce lift. Water does not run between parts.
@@ -48,7 +66,7 @@ Ice adds no weight and does not reduce lift. Water does not run between parts.
 Add an approach in [worlds.ts](../apps/web/src/sandbox/simulation/worlds.ts). Test the seam after a detail swap, a shallow crossing, a missed approach and a restore. The example streams detail inside one roughly 41 km landing region. It rejects low flight outside that region. Traffic, stones and plants are visual. The port uses conservative collision envelopes.
 
 ```sh
-cargo test --locked -p gravity-environment --test planet --test storms --test wing --test skin
+cargo test --locked -p gravity-environment --test planet --test storms --test worlds --test wing --test skin
 GRAVITY_WASM_PROFILE=release tools/wasm.sh
 node --test --test-concurrency=1 apps/web/scripts/{planet,port,navigation}-checks.mjs apps/web/src/sandbox/land/field.test.mjs
 ```

@@ -223,6 +223,7 @@ fn stormy(mut sc: Scenario, severity: f64) -> Scenario {
             }],
             ..Systems::temperate(30_000.)
         }),
+        medium: None,
     });
     sc.initial.position_m = Vec3::x() * (p.radius_m + 800.);
     // Fly north, so the nose is along inertial +Z and up is +X.
