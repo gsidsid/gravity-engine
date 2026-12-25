@@ -4,6 +4,8 @@ use gravity_fleet::Outside;
 
 /// The longest time that a published state is continued, for want of a newer one.
 const AHEAD_US: f64 = 200_000.;
+/// The same for craft between two regions, where no newer state can come.
+const BETWEEN_US: f64 = 2_000_000.;
 
 /// One region at its latest published state.
 #[derive(Clone, Copy)]
@@ -15,6 +17,8 @@ pub struct Region<'a> {
     pub rate: f64,
     /// Its clock is the time of the universe.
     pub sky: bool,
+    /// Its craft have left it since, and are on their way to another region.
+    pub left: bool,
 }
 impl Region<'_> {
     /// The craft of `other` as this region sees them. Its orbit carries them to the time
@@ -24,7 +28,8 @@ impl Region<'_> {
     pub fn sees(&self, other: &Region) -> Result<BTreeMap<u64, Outside>, String> {
         let since = (self.universe_us - other.universe_us) as f64;
         // The two were not published at the same moment. Its clock went on since.
-        let on = (since.clamp(-AHEAD_US, AHEAD_US) * other.rate.clamp(0., 1.)).round();
+        let most = if other.left { BETWEEN_US } else { AHEAD_US };
+        let on = (since.clamp(-most, most) * other.rate.clamp(0., 1.)).round();
         let theirs = other.world.now() + on as i64;
         let there = if other.sky {
             None

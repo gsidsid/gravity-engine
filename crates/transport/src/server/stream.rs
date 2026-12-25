@@ -291,8 +291,7 @@ fn look<A: Adapter>(
     // A region that has an entity knows better than the state from before its passage.
     let between = passing.iter().map(|p| Seen {
         only: Some(&p.ids),
-        // Its orbit carries it on for as long as the passage takes.
-        ..p.view.seen(false)
+        ..p.view.seen(p.sky)
     });
     let others = others.iter().map(|(sky, v)| v.seen(*sky));
     let others: Vec<_> = between.chain(others).collect();

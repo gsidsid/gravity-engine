@@ -331,6 +331,7 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
         universe_us,
         rate: 1.,
         sky: true,
+        left: false,
     };
     // It has done 60 ticks in the time of 240, evenly.
     let (slow, far) = (run(near.clone(), 60), run(far, 240));
@@ -342,6 +343,7 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
             universe_us: due,
             rate: 0.25,
             sky: false,
+            left: false,
         };
         view.sees(&other).unwrap()
     };
@@ -362,6 +364,7 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
         universe_us: far.now,
         rate: 0.25,
         sky: false,
+        left: false,
     };
     let out = inside.sees(&view).unwrap();
     let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
@@ -389,12 +392,14 @@ fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
             universe_us,
             rate: 1.,
             sky: true,
+            left: false,
         };
         let slow = Region {
             world: &near[n].model,
             universe_us,
             rate: RATE,
             sky: false,
+            left: false,
         };
         (sky.sees(&slow).unwrap(), slow.sees(&sky).unwrap())
     };
@@ -410,4 +415,27 @@ fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
     for (id, craft) in &before.1 {
         check(craft.body, after.1[id].body, seconds(&near));
     }
+}
+
+/// Nobody computes a craft during its passage. A slow region can take long to let it in.
+#[test]
+fn a_craft_between_two_regions_flies_on() {
+    use gravity_coupling::Region;
+    let start = run(sky(), 30);
+    let now = run(start.clone(), 60);
+    let seen = |left| {
+        let sky = |world, universe_us, left| Region {
+            world,
+            universe_us,
+            rate: 1.,
+            sky: true,
+            left,
+        };
+        let view = sky(&now.model, now.now, false);
+        let craft = view.sees(&sky(&start.model, start.now, left)).unwrap();
+        let miss = |id: &u64| (craft[id].body.r_m - state(&now, *id).r_m).norm();
+        craft.keys().map(miss).fold(0., f64::max)
+    };
+    assert!(seen(true) < 1e-3, "{}", seen(true));
+    assert!(seen(false) > 100.);
 }
