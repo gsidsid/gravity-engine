@@ -261,6 +261,9 @@ fn replay_is_exact_across_raw_and_closed_loop_pulses() {
         assert_eq!(a.step(t, &input).unwrap(), b.step(t, &input).unwrap());
     }
     assert_eq!(a.cut().unwrap(), b.cut().unwrap());
+    let mut old = saved.clone();
+    old[0] = 1;
+    assert!(Loop::restore(&old).err().unwrap().contains("version 1"));
     let mut extra = saved;
     extra.push(0);
     assert!(Loop::restore(&extra).is_err());
