@@ -4,8 +4,8 @@ import { response } from '../light/glsl'
 
 // Light and smoke over the shaded frame. That frame holds light to the power
 // 1/2.2, so plain adding would make a flame far too bright in front of a
-// bright sky. `ink` finds the share of the background to keep that gives the
-// right sum for dark and for ordinary backgrounds, and is close in between.
+// bright sky. `ink` adds what the light adds to a dim background, so it starts
+// from nothing without an edge. `body` is for matter that hides what is behind.
 
 export const inkGLSL =
   response +
@@ -13,11 +13,11 @@ export const inkGLSL =
 // light: scene light the body sends to the eye. cover: share of the
 // background it hides.
 vec4 ink(vec3 light,float cover){
-  vec3 seen=pack(light);
-  float l=luminance(light),d=.55;
-  float keep=(pow(d*(1.-cover)+l,1./2.2)-pow(l,1./2.2))/pow(d,1./2.2);
-  return vec4(seen,1.-clamp(keep,0.,1.));
+  vec3 dim=vec3(.045*(1.-cover)+1e-5);
+  return vec4(pack(dim+light)-pack(dim),cover);
 }
+// color: light from the matter where it is solid.
+vec4 body(vec3 color,float cover){return vec4(pack(color)*cover,cover);}
 `
 export function blend(m: ShaderMaterial) {
   m.alphaMode = Constants.ALPHA_PREMULTIPLIED
