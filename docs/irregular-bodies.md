@@ -79,6 +79,6 @@ A two-body coast costs 1 µs there. Logarithms and angles in the field come from
 
 - Constant density. Tumbling with three unequal moments is not covered, nor are bodies that disturb each other.
 - `Vehicle` needs a gravitational parameter of at least 1 m³/s², that of a ball 240 m across at 2,000 kg/m³.
-- Landing needs a steady spin. Air on such a body is layered by distance from the center.
+- Landing needs a steady spin. Air on such a body is layered by distance from the center, and a generated `planet.world` with weather is refused.
 - Transfer searches, director scenarios, docking corridors, custody and interception still assume a point mass.
 - The shared multiplayer world does not use this yet.

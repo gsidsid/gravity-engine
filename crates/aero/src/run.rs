@@ -1,8 +1,8 @@
 //! Exact outer edges, speculative smooth trials and commit of one accepted
 //! interval. Rejected trials cannot spend fuel, transfer heat or publish a fact.
 use crate::{
-    CellState, Control, Effect, Event, Extremes, Failure, Flux, Initial, Model, Providers, Report,
-    Scenario, Simulation, Steering, Telemetry,
+    CUT_VERSION, CellState, Control, Effect, Event, Extremes, Failure, Flux, Initial, Model,
+    Providers, Report, Scenario, Simulation, Steering, Telemetry, WingState,
     control::Actuators,
     model::Compiled,
     solver::{Aero, Batch, ResultStep, SIGMA},
@@ -61,11 +61,9 @@ impl Scenario {
         let mut sim = self.start()?;
         let initial = sim.sample()?;
         let mut journal = Journal::new(self.trace_every_ticks);
-        let p = &self.model.planet;
-        let air = p
-            .air
-            .bind(p.radius_m, p.omega_rad_s, self.model.epoch_us, i64::MAX)?;
-        let g = self.model.gravity();
+        let (model, cfg) = (sim.model.clone(), sim.compiled.clone());
+        let air = model.sky(&cfg)?;
+        let g = model.gravity();
         let env = Providers {
             gravity: &g,
             air: &air,
@@ -311,6 +309,20 @@ impl Simulation {
                 "invalid flight epoch, orientation, controls, material count or feed ledger".into(),
             );
         }
+        let limits = m
+            .craft
+            .wings
+            .iter()
+            .map(|w| w.flap.map_or(0., |f| f.limit_rad))
+            .chain(std::iter::repeat(0.));
+        if s.actuators
+            .flaps_rad
+            .iter()
+            .zip(limits)
+            .any(|(a, limit)| !(0.0..=limit).contains(&a.abs()))
+        {
+            return Err("flap outside its travel".into());
+        }
         let bound = m.craft.wheel.map_or(0., |w| w.momentum_nms);
         if s.actuators.energy_nj > m.craft.wheel.map_or(0, |w| w.energy_mj * 1_000_000)
             || !s
@@ -332,7 +344,9 @@ impl Simulation {
                         Failure::DisconnectFeed => v.connected(),
                         Failure::DisconnectJet(i) => s.actuators.lost_jets & (1 << i) == 0,
                         Failure::LoseWheel => !s.actuators.wheel_failed,
-                        Failure::IsolateActuators => v.connected() || !s.actuators.wheel_failed,
+                        Failure::IsolateActuators => {
+                            v.connected() || !s.actuators.wheel_failed || !s.actuators.flaps_failed
+                        }
                         _ => false,
                     }
             {
@@ -361,25 +375,29 @@ impl Simulation {
         bincode::DefaultOptions::new()
             .with_fixint_encoding()
             .with_limit(MAX_CUT)
-            .serialize(self)
+            .serialize(&(CUT_VERSION, self))
             .map_err(|e| e.to_string())
     }
     pub fn restore(cut: &[u8]) -> Result<Self, String> {
         if cut.len() as u64 > MAX_CUT {
             return Err("oversized flight cut".into());
         }
+        let (version, body) = cut.split_first_chunk::<4>().ok_or("truncated flight cut")?;
+        let version = u32::from_le_bytes(*version);
+        if version != CUT_VERSION {
+            return Err(format!(
+                "flight cut has version {version}, this build reads {CUT_VERSION}"
+            ));
+        }
         bincode::DefaultOptions::new()
             .with_fixint_encoding()
             .with_limit(MAX_CUT)
             .reject_trailing_bytes()
-            .deserialize(cut)
+            .deserialize(body)
             .map_err(|e| e.to_string())
     }
     pub fn sample(&self) -> Result<Telemetry, String> {
-        let p = &self.model.planet;
-        let air = p
-            .air
-            .bind(p.radius_m, p.omega_rad_s, self.model.epoch_us, i64::MAX)?;
+        let air = self.model.sky(&self.compiled)?;
         self.sample_in(Providers {
             gravity: &self.model.gravity(),
             air: &air,
@@ -417,7 +435,16 @@ impl Simulation {
             frame: 1,
             at_us: self.now(),
         };
-        let loads = Aero::sample(&self.model, s, env.air, &motion, o.attitude, spin)?;
+        let loads = Aero::sample(
+            &self.model,
+            &self.compiled,
+            s,
+            env.air,
+            &motion,
+            o.attitude,
+            spin,
+            &s.actuators.flaps_rad,
+        )?;
         let h = b.r_m.cross(&b.v_m_s);
         let eccentricity = (b.v_m_s.cross(&h) / p.mu_m3_s2 - b.r_m / r).norm();
         let peri = h.norm_squared() / p.mu_m3_s2 / (1. + eccentricity);
@@ -448,6 +475,16 @@ impl Simulation {
             inertia_kg_m2: o.inertia,
             battery_mj: s.actuators.energy_nj as f64 / 1e6,
             gimbal_rad: s.actuators.gimbal_rad,
+            wings: loads
+                .wings
+                .iter()
+                .zip(s.actuators.flaps_rad)
+                .map(|(w, flap_rad)| WingState {
+                    flap_rad,
+                    angle_rad: w.angle_rad,
+                    stall: w.stall,
+                })
+                .collect(),
             mass_kg: b.mass_kg,
             fuel_mg: v.fuel_mg(),
             usable_fuel_kg: (v.mass_kg() - v.dry_kg).max(0.),
@@ -489,10 +526,7 @@ impl Simulation {
     /// replace it. The complete request is atomic on any error.
     pub fn advance(&mut self, until_us: i64, input: &Control) -> Result<Vec<Event>, String> {
         let mut candidate = self.clone();
-        let p = &self.model.planet;
-        let air = p
-            .air
-            .bind(p.radius_m, p.omega_rad_s, self.model.epoch_us, i64::MAX)?;
+        let air = self.model.sky(&self.compiled)?;
         let g = self.model.gravity();
         let mut journal = Journal::new(0);
         candidate.evolve(
@@ -583,6 +617,17 @@ impl Simulation {
             let distance = (g[0] - t[0]).hypot(g[1] - t[1]);
             if distance > 0. && m.craft.gimbal_rate_rad_s > 0. {
                 dt = dt.min((distance * 1e6 / m.craft.gimbal_rate_rad_s).ceil() as i64);
+            }
+            // End a step where a flap arrives, so its motion stays smooth inside.
+            if !a.flaps_failed {
+                for (w, from) in m.craft.wings.iter().zip(a.flaps_rad) {
+                    let left = (w.target(input.stick) - from).abs();
+                    if let Some(f) = w.flap
+                        && left > 0.
+                    {
+                        dt = dt.min((left * 1e6 / f.rate_rad_s).ceil() as i64);
+                    }
+                }
             }
             if dt < 1 {
                 return Err("solver stiffness or contact speed exceeds microsecond budget".into());
@@ -791,6 +836,9 @@ impl Run {
             }
             if matches!(failure, Failure::LoseWheel | Failure::IsolateActuators) {
                 self.actuators.wheel_failed = true;
+            }
+            if failure == Failure::IsolateActuators {
+                self.actuators.flaps_failed = true;
             }
             self.event(effect, events);
         }

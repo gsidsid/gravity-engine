@@ -263,6 +263,22 @@ fn bodies_that_do_not_fit_their_planet_or_the_craft_are_refused() {
     );
     assert!(
         refuse(&|s| {
+            let world = serde_json::json!({
+                "version": gravity_environment::planet::VERSION, "radius_m": 2000., "spin_rad_s": 0.,
+                "relief_m": 100., "range_m": 5000., "sea_fraction": 0.3, "seed": 5,
+                "climate": {
+                    "seed": 9, "equator_k": 295., "pole_k": 260., "lapse_k_per_km": 6.,
+                    "humidity": 0.5, "wind_east_m_s": 3., "wind_north_m_s": 0.,
+                    "gust_m_s": 0.5, "cell_m": 5000., "mixing_height_m": 8000.
+                },
+                "air": {"layers": []}, "grades": []
+            });
+            s.model.planet.world = Some(serde_json::from_value(world).unwrap());
+        })
+        .contains("worlds are round")
+    );
+    assert!(
+        refuse(&|s| {
             let mut definition = body(s).definition().clone();
             definition.spin.precession_rad_s = Vec3::x() * 1e-5;
             s.model.planet.body = Some(Irregular::new(definition).unwrap());

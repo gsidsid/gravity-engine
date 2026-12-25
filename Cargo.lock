@@ -1313,6 +1313,7 @@ dependencies = [
  "nalgebra",
  "noise",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
