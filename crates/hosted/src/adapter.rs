@@ -92,6 +92,7 @@ struct Sent {
 }
 impl<P: Plugins> Adapter for Hosted<P> {
     type Simulation = World<P>;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &[FEATURE]
     }

@@ -42,16 +42,26 @@ struct Stats {
     active_frames: u64,
 }
 
-async fn run(
+/// What every pilot of one run is asked to do.
+#[derive(Clone, Copy)]
+struct Load {
     port: u16,
-    world: String,
-    actor: u32,
     end: u64,
     churn: u64,
-    count: u32,
+    actors: u32,
     mixed: bool,
     foresee: bool,
-) -> Result<Stats> {
+}
+
+async fn run(load: Load, world: String, actor: u32) -> Result<Stats> {
+    let Load {
+        port,
+        end,
+        churn,
+        actors,
+        mixed,
+        foresee,
+    } = load;
     let start = Instant::now();
     let mut s = Stats {
         actor,
@@ -61,7 +71,7 @@ async fn run(
     let mut cycle = if churn == 0 {
         end
     } else {
-        (churn * u64::from(actor) / u64::from(count)).max(600)
+        (churn * u64::from(actor) / u64::from(actors)).max(600)
     };
     let mut last_packet = Instant::now();
     loop {
@@ -212,12 +222,19 @@ async fn main() -> Result<()> {
             && matches!(profile.as_str(), "physical" | "mixed"),
         "invalid workload"
     );
+    let load = Load {
+        port,
+        end,
+        churn,
+        actors,
+        mixed: profile == "mixed",
+        foresee,
+    };
     let mut set = JoinSet::new();
     for actor in 1..=actors {
         let name = world.clone();
-        let mixed = profile == "mixed";
         set.spawn(async move {
-            run(port, name, actor, end, churn, actors, mixed, foresee)
+            run(load, name, actor)
                 .await
                 .with_context(|| format!("pilot {actor}"))
         });

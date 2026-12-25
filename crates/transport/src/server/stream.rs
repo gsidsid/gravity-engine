@@ -9,7 +9,7 @@ use tokio::sync::OwnedSemaphorePermit;
 
 mod relay;
 use relay::{Line, Pilot, relay};
-pub(super) use relay::{Passing, receive};
+pub(super) use relay::{Onward, receive};
 
 struct Link {
     line: Line,
@@ -304,12 +304,30 @@ fn look<A: Adapter>(
     let mut others = Vec::new();
     for other in open.iter().filter(|r| r.domain != region.domain) {
         let (view, sky) = (other.view.borrow().clone(), sky(&other.domain));
-        others.push(app.outlines.of(&app.adapter, &other.domain, &view, sky)?);
+        let shown = app.outlines.of(&app.adapter, &other.domain, &view, sky)?;
+        others.push(shown);
     }
     if let Some(peers) = &app.peers {
         others.extend(peers.others(&open));
     }
-    let others: Vec<_> = others.iter().map(|o| o.seen()).collect();
+    // A region that has an entity knows better than the state from before its passage.
+    let mut between = Vec::new();
+    let passing = app.passing.all();
+    app.outlines.keep(&open, &passing);
+    for passed in &*passing {
+        let shown = app
+            .outlines
+            .of(&app.adapter, &passed.passage, &passed.view, false)?;
+        between.push(Shown {
+            only: Some(passed.ids.clone()),
+            ..shown
+        });
+    }
+    if let Some(peers) = &app.peers {
+        between.extend(peers.passing());
+        between.sort_by_key(|p| p.universe_us);
+    }
+    let others: Vec<_> = between.iter().chain(&others).map(|o| o.seen()).collect();
     let own = v.seen(sky(&region.domain));
     app.adapter.look(own, &others, actor, ahead)
 }
@@ -531,7 +549,15 @@ async fn serve<A: Adapter>(
             ensure!(since.elapsed() < TIMEOUT, End::Late);
         }
         tokio::select! {
-            _=entered.changed(),if away.is_some()=>{}
+            _=entered.changed(),if away.is_some()||!here=>{
+                // This pilot joined while their own entity was on its way elsewhere.
+                if away.is_none()
+                    && let Some(next)=app.place(actor)
+                    && !matches!(&next,Place::Here(r) if r.domain==region.domain)
+                {
+                    return Ok(next);
+                }
+            }
             _=tokio::time::sleep(Duration::from_millis(100)),if away.is_some()=>{}
             changed=view.changed(),if away.is_none()=>{
                 changed.map_err(|_|End::Stopping)?;

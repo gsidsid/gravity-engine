@@ -95,7 +95,7 @@ impl Carried {
     }
 }
 #[derive(Serialize, Deserialize)]
-pub(in crate::server) struct Passing {
+pub(in crate::server) struct Onward {
     session: Session,
     ahead: bool,
     /// The client can change to a region with another clock.
@@ -123,7 +123,7 @@ pub(super) async fn relay<A: Adapter>(
     let actor = pilot.session.actor;
     let peers = app.peers.as_ref().context("no other machines")?;
     let rules = stream.ahead.as_ref().map(|(rules, ..)| *rules);
-    let call = Call::Pass(Box::new(Passing {
+    let call = Call::Pass(Box::new(Onward {
         session: pilot.session.clone(),
         ahead: rules.is_some(),
         follows: pilot.follows,
@@ -206,7 +206,7 @@ pub(super) async fn relay<A: Adapter>(
 /// Goes on with a pilot who is connected to another machine.
 pub(in crate::server) async fn receive<A: Adapter>(
     pipe: Pipe,
-    pilot: Passing,
+    pilot: Onward,
     app: &App<A>,
 ) -> Result<()> {
     let actor = pilot.session.actor;
@@ -247,7 +247,7 @@ pub(in crate::server) async fn receive<A: Adapter>(
 }
 async fn attend_passed<A: Adapter>(
     link: &mut Link,
-    pilot: Passing,
+    pilot: Onward,
     app: &App<A>,
 ) -> Result<(String, Stream)> {
     let session = pilot.session;

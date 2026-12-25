@@ -296,11 +296,9 @@ async fn two_machines_show_one_world_and_one_can_die() -> Result<()> {
     // Without following, they join again on the same machine and find their craft.
     let mut old = enter(sky.port, NAME, 3, false).await?;
 
-    // Everybody sees everybody, in the right place. Only on their way are the three nowhere,
-    // since they leave and arrive in two commits.
+    // Everybody sees everybody, in the right place, also while the three were on their way.
     let mut worst = 0f64;
     let mut frames = 0;
-    let mut away: Option<(i64, i64)> = None;
     let end = Instant::now() + Duration::from_secs(3);
     while Instant::now() < end {
         for c in [&mut one, &mut two, &mut old, &mut five] {
@@ -308,14 +306,6 @@ async fn two_machines_show_one_world_and_one_can_die() -> Result<()> {
         }
         four.update().await?;
         let seen = contacts(&four, truth(1, four.replica.at_us)?);
-        if seen.len() == 2 {
-            let now = four.replica.at_us;
-            let (from, to) = *away.get_or_insert((now, now));
-            ensure!(now - to < 100_000, "the craft left the view twice");
-            ensure!(now - from < 250_000, "the craft are away for too long");
-            away = Some((from, now));
-            continue;
-        }
         ensure!(seen.len() == 5, "pilot 4 sees {} craft", seen.len());
         worst = worst.max(seen[0]);
         frames += 1;

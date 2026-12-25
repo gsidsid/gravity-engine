@@ -191,12 +191,17 @@ async fn voyage(name: &str, isolated: bool, profile: &'static str) -> Result<()>
         .advance(live.observed_us, &mut vec![])
         .map_err(anyhow::Error::msg)?;
     let visible = vehicle(&a)?.state().map_err(anyhow::Error::msg)?;
+    // A client that predicts may be another millimetre and centimetre a second off.
+    let (near_m, near_m_s) = if profile == "fleet" {
+        (0.001, 1e-5)
+    } else {
+        (0.002, 0.011)
+    };
     let deviation = (visible.r_m - expected.state().map_err(anyhow::Error::msg)?.r_m).norm();
     if isolated {
         assert_eq!(live.spent_mg, 2_000_000);
         assert_eq!(r.outcome, "FINISHED");
-        // A client that predicts may be another millimetre off.
-        assert!(deviation < if profile == "fleet" { 0.001 } else { 0.002 });
+        assert!(deviation < near_m);
     } else {
         assert_eq!(r.reason, "FEED_LOST");
         assert_eq!(r.outcome, "INTERRUPTED");
@@ -212,8 +217,8 @@ async fn voyage(name: &str, isolated: bool, profile: &'static str) -> Result<()>
             .advance(live.observed_us, &mut vec![])
             .map_err(anyhow::Error::msg)?;
         let replay = alternate.state().map_err(anyhow::Error::msg)?;
-        assert!((visible.r_m - replay.r_m).norm() < 0.001);
-        assert!((visible.v_m_s - replay.v_m_s).norm() < 1e-5);
+        assert!((visible.r_m - replay.r_m).norm() < near_m);
+        assert!((visible.v_m_s - replay.v_m_s).norm() < near_m_s);
     }
     let report = host.verify(name)?;
     if profile != "fleet" {

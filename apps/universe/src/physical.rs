@@ -169,7 +169,11 @@ impl Adapter for Combined {
         let mut outside = std::collections::BTreeMap::new();
         for o in others {
             let seen = own.sees(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
-            outside.extend(seen.map_err(anyhow::Error::msg)?);
+            let mut seen = seen.map_err(anyhow::Error::msg)?;
+            if let Some(ids) = o.only {
+                seen.retain(|id, _| ids.contains(id));
+            }
+            outside.extend(seen);
         }
         let cap = if ahead { IN_SIGHT } else { 10 };
         let fleet = &state.model.fleet;

@@ -184,18 +184,28 @@ fn burns_and_controls_follow_the_clock_of_the_craft() {
     assert_eq!(moved.start_us, burn.start_us + lost);
     assert!((moved.power.axis - way.turn() * burn.power.axis).norm() < 1e-12);
     assert!((way.turn() * burn.power.axis - burn.power.axis).norm() > 0.01);
-    // The second craft never stopped thrusting.
-    let alone = run(near, 1);
-    assert_eq!(craft(&joined, 2).fuel_mg(), craft(&alone, 2).fuel_mg());
+    // The second craft never stopped thrusting, at 1 mg per microsecond. Ticks of the two
+    // clocks can differ by a microsecond, so compare with the time that passed in each.
+    let alone = run(near.clone(), 1);
     assert!(craft(&joined, 2).burning());
-    let (a, b) = (run(joined, 200), run(alone, 200));
-    for id in [1, 2] {
-        assert_eq!(
-            craft(&a, id).fuel_mg(),
-            craft(&b, id).fuel_mg(),
-            "craft {id}"
-        );
-        assert!(craft(&a, id).spent_mg() > 0);
+    let (a, b) = (run(joined.clone(), 200), run(alone.clone(), 200));
+    for (world, since) in [
+        (&joined, far.now),
+        (&a, far.now),
+        (&alone, near.now),
+        (&b, near.now),
+    ] {
+        let (now, then) = (craft(world, 2), craft(&near, 2));
+        let passed = (world.now - since) as u64;
+        assert_eq!(now.spent_mg() - then.spent_mg(), passed);
+        assert_eq!(then.fuel_mg() - now.fuel_mg(), passed);
+        // The first one burns at half throttle for its whole planned half second.
+        let planned = if world.now - since > 3_000_000 {
+            250_000
+        } else {
+            0
+        };
+        assert_eq!(craft(world, 1).spent_mg(), planned);
     }
 }
 

@@ -399,6 +399,7 @@ mod tests {
             peers: None,
             holding: None,
             time: Arc::new(Time::new(Instant::now(), 0)),
+            passing: Default::default(),
             stats: Default::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -33,6 +33,9 @@ pub struct Seen<'a, T> {
     pub sky: bool,
     /// How long this state may be continued for want of a newer one.
     pub ahead_us: i64,
+    /// Show only these entities. They have left this region and have not been seen in
+    /// another one yet, so this is the last state with them.
+    pub only: Option<&'a [u64]>,
 }
 /// All wire translation is in the application root. The host cannot serialize
 /// a world into a client stream by accident. This is the only projection API.
@@ -66,7 +69,8 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn outline(&self, _world: &Domain<Self::Simulation>) -> Result<Self::Outline> {
         anyhow::bail!("this world has only one region")
     }
-    /// The view of a pilot in `own` who can also see into the other regions. `ahead` is
+    /// The view of a pilot in `own` who can also see into the other regions. If an entity
+    /// is in more than one of `others`, the last one counts. `ahead` is
     /// set for a client that predicts.
     fn look(
         &self,

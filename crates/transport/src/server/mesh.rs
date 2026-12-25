@@ -93,6 +93,7 @@ pub(super) struct Shown<O> {
     pub rate: f64,
     pub sky: bool,
     pub ahead_us: i64,
+    pub only: Option<Vec<u64>>,
 }
 impl<O> Shown<O> {
     pub fn seen(&self) -> Seen<'_, O> {
@@ -102,6 +103,7 @@ impl<O> Shown<O> {
             rate: self.rate,
             sky: self.sky,
             ahead_us: self.ahead_us,
+            only: self.only.as_deref(),
         }
     }
 }
@@ -111,7 +113,8 @@ struct Drawn<A: Adapter> {
     /// For other machines, made when the first one asks.
     sent: Option<Vec<u8>>,
 }
-/// The outline of each region of this server at its latest state. All pilots share it.
+/// The outline of each region of this server at its latest state, and of the last state
+/// before each passage under the name of that. All pilots share them.
 pub(super) struct Outlines<A: Adapter>(Mutex<BTreeMap<String, Drawn<A>>>);
 impl<A: Adapter> Default for Outlines<A> {
     fn default() -> Self {
@@ -152,12 +155,19 @@ impl<A: Adapter> Outlines<A> {
             rate: view.rate,
             sky,
             ahead_us: AHEAD.as_micros() as i64,
+            only: None,
         })
     }
-    /// Forget regions that have ended.
-    fn keep(&self, open: &[Arc<Region<A::Simulation>>]) {
+    /// Forget regions and passages that have ended.
+    pub fn keep(
+        &self,
+        open: &[Arc<Region<A::Simulation>>],
+        passing: &[Arc<Passed<A::Simulation>>],
+    ) {
         let mut all = self.0.lock().unwrap();
-        all.retain(|domain, _| open.iter().any(|r| r.domain == *domain));
+        all.retain(|domain, _| {
+            open.iter().any(|r| r.domain == *domain) || passing.iter().any(|p| p.passage == *domain)
+        });
     }
 }
 
@@ -169,7 +179,7 @@ pub(super) enum Call {
     /// Something is on its way to this region. Answers when it has entered.
     Expect(String),
     /// Goes on with a pilot.
-    Pass(Box<stream::Passing>),
+    Pass(Box<stream::Onward>),
 }
 /// Two servers of another universe or build must not mix.
 #[derive(PartialEq, serde::Serialize, serde::Deserialize)]
@@ -190,6 +200,8 @@ struct Sent {
     /// Whose own entity is here.
     pilots: Vec<Actor>,
     outline: Vec<u8>,
+    /// Only these entities. They are on their way to another region.
+    only: Option<Vec<u64>>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Report {
@@ -200,6 +212,8 @@ struct Report {
     universe_us: Option<i64>,
     /// Each one is a [`Sent`].
     regions: Vec<Vec<u8>>,
+    /// Each one is a [`Sent`] as well, with the last state before a passage.
+    passing: Vec<Vec<u8>>,
 }
 
 struct Remote<O> {
@@ -208,11 +222,40 @@ struct Remote<O> {
     rate: f64,
     pilots: BTreeSet<Actor>,
     outline: Arc<O>,
+    only: Option<Vec<u64>>,
+}
+impl<O: DeserializeOwned> Remote<O> {
+    fn read(sent: &[u8]) -> Result<(String, Self)> {
+        let sent: Sent = gravity_store::decode(sent)?;
+        let region = Self {
+            fence: sent.fence,
+            universe_us: sent.universe_us,
+            rate: sent.rate,
+            pilots: sent.pilots.into_iter().collect(),
+            outline: Arc::new(gravity_store::decode(&sent.outline)?),
+            only: sent.only,
+        };
+        Ok((sent.domain, region))
+    }
+}
+impl<O> Remote<O> {
+    fn shown(&self, sky: bool, silent: Duration) -> Shown<O> {
+        Shown {
+            outline: self.outline.clone(),
+            universe_us: self.universe_us,
+            rate: self.rate,
+            sky,
+            // Its craft go on along their orbits until the machine is given up.
+            ahead_us: (AHEAD + silent).as_micros() as i64,
+            only: self.only.clone(),
+        }
+    }
 }
 /// The last that was heard of one machine.
 struct Peer<O> {
     heard: Instant,
     regions: BTreeMap<String, Remote<O>>,
+    passing: Vec<Remote<O>>,
 }
 /// The other machines.
 pub(super) struct Peers<A: Adapter> {
@@ -287,15 +330,19 @@ impl<A: Adapter> Peers<A> {
     /// The regions of other machines that this server doesn't run itself.
     pub fn others(&self, own: &[Arc<Region<A::Simulation>>]) -> Vec<Shown<A::Outline>> {
         self.each(|_, domain, region, silent| {
-            (!own.iter().any(|r| r.domain == domain)).then(|| Shown {
-                outline: region.outline.clone(),
-                universe_us: region.universe_us,
-                rate: region.rate,
-                sky: domain == self.build.sky,
-                // Its craft go on along their orbits until the machine is given up.
-                ahead_us: (AHEAD + silent).as_micros() as i64,
-            })
+            let elsewhere = !own.iter().any(|r| r.domain == domain);
+            elsewhere.then(|| region.shown(domain == self.build.sky, silent))
         })
+    }
+    /// What has left a region of another machine. Read [`Self::others`] before this, or an
+    /// entity can be in neither.
+    pub fn passing(&self) -> Vec<Shown<A::Outline>> {
+        let known = self.known.read().unwrap();
+        let answers = known.values().map(|p| (p, p.heard.elapsed()));
+        let answers = answers.filter(|(_, silent)| *silent < self.term);
+        answers
+            .flat_map(|(p, silent)| p.passing.iter().map(move |r| r.shown(false, silent)))
+            .collect()
     }
     /// The machine with this pilot's own entity.
     pub fn home(&self, actor: Actor) -> Option<String> {
@@ -389,17 +436,16 @@ impl<A: Adapter> Peers<A> {
             }
             let mut regions = BTreeMap::new();
             for sent in report.regions {
-                let sent: Sent = gravity_store::decode(&sent)?;
-                let region = Remote {
-                    fence: sent.fence,
-                    universe_us: sent.universe_us,
-                    rate: sent.rate,
-                    pilots: sent.pilots.into_iter().collect(),
-                    outline: Arc::new(gravity_store::decode(&sent.outline)?),
-                };
-                regions.insert(sent.domain, region);
+                let (domain, region) = Remote::read(&sent)?;
+                regions.insert(domain, region);
             }
-            let peer = Peer { heard, regions };
+            let passing = report.passing.iter().map(|sent| Ok(Remote::read(sent)?.1));
+            let passing = passing.collect::<Result<_>>()?;
+            let peer = Peer {
+                heard,
+                regions,
+                passing,
+            };
             let mut known = self.known.write().unwrap();
             let homes = |p: &Peer<_>| -> BTreeSet<Actor> {
                 let all = p.regions.values().flat_map(|r| r.pilots.iter());
@@ -612,7 +658,7 @@ async fn answer<A: Adapter>(mut pipe: Pipe, call: Call, app: &App<A>) -> Result<
             let region = open.iter().find(|r| r.domain == domain);
             let (tx, entered) = oneshot::channel();
             let region = region.context("no such region")?;
-            region.enqueue(&app.stats, Ingress::Expect(tx))?;
+            region.order(Ingress::Expect(tx)).await?;
             entered.await?;
             Ok(pipe.send(&[]).await?)
         }
@@ -628,7 +674,7 @@ async fn show<A: Adapter>(mut pipe: Pipe, app: &App<A>) -> Result<()> {
         tokio::select! {
             _ = clock.tick(), if waiting < IN_FLIGHT => {
                 serial += 1;
-                let regions = sent(app)?;
+                let (regions, passing) = sent(app)?;
                 let sky = app.sky_here().is_some();
                 let now = Instant::now();
                 let report = Report {
@@ -638,6 +684,7 @@ async fn show<A: Adapter>(mut pipe: Pipe, app: &App<A>) -> Result<()> {
                     }),
                     universe_us: sky.then(|| app.time.at(now)),
                     regions,
+                    passing,
                 };
                 let report = gravity_store::encode(&report)?;
                 timeout(app.peers.as_ref().map_or(TIMEOUT, |p| p.term), pipe.send(&report)).await??;
@@ -651,34 +698,44 @@ async fn show<A: Adapter>(mut pipe: Pipe, app: &App<A>) -> Result<()> {
         }
     }
 }
-/// The regions of this server. Without the right to its regions it shows none.
-fn sent<A: Adapter>(app: &App<A>) -> Result<Vec<Vec<u8>>> {
+/// The regions of this server and what has left them. Without the right to its regions it
+/// shows none.
+#[allow(clippy::type_complexity)]
+fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     let open = app.regions.borrow().clone();
-    app.outlines.keep(&open);
     if app.holding.as_ref().is_some_and(|h| h.left().is_zero()) {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
-    let draw = |region: &Arc<Region<A::Simulation>>| {
-        let view = region.view.borrow().clone();
-        app.outlines
-            .with(&app.adapter, &region.domain, &view, |drawn| {
-                if let Some(sent) = &drawn.sent {
-                    return Ok(sent.clone());
-                }
-                let home = |actor: &Actor| app.adapter.home(&view.state, *actor);
-                let sent = gravity_store::encode(&Sent {
-                    domain: region.domain.clone(),
-                    fence: view.fence,
-                    universe_us: view.universe_us,
-                    rate: view.rate,
-                    pilots: (1..=app.settings.actors).filter(home).collect(),
-                    outline: gravity_store::encode(&*drawn.outline)?,
-                })?;
-                drawn.sent = Some(sent.clone());
-                Ok(sent)
-            })
+    let draw = |name: &str, view: &Arc<View<A::Simulation>>, only: Option<&[u64]>| {
+        app.outlines.with(&app.adapter, name, view, |drawn| {
+            if let Some(sent) = &drawn.sent {
+                return Ok(sent.clone());
+            }
+            let home = |a: &Actor| only.is_none() && app.adapter.home(&view.state, *a);
+            let sent = gravity_store::encode(&Sent {
+                domain: name.into(),
+                fence: view.fence,
+                universe_us: view.universe_us,
+                rate: view.rate,
+                pilots: (1..=app.settings.actors).filter(home).collect(),
+                outline: gravity_store::encode(&*drawn.outline)?,
+                only: only.map(<[u64]>::to_vec),
+            })?;
+            drawn.sent = Some(sent.clone());
+            Ok(sent)
+        })
     };
-    open.iter().map(draw).collect()
+    let mut regions = Vec::new();
+    for region in open.iter() {
+        let view = region.view.borrow().clone();
+        regions.push(draw(&region.domain, &view, None)?);
+    }
+    // After the regions, or an entity could be in neither.
+    let all = app.passing.all();
+    app.outlines.keep(&open, &all);
+    let passing = all.iter().map(|p| draw(&p.passage, &p.view, Some(&p.ids)));
+    let passing = passing.collect::<Result<_>>()?;
+    Ok((regions, passing))
 }
 
 #[cfg(test)]

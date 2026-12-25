@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use gravity_authority::*;
 use gravity_coupling::{Outline, Physical, fixture};
-use gravity_fleet::{Access, Action, Manual};
+use gravity_fleet::{Access, Action, Manual, flight_slot};
 use gravity_flight::Vector;
 use gravity_runtime::Phase;
 use gravity_store::{Journal, Key};
@@ -27,6 +27,8 @@ use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 const RULES: &str = "gravity.tests.heavy.1";
 /// A replay should not wait like the server did.
 static WAIT: AtomicBool = AtomicBool::new(true);
+/// The tests share that switch.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Three ticks of real time, for one tick of a region.
 const WORK: Duration = Duration::from_millis(50);
 
@@ -137,6 +139,7 @@ impl Adapter for Wrapped {
             rate: own.rate,
             sky: own.sky,
             ahead_us: own.ahead_us,
+            only: own.only,
         };
         Combined::Physical.look(own, others, actor, ahead)
     }
@@ -213,12 +216,15 @@ async fn jumps(c: &mut Client, wall: Duration) -> Result<f64> {
     let mut last: Option<(i64, Vector, Vector)> = None;
     let mut worst = 0f64;
     let mut seen = 0;
+    let mut handle = None;
     while Instant::now() < end {
         c.update().await?;
-        // The handle of craft 1 is the first one that pilot 4 knows.
         let Some(p) = nearest(c, |m: &orbit::v1::Measurement| point(&m.position_m)) else {
             continue;
         };
+        // It is never out of sight, also not on its way from one region to the other.
+        let followed = *handle.get_or_insert(p.handle);
+        ensure!(followed == p.handle, "craft {followed} vanished");
         let now = (p.observed_us, point(&p.position_m), point(&p.velocity_m_s));
         if let Some((at, r, v)) = last.replace(now) {
             let dt = (now.0 - at) as f64 / 1e6;
@@ -251,6 +257,8 @@ fn nearest(
 #[ignore = "private postgres"]
 async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     const NAME: &str = "regions";
+    let _one = ONE.lock().await;
+    WAIT.store(true, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
     let mut old = enter(server.port, NAME, 2, false).await?;
@@ -304,8 +312,10 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     server.run.abort();
     let _ = server.run.await;
     let held = clocks(NAME, &region).await?;
+    WAIT.store(false, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
+    WAIT.store(true, Relaxed);
     let mut outside = enter(server.port, NAME, 4, true).await?;
     ensure!(inside.replica.at_us >= held.1 && outside.replica.at_us >= held.0);
     let lag = |a: &Client, b: &Client| b.replica.at_us - a.replica.at_us;
@@ -348,5 +358,111 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     ensure!(end.fleet.ships.keys().eq(start.fleet.ships.keys()));
     ensure!(end.fleet.accounted_mg() == start.fleet.accounted_mg());
     ensure!(end.fleet.fuel_endowment_mg == start.fleet.fuel_endowment_mg);
+    Ok(())
+}
+
+/// How many leases a running region has saved.
+async fn leases(pool: &gravity_store::Pool, key: &Key) -> Result<usize> {
+    let (world, _) = gravity_store::inspect::<Heavy>(pool, key, RULES, false).await?;
+    Ok(world.leases.len())
+}
+/// The server ended after a craft had left one region and before it entered the other.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn a_restart_finishes_every_crossing() -> Result<()> {
+    const NAME: &str = "crossing";
+    let _one = ONE.lock().await;
+    WAIT.store(false, Relaxed);
+    let pool = gravity_store::connect().await?;
+    let sky = Key::new(NAME, DOMAIN)?;
+    let depart = |passage: &str, target: &str, ids: &[u64], guide| Input::Depart {
+        passage: passage.into(),
+        target: target.into(),
+        ids: ids.into(),
+        guide,
+    };
+    let mut journal = Journal::acquire(pool.clone(), sky.clone(), RULES, world()?).await?;
+    let near = journal.state().model.region(EPOCH, &[1, 2, 3]);
+    let near = near.map_err(anyhow::Error::msg)?;
+    // Two on the way out, one on the way back from a region that is empty now.
+    let mut regions = vec![];
+    for domain in ["region.out", "region.back"] {
+        let world = Domain::new(EPOCH, 60, near.clone()).map_err(anyhow::Error::msg)?;
+        let key = Key::new(NAME, domain)?;
+        regions.push(Journal::region(pool.clone(), key, RULES, world).await?);
+    }
+    // The pilot of craft 2 holds a lease and never comes back.
+    let claim = Request {
+        session: Session {
+            actor: 2,
+            id: "gone".into(),
+        },
+        issue: "lease".into(),
+        rtt_us: 50_000,
+        order: Order {
+            id: "claim".into(),
+            slot: flight_slot(2),
+            epoch: 1,
+            config: 1,
+            lease: String::new(),
+            expires_us: EPOCH + 1_000_000,
+            op: Op::Claim,
+        },
+    };
+    let receipts = journal.commit(&[Input::Command(claim)]).await?.receipts;
+    ensure!(receipts[0].outcome == "CLAIMED", "{receipts:?}");
+    journal
+        .commit(&[
+            depart("out", "region.out", &[1, 2], false),
+            depart("there", "region.back", &[3], false),
+        ])
+        .await?;
+    let back = &mut regions[1];
+    let (passage, cargo) = back.waiting().await?.remove(0);
+    back.commit(&[Input::Arrive { passage, cargo }]).await?;
+    back.commit(&[depart("back", DOMAIN, &[3], true)]).await?;
+    drop((journal, regions));
+
+    let server = open(NAME).await?;
+    for actor in [1, 3, 4] {
+        let mut pilot = enter(server.port, NAME, actor, true).await?;
+        // A pilot who joined while the craft was on its way follows it.
+        let end = Instant::now() + Duration::from_secs(5);
+        while pilot::own(&pilot).is_err() {
+            ensure!(Instant::now() < end, "pilot {actor} never found the craft");
+            pilot.update().await?;
+        }
+        ensure!(pilot::own(&pilot)?.subject == u64::from(actor));
+    }
+    ensure!(gravity_store::regions(&pool, NAME).await? == ["region.out"]);
+    let region = Key::new(NAME, "region.out")?;
+    ensure!(
+        leases(&pool, &region).await? == 1,
+        "the lease did not enter"
+    );
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    ensure!(
+        leases(&pool, &region).await? == 0,
+        "a lease without a pilot"
+    );
+    server.control.merge("region.out").await?;
+    drop(server.control);
+    server.run.abort();
+    let _ = server.run.await;
+    ensure!(gravity_store::regions(&pool, NAME).await?.is_empty());
+    let audit = async |domain: &str| {
+        let key = Key::new(NAME, domain)?;
+        anyhow::Ok(
+            gravity_store::audit::<Heavy>(&pool, &key, RULES)
+                .await?
+                .passages,
+        )
+    };
+    ensure!(audit(DOMAIN).await? == [2, 2]);
+    ensure!(audit("region.out").await? == [1, 1] && audit("region.back").await? == [1, 1]);
+    let journal = Journal::<Heavy>::resume(pool.clone(), sky, RULES).await?;
+    let (end, start) = (&journal.state().model.world, world()?.model.world);
+    ensure!(end.fleet.ships.keys().eq(start.fleet.ships.keys()));
+    ensure!(end.fleet.accounted_mg() == start.fleet.accounted_mg());
     Ok(())
 }

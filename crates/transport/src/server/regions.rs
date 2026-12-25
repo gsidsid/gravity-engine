@@ -6,7 +6,7 @@
 //! a passage in the database, so a server that ends at any moment loses and doubles none.
 use super::*;
 use gravity_store::Key;
-use std::sync::RwLock;
+use std::sync::{OnceLock, RwLock};
 use tokio::sync::watch::{Receiver, Sender};
 
 /// Where the pilots of a region and the other regions find it.
@@ -27,6 +27,13 @@ impl<M: Model> Region<M> {
                 }
                 mpsc::error::TrySendError::Closed(_) => End::Stopping.into(),
             })
+    }
+    /// Like [`Self::enqueue`], but waits for room. What has left one region must get to
+    /// the other, also while that one is busy.
+    pub async fn order(&self, body: Ingress<M>) -> Result<()> {
+        let received = Instant::now();
+        let sent = self.tx.send(Queued { received, body }).await;
+        sent.ok().context(GONE)
     }
 }
 /// All open regions, the sky first.
@@ -58,10 +65,65 @@ impl Time {
         }
     }
 }
+/// Entities between two regions. Nobody computes them for a moment, and without this they
+/// would vanish from every view until they enter.
+pub(super) struct Passing<M>(RwLock<Vec<Arc<Passed<M>>>>);
+pub(super) struct Passed<M> {
+    pub passage: String,
+    pub ids: Vec<u64>,
+    /// The last state with them, in the region they left.
+    pub view: Arc<View<M>>,
+    entered: OnceLock<Instant>,
+}
+impl<M> Passed<M> {
+    fn over(&self) -> bool {
+        self.entered.get().is_some_and(|t| t.elapsed() > KEPT)
+    }
+}
+/// How long an entity that has entered is kept here, for views that are not that new yet.
+const KEPT: Duration = Duration::from_secs(1);
+impl<M> Default for Passing<M> {
+    fn default() -> Self {
+        Self(RwLock::new(vec![]))
+    }
+}
+impl<M> Passing<M> {
+    /// Call it before the first state without them is published.
+    pub fn left(&self, passage: String, ids: Vec<u64>, view: Arc<View<M>>) {
+        let mut all = self.0.write().unwrap();
+        all.retain(|p| !p.over());
+        all.push(Arc::new(Passed {
+            passage,
+            ids,
+            view,
+            entered: OnceLock::new(),
+        }));
+    }
+    /// Call it after the first state with them is published.
+    pub fn entered(&self, passage: &str) {
+        let mut all = self.0.write().unwrap();
+        all.retain(|p| !p.over());
+        if let Some(p) = all.iter().find(|p| p.passage == passage) {
+            let _ = p.entered.set(Instant::now());
+        }
+    }
+    /// Another machine has them now. The hub sends one group after the other.
+    fn over_there(&self) {
+        for p in &*self.0.read().unwrap() {
+            p.entered.get_or_init(Instant::now);
+        }
+    }
+    /// The oldest first. Read the regions before this, or an entity can be in neither.
+    pub fn all(&self) -> Vec<Arc<Passed<M>>> {
+        let all = self.0.read().unwrap();
+        all.iter().filter(|p| !p.over()).cloned().collect()
+    }
+}
 /// What a writer has to know about the region it runs.
-pub(super) struct Post {
+pub(super) struct Post<M> {
     pub sky: bool,
     pub time: Arc<Time>,
+    pub passing: Arc<Passing<M>>,
     /// How far the clock of this region is behind that of the universe.
     pub lag_us: i64,
     /// Counts entities that have entered a region, so that their pilots follow them.
@@ -131,6 +193,7 @@ pub(super) struct Hub<A: Adapter> {
     pub settings: Settings,
     pub stats: Arc<Counters>,
     pub time: Arc<Time>,
+    pub passing: Arc<Passing<A::Simulation>>,
     pub open: Sender<Open<A::Simulation>>,
     pub entered: Arc<Sender<u64>>,
     /// The end of a writer that nobody asked to end.
@@ -147,6 +210,7 @@ impl<A: Adapter> Hub<A> {
         settings: &Settings,
         stats: Arc<Counters>,
         time: Arc<Time>,
+        passing: Arc<Passing<A::Simulation>>,
         open: Sender<Open<A::Simulation>>,
         entered: Arc<Sender<u64>>,
         failed: mpsc::UnboundedSender<anyhow::Error>,
@@ -164,6 +228,7 @@ impl<A: Adapter> Hub<A> {
             },
             stats,
             time,
+            passing,
             open,
             entered,
             failed,
@@ -200,6 +265,7 @@ impl<A: Adapter> Hub<A> {
         let post = Post {
             sky: false,
             time: self.time.clone(),
+            passing: self.passing.clone(),
             lag_us,
             entered: self.entered.clone(),
         };
@@ -340,14 +406,17 @@ impl<A: Adapter> Hub<A> {
             target: target.into(),
             done: left_tx,
         };
-        from.enqueue(&self.stats, depart)?;
+        from.order(depart).await?;
         if left.await.context(GONE)?? {
             if let Some(to) = to {
                 let (tx, entered) = oneshot::channel();
-                to.enqueue(&self.stats, Ingress::Expect(tx))?;
+                to.order(Ingress::Expect(tx)).await?;
                 entered.await.context(GONE)?;
             } else if let Some(peers) = &self.peers {
-                peers.announce(target).await?;
+                let entered = peers.announce(target).await;
+                // Also if that machine is gone. Then so are the entities, for now.
+                self.passing.over_there();
+                entered?;
             }
         }
         Ok(())
@@ -403,7 +472,7 @@ pub(super) fn spawn<M: Model>(
     rx: mpsc::Receiver<Queued<M>>,
     publish: Sender<Arc<View<M>>>,
     exit: oneshot::Receiver<()>,
-    post: Post,
+    post: Post<M>,
     done: impl FnOnce(Result<()>) + Send + 'static,
 ) -> Result<std::thread::JoinHandle<()>> {
     let rt = tokio::runtime::Handle::current();

@@ -44,11 +44,11 @@ mod gate;
 mod mesh;
 use end::End;
 pub use mesh::{Mesh, Secret};
-use mesh::{Outlines, Peers};
+use mesh::{Outlines, Peers, Shown};
 mod operator;
 mod regions;
 pub use regions::{Control, Orders, control};
-use regions::{Hub, Open, Post, Region, Time};
+use regions::{Hub, Open, Passed, Passing, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -291,6 +291,7 @@ impl<M: Model> View<M> {
             rate: self.rate,
             sky,
             ahead_us: 0,
+            only: None,
         }
     }
 }
@@ -337,6 +338,7 @@ struct App<A: Adapter> {
     peers: Option<Arc<Peers<A>>>,
     holding: Option<gravity_store::Holding>,
     time: Arc<Time>,
+    passing: Arc<Passing<A::Simulation>>,
     stats: Arc<Counters>,
 }
 impl<A: Adapter> App<A> {
@@ -588,6 +590,7 @@ async fn serve<A: Adapter>(
     let (tx, rx) = mpsc::channel(1024);
     let stats = Arc::new(Counters::default());
     let time = Arc::new(Time::new(Instant::now(), journal.state().now));
+    let passing = Arc::new(Passing::default());
     let (enter, entered) = watch::channel(0);
     let entered_tx = Arc::new(enter);
     let universe = journal.key().universe.clone();
@@ -634,6 +637,7 @@ async fn serve<A: Adapter>(
         &settings,
         stats.clone(),
         time.clone(),
+        passing.clone(),
         open,
         entered_tx.clone(),
         failed,
@@ -659,6 +663,7 @@ async fn serve<A: Adapter>(
         peers,
         holding,
         time: time.clone(),
+        passing: passing.clone(),
         stats: stats.clone(),
     });
     if let Some(listener) = machines {
@@ -685,6 +690,7 @@ async fn serve<A: Adapter>(
         sky: leads,
         time,
         lag_us,
+        passing,
         entered: entered_tx,
     };
     let join = regions::spawn(journal, settings, stats, rx, publish, exit_rx, post, |r| {
