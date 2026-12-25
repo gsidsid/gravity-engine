@@ -75,7 +75,7 @@ If the computer pauses during a step, the server can't tell the two apart and tr
 
 Clients are not told that a world is slow. They see world time advance more slowly than real time.
 
-A restart computes the ticks since the last checkpoint again, up to 30 seconds of world time, before pilots can join. After a slow crowd that takes as long as it did the first time.
+A restart computes the ticks since the last checkpoint again before pilots can join. A checkpoint comes every 30 seconds of world time, and also once the ticks since the last one took a second to compute. So a restart computes about one second, also after a slow crowd.
 
 ## How it is measured
 

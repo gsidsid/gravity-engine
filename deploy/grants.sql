@@ -7,4 +7,4 @@ GRANT INSERT ON gravity.frontier, gravity.cuts, gravity.history, gravity.outcome
   gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
 GRANT UPDATE ON gravity.frontier, gravity.cuts, gravity.history,
   gravity.consumer_offsets, gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
-GRANT DELETE ON gravity.history TO gravity_runtime;
+GRANT DELETE ON gravity.history, gravity.cuts TO gravity_runtime;
