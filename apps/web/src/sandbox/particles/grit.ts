@@ -108,7 +108,7 @@ export function createGrit(scene: Scene) {
     },
     clear: () => void (live.length = 0),
     hide: () => mesh.setEnabled(false),
-    step(dt: number, air: Airflow) {
+    step(dt: number, air: Airflow, gravity = 9.81) {
       const [ox, oy, oz] = air.origin
       turn++
       for (let i = live.length - 1; i >= 0; i--) {
@@ -119,14 +119,14 @@ export function createGrit(scene: Scene) {
           live.pop()
           continue
         }
-        if (g.drag > 0 && (i + turn) % 4 === 0) {
+        if (g.drag > 0 && !air.thin && (i + turn) % 4 === 0) {
           const [x, y, z] = air.at([g.x - ox, g.y - oy, g.z - oz])
           const k = 1 - Math.exp(-4 * dt * g.drag)
           g.vx += (x - g.vx) * k
           g.vy += (y - g.vy) * k
           g.vz += (z - g.vz) * k
         }
-        g.vy -= 9.81 * dt
+        g.vy -= gravity * dt
         g.x += g.vx * dt
         g.y += g.vy * dt
         g.z += g.vz * dt
