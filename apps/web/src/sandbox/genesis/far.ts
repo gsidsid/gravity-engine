@@ -1,0 +1,262 @@
+import { add, at as address, bell, beside, child, clamp, cos, draw, mix, noise, pow, root, sin, smooth, turn, unit, type Key, type P } from './exact.ts'
+import { individual, type Genome, type Species } from './genome.ts'
+import { grow, type Setting } from './grow.ts'
+import { natives } from './natives.ts'
+
+// Trees too far off to grow in full. Each is still the tree that stands there:
+// its trunk and every branch come from the same keys as in `grow.ts`, but the
+// twigs are left out. Two forms are made from those branches:
+//
+// boughs  16 bytes for each branch: foot, middle, tip, tone and the keys of
+//         its two sprays. The graphics card draws the sprays from them.
+// body    how far the crown reaches, by side and height. One quad per tree
+//         finds the crown along the line of sight, from any direction.
+//
+// Beyond the reach of the memory for bodies the outline is a formula of the
+// tree's own seed around the habit of its species.
+
+/** The place and size of one tree, as in the plant records. */
+export type Tree = { species: number; x: number; z: number; height: number; seed: number }
+export type Bough = { foot: P; middle: P; tip: P; length: number; key: Key }
+
+/** Most branches of a tree that are kept. */
+export const most = 192
+/** Sides and heights of a body. */
+export const sides = 16,
+  levels = 24
+/** A stored reach of 1 is this share of the height. */
+export const widest = 0.64
+/** The highest level stands at this share of the height: broad crowns rise
+ * above the end of the trunk. */
+export const tallest = 1.1
+/** Furthest that a trunk bends sideways, as a share of the height. */
+export const bent = 0.3
+
+export const fullness = (seed: number) => {
+  const whole = 72.347 * seed
+  return 0.665 + 0.691 * (whole - Math.floor(whole))
+}
+/** Same key, genes and setting as `pack.ts` gives the near tree. */
+export function person(t: Tree, world: number) {
+  const s = natives[t.species] as Species
+  const key = address(child(root(world), 71), Math.round(t.x * 8), Math.round(t.z * 8))
+  const g = individual(s, key, t.x, t.z)
+  g.leaves = 0
+  g.bloom = 0
+  g.orders = s.genome.orders
+  g.reach = s.genome.reach * fullness(t.seed)
+  const setting: Setting = { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: 9.81, age: clamp(t.height / g.height_m - 0.3), vigour: 0.8 }
+  return { key, g, setting }
+}
+
+/** Trunk and first branches, as `grow` makes them, at a tenth of its time.
+ * `far.test.mjs` holds the two together. */
+export function boughs(t: Tree, world: number): { trunk: P[]; radius: number; list: Bough[]; genome: Genome } {
+  const { key, g, setting } = person(t, world)
+  const H = t.height
+  const bare = grow(g, key, setting, H, 0).axes[0]
+  const steps = bare.points.length - 1,
+    k = bare.key,
+    list: Bough[] = []
+  const [wx, , wz] = setting.wind,
+    light = setting.light,
+    [lx, ly, lz] = setting.toLight
+  const reach = H * g.reach
+  // Kinks of a branch thinner than its own needles are left out.
+  const crooked = g.kink > 0.1
+  let spin = draw(k, 900) * 6.283185
+  for (let i = 0; i < steps; i++) {
+    const kn = child(k, 1000 + i)
+    const from = g.bare * (0.9 + 0.2 * draw(kn, 0))
+    const t_ = from + (0.99 - from) * ((i + 0.25 + 0.6 * draw(kn, 1)) / steps)
+    const f = Math.min(steps - 1e-6, Math.max(0, t_ * steps)),
+      n = Math.floor(f)
+    const a = bare.points[n],
+      step = add(bare.points[n + 1], a, -1)
+    const here = add(a, step, f - n),
+      d = unit(step),
+      thick = mix(bare.radii[n], bare.radii[n + 1], f - n)
+    const many = Math.floor(g.whorl + draw(kn, 2))
+    spin += g.spiral + 0.18 * bell(kn, 3)
+    const shape = crownShape(g, t_)
+    for (let j = 0; j < many; j++) {
+      const kb = child(kn, 10 + j)
+      let long = reach * shape * (1 + 0.16 * bell(kb, 1))
+      const round = spin + ((j + 0.14 * bell(kb, 2)) * 6.283185) / Math.max(1, many)
+      const angle = clamp(g.fork - g.close * t_ + 0.11 * bell(kb, 3), 0.08, 2.2)
+      const e = turn(beside(d), d, round)
+      const way = unit(add([d[0] * cos(angle), d[1] * cos(angle), d[2] * cos(angle)], e, sin(angle)))
+      const lee = 1 + 0.045 * (way[0] * wx + way[2] * wz)
+      long *= mix(0.35, 1.08, smooth(light * 1.25)) * clamp(lee, 0.3, 1.4)
+      if (draw(kb, 7) < 0.045) long *= 0.35
+      if (long < H * 0.004) continue
+      const radius = Math.min(thick * 0.72, bare.radii[0] * 0.62 * pow(long / H, 0.95) + H * 0.00035)
+      // The branch itself: `axis` of grow.ts for an order of 1.
+      const parts = Math.max(2, Math.min(9, Math.round(2 + (long / reach) * 7))),
+        s = long / parts,
+        rate = 3 / parts
+      const lever = (long / Math.max(1e-4, radius)) * 0.0062,
+        sag = g.weep * lever * rate * (1.35 - g.wood) * 1.4,
+        rise = g.up * 0.42 * rate,
+        seek = g.seek * 0.33 * rate,
+        blow = 0.05 * rate * (1.2 - 0.6 * g.wood)
+      const foot = add(here, way, thick * 0.4)
+      let [px, py, pz] = foot,
+        [dx, dy, dz] = way
+      let middle: P = foot
+      for (let q = 0; q < parts; q++) {
+        if (crooked) {
+          const w = g.kink
+          dx += w * noise(kb, q * 0.83, 0.2, 0.7) * 1.3
+          dy += w * noise(kb, q * 0.83, 5.2, 0.7) * 1.1
+          dz += w * noise(kb, q * 0.83, 9.2, 0.7) * 1.3
+        }
+        dx += lx * seek + wx * blow
+        dy += rise + ly * seek - Math.min(1.1, sag * ((q + 0.5) / parts))
+        dz += lz * seek + wz * blow
+        const l = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        dx /= l
+        dy /= l
+        dz /= l
+        // The middle lies between two steps when their number is odd.
+        const half = parts / 2 - q
+        if (half > 0 && half <= 1) middle = [px + dx * s * half, py + dy * s * half, pz + dz * s * half]
+        px += dx * s
+        py += dy * s
+        pz += dz * s
+      }
+      list.push({ foot, middle, tip: [px, py, pz], length: long, key: kb })
+    }
+  }
+  return { trunk: bare.points, radius: bare.radii[0], list, genome: g }
+}
+/** As in grow.ts. */
+function crownShape(g: Genome, t: number) {
+  const u = clamp((t - g.bare) / (1.0001 - g.bare))
+  const cone = pow(1 - u, 0.92) * smooth(0.55 + u * 9)
+  const peak = 0.12 + 0.75 * g.middle
+  const ball = u < peak ? 0.45 + 0.55 * smooth(u / peak) : pow(1 - (u - peak) / (1 - peak), 0.62)
+  return Math.max(0.03, mix(ball, cone, g.apical * (1 - g.middle * 0.7)))
+}
+
+const store = (v: number, low: number, high: number, bits: number) => Math.round(clamp((v - low) / (high - low)) * (2 ** bits - 1))
+/** Turns 0, 1, 2 ... into an order in which any first part is spread evenly. */
+function mirrored(i: number) {
+  let r = 0
+  for (let b = 0; b < 8; b++) r |= ((i >> b) & 1) << (7 - b)
+  return r
+}
+export type Far = { count: number; table: Uint32Array; body: Uint8Array; leaf: number }
+/** One tree for the graphics card. `table` holds the trunk first and then the
+ * branches, `body` two bytes for each side and height: reach and cover. */
+export function pack(t: Tree, world: number, into?: Uint32Array): Far {
+  const { trunk, radius, list, genome: g } = boughs(t, world)
+  const table = into ?? new Uint32Array(most * 4)
+  const H = 1 / t.height,
+    broad = natives[t.species].leaf === 1
+  const middle = trunk[trunk.length >> 1],
+    top = trunk[trunk.length - 1]
+  table[0] = store(middle[0] * H, -0.25, 0.25, 10) | (store(middle[2] * H, -0.25, 0.25, 10) << 10)
+  table[1] = store(top[0] * H, -0.25, 0.25, 10) | (store(top[2] * H, -0.25, 0.25, 10) << 10) | (store(top[1] * H, 0.5, 1.2, 10) << 20)
+  table[2] = store(radius * H, 0, 0.05, 16)
+  const order = list.map((_, i) => i).sort((a, b) => mirrored(a) - mirrored(b)).slice(0, most - 1)
+  table[3] = order.length
+  order.forEach((from, i) => {
+    const b = list[from],
+      q = (i + 1) * 4
+    const out = clamp(Math.sqrt(b.tip[0] * b.tip[0] + b.tip[2] * b.tip[2]) / (t.height * g.reach))
+    const tone = 0.62 + 0.36 * out + 0.1 * bell(b.key, 90)
+    const roll = 0.35 * bell(b.key, 72),
+      other = 1.35 + 0.3 * bell(b.key, 73)
+    table[q] = (store(b.foot[0] * H, -0.125, 0.125, 8) | (store(b.foot[2] * H, -0.125, 0.125, 8) << 8) | (store(b.foot[1] * H, 0, 1.1, 11) << 16) | (store(roll, -1.05, 1.05, 5) << 27)) >>> 0
+    table[q + 1] = [0, 1, 2].reduce((w, k) => w | (store((b.tip[k] - b.foot[k]) * H, -0.75, 0.75, 10) << (10 * k)), 0)
+    const bow = [0, 1, 2].map((k) => (b.middle[k] - 0.5 * (b.foot[k] + b.tip[k])) * H)
+    table[q + 2] = (bow.reduce((w, v, k) => w | (store(v, -0.12, 0.12, 7) << (7 * k)), 0) | (store(tone, 0.3, 1.3, 6) << 21) | (store(other, 0.45, 2.25, 5) << 27)) >>> 0
+    table[q + 3] = (Math.floor(draw(b.key, 81) * 65535) | (Math.floor(draw(b.key, 82) * 65535) << 16)) >>> 0
+  })
+  return { count: order.length + 1, table, body: body(list, trunk, radius, t.height, broad), leaf: g.leaf_m }
+}
+
+/** Reach of the crown around the bent trunk by side and height, from the
+ * sprays on its branches. The last bytes are the bend of the trunk and its
+ * radius. */
+function body(list: Bough[], trunk: P[], radius: number, height: number, broad: boolean) {
+  const reach = new Float32Array(sides * levels),
+    mass = new Float32Array(sides * levels)
+  const H = 1 / height
+  const middle = trunk[trunk.length >> 1],
+    top = trunk[trunk.length - 1]
+  const bend = [2 * middle[0] - 0.5 * top[0], 2 * middle[2] - 0.5 * top[2], top[0], top[2]].map((v) => v * H)
+  const width = broad ? 0.95 : 0.72
+  for (const b of list)
+    for (let n = 0; n < 6; n++) {
+      const t = (n + 0.7) / 5.7
+      const m = t < 0.5 ? mixed(b.foot, b.middle, t * 2) : mixed(b.middle, b.tip, t * 2 - 1)
+      const y = m[1] * H,
+        u = Math.min(1, y)
+      const x = m[0] * H - 2 * u * (1 - u) * bend[0] - u * u * bend[2],
+        z = m[2] * H - 2 * u * (1 - u) * bend[1] - u * u * bend[3]
+      const r = Math.sqrt(x * x + z * z)
+      // Side twigs are longest a third of the way out.
+      const half = 0.5 * width * b.length * H * pow(1.02 - t, 0.55) * smooth(0.25 + t * 2)
+      const high = Math.max(0.35 / levels, half * (broad ? 0.8 : 0.45))
+      const wide = Math.atan2(half, Math.max(r, 0.004)),
+        way = Math.atan2(z, x)
+      const a0 = Math.floor(((way - wide) / 6.283185307 + 1) * sides),
+        a1 = Math.ceil(((way + wide) / 6.283185307 + 1) * sides)
+      const y0 = Math.max(0, Math.floor(((y - high) / tallest) * levels)),
+        y1 = Math.min(levels - 1, Math.floor(((y + high) / tallest) * levels))
+      for (let l = y0; l <= y1; l++)
+        for (let a = a0; a <= Math.min(a1, a0 + sides - 1); a++) {
+          const c = l * sides + (a % sides)
+          let off = Math.abs((((a + 0.5) / sides - 1) * 6.283185307 - way + 9.42477796) % 6.283185307 - 3.14159265)
+          off = Math.max(0, off - 3.14159265 / sides)
+          const v = Math.abs(((l + 0.5) / levels) * tallest - y) / (high + (0.5 * tallest) / levels)
+          const here = Math.max(0, 1 - Math.pow(off / Math.max(wide, 0.01), 2) * 0.5 - 0.35 * v * v)
+          reach[c] = Math.max(reach[c], (r + 0.25 * half) * here)
+          mass[c] += here * 0.22
+        }
+    }
+  const out = new Uint8Array(sides * levels * 2 + 6)
+  bend.forEach((v, i) => (out[sides * levels * 2 + i] = store(v, -bent, bent, 8)))
+  out[sides * levels * 2 + 4] = store(radius * H, 0, 0.05, 8)
+  for (let i = 0; i < reach.length; i++) {
+    out[i * 2] = Math.round(clamp(reach[i] / widest) * 255)
+    out[i * 2 + 1] = Math.round(clamp(mass[i]) * 255)
+  }
+  return out
+}
+const mixed = (a: P, b: P, t: number): P => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)]
+
+/** Mean reach by height of every species at a fullness of 1, and how much it
+ * varies from side to side. This is what a species has in common, measured on
+ * grown trees, for those too far off to have a body in memory. */
+export function habits(world: number, each = 14) {
+  const out = new Uint8Array(natives.length * levels * 4)
+  natives.forEach((_, species) => {
+    const sum = new Float64Array(levels),
+      square = new Float64Array(levels),
+      cover = new Float64Array(levels)
+    for (let i = 0; i < each; i++) {
+      const seed = (i + 0.5) / each
+      const { body: b } = pack({ species, x: 311 * i + 17, z: 197 * i - 90, height: 9 + (i % 5) * 1.6, seed }, world)
+      for (let l = 0; l < levels; l++)
+        for (let a = 0; a < sides; a++) {
+          const r = ((b[(l * sides + a) * 2] / 255) * widest) / fullness(seed)
+          sum[l] += r
+          square[l] += r * r
+          cover[l] += b[(l * sides + a) * 2 + 1] / 255
+        }
+    }
+    const n = each * sides
+    for (let l = 0; l < levels; l++) {
+      const mean = sum[l] / n
+      const c = (l * natives.length + species) * 4
+      out[c] = Math.round(clamp(mean / widest) * 255)
+      out[c + 1] = Math.round(clamp(Math.sqrt(Math.max(0, square[l] / n - mean * mean)) / Math.max(0.004, mean)) * 255)
+      out[c + 2] = Math.round(clamp(cover[l] / n) * 255)
+      out[c + 3] = 255
+    }
+  })
+  return out
+}
