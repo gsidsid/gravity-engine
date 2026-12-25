@@ -187,7 +187,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'toShip', 'stream', 'ice'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'stream', 'ice'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof'],
       ),
       trace: stage(
@@ -526,15 +526,16 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time } = this.frame.weather
+    const { wet, rain, snowDepth, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    effect.setFloat2('tide', ...tide)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth } = this.frame.weather
+    const { wet, snowDepth, tide } = this.frame.weather
     this.soaked = false
     const { ice } = this.frame
     if (!web.ready) return
@@ -559,7 +560,7 @@ export class Pipeline {
       effect._bindTexture('web', web.texture!.getInternalTexture())
       this.draw()
     }
-    if (!(wet > 0.01 || snowDepth > 0 || ice > 0)) return
+    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || tide[1] > 0)) return
     const t = this.targets!
     t.soak ??= engine.createMultipleRenderTarget(
       { width: t.w, height: t.h },

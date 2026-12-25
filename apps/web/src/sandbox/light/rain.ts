@@ -14,8 +14,11 @@ export type Weather = {
   /** Wind over the site, metres per second, in site axes. */
   wind: [number, number, number]
   time: number
+  /** Height of the sea and how far its wash reaches above that, metres in the
+   * scene. Land in between stays wet. A reach of 0 means no shore. */
+  tide: [number, number]
 }
-export const calmWeather = (): Weather => ({ wet: 0, rain: 0, snowDepth: 0, snowfall: 0, wind: [0, 0, 0], time: 0 })
+export const calmWeather = (): Weather => ({ wet: 0, rain: 0, snowDepth: 0, snowfall: 0, wind: [0, 0, 0], time: 0, tide: [0, 0] })
 
 const head = `
 precision highp float;
@@ -70,6 +73,7 @@ uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
 uniform vec2 full;
 uniform mat4 toSite;
 uniform vec4 fall;       // wet, rain mm/h, snow depth m, seconds
+uniform vec2 tide;       // sea level, reach of the wash above it
 uniform mat4 toShip;
 uniform vec4 stream;
 uniform float ice;
@@ -131,6 +135,8 @@ void main(){
   // Open, porous places dry first. Hollows keep their water longest.
   float dry=.55*broad+.45*fine;
   float damp=clamp(fall.x*1.75-dry*.75,0.,1.)*reach;
+  // The wash keeps a ragged band above the water wet, whatever the weather.
+  if(!ship&&kind!=4&&tide.y>0.)damp=max(damp,1.-smoothstep(.45,1.,(P.y-tide.x)/tide.y+.5*(broad-.5)+.25*(fine-.5)));
   float porous=smoothstep(.4,.82,outBase.a)*(1.-meta.r);
   vec3 albedo=outBase.rgb*outBase.rgb;
   float grey=dot(albedo,vec3(.3,.6,.1));

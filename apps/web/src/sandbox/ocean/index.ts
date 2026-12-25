@@ -332,7 +332,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const shore = rays ? shores(scene, water, sea) : undefined
   const surf = new Vector4()
   const seaNow = new Vector4()
-  let beat = 0
+  let beat = 0,
+    ashore = false
   const hull = rays ? undefined : reflection(scene, root, mesh, water)
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
@@ -398,6 +399,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       }
       const period = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
       surf.set(period, Math.max(0.05, 2 * Math.sqrt(energy)), sea.gravity, sea.foams)
+      // Where there is land, the wash keeps its edge wet.
+      light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * surf.y : 0]
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
       // The spray keeps reading the shared vector, so the sea gets its own.
       seaNow.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
@@ -423,6 +426,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     setSeabed(base: Elevations | undefined, mean: number, detail = false) {
       coast.set(base, mean, detail)
       if (detail) return
+      ashore = !!base?.east.length
       shore?.set(base, mean)
     },
     dispose() {
