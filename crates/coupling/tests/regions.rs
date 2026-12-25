@@ -290,10 +290,10 @@ fn a_held_craft_stays_and_an_invalid_departure_is_refused() {
     let start = Domain::new(E, 60, start).unwrap();
     // These two are held in the solver by the test stand.
     assert!(start.model.is_active(1));
-    start.may_depart(&[1]).unwrap_err();
-    start.may_depart(&[3]).unwrap();
+    start.may_depart(&[1], false).unwrap_err();
+    start.may_depart(&[3], false).unwrap();
     for ids in [&[][..], &[3, 3], &[9]] {
-        start.may_depart(ids).unwrap_err();
+        start.may_depart(ids, false).unwrap_err();
     }
     // The same craft can't enter twice.
     let cargo = step(&start, &[depart(&[3], false)]).1;
@@ -373,21 +373,24 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     assert!((there - back).abs() < 1e-6, "{there} {back}");
 }
 
-/// Four ships in a row, pressed together by the outer two, and one that coasts far away.
-/// In a wild fight they meet at a speed that wrecks them.
-fn fight(wild: bool) -> World {
-    let mut p = fixture(E, 5, 0, RIG, Access::SharedService).unwrap();
-    // The orbit of this region is far from the fight, as the sky's can be.
-    let o = p.reference.orbit;
-    let middle = Vector::new(300., 400., 1_200.);
-    for (id, ship) in p.fleet.ships.iter_mut().take(4) {
-        let side = *id as f64 - 2.5;
+/// A place on the orbit of the fixture, `north` of it. The orbit of a region is far from the
+/// fight, as the sky's can be.
+fn middle(p: &Physical, north: f64) -> Body {
+    let mut o = p.reference.orbit;
+    o.r_m += Vector::new(300., 400., north);
+    o
+}
+/// Ships from `first` on, four in a row, pressed together by the outer two. In a wild fight
+/// they meet at a speed that wrecks them.
+fn row(p: &mut Physical, first: u64, middle: Body, wild: bool) {
+    for id in first..first + 4 {
+        let side = (id - first) as f64 - 1.5;
         let gap = if wild { 1.2 } else { 0.51 };
         let at = Vector::new(0.1 * side, gap * side, 0.02 * side);
         let speed = if wild { -8. } else { 0. };
-        let v = &mut ship.vehicle;
+        let v = &mut p.fleet.ships.get_mut(&id).unwrap().vehicle;
         let to = Vector::y() * (speed * side);
-        v.set_motion(o.r_m + middle + at, o.v_m_s + to).unwrap();
+        v.set_motion(middle.r_m + at, middle.v_m_s + to).unwrap();
         if !wild && side.abs() > 1. {
             let power = Power {
                 axis: Vector::y() * -side.signum(),
@@ -396,20 +399,29 @@ fn fight(wild: bool) -> World {
             assert!(v.set_manual(Some(power)).unwrap());
         }
     }
+}
+fn begun(p: Physical, contacts: u64) -> World {
     let mut world = Domain::new(E, 60, p).unwrap();
     for _ in 0..120 {
-        if world.model.contacts >= 3 {
+        if world.model.contacts >= contacts {
             return world;
         }
         world = run(world, 1);
     }
     panic!("nobody touched");
 }
+/// Four ships that touch, and one that coasts far away.
+fn fight(wild: bool) -> World {
+    let mut p = fixture(E, 5, 0, RIG, Access::SharedService).unwrap();
+    let at = middle(&p, 1_200.);
+    row(&mut p, 1, at, wild);
+    begun(p, 3)
+}
 const ALL: [u64; 4] = [1, 2, 3, 4];
 /// The same tick of the sky without them and of their new region with them.
 fn leave(from: &World) -> (World, World) {
     let near = region(from, &ALL);
-    from.may_depart(&ALL).unwrap();
+    from.may_depart(&ALL, false).unwrap();
     let (far, cargo) = step(from, &[depart(&ALL, false)]);
     near.may_arrive(&cargo[0]).unwrap();
     (step(&near, &[arrive(&cargo[0])]).0, far)
@@ -455,28 +467,84 @@ fn a_fight_leaves_while_its_ships_touch() {
 }
 
 #[test]
-fn a_contact_is_never_cut_and_enters_only_a_new_region() {
+fn a_contact_is_never_cut_and_never_goes_back() {
     let start = fight(false);
     for ids in [&[1][..], &[1, 2], &[2, 3, 4], &[1, 2, 3, 5]] {
-        start.may_depart(ids).unwrap_err();
+        start.may_depart(ids, false).unwrap_err();
     }
-    start.may_depart(&[5]).unwrap();
-    // Everybody at once is the way back, where a solver is already running.
-    start.may_depart(&[1, 2, 3, 4, 5]).unwrap_err();
+    for ids in [&[5][..], &ALL, &[1, 2, 3, 4, 5]] {
+        start.may_depart(ids, false).unwrap();
+    }
     let (near, _) = leave(&start);
-    near.may_depart(&ALL).unwrap_err();
+    near.may_depart(&ALL, true).unwrap_err();
 
-    let cargo = step(&start, &[depart(&ALL, false)]).1;
-    let used = region(&start, &[5]);
-    let (rest, one) = step(&start, &[depart(&[5], false)]);
-    let used = step(&used, &[arrive(&one[0])]).0;
-    let empty = step(&used, &[depart(&[5], true)]).0;
-    for world in [&rest, &used, &empty] {
-        world.may_arrive(&cargo[0]).unwrap_err();
-    }
-    let mut broken = cargo[0].clone();
+    let mut broken = step(&start, &[depart(&ALL, false)]).1.remove(0);
     broken.truncate(broken.len() - 9);
     region(&start, &ALL).may_arrive(&broken).unwrap_err();
+}
+
+/// The server should give every contact a new region. If it doesn't, nobody gets stuck.
+#[test]
+fn a_contact_enters_a_region_with_another_one() {
+    let mut p = fixture(E, 9, 0, RIG, Access::SharedService).unwrap();
+    let (one, two) = (middle(&p, 1_200.), middle(&p, 1_500.));
+    row(&mut p, 1, one, false);
+    row(&mut p, 5, two, false);
+    let start = begun(p, 6);
+    let (near, far) = leave(&start);
+    let late = [5, 6, 7, 8];
+    far.may_depart(&late, false).unwrap();
+    let (_, cargo) = step(&far, &[depart(&late, false)]);
+    near.may_arrive(&cargo[0]).unwrap();
+    let mut both = step(&near, &[arrive(&cargo[0])]).0;
+    assert_eq!((near.model.promotions, both.model.promotions), (0, 4));
+    let whole = run(far, 1);
+    for id in late {
+        let off = (state(&both, id).r_m - state(&whole, id).r_m).norm();
+        assert!(off < 1e-3, "craft {id} jumped {off}");
+    }
+    let mut alone = run(near, 1);
+    for tick in 0..120 {
+        for id in ALL {
+            assert_eq!(
+                bytes(&state(&both, id)),
+                bytes(&state(&alone, id)),
+                "tick {tick}"
+            );
+            assert_eq!(bytes(&both.model.rigs[&id]), bytes(&alone.model.rigs[&id]));
+        }
+        (both, alone) = (run(both, 1), run(alone, 1));
+    }
+}
+
+/// The origin of the sky can be on the other side of the planet, where positions round to
+/// 2e-9 m and the ships move past it at hundreds of meters per second.
+#[test]
+fn a_fight_leaves_a_sky_whose_origin_is_far_away() {
+    for wild in [false, true] {
+        let mut p = fixture(E, 5, 0, RIG, Access::SharedService).unwrap();
+        let (at, away) = (middle(&p, 1_200.), 1e7);
+        p.reference.orbit.r_m = Vector::x() * -away;
+        p.reference.orbit.v_m_s = Vector::y() * -(p.reference.mu / away).sqrt();
+        row(&mut p, 1, at, wild);
+        let start = begun(p, 3);
+        let origin = start.model.reference.at(start.now).unwrap();
+        assert!((state(&start, 1).r_m - origin.r_m).norm() > away);
+        let (mut near, mut far) = leave(&start);
+        assert_eq!(near.model.promotions, 0, "the solver began anew");
+        let mut whole = run(start, 1);
+        let gap = apart(&whole, &near);
+        assert!(gap.0 < 2e-8 && gap.1 < 1e-6, "a jump, wild {wild}: {gap:?}");
+        // Every tick compares the solver with the orbits and fails if they part.
+        for _ in 0..300 {
+            for id in ALL {
+                assert_eq!(stock(&whole, id), stock(&near, id), "craft {id}");
+            }
+            (whole, near, far) = (run(whole, 1), run(near, 1), run(far, 1));
+        }
+        let gap = apart(&whole, &near);
+        assert!(gap.0 < 1e-4, "wild {wild}: {gap:?} after five seconds");
+    }
 }
 
 /// A region has only its first state and the cargo, and a server may end at any tick.
@@ -495,32 +563,43 @@ fn the_history_of_a_fight_that_left_can_be_replayed_alone() {
     }
 }
 
+/// The sky may be empty meanwhile. It goes on and takes them back.
 #[test]
 fn wrecks_return_as_they_lie_after_a_minute_lost() {
-    let (near, far) = leave(&fight(true));
-    let mut near = near;
-    let mut ticks = 0;
-    // They may leave as soon as nobody touches.
-    while near.may_depart(&ALL).is_err() {
-        near = run(near, 1);
-        ticks += 1;
-        assert!(ticks < 1_200, "they never part");
-    }
-    let far = run(far, ticks + 3_600);
-    let cargo = step(&near, &[depart(&ALL, true)]).1;
-    let joined = step(&far, &[arrive(&cargo[0])]).0;
-    let way = Way::along(&near.model.reference, near.now, far.now).unwrap();
-    let after = run(near, 1);
-    for id in ALL {
-        assert_eq!(stock(&joined, id), stock(&after, id), "craft {id}");
-        let was = way.turn() * (state(&after, id).r_m - state(&after, 1).r_m);
-        let is = state(&joined, id).r_m - state(&joined, 1).r_m;
-        assert!(
-            (was - is).norm() < 1e-6,
-            "craft {id}: {}",
-            (was - is).norm()
-        );
-        assert!(joined.model.rigs[&id].failed == after.model.rigs[&id].failed);
+    for everybody in [false, true] {
+        let mut start = fight(true);
+        if everybody {
+            start = step(&start, &[depart(&[5], false)]).0;
+        }
+        let (mut near, far) = leave(&start);
+        assert_eq!(far.model.fleet.ships.is_empty(), everybody);
+        let mut ticks = 0;
+        // They may leave as soon as nobody touches.
+        while near.may_depart(&ALL, true).is_err() {
+            near = run(near, 1);
+            ticks += 1;
+            assert!(ticks < 1_200, "they never part");
+        }
+        let far = run(far, ticks + 3_600);
+        let cargo = step(&near, &[depart(&ALL, true)]).1;
+        far.may_arrive(&cargo[0]).unwrap();
+        let joined = step(&far, &[arrive(&cargo[0])]).0;
+        let way = Way::along(&near.model.reference, near.now, far.now).unwrap();
+        let (left, entered) = (near.now, far.now);
+        let after = run(near, 1);
+        // A tick lasts 16,666 or 16,667 us, and not the same in both worlds.
+        let longer = ((joined.now - entered) - (after.now - left)) as f64 / 1e6;
+        for id in ALL {
+            assert_eq!(stock(&joined, id), stock(&after, id), "craft {id}");
+            let (a, b) = (state(&after, id), state(&after, 1));
+            let was = way.turn() * (a.r_m - b.r_m + (a.v_m_s - b.v_m_s) * longer);
+            let is = state(&joined, id).r_m - state(&joined, 1).r_m;
+            let off = (was - is).norm();
+            assert!(off < 1e-6, "craft {id}: {off}");
+            let failed = |w: &World| w.model.rigs[&id].failed;
+            assert_eq!(failed(&joined), failed(&after));
+        }
+        run(joined, 60).validate().unwrap();
     }
 }
 
