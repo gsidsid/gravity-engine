@@ -316,24 +316,19 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     let near = region(&start, &[1, 2, 3]);
     let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
     let near = step(&near, &[arrive(&cargo[0])]).0;
-    let sky = |world, universe_us| Region {
-        world,
-        universe_us,
+    // It has done 60 ticks in the time of 240, evenly.
+    let (slow, far) = (run(near.clone(), 60), run(far, 240));
+    let view = Region {
+        now: far.now,
+        orbit: &far.model.reference,
+        universe_us: far.now,
         rate: 1.,
         sky: true,
     };
-    // It has done 60 ticks in the time of 240, evenly.
-    let (slow, far) = (run(near.clone(), 60), run(far, 240));
-    let view = sky(&far.model, far.now);
     let seen = |world: &World, late_us: i64| {
         let due = far.now - late_us;
-        let other = Region {
-            world: &world.model,
-            universe_us: due,
-            rate: 0.25,
-            sky: false,
-        };
-        view.sees(&other).unwrap()
+        let other = world.model.outline().unwrap();
+        view.sees(&other, due, 0.25, false, 200_000).unwrap()
     };
     let now = seen(&slow, 0);
     let older = seen(&run(near, 59), 66_667);
@@ -348,12 +343,15 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     }
     // From inside, a craft outside is as far away as the other way round.
     let inside = Region {
-        world: &slow.model,
+        now: slow.now,
+        orbit: &slow.model.reference,
         universe_us: far.now,
         rate: 0.25,
         sky: false,
     };
-    let out = inside.sees(&view).unwrap();
+    let outline = far.model.outline().unwrap();
+    let out = inside.sees(&outline, far.now, 1., true, 200_000);
+    let out = out.unwrap();
     let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
     let back = (state(&far, 4).r_m - now[&1].body.r_m).norm();
     assert!((there - back).abs() < 1e-6, "{there} {back}");

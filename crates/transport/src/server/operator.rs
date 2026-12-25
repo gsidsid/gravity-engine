@@ -332,6 +332,7 @@ mod tests {
     }
     impl Adapter for Still {
         type Simulation = Self;
+        type Outline = ();
         fn features(&self) -> &[&str] {
             &[]
         }
@@ -394,6 +395,10 @@ mod tests {
             view: seen,
             regions: watch::channel(Default::default()).1,
             entered: watch::channel(0).1,
+            outlines: Default::default(),
+            peers: None,
+            holding: None,
+            time: Arc::new(Time::new(Instant::now(), 0)),
             stats: Default::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

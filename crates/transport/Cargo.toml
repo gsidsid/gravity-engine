@@ -11,17 +11,19 @@ anyhow="1"
 gravity-authority={path="../authority"}
 gravity-store={path="../store",optional=true}
 axum={version="0.8",default-features=false,features=["ws","tokio","http1"],optional=true}
-tokio={version="1",features=["rt-multi-thread","macros","net","sync","time","signal"],optional=true}
+tokio={version="1",features=["rt-multi-thread","macros","net","sync","time","signal","io-util"],optional=true}
 uuid={version="1",features=["v4"],optional=true}
 tracing={version="0.1",optional=true}
-serde={workspace=true,optional=true}
+serde.workspace=true
+hmac={version="0.12",optional=true}
+sha2={version="0.10",optional=true}
 serde_json={workspace=true,optional=true}
 tokio-tungstenite={version="0.29",optional=true}
 futures-util={version="0.3",optional=true}
 
 
 [features]
-server=["dep:gravity-store","dep:axum","dep:tokio","dep:uuid","dep:tracing","dep:serde","dep:serde_json"]
+server=["dep:gravity-store","dep:axum","dep:tokio","dep:uuid","dep:tracing","dep:serde_json","dep:hmac","dep:sha2"]
 client=["dep:tokio","dep:tokio-tungstenite","dep:futures-util"]
 
 [build-dependencies]

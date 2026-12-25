@@ -71,6 +71,12 @@ pub(super) struct Post {
 enum Order {
     Split(Vec<u64>, oneshot::Sender<Result<String>>),
     Merge(String, oneshot::Sender<Result<()>>),
+    Pass(
+        String,
+        Option<Vec<u64>>,
+        String,
+        oneshot::Sender<Result<()>>,
+    ),
 }
 /// Moves entities between the regions of a running server.
 #[derive(Clone)]
@@ -100,8 +106,18 @@ impl Control {
         self.0.send(order).await.ok().context(GONE)?;
         rx.await.context(GONE)?
     }
+    /// Sends entities from a region of this server to one on whichever machine runs it.
+    /// One of the two has to be the sky. `ids` names those that leave the sky. Any other
+    /// region sends everything it has, and `ids` is `None`.
+    pub async fn pass(&self, from: &str, ids: Option<Vec<u64>>, to: &str) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        let order = Order::Pass(from.into(), ids, to.into(), tx);
+        self.0.send(order).await.ok().context(GONE)?;
+        rx.await.context(GONE)?
+    }
 }
 const GONE: &str = "the server has stopped";
+const ELSEWHERE: &str = "the first region runs on another machine";
 
 struct Running {
     exit: oneshot::Sender<()>,
@@ -120,6 +136,7 @@ pub(super) struct Hub<A: Adapter> {
     /// The end of a writer that nobody asked to end.
     pub failed: mpsc::UnboundedSender<anyhow::Error>,
     running: BTreeMap<String, Running>,
+    peers: Option<Arc<Peers<A>>>,
 }
 impl<A: Adapter> Hub<A> {
     #[allow(clippy::too_many_arguments)]
@@ -133,6 +150,7 @@ impl<A: Adapter> Hub<A> {
         open: Sender<Open<A::Simulation>>,
         entered: Arc<Sender<u64>>,
         failed: mpsc::UnboundedSender<anyhow::Error>,
+        peers: Option<Arc<Peers<A>>>,
     ) -> Self {
         Self {
             pool,
@@ -150,6 +168,7 @@ impl<A: Adapter> Hub<A> {
             entered,
             failed,
             running: BTreeMap::new(),
+            peers,
         }
     }
     fn sky(&self) -> Arc<Region<A::Simulation>> {
@@ -227,6 +246,9 @@ impl<A: Adapter> Hub<A> {
             match order {
                 Some(Order::Split(ids, done)) => _ = done.send(self.split(ids).await),
                 Some(Order::Merge(domain, done)) => _ = done.send(self.merge(&domain).await),
+                Some(Order::Pass(from, ids, to, done)) => {
+                    _ = done.send(self.send(&from, ids, &to).await)
+                }
                 // Nobody can ask for anything any more.
                 None => orders = None,
             }
@@ -236,10 +258,33 @@ impl<A: Adapter> Hub<A> {
             let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
         }
     }
+    /// The region whose clock is that of the universe.
+    fn sky_name(&self) -> String {
+        match &self.peers {
+            Some(peers) => peers.sky().to_owned(),
+            None => self.sky().domain.clone(),
+        }
+    }
+    async fn send(&self, from: &str, mut ids: Option<Vec<u64>>, to: &str) -> Result<()> {
+        let sky = self.sky_name();
+        ensure!(
+            ids.is_some() == (from == sky) && (from == sky) != (to == sky),
+            "entities leave the sky by name, and other regions all at once for the sky"
+        );
+        if let Some(ids) = &mut ids {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        let open = self.open.borrow().clone();
+        let from = open.iter().find(|r| r.domain == from);
+        self.pass(from.context("no such region here")?, ids, to)
+            .await
+    }
     async fn split(&mut self, mut ids: Vec<u64>) -> Result<String> {
         ids.sort_unstable();
         ids.dedup();
         let sky = self.sky();
+        ensure!(sky.domain == self.sky_name(), ELSEWHERE);
         let view = sky.view.borrow().clone();
         view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
         let model = view.state.model.region(view.state.now, &ids);
@@ -262,6 +307,7 @@ impl<A: Adapter> Hub<A> {
     }
     async fn merge(&mut self, domain: &str) -> Result<()> {
         let sky = self.sky();
+        ensure!(sky.domain == self.sky_name(), ELSEWHERE);
         let region = self
             .open
             .borrow()
@@ -286,7 +332,8 @@ impl<A: Adapter> Hub<A> {
             .iter()
             .find(|r| r.domain == target)
             .cloned();
-        let to = to.context("no such region")?;
+        let machine = self.peers.as_ref().and_then(|p| p.runs(target));
+        ensure!(to.is_some() || machine.is_some(), "no such region");
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
@@ -295,9 +342,13 @@ impl<A: Adapter> Hub<A> {
         };
         from.enqueue(&self.stats, depart)?;
         if left.await.context(GONE)?? {
-            let (tx, entered) = oneshot::channel();
-            to.enqueue(&self.stats, Ingress::Expect(tx))?;
-            entered.await.context(GONE)?;
+            if let Some(to) = to {
+                let (tx, entered) = oneshot::channel();
+                to.enqueue(&self.stats, Ingress::Expect(tx))?;
+                entered.await.context(GONE)?;
+            } else if let Some(peers) = &self.peers {
+                peers.announce(target).await?;
+            }
         }
         Ok(())
     }

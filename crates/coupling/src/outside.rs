@@ -2,13 +2,64 @@
 use super::*;
 use gravity_fleet::Outside;
 
-/// The longest time that a published state is continued, for want of a newer one.
-const AHEAD_US: f64 = 200_000.;
+/// All that the other regions of a world need of this one to show its craft. A server
+/// can send it to another machine. It holds every craft, also those that no pilot may
+/// see, so it must never reach a client.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Outline {
+    now: i64,
+    orbit: Reference,
+    /// Few craft differ in their frame, so each one only has a place in this list.
+    frames: Vec<String>,
+    craft: Vec<Craft>,
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Craft {
+    id: u64,
+    r_m: [f64; 3],
+    v_m_s: [f64; 3],
+    beacon_w: f64,
+    frame: u16,
+    grounded: bool,
+}
+impl Physical {
+    pub fn outline(&self) -> Result<Outline, String> {
+        let mut frames: Vec<String> = vec![];
+        let mut craft = Vec::with_capacity(self.fleet.ships.len());
+        for (&id, ship) in &self.fleet.ships {
+            let body = ship.vehicle.state()?;
+            let name = &ship.vehicle.frame;
+            let frame = match frames.iter().position(|f| f == name) {
+                Some(place) => place,
+                None => {
+                    frames.push(name.clone());
+                    frames.len() - 1
+                }
+            };
+            craft.push(Craft {
+                id,
+                r_m: body.r_m.into(),
+                v_m_s: body.v_m_s.into(),
+                beacon_w: ship.beacon_w,
+                frame: u16::try_from(frame).map_err(|_| "too many frames")?,
+                grounded: self.is_grounded(id),
+            });
+        }
+        Ok(Outline {
+            now: self.now(),
+            orbit: self.reference,
+            frames,
+            craft,
+        })
+    }
+}
 
-/// One region at its latest published state.
+/// Where and when one region is.
 #[derive(Clone, Copy)]
 pub struct Region<'a> {
-    pub world: &'a Physical,
+    /// Its own time.
+    pub now: i64,
+    pub orbit: &'a Reference,
     /// The time of the universe when this state was due.
     pub universe_us: i64,
     /// How fast its clock runs, where 1 is as fast as the universe.
@@ -18,41 +69,57 @@ pub struct Region<'a> {
 }
 impl Region<'_> {
     /// The craft of `other` as this region sees them. Its orbit carries them to the time
-    /// of the universe, and the orbit of this region from there to its own time.
-    pub fn sees(&self, other: &Region) -> Result<BTreeMap<u64, Outside>, String> {
-        let since = (self.universe_us - other.universe_us) as f64;
+    /// of the universe, and the orbit of this region from there to its own time. For want
+    /// of a newer state, one is continued for at most `ahead_us`.
+    pub fn sees(
+        &self,
+        other: &Outline,
+        universe_us: i64,
+        rate: f64,
+        sky: bool,
+        ahead_us: i64,
+    ) -> Result<BTreeMap<u64, Outside>, String> {
+        let since = (self.universe_us - universe_us) as f64;
         // The two were not published at the same moment. Its clock went on since.
-        let on = (since.clamp(-AHEAD_US, AHEAD_US) * other.rate.clamp(0., 1.)).round();
-        let theirs = other.world.now() + on as i64;
-        let there = if other.sky {
+        let most = ahead_us.max(0) as f64;
+        let on = (since.clamp(-most, most) * rate.clamp(0., 1.)).round();
+        let theirs = other
+            .now
+            .checked_add(on as i64)
+            .ok_or("region time overflow")?;
+        let there = if sky {
             None
         } else {
-            let guide = &other.world.reference;
-            Some(Way::along(guide, theirs, self.universe_us)?)
+            Some(Way::along(&other.orbit, theirs, self.universe_us)?)
         };
         let here = if self.sky {
             None
         } else {
-            let guide = &self.world.reference;
-            Some(Way::along(guide, self.universe_us, self.world.now())?)
+            Some(Way::along(self.orbit, self.universe_us, self.now)?)
         };
         let mut seen = BTreeMap::new();
-        for (&id, ship) in &other.world.fleet.ships {
-            let mut body = ship.vehicle.state()?;
-            if !other.world.is_grounded(id) {
-                let mu = other.world.reference.mu;
-                let (r, v) = coast(mu, body.r_m.into(), body.v_m_s.into(), on / 1e6)?;
-                (body.r_m, body.v_m_s) = (r.into(), v.into());
+        for craft in &other.craft {
+            let (mut r_m, mut v_m_s) = (craft.r_m, craft.v_m_s);
+            if !craft.grounded {
+                let (r, v) = coast(other.orbit.mu, r_m, v_m_s, on / 1e6)?;
+                (r_m, v_m_s) = (r, v);
             }
+            let mut body = Body {
+                r_m: r_m.into(),
+                v_m_s: v_m_s.into(),
+                // Nobody learns the mass of a craft by looking at it.
+                mass_kg: 1.,
+            };
             for way in [&there, &here].into_iter().flatten() {
                 body = way.body(&body);
             }
-            let craft = Outside {
+            let frame = other.frames.get(usize::from(craft.frame));
+            let craft_seen = Outside {
                 body,
-                beacon_w: ship.beacon_w,
-                frame: ship.vehicle.frame.clone(),
+                beacon_w: craft.beacon_w,
+                frame: frame.ok_or("unknown frame")?.clone(),
             };
-            seen.insert(id, craft);
+            seen.insert(craft.id, craft_seen);
         }
         Ok(seen)
     }

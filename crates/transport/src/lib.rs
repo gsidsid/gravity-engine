@@ -6,6 +6,7 @@ pub mod wire {
 use anyhow::{Result, ensure};
 use gravity_authority::{Actor, Domain, Model, Slot};
 use prost::Message;
+use serde::{Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 #[cfg(feature = "client")]
 pub mod client;
@@ -21,21 +22,25 @@ pub const ORIGIN: &str = "http://127.0.0.1:5173";
 /// clock. It gets a second welcome, and starts again from the frames that follow.
 pub const REGIONS: &str = "regions.1";
 pub type Sections = BTreeMap<String, wire::Payload>;
-/// The latest state of one region of a world.
-#[derive(Clone, Copy)]
-pub struct Seen<'a, M> {
-    pub state: &'a Domain<M>,
+/// The latest state of one region of a world, or its outline.
+pub struct Seen<'a, T> {
+    pub state: &'a T,
     /// The time of the universe when this state was due.
     pub universe_us: i64,
     /// How fast the clock of the region runs, where 1 is as fast as the universe.
     pub rate: f64,
     /// The region whose clock is that of the universe.
     pub sky: bool,
+    /// How long this state may be continued for want of a newer one.
+    pub ahead_us: i64,
 }
 /// All wire translation is in the application root. The host cannot serialize
 /// a world into a client stream by accident. This is the only projection API.
 pub trait Adapter: Clone + Send + Sync + 'static {
     type Simulation: Model + Send + Sync;
+    /// What the other regions of a world have to know about one to show it. It goes to
+    /// other machines too, so it should be small.
+    type Outline: Serialize + DeserializeOwned + Send + Sync + 'static;
     fn features(&self) -> &[&str];
     fn rules(&self) -> &str;
     fn content(&self) -> &str;
@@ -56,12 +61,17 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn home(&self, _world: &Domain<Self::Simulation>, _actor: Actor) -> bool {
         false
     }
+    /// Only [`Self::look`] reads it. A pilot must never get one, because it also holds
+    /// what they can't see.
+    fn outline(&self, _world: &Domain<Self::Simulation>) -> Result<Self::Outline> {
+        anyhow::bail!("this world has only one region")
+    }
     /// The view of a pilot in `own` who can also see into the other regions. `ahead` is
     /// set for a client that predicts.
     fn look(
         &self,
-        own: Seen<Self::Simulation>,
-        _others: &[Seen<Self::Simulation>],
+        own: Seen<Domain<Self::Simulation>>,
+        _others: &[Seen<Self::Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
