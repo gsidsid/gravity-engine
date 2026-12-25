@@ -238,5 +238,5 @@ test('early contact does not skip a leg, stale launch clearance is invalidated',
   const fresh = await run(plan(suggestion(t)))
   const later = await coast(0.7)
   assert.throws(() => loadProgram(fresh.maneuver, true, later))
-  assert.equal(elapsed(later), 0.7)
+  assert.ok(Math.abs(elapsed(later) - 0.7) < 1e-12)
 })

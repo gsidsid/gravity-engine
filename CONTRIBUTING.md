@@ -38,6 +38,7 @@ The first command previews impact. Run the affected consumers and inspect the te
 | `tools/ci.sh sandbox` | Flight sandbox in a real browser with GPU acceleration |
 | `tools/ci.sh online` | Private databases, long replays, recovery and two browser pilots with the release host |
 | `tools/ci.sh` | All four in sequence |
+| `tools/ci.sh changed` | A short check of only the packages and pages that differ from `origin/main`, or from a branch you name |
 
 The online checks create disposable clusters and need port 5173. Run them without competing builds. The [verification plan](docs/verification.md) records checks per module and lets you resume interrupted work.
 
