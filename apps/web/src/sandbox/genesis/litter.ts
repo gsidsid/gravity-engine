@@ -1,4 +1,25 @@
-import { add, at, beside, bell, child, clamp, cos, cross, dot, draw, fractal, mix, noise, pow, rise, sin, TAU, unit, type Key, type P } from './exact.ts'
+import {
+  add,
+  at,
+  beside,
+  bell,
+  child,
+  clamp,
+  cos,
+  cross,
+  dot,
+  draw,
+  fractal,
+  mix,
+  noise,
+  pow,
+  rise,
+  sin,
+  TAU,
+  unit,
+  type Key,
+  type P,
+} from './exact.ts'
 import type { Genome } from './genome.ts'
 import { palette } from './grow.ts'
 import { blade, lay, type Mesh as Sheet } from './leaf.ts'
@@ -30,7 +51,10 @@ export function earth(key: Key, s: Spot, x: number, z: number, fine: number, hum
   const loosened = loose(key, s, x, z, humus)
   const dry = 1 - rise(s.moist, 0.15, 0.55)
   const sandy = clamp(s.sand)
-  let height = (0.008 + 0.022 * loosened) * (1 - 0.7 * sandy) * fractal(child(k, 2), x / 0.31, 0.2, z / 0.31, 4, 0.55)
+  let height =
+    (0.008 + 0.022 * loosened) *
+    (1 - 0.7 * sandy) *
+    fractal(child(k, 2), x / 0.31, 0.2, z / 0.31, 4, 0.55)
   let light = 1,
     stony = 0
   const rock: P = [0, 0, 0]
@@ -67,17 +91,26 @@ export function earth(key: Key, s: Spot, x: number, z: number, fine: number, hum
           ss = sin(way)
         const ex = (cc * dx + ss * dz) / r,
           ez = ((cc * dz - ss * dx) / r) * (1 + 0.7 * draw(q, 5))
-        const cut = Math.max(ex * ex + ez * ez, isStone ? 0 : 0.9 * Math.max(Math.abs(ex + 0.3 * ez), 0.8 * Math.abs(ez - 0.4 * ex)))
+        const cut = Math.max(
+          ex * ex + ez * ez,
+          isStone ? 0 : 0.9 * Math.max(Math.abs(ex + 0.3 * ez), 0.8 * Math.abs(ez - 0.4 * ex)),
+        )
         const wobble = isStone ? 0.06 : 0.75
-        const d = 1 - cut * (1 + wobble * noise(q, dx * 9 / r / 3, 0.3, dz * 9 / r / 3))
+        const d = 1 - cut * (1 + wobble * noise(q, (dx * 9) / r / 3, 0.3, (dz * 9) / r / 3))
         if (d <= 0) continue
         const tall = r * c * (0.55 + 0.5 * draw(q, 6)) * (isStone ? 0.7 : 0.95)
-        const h = tall * (isStone ? Math.sqrt(d) * 1.25 - 0.25 : pow(d, 0.62) * (1 + (o < 4 ? 0.5 * noise(q, dx * 4 / r, 5.3, dz * 4 / r) : 0)))
+        const h =
+          tall *
+          (isStone
+            ? Math.sqrt(d) * 1.25 - 0.25
+            : pow(d, 0.62) * (1 + (o < 4 ? 0.5 * noise(q, (dx * 4) / r, 5.3, (dz * 4) / r) : 0)))
         if (h > top) {
           top = h
           shade = 0.3 * bell(q, 7)
           pebble = isStone ? 1 : 0
-          if (isStone) for (let n = 0; n < 3; n++) rock[n] = s.tone[n] * (0.75 + 0.9 * draw(q, 8)) * (1 + (1 - n) * 0.07 * bell(q, 9))
+          if (isStone)
+            for (let n = 0; n < 3; n++)
+              rock[n] = s.tone[n] * (0.75 + 0.9 * draw(q, 8)) * (1 + (1 - n) * 0.07 * bell(q, 9))
         }
       }
     if (top > 0) {
@@ -105,9 +138,20 @@ export function earth(key: Key, s: Spot, x: number, z: number, fine: number, hum
   const tone: P = [0, 0, 0]
   for (let n = 0; n < 3; n++) {
     const soil = s.tone[n] * [1.04, 0.98, 0.9][n] * light * dark
-    tone[n] = mix(soil * (humus > 0 ? mix(1, [1.0, 0.86, 0.7][n], humus) : 1), rock[n] * mix(1.1, 0.6, damp), stony) * patch
+    tone[n] =
+      mix(
+        soil * (humus > 0 ? mix(1, [1.0, 0.86, 0.7][n], humus) : 1),
+        rock[n] * mix(1.1, 0.6, damp),
+        stony,
+      ) * patch
   }
-  return { height, tone, wet: rise(s.moist, 0.7, 1), rough: mix(0.95, 0.35, rise(s.moist, 0.75, 1)), stony }
+  return {
+    height,
+    tone,
+    wet: rise(s.moist, 0.7, 1),
+    rough: mix(0.95, 0.35, rise(s.moist, 0.75, 1)),
+    stony,
+  }
 }
 /** 1 in the crack between plates of width `c`, 0 on them. */
 function crack(k: Key, x: number, z: number, c: number) {
@@ -134,34 +178,61 @@ function crack(k: Key, x: number, z: number, c: number) {
 
 /** A plant overhead that sheds: its genes and its share of what comes down. */
 export type Shedder = { genome: Genome; key: Key; share: number }
-/** What lies on a square of ground: a surface that later pieces rest on. */
-export type Bed = { x0: number; z0: number; n: number; cell: number; high: Float32Array }
+/** What lies on a square of ground: a surface that later pieces rest on. Its
+ * grid is counted from the origin of the world, so neighbours share it. */
+export type Bed = { i0: number; j0: number; n: number; cell: number; high: Float32Array }
 export const bed = (x0: number, z0: number, span: number, cell: number, floor: Surface): Bed => {
-  const n = Math.ceil(span / cell) + 1
+  const i0 = Math.floor(x0 / cell),
+    j0 = Math.floor(z0 / cell),
+    n = Math.ceil(span / cell) + 2
   const high = new Float32Array(n * n)
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) high[j * n + i] = floor(x0 + i * cell, z0 + j * cell)
-  return { x0, z0, n, cell, high }
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) high[j * n + i] = floor((i0 + i) * cell, (j0 + j) * cell)
+  return { i0, j0, n, cell, high }
 }
 export function rests(b: Bed, x: number, z: number) {
-  const u = clamp((x - b.x0) / b.cell, 0, b.n - 1.001),
-    v = clamp((z - b.z0) / b.cell, 0, b.n - 1.001)
+  const u = clamp(x / b.cell - b.i0, 0, b.n - 1.001),
+    v = clamp(z / b.cell - b.j0, 0, b.n - 1.001)
   const i = Math.floor(u),
     j = Math.floor(v),
     p = j * b.n + i
-  return mix(mix(b.high[p], b.high[p + 1], u - i), mix(b.high[p + b.n], b.high[p + b.n + 1], u - i), v - j)
+  return mix(
+    mix(b.high[p], b.high[p + 1], u - i),
+    mix(b.high[p + b.n], b.high[p + b.n + 1], u - i),
+    v - j,
+  )
 }
 
 export type Piece = Sheet & { along: number[]; tones: number[]; kinds: number[] }
-export const piece = (): Piece => ({ positions: [], normals: [], indices: [], part: [], along: [], tones: [], kinds: [] })
+export const piece = (): Piece => ({
+  positions: [],
+  normals: [],
+  indices: [],
+  part: [],
+  along: [],
+  tones: [],
+  kinds: [],
+})
 export const patch = 0.09
 const layers = 4
 /** Longest leaf of what falls. */
-const reach = (from: readonly Shedder[]) => 1.25 * Math.max(0.02, ...from.map((f) => (f.genome.slim < 0.06 ? 0 : f.genome.leaf_m)))
+const reach = (from: readonly Shedder[]) =>
+  1.25 * Math.max(0.02, ...from.map((f) => (f.genome.slim < 0.06 ? 0 : f.genome.leaf_m)))
 
 /** Leaves on the ground of the square x0, z0 with side `span`. Leaves of one
  * layer rest on the layers below and never on each other. So a square is the
  * same whatever its neighbours, once each layer is laid one leaf further out. */
-export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Surface, x0: number, z0: number, span: number, fine: (x: number, z: number) => number, cell = 0.004): { sheet: Piece; bed: Bed; count: number } {
+export function leaves(
+  key: Key,
+  land: Land,
+  from: readonly Shedder[],
+  floor: Surface,
+  x0: number,
+  z0: number,
+  span: number,
+  fine: (x: number, z: number) => number,
+  cell = 0.004,
+): { sheet: Piece; bed: Bed; count: number } {
   const k0 = child(key, 41)
   const long = reach(from),
     margin = Math.ceil(((layers + 1) * long) / cell) * cell
@@ -183,7 +254,10 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
         const s = land(cx, cz)
         if (s.shed <= 0) continue
         // Wind sweeps leaves into hollows and against what stops them.
-        const drift = clamp(0.45 + 1.5 * fractal(child(key, 42), cx / 0.6, 0.1, cz / 0.6, 3)) * (1 - 0.7 * s.worn) * (1 - rise(s.slope, 0.6, 1.4))
+        const drift =
+          clamp(0.45 + 1.5 * fractal(child(key, 42), cx / 0.6, 0.1, cz / 0.6, 3)) *
+          (1 - 0.7 * s.worn) *
+          (1 - rise(s.slope, 0.6, 1.4))
         const many = s.shed * 3 * mix(0.12, 1.2, drift)
         const n = Math.floor(many + draw(k, 0))
         for (let m = 0; m < n; m++) {
@@ -199,14 +273,18 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
           const length = g.leaf_m * mix(0.6, 1.25, draw(q, 4))
           const seen = x >= x0 && z >= z0 && x < x0 + span && z < z0 + span
           const f0 = fine(x, z)
-          const rows = seen ? Math.max(4, Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018)))) : 6
-          const b = blade({ ...g, curl: 0.12, ripple: g.ripple + 0.05 }, q, 0.35 + 0.5 * old * draw(q, 5), 0.5)
+          const rows = Math.max(4, Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018))))
+          const b = blade(
+            { ...g, curl: 0.12, ripple: g.ripple + 0.05 },
+            q,
+            0.35 + 0.5 * old * draw(q, 5),
+            0.5,
+          )
           const crisp = (1 - 0.75 * old) * (1 - 0.8 * rise(s.moist, 0.35, 0.8))
           // Dry leaves roll and cup, wet ones lie flat.
           b.curl = crisp * 1.0 * bell(q, 6) + 0.1
           b.fold = 0.1 + crisp * 0.6 * draw(q, 7)
           b.ripple = 0.06 + crisp * 0.22 * draw(q, 8)
-          if (rows < b.teeth * 3) b.bite = 0
           b.worn = 0.7 * old * pow(draw(q, 9), 2)
           const way = TAU * draw(q, 10)
           const over = draw(q, 11) < 0.55
@@ -219,7 +297,11 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
             hl = rests(ground, x + c * length * 0.45 - d * w, z + d * length * 0.45 + c * w),
             hr = rests(ground, x + c * length * 0.45 + d * w, z + d * length * 0.45 - c * w)
           const along = unit([c, (ht - hf) / (length * 0.8) + 0.05 * crisp * bell(q, 12), d] as P)
-          const flat = unit([-d, (hl - hr) / (2 * w + 1e-6) * 0.8 + 0.1 * crisp * bell(q, 13), c] as P)
+          const flat = unit([
+            -d,
+            ((hl - hr) / (2 * w + 1e-6)) * 0.8 + 0.1 * crisp * bell(q, 13),
+            c,
+          ] as P)
           let face = unit(cross(flat, along))
           if (face[1] < 0) face = [-face[0], -face[1], -face[2]]
           // Upside down, its curl turns up instead of down.
@@ -227,25 +309,33 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
             b.curl = -b.curl
             b.fold = -b.fold * 0.7
           }
-          const one: Piece = piece()
-          lay(one, b, [x, 0, z], along, face, length, rows, 1, seen && f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
-          // Let it down until it touches in a few places.
+          // Let a rough copy down until it touches in a few places. Its size
+          // does not depend on the view, so neither does what lies on it.
+          const foot0: P = [x, 0, z]
+          const rough = piece()
+          lay(rough, { ...b, bite: 0 }, foot0, along, face, length, 8, 1, 2)
+          const r0 = rough.positions
           const gaps: number[] = []
-          const h = one.positions
-          for (let v = 0; v < h.length; v += 3) gaps.push(rests(ground, h[v], h[v + 2]) - h[v + 1])
+          for (let v = 0; v < r0.length; v += 3) gaps.push(rests(ground, r0[v], r0[v + 2]) - r0[v + 1])
           gaps.sort((a, e) => a - e)
           const lift = gaps[Math.floor(gaps.length * (0.78 + 0.12 * crisp))] + 0.0004
-          for (let v = 0; v < h.length; v += 3) {
-            const below = rests(ground, h[v], h[v + 2]) + 0.0003
-            h[v + 1] = Math.max(h[v + 1] + lift, below)
-            const a = Math.round((h[v] - ground.x0) / ground.cell),
-              e = Math.round((h[v + 2] - ground.z0) / ground.cell)
-            if (a > 0 && e > 0 && a < ground.n - 1 && e < ground.n - 1) {
-              const p = e * ground.n + a
-              for (const r of [p, p + 1, p + ground.n, p + ground.n + 1]) next[r] = Math.max(next[r], Math.min(h[v + 1], below + 0.02))
-            }
+          for (let v = 0; v < r0.length; v += 3) {
+            const below = rests(ground, r0[v], r0[v + 2]) + 0.0003
+            const top = Math.min(Math.max(r0[v + 1] + lift, below), below + 0.02)
+            const a = Math.round(r0[v] / cell) - ground.i0,
+              e = Math.round(r0[v + 2] / cell) - ground.j0
+            for (let c1 = e - 1; c1 <= e + 1; c1++)
+              for (let c0 = a - 1; c0 <= a + 1; c0++)
+                if (c0 >= 0 && c1 >= 0 && c0 < ground.n && c1 < ground.n)
+                  next[c1 * ground.n + c0] = Math.max(next[c1 * ground.n + c0], top)
           }
           if (!seen) continue
+          if (rows < b.teeth * 3) b.bite = 0
+          const one: Piece = piece()
+          lay(one, b, foot0, along, face, length, rows, 1, f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
+          const h = one.positions
+          for (let v = 0; v < h.length; v += 3)
+            h[v + 1] = Math.max(h[v + 1] + lift, rests(ground, h[v], h[v + 2]) + 0.0003)
           count++
           const inks = palette(g, child(f.key, 12))
           tint(one, dyeOf(inks.old, inks.leaf, old, over, q, s), out)
@@ -262,7 +352,15 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
                 pz = a[2] + sin(turn) * length * 0.09
               pts.push([px, Math.max(a[1] - 0.001, rests(ground, px, pz) + r), pz])
             }
-            tube(out, pts, pts.map(() => r), 4, [inks.old[0] * 0.7, inks.old[1] * 0.6, inks.old[2] * 0.6], q, 1)
+            tube(
+              out,
+              pts,
+              pts.map(() => r),
+              4,
+              [inks.old[0] * 0.7, inks.old[1] * 0.6, inks.old[2] * 0.6],
+              q,
+              1,
+            )
           }
         }
       }
@@ -272,8 +370,19 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
 }
 /** Colour of a fallen leaf: from its last living colour through tan to dark
  * brown, paler where the underside shows. */
-function dyeOf(old: P, live: P, age: number, over: boolean, q: Key, s: Spot): (along: number, across: number, x: number, z: number) => P {
-  const tan: P = [mix(0.35, 0.15, draw(q, 30)), mix(0.215, 0.075, draw(q, 30)), mix(0.135, 0.038, 0.6 * draw(q, 30) + 0.4 * draw(q, 31))]
+function dyeOf(
+  old: P,
+  live: P,
+  age: number,
+  over: boolean,
+  q: Key,
+  s: Spot,
+): (along: number, across: number, x: number, z: number) => P {
+  const tan: P = [
+    mix(0.35, 0.15, draw(q, 30)),
+    mix(0.215, 0.075, draw(q, 30)),
+    mix(0.135, 0.038, 0.6 * draw(q, 30) + 0.4 * draw(q, 31)),
+  ]
   const rot: P = [0.075, 0.045, 0.028]
   const colour = draw(q, 32) < 0.07 ? 0.5 : 0.05
   const left = (1 - age) * rise(draw(q, 33), 0.93, 1) * 0.7
@@ -282,7 +391,9 @@ function dyeOf(old: P, live: P, age: number, over: boolean, q: Key, s: Spot): (a
   return (t, a, x, z) => {
     const spots = noise(q, t * 5, a * 2, 3.3) + 0.6 * noise(q, t * 14, a * 6, 7.7)
     const decay = clamp(age * 0.95 + 0.35 * spots + 0.25 * Math.abs(a) * age)
-    const vein = Math.max(0, 1 - Math.abs(a) * 7) + 0.8 * Math.max(0, 1 - 5 * Math.abs(((t - 0.3 * Math.abs(a)) * 9) % 1 - 0.5))
+    const vein =
+      Math.max(0, 1 - Math.abs(a) * 7) +
+      0.8 * Math.max(0, 1 - 5 * Math.abs((((t - 0.3 * Math.abs(a)) * 9) % 1) - 0.5))
     const out: P = [0, 0, 0]
     for (let k = 0; k < 3; k++) {
       let c = mix(mix(tan[k], old[k], colour), live[k] * 1.1, left)
@@ -293,7 +404,11 @@ function dyeOf(old: P, live: P, age: number, over: boolean, q: Key, s: Spot): (a
     return out
   }
 }
-function tint(from: Piece, colour: (along: number, across: number, x: number, z: number) => P, to: Piece) {
+function tint(
+  from: Piece,
+  colour: (along: number, across: number, x: number, z: number) => P,
+  to: Piece,
+) {
   const first = to.positions.length / 3
   const n = from.positions.length / 3
   const ts = new Float32Array(n)
@@ -320,7 +435,11 @@ function tube(out: Piece, points: P[], radii: number[], sides: number, tone: P, 
     const b = cross(along, a)
     for (let s = 0; s <= sides; s++) {
       const w = ((s % sides) * TAU) / sides
-      const n: P = [a[0] * cos(w) + b[0] * sin(w), a[1] * cos(w) + b[1] * sin(w), a[2] * cos(w) + b[2] * sin(w)]
+      const n: P = [
+        a[0] * cos(w) + b[0] * sin(w),
+        a[1] * cos(w) + b[1] * sin(w),
+        a[2] * cos(w) + b[2] * sin(w),
+      ]
       const bump = plain ? 1 : 1 + 0.3 * noise(key, i * 0.9, (s % sides) * 0.8, 2.2)
       const q = add(p, n, radii[i] * bump)
       out.positions.push(...q)
@@ -344,14 +463,25 @@ function tube(out: Piece, points: P[], radii: number[], sides: number, tone: P, 
     out.tones.push(0.42, 0.33, 0.22)
     out.kinds.push(0)
     out.part.push(0, 1, 0, 0)
-    for (let s = 0; s < sides; s++) out.indices.push(c, first + e * (sides + 1) + s, first + e * (sides + 1) + s + 1)
+    for (let s = 0; s < sides; s++)
+      out.indices.push(c, first + e * (sides + 1) + s, first + e * (sides + 1) + s + 1)
   }
 }
 
 export const snag = 0.25
 /** Fallen twigs, each with its own bends, forks and broken ends. They lie on
  * the highest things below them and bridge the hollows. */
-export function twigs(key: Key, land: Land, from: readonly Shedder[], low: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number): Piece {
+export function twigs(
+  key: Key,
+  land: Land,
+  from: readonly Shedder[],
+  low: Surface,
+  i0: number,
+  j0: number,
+  i1: number,
+  j1: number,
+  fine: (x: number, z: number) => number,
+): Piece {
   const out = piece()
   const k0 = child(key, 43)
   for (let j = j0; j < j1; j++)
@@ -368,10 +498,32 @@ export function twigs(key: Key, land: Land, from: readonly Shedder[], low: Surfa
         const f = from[Math.floor(draw(q, 1) * from.length)]
         const bark = f ? palette(f.genome, q).bark : ([0.12, 0.09, 0.07] as P)
         const grey = draw(q, 2)
-        const tone = bark.map((c, e) => mix(c * 1.1, [0.24, 0.21, 0.18][e], grey * 0.7) * (1 - 0.45 * rise(s.moist, 0.3, 0.8))) as P
-        stick(q, (i + draw(q, 3)) * snag, (j + draw(q, 4)) * snag, TAU * draw(q, 5), r, mix(30, 95, draw(q, 6)) * r + 0.02, tone, 0)
+        const tone = bark.map(
+          (c, e) =>
+            mix(c * 1.1, [0.24, 0.21, 0.18][e], grey * 0.7) * (1 - 0.45 * rise(s.moist, 0.3, 0.8)),
+        ) as P
+        stick(
+          q,
+          (i + draw(q, 3)) * snag,
+          (j + draw(q, 4)) * snag,
+          TAU * draw(q, 5),
+          r,
+          mix(30, 95, draw(q, 6)) * r + 0.02,
+          tone,
+          0,
+        )
       }
-      function stick(q: Key, x: number, z: number, way: number, r: number, long: number, tone: P, order: number, y0?: number) {
+      function stick(
+        q: Key,
+        x: number,
+        z: number,
+        way: number,
+        r: number,
+        long: number,
+        tone: P,
+        order: number,
+        y0?: number,
+      ) {
         const steps = Math.max(4, Math.min(12, Math.round(long / 0.016)))
         const pts: P[] = [],
           radii: number[] = []
@@ -402,7 +554,13 @@ export function twigs(key: Key, land: Land, from: readonly Shedder[], low: Surfa
         const slope = b > a ? clamp((hb - ha) / (b - a), -0.004, 0.004) : 0
         let over = -1e9
         pts.forEach((p, e) => (over = Math.max(over, p[1] - (ha + slope * (e - a)))))
-        pts.forEach((p, e) => (p[1] = Math.max(p[1] + radii[e] * 0.6, mix(p[1], ha + slope * (e - a) + over, 0.72) + radii[e])))
+        pts.forEach(
+          (p, e) =>
+            (p[1] = Math.max(
+              p[1] + radii[e] * 0.6,
+              mix(p[1], ha + slope * (e - a) + over, 0.72) + radii[e],
+            )),
+        )
         if (y0 !== undefined) pts[0][1] = y0
         tube(out, pts, radii, r > 0.002 ? 7 : 5, tone, q)
         if (order < 2 && long > 0.05)
@@ -411,7 +569,17 @@ export function twigs(key: Key, land: Land, from: readonly Shedder[], low: Surfa
               const side = draw(q, 120 + e) < 0.5 ? 1 : -1
               const at_ = pts[e]
               const dir = way + side * (0.6 + 0.5 * draw(q, 140 + e))
-              stick(child(q, 300 + e), at_[0], at_[2], dir, radii[e] * 0.6, long * mix(0.08, 0.5, draw(q, 160 + e)) * (1 - e / steps + 0.2), tone, order + 1, at_[1])
+              stick(
+                child(q, 300 + e),
+                at_[0],
+                at_[2],
+                dir,
+                radii[e] * 0.6,
+                long * mix(0.08, 0.5, draw(q, 160 + e)) * (1 - e / steps + 0.2),
+                tone,
+                order + 1,
+                at_[1],
+              )
             }
       }
     }
@@ -420,7 +588,17 @@ export function twigs(key: Key, land: Land, from: readonly Shedder[], low: Surfa
 
 export const crumb = 1 / 24
 /** Needles, and scraps of leaf and bark: blades that lie flat. */
-export function* scraps(key: Key, land: Land, from: readonly Shedder[], low: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number): Generator<Leaf> {
+export function* scraps(
+  key: Key,
+  land: Land,
+  from: readonly Shedder[],
+  low: Surface,
+  i0: number,
+  j0: number,
+  i1: number,
+  j1: number,
+  fine: (x: number, z: number) => number,
+): Generator<Leaf> {
   const k0 = child(key, 44)
   let needles = 0
   for (const f of from) if (f.genome.slim < 0.06) needles += f.share
@@ -447,12 +625,36 @@ export function* scraps(key: Key, land: Land, from: readonly Shedder[], low: Sur
         const age = draw(q, 4)
         const lit = 0.7 + 0.6 * draw(q, 5)
         const swell = Math.min(6, 1 / share)
-        const long = needle ? conifers[Math.floor(draw(q, 6) * conifers.length)].genome.leaf_m * mix(0.5, 1.2, draw(q, 7)) : mix(0.002, 0.013, pow(draw(q, 7), 2))
-        const dye: P = needle ? [0.29, 0.135, 0.05] : [mix(0.33, 0.19, draw(q, 8)), mix(0.21, 0.1, draw(q, 8)), mix(0.12, 0.05, draw(q, 9))]
+        const long = needle
+          ? conifers[Math.floor(draw(q, 6) * conifers.length)].genome.leaf_m * mix(0.5, 1.2, draw(q, 7))
+          : mix(0.002, 0.013, pow(draw(q, 7), 2))
+        const dye: P = needle
+          ? [0.29, 0.135, 0.05]
+          : [mix(0.33, 0.19, draw(q, 8)), mix(0.21, 0.1, draw(q, 8)), mix(0.12, 0.05, draw(q, 9))]
         yield {
-          x, y: low(x, z) + 0.0005 + 0.0015 * draw(q, 10), z, way: TAU * draw(q, 11), lean: 1.5 + 0.12 * bell(q, 12), bend: 0.25 * bell(q, 13), veer: needle ? 0.3 * bell(q, 14) : 0, snap: 1, drop: 0,
-          twist: 0.5 * bell(q, 15), length: long, width: (needle ? 0.0011 : long * mix(0.25, 1.1, draw(q, 16))) * swell, fold: 0.4 * draw(q, 17), kind: needle ? 0 : 2, fresh: rot,
-          old: [mix(dye[0], rot[0], age) * lit, mix(dye[1], rot[1], age) * lit, mix(dye[2], rot[2], age) * lit], age: 1, rank, own: draw(q, 18),
+          x,
+          y: low(x, z) + 0.0005 + 0.0015 * draw(q, 10),
+          z,
+          way: TAU * draw(q, 11),
+          lean: 1.5 + 0.12 * bell(q, 12),
+          bend: 0.25 * bell(q, 13),
+          veer: needle ? 0.3 * bell(q, 14) : 0,
+          snap: 1,
+          drop: 0,
+          twist: 0.5 * bell(q, 15),
+          length: long,
+          width: (needle ? 0.0011 : long * mix(0.25, 1.1, draw(q, 16))) * swell,
+          fold: 0.4 * draw(q, 17),
+          kind: needle ? 0 : 2,
+          fresh: rot,
+          old: [
+            mix(dye[0], rot[0], age) * lit,
+            mix(dye[1], rot[1], age) * lit,
+            mix(dye[2], rot[2], age) * lit,
+          ],
+          age: 1,
+          rank,
+          own: draw(q, 18),
         }
       }
     }
@@ -460,23 +662,52 @@ export function* scraps(key: Key, land: Land, from: readonly Shedder[], low: Sur
 export type { Tone }
 
 /** The surface underfoot: soil and stones, and the moss that covers them. */
-export function footing(key: Key, s: Spot, mossy: (stony: number) => number, x: number, z: number, fine: number, humus: number) {
+export function footing(
+  key: Key,
+  s: Spot,
+  mossy: (stony: number) => number,
+  x: number,
+  z: number,
+  fine: number,
+  humus: number,
+) {
   const e = earth(key, s, x, z, fine, humus)
   const moss = mossy(e.stony)
   const over = rise(moss, 0.0005, 0.005)
-  return { ...e, moss, height: e.height * (1 - 0.75 * over) + moss, tone: e.tone.map((v, k) => mix(v, [0.022, 0.026, 0.01][k], over)) as P }
+  return {
+    ...e,
+    moss,
+    height: e.height * (1 - 0.75 * over) + moss,
+    tone: e.tone.map((v, k) => mix(v, [0.022, 0.026, 0.01][k], over)) as P,
+  }
 }
 
 /** Share of the ground that is broken into crumbs. */
 function loose(key: Key, s: Spot, x: number, z: number, humus: number) {
-  return clamp(0.35 + 0.75 * fractal(child(child(key, 31), 1), x / 0.7, 0, z / 0.7, 3) + 0.35 * humus + 0.4 * s.fresh - 0.5 * s.worn)
+  return clamp(
+    0.35 +
+      0.75 * fractal(child(child(key, 31), 1), x / 0.7, 0, z / 0.7, 3) +
+      0.35 * humus +
+      0.4 * s.fresh -
+      0.5 * s.worn,
+  )
 }
 // A ball of eight faces, split until it is smooth enough.
 const balls: { at: P[]; faces: number[] }[] = []
 function ball(level: number) {
   while (balls.length <= level) {
     if (!balls.length) {
-      balls.push({ at: [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], faces: [2, 4, 0, 2, 0, 5, 2, 5, 1, 2, 1, 4, 3, 0, 4, 3, 5, 0, 3, 1, 5, 3, 4, 1] })
+      balls.push({
+        at: [
+          [1, 0, 0],
+          [-1, 0, 0],
+          [0, 1, 0],
+          [0, -1, 0],
+          [0, 0, 1],
+          [0, 0, -1],
+        ],
+        faces: [2, 4, 0, 2, 0, 5, 2, 5, 1, 2, 1, 4, 3, 0, 4, 3, 5, 0, 3, 1, 5, 3, 4, 1],
+      })
       continue
     }
     const last = balls[balls.length - 1],
@@ -506,7 +737,17 @@ function ball(level: number) {
 export const clump = 1 / 12
 /** Clods and small stones, 3 mm to 6 cm: few large ones, many small ones.
  * Clods are lumps of crumbs that broke along flat faces and wore round. */
-export function clods(key: Key, land: Land, low: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number, humus = 0): Piece {
+export function clods(
+  key: Key,
+  land: Land,
+  low: Surface,
+  i0: number,
+  j0: number,
+  i1: number,
+  j1: number,
+  fine: (x: number, z: number) => number,
+  humus = 0,
+): Piece {
   const out = piece()
   const k0 = child(key, 46)
   for (let j = j0; j < j1; j++)
@@ -529,13 +770,24 @@ export function clods(key: Key, land: Land, low: Surface, i0: number, j0: number
         const x = (i + draw(q, 2)) * clump,
           z = (j + draw(q, 3)) * clump
         const { at: points, faces } = ball(r > f * 16 ? 4 : r > f * 8 ? 3 : r > f * 3 ? 2 : 1)
-        const long: P = [mix(0.8, 1.25, draw(q, 4)), mix(0.55, 0.95, draw(q, 5)), mix(0.75, 1.1, draw(q, 6))]
+        const long: P = [
+          mix(0.8, 1.25, draw(q, 4)),
+          mix(0.55, 0.95, draw(q, 5)),
+          mix(0.75, 1.1, draw(q, 6)),
+        ]
         const way = TAU * draw(q, 7),
           c = cos(way),
           d = sin(way)
         const cuts: { n: P; d: number }[] = []
-        for (let e = 0; e < 9; e++) cuts.push({ n: unit([bell(q, 20 + e * 3), bell(q, 21 + e * 3), bell(q, 22 + e * 3)]), d: mix(isStone ? 0.55 + 0.25 * s.sand : 0.5, 1, draw(q, 50 + e)) })
-        const lit = (isStone ? mix(0.6, 1.5, draw(q, 8)) : mix(0.82, 1.18, draw(q, 8))) * mix(1.1, 0.55, clamp(s.moist * 1.1 - 6 * r)) * (isStone ? 1 : mix(1, 0.38, humus))
+        for (let e = 0; e < 9; e++)
+          cuts.push({
+            n: unit([bell(q, 20 + e * 3), bell(q, 21 + e * 3), bell(q, 22 + e * 3)]),
+            d: mix(isStone ? 0.55 + 0.25 * s.sand : 0.5, 1, draw(q, 50 + e)),
+          })
+        const lit =
+          (isStone ? mix(0.6, 1.5, draw(q, 8)) : mix(0.82, 1.18, draw(q, 8))) *
+          mix(1.1, 0.55, clamp(s.moist * 1.1 - 6 * r)) *
+          (isStone ? 1 : mix(1, 0.38, humus))
         const cast = 0.09 * bell(q, 9) * (isStone ? 1 : 0.5)
         const sunk = low(x, z) + r * long[1] * mix(0.05, 0.6, draw(q, 10))
         const first = out.positions.length / 3
@@ -552,7 +804,13 @@ export function clods(key: Key, land: Land, low: Surface, i0: number, j0: number
             b = p[2] * long[2] * l * r
           out.positions.push(x + c * a - d * b, sunk + p[1] * long[1] * l * r, z + d * a + c * b)
           const shade = lit * (1 + (isStone ? 0.2 : 0.7) * grain)
-          for (let e = 0; e < 3; e++) out.tones.push(s.tone[e] * shade * (1 + (1 - e) * cast) * (isStone ? [0.95, 1, 1.03][e] : [1.04, 0.98, 0.9][e]))
+          for (let e = 0; e < 3; e++)
+            out.tones.push(
+              s.tone[e] *
+                shade *
+                (1 + (1 - e) * cast) *
+                (isStone ? [0.95, 1, 1.03][e] : [1.04, 0.98, 0.9][e]),
+            )
           out.kinds.push(0)
           out.part.push(0, 1, 0, 0)
         }
@@ -570,7 +828,10 @@ function smoothNormals(out: Piece, first: number, from: number) {
     const a = out.indices[f] * 3,
       b = out.indices[f + 1] * 3,
       c = out.indices[f + 2] * 3
-    const m = cross([p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]], [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]])
+    const m = cross(
+      [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+      [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]],
+    )
     for (const v of [a, b, c]) for (let e = 0; e < 3; e++) n[v - first * 3 + e] += m[e]
   }
   for (let v = 0; v < n.length; v += 3) out.normals.push(...unit([n[v], n[v + 1], n[v + 2]]))
@@ -578,19 +839,38 @@ function smoothNormals(out: Piece, first: number, from: number) {
 
 /** Mean colour of the ground with its litter, where single leaves are too
  * small to see. */
-export function carpet(key: Key, s: Spot, from: readonly Shedder[], soil: Tone, x: number, z: number): P {
+export function carpet(
+  key: Key,
+  s: Spot,
+  from: readonly Shedder[],
+  soil: Tone,
+  x: number,
+  z: number,
+): P {
   const out: P = [soil[0], soil[1], soil[2]]
   if (s.shed <= 0 || !from.length) return out
-  const drift = clamp(0.45 + 1.5 * fractal(child(key, 42), x / 0.6, 0.1, z / 0.6, 3)) * (1 - 0.7 * s.worn) * (1 - rise(s.slope, 0.6, 1.4))
+  const drift =
+    clamp(0.45 + 1.5 * fractal(child(key, 42), x / 0.6, 0.1, z / 0.6, 3)) *
+    (1 - 0.7 * s.worn) *
+    (1 - rise(s.slope, 0.6, 1.4))
   let area = 0,
     fallen = 0
   for (const f of from) {
     fallen += f.share
-    if (f.genome.slim >= 0.06) area += f.share * f.genome.leaf_m * f.genome.leaf_m * 0.86 * f.genome.slim * 1.35
+    if (f.genome.slim >= 0.06)
+      area += f.share * f.genome.leaf_m * f.genome.leaf_m * 0.86 * f.genome.slim * 1.35
   }
-  const leaves = 1 - pow(2, (-1.4427 * layers * s.shed * 3 * mix(0.12, 1.2, drift) * area) / (patch * patch) / Math.max(1e-6, fallen))
+  const leaves =
+    1 -
+    pow(
+      2,
+      (-1.4427 * layers * s.shed * 3 * mix(0.12, 1.2, drift) * area) /
+        (patch * patch) /
+        Math.max(1e-6, fallen),
+    )
   const scraps = 1 - pow(2, -0.6 * s.shed)
   const wet = 1 - 0.5 * rise(s.moist, 0.3, 0.85)
-  for (let k = 0; k < 3; k++) out[k] = mix(mix(out[k], [0.15, 0.09, 0.05][k], scraps), [0.215, 0.132, 0.081][k] * wet, leaves)
+  for (let k = 0; k < 3; k++)
+    out[k] = mix(mix(out[k], [0.15, 0.09, 0.05][k], scraps), [0.215, 0.132, 0.081][k] * wet, leaves)
   return out
 }
