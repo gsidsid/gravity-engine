@@ -96,7 +96,7 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 | Craft | Range | Lift | Drag |
 | --- | --- | --- | --- |
 | Capsule, Apollo flight tables (NASA 19740072778) | Mach 3 to 6 | 7 to 8% low | 2 to 4% low |
-| same | Mach 0.4 to 2 | 13 to 34% low | 1 to 6% low |
+| same | Mach 0.4 to 2.4 | 9 to 34% low | 1 to 11% low |
 | Glider, entry fit for the Shuttle, 20 to 40 degrees | Mach 20 | 12 to 23% low | 3 to 10% low |
 | Glider, Enterprise flight (NASA TP-2002-209032) | Mach 0.4 | slope 22% high | least drag 23% high, best lift/drag 3.8 for 4.7 |
 | Lifting body, HL-20 (NASA TM-107580), 10 to 20 degrees | Mach 0.3 | 24% low to 6% high | 37 to 15% low |
