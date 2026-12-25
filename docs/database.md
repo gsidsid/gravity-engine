@@ -76,7 +76,7 @@ Development builds used the name `gravity.physical.1.5.0` before fast collisions
 
 - `synchronous_commit` and `fsync` must both read `on`. Any other value is refused.
 - Connect to the primary server directly or through a pooler in session mode. Transaction pooling breaks prepared statements and the search path.
-- Each server process opens up to 6 connections.
+- Each server process opens up to 6 connections. One that shares its regions with other machines through a `Host` opens up to 12.
 - Optional modules that keep their own tables are separate. [custody](../crates/custody) installs its schema with its own `install` call. The [cosmos](../crates/cosmos) catalog does the same with `Catalog::install`, and [its guide](cosmos.md) lists the rights to grant.
 - `./gravity world --backup` and `--restore` work on local worlds only. Use your provider's backups for a managed database.
 
