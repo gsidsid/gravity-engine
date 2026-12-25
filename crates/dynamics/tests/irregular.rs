@@ -2,7 +2,9 @@
 use gravity_dynamics::{
     Body, PointMass, Thrust,
     attractor::{Approach, Attractor, Limit, Round, approach},
-    coast, integrate,
+    coast,
+    encounters::{Course, Path, Reason, Sweep, Track, guard},
+    integrate,
     irregular::{Definition, Irregular, Mesh, Shape, Spin},
 };
 use gravity_spatial::Vec3;
@@ -294,7 +296,7 @@ fn an_approach_stops_at_the_real_surface() {
     for (k, u) in directions(24).enumerate() {
         let side = u.cross(&Vec3::new(0.3, 0.8, -0.5)).normalize();
         let start = at(u * outer * 1.2, -u * 1.5 + side * (k % 6) as f64 * 0.4);
-        let found = approach(&asteroid, 0, start, 4000., Limit::Ground(5.), 20_000).unwrap();
+        let found = approach(&asteroid, 0, start, 4000., Limit::Ground(5.), &mut 20_000).unwrap();
         let until = match found {
             Approach::Reaches(t) => {
                 let s = asteroid.coast(0, start, t).unwrap();
@@ -327,12 +329,12 @@ fn an_approach_stops_at_the_real_surface() {
         omega_rad_s: Vec3::zeros(),
     };
     let fall = at(Vec3::x() * 9000., Vec3::y() * 0.3);
-    let ball = approach(&round, 0, fall, 20_000., Limit::Radius(4000.), 20_000).unwrap();
+    let ball = approach(&round, 0, fall, 20_000., Limit::Radius(4000.), &mut 20_000).unwrap();
     let Approach::Reaches(t) = ball else {
         panic!("{ball:?}")
     };
     assert!((round.coast(0, fall, t).unwrap().r_m.norm() - 4000.).abs() < 2e-3);
-    let short = approach(&asteroid, 0, start, 4000., Limit::Ground(5.), 1).unwrap();
+    let short = approach(&asteroid, 0, start, 4000., Limit::Ground(5.), &mut 1).unwrap();
     assert!(matches!(short, Approach::Budget(t) if t > 0.));
 }
 
@@ -389,4 +391,54 @@ fn the_author_origin_does_not_matter() {
     assert!((a.inner_radius_m() - b.inner_radius_m()).abs() < 1e-6);
     let ball = Shape::new(&Mesh::star(4, |_| 10.).unwrap()).unwrap();
     assert!((ball.inertia_m2()[(0, 0)] - 40.).abs() < 0.3);
+}
+
+#[test]
+fn a_sweep_of_two_courses_stops_before_they_meet() {
+    let spin = Spin {
+        precession_rad_s: Vec3::new(0., 2e-4, 3e-4),
+        ..still(0)
+    };
+    let asteroid = body(5000., two_lobes(1), spin);
+    let r = asteroid.outer_radius_m() * 1.4;
+    let v = (5000. / r).sqrt();
+    // Both reach the same place at this time. One of them is integrated back from there.
+    let meet = 1234.5;
+    let end = |v_m_s| at(Vec3::new(0., r, 0.), v_m_s);
+    let epoch = 9_000_000;
+    let back = |s| {
+        asteroid
+            .coast(epoch + (meet * 1e6) as i64, s, -meet)
+            .unwrap()
+    };
+    let track = |id, start, extent_m| Track {
+        id,
+        revision: 3,
+        start,
+        path: Path::Line,
+        extent_m,
+        error_m: 1e-6,
+    };
+    let a = track(1, back(end(Vec3::x() * v)), 5.);
+    let b = track(2, back(end(Vec3::new(-0.7, 0., 0.7) * v)), 5.);
+    let course = |t| Course::new(&asteroid, epoch, t, 3000.).unwrap();
+    let hit = guard(&course(&a), &course(&b), 3000., &mut 5000)
+        .unwrap()
+        .unwrap();
+    // They touch ten metres apart, a little before the centers meet.
+    println!("{hit:?}");
+    assert!(hit.reason != Reason::Budget && hit.from_s < meet && meet - hit.from_s < 20.);
+    // Half an orbit behind on the same path, the second craft stays away.
+    let far = track(2, at(-a.start.r_m, -a.start.v_m_s), 5.);
+    let mut budget = 5000;
+    let clear = guard(&course(&a), &course(&far), 3000., &mut budget).unwrap();
+    assert!(clear.is_none(), "{clear:?}");
+    // A plain line and a course can be swept against each other too.
+    let line = track(4, at(Vec3::new(0., r, 40.), Vec3::zeros()), 45.);
+    let hit = guard(&course(&a), &line, 3000., &mut 5000)
+        .unwrap()
+        .unwrap();
+    assert!(hit.from_s < meet);
+    assert!(guard(&course(&a), &course(&a), 10., &mut 50).is_err());
+    assert!(course(&a).at(3001.).is_err());
 }

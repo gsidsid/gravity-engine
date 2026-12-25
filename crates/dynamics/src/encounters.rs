@@ -1,6 +1,6 @@
 //! Closed-interval conservative interaction tests. A possible hit warrants activation,
 //! never an impulse. Review the whole changed suffix after invalidating participants.
-use super::{Body, Vec3, basis, coast};
+use super::{Body, Vec3, attractor::Attractor, basis, coast};
 mod index;
 pub mod rolling;
 pub use index::SweepIndex;
@@ -52,6 +52,107 @@ impl Track {
     }
 }
 
+/// A path with a known bound on its acceleration.
+pub trait Sweep {
+    /// Stable identity and trajectory revision.
+    fn source(&self) -> (u64, u64);
+    /// Radius of the ball that holds the craft, and the error of its path.
+    fn size_m(&self) -> (f64, f64);
+    fn at(&self, t: f64) -> Result<Body, String>;
+    fn acceleration_bound(&self) -> Result<f64, String>;
+}
+impl Sweep for Track {
+    fn source(&self) -> (u64, u64) {
+        (self.id, self.revision)
+    }
+    fn size_m(&self) -> (f64, f64) {
+        (self.extent_m, self.error_m)
+    }
+    fn at(&self, t: f64) -> Result<Body, String> {
+        Track::at(self, t)
+    }
+    fn acceleration_bound(&self) -> Result<f64, String> {
+        Track::acceleration_bound(self)
+    }
+}
+
+/// A coast around any attractor. It keeps a state every so often, so that a sweep does
+/// not integrate from the start each time it looks at a later instant.
+pub struct Course<'a> {
+    primary: &'a dyn Attractor,
+    source: (u64, u64),
+    size_m: (f64, f64),
+    from_us: i64,
+    seconds: f64,
+    step_us: i64,
+    knots: Vec<Body>,
+    bound: f64,
+}
+impl<'a> Course<'a> {
+    /// Takes its first state and size from a track. The path of the track is not used.
+    pub fn new(
+        primary: &'a dyn Attractor,
+        from_us: i64,
+        track: &Track,
+        seconds: f64,
+    ) -> Result<Self, String> {
+        if !(0.0..=604800.).contains(&seconds) || !(track.extent_m >= 0. && track.error_m >= 0.) {
+            return Err("invalid course horizon, radius or error".into());
+        }
+        track.start.check()?;
+        let step_us = ((seconds * 1e6 / 1024.).ceil() as i64).max(60_000_000);
+        let step_s = step_us as f64 / 1e6;
+        let mut knots = vec![track.start];
+        let mut at_us = from_us;
+        while knots.len() as f64 * step_s < seconds {
+            knots.push(primary.coast(at_us, knots[knots.len() - 1], step_s)?);
+            at_us = at_us
+                .checked_add(step_us)
+                .ok_or("course outside the clock")?;
+        }
+        // Between two knots the speed grows by at most the strongest pull anywhere.
+        let ceiling = primary.strongest_m_s2(0.);
+        let closest = knots
+            .iter()
+            .map(|k| k.r_m.norm() - (k.v_m_s.norm() + 0.5 * ceiling * step_s) * step_s)
+            .fold(f64::INFINITY, f64::min);
+        Ok(Self {
+            bound: primary.strongest_m_s2(closest.max(0.)),
+            primary,
+            source: (track.id, track.revision),
+            size_m: (track.extent_m, track.error_m),
+            from_us,
+            seconds,
+            step_us,
+            knots,
+        })
+    }
+}
+impl Sweep for Course<'_> {
+    fn source(&self) -> (u64, u64) {
+        self.source
+    }
+    fn size_m(&self) -> (f64, f64) {
+        self.size_m
+    }
+    fn at(&self, t: f64) -> Result<Body, String> {
+        if !(0.0..=self.seconds).contains(&t) {
+            return Err("instant outside the course".into());
+        }
+        let step_s = self.step_us as f64 / 1e6;
+        let knot = ((t / step_s) as usize).min(self.knots.len() - 1);
+        let rest = t - knot as f64 * step_s;
+        if rest == 0. {
+            return Ok(self.knots[knot]);
+        }
+        let from_us = self.from_us + knot as i64 * self.step_us;
+        self.primary.coast(from_us, self.knots[knot], rest)
+    }
+    fn acceleration_bound(&self) -> Result<f64, String> {
+        Ok(self.bound)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reason {
     Inside,
@@ -75,20 +176,21 @@ impl Candidate {
     }
 }
 
-pub fn guard(
-    a: &Track,
-    b: &Track,
+pub fn guard<A: Sweep, B: Sweep>(
+    a: &A,
+    b: &B,
     seconds: f64,
     budget: &mut usize,
 ) -> Result<Option<Candidate>, String> {
-    if a.id == b.id || !(0.0..=604800.).contains(&seconds) {
+    let mut sources = [a.source(), b.source()];
+    if sources[0].0 == sources[1].0 || !(0.0..=604800.).contains(&seconds) {
         return Err("invalid track pair or horizon".into());
     }
-    let mut sources = [(a.id, a.revision), (b.id, b.revision)];
     sources.sort();
     let accel = a.acceleration_bound()? + b.acceleration_bound()?;
-    let reach = a.extent_m + b.extent_m;
-    let pad = a.error_m + b.error_m;
+    let ((extent_a, error_a), (extent_b, error_b)) = (a.size_m(), b.size_m());
+    let reach = extent_a + extent_b;
+    let pad = error_a + error_b;
     if !(accel + reach + pad).is_finite() {
         return Err("unbounded encounter".into());
     }

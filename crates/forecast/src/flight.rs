@@ -3,12 +3,30 @@
 //! future service changes are deliberately absent from this approximation.
 use super::*;
 use bincode::Options;
+use gravity_dynamics::attractor::Attractor;
 use gravity_flight::{Plan, Power, Record, Vector, Vehicle};
+use std::sync::Arc;
 
 #[derive(Clone, Serialize)]
 pub struct Flight {
     ship: Vehicle,
     deadline_us: Option<i64>,
+    #[serde(skip_serializing_if = "Around::is_point")]
+    around: Around,
+}
+/// What the craft orbits, as disclosed to the pilot. None is a point mass.
+#[derive(Clone, Default)]
+struct Around(Option<Arc<dyn Attractor>>);
+impl Around {
+    fn is_point(&self) -> bool {
+        self.0.is_none()
+    }
+}
+/// Forecasts are only ever written, as cache keys.
+impl Serialize for Around {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.as_ref().map(|p| p.fingerprint()).serialize(s)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -52,7 +70,18 @@ impl Flight {
         {
             return Err("invalid manual deadline".into());
         }
-        Ok(Self { ship, deadline_us })
+        Ok(Self {
+            ship,
+            deadline_us,
+            around: Around::default(),
+        })
+    }
+    /// Fly around an attractor instead of a point mass.
+    pub fn around(mut self, primary: Arc<dyn Attractor>) -> Result<Self, String> {
+        // Also refuses a craft whose saved coast is a two-body arc.
+        self.ship.fits(primary.as_ref())?;
+        self.around = Around(Some(primary));
+        Ok(self)
     }
     pub fn from_cut(bytes: &[u8], deadline_us: Option<i64>) -> Result<Self, String> {
         if bytes.len() > 64 * 1024 {
@@ -88,7 +117,14 @@ impl Predictor for Flight {
             meter.charge(1)?;
             let upper = self.deadline_us.unwrap_or(stage.at_us).min(stage.at_us);
             let at = s.next_boundary(upper);
-            s.arrive(at, &mut records)?;
+            match &self.around.0 {
+                Some(primary) => {
+                    // An integrated coast takes steps of up to two minutes.
+                    meter.charge(((at - s.now()) / 60_000_000) as u32)?;
+                    s.arrive_in(at, primary.as_ref(), &mut records)?;
+                }
+                None => s.arrive(at, &mut records)?,
+            }
             if Some(at) == self.deadline_us {
                 s.set_manual(None)?;
                 self.deadline_us = None;
@@ -174,7 +210,7 @@ pub struct Unseen {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Extrapolation {
-    /// No limits were disclosed.
+    /// No limits were disclosed, or the primary is not a point mass.
     Unknown,
     /// Holds for every motion inside the disclosed limits.
     Within { radius_m: f64 },
@@ -311,9 +347,24 @@ impl Predictor for Pursuit {
             .checked_sub(t.observed_us)
             .ok_or("target time overflow")?;
         let (mu, dt_s) = (self.flight.ship.mu_m3_s2, dt as f64 / 1e6);
-        let (p, v) = gravity_dynamics::coast(mu, t.position_m.into(), t.velocity_m_s.into(), dt_s)?;
-        let (p, v) = (Vector::from(p), Vector::from(v));
-        let extrapolation = t.unseen.map_or(Extrapolation::Unknown, |u| {
+        let around = &self.flight.around.0;
+        let (p, v) = if let Some(primary) = around {
+            meter.charge((dt / 60_000_000) as u32)?;
+            let seen = gravity_dynamics::Body {
+                r_m: t.position_m,
+                v_m_s: t.velocity_m_s,
+                mass_kg: 1.,
+            };
+            let end = primary.coast(t.observed_us, seen, dt_s)?;
+            (end.r_m, end.v_m_s)
+        } else {
+            let (p, v) =
+                gravity_dynamics::coast(mu, t.position_m.into(), t.velocity_m_s.into(), dt_s)?;
+            (Vector::from(p), Vector::from(v))
+        };
+        // The bound below rests on the tide of a point mass.
+        let unseen = t.unseen.filter(|_| around.is_none());
+        let extrapolation = unseen.map_or(Extrapolation::Unknown, |u| {
             let lowest = lowest_radius(mu, (t.position_m, t.velocity_m_s), (p, v), dt_s);
             u.extrapolate(t.uncertainty_m, mu, lowest, dt_s)
         });

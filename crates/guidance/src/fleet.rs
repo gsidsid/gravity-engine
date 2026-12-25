@@ -3,7 +3,11 @@
 //! evaluated through the same forecast vehicle used by a human planning a burn.
 use crate::{Cut, Decision, Job, Work};
 use gravity_authority::{Actor, Op, Order};
-use gravity_dynamics::{Body, basis, coast};
+use gravity_dynamics::{
+    Body,
+    attractor::{Approach, Attractor, Limit, Round, approach},
+    basis,
+};
 use gravity_fleet::{Action, Contact, Observation, flight_slot};
 use gravity_flight::{Burn, Plan, Power, identifier};
 use gravity_forecast::{
@@ -15,6 +19,7 @@ use gravity_spatial::Vec3;
 use nalgebra::{SMatrix, SVector};
 use ricemath_orbit::{Direction, lambert};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Context is supplied by the projection adapter. No agent-only subjects,
 /// leases, or authority queries are created by these helpers.
@@ -106,14 +111,20 @@ impl Solution {
     }
 }
 type Throttles = SVector<f64, 6>;
-fn coast_goal(target: &Contact, mu: f64, dt: f64, offset: Vec3) -> Result<Body, String> {
-    let (r, v) = coast(mu, target.r_m.into(), target.v_m_s.into(), dt)?;
-    let mut s = Body {
-        r_m: r.into(),
-        v_m_s: v.into(),
+fn coast_goal(
+    target: &Contact,
+    primary: &dyn Attractor,
+    from_us: i64,
+    dt: f64,
+    offset: Vec3,
+) -> Result<Body, String> {
+    let seen = Body {
+        r_m: target.r_m,
+        v_m_s: target.v_m_s,
         mass_kg: 1.,
     };
-    let frame = basis(&s, mu).ok_or("target frame singular")?;
+    let mut s = primary.coast(from_us, seen, dt)?;
+    let frame = basis(&s, primary.mu_m3_s2()).ok_or("target frame singular")?;
     let arm = offset.x * frame.radial + offset.y * frame.transverse + offset.z * frame.normal;
     let omega = s.r_m.cross(&s.v_m_s) / s.r_m.norm_squared();
     s.r_m += arm;
@@ -141,15 +152,32 @@ struct Trial<'a> {
     goal: Body,
     initial: Flight,
     match_velocity: bool,
+    primary: &'a dyn Attractor,
+    /// Not a point mass, so clearance has to follow the path.
+    shaped: bool,
 }
+/// Steps allowed for following one coast past the primary.
+const FOLLOW: usize = 2_000;
 impl Rendezvous {
     pub fn solve(&self, job: &Job, context: &Context, view: &Observation) -> Decision<Solution> {
-        self.calculate(job, context, view, true)
+        self.calculate(job, context, view, true, None)
+    }
+    /// [`solve`](Self::solve) around an attractor that is not a point mass. Paths stay
+    /// outside `exclusion_m` and off the ground until the end of the maneuver and for
+    /// one more transfer time.
+    pub fn solve_in(
+        &self,
+        job: &Job,
+        context: &Context,
+        view: &Observation,
+        primary: Arc<dyn Attractor>,
+    ) -> Decision<Solution> {
+        self.calculate(job, context, view, true, Some(primary))
     }
     /// Aim for a measured waypoint with one finite correction. The returned
     /// velocity residual is the relative speed at passage and is not minimized.
     pub fn flyby(&self, job: &Job, context: &Context, view: &Observation) -> Decision<Solution> {
-        self.calculate(job, context, view, false)
+        self.calculate(job, context, view, false, None)
     }
     fn calculate(
         &self,
@@ -157,6 +185,7 @@ impl Rendezvous {
         context: &Context,
         view: &Observation,
         match_velocity: bool,
+        around: Option<Arc<dyn Attractor>>,
     ) -> Decision<Solution> {
         job.evaluate(|work| {
             if context.cut(view)? != job.cut {
@@ -192,9 +221,24 @@ impl Rendezvous {
                 .checked_sub(view.ship.now())
                 .filter(|d| *d <= 3_600_000_000)
                 .ok_or("maneuver horizon")?;
-            let mu = view.ship.mu_m3_s2;
-            let goal = coast_goal(target, mu, elapsed as f64 / 1e6, self.offset_rtn_m)?;
-            let forecast = Flight::new(view.ship.clone(), None)?;
+            let round = Round {
+                mu_m3_s2: view.ship.mu_m3_s2,
+                radius_m: 0.,
+                omega_rad_s: Vec3::zeros(),
+            };
+            let mut forecast = Flight::new(view.ship.clone(), None)?;
+            if let Some(primary) = &around {
+                forecast = forecast.around(primary.clone())?;
+            }
+            let primary = around.as_deref().unwrap_or(&round);
+            let now = view.ship.now();
+            let goal = coast_goal(
+                target,
+                primary,
+                now,
+                elapsed as f64 / 1e6,
+                self.offset_rtn_m,
+            )?;
             let trial = Trial {
                 view,
                 job,
@@ -204,6 +248,8 @@ impl Rendezvous {
                 goal,
                 initial: forecast,
                 match_velocity,
+                primary,
+                shaped: around.is_some(),
             };
             let mut x = trial.seed(target)?;
             let mut remaining = self.corrections;
@@ -245,17 +291,24 @@ impl Trial<'_> {
         let first = (self.begin - self.view.ship.now()) as f64 / 1e6 + midpoint;
         let last = (self.end - self.view.ship.now()) as f64 / 1e6
             - if self.match_velocity { midpoint } else { 0. };
-        let (r1, v1) = coast(mu, s.r_m.into(), s.v_m_s.into(), first)?;
-        let goal = coast_goal(target, mu, last, self.intent.offset_rtn_m)?;
+        let now = self.view.ship.now();
+        let leave = self.primary.coast(now, s, first)?;
+        let goal = coast_goal(target, self.primary, now, last, self.intent.offset_rtn_m)?;
         let direction = if s.r_m.cross(&s.v_m_s).z < 0. {
             Direction::Retrograde
         } else {
             Direction::Prograde
         };
-        let approx = lambert(r1, goal.r_m.into(), last - first, mu, direction)
-            .map_err(|_| "no Lambert seed")?;
+        let approx = lambert(
+            leave.r_m.into(),
+            goal.r_m.into(),
+            last - first,
+            mu,
+            direction,
+        )
+        .map_err(|_| "no Lambert seed")?;
         let e = &self.view.ship.engine;
-        let dv0 = Vec3::from(approx.v1) - Vec3::from(v1);
+        let dv0 = Vec3::from(approx.v1) - leave.v_m_s;
         let dv1 = goal.v_m_s - Vec3::from(approx.v2);
         let (first, m) = pulse(
             dv0,
@@ -340,7 +393,11 @@ impl Trial<'_> {
         ];
         // The two powered legs each require at most ceil(duration / 16667)
         // bounded Vehicle steps. Include coast boundaries, stages and a refresh.
-        let units = plan.legs.len() as u32 * (pulse as u32).div_ceil(16_667) + 12;
+        let mut units = plan.legs.len() as u32 * (pulse as u32).div_ceil(16_667) + 12;
+        if self.shaped {
+            // Charged by the minute, and at most once more per stage.
+            units += ((self.end - ship.now()) / 60_000_000) as u32;
+        }
         work.charge(units)?;
         let trace = Cache::default().run(
             &self.job.cut.source,
@@ -353,7 +410,7 @@ impl Trial<'_> {
             },
         )?;
         let mut finished = 0;
-        for row in &trace.readings {
+        for (row, stage) in trace.readings.iter().zip(1..) {
             if row
                 .records
                 .iter()
@@ -364,7 +421,12 @@ impl Trial<'_> {
             if row.firing {
                 self.pulse_clearance(row)?;
             } else {
-                self.coast_clearance(row)?;
+                let until = stages
+                    .get(stage)
+                    .map_or(self.end + self.intent.transfer_us, |s: &Stage<Edit>| {
+                        s.at_us
+                    });
+                self.coast_clearance(row, until, work)?;
             }
             finished += row.records.iter().filter(|r| r.state == "FINISHED").count();
         }
@@ -401,21 +463,49 @@ impl Trial<'_> {
     fn pulse_clearance(&self, start: &Reading) -> Result<(), String> {
         let s = &self.view.ship;
         let dt = self.intent.pulse_us as f64 / 1e6;
-        let max_accel = s.mu_m3_s2 / self.intent.exclusion_m.powi(2)
+        let max_accel = self.primary.strongest_m_s2(self.intent.exclusion_m)
             + s.engine.exhaust_m_s * (s.engine.flow_mg_s as f64 / 1e6) / s.dry_kg;
         if start.position_m.norm() - start.velocity_m_s.norm() * dt - 0.5 * max_accel * dt * dt
             <= self.intent.exclusion_m
         {
             return Err("uncertain powered clearance".into());
         }
+        if self.shaped && self.intent.exclusion_m < self.primary.outer_radius_m() {
+            let height = self
+                .primary
+                .ground(start.at_us, start.position_m)
+                .altitude_m;
+            let turning = self.primary.turn_rad_s() * self.primary.outer_radius_m();
+            if height - (start.velocity_m_s.norm() + turning) * dt - 0.5 * max_accel * dt * dt <= 0.
+            {
+                return Err("uncertain powered clearance".into());
+            }
+        }
         Ok(())
     }
-    fn coast_clearance(&self, row: &Reading) -> Result<(), String> {
+    fn coast_clearance(&self, row: &Reading, until_us: i64, work: &mut Work) -> Result<(), String> {
         let body = Body {
             r_m: row.position_m,
             v_m_s: row.velocity_m_s,
             mass_kg: row.mass_kg,
         };
+        if self.shaped {
+            let inside = self.intent.exclusion_m < self.primary.outer_radius_m();
+            let limits = [
+                Some(Limit::Radius(self.intent.exclusion_m)),
+                inside.then_some(Limit::Ground(0.)),
+            ];
+            let seconds = (until_us - row.at_us) as f64 / 1e6;
+            for limit in limits.into_iter().flatten() {
+                let mut left = FOLLOW;
+                let found = approach(self.primary, row.at_us, body, seconds, limit, &mut left)?;
+                work.charge((FOLLOW - left) as u32)?;
+                if found != Approach::Clear {
+                    return Err("unsafe or indeterminate coast".into());
+                }
+            }
+            return Ok(());
+        }
         if basis(&body, self.view.ship.mu_m3_s2)
             .is_none_or(|b| b.periapsis_m <= self.intent.exclusion_m)
         {

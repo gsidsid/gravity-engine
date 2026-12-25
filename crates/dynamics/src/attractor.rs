@@ -140,14 +140,14 @@ pub enum Approach {
 }
 
 /// First time a coast comes to the limit. Each step is short enough that the bounds on
-/// pull and turn rate rule out a touch inside it.
+/// pull and turn rate rule out a touch inside it. The budget counts steps.
 pub fn approach(
     primary: &dyn Attractor,
     from_us: i64,
     body: Body,
     seconds: f64,
     limit: Limit,
-    mut budget: usize,
+    budget: &mut usize,
 ) -> Result<Approach, String> {
     let outer = primary.outer_radius_m();
     let (closest, turn) = match limit {
@@ -176,10 +176,10 @@ pub fn approach(
         if t >= seconds {
             return Ok(Approach::Clear);
         }
-        if budget == 0 {
+        if *budget == 0 {
             return Ok(Approach::Budget(t));
         }
-        budget -= 1;
+        *budget -= 1;
         // The craft stays inside the gap, so nothing it meets is closer to the center.
         let pull = primary.strongest_m_s2((r - gap).max(0.));
         let speed = s.v_m_s.norm() + turn * (r + gap);
