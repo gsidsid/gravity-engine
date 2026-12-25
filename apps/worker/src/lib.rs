@@ -36,6 +36,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+pub use planet::outlook;
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
