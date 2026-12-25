@@ -1,0 +1,5 @@
+// T115 probe: the plain fleet profile (no surface). One craft on a path through the planet, engine off or on.
+use gravity_authority::*; use gravity_fleet::*; use gravity_flight::*;
+fn main(){ let e=9_007_199_254_740_993i64; for burn in [false,true] { for vt in [0.,1e-9,1e-3,0.1,1.,30.,463.] { let mut f=formation(e,2,Access::Isolated).unwrap(); let s=&mut f.ships.get_mut(&1).unwrap().vehicle; let r=s.state().unwrap().r_m; s.set_motion(r,Vector::new(0.,vt,0.)).unwrap();
+  if burn { for q in 0..1 { s.arm(Plan{id:format!("p{q}"),legs:[Burn{start_us:e+300_000,duration_us:600_000_000,id:"l".into(),reserve_mg:0,power:Power{axis:Vector::new(-1.,0.,0.),throttle_ppm:60_000}}].into()},e+1).unwrap(); } }
+  let mut d=Domain::new(e,60,f).unwrap(); let mut low=f64::MAX; let mut end="ran 40000 ticks".to_string(); for t in 0..40_000 { match d.propose(&[]) {Ok((x,_))=>{d=x; match d.model.ships[&1].vehicle.state(){Ok(b)=>low=low.min(b.r_m.norm()),Err(m)=>{end=format!("state unreadable at tick {t}: {m}");break}}},Err(m)=>{end=format!("STOPPED tick {t}: {m}");break}} } println!("engine {burn}, sideways {vt} m/s: {end}, lowest radius {low:.3} m (planet 100000)"); } } }
