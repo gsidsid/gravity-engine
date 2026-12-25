@@ -91,12 +91,13 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
 
   // A crown holds about as much leaf as the ground below it can light, so the
   // number of leaves on a twig grows with the square of its length. Past what
-  // is worth growing one by one, each leaf gets larger instead.
+  // is worth growing one by one, each leaf gets larger instead. Stems of one
+  // clump share the ground, and so the light.
   const twig =
     g.orders >= 0.5
       ? (height * g.reach * pow(g.ratio, Math.max(0, Math.round(g.orders) - 1)) * 0.6) / g.leaf_m
       : 0
-  const want = Math.max(1, (twig * twig) / (62 * g.slim * (g.leaflets >= 2 ? 2.4 : 1)))
+  const want = Math.max(1, (twig * twig) / (62 * g.slim * (g.leaflets >= 2 ? 2.4 : 1) * Math.max(1, g.stems)))
   const about =
     g.stems * g.units * g.whorl * pow(5 * g.crowd, Math.max(0, g.orders - 1)) * 4 * g.leaves * g.tuft
   const more = Math.min(want, Math.max(1, 160000 / about), 9),
@@ -276,7 +277,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     }
     // Leaves sit on the last two orders, denser towards the light.
     const last = order >= Math.min(levels, Math.floor(g.orders + 0.5) - (g.orders > 1.5 ? 1 : 0))
-    if (last && g.leaves > 0) {
+    if (last && g.leaves > 0.12) {
       const share = order === Math.floor(g.orders + 0.5) ? 1 : 0.45
       const spots = levels < Math.floor(g.orders + 0.5) ? steps * 2 : steps
       let spin = draw(k, 901) * 6.283185
