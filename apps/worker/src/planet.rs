@@ -69,6 +69,7 @@ impl WorldKey {
             strata_m,
             impacts: None,
             scarps: None,
+            glaciers: None,
         })
     }
     fn recipe(self) -> Definition {

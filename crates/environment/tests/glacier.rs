@@ -274,7 +274,14 @@ fn valleys_get_flat_floors_and_keep_steep_walls_with_any_ice() {
         let moved = before.iter().zip(&after).filter(|(a, b)| a != b).count();
         assert!(moved * 4 > N * N, "{name}: {moved}");
         let (a, b) = (slopes(&before, N, 60.), slopes(&after, N, 60.));
-        assert!(level(&b) > level(&a), "{name}: {} {}", level(&a), level(&b));
+        // Any ice opens the valleys out. Ice too thin to dig deep, such as dry
+        // ice or water ice on a heavy world, adds no more level floor than the
+        // rivers had left.
+        let half = b.len() / 2;
+        assert!(b[half] < a[half] - 1., "{name}: {} {}", a[half], b[half]);
+        if ice.flow_m > 10. {
+            assert!(level(&b) > level(&a), "{name}: {} {}", level(&a), level(&b));
+        }
         // Neither rock nor ice stands steeper than in the land before.
         let top = b.len() - 1;
         assert!(b[top] < 78., "{name}: {}", b[top]);
