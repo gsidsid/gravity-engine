@@ -18,6 +18,7 @@ gravity-transport={path="../../crates/transport",features=["server","client"]}
 gravity-store={path="../../crates/store"}
 gravity-authority={path="../../crates/authority"}
 gravity-fleet={path="../../crates/fleet"}
+gravity-foresight={path="../../crates/foresight"}
 gravity-flight={path="../../crates/flight"}
 gravity-runtime.workspace=true
 prost="0.14"
@@ -28,12 +29,10 @@ serde_json.workspace=true
 tracing-subscriber="0.3"
 bincode.workspace=true
 
-[build-dependencies]
-prost-build="0.14"
-
 [dev-dependencies]
 tokio={version="1",features=["io-util"]}
 gravity-dynamics={path="../../crates/dynamics"}
+proptest={version="1",default-features=false,features=["std"]}
 
 [[bin]]
 name="gravity-load"
