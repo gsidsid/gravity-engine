@@ -5,6 +5,8 @@ import type {Scene} from '@babylonjs/core/scene'
 import type {PlanetWeather} from './planet'
 import {hydrometeors} from '../simulation/weather'
 import {random} from '../land/field'
+import {pipelineOf} from '../light/pipeline'
+import {deposits} from '../light/matter'
 
 // Particles stay in the moving air, never fixed to a screen pixel. The
 // lattice wraps in the outer transparent shell around the camera. Sampling
@@ -97,6 +99,21 @@ export function createFallout(scene:Scene,seed:number){
     const {theme,precipitation,wind_m_s:w}=weather
     const {drift,rain,snow}=hydrometeors(theme,temperature,precipitation,w)
     const use=amount>.002&&drift+rain+snow>.002
+    const light=pipelineOf(scene)
+    if(light){
+      front.setEnabled(false)
+      const sky=light.frame.airborne,sand=theme==='dune'||theme==='badlands'
+      // Snow beyond what the clouds send down was lifted from the ground.
+      const lifted=Math.max(0,snow-Math.max(0,precipitation-rain))
+      sky.rain=rain;sky.snow=snow-lifted;sky.drift=drift+lifted
+      sky.loose=sand?deposits.sand:deposits.snow
+      sky.amount=use?amount:0;sky.seconds=weather.seconds
+      sky.at=[eye.x,eye.y,eye.z]
+      const run=weather.transport_m??w.map(v=>v*weather.seconds)
+      sky.run=[run[0],run[1],run[2]]
+      sky.past=[-velocity[0],-velocity[1],-velocity[2]]
+      return
+    }
     front.setEnabled(use)
     if(!use)return
     const air=wind.copyFromFloats(...w)
@@ -108,6 +125,6 @@ export function createFallout(scene:Scene,seed:number){
        .setVector3('sun',sun).setVector3('airspeed',speed).setFloat('seconds',weather.seconds)
        .setVector3('weather',conditions.set(rain,snow,drift))
        .setVector2('exposure',exposure.set(amount,1/113))
- },dispose(){front.dispose();mat.dispose()}}
+ },dispose(){const light=pipelineOf(scene);if(light)light.frame.airborne.amount=0;front.dispose();mat.dispose()}}
 }
 

@@ -1,6 +1,6 @@
 import { camera, response, sampling } from './glsl'
 import { traversal } from './trace'
-import { dropsGLSL, shelter } from './rain'
+import { shelter } from './rain'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { lampsGLSL } from './lamps'
@@ -306,16 +306,21 @@ uniform float fogDensity,view;
 // Light lost and gained between the lens and a surface. Haze thins with
 // height, so a summit stays clearer than the valley floor below it. Blue is
 // scattered out first, and haze near the sun glows.
+// Share of light lost per km near the ground. In rain, snow and fog a dark
+// object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
+// air keeps the thinner haze that the views were drawn with.
+float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
   float top=max(0.,(eye.y-airMass.w)*.00074),foot=max(0.,(P.y-airMass.w)*.00074);
   float dh=foot-top;
   float thin=abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh;
-  float depth=km*(.022+(.05+1.35/airMass.z+.09*airMass.y)*thin)*airMass.x;
+  float depth=km*(.022+(.05+murk()+.09*airMass.y)*thin)*airMass.x;
   vec3 left=exp(-depth*vec3(.72,.96,1.38));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
-  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+.05*pow(toward,6.)+.07*pow(toward,40.));
+  // Clouds that rain or snow hide the sun and with it the bright air around it.
+  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
   return light*left+glow*(1.-left);
 }
 vec3 lobe(vec3 f0,float rough,float nv){
@@ -332,9 +337,18 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // Materials from before this pipeline draw finished light over the target
   // and leave the surface behind them in the other three.
-  if(kind==0||drawn.a>.5){outColor=vec4(adopt(drawn.rgb),1.);return;}
-  float depth=metres(texelFetch(depthMap,q,0).r);
+  float far=texelFetch(depthMap,q,0).r,depth=metres(far);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
+  if(kind==0||drawn.a>.5){
+    vec3 light=adopt(drawn.rgb);
+    // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
+    float thick=murk()-.25;
+    if(kind==0&&far>=.999999&&airMass.x>0.&&thick>0.){
+      float lost=1.35*thick*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y);
+      light=pack(mix(unpack(adopt(fogTint))*.82+sunLight*.012,unpack(light),exp(-lost)));
+    }
+    outColor=vec4(light,1.);return;
+  }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
   vec4 base=texelFetch(surfaceBase,q,0);
   vec3 albedo=base.rgb*base.rgb;
@@ -370,7 +384,8 @@ void main(){
   // Stones and pores shade each other at a glancing view.
   float edge=mix(1.,.2,smoothstep(.35,.85,rough)*(1.-metal));
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
-  vec3 light=unpack(drawn.rgb);
+  // Hardly anything shines through what lies on a lamp or a window.
+  vec3 light=unpack(drawn.rgb)*(kind==4?.04:1.);
   // The leaves of one spray share a normal here but point every way in truth:
   // a crown glitters a little and never flashes as one mirror.
   if(kind==3)D=.3183;
@@ -479,12 +494,18 @@ export const shrinkShader =
   `layout(location=0) out vec4 outColor;` +
   response +
   String.raw`
-uniform sampler2D source;
+uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
 vec3 at(vec2 d){
-  vec3 c=textureLod(source,vUV+d*pitch,0.).rgb;
-  if(first>.5){c=unpack(c);c/=1.+.12*luminance(c);}
+  vec2 p=vUV+d*pitch;
+  vec3 c=textureLod(source,p,0.).rgb;
+  if(first>.5){
+    // Glints are held back so that they do not sparkle. A lamp keeps all of
+    // its light, or a floodlight would glare no more than a white wall.
+    c=unpack(c);c/=1.+.12*luminance(c);
+    if(first>1.5){vec3 l=textureLod(lamps,p,0.).rgb;float k=.12*luminance(l);c+=l*k/(1.+k);}
+  }
   return c;
 }
 void main(){
@@ -512,13 +533,10 @@ export const filmShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
-  camera +
-  dropsGLSL +
   String.raw`
 uniform sampler2D source,glow;
 uniform vec2 pitch;
-uniform float bloom,frame,exposure,raw,falling;
-uniform vec3 airlight;
+uniform float bloom,frame,exposure,raw;
 float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 void main(){
   vec3 e=textureLod(source,vUV,0.).rgb;
@@ -530,12 +548,6 @@ void main(){
   e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
   vec3 light=unpack(e);
   light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
-  if(falling>.5){
-    float veil,d=drops(vUV,veil);
-    vec3 far=textureLod(glow,vUV,0.).rgb;
-    light=mix(light,mix(airlight,far,.5),veil);
-    light+=d*(airlight*.8+far*.5);
-  }
   vec2 c=vUV-.5;
   light*=exposure*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.

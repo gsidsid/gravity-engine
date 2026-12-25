@@ -43,6 +43,8 @@ varying float vMetre,vDeep;
 void main(){
   float power=box.w>.5?clamp(dot(command,tangent.xyz),0.,1.):box.z;
   if(power<=.001){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // A jet is a valve: a small command is a short full pulse, not a weak flame.
+  if(box.w>.5)power=.3+.7*pow(power,.36);
   vec3 d=heading,u=normalize(cross(d,abs(d.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.))),w=cross(d,u);
   mat3 B=mat3(d,u,w);
   vec3 q=vec3(mix(-recess,box.x,position.x),position.yz*box.y);
@@ -83,38 +85,40 @@ vec3 stream(vec3 p,float power,float seed){
   vec4 slow=textureLod(eddies,vec3(x*.021-t*1.3,seed,.3),0.);
   p.yz+=(slow.rg-.5)*run*run*3.4;
   float r=length(p.yz),phase=x/L;
-  float settle=exp(-phase*.34);
-  float R=gas.x+(1.-gas.x)*cos(6.2832*phase)*settle;
-  R=max(R,.3)+.034*x;
+  // The air squeezes the stream to its settled width within the first cell.
+  // After that the shocks only make it breathe a little.
+  float R=gas.x+(1.-gas.x)*exp(-phase*1.9)+.045*cos(6.2832*phase)*exp(-phase*.5);
+  R+=.017*x;
   float s=r/R;
   if(s>1.9)return vec3(0.);
-  // Eddies are drawn out along the flow. They follow the skin, not the axis.
-  vec2 around=p.yz/R;
-  vec4 n=textureLod(eddies,vec3(x*.043-t*4.1,around*.31+seed),0.);
-  vec4 f=textureLod(eddies,vec3(x*.12-t*9.7,around*.83-seed),0.);
-  float rough=.05+.5*gate(.1,1.,run);
-  float edge=s+(n.r-.5)*rough*1.5+(f.b-.5)*rough*.8;
-  float skin=.09+.26*gate(0.,.8,run);
-  float shell=exp(-pow((edge-.93)/skin,2.));
-  float body=1.-smoothstep(.72,1.12,edge);
-  float threads=mix(1.,.25+1.5*f.r*n.a*2.,gate(.0,.25,run));
-  float fade=pow(1.-run,1.6);
+  vec2 way=p.yz/max(r,.02);
+  // Eddies are drawn out along the flow, and grow from streaks to billows.
+  vec4 n=textureLod(eddies,vec3(x*.037-t*3.1,p.yz/R*.27+seed),0.);
+  vec4 f=textureLod(eddies,vec3(x*.11-t*8.3,p.yz/R*.8-seed),0.);
+  float line=textureLod(eddies,vec3(x*.011-t*1.7,way*.55+seed),0.).r*.6+textureLod(eddies,vec3(x*.02-t*2.9,way*1.6-seed),0.).b*.5;
+  float rough=.03+.75*gate(.12,1.,run)*gate(.1,.7,run);
+  float edge=s+(n.r-.5)*rough*1.3+(f.b-.5)*rough*.9;
+  float skin=.1+.42*gate(0.,.85,run);
+  float shell=exp(-pow((edge-.9)/skin,2.));
+  float body=1.-smoothstep(.55,1.15,edge);
+  float threads=mix(.25+1.5*line,.2+2.2*n.g*f.r+.4*n.a,gate(.15,.6,run));
+  threads*=threads;
+  float fade=1.-gate(.18,1.,run);fade*=fade;
   // Shocks cross on the axis once per cell and heat the gas behind them.
   float k=fract(phase),cell=floor(phase);
-  float cone=abs(k-.6)*(k<.6?3.4:2.3)+s*1.15;
-  float hot=smoothstep(1.,.28,cone)*exp(-cell*.3)*gate(-.05,.25,phase);
+  float cone=abs(k-.58)*(k<.58?2.7:1.9)+s*1.2;
+  float hot=smoothstep(1.,.2,cone)*exp(-cell*.24)*gate(-.05,.25,phase);
   // A strongly squeezed stream closes with a flat, blinding disc.
   float squeeze=gate(.8,.25,air.z);
-  float disc=cell<.5?exp(-pow((k-.46)/.035,2.))*smoothstep(.5,.3,s)*squeeze:0.;
-  float after=cell<.5?gate(.45,.5,k)*exp(-(k-.46)*3.6)*smoothstep(.52,.2,s)*squeeze:0.;
-  vec3 blue=vec3(.12,.24,1.),violet=vec3(.5,.24,1.),rose=vec3(1.,.36,.42),white=vec3(1.,.83,.78);
-  vec3 c=mix(blue,violet,gate(.02,.5,run))*shell*(1.5+.9*exp(-x*.35))*threads;
-  c+=mix(violet,rose,.45)*shell*shell*gate(.15,.6,run)*1.1*threads;
-  c+=blue*body*.2;
-  c+=mix(violet,white,.35)*body*gate(.3,.8,run)*(.4+n.g)*.55;
-  c+=mix(rose,white,hot)*hot*hot*3.6*(.8+.4*f.r);
-  c+=white*(disc*9.+after*3.4);
-  return c*fade*(.35+.65*power);
+  float disc=cell<.5?exp(-pow((k-.46-.05*s*s)/.05,2.))*smoothstep(.5,.05,s)*squeeze:0.;
+  float after=cell<.5?smoothstep(.4,.56,k)*exp(-(k-.46)*5.)*smoothstep(.48+.2*(k-.46),0.,s)*squeeze:0.;
+  vec3 blue=vec3(.05,.17,1.),pale=vec3(.17,.24,1.),rose=vec3(1.,.36,.3),amber=vec3(1.,.27,.05),white=vec3(1.,.8,.68);
+  vec3 c=mix(blue,pale,gate(.02,.35,run))*shell*(.34+1.5*exp(-x*.28))*threads;
+  c+=mix(pale,rose,.55*gate(.2,.9,run))*body*(.03+.09*gate(.15,.6,run))*threads;
+  c+=amber*shell*gate(.35,.8,run)*n.g*.24;
+  c+=mix(rose,white,hot)*hot*hot*4.2*(.5+line);
+  c+=white*(disc*13.+after*5.);
+  return c*fade*(.35+.65*power)*1.25;
 }
 // Gas that nothing holds back. It thins with the square of the distance.
 vec3 bell(vec3 p,float power,float seed){
@@ -131,8 +135,11 @@ vec3 bell(vec3 p,float power,float seed){
   float streaks=.55+.9*s1*mix(1.,s2*1.6,.55);
   float lip=exp(-pow((angle-wide*.62)/.1,2.))*.45;
   vec3 c=mix(vec3(.16,.33,1.),vec3(.62,.75,1.),gate(.1,.8,thin));
-  float glow=thin*lobe*(1.+lip)+.1*pow(thin,.62)*lobe;
-  return c*glow*streaks*cut*1.75*(.3+.7*power);
+  // Only the gas near the nozzle is dense enough to glow. Fade out well
+  // before the box ends, so its sides never show.
+  float edge=max(0.,1.-l2/(box.y*box.y));
+  float glow=pow(thin,1.22)*lobe*(1.+lip)*edge*edge;
+  return c*glow*streaks*cut*1.6*(.3+.7*power);
 }
 void main(){
   if(hullReveal<=0.)discard;
@@ -169,7 +176,7 @@ void main(){
     if(gas.w>.005){vec3 v=bell(p,power,seed);c+=v*gas.w;}
     sum+=c;
   }
-  sum*=dt*(small>.5?.8:.62);
+  sum*=dt*(small>.5?3.2:.62);
   float cover=0.;
   if(small>.5){
     // Drops freezing in the expanding gas catch the sun.
@@ -179,7 +186,6 @@ void main(){
     sum=sum*.42+sunLight*haze*.075*toward;
   }
   sum*=hullReveal*smoothstep(0.,.03,vRun.z);
-  if(luminance(sum)<.0006)discard;
   gl_FragColor=ink(sum,cover*hullReveal);
 }`
 
@@ -263,7 +269,7 @@ export function createExhaust(
       mesh.setEnabled(level > 0.001)
       if (level <= 0.001) return
       const g = expand(engine, level, weather.pressure_pa)
-      const held = small ? 11 + 7 * level : Math.min(34, 13 + 17 * level + 2 * (g.settled - 0.6))
+      const held = small ? 11 + 7 * level : Math.min(38, 15 + 20 * level + 2 * (g.settled - 0.6))
       const length = held * (1 - g.free) + (small ? 15 : 25) * g.free
       const width = (Math.max(1.3, g.settled * 1.4) + 0.06 * held + 1.2) * (1 - g.free) + length * 0.82 * g.free
       box.set(length, width, level, jets ? 1 : 0)

@@ -1,0 +1,130 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Scene } from '@babylonjs/core/scene'
+import { stride, type Grown, type Order } from './pack'
+
+// The trees around the camera, each with a body of its own. All of them share
+// one vertex buffer cut into slots, so a whole grove is one draw. Another
+// thread grows them. Until one is ready the caller draws its shared stand-in.
+
+export type Near = { id: number; record: ArrayLike<number>; at: number; far: number }
+type Slot = { id: number; quads: number; used: number }
+
+export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener) {
+  const engine = scene.getEngine()
+  const buffer = new Buffer(engine, new Float32Array((slots * room * 4 * stride) / 4), true, stride / 4)
+  const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
+    mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true))
+  part('position', 0, 3, VertexBuffer.FLOAT, false)
+  part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+  part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
+  part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
+  // Only quads of trees that are shown, nearest tree first, so what is behind
+  // is hidden before its needles are worked out.
+  const indices = new Uint32Array(slots * room * 6)
+  mesh.setIndices(indices, slots * room * 4, true)
+  const table = new Float32Array(slots * 3 * 4)
+  const roots = new RawTexture(table, slots, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  roots.name = 'Grove • roots'
+  material.setTexture('roots', roots)
+  const held: Slot[] = Array.from({ length: slots }, () => ({ id: -1, quads: 0, used: 0 }))
+  const where = new Map<number, number>()
+  const asked = new Map<number, number>()
+  let clock = 0
+  let shown = ''
+  const list = (ids: readonly number[]) => {
+    const parts = ids.map((id) => where.get(id)).filter((i): i is number => i !== undefined && held[i].quads > 0)
+    const key = parts.map((i) => i + ':' + held[i].id).join()
+    if (key === shown) return
+    shown = key
+    let n = 0
+    for (const i of parts) {
+      let v = i * room * 4
+      for (let q = 0; q < held[i].quads; q++, v += 4) {
+        indices[n++] = v
+        indices[n++] = v + 1
+        indices[n++] = v + 2
+        indices[n++] = v
+        indices[n++] = v + 2
+        indices[n++] = v + 3
+      }
+    }
+    mesh.setEnabled(n > 0)
+    if (!n) return
+    mesh.updateIndices(indices.subarray(0, n), 0)
+    mesh.subMeshes[0].indexCount = n
+  }
+  mesh.setEnabled(false)
+  return {
+    has: (id: number) => {
+      const s = where.get(id)
+      return s !== undefined && held[s].quads > 0
+    },
+    /** Nearest first. Asks for what is missing, and forgets the longest unused. */
+    want(list: Near[]) {
+      clock++
+      const keep = list.slice(0, slots)
+      for (const n of keep) {
+        const s = where.get(n.id)
+        if (s !== undefined) held[s].used = clock
+      }
+      for (const n of keep) {
+        if (where.has(n.id) || asked.has(n.id) || asked.size >= 12) continue
+        let oldest = -1
+        held.forEach((s, i) => {
+          if (s.used < clock && ![...asked.values()].includes(i) && (oldest < 0 || s.used < held[oldest].used)) oldest = i
+        })
+        if (oldest < 0) break
+        const r = n.record,
+          k = n.at
+        asked.set(n.id, oldest)
+        const seed = r[k + 6]
+        const whole = 72.347 * seed
+        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world }, (g) => {
+          asked.delete(n.id)
+          const old = held[g.slot]
+          if (old.id >= 0) where.delete(old.id)
+          held[g.slot] = { id: g.id, quads: g.quads, used: clock }
+          where.set(g.id, g.slot)
+          for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
+          table[2 * slots * 4 + g.slot * 4] = g.reach / [0.165, 0.145, 0.185, 0.25][r[k + 7]]
+          roots.update(table)
+          buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
+        })
+      }
+    },
+    /** Only these are drawn, in this order. */
+    show: list,
+    dispose() {
+      buffer.dispose()
+      roots.dispose()
+    },
+  }
+}
+
+export type Gardener = { ask: (o: Order, done: (g: Grown) => void) => void; onArrival: () => void; stats: { grown: number; ms: number; worst: number }; dispose: () => void }
+export function gardener(): Gardener {
+  const worker = new Worker(new URL('./gardener.worker.ts', import.meta.url), { type: 'module' })
+  const waiting: ((g: Grown) => void)[] = []
+  const it: Gardener = {
+    stats: { grown: 0, ms: 0, worst: 0 },
+    ask(o, done) {
+      waiting.push(done)
+      worker.postMessage(o)
+    },
+    onArrival: () => {},
+    dispose: () => worker.terminate(),
+  }
+  worker.onmessage = ({ data }: MessageEvent<Grown>) => {
+    it.stats.grown++
+    it.stats.ms += data.ms
+    it.stats.worst = Math.max(it.stats.worst, data.ms)
+    waiting.shift()?.(data)
+    it.onArrival()
+  }
+  return it
+}
