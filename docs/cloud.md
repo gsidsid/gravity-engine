@@ -32,7 +32,7 @@ cargo fetch --locked
 ## Check your work
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
-2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
+2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. It also runs the tests of `tools/`, and compiles everything if the root `Cargo.toml` or `Cargo.lock` changed. It does not test `examples/`, databases, the browser, or packages that depend on yours. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
 3. Push and open a pull request. Into `main`, GitHub runs `core`, `client` and `online` on Linux. Into another `work/` branch it runs only the short check from step 2.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
