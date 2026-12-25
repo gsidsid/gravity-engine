@@ -200,6 +200,7 @@ fn main() {
                         r[i] = lerp(r[i], [0.64, 0.47, 0.33][i], fresh)
                     }
                 } else if f.kind == 1 {
+                    let v = v * (1. + 0.5 * rough(child(c.key, 95), p, 9., e, 0.8)).max(0.4);
                     r = [0.33 * v, 0.255 * v, 0.185 * v]
                 }
                 // Crusts of lichen: sharp rims, only on old faces that see the sky.
