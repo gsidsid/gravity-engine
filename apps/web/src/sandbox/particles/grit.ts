@@ -75,7 +75,7 @@ void main(){
     gl_FragColor=ink(e*min(1.,pow(max(l,1e-9),-.3))*7.*cover,0.);
     return;
   }
-  gl_FragColor=ink(vTone.rgb*(sunLight*.2+skyLight)*cover,cover);
+  gl_FragColor=body(vTone.rgb*(sunLight*.2+skyLight),cover);
 }`
 
 export function createGrit(scene: Scene) {
@@ -87,7 +87,7 @@ export function createGrit(scene: Scene) {
   })
   blend(material)
   const mesh = new Mesh('Flying grit', scene)
-  mesh.setVerticesData('position', new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), false, 2)
+  mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]))
   mesh.setIndices([0, 1, 2, 0, 2, 3])
   const data = new Float32Array(grainLimit * stride)
   const buffer = new Buffer(scene.getEngine(), data, true, stride, false, true)
