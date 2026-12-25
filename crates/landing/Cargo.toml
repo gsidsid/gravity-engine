@@ -1,0 +1,24 @@
+[package]
+name = "gravity-landing"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gravity-runtime.workspace = true
+gravity-authority = { path = "../authority" }
+gravity-coupling = { path = "../coupling" }
+gravity-flight = { path = "../flight" }
+gravity-fleet = { path = "../fleet" }
+gravity-spatial = { path = "../spatial" }
+gravity-dynamics = { path = "../dynamics" }
+gravity-contact = { path = "../contact" }
+gravity-assembly = { path = "../assembly" }
+gravity-environment = { path = "../environment" }
+rapier3d-f64.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+gravity-aero = { path = "../aero" }
+serde_json.workspace = true
+bincode.workspace = true

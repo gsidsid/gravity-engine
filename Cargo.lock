@@ -1491,6 +1491,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "gravity-landing"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "gravity-aero",
+ "gravity-assembly",
+ "gravity-authority",
+ "gravity-contact",
+ "gravity-coupling",
+ "gravity-dynamics",
+ "gravity-environment",
+ "gravity-fleet",
+ "gravity-flight",
+ "gravity-runtime",
+ "gravity-spatial",
+ "rapier3d-f64",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gravity-mechanisms"
 version = "0.1.0"
 dependencies = [

@@ -4,11 +4,12 @@ mod manifest;
 pub mod rig;
 pub mod traffic;
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
-use gravity_contact::{Island, Placed};
+use gravity_contact::{Contact, Island, Placed};
 use gravity_dynamics::{Body, Field, PointMass, coast};
 use gravity_fleet::{Action, Fleet, Manual};
 use gravity_runtime::Phase;
-use gravity_spatial::{Motion, Vec3, rotation};
+use gravity_spatial::{Motion, Rotation, Vec3, rotation};
+use rapier3d_f64::prelude::{MassProperties, SharedShape};
 use rig::{Compiled, Hardware, Rig};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +50,28 @@ impl Reference {
         })
     }
 }
+/// The motion provider owns a complete interval or none of it. Positions
+/// refer to the mass center, spins and velocities use the inertial frame.
+/// The vehicle's ledger, never a provider, determines the delivered mass.
+pub enum Resolution {
+    Moved {
+        position_m: Vec3,
+        velocity_m_s: Vec3,
+        attitude: Rotation,
+        spin: Vec3,
+    },
+    /// Quarantine an unsupported surface encounter on the primary.
+    Lost,
+}
+
+/// Omit all craft still owned by free flight or the usual contact solver.
+/// Body zero denotes prescribed geometry. Each contact is a whole-step push.
+#[derive(Default)]
+pub struct Resolved {
+    pub motion: BTreeMap<u64, Resolution>,
+    pub contacts: Vec<Contact>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Physical {
     pub fleet: Fleet,
@@ -195,6 +218,7 @@ impl Physical {
         from: i64,
         until: i64,
         origin: Body,
+        handoff: &Resolved,
     ) -> Result<BTreeMap<u64, Vec3>, String> {
         let dt = (until - from) as f64 / 1e6;
         let mut envelopes = Vec::new();
@@ -210,6 +234,12 @@ impl Physical {
             }
             let radius = self.compiled[&r.hardware].bound_m;
             let lower = self.fleet.primary_radius_m;
+            if let Some(decision) = handoff.motion.get(&id) {
+                if matches!(decision, Resolution::Lost) {
+                    down.insert(id, body.r_m.normalize() * (lower + radius));
+                }
+                continue;
+            }
             let amax = self.reference.mu / lower.powi(2)
                 + v.engine.exhaust_m_s * v.engine.flow_mg_s as f64 / (1e6 * v.dry_kg);
             let pad = 0.5 * amax * dt * dt;
@@ -262,7 +292,7 @@ impl Physical {
                 }
             }
         }
-        for &id in down.keys() {
+        for &id in down.keys().chain(handoff.motion.keys()) {
             if self.is_active(id) {
                 self.island.remove(id)?;
                 self.retirements += 1;
@@ -302,7 +332,24 @@ impl Physical {
         }
         Ok(())
     }
-    fn step_physics(&mut self, from: i64, to: i64) -> Result<BTreeMap<u64, Body>, String> {
+    /// Use inside arrive_with. The shape is the very same joined assembly
+    /// used in space, with inertia for this interval's delivered wet mass.
+    pub fn hull(&self, id: u64, kg: f64) -> Result<(SharedShape, MassProperties, f64), String> {
+        let rig = self.rigs.get(&id).ok_or("unknown craft")?;
+        let c = self
+            .compiled
+            .get(&rig.hardware)
+            .ok_or("hardware not compiled")?;
+        let inertia = self.definitions[&rig.hardware].inertia(c.dry, kg.max(c.dry.mass()))?;
+        Ok((c.shape.clone(), inertia, c.bound_m))
+    }
+
+    fn step_physics(
+        &mut self,
+        from: i64,
+        to: i64,
+        mut handoff: Resolved,
+    ) -> Result<BTreeMap<u64, Body>, String> {
         if from != self.island.at_us() || !(1..=TICK_US).contains(&(to - from)) {
             return Err("stale contact epoch".into());
         }
@@ -312,7 +359,22 @@ impl Physical {
         }
         let origin = self.reference.at(from)?;
         let end = self.reference.at(to)?;
-        let down = self.protect(from, to, origin)?;
+        if handoff
+            .motion
+            .keys()
+            .any(|id| !self.rigs.contains_key(id) || self.is_grounded(*id))
+            || handoff.contacts.iter().any(|c| {
+                c.ids[0] >= c.ids[1]
+                    || !c.impulse_ns.is_finite()
+                    || c.impulse_ns < 0.
+                    || c.ids
+                        .iter()
+                        .any(|&id| id != 0 && !handoff.motion.contains_key(&id))
+            })
+        {
+            return Err("invalid alternative motion cohort".into());
+        }
+        let down = self.protect(from, to, origin, &handoff)?;
         let ids = self.island.ids().collect::<BTreeSet<_>>();
         let field = PointMass(self.reference.mu);
         let mut propulsion = BTreeMap::new();
@@ -345,6 +407,30 @@ impl Physical {
                 solved.insert(id, rest);
                 continue;
             }
+            if let Some(Resolution::Moved {
+                position_m,
+                velocity_m_s,
+                attitude,
+                spin,
+            }) = handoff.motion.remove(&id)
+            {
+                if !spin.norm().is_finite() || !(0.0..1e-9).contains(&(attitude.norm() - 1.).abs())
+                {
+                    return Err("invalid solved attitude".into());
+                }
+                r.orientation = attitude;
+                r.spin = spin;
+                r.clear_us = 0;
+                solved.insert(
+                    id,
+                    Body {
+                        r_m: position_m,
+                        v_m_s: velocity_m_s,
+                        mass_kg: load.end_kg,
+                    },
+                );
+                continue;
+            }
             if !ids.contains(&id) {
                 if r.spin.norm_squared() > 0. {
                     r.orientation =
@@ -374,12 +460,15 @@ impl Physical {
         }
         let hits = self.island.step(to - from, &BTreeMap::new())?;
         let mut live = BTreeSet::new();
-        for hit in hits {
+        for hit in hits.into_iter().chain(handoff.contacts) {
             live.insert(hit.ids);
             if !self.incident.contains(&hit.ids) {
                 self.contacts += 1
             }
             for id in hit.ids {
+                if id == 0 || down.contains_key(&id) {
+                    continue;
+                }
                 let rig = self.rigs.get_mut(&id).unwrap();
                 rig.last_hit_us = Some(to);
                 if hit.impulse_ns >= self.definitions[&rig.hardware].impulse_limit_ns && !rig.failed
@@ -407,6 +496,33 @@ impl Physical {
             solved.insert(id, world);
         }
         Ok(solved)
+    }
+    /// Resolve only the motion selected by an optional provider. The caller
+    /// must transfer every interacting neighbor. This is a candidate cut,
+    /// just like Model::arrive, so errors discard it as one transaction.
+    pub fn arrive_with(
+        &mut self,
+        from: i64,
+        out: &mut Emit,
+        resolve: impl FnOnce(&Physical, i64) -> Result<Resolved, String>,
+    ) -> Result<(), String> {
+        if let Some(pop) = &mut self.survey {
+            pop.advance(out.at())?
+        }
+        self.compile()?;
+        let surveyed = self.surveyed()?;
+        let handoff = resolve(self, out.at())?;
+        let solved = self.step_physics(from, out.at(), handoff)?;
+        self.fleet.arrive_with(out, solved)?;
+        // The survey population does not interact with craft. Tell the pilot once.
+        for id in self.surveyed()?.difference(&surveyed) {
+            out.to(self.fleet.ships[id].owner, *id, "SURVEY_BAND", "", b"")?;
+        }
+        for (&id, reason) in &self.failures {
+            let owner = self.fleet.ships[&id].owner;
+            out.to(owner, id, reason, "", b"")?;
+        }
+        Ok(())
     }
 }
 impl Model for Physical {
@@ -505,22 +621,7 @@ impl Model for Physical {
         }
     }
     fn arrive(&mut self, from: i64, out: &mut Emit) -> Result<(), String> {
-        if let Some(pop) = &mut self.survey {
-            pop.advance(out.at())?
-        }
-        self.compile()?;
-        let surveyed = self.surveyed()?;
-        let solved = self.step_physics(from, out.at())?;
-        self.fleet.arrive_with(out, solved)?;
-        // The survey population does not interact with craft. Tell the pilot once.
-        for id in self.surveyed()?.difference(&surveyed) {
-            out.to(self.fleet.ships[id].owner, *id, "SURVEY_BAND", "", b"")?;
-        }
-        for (&id, reason) in &self.failures {
-            let owner = self.fleet.ships[&id].owner;
-            out.to(owner, id, reason, "", b"")?;
-        }
-        Ok(())
+        self.arrive_with(from, out, |_, _| Ok(Resolved::default()))
     }
     fn apply(
         &mut self,
