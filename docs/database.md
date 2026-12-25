@@ -48,9 +48,10 @@ It prints `schema ready`. Running it again changes nothing. Then connect as `gra
 GRANT USAGE ON SCHEMA gravity TO gravity_runtime;
 GRANT SELECT ON ALL TABLES IN SCHEMA gravity TO gravity_runtime;
 GRANT INSERT ON gravity.frontier, gravity.cuts, gravity.history, gravity.outcomes,
-  gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed TO gravity_runtime;
+  gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed,
+  gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
 GRANT UPDATE ON gravity.frontier, gravity.cuts, gravity.history,
-  gravity.consumer_offsets TO gravity_runtime;
+  gravity.consumer_offsets, gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
 GRANT DELETE ON gravity.history TO gravity_runtime;
 ```
 
