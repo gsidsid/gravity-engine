@@ -237,8 +237,8 @@ impl Bent {
             let (q, b) = curved(seed ^ mix(0x61c8 + i as u32), mul(field, k));
             out.f.v += q.v * high;
             out.f.g = add(out.f.g, mul(q.g, high * k));
-            for a in 0..3 {
-                out.h[a] = add(out.h[a], mul(b[a], high * k * k));
+            for (sum, row) in out.h.iter_mut().zip(b) {
+                *sum = add(*sum, mul(row, high * k * k));
             }
         }
         out
