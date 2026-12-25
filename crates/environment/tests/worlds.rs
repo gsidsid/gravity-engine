@@ -266,6 +266,23 @@ fn a_warm_ship_boils_methane_off_and_a_colder_one_ices_up() {
     println!("skin at 200 K: {warm:?}, at 85 K: {cold:?}");
     assert!(warm.wet < 0.01 && warm.ice_m == 0.);
     assert!(cold.ice_m > 1e-4 && cold.wet < 0.05);
+    // Water does the same on Earth: a film stays at 350 K and is gone at 390 K.
+    let film = |skin_k: f64| {
+        let flow = Flow {
+            density_kg_m3: 1.2,
+            temperature_k: 295.,
+            humidity: 0.9,
+            up: Vec3::y(),
+            ..Flow::default()
+        };
+        let wet = Frost {
+            wet: 1.,
+            ..Frost::default()
+        };
+        let next = wet.advance(&roof(), &flow, Vec3::zeros(), skin_k, 5.);
+        next.unwrap().0.wet
+    };
+    assert!(film(350.) > 0.5 && film(390.) == 0.);
     // An unheated tile takes the temperature of the air, not that of Earth.
     let load = roof().load(&flow, Vec3::zeros());
     let around = planet.definition().medium().around_k;

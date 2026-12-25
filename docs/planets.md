@@ -32,7 +32,7 @@ The browser worker returns the last three together from `outlook`. Weather does 
 
 ## Another gas, another rain
 
-Set `Definition.medium` for a planet that is not like Earth. Without it the air is Earth's and water rains, and results stay as they were. The numbers are in [`medium`](../crates/environment/src/medium.rs).
+Set `Definition.medium` for a planet that is not like Earth. Without it the air is Earth's and water rains. The numbers are in [`medium`](../crates/environment/src/medium.rs).
 
 ```rust
 let titan = Medium::new(Gas::NITROGEN, Some(Substance::METHANE), 1.352, &air.layers[0]);
@@ -53,7 +53,7 @@ Limits: one substance for each planet. Biomes, plants and cloud height still fol
 [`skin`](../crates/environment/src/skin.rs) computes what the air does to each part of a hull. Describe a part as a `Patch` with its position, normal, area and edge radius, and the air as a `Flow`.
 
 - `Patch::load` gives the heat path and the force. Heat flows toward the temperature of air brought to rest, so the same law cools a ship at low speed and heats it on entry. It is an engineering estimate and does not resolve shocks between parts. Call `Flow::in_medium` and `Patch::surface_in` on a planet with its own `medium`.
-- `Frost::advance` grows ice from cloud droplets and freezing rain, settles snow on upward faces, wets the skin in rain and removes all three by melting, airflow and drying. Drying depends on sunlight, humidity, temperature and speed. Store `Frost` per part.
+- `Frost::advance` grows ice from cloud droplets and freezing rain, settles snow on upward faces, wets the skin in rain and removes all three by melting, airflow, drying and boiling. A skin above the boiling point at the local pressure sheds a film within seconds. Drying depends on sunlight, humidity, temperature and speed. Store `Frost` per part.
 
 Ice adds no weight and does not reduce lift. Water does not run between parts.
 

@@ -112,6 +112,18 @@ impl Substance {
         self.triple_pa * (a * c / (b + c)).exp() / (self.gas_constant * k.max(173.15 * s))
     }
 
+    /// Temperature at which the liquid boils under this pressure. Below the
+    /// triple point it boils as soon as it melts.
+    pub(crate) fn boiling_k(&self, pressure_pa: f64) -> f64 {
+        let [a, b] = self.over_liquid;
+        let x = (pressure_pa / self.triple_pa).ln().max(0.);
+        if x < a {
+            self.melt_k + b * x / (a - x)
+        } else {
+            f64::INFINITY
+        }
+    }
+
     /// Growth of the vapour pressure per kelvin in mild weather, over that of
     /// water.
     pub(crate) fn steepness(&self) -> f64 {
@@ -180,21 +192,24 @@ impl Medium {
     /// `(rho g tension)^(1/4) / sqrt(air)`. Snow of one kind falls in
     /// proportion to `sqrt(g / air)`. Wind lifts grains when its pressure
     /// exceeds a share of their weight.
+    ///
+    /// Results have four digits, so that they survive storage as JSON exactly.
     pub fn new(gas: Gas, condensate: Option<Substance>, gravity_m_s2: f64, ground: &Layer) -> Self {
         const G: f64 = 9.80665;
         const MARS: f64 = 3.71;
         let thin = (1.2 / ground.density_kg_m3).sqrt();
         let pull = |s: &Substance, g: f64| (s.liquid_kg_m3 * g * s.surface_tension_n_m).powf(0.25);
         let rain = condensate.map_or(1., |s| pull(&s, gravity_m_s2) / pull(&Substance::WATER, G));
-        let fall = |v: f64| v.clamp(0.01, 100.);
+        let short = |v: f64| format!("{v:.3e}").parse().unwrap_or(v);
+        let fall = |v: f64| short(v.clamp(0.01, 100.));
         Self {
             gas,
             condensate,
             rain_m_s: fall(6. * rain * thin),
             snow_m_s: fall((gravity_m_s2 / G).sqrt() * thin),
             // 0.008 suits the dust storms of Mars.
-            dust_air_kg_m3: 0.008 * gravity_m_s2 / MARS,
-            around_k: [0.8 * ground.temperature_k, 0.97 * ground.temperature_k],
+            dust_air_kg_m3: short(0.008 * gravity_m_s2 / MARS),
+            around_k: [0.8, 0.97].map(|share| short(share * ground.temperature_k)),
         }
     }
 

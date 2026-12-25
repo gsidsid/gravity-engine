@@ -200,9 +200,11 @@ impl Planet {
             thin * 0.14 * g * gust_u,
             -thin * polar * (c.wind_north_m_s + g * gust_n),
         ];
+        // Fronts and rain change the temperature by less on a colder world.
+        let front_k = 2. * front * rain.scale();
         let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
             - c.lapse_k_per_km * height * 0.001
-            + 2. * front;
+            + front_k;
         let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
         let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
         let mut snow_mm_h = 4. * precipitation * thin * freezing;
@@ -291,8 +293,8 @@ impl Planet {
         let base = a.temperature_k;
         let temp = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
             - c.lapse_k_per_km * height * 0.001
-            - chill
-            + 2. * front;
+            - chill * rain.scale()
+            + front_k;
         a.temperature_k = base + (temp.clamp(base * 0.6, base * 1.6) - base) * thin;
         a.sound_m_s *= (a.temperature_k / base).sqrt();
         a.density_kg_m3 = (a.density_kg_m3 * (base / a.temperature_k)).min(100.);

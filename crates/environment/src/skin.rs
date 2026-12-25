@@ -327,8 +327,13 @@ impl Frost {
         // vacuum water boils off within seconds and ice stays for hours.
         let settle = if flow.density_kg_m3 > 0. {
             let vapour = flow.humidity * rain.saturated(flow.temperature_k);
-            film / (flow.density_kg_m3 * medium.gas.heat_j_kg_k)
+            let gas = medium.gas;
+            let pressure = flow.density_kg_m3 * gas.heat_j_kg_k * (1. - 1. / gas.heat_ratio);
+            // A skin above the boiling point throws a film off as vacuum does.
+            let over = skin_k - rain.boiling_k(pressure * flow.temperature_k);
+            film / (flow.density_kg_m3 * gas.heat_j_kg_k)
                 * (vapour - rain.saturated(skin_k.min(330. * scale)))
+                - 0.1 * (over / (10. * scale)).clamp(0., 1.)
         } else {
             -0.1 * (1. - cold)
         };
