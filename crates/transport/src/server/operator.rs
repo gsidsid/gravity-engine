@@ -394,6 +394,7 @@ mod tests {
             view: seen,
             regions: watch::channel(Default::default()).1,
             entered: watch::channel(0).1,
+            passing: Default::default(),
             stats: Default::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

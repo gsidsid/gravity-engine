@@ -31,6 +31,9 @@ pub struct Seen<'a, M> {
     pub rate: f64,
     /// The region whose clock is that of the universe.
     pub sky: bool,
+    /// Show only these entities. They have left this region and have not been seen in
+    /// another one yet, so this is the last state with them.
+    pub only: Option<&'a [u64]>,
 }
 /// All wire translation is in the application root. The host cannot serialize
 /// a world into a client stream by accident. This is the only projection API.
@@ -56,7 +59,8 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn home(&self, _world: &Domain<Self::Simulation>, _actor: Actor) -> bool {
         false
     }
-    /// The view of a pilot in `own` who can also see into the other regions. `ahead` is
+    /// The view of a pilot in `own` who can also see into the other regions. If an entity
+    /// is in more than one of `others`, the last one counts. `ahead` is
     /// set for a client that predicts.
     fn look(
         &self,
