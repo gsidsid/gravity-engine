@@ -160,6 +160,7 @@ impl Adapter for Combined {
                 universe_us: s.universe_us,
                 rate: s.rate,
                 sky: s.sky,
+                left: s.only.is_some(),
             }
         }
         let (state, own) = (own.state, region(&own));

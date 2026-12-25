@@ -295,6 +295,16 @@ impl Way {
             mass_kg: b.mass_kg,
         }
     }
+    /// Where a body is seen from the clock at the end of this way, and how fast it moves on
+    /// that clock. While one second passes there, `pace` seconds pass where the body is.
+    pub fn seen(&self, b: &Body, pace: f64) -> Body {
+        let spin = |b: &Body| b.r_m.cross(&b.v_m_s) / b.r_m.norm_squared();
+        let moved = self.body(b);
+        let turning = spin(&self.to) - self.turn * spin(&self.from) * pace;
+        let inside = self.turn * (b.v_m_s - self.from.v_m_s) * pace;
+        let v_m_s = self.to.v_m_s + turning.cross(&(moved.r_m - self.to.r_m)) + inside;
+        Body { v_m_s, ..moved }
+    }
     pub fn take(&self, vehicle: &mut Vehicle, rig: &mut Rig) -> Result<(), String> {
         // Without a difference every bit stays as it was.
         if self.from_us == self.to_us {

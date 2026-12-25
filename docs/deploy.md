@@ -2,7 +2,7 @@
 
 This guide puts one world server behind a TLS proxy, either with Docker Compose or with systemd. The files are in [deploy](../deploy). Every host name in them is an example.
 
-The container package has not yet run in Docker. Its database, health, stop and restore steps were rehearsed without it. Run `deploy/check.sh IMAGE` before you rely on it.
+A GitHub check builds the container image on Linux and runs `deploy/check.sh IMAGE` with it: it serves a small world through the TLS proxy, restarts it, backs it up and restores it into an empty database. Run the same script with your own image before you rely on it.
 
 ## What runs
 
