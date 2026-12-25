@@ -1,6 +1,6 @@
 import { camera, response, sampling } from './glsl'
 import { traversal } from './trace'
-import { dropsGLSL, shelter } from './rain'
+import { shelter } from './rain'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { lampsGLSL } from './lamps'
@@ -306,9 +306,18 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // Materials from before this pipeline draw finished light over the target
   // and leave the surface behind them in the other three.
-  if(kind==0||drawn.a>.5){outColor=vec4(adopt(drawn.rgb),1.);return;}
-  float depth=metres(texelFetch(depthMap,q,0).r);
+  float far=texelFetch(depthMap,q,0).r,depth=metres(far);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
+  if(kind==0||drawn.a>.5){
+    vec3 light=adopt(drawn.rgb);
+    // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
+    float thick=1.35/airMass.z-.25;
+    if(kind==0&&far>=.999999&&airMass.x>0.&&thick>0.){
+      float lost=1.35*thick*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y);
+      light=pack(mix(unpack(adopt(fogTint))*.82+sunLight*.012,unpack(light),exp(-lost)));
+    }
+    outColor=vec4(light,1.);return;
+  }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
   vec4 base=texelFetch(surfaceBase,q,0);
   vec3 albedo=base.rgb*base.rgb;
@@ -344,7 +353,8 @@ void main(){
   // Stones and pores shade each other at a glancing view.
   float edge=mix(1.,.2,smoothstep(.35,.85,rough)*(1.-metal));
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
-  vec3 light=unpack(drawn.rgb);
+  // Hardly anything shines through what lies on a lamp or a window.
+  vec3 light=unpack(drawn.rgb)*(kind==4?.04:1.);
   light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F);
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
@@ -483,13 +493,10 @@ export const filmShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
-  camera +
-  dropsGLSL +
   String.raw`
 uniform sampler2D source,glow;
 uniform vec2 pitch;
-uniform float bloom,frame,exposure,raw,falling;
-uniform vec3 airlight;
+uniform float bloom,frame,exposure,raw;
 float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 void main(){
   vec3 e=textureLod(source,vUV,0.).rgb;
@@ -501,12 +508,6 @@ void main(){
   e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
   vec3 light=unpack(e);
   light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
-  if(falling>.5){
-    float veil,d=drops(vUV,veil);
-    vec3 far=textureLod(glow,vUV,0.).rgb;
-    light=mix(light,mix(airlight,far,.5),veil);
-    light+=d*(airlight*.8+far*.5);
-  }
   vec2 c=vUV-.5;
   light*=exposure*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.
