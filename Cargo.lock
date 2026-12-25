@@ -1278,6 +1278,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "gravity-spatial",
+ "libm",
  "nalgebra",
  "ode_solvers",
  "petgraph",

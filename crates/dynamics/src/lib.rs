@@ -227,8 +227,10 @@ pub fn coast(
     Ok((out.r_m.into(), out.v_m_s.into()))
 }
 
+pub mod attractor;
 pub mod eclipse;
 pub mod encounters;
+pub mod irregular;
 pub mod perturbations;
 
 /// Linear ephemeris in the field's inertial frame, relative to integration start.

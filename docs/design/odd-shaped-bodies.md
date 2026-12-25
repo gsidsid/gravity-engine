@@ -1,6 +1,6 @@
 # Flight around bodies that are not round
 
-Design for T196: asteroids, comets, contact binaries and anything else whose surface and pull a sphere can't describe. It covers gravity, orbits, local up and ground contact. It does not cover making the shapes, which is terrain work.
+Design for asteroids, comets, contact binaries and anything else whose surface and pull a sphere can't describe. It covers gravity, orbits, local up and ground contact. It does not cover making the shapes, which is terrain work.
 
 ## What stands in the way today
 
