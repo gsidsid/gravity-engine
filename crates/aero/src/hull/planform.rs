@@ -191,15 +191,25 @@ pub(super) fn join(pieces: &mut [Piece]) -> Result<(), String> {
 }
 
 impl Panel {
+    /// The wing at a Mach number. Faster than sound the flow stays attached to
+    /// a larger angle, so a flap still answers there.
+    fn wing_at(&self, mach: f64) -> Wing {
+        Wing {
+            stall_rad: self.wing.stall_rad + 0.35 * law::fade((mach - 1.) / 0.5),
+            ..self.wing
+        }
+    }
     /// Area times the largest force coefficient at any angle and Mach number.
     pub fn most_m2(&self) -> f64 {
         let mut most = 0_f64;
         for i in 0..=100 {
+            let mach = i as f64 * 0.03;
+            let wing = self.wing_at(mach);
             for j in 0..=360 {
                 let limit = self.wing.flap.map_or(0., |f| f.limit_rad);
                 for flap in [-limit, 0., limit] {
                     let angle = (j as f64 * 0.5).to_radians();
-                    let (lift, drag, _) = self.wing.coefficients(angle, flap, i as f64 * 0.03);
+                    let (lift, drag, _) = wing.coefficients(angle, flap, mach);
                     most = most.max(lift.hypot(drag));
                 }
             }
@@ -228,11 +238,10 @@ impl Panel {
             until_us: 0,
             ..*air
         };
+        let wing = self.wing_at(velocity.norm() / air.sound_m_s);
         let force = |deflection: f64| -> Result<_, String> {
             let turn = Rotation::identity();
-            let lift = self
-                .wing
-                .sample_air(still, &motion, turn, Vec3::zeros(), deflection)?;
+            let lift = wing.sample_air(still, &motion, turn, Vec3::zeros(), deflection)?;
             let force = lift.exchange.load.force_n;
             // Vortex lift by the suction analogy of Polhamus, square to the wing.
             let sine = lift.angle_rad.sin();

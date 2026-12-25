@@ -18,8 +18,8 @@ pub struct Hinge {
     pub travel_rad: [f64; 2],
     pub rate_rad_s: f64,
     /// Share of the travel for a stick that asks for torque about body +X, +Y
-    /// and +Z. Leave it out to derive it from the torque that the part gives
-    /// in forward flight.
+    /// and +Z. Leave it out to derive it from the torques that all hinged parts give
+    /// in slow flight nose first. A craft that flies tail first needs its own.
     #[serde(default)]
     pub mix: Option<Vec3>,
 }
@@ -47,9 +47,9 @@ impl Hinge {
     pub(super) fn moved(&self, at: Vec3, angle: f64) -> Vec3 {
         self.pivot_m + self.rotation(angle) * (at - self.pivot_m)
     }
-    /// Angle for a stick, by a mix that is authored or derived.
-    pub fn target(&self, mix: Vec3, stick: Vec3) -> f64 {
-        let x = mix.dot(&stick).clamp(-1., 1.);
+    /// Angle that a stick asks for.
+    pub fn target(&self, stick: Vec3) -> f64 {
+        let x = self.mix.unwrap_or_default().dot(&stick).clamp(-1., 1.);
         if x < 0. {
             -x * self.travel_rad[0]
         } else {

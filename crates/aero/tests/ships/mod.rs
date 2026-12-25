@@ -2,7 +2,7 @@
 //! Sizes come from the reports named in docs/design/aerodynamics.md. Shapes
 //! are simplified: a few convex pieces each, with sharp edges.
 #![allow(dead_code)]
-use gravity_aero::hull::{Block, Hull, Reading};
+use gravity_aero::hull::{Block, Hinge, Hull, Reading};
 use gravity_assembly::{Form, Pose};
 use gravity_environment::Air;
 use gravity_spatial::{Point, Rotation, Vec3};
@@ -25,6 +25,7 @@ pub fn convex(id: u32, points: Vec<Vec3>, lifting: bool) -> Block {
             vertices_m: points.iter().map(|p| Point::from(p - middle)).collect(),
         }),
         lifting,
+        hinge: None,
     }
 }
 /// Solid of revolution about X through (x, radius) pairs.
@@ -55,6 +56,7 @@ pub fn tube(id: u32, from: f64, to: f64, radius_m: f64) -> Block {
             radius_m,
         }),
         lifting: false,
+        hinge: None,
     }
 }
 pub fn slab(id: u32, center: [f64; 3], half: [f64; 3], lifting: bool) -> Block {
@@ -64,6 +66,7 @@ pub fn slab(id: u32, center: [f64; 3], half: [f64; 3], lifting: bool) -> Block {
         half_extents_m: half.into(),
         form: None,
         lifting,
+        hinge: None,
     }
 }
 /// Both faces of a flat outline, given as (x, along span) with a half
@@ -156,6 +159,112 @@ pub fn glider() -> Ship {
         ],
         area_m2: 249.91,
         length_m: 32.77,
+    }
+}
+
+/// The glider with elevons, a body flap and a rudder.
+pub fn steered() -> Ship {
+    let mut ship = glider();
+    let (half, floor) = (3.4, -3.1);
+    // Both ends of each hinge line; the parts ahead stop there.
+    let wing = |side: f64, outline: &[(f64, f64, f64)]| {
+        plate(outline, |x, s, t| {
+            Vec3::new(x, floor + 0.7 + t + 0.06 * s, side * (half + s))
+        })
+    };
+    let fin = |outline: &[(f64, f64, f64)]| plate(outline, |x, s, t| Vec3::new(x, 3.1 + s, t));
+    let ahead = [
+        (-0.6, 0., 0.7),
+        (-12.2, 0., 0.25),
+        (-12.2, 8.5, 0.15),
+        (-9.9, 8.5, 0.2),
+    ];
+    let elevon = [
+        (-12.21, 0.1, 0.24),
+        (-14.9, 0.1, 0.05),
+        (-13.4, 8.4, 0.05),
+        (-12.21, 8.4, 0.14),
+    ];
+    let still = [
+        (-8.5, 0., 0.35),
+        (-13.2, 0., 0.2),
+        (-18.4, 8., 0.1),
+        (-16.4, 8., 0.15),
+    ];
+    let rudder = [
+        (-13.21, 0., 0.19),
+        (-15.4, 0., 0.05),
+        (-19.2, 8., 0.04),
+        (-18.41, 8., 0.09),
+    ];
+    let hinge = |a: Vec3, b: Vec3, travel_rad| {
+        Some(Hinge {
+            pivot_m: a,
+            axis: (b - a).normalize(),
+            travel_rad,
+            rate_rad_s: 0.35,
+            mix: None,
+        })
+    };
+    ship.name = "steered glider";
+    ship.blocks[2] = convex(3, wing(1., &ahead), true);
+    ship.blocks[3] = convex(4, wing(-1., &ahead), true);
+    ship.blocks[4] = convex(5, fin(&still), true);
+    for (id, side) in [(8, 1.), (9, -1.)] {
+        let line = |s: f64| Vec3::new(-12.2, floor + 0.7 + 0.06 * s, side * (half + s));
+        ship.blocks.push(Block {
+            hinge: hinge(line(0.), line(8.5), [-0.35, 0.35]),
+            ..convex(id, wing(side, &elevon), true)
+        });
+    }
+    ship.blocks.push(Block {
+        hinge: hinge(
+            Vec3::new(-15.8, floor + 0.2, -3.),
+            Vec3::new(-15.8, floor + 0.2, 3.),
+            [-0.35, 0.35],
+        ),
+        ..slab(10, [-16.9, floor + 0.2, 0.], [1.09, 0.15, 3.], false)
+    });
+    ship.blocks.push(Block {
+        hinge: hinge(
+            Vec3::new(-13.2, 3.1, 0.),
+            Vec3::new(-18.4, 11.1, 0.),
+            [-0.4, 0.4],
+        ),
+        ..convex(11, fin(&rudder), true)
+    });
+    ship
+}
+
+/// A slender launch vehicle with four fins at its tail that turn as a whole.
+pub fn finned() -> Ship {
+    let mut blocks = vec![
+        tube(1, 0., 40., 1.85),
+        turned(2, &[(40., 1.85), (48., 0.2)], 24),
+    ];
+    for (i, out) in [Vec3::y(), Vec3::z(), -Vec3::y(), -Vec3::z()]
+        .into_iter()
+        .enumerate()
+    {
+        let at = Vec3::x() * 1.5 + out * 2.95;
+        let thin = out.cross(&Vec3::x()).abs() * 0.05;
+        let half = Vec3::x() * 0.8 + out.abs() * 1.05 + thin;
+        blocks.push(Block {
+            hinge: Some(Hinge {
+                pivot_m: at,
+                axis: out,
+                travel_rad: [-0.35, 0.35],
+                rate_rad_s: 1.,
+                mix: None,
+            }),
+            ..slab(3 + i as u32, at.into(), half.into(), true)
+        });
+    }
+    Ship {
+        name: "finned booster",
+        blocks,
+        area_m2: 10.75,
+        length_m: 48.,
     }
 }
 
@@ -264,8 +373,14 @@ pub fn flow(degrees: f64) -> Vec3 {
 }
 pub fn at(hull: &Hull, flow: Vec3, mach: f64, about: Vec3) -> Reading {
     let air = air(0.5);
-    hull.read([&air; 3], flow * mach * SOUND, Vec3::zeros(), about, None)
-        .unwrap()
+    hull.read(
+        [&air; 3],
+        flow * mach * SOUND,
+        Vec3::zeros(),
+        about,
+        Default::default(),
+    )
+    .unwrap()
 }
 /// Lift, drag and pitching moment coefficients. Pitch is positive nose up.
 pub fn polar(ship: &Ship, hull: &Hull, degrees: f64, mach: f64, about: Vec3) -> [f64; 3] {

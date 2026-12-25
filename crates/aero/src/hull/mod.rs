@@ -19,7 +19,7 @@ use gravity_environment::{Air, Atmosphere, wing::Wing};
 use gravity_spatial::{Motion, Rotation, Vec3};
 pub use hinge::{HINGES, Hinge};
 pub use law::{stagnation, weights};
-use nalgebra::Matrix3;
+use nalgebra::{Matrix3, Matrix3xX};
 use serde::{Deserialize, Serialize};
 use solid::{Solid, Spot, Tile};
 use std::collections::{BTreeMap, BTreeSet};
@@ -387,6 +387,59 @@ impl Hull {
             });
         }
         out
+    }
+    /// For each hinged part, the share of its travel for a stick about each
+    /// body axis. It follows from the torques that the parts add about `center`
+    /// in slow flight nose first, so that a stick about one axis leaves the
+    /// others alone where the parts allow it.
+    pub fn mixes(&self, center: Vec3) -> Result<Vec<Vec3>, String> {
+        let air = Air {
+            density_kg_m3: 1.,
+            sound_m_s: 300.,
+            temperature_k: 250.,
+            velocity_m_s: Vec3::zeros(),
+            until_us: i64::MAX,
+        };
+        let torque = |hinge: usize, angle| {
+            let mut turns = [0.; HINGES];
+            turns[hinge] = angle;
+            let now = Condition {
+                loss: None,
+                turns_rad: &turns,
+            };
+            let r = self.read([&air; 3], Vec3::x() * 150., Vec3::zeros(), center, now)?;
+            Ok::<_, String>(r.load.torque_nm)
+        };
+        let mut gains = vec![];
+        for (i, table) in self.turned.iter().enumerate() {
+            let [low, high] = table.hinge.travel_rad;
+            gains.push(torque(i, high)? - torque(i, low)?);
+        }
+        if gains.is_empty() {
+            return Ok(gains);
+        }
+        let mut gains = Matrix3xX::from_columns(&gains);
+        let most = gains.amax();
+        // Axes that these parts cannot steer in earnest are left out.
+        for mut row in gains.row_iter_mut() {
+            let size = row.amax();
+            if size <= 0.05 * most {
+                row.fill(0.);
+            } else {
+                row /= size;
+            }
+        }
+        let mut mixes = gains.pseudo_inverse(0.1)?;
+        for mut column in mixes.column_iter_mut() {
+            let size = column.amax();
+            if size > 0. {
+                column /= size;
+            }
+        }
+        Ok(mixes
+            .row_iter()
+            .map(|r| Vec3::new(r[0], r[1], r[2]))
+            .collect())
     }
     /// Place of a part among the hinged ones.
     fn place(&self, part: usize) -> Option<usize> {

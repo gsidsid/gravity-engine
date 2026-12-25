@@ -88,8 +88,8 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 - *Directions* are nodes of a subdivided octahedron, 578 in all, with linear interpolation on its triangles. It has no poles and treats left and right alike.
 - *Nine sums.* A tilted blunt face keeps more pressure at low speed than the square law gives, and has more of it near its leading edge. A narrow rounded edge beside a blunt face, such as the shoulder of a capsule, gets less, and the face beside it keeps full pressure. Each needs a sum of its own. The first was added after comparing with the capsule's lift and drag, the others after comparing with its trim angle. So the capsule is no longer an independent check of the model.
 - *The linear pointed sum acts along the flow.* Along the normal it gave a long booster twice its measured side force near Mach 1.
-- *Lifting parts* came forward from step 3, without hinges. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
-- *Not built yet:* hinges, heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
+- *Lifting parts* came forward from step 3. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
+- *Not built yet:* heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
 
 **Against published data**
 
@@ -107,6 +107,10 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 **Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The glider's centre of pressure at 40 degrees and Mach 10 to 20 is 63% of its length behind the nose, for 64% published. That was not fitted.
 
 The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
+
+**Hinged parts.** Each has a section and three tables of its own, at both ends of its travel and in between, in the frame that turns with it. Its shadow on other parts stays where it rests. A hinged lifting part behind a wing changes the lift of the whole strip by thin aerofoil theory. Between the stored angles the force is within 1.1% rms and 6.4% at worst of a craft built at that angle, for the glider with elevons, body flap and rudder, and 0.5% and 3.5% for a booster with four turning fins, at Mach 6 and 100 directions.
+
+The stick turns the craft the right way about each axis from Mach 0.3 to 6 at the angles tested. Three limits follow from the rules. Elevons on a stalled wing answer weakly or the wrong way below the speed of sound. At Mach 6 only the side of a surface that faces the flow works, so roll also pulls the nose down. A rudder behind the body does nothing at 30 degrees. No published control forces were found to compare with, so their size is unchecked.
 
 **Numerical error**
 
