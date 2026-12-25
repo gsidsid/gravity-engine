@@ -10,19 +10,17 @@ concurrency:
 
 jobs:
   draw:
-    name: ${{ matrix.view }} ${{ matrix.seed }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        view: [far, mid, near, foot, stones]
-        seed: [7, 12]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - run: tools/genesis/draw.sh rock ${{ matrix.view }} 1280 720 ${{ matrix.seed }}
+      - run: |
+          for seed in 7 12; do for view in far mid foot near stones; do
+            tools/genesis/draw.sh rock $view 1280 720 $seed && mv target/genesis/$view.png target/genesis/$view-$seed.png
+          done; done
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: ${{ matrix.view }}-${{ matrix.seed }}
+          name: rock
           path: target/genesis/*.png
           retention-days: 5

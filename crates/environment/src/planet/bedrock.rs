@@ -88,6 +88,34 @@ pub struct Rock {
 }
 #[derive(Clone, Copy)]
 pub struct Unit { pub base: f64, pub top: f64, pub rock: Rock, pub key: Key, pub reach: f64, pub lean: f64 }
+/// The pile of layers under a whole region. Every cliff and ledge there cuts
+/// the same layers, so they match across a valley.
+#[derive(Clone, Copy)]
+pub struct Column<'a> { pub seed: Key, pub rocks: &'a [Rock] }
+impl Column<'_> {
+    /// Height within the pile, in metres, for a place on the body (metres from
+    /// its centre) at `height` above its reference level. The layers dip and
+    /// are gently folded.
+    pub fn level(&self, place: P, height: f64) -> f64 {
+        let at = |size: f64| [place[0] / size, place[1] / size, place[2] / size];
+        height + 260. * noise(child(self.seed, 1), at(9100.)) + 34. * noise(child(self.seed, 2), at(1700.)) + 5. * noise(child(self.seed, 3), at(310.))
+    }
+    /// The layer at a level of the pile.
+    pub fn unit(&self, level: f64) -> Unit {
+        // Groups of layers, each cut into one to five by chance.
+        let (g, lo, hi) = cell(child(self.seed, 4), level, 62.);
+        let kg = child(child(self.seed, 5), g);
+        let parts = 1 + (draw(kg, 0) * draw(kg, 1) * 6.) as i64;
+        let cut = |i: i64| if i <= 0 { lo } else if i >= parts { hi } else { lo + (hi - lo) * (i as f64 + 0.8 * (draw(kg, 10 + i) - 0.5)) / parts as f64 };
+        let mut i = (((level - lo) / (hi - lo)) * parts as f64).floor() as i64;
+        i = i.clamp(0, parts - 1);
+        if level < cut(i) { i -= 1 } else if level >= cut(i + 1) { i += 1 }
+        let i = i.clamp(0, parts - 1);
+        let key = child(kg, 100 + i);
+        let rock = self.rocks[(draw(key, 0) * self.rocks.len() as f64) as usize % self.rocks.len()];
+        Unit { base: cut(i), top: cut(i + 1), rock, key, reach: 0., lean: 0. }
+    }
+}
 pub struct Cliff {
     pub key: Key,
     pub height_m: f64,
@@ -117,18 +145,16 @@ fn cell(k: Key, x: f64, pitch: f64) -> (i64, f64, f64) {
 }
 
 impl Cliff {
-    pub fn new(key: Key, height_m: f64, rocks: &[Rock], rest: f64, debris_m: f64) -> Self {
-        let mut units = vec![];
-        let (mut base, mut n) = (-height_m * 0.6, 0);
-        while base < height_m * 1.35 {
-            let k = child(child(key, 1), n);
-            let rock = rocks[(draw(k, 0) * rocks.len() as f64) as usize % rocks.len()];
-            // Weak layers are thin, strong ones thick, over a wide range.
-            let d = draw(k, 1);
-            let thick = height_m * (0.012 + 0.23 * d * d * d + 0.05 * d) * lerp(0.45, 1.5, rock.hard);
-            units.push(Unit { base, top: base + thick, rock, key: k, reach: 0., lean: 0. });
-            base += thick;
-            n += 1;
+    /// A cliff whose foot lies at `level` in the pile of layers.
+    pub fn new(key: Key, column: Column, level: f64, height_m: f64, rest: f64, debris_m: f64) -> Self {
+        let mut units: Vec<Unit> = vec![];
+        let mut at = level - height_m * 0.6;
+        while at < level + height_m * 1.35 && units.len() < 400 {
+            let mut u = column.unit(at);
+            at = u.top + 1e-6;
+            u.base = units.last().map_or(u.base - level, |v| v.top);
+            u.top -= level;
+            units.push(u);
         }
         // How far the foot of each layer stands out below the ones above it.
         let mut reach = 0.;

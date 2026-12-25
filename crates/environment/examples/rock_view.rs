@@ -27,7 +27,7 @@ fn main() {
     ];
     let tone = [[0.50, 0.33, 0.21], [0.47, 0.42, 0.34], [0.27, 0.22, 0.19], [0.56, 0.41, 0.28]];
     let pile = [rocks[0], rocks[3], rocks[0], rocks[1], rocks[2], rocks[3]];
-    let c = Cliff::new(child(0x67656e, seed as i64), 320., &pile, 0.68, 70.);
+    let c = Cliff::new(child(0x67656e, seed as i64), Column { seed: child(0x67656e, 1000 + seed as i64), rocks: &pile }, 900., 320., 0.68, 70.);
     let kind_of = |n: usize| { let k = c.units[n].key; [0, 3, 0, 1, 2, 3][(draw(k, 0) * 6.) as usize % 6] };
     let (eye, look, fov): (P, P, f64) = match a[4].as_str() {
         "far" => ([-260., 90., 760.], [20., 150., 0.], 0.75),

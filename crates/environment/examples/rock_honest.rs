@@ -11,7 +11,7 @@ fn main() {
         Rock { bed_m: 0.35, crack_m: 0.6, hard: 0.15, grain_m: 0.02, dissolves: 0. },
     ];
     let k = child(0x67656e, 7);
-    let c = Cliff::new(k, 320., &rocks, 0.68, 70.);
+    let c = Cliff::new(k, Column { seed: child(k, 1), rocks: &rocks }, 900., 320., 0.68, 70.);
     let (mut over, mut worst, mut near, mut kinds) = (0, 0f64, 0, [0; 3]);
     let t = std::time::Instant::now();
     let mut calls = 0u64;
