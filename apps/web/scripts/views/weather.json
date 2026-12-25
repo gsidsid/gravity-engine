@@ -17,17 +17,24 @@
         "wait": 2
       },
       {
-        "name": "edge",
+        "name": "under",
         "on": "shuttle",
         "eye": [-22, 21, 46],
         "at": [-10, 15, 33],
-        "wait": 2
+        "wait": 5
       },
       {
         "name": "close",
         "on": "shuttle",
         "eye": [10, 30, 42],
         "at": [2, 17, 24],
+        "wait": 2
+      },
+      {
+        "name": "edge",
+        "on": "shuttle",
+        "eye": [-9, 22.5, 38],
+        "at": [0, 18.5, 27],
         "wait": 2
       }
     ]
@@ -118,6 +125,70 @@
           "hoar": 0,
           "snowfall": 0,
           "shipSnow": 0
+        }
+      }
+    ]
+  },
+  "wash": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "name": "snow",
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 6,
+        "weather": {
+          "snowfall": 3,
+          "wind": [2, 0, 1],
+          "snowDepth": 0.09
+        },
+        "jet": {
+          "at": [-203, 12, -1152],
+          "thrust_n": 300000,
+          "ground": 0
+        }
+      },
+      {
+        "name": "rain",
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 4,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "wind": [2, 0, 1]
+        },
+        "jet": {
+          "at": [-203, 12, -1152],
+          "thrust_n": 300000,
+          "ground": 0
+        }
+      }
+    ]
+  },
+  "dust": {
+    "query": "flight=dustport",
+    "views": [
+      {
+        "name": "street",
+        "eye": [-60, 6, -60],
+        "at": [0, 3, 0],
+        "wait": 3,
+        "weather": {
+          "drift": 0.8,
+          "wind": [13, 0, 5]
+        }
+      },
+      {
+        "name": "above",
+        "eye": [-60, 30, -90],
+        "at": [0, 3, 0],
+        "wait": 3,
+        "weather": {
+          "drift": 0.8,
+          "wind": [13, 0, 5]
         }
       }
     ]

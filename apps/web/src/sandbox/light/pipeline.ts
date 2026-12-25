@@ -201,7 +201,7 @@ export class Pipeline {
       fern: stage('frost feathers', frostShader, [], []),
       skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
       outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit'], ['heights']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots'], ['heights', 'web']),
       trace: stage(
         'paths',
         traceShader,
