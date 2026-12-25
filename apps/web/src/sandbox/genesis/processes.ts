@@ -712,6 +712,7 @@ function routes(g: Ground) {
         done[p] = 1
         push(p)
       }
+  const k = child(g.key, 41)
   let count = 0
   while (size) {
     const p = pop()
@@ -727,13 +728,16 @@ function routes(g: Ground) {
         if (done[q]) continue
         done[q] = 1
         to[q] = p
-        if (h[q] <= h[p]) h[q] = h[p] + 1e-7 * g.cell
+        // Level ground is never quite level, so streams wander across it.
+        if (h[q] <= h[p]) {
+          const bump = child(k, q)[1] / 4294967296
+          h[q] = h[p] + (0.1 + 4 * bump * bump) * 1e-7 * g.cell
+        }
         push(q)
       }
   }
   // Down the steepest way. A little chance per cell keeps streams from
   // following the eight directions of the grid.
-  const k = child(g.key, 41)
   for (let p = 0; p < N; p++) {
     if (to[p] < 0) continue
     const i = p % n,
