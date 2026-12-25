@@ -303,7 +303,12 @@ impl Frost {
             return Err("invalid frost, skin temperature or interval".into());
         }
         if seconds == 0. {
-            return Ok((*self, 0.));
+            let same = Self {
+                ice_m: self.ice_m.min(MOST_ICE_M),
+                snow_m: self.snow_m.min(MOST_SNOW_M),
+                ..*self
+            };
+            return Ok((same, 0.));
         }
         // On a planet where nothing condenses, ice from elsewhere is water.
         let medium = flow.medium;
