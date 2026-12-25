@@ -63,6 +63,12 @@ async function hooks(route) {
     '(window.__sun ? from(window.__sun) : from(morning[world.theme])).normalize()',
     'the sun',
   )
+  if (!body.includes('__scene'))
+    swap(
+      /const scene\s*=\s*new Scene\(engine\)/,
+      (line) => `${line}; window.__scene = scene`,
+      'the scene',
+    )
   if (!body.includes('__lens'))
     swap(
       /const lens\s*=\s*dolly\([^\n]*\n/,
