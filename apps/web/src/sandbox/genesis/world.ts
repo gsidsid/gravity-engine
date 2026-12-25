@@ -83,7 +83,12 @@ export function regime(w: World) {
   const column = w.air.pressure_pa / g,
     smallest = (2 * column) / 3000
   const crater = (body: number) =>
-    1.161 * pow(3000 / rock.density_kg_m3, 1 / 3) * pow(body, 0.78) * pow(17000, 0.44) * pow(g, -0.22) * 0.89
+    1.161 *
+    pow(3000 / rock.density_kg_m3, 1 / 3) *
+    pow(body, 0.78) *
+    pow(17000, 0.44) *
+    pow(g, -0.22) *
+    0.89
   const bowl = 19000 * (1.62 / g)
   // Wind lifts grains when its drag beats weight and stickiness (Shao, Lu 2000).
   const air = w.air.density_kg_m3,
@@ -107,27 +112,40 @@ export function regime(w: World) {
   })
   // Work of running liquid on its bed, Earth's rain on granite = 1.
   const runoff = states.reduce(
-    (sum, v) => sum + (v.falls_m_y * (v.liquid_kg_m3 / 1000) * g) / 9.81 / 1 * pow(0.001 / v.viscosity_pa_s, 0.1),
+    (sum, v) =>
+      sum +
+      ((v.falls_m_y * (v.liquid_kg_m3 / 1000) * g) / 9.81 / 1) * pow(0.001 / v.viscosity_pa_s, 0.1),
     0,
   )
   const swing = w.climate.swing_k
   // Frost breaks rock where the temperature keeps crossing the freezing point.
-  const frostwork = Math.min(1, swing / 10) * states.reduce(
-    (sum, v) => sum + v.falls_m_y * exp(-(((w.climate.mean_k - v.freezes_k) / 22) * ((w.climate.mean_k - v.freezes_k) / 22))),
-    0,
+  const frostwork =
+    Math.min(1, swing / 10) *
+    states.reduce(
+      (sum, v) =>
+        sum +
+        v.falls_m_y *
+          exp(-(((w.climate.mean_k - v.freezes_k) / 22) * ((w.climate.mean_k - v.freezes_k) / 22))),
+      0,
+    )
+  const reaction = Math.min(
+    4,
+    states.reduce((sum, v) => sum + v.falls_m_y * v.runs, 0) *
+      exp((-5000 / gas / Math.max(40, w.climate.mean_k)) * 4 + 8.35),
   )
-  const reaction = Math.min(4, states.reduce((sum, v) => sum + v.falls_m_y * v.runs, 0) * exp(-5000 / gas / Math.max(40, w.climate.mean_k) * 4 + 8.35))
   // Craters that ground of this age holds, against ground of 3500 million
   // years (Neukum 2001): far more before that time than after it.
   const struck = (my: number) => 5.44e-14 * (exp(0.00693 * my) - 1) + 8.38e-7 * my
   const airless = w.air.pressure_pa < 100
-  const weathers = 40 * frostwork + 110 * reaction + 0.02 * smooth(swing / 200) + (airless ? 0.0024 * w.impacts : 0)
+  const weathers =
+    40 * frostwork + 110 * reaction + 0.02 * smooth(swing / 200) + (airless ? 0.0024 * w.impacts : 0)
   // Frost, roots and swelling move soil evenly. Small impacts stir small
   // things more slowly than large ones (Fassett 2022).
   const kneads = 1e-6 * smooth(swing / 200) + 0.009 * Math.min(1, frostwork + reaction),
     shakes = airless ? 5.5e-6 * w.impacts : 0
-  const stirs = (cell: number) => (kneads + shakes * pow(Math.min(1, (3 * cell) / 210), 0.9)) / (kneads + shakes + 1e-30)
-  const abrades = 0.2 * wind
+  const stirs = (cell: number) =>
+    (kneads + shakes * pow(Math.min(1, (3 * cell) / 210), 0.9)) / (kneads + shakes + 1e-30)
+  const abrades = 0.05 * wind
   // Early ground was struck, and so stirred, more often than its age says.
   const often = struck(w.age_my) / struck(3500) / (w.age_my / 3500)
   return {
@@ -169,14 +187,20 @@ export function regime(w: World) {
     /** Depth of loose ground that keeps weather or small impacts off the rock. */
     cover_m: airless ? 3 : 0.7,
     /** Time in which fresh rock takes on the colour of its surroundings. */
-    fades_my: airless ? 400 / Math.max(0.1, w.impacts) : 2 / (0.05 + reaction + frostwork + 40 * abrades),
+    fades_my: airless
+      ? 400 / Math.max(0.1, w.impacts)
+      : 2 / (0.05 + reaction + frostwork + 40 * abrades),
     /** Loose ground creeps downhill by frost, roots or shaking, in m2 per year
      * (Moon: 5.5e-6, Fassett and Thomson 2014), and the share of it that acts
      * on things a few cells wide. */
     creeps: kneads + shakes,
     stirs,
     /** Millions of years until ground of a size has lost its earlier form. */
-    memory: (size: number) => 1 / ((8 * 1e6 * (kneads + shakes) * stirs(size / 3)) / (size * size) + (0.4 * Math.min(weathers, 300) + w.uplift_m_my + 2 * abrades) / size + 1e-12),
+    memory: (size: number) =>
+      1 /
+      ((8 * 1e6 * (kneads + shakes) * stirs(size / 3)) / (size * size) +
+        (0.4 * Math.min(weathers, 300) + w.uplift_m_my + 2 * abrades) / size +
+        1e-12),
     skin: clamp(reaction * 1.4 + (air > 0 ? 0.35 : 0)),
   }
 }

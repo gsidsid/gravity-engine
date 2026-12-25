@@ -1,4 +1,23 @@
-import { at, bell, child, clamp, cos, draw, exp, exp2, fractal, log2, mix, noise, pow, rise, root, sin, smooth, TAU, type Key } from './exact.ts'
+import {
+  at,
+  bell,
+  child,
+  cos,
+  draw,
+  exp,
+  exp2,
+  fractal,
+  log2,
+  mix,
+  noise,
+  pow,
+  rise,
+  root,
+  sin,
+  smooth,
+  TAU,
+  type Key,
+} from './exact.ts'
 import { regime, type Regime, type World } from './world.ts'
 
 // One piece of ground, shaped by whatever processes its world allows. Each
@@ -53,7 +72,8 @@ export type Process = {
 }
 
 const top = (g: Ground, i: number) => g.rock[i] + g.loose[i]
-const wrap = (g: Ground, i: number, j: number) => Math.min(g.n - 1, Math.max(0, j)) * g.n + Math.min(g.n - 1, Math.max(0, i))
+const wrap = (g: Ground, i: number, j: number) =>
+  Math.min(g.n - 1, Math.max(0, j)) * g.n + Math.min(g.n - 1, Math.max(0, i))
 
 function survey(g: Ground) {
   const { n, cell } = g
@@ -68,15 +88,29 @@ function survey(g: Ground) {
     g.bed.joint[p] = b.joint
   }
 }
-const under = (g: Ground, p: number) => ({ rock: g.world.crust[g.bed.rock[p]].rock, hard: g.bed.hard[p], joint: g.bed.joint[p] })
+const under = (g: Ground, p: number) => ({
+  rock: g.world.crust[g.bed.rock[p]].rock,
+  hard: g.bed.hard[p],
+  joint: g.bed.joint[p],
+})
 
 /** Depth below the uppermost bed. Beds dip and roll. */
 function depthOf(g: Ground, x: number, z: number, height: number) {
   const w = g.world
-  return w.relief_m * 0.62 - height + w.dip * (x * 0.8 + z * 0.6 - g.whole * 0.7) + w.relief_m * 0.05 * noise(child(g.key, 11), x / 900, 0.5, z / 900)
+  return (
+    w.relief_m * 0.62 -
+    height +
+    w.dip * (x * 0.8 + z * 0.6 - g.whole * 0.7) +
+    w.relief_m * 0.05 * noise(child(g.key, 11), x / 900, 0.5, z / 900)
+  )
 }
 // Beds come in groups: thick ones made of thinner ones.
-const beds = [[4.3, 0.75], [1, 0.6], [0.27, 0.45], [0.07, 0.35]] as const
+const beds = [
+  [4.3, 0.75],
+  [1, 0.6],
+  [0.27, 0.45],
+  [0.07, 0.35],
+] as const
 /** How hard the beds are at a depth, about -1 to 1. Beds thinner than `blur`
  * (how much height one cell spans) are averaged away, or a coarse grid would
  * turn them into random spikes. */
@@ -88,7 +122,10 @@ function banding(k: Key, rock: { bedded: number }, depth: number, x: number, z: 
     const t = beds[o][0] * thick
     const seen = rise(t / (blur + 1e-9), 0.8, 2.5)
     if (seen <= 0) break
-    sum += beds[o][1] * seen * noise(k, 3.1 + o * 6.6, depth / t, (o % 2 ? x : z) / (900 * t / thick + 400))
+    sum +=
+      beds[o][1] *
+      seen *
+      noise(k, 3.1 + o * 6.6, depth / t, (o % 2 ? x : z) / ((900 * t) / thick + 400))
   }
   return rock.bedded * sum
 }
@@ -100,7 +137,12 @@ export function bed(g: Ground, x: number, z: number, height: number, blur: numbe
   let layer = 0
   while (layer < w.crust.length - 1 && depth > w.crust[layer].thick_m) depth -= w.crust[layer++].thick_m
   const rock = w.crust[layer].rock
-  return { rock, layer, hard: exp(2.2 * banding(k, rock, depth, x, z, blur)), joint: cracking(k, rock.cracks_m, x, z, g.cell) }
+  return {
+    rock,
+    layer,
+    hard: exp(2.2 * banding(k, rock, depth, x, z, blur)),
+    joint: cracking(k, rock.cracks_m, x, z, g.cell),
+  }
 }
 /** Cracks: two families of planes that cross, close ones between wide ones.
  * Rock along them is weaker. Those finer than the grid are left out. */
@@ -118,7 +160,10 @@ function cracking(k: Key, spacing: number, x: number, z: number, cell: number) {
     const seen = rise(span / cell, 4, 9) * (0.55 + 0.15 * e)
     if (seen <= 0) continue
     const bend = 0.55 * noise(k, u / span / 2.7, o * 3.3, v / span / 2.7)
-    for (const [t, id] of [[u, 1.5], [v, 8.5]] as const) {
+    for (const [t, id] of [
+      [u, 1.5],
+      [v, 8.5],
+    ] as const) {
       const s = t / span + bend + 0.5 * noise(k, t / span / 3, id + o * 9.1, 0.3)
       const f = Math.abs(s - Math.floor(s) - 0.5)
       joint = Math.max(joint, seen * (1 - rise(f, 0, 0.16)))
@@ -158,39 +203,62 @@ const faults: Process = {
     const trend = TAU * draw(k, 0)
     const slip = rate * g.age * share
     if (step % 4 === 0 || !g.slips) {
-    g.slips = new Float64Array(n * n)
-    for (let o = 0; o < 3; o++) {
-      const long = whole / (1.2 * exp2(o)),
-        tile = long * 1.15
-      if (long < cell * 10) break
-      const reach = long * 0.75
-      for (let b = Math.floor((g.z0 - reach) / tile); b <= Math.floor((g.z0 + n * cell + reach) / tile); b++)
-        for (let a = Math.floor((g.x0 - reach) / tile); a <= Math.floor((g.x0 + n * cell + reach) / tile); a++) {
-          const q = at(child(k, o + 1), a, b)
-          const cx = (a + draw(q, 0)) * tile,
-            cz = (b + draw(q, 1)) * tile
-          const way = trend + 0.22 * bell(q, 2) + (draw(q, 3) < 0.25 ? 1.2 : 0)
-          const c = cos(way),
-            s = sin(way)
-          const side = draw(q, 4) < 0.5 ? -1 : 1,
-            most = exp2(-o) * mix(0.3, 1, draw(q, 5))
-          // Old faults come to rest and new ones take over.
-          if (draw(at(q, 9, Math.floor(step / 4)), 0) < 0.35) continue
-          for (let j = Math.max(0, Math.floor((cz - reach - g.z0) / cell)); j <= Math.min(n - 1, Math.ceil((cz + reach - g.z0) / cell)); j++)
-            for (let i = Math.max(0, Math.floor((cx - reach - g.x0) / cell)); i <= Math.min(n - 1, Math.ceil((cx + reach - g.x0) / cell)); i++) {
-              const x = g.x0 + i * cell - cx,
-                z = g.z0 + j * cell - cz
-              const u = (2 * (c * x + s * z)) / long
-              if (u * u >= 1) continue
-              const straight = (c * z - s * x) / long
-              if (straight * straight > 0.5) continue
-              const v = straight + 0.09 * fractal(q, u * 1.6, 0.5, 0.5, 5, 0.55)
-              const ends = (1 - u * u) * Math.sqrt(1 - u * u)
-              const far = Math.max(0, 1 - Math.abs(v) / 0.62)
-              g.slips[j * n + i] += side * (v > 0 ? 0.62 : -0.38) * most * ends * far * far * far
-            }
-        }
-    }
+      g.slips = new Float64Array(n * n)
+      for (let o = 0; o < 3; o++) {
+        const long = whole / (1.2 * exp2(o)),
+          tile = long * 1.15
+        if (long < cell * 10) break
+        const reach = long * 0.75
+        for (
+          let b = Math.floor((g.z0 - reach) / tile);
+          b <= Math.floor((g.z0 + n * cell + reach) / tile);
+          b++
+        )
+          for (
+            let a = Math.floor((g.x0 - reach) / tile);
+            a <= Math.floor((g.x0 + n * cell + reach) / tile);
+            a++
+          ) {
+            const q = at(child(k, o + 1), a, b)
+            const cx = (a + draw(q, 0)) * tile,
+              cz = (b + draw(q, 1)) * tile
+            const way = trend + 0.22 * bell(q, 2) + (draw(q, 3) < 0.25 ? 1.2 : 0)
+            const c = cos(way),
+              s = sin(way)
+            const side = draw(q, 4) < 0.5 ? -1 : 1,
+              most = exp2(-o) * mix(0.3, 1, draw(q, 5))
+            // Old faults come to rest and new ones take over.
+            if (draw(at(q, 9, Math.floor(step / 4)), 0) < 0.35) continue
+            for (
+              let j = Math.max(0, Math.floor((cz - reach - g.z0) / cell));
+              j <= Math.min(n - 1, Math.ceil((cz + reach - g.z0) / cell));
+              j++
+            )
+              for (
+                let i = Math.max(0, Math.floor((cx - reach - g.x0) / cell));
+                i <= Math.min(n - 1, Math.ceil((cx + reach - g.x0) / cell));
+                i++
+              ) {
+                const x = g.x0 + i * cell - cx,
+                  z = g.z0 + j * cell - cz
+                const u = (2 * (c * x + s * z)) / long
+                if (u * u >= 1) continue
+                const straight = (c * z - s * x) / long
+                if (straight * straight > 0.5) continue
+                const v = straight + 0.09 * fractal(q, u * 1.6, 0.5, 0.5, 5, 0.55)
+                const ends = (1 - u * u) * Math.sqrt(1 - u * u)
+                const far = Math.max(0, 1 - Math.abs(v) / 0.62)
+                g.slips[j * n + i] +=
+                  side *
+                  mix(-0.38, 0.62, rise((v * long) / cell, -1.6, 1.6)) *
+                  most *
+                  ends *
+                  far *
+                  far *
+                  far
+              }
+          }
+      }
     }
     for (let p = 0; p < n * n; p++) g.rock[p] += slip * g.slips[p]
   },
@@ -221,9 +289,15 @@ const impacts: Process = {
       const mean = Math.max(0, held(d0) - held(d1)) * (tile / 1000) * (tile / 1000) * share
       const edge = d1 * 2.2
       for (let b = Math.floor((g.z0 - edge) / tile); b <= Math.floor((g.z0 + span + edge) / tile); b++)
-        for (let a = Math.floor((g.x0 - edge) / tile); a <= Math.floor((g.x0 + span + edge) / tile); a++) {
+        for (
+          let a = Math.floor((g.x0 - edge) / tile);
+          a <= Math.floor((g.x0 + span + edge) / tile);
+          a++
+        ) {
           const k = at(at(child(g.key, 2), step, o + 64), a, b)
-          const many = Math.floor(mean + 0.9 * Math.sqrt(mean) * bell(k, 1) * (mean > 4 ? 1 : 0) + draw(k, 0))
+          const many = Math.floor(
+            mean + 0.9 * Math.sqrt(mean) * bell(k, 1) * (mean > 4 ? 1 : 0) + draw(k, 0),
+          )
           for (let c = 0; c < many; c++) {
             const q = child(k, c + 1)
             const d = 1 / Math.sqrt(mix(1 / (d0 * d0), 1 / (d1 * d1), draw(q, 0)))
@@ -253,7 +327,11 @@ export function strike(g: Ground, key: Key, d: number, cx: number, cz: number) {
   // The bowl is measured from the ground it hits, averaged over its floor.
   let base = 0
   for (let a = 0; a < 9; a++) {
-    const p = wrap(g, Math.round((cx + ((a % 3) - 1) * r * 0.7) / cell), Math.round((cz + (Math.floor(a / 3) - 1) * r * 0.7) / cell))
+    const p = wrap(
+      g,
+      Math.round((cx + ((a % 3) - 1) * r * 0.7) / cell),
+      Math.round((cz + (Math.floor(a / 3) - 1) * r * 0.7) / cell),
+    )
     base += top(g, p) / 9
   }
   for (let j = j0; j <= j1; j++)
@@ -264,16 +342,21 @@ export function strike(g: Ground, key: Key, d: number, cx: number, cz: number) {
       const u = x / l,
         v = z / l
       // Cracks in the ground and slumped walls make every outline its own.
-      const ragged = 1 + 0.16 * fractal(key, u * 1.7, l / d, v * 1.7, 3) + 0.05 * flat * noise(key, u * 6, 4.4, v * 6)
+      const ragged =
+        1 +
+        0.16 * fractal(key, u * 1.7, l / d, v * 1.7, 3) +
+        0.05 * flat * noise(key, u * 6, 4.4, v * 6)
       const s = l / (r * ragged)
       const p = j * n + i
       const was = top(g, p)
       if (s < 1) {
-        let bowl = -deep + (deep + lip) * mix((pow(s * s + 0.03, 0.65) - 0.102) / 0.917, rise(s, 0.45, 1), flat)
+        let bowl =
+          -deep + (deep + lip) * mix((pow(s * s + 0.03, 0.65) - 0.102) / 0.917, rise(s, 0.45, 1), flat)
         // Terraces and a rebound in the middle of large ones.
         if (flat > 0) {
           bowl += flat * deep * 0.09 * sin(s * 21 + 3 * noise(key, u * 2, 2, v * 2)) * rise(s, 0.5, 0.7)
-          bowl += flat * deep * 0.55 * exp(-s * s * 60) * (0.7 + noise(key, x / d * 9, 1, z / d * 9))
+          bowl +=
+            flat * deep * 0.55 * exp(-s * s * 60) * (0.7 + noise(key, (x / d) * 9, 1, (z / d) * 9))
         }
         const to = mix(base, was, s * s * s * 0.8) + bowl
         const cut = was - to
@@ -283,13 +366,18 @@ export function strike(g: Ground, key: Key, d: number, cx: number, cz: number) {
           g.rock[p] -= cut - soft
         } else g.loose[p] -= cut
         // Broken rock falls back into the floor.
-        const fill = 0.06 * deep * (1 - s) * (0.6 + 0.4 * noise(key, x / d * 14, 3, z / d * 14))
+        const fill = 0.06 * deep * (1 - s) * (0.6 + 0.4 * noise(key, (x / d) * 14, 3, (z / d) * 14))
         g.loose[p] += Math.max(0, fill)
         g.fresh[p] = Math.max(g.fresh[p], bright)
       } else {
         const rays = 1 + 0.9 * (1 + slant) * noise(key, u * 5 + cos(way), 0.7, v * 5 + sin(way))
         const hummocks = 1 + 1.3 * fractal(key, (x / d) * 7, 5.5, (z / d) * 7, 3)
-        const blanket = lip * pow(s, -3) * hummocks * Math.max(0.15, s > 1.3 ? rays : 1) * (1 - rise(l, reach * 0.7, reach))
+        const blanket =
+          lip *
+          pow(s, -3) *
+          hummocks *
+          Math.max(0.15, s > 1.3 ? rays : 1) *
+          (1 - rise(l, reach * 0.7, reach))
         // Little stays on a body so light that debris escapes.
         g.loose[p] += blanket * mix(0.35, 1, g.regime.fines)
         g.fresh[p] = Math.max(g.fresh[p], 0.8 * bright * pow(s, -2))
@@ -309,8 +397,10 @@ const weathering: Process = {
     for (let i = 0; i < g.rock.length; i++) {
       const b = under(g, i)
       const was = Math.min(40, g.loose[i] / cover)
-      const d = (cover * log2(1 + ((make * (0.5 + b.joint)) / b.hard / cover) * exp(-was))) / 1.4426950408889634
+      const d =
+        (cover * log2(1 + ((make * (0.5 + b.joint)) / b.hard / cover) * exp(-was))) / 1.4426950408889634
       g.rock[i] -= d
+      g.sand[i] *= (g.loose[i] + 1e-9) / (g.loose[i] + 1.15 * d + 1e-9)
       g.loose[i] += d * 1.15
       g.fresh[i] *= fades
     }
@@ -338,7 +428,10 @@ const creep: Process = {
             if (q < 0) continue
             const drop = top(g, p) - top(g, q)
             const from = drop > 0 ? p : q
-            const flow = Math.min((Math.abs(drop) * k) / (1 - Math.min(0.42, drop * drop * steep)), g.loose[from] * 0.24)
+            const flow = Math.min(
+              (Math.abs(drop) * k) / (1 - Math.min(0.42, drop * drop * steep)),
+              g.loose[from] * 0.24,
+            )
             move[from] -= flow
             move[from === p ? q : p] += flow
           }
@@ -363,13 +456,42 @@ const collapse: Process = {
       foot = new Int32Array(N),
       order = new Int32Array(N),
       extra = new Float64Array(N)
-    const steps = [1, -1, n, -n, n + 1, n - 1, -n + 1, -n - 1, 2 * n + 1, 2 * n - 1, -2 * n + 1, -2 * n - 1, n + 2, n - 2, -n + 2, -n - 2]
-    const sides = steps.map((q) => (Math.abs(q) === 1 || Math.abs(q) === n ? 1 : Math.abs(q) <= n + 1 && Math.abs(q) >= n - 1 ? 1.4142135623730951 : 2.23606797749979))
+    const steps = [
+      1,
+      -1,
+      n,
+      -n,
+      n + 1,
+      n - 1,
+      -n + 1,
+      -n - 1,
+      2 * n + 1,
+      2 * n - 1,
+      -2 * n + 1,
+      -2 * n - 1,
+      n + 2,
+      n - 2,
+      -n + 2,
+      -n - 2,
+    ]
+    const sides = steps.map((q) =>
+      Math.abs(q) === 1 || Math.abs(q) === n
+        ? 1
+        : Math.abs(q) <= n + 1 && Math.abs(q) >= n - 1
+          ? 1.4142135623730951
+          : 2.23606797749979,
+    )
     const uneven = new Float64Array(N)
     for (let p = 0; p < N; p++) {
       const x = g.x0 + (p % n) * cell,
         z = g.z0 + Math.floor(p / n) * cell
-      uneven[p] = g.regime.rest * cell * (1 + 0.32 * noise(k, x / (7 * cell), 0.4, z / (7 * cell)) + 0.16 * noise(k, x / (2.7 * cell), 7.4, z / (2.7 * cell)) - 0.12 * g.bed.joint[p])
+      uneven[p] =
+        g.regime.rest *
+        cell *
+        (1 +
+          0.32 * noise(k, x / (7 * cell), 0.4, z / (7 * cell)) +
+          0.16 * noise(k, x / (2.7 * cell), 7.4, z / (2.7 * cell)) -
+          0.12 * g.bed.joint[p])
     }
     for (let round = 0; round < 2; round++) {
       for (let p = 0; p < N; p++) {
@@ -395,7 +517,6 @@ const collapse: Process = {
         }
       }
       extra.fill(0)
-      const piles = new Float64Array(N)
       for (let a = N - 1; a >= 0; a--) {
         const p = order[a]
         const over = top(g, p) - line[p]
@@ -419,26 +540,24 @@ const collapse: Process = {
         moved += falls
         let to = foot[p]
         if (to < 0) {
-          // The foot of the slope: it piles up a little and rolls on.
-          const rests = Math.min(falls, 0.3 * uneven[p])
-          piles[p] += rests
-          falls -= rests
-          let low = line[p]
-          for (let e = 0; e < 8; e++) {
-            const q = p + steps[e]
-            if (q < 0 || q >= N || Math.abs((q % n) - (p % n)) > 1 || line[q] >= low || foot[q] === p) continue
-            low = line[q]
-            to = q
+          // The foot of the slope: a fan builds up, and what is too much for
+          // it rolls on down the valley.
+          const fan = Math.min(falls, 0.16 * cell * 27)
+          falls -= fan
+          if (falls > 0) {
+            let low = line[p]
+            for (let e = 0; e < 8; e++) {
+              const q = p + steps[e]
+              if (q < 0 || q >= N || Math.abs((q % n) - (p % n)) > 1 || line[q] >= low) continue
+              low = line[q]
+              to = q
+            }
           }
-          if (to < 0) {
-            heapUp(g, p, falls)
-            continue
-          }
+          heapUp(g, p, to < 0 ? fan + falls : fan)
+          if (to < 0) continue
         }
         extra[to] += falls
       }
-      const even = blurredOf(piles, n, 1)
-      for (let p = 0; p < N; p++) g.loose[p] += even[p]
       if (moved < N * cell * 1e-5) break
     }
   },
@@ -466,14 +585,20 @@ function delta(g: Ground, mouth: number, much: number, pond: Float64Array) {
     much -= fills
     if (much <= 1e-6) break
     const i = p % n
-    for (const [q, near] of [[p + 1, i < n - 1], [p - 1, i > 0], [p + n, p + n < n * n], [p - n, p >= n]] as const) if (near && pond[q] - top(g, q) > 0.5) edge.push(q)
+    for (const [q, near] of [
+      [p + 1, i < n - 1],
+      [p - 1, i > 0],
+      [p + n, p + n < n * n],
+      [p - n, p >= n],
+    ] as const)
+      if (near && pond[q] - top(g, q) > 0.5) edge.push(q)
   }
   return much
 }
 /** Debris at the bottom of a hollow spreads into a flat cone. */
 function heapUp(g: Ground, p: number, much: number) {
   const { n, cell } = g
-  const r = Math.min(40, pow(much / (0.16 * cell), 1 / 3))
+  const r = Math.min(n / 4, pow(much / (0.16 * cell), 1 / 3))
   if (r < 1) {
     g.loose[p] += much
     return
@@ -486,11 +611,14 @@ function heapUp(g: Ground, p: number, much: number) {
     for (let b = -w; b <= w; b++)
       for (let a = -w; a <= w; a++) {
         const h = 1 - Math.sqrt(a * a + b * b) / r
-        if (h > 0) f(wrap(g, i + a, j + b), h)
+        if (h > 0) f(i + a < 0 || j + b < 0 || i + a >= n || j + b >= n ? -1 : (j + b) * n + i + a, h)
       }
   }
   each((_, h) => (sum += h))
-  each((q, h) => (g.loose[q] += (much * h) / sum))
+  // What falls outside the region is gone.
+  each((q, h) => {
+    if (q >= 0) g.loose[q] += (much * h) / sum
+  })
 }
 /** Cells by height, lowest first, while heights still go down. */
 function lowest(h: Float64Array) {
@@ -647,7 +775,8 @@ const runoff: Process = {
     const load = new Float64Array(N)
     const cuts = new Float64Array(N)
     const pond = new Float64Array(N)
-    for (let p = 0; p < N; p++) pond[p] = Math.max(sea, filled[p] - top(g, p) > 0.01 ? filled[p] : -Infinity)
+    for (let p = 0; p < N; p++)
+      pond[p] = Math.max(sea, filled[p] - top(g, p) > 0.01 ? filled[p] : -Infinity)
     // Less than this much ground does not gather enough to cut a channel.
     const least = 50000 / Math.sqrt(Math.max(0.01, rate))
     for (let a = 0; a < N; a++) {
@@ -656,11 +785,17 @@ const runoff: Process = {
       if (filled[p] <= sea || pond[p] > top(g, p)) continue
       // Streams that leave the region go on to the lowest ground around it.
       if (q < 0 && g.coarse) continue
-      const step = q < 0 ? g.whole * 0.2 : (p - q) % n === 0 || Math.abs(p - q) === 1 ? cell : cell * 1.4142135623730951
+      const step =
+        q < 0
+          ? g.whole * 0.2
+          : (p - q) % n === 0 || Math.abs(p - q) === 1
+            ? cell
+            : cell * 1.4142135623730951
       const b = under(g, p)
       const ease = 1 + 1.6 * rise(g.loose[p], 0.3, 4)
       const F =
-        ((1.2 * rate * b.rock.erodes * (1 + b.rock.dissolves) * ease * (0.6 + 1.1 * b.joint)) / b.hard) *
+        ((1.2 * rate * b.rock.erodes * (1 + b.rock.dissolves) * ease * (0.6 + 1.1 * b.joint)) /
+          b.hard) *
         time *
         rise(g.drain[p], least * 0.2, least * 3) *
         (Math.sqrt(g.drain[p]) / step)
@@ -673,6 +808,16 @@ const runoff: Process = {
       g.loose[p] -= soft
       g.rock[p] -= cut - soft
     }
+    // The ground goes on beyond the region, so its edge never stands alone.
+    if (!g.coarse)
+      for (let i = 0; i < n; i++)
+        for (const [p, q] of [
+          [i, i + n],
+          [N - n + i, N - 2 * n + i],
+          [i * n, i * n + 1],
+          [i * n + n - 1, i * n + n - 2],
+        ])
+          g.rock[p] -= Math.max(0, top(g, p) - top(g, q))
     for (let a = N - 1; a >= 0; a--) {
       const p = order[a],
         q = to[p]
@@ -701,7 +846,8 @@ const runoff: Process = {
 const rainfall: Process = {
   name: 'rainfall',
   deep: true,
-  rate: (w, r) => (w.air.density_kg_m3 > 0 && r.states.some((s) => s.falls_m_y > 0.001 && s.gone < 1) ? 1 : 0),
+  rate: (w, r) =>
+    w.air.density_kg_m3 > 0 && r.states.some((s) => s.falls_m_y > 0.001 && s.gone < 1) ? 1 : 0,
   act(g) {
     const { n, cell, world } = g,
       N = n * n
@@ -722,7 +868,8 @@ const rainfall: Process = {
         const pi = a ? p - (dx > 0 ? 1 : -1) : -1,
           pj = b ? p - (dz > 0 ? n : -n) : -1
         const s = Math.abs(dx) / lean
-        const from = (f: Float64Array, edge: number) => s * (pi < 0 ? edge : f[pi]) + (1 - s) * (pj < 0 ? edge : f[pj])
+        const from = (f: Float64Array, edge: number) =>
+          s * (pi < 0 ? edge : f[pi]) + (1 - s) * (pj < 0 ? edge : f[pj])
         const here = Math.max(sea, wide[p])
         const up = Math.max(0, here - from(wide, here))
         const run = cell / lean
@@ -777,7 +924,7 @@ const abrasion: Process = {
     const c = cos(world.climate.wind_from),
       s = sin(world.climate.wind_from)
     for (let p = 0; p < n * n; p++) {
-      if (g.loose[p] > 4) continue
+      if (g.loose[p] > 20) continue
       const x = g.x0 + (p % n) * cell,
         z = g.z0 + Math.floor(p / n) * cell
       const a = c * x + s * z,
@@ -787,14 +934,23 @@ const abrasion: Process = {
       for (let o = 0; o < 6; o++) {
         const wide = 2.5 * exp2(2 * o)
         if (wide < cell * 3 || wide > cell * 45) continue
-        groove += noise(child(k, o), a / (wide * 7), 0.4, b / wide + 0.6 * noise(k, a / (wide * 9), o * 2.2, b / (wide * 6)))
+        groove += noise(
+          child(k, o),
+          a / (wide * 7),
+          0.4,
+          b / wide + 0.6 * noise(k, a / (wide * 9), o * 2.2, b / (wide * 6)),
+        )
         most++
       }
       const blows = most ? smooth(0.42 + (1.5 * groove) / Math.sqrt(most)) : 0.5
       const b_ = under(g, p)
-      const bare = exp(-g.loose[p] / 0.6)
+      // Dunes wander, so what lies under thin sand is bare part of the time.
+      const bare = exp(-g.loose[p] / 4)
       // One pass cannot cut deeper than a ridge can stand.
-      g.rock[p] -= Math.min(cell * 0.5, ((rate * g.age * share * b_.rock.erodes) / b_.hard) * (0.5 + b_.joint) * bare * 2 * blows)
+      g.rock[p] -= Math.min(
+        cell * 0.5,
+        ((rate * g.age * share * b_.rock.erodes) / b_.hard) * (0.5 + b_.joint) * bare * 2 * blows,
+      )
       g.fresh[p] = Math.max(g.fresh[p], 0.35 * bare)
     }
   },
@@ -807,13 +963,16 @@ export function level(g: Ground) {
 /** Waves plane the ground near the surface of a standing liquid. */
 const shore: Process = {
   name: 'shore',
-  rate: (w, r) => (r.states.some((s) => s.level_m !== undefined && s.runs > 0.02) && w.air.density_kg_m3 > 0 ? 1 : 0),
+  rate: (w, r) =>
+    r.states.some((s) => s.level_m !== undefined && s.runs > 0.02) && w.air.density_kg_m3 > 0 ? 1 : 0,
   act(g, _, share) {
     const sea = level(g),
       { n, world } = g
     // Height of wind waves: fetch-limited, lower in heavy gravity.
     const u = world.climate.wind_m_s
-    const wave = Math.min(8, (0.21 * u * u) / world.gravity_m_s2) * Math.sqrt(Math.min(1, world.air.density_kg_m3 / 1.2))
+    const wave =
+      Math.min(8, (0.21 * u * u) / world.gravity_m_s2) *
+      Math.sqrt(Math.min(1, world.air.density_kg_m3 / 1.2))
     for (let round = 0; round < 6; round++)
       for (let p = 0; p < n * n; p++) {
         const i = p % n,
@@ -823,7 +982,8 @@ const shore: Process = {
         if (off > 1.4 || off < -2.4) continue
         const strength = exp(-off * off) * 0.5
         let mean = 0
-        for (const q of [wrap(g, i + 1, j), wrap(g, i - 1, j), wrap(g, i, j + 1), wrap(g, i, j - 1)]) mean += top(g, q) / 4
+        for (const q of [wrap(g, i + 1, j), wrap(g, i - 1, j), wrap(g, i, j + 1), wrap(g, i, j - 1)])
+          mean += top(g, q) / 4
         const b = under(g, p)
         const move = (mix(sea + wave * 0.1, mean, 0.75) - h) * strength * Math.min(1, share * 6)
         if (move > 0) {
@@ -846,9 +1006,11 @@ const wind: Process = {
   rate: (_, r) => r.wind,
   act(g, rate, share, step) {
     const { n, cell, world } = g
-    // Great dunes, young dunes or ripples: the largest that this grid can hold
+    // Great dunes or young ones: the largest that this grid can hold
     // and that a coarser one could not.
-    const wave = [Math.min(g.regime.great_dune_m, g.whole * 0.12), g.regime.dune_m, g.regime.ripple_m].find((w) => w >= cell * 5.5 && w <= n * cell * 0.2 && !(g.coarse && w >= g.coarse * 5.5))
+    const wave = [Math.min(g.regime.great_dune_m, g.whole * 0.12), g.regime.dune_m].find(
+      (w) => w >= cell * 5.5 && w <= n * cell * 0.2 && !(g.coarse && w >= g.coarse * 5.5),
+    )
     if (!wave) return
     const hop = Math.max(2, Math.round(wave / cell / 5)),
       slab = Math.min(wave * 0.012, world.sand_m * 0.12)
@@ -881,9 +1043,17 @@ const wind: Process = {
         }
         const to = j * n + i
         g.loose[to] += slab
-        g.sand[to] = Math.max(g.sand[to], Math.min(1, slab / (g.loose[to] + 1e-9) + g.sand[to] * 0.98 + 0.02))
+        g.sand[to] = Math.max(
+          g.sand[to],
+          Math.min(1, slab / (g.loose[to] + 1e-9) + g.sand[to] * 0.98 + 0.02),
+        )
         // Steep faces slip at once.
-        for (const [e, f] of [[sx, 0], [0, sz], [-sx, 0], [0, -sz]] as const) {
+        for (const [e, f] of [
+          [sx, 0],
+          [0, sz],
+          [-sx, 0],
+          [0, -sz],
+        ] as const) {
           const l = wrap(g, i + e, j + f)
           if (top(g, to) - top(g, l) > g.regime.rest * cell) {
             const m = Math.min(slab, g.loose[to])
@@ -922,7 +1092,16 @@ function sheltered(g: Ground, i: number, j: number, dx: number, dz: number) {
 const ice: Process = {
   name: 'ice',
   deep: true,
-  rate: (w, r) => Math.max(0, ...r.states.map((s) => (s.falls_m_y > 0 ? s.falls_m_y * rise(s.freezes_k + 8 - w.climate.mean_k + w.climate.lapse_k_m * w.relief_m, 0, 14) : 0))),
+  rate: (w, r) =>
+    Math.max(
+      0,
+      ...r.states.map((s) =>
+        s.falls_m_y > 0
+          ? s.falls_m_y *
+            rise(s.freezes_k + 8 - w.climate.mean_k + w.climate.lapse_k_m * w.relief_m, 0, 14)
+          : 0,
+      ),
+    ),
   act(g, rate, share) {
     const { n, cell, world } = g
     const v = [...g.regime.states].sort((a, b) => b.falls_m_y - a.falls_m_y)[0]
@@ -940,11 +1119,15 @@ const ice: Process = {
       // A perfectly plastic sheet: depth = strength / (density g slope).
       const holds = 1e5 / (v.solid_kg_m3 * gravity * Math.max(0.03, slope))
       const clings = 1 - rise(slope, 0.7, 1.5)
-      out[p] = cold * clings * Math.min(holds, 260 * Math.min(1, rate) * (0.2 + rise(-curve(g, i, j, 5), -0.02, 0.05)))
+      out[p] =
+        cold *
+        clings *
+        Math.min(holds, 260 * Math.min(1, rate) * (0.2 + rise(-curve(g, i, j, 5), -0.02, 0.05)))
     }
+    const lies = blurredOf(out, n, 1)
     for (let p = 0; p < n * n; p++) {
-      g.ice[p] = out[p]
-      const grind = Math.min(6, out[p] * 0.02) * share * Math.min(4, g.age)
+      g.ice[p] = lies[p]
+      const grind = Math.min(6, lies[p] * 0.02) * share * Math.min(4, g.age)
       const soft = Math.min(g.loose[p], grind)
       g.loose[p] -= soft
       g.rock[p] -= grind - soft
@@ -954,7 +1137,11 @@ const ice: Process = {
 /** Above 0 on ridges, below 0 in hollows, as a share of the distance. */
 export function curve(g: Ground, i: number, j: number, r: number) {
   const mean =
-    (top(g, wrap(g, i + r, j)) + top(g, wrap(g, i - r, j)) + top(g, wrap(g, i, j + r)) + top(g, wrap(g, i, j - r))) / 4
+    (top(g, wrap(g, i + r, j)) +
+      top(g, wrap(g, i - r, j)) +
+      top(g, wrap(g, i, j + r)) +
+      top(g, wrap(g, i, j - r))) /
+    4
   return (top(g, wrap(g, i, j)) - mean) / (r * g.cell)
 }
 /** Air cools with height, and slopes that face the sun are warmer. */
@@ -968,17 +1155,76 @@ export function temperature(g: Ground, p: number, h: number, sx: number, sz: num
   return climate.mean_k - climate.lapse_k_m * h + facing * climate.swing_k * (0.25 + thin)
 }
 
-export const processes: Process[] = [uplift, faults, rainfall, impacts, weathering, abrasion, creep, collapse, runoff, ice, shore, wind]
+export const processes: Process[] = [
+  uplift,
+  faults,
+  rainfall,
+  impacts,
+  weathering,
+  abrasion,
+  creep,
+  collapse,
+  runoff,
+  ice,
+  shore,
+  wind,
+]
 
-const blank = (world: World, n: number, cell: number, x0: number, z0: number, whole: number, age: number, coarse: number): Ground => {
+const blank = (
+  world: World,
+  n: number,
+  cell: number,
+  x0: number,
+  z0: number,
+  whole: number,
+  age: number,
+  coarse: number,
+): Ground => {
   const N = n * n,
     flat = () => new Float64Array(N)
   return {
-    world, regime: regime(world), key: root(world.seed), n, cell, x0, z0, whole, age, coarse,
-    rock: flat(), loose: flat(), ice: flat(), pool: flat().fill(-Infinity), drain: flat().fill(cell * cell), to: new Int32Array(N).fill(-1), gate: null,
-    rain: flat().fill(1), sand: flat(), fresh: flat(),
+    world,
+    regime: regime(world),
+    key: root(world.seed),
+    n,
+    cell,
+    x0,
+    z0,
+    whole,
+    age,
+    coarse,
+    rock: flat(),
+    loose: flat(),
+    ice: flat(),
+    pool: flat().fill(-Infinity),
+    drain: flat().fill(cell * cell),
+    to: new Int32Array(N).fill(-1),
+    gate: null,
+    rain: flat().fill(1),
+    sand: flat(),
+    fresh: flat(),
     bed: { rock: new Uint8Array(N), hard: flat(), joint: flat() },
   }
+}
+/** Loose ground holds no pit and no heap that is one cell wide. */
+function tidy(g: Ground) {
+  const { n } = g
+  // Sums in different orders can leave less than nothing, by a hair.
+  for (let p = 0; p < n * n; p++) g.loose[p] = Math.max(0, g.loose[p])
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const p = j * n + i,
+        h = top(g, p)
+      let low = Infinity,
+        high = -Infinity
+      for (const q of [p + 1, p - 1, p + n, p - n, p + n + 1, p + n - 1, p - n + 1, p - n - 1]) {
+        const t = top(g, q)
+        low = Math.min(low, t)
+        high = Math.max(high, t)
+      }
+      if (h < low - 0.05 * g.cell) g.loose[p] += low - h
+      else if (h > high + 0.05 * g.cell) g.loose[p] -= Math.min(g.loose[p], h - high)
+    }
 }
 function run(g: Ground, steps: number, list: Process[]) {
   const active = list.map((p) => ({ p, rate: p.rate(g.world, g.regime) })).filter((a) => a.rate > 0)
@@ -991,7 +1237,10 @@ function run(g: Ground, steps: number, list: Process[]) {
       times[p.name] = (times[p.name] ?? 0) + performance.now() - t
     }
   }
+  // Streams have cut since the walls last fell.
   survey(g)
+  for (const { p, rate } of active) if (p === collapse) p.act(g, rate, 1 / steps, steps)
+  tidy(g)
   return { ground: g, active: active.map((a) => ({ name: a.p.name, rate: a.rate })), times }
 }
 
@@ -1007,8 +1256,15 @@ export function settle(world: World, n: number, cell: number, steps = 16, list =
         x = (i * cell) / span,
         z = (j * cell) / span
       g.rock[p] = world.relief_m * (0.5 + 0.5 * fractal(k, x * 2.3, 0.4, z * 2.3, 9, 0.47))
-      g.loose[p] = world.sand_m * rise(noise(child(k, 2), x * 4, 0.1, z * 4) + 0.35 * noise(child(k, 3), x * 13, 0.1, z * 13), 0.1, 0.55) * 3
-      g.sand[p] = world.sand_m > 0 ? 1 : 0
+      g.loose[p] =
+        world.sand_m *
+        rise(
+          noise(child(k, 2), x * 4, 0.1, z * 4) + 0.35 * noise(child(k, 3), x * 13, 0.1, z * 13),
+          0.1,
+          0.55,
+        ) *
+        3
+      g.sand[p] = rise(g.loose[p], 0, 0.5)
       // Without air, impacts have shattered the ground to a depth.
       g.loose[p] += g.regime.shattered_m
       g.rock[p] -= g.regime.shattered_m
@@ -1051,23 +1307,51 @@ export function between(g: Ground, f: (p: number) => number, x: number, z: numbe
     j = Math.floor(v),
     a = u - i,
     b = v - j
-  if (!curved) return mix(mix(f(wrap(g, i, j)), f(wrap(g, i + 1, j)), a), mix(f(wrap(g, i, j + 1)), f(wrap(g, i + 1, j + 1)), a), b)
-  const w = (t: number) => [((-0.5 * t + 1) * t - 0.5) * t, (1.5 * t - 2.5) * t * t + 1, ((-1.5 * t + 2) * t + 0.5) * t, (0.5 * t - 0.5) * t * t]
+  if (!curved)
+    return mix(
+      mix(f(wrap(g, i, j)), f(wrap(g, i + 1, j)), a),
+      mix(f(wrap(g, i, j + 1)), f(wrap(g, i + 1, j + 1)), a),
+      b,
+    )
+  const w = (t: number) => [
+    ((-0.5 * t + 1) * t - 0.5) * t,
+    (1.5 * t - 2.5) * t * t + 1,
+    ((-1.5 * t + 2) * t + 0.5) * t,
+    (0.5 * t - 0.5) * t * t,
+  ]
   const wa = w(a),
     wb = w(b)
   let sum = 0
-  for (let e = 0; e < 4; e++) for (let d = 0; d < 4; d++) sum += wb[e] * wa[d] * f(wrap(g, i + d - 1, j + e - 1))
+  for (let e = 0; e < 4; e++)
+    for (let d = 0; d < 4; d++) sum += wb[e] * wa[d] * f(wrap(g, i + d - 1, j + e - 1))
   return sum
 }
 
 /** A closer look at a part of settled ground. The same processes go on at a
  * finer grain, for as long as ground of that size remembers. */
-export function refine(from: Ground, x: number, z: number, n: number, cell: number, steps = 6, list = processes) {
+export function refine(
+  from: Ground,
+  x: number,
+  z: number,
+  n: number,
+  cell: number,
+  steps = 6,
+  list = processes,
+) {
   const { world, regime: r } = from
   // Corners sit on the coarser grid, so two views of a place agree.
   const x0 = from.x0 + Math.round((x - from.x0) / from.cell) * from.cell,
     z0 = from.z0 + Math.round((z - from.z0) / from.cell) * from.cell
-  const g = blank(world, n, cell, x0, z0, from.whole, Math.min(from.age, r.memory(3 * from.cell)), from.cell)
+  const g = blank(
+    world,
+    n,
+    cell,
+    x0,
+    z0,
+    from.whole,
+    Math.min(from.age, r.memory(3 * from.cell)),
+    from.cell,
+  )
   const k = child(g.key, 61)
   const ground = (p: number) => top(from, p)
   const bend = child(from.key, 91),
@@ -1078,16 +1362,31 @@ export function refine(from: Ground, x: number, z: number, n: number, cell: numb
       oz = z0 + Math.floor(p / n) * cell
     // Valleys on the coarse grid run in eight directions. Reading it along
     // bent lines gives them back their curves.
-    const px = ox + from.cell * (1.5 * noise(bend, ox / c1, 0.3, oz / c1) + 0.7 * noise(bend, ox / c2, 4.3, oz / c2)),
-      pz = oz + from.cell * (1.5 * noise(bend, ox / c1, 9.3, oz / c1) + 0.7 * noise(bend, ox / c2, 14.3, oz / c2))
+    const px =
+        ox +
+        from.cell *
+          (1.5 * noise(bend, ox / c1, 0.3, oz / c1) + 0.7 * noise(bend, ox / c2, 4.3, oz / c2)),
+      pz =
+        oz +
+        from.cell *
+          (1.5 * noise(bend, ox / c1, 9.3, oz / c1) + 0.7 * noise(bend, ox / c2, 14.3, oz / c2))
     const h = between(from, ground, px, pz, true)
-    g.loose[p] = Math.max(0, between(from, (q) => from.loose[q], px, pz))
+    g.loose[p] = Math.max(
+      0,
+      between(from, (q) => from.loose[q], px, pz),
+    )
     g.ice[p] = between(from, (q) => from.ice[q], px, pz)
     g.sand[p] = between(from, (q) => from.sand[q], px, pz)
     g.fresh[p] = between(from, (q) => from.fresh[q], px, pz)
     g.rain[p] = between(from, (q) => from.rain[q], px, pz)
-    const sx = (between(from, ground, px + from.cell * 0.5, pz) - between(from, ground, px - from.cell * 0.5, pz)) / from.cell,
-      sz = (between(from, ground, px, pz + from.cell * 0.5) - between(from, ground, px, pz - from.cell * 0.5)) / from.cell
+    const sx =
+        (between(from, ground, px + from.cell * 0.5, pz) -
+          between(from, ground, px - from.cell * 0.5, pz)) /
+        from.cell,
+      sz =
+        (between(from, ground, px, pz + from.cell * 0.5) -
+          between(from, ground, px, pz - from.cell * 0.5)) /
+        from.cell
     const slope = Math.sqrt(sx * sx + sz * sz)
     // Beds and cracks that the coarse grid had to average away stand out now,
     // as steps no higher than one coarse cell can hide.
@@ -1095,15 +1394,33 @@ export function refine(from: Ground, x: number, z: number, n: number, cell: numb
     const base = depthOf(from, px, pz, h)
     const b = bed(from, px, pz, h, slope * cell)
     const hides = Math.min(from.cell * 0.3, 60) * Math.min(1, slope * 1.5)
-    const steps_ = banding(child(from.key, 11), b.rock, base, px, pz, slope * cell) - banding(child(from.key, 11), b.rock, base, px, pz, slope * from.cell)
-    const split = cracking(child(from.key, 11), b.rock.cracks_m, px, pz, cell) - cracking(child(from.key, 11), b.rock.cracks_m, px, pz, from.cell)
-    const rough = fractal(k, px / (2.4 * from.cell), h / (2.4 * from.cell), pz / (2.4 * from.cell), 5, 0.55)
-    g.rock[p] = h - g.loose[p] + bare * (hides * (0.7 * steps_ - 0.4 * Math.max(0, split)) + from.cell * (0.05 + 0.3 * Math.min(1, slope)) * rough) + (1 - bare) * from.cell * 0.035 * rough
+    const steps_ =
+      banding(child(from.key, 11), b.rock, base, px, pz, slope * cell) -
+      banding(child(from.key, 11), b.rock, base, px, pz, slope * from.cell)
+    const split =
+      cracking(child(from.key, 11), b.rock.cracks_m, px, pz, cell) -
+      cracking(child(from.key, 11), b.rock.cracks_m, px, pz, from.cell)
+    const rough = fractal(
+      k,
+      px / (2.4 * from.cell),
+      h / (2.4 * from.cell),
+      pz / (2.4 * from.cell),
+      5,
+      0.55,
+    )
+    g.rock[p] =
+      h -
+      g.loose[p] +
+      bare *
+        (hides * (0.7 * steps_ - 0.4 * Math.max(0, split)) +
+          from.cell * (0.05 + 0.3 * Math.min(1, slope)) * rough) +
+      (1 - bare) * from.cell * 0.035 * rough
     // A lake keeps its surface, and its shore finds its own line.
     let surface = -Infinity
     const u = Math.floor((px - from.x0) / from.cell),
       v = Math.floor((pz - from.z0) / from.cell)
-    for (let e = 0; e < 4; e++) surface = Math.max(surface, from.pool[wrap(from, u + (e & 1), v + (e >> 1))])
+    for (let e = 0; e < 4; e++)
+      surface = Math.max(surface, from.pool[wrap(from, u + (e & 1), v + (e >> 1))])
     g.pool[p] = surface
   }
   // Streams come in where they do on the coarser ground.
@@ -1116,7 +1433,12 @@ export function refine(from: Ground, x: number, z: number, n: number, cell: numb
   let lowest = 0
   const mouths = new Map<number, number>()
   for (let i = 0; i < n; i++)
-    for (const [p, di, dj] of [[i, 0, 1], [n * n - n + i, 0, -1], [i * n, 1, 0], [i * n + n - 1, -1, 0]] as const) {
+    for (const [p, di, dj] of [
+      [i, 0, 1],
+      [n * n - n + i, 0, -1],
+      [i * n, 1, 0],
+      [i * n + n - 1, -1, 0],
+    ] as const) {
       if (top(g, p) < top(g, lowest) || lowest === 0) lowest = p
       const c = cellOf(p),
         q = from.to[c]
@@ -1130,7 +1452,11 @@ export function refine(from: Ground, x: number, z: number, n: number, cell: numb
     }
   for (const [c, p] of mouths) g.gate[p] = from.drain[c]
   g.gate[lowest] = -1
-  const done = run(g, steps, list.filter((p) => !p.deep))
+  const done = run(
+    g,
+    steps,
+    list.filter((p) => !p.deep),
+  )
   g.to = routes(g).to
   for (let p = 0; p < n * n; p++) if (g.pool[p] <= top(g, p)) g.pool[p] = -Infinity
   return done
