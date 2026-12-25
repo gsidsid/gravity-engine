@@ -35,6 +35,7 @@ import { canopyOf } from './canopy'
 import { airflowOf } from '../particles/airflow'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
 import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
+import { Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
 
 export type Quality = {
@@ -72,6 +73,8 @@ export type LightFrame = {
   ice: number
   /** Haze over open ground: amount, wetness, sight in km, height of the ground. */
   haze: [number, number, number, number]
+  /** The same air as the lamps see it. */
+  air: Air
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
@@ -91,10 +94,14 @@ export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
   readonly web: Web
+  /** Light of lamps and windows in the air. */
+  readonly haze: Haze
   veil?: Veil
   view = 0
   exposure = 1
   tracing = true
+  /** Plants and stones darken what they stand on. */
+  grounded = true
   /** Trace bounce light less often where it has settled. */
   sparing = true
   /** Read sunlight from the map where it is certain. */
@@ -108,7 +115,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
   private quality = qualities.balanced
@@ -152,6 +159,7 @@ export class Pipeline {
     this.scene = scene
     this.engine = scene.getEngine() as Engine
     this.web = openWeb(scene)
+    this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
     this.frame = {
       ship,
@@ -163,6 +171,7 @@ export class Pipeline {
       weather: calmWeather(),
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
+      air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
       flow: stillAir(),
       skin: [290, 290, 290, 290],
       char: 0,
@@ -188,6 +197,7 @@ export class Pipeline {
         [...eye, 'low', 'extent', 'ahead', 'sunLight', 'skyLight', 'toShip', 'air', 'frame'],
         ['depthMap', 'hull'],
       ),
+      mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -201,11 +211,11 @@ export class Pipeline {
       fern: stage('frost feathers', frostShader, [], []),
       skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
       outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit'], ['heights']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots'], ['heights', 'web']),
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -232,7 +242,7 @@ export class Pipeline {
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale'],
         ['lit', 'past', 'surfaceMeta', 'depthMap'],
       ),
-      shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source']),
+      shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
       film: stage(
         'film',
@@ -303,6 +313,7 @@ export class Pipeline {
       if (!this.ready()) return
       this.web.update()
       this.prepare(camera())
+      this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!
       engine.bindFramebuffer(t.main)
       gl.drawBuffers(all)
@@ -396,6 +407,8 @@ export class Pipeline {
       air: undefined as RenderTargetWrapper | undefined,
       lit: single('lit', size),
       hazy: single('hazy', size),
+      halo: single('halos', half),
+      core: single('lamps', size),
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
@@ -409,7 +422,7 @@ export class Pipeline {
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
+    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
       x.dispose()
     this.targets = undefined
     this.reset = true
@@ -757,6 +770,7 @@ export class Pipeline {
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
     effect.setFloat('sparing', flag(this.sparing && !this.reset))
+    effect.setFloat('grounded', flag(this.grounded))
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
     effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
@@ -865,6 +879,7 @@ export class Pipeline {
       this.draw()
       lit = t.hazy
     }
+    if (this.haze.active && !this.view) lit = this.airlight(lit)
     const now = this.count & 1
     effect = this.bind('resolve', t.image[now])
     this.see(effect)
@@ -888,7 +903,9 @@ export class Pipeline {
       effect = this.bind('shrink', target)
       effect._bindTexture('source', source.texture!)
       effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      effect.setFloat('first', i ? 0 : 1)
+      const lamps = !i && this.haze.active && !this.view
+      effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
+      effect._bindTexture('lamps', lamps ? t.core.texture! : engine.emptyTexture)
       this.draw()
       source = target
     })
@@ -953,7 +970,32 @@ export class Pipeline {
     })
   }
 
+  /** Add what lamps and windows send through the air. */
+  private airlight(lit: RenderTargetWrapper) {
+    const { engine, frame, haze } = this
+    const t = this.targets!
+    for (const [kind, target] of [['halo', t.halo], ['core', t.core]] as const) {
+      const times = this.extra.stage === kind ? 1 + this.extra.times : 1
+      for (let i = 0; i < times; i++) {
+        engine.bindFramebuffer(target)
+        this.quad.setViewport()
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, this.count, (e) => this.see(e))
+      }
+    }
+    const to = lit === t.hazy ? t.lit : t.hazy
+    const effect = this.bind('mist', to)
+    this.see(effect)
+    effect.setFloat2('full', t.w, t.h)
+    effect._bindTexture('lit', lit.texture!)
+    effect._bindTexture('halo', t.halo.texture!)
+    effect._bindTexture('core', t.core.texture!)
+    effect._bindTexture('depthMap', t.depth)
+    this.draw()
+    return to
+  }
+
   dispose() {
+    this.haze.dispose()
     for (const undo of this.release) undo()
     this.free()
     for (const s of Object.values(this.stages)) s.dispose()

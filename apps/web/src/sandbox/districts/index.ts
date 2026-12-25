@@ -17,6 +17,8 @@ import { orders, occlusion, place, tileSize, type Batch } from './survey'
 import { radius, shape } from './works'
 import { routeMapName } from './streets'
 import { vertex, fragment } from './cladding'
+import { pipelineOf } from '../light/pipeline'
+import { settlements } from '../light/settlements'
 
 type Position = [east: number, altitude: number, south: number]
 type Refresh = (time: number, eye: Position) => void
@@ -151,7 +153,9 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
   const material = new ShaderMaterial(
     'Industrial finishes',
     scene,
-    { vertexSource: vertex, fragmentSource: fragment },
+    pipelineOf(scene)
+      ? settlements({ vertexSource: vertex, fragmentSource: fragment })
+      : { vertexSource: vertex, fragmentSource: fragment },
     {
       defines: ['#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
       attributes: ['position', 'normal', 'color', 'uv2', 'stamp'],

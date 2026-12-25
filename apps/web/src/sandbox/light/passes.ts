@@ -74,6 +74,28 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   }
   return outgoing+m.glow;
 }
+uniform float grounded;
+// Plants, stones and other small things are not in the ray geometry. A short
+// walk through the drawn depth finds them, at the height they are drawn at.
+bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){
+  mat3 back=transpose(mat3(observer));
+  vec3 a=back*(P-observer[3].xyz),b=back*d*reach;
+  for(int i=0;i<steps;i++){
+    float t=(float(i)+shift)/float(steps);t*=t;
+    vec3 v=a+b*max(t,.004);
+    if(v.z>-clip.x*1.5)return false;
+    vec2 at=(v.xy/(-v.z)/lens.xy-lens.zw)*.5+.5;
+    if(any(lessThan(at,vec2(0.)))||any(greaterThanEqual(at,vec2(1.))))return false;
+    ivec2 c=ivec2(at*full);
+    float seen=metres(texelFetch(depthMap,c,0).r),gap=-v.z-seen;
+    if(gap>.0025*seen+.015&&gap<thick+.3*t*reach){
+      // The ship and the port have rays of their own.
+      int found=int(texelFetch(surfaceMeta,c,0).a*255.+.5);
+      if(found>0&&found<8)return true;
+    }
+  }
+  return false;
+}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   int turnIndex=int(mod(frame,4.));
@@ -100,7 +122,9 @@ void main(){
     float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
     vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
     sun=sunFromMap(from,kind==3?sunToward:N*turn_(),false);
-    if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;
+    bool shaded=grounded>.5&&code<8&&kind!=3&&nearby(P+N*lift,l,clamp(.12*depth,1.5,60.),clamp(.05*depth,.4,8.),14,stratum(gl_FragCoord.xy,5.).x);
+    if(shaded)sun=0.;
+    else if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;
     else if(sun>0.&&blockedByMovers(from,l*turn_(),1500.))sun=0.;
   }
   float far;
@@ -120,6 +144,8 @@ void main(){
   else{
   vec3 d=cosineLobe(N,stratum(gl_FragCoord.xy,2.));
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
+  // What stands close by hides the sky and gives back a little of its own.
+  if(grounded>.5&&code<8&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
@@ -280,16 +306,21 @@ uniform float fogDensity,view;
 // Light lost and gained between the lens and a surface. Haze thins with
 // height, so a summit stays clearer than the valley floor below it. Blue is
 // scattered out first, and haze near the sun glows.
+// Share of light lost per km near the ground. In rain, snow and fog a dark
+// object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
+// air keeps the thinner haze that the views were drawn with.
+float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
   float top=max(0.,(eye.y-airMass.w)*.00074),foot=max(0.,(P.y-airMass.w)*.00074);
   float dh=foot-top;
   float thin=abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh;
-  float depth=km*(.022+(.05+1.35/airMass.z+.09*airMass.y)*thin)*airMass.x;
+  float depth=km*(.022+(.05+murk()+.09*airMass.y)*thin)*airMass.x;
   vec3 left=exp(-depth*vec3(.72,.96,1.38));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
-  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+.05*pow(toward,6.)+.07*pow(toward,40.));
+  // Clouds that rain or snow hide the sun and with it the bright air around it.
+  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
   return light*left+glow*(1.-left);
 }
 vec3 lobe(vec3 f0,float rough,float nv){
@@ -311,7 +342,7 @@ void main(){
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
-    float thick=1.35/airMass.z-.25;
+    float thick=murk()-.25;
     if(kind==0&&far>=.999999&&airMass.x>0.&&thick>0.){
       float lost=1.35*thick*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y);
       light=pack(mix(unpack(adopt(fogTint))*.82+sunLight*.012,unpack(light),exp(-lost)));
@@ -355,7 +386,10 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:1.);
-  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F);
+  // The leaves of one spray share a normal here but point every way in truth:
+  // a crown glitters a little and never flashes as one mirror.
+  if(kind==3)D=.3183;
+  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
     light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
@@ -369,7 +403,7 @@ void main(){
     light+=embers(skinHeat(lp,ln,grain)*(1.+.05*(1.-ao)))*(kind==2?.35:1.-.3*metal);
   }
   float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
-  light+=m.rgb*min(lobe(f0,rough,nv),max(f0,vec3(edge)))*mix(1.,occluded,.8);
+  light+=m.rgb*min(lobe(f0,rough,nv),max(f0,vec3(edge)))*mix(1.,occluded,.8)*(kind==3?.45:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
@@ -460,12 +494,18 @@ export const shrinkShader =
   `layout(location=0) out vec4 outColor;` +
   response +
   String.raw`
-uniform sampler2D source;
+uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
 vec3 at(vec2 d){
-  vec3 c=textureLod(source,vUV+d*pitch,0.).rgb;
-  if(first>.5){c=unpack(c);c/=1.+.12*luminance(c);}
+  vec2 p=vUV+d*pitch;
+  vec3 c=textureLod(source,p,0.).rgb;
+  if(first>.5){
+    // Glints are held back so that they do not sparkle. A lamp keeps all of
+    // its light, or a floodlight would glare no more than a white wall.
+    c=unpack(c);c/=1.+.12*luminance(c);
+    if(first>1.5){vec3 l=textureLod(lamps,p,0.).rgb;float k=.12*luminance(l);c+=l*k/(1.+k);}
+  }
   return c;
 }
 void main(){

@@ -5,6 +5,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import { Kindling, luminanceOf } from './embers'
 import { buildTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
@@ -23,6 +24,8 @@ type Shape = {
   high: [number, number, number]
   triangles: Float32Array
   root: number
+  /** Lamps and lit windows of the shape, for the light they leave in the air. */
+  embers: Float32Array
 }
 type Placement = { shape: number; matrices: ArrayLike<number>; count: () => number; mesh?: AbstractMesh }
 
@@ -63,6 +66,7 @@ export class Web {
       const low: Shape['low'] = [Infinity, Infinity, Infinity],
         high: Shape['high'] = [-Infinity, -Infinity, -Infinity]
       const p: Paint = { r: 0, g: 0, b: 0, rough: 0.6, metal: 0, glow: 0 }
+      const kindling = new Kindling()
       const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)))
       for (let i = 0; i < n; i++) {
         const t = tree.order[i],
@@ -83,12 +87,19 @@ export class Web {
         triangles[k + 3] = byte(p.r) * 65536 + byte(p.g) * 256 + byte(p.b)
         triangles[k + 7] = Math.round(p.metal * 2) + Math.min(0.98, Math.max(0.02, p.rough))
         triangles[k + 11] = p.glow
+        if (p.glow > 0) kindling.add(position, a, b, c, [p.r, p.g, p.b], luminanceOf(p.glow))
       }
       this.triangles += n
-      this.shapes.push({ tree, low, high, triangles, root: 0 })
+      this.shapes.push({ tree, low, high, triangles, root: 0, embers: kindling.take() })
       done(this.shapes.length - 1)
       this.stale = true
     })
+  }
+
+  /** Fixed shapes that give light, with their places on the site. */
+  *glowing() {
+    for (const { shape, matrices, count } of this.still)
+      if (this.shapes[shape].embers.length) yield { embers: this.shapes[shape].embers, matrices, count: count() }
   }
 
   /** Fixed copies of a mesh. Matrices are site-local and column-major. */
