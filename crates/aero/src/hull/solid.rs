@@ -470,9 +470,15 @@ impl Solid {
         else {
             return out;
         };
+        // A part that is small beside the craft needs fewer tiles.
+        let [least, rings] = if TAU * radius_m > 8. * size {
+            [24, 5]
+        } else {
+            [12, 3]
+        };
         let turns = cut(
             [0., TAU],
-            steps(TAU * radius_m, size, 24).next_multiple_of(4),
+            steps(TAU * radius_m, size, least).next_multiple_of(4),
         );
         for turn in turns {
             if half_m > 0. {
@@ -482,7 +488,7 @@ impl Solid {
             }
             for end in [-1., 1.] {
                 if let Body::Cylinder { .. } = self.body {
-                    for r in cut([0., radius_m], steps(radius_m, size, 3)) {
+                    for r in cut([0., radius_m], steps(radius_m, size, rings.min(3))) {
                         out.push(Tile::End {
                             r,
                             turn,
@@ -490,7 +496,7 @@ impl Solid {
                         });
                     }
                 } else {
-                    for a in cut([0., TAU / 4.], steps(TAU / 4. * radius_m, size, 5)) {
+                    for a in cut([0., TAU / 4.], steps(TAU / 4. * radius_m, size, rings)) {
                         let c = a.map(f64::cos);
                         let cosine = if end > 0. { c } else { [-c[1], -c[0]] };
                         out.push(Tile::Ball {

@@ -55,6 +55,40 @@ fn capsule_matches_the_flight_tables() {
     }
 }
 
+/// Without this a capsule would settle at the wrong angle, or tumble.
+#[test]
+fn capsule_trims_near_its_flight_angles() {
+    let ship = capsule();
+    let hull = compile(&ship);
+    // Mass centre 41.6 in from the bond line of the heat shield, which lies
+    // about 2 in inside its outer face, and 5.57 in off the axis.
+    let center = Vec3::new(1.1, -0.1415, 0.);
+    let moment = |tilt: f64, mach| at(&hull, flow(180. - tilt), mach, center).load.torque_nm.z;
+    // Tilt in flight, NASA 19740072778, table 2.
+    for (mach, flight) in [
+        (0.4, 12.12),
+        (0.7, 14.49),
+        (0.9, 17.09),
+        (1.1, 23.4),
+        (1.2, 23.32),
+        (1.65, 25.29),
+        (2., 25.2),
+        (3., 24.14),
+        (4., 22.41),
+        (6., 18.55),
+        (10., 18.55),
+    ] {
+        let tilt = (0..80)
+            .map(|i| i as f64 * 0.5)
+            .find(|&a| moment(a, mach) * moment(a + 0.5, mach) <= 0.);
+        println!("Mach {mach}: trims at {tilt:?} of {flight}");
+        let tilt = tilt.unwrap();
+        assert!((tilt - flight).abs() < 5.);
+        // Stable: the air turns it back from both sides.
+        assert!(moment(tilt - 2., mach) < 0. && moment(tilt + 2., mach) > 0.);
+    }
+}
+
 #[test]
 fn glider_matches_flight_and_entry_data() {
     let ship = glider();
@@ -79,6 +113,15 @@ fn glider_matches_flight_and_entry_data() {
         let [l, d, _] = polar(&ship, &hull, a, 20., Vec3::zeros());
         println!("{a} degrees: lift {l:.3} of {lift}, drag {d:.3} of {drag}");
         assert!((l / lift - 1.).abs() < 0.25 && (d / drag - 1.).abs() < 0.15);
+    }
+    // Centre of pressure in entry: 64% of the body length behind the nose, at
+    // 40 degrees and Mach 10 to 20.
+    let nose = 17.;
+    for mach in [10., 20.] {
+        let [force, moment] = read(&hull, flow(40.), mach);
+        let back = (nose - moment.z / force.y) / ship.length_m;
+        println!("Mach {mach}: centre of pressure at {:.1}%", 100. * back);
+        assert!((back - 0.64).abs() < 0.03);
     }
 }
 
@@ -409,41 +452,5 @@ fn turning_the_whole_design_turns_the_force() {
     for d in directions(60) {
         let (x, y) = (read(&a, d, 3.), read(&b, turn * d, 3.));
         assert!((turn * x[0] - y[0]).norm() < 0.06 * x[0].norm());
-    }
-}
-
-/// Run by hand in release: `cargo test --release --test hull -- --ignored`.
-#[test]
-#[ignore = "times depend on the machine"]
-fn timing() {
-    for ship in all() {
-        let start = Instant::now();
-        let hull = compile(&ship);
-        let compiled = start.elapsed();
-        let start = Instant::now();
-        let bytes = hull.fill();
-        let filled = start.elapsed();
-        let air = air(0.5);
-        let list: Vec<Vec3> = directions(1000).collect();
-        let start = Instant::now();
-        let mut sum = 0.;
-        for _ in 0..20 {
-            for d in &list {
-                sum += hull
-                    .read([&air; 3], d * 700., Vec3::x() * 0.1, Vec3::zeros(), None)
-                    .unwrap()
-                    .load
-                    .force_n
-                    .x;
-            }
-        }
-        println!(
-            "{}: compile {compiled:.1?}, table {filled:.1?} ({:.2} ms a node), {} kB, read {:.2} us {}",
-            ship.name,
-            filled.as_secs_f64() * 1e3 / 578.,
-            bytes / 1000,
-            start.elapsed().as_secs_f64() * 1e6 / 20_000.,
-            sum < 0.
-        );
     }
 }

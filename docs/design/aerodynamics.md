@@ -86,7 +86,7 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 **What differs from the plan above**
 - *Table entries are filled when first needed.* One direction for all sections takes 0.1 to 0.3 ms and a whole table 60 to 220 ms on a cloud machine, so nothing waits for a build. An entry depends on the design alone, so a replay reads the same numbers. The build queue of section 2 may not be needed.
 - *Directions* are nodes of a subdivided octahedron, 578 in all, with linear interpolation on its triangles. It has no poles and treats left and right alike.
-- *Seven sums.* A tilted blunt face keeps more pressure at low speed than the square law gives. That needs a second blunt sum. It was added after the first comparison with the capsule, so the capsule is no longer a fully independent check.
+- *Nine sums.* A tilted blunt face keeps more pressure at low speed than the square law gives, and has more of it near its leading edge. A narrow rounded edge beside a blunt face, such as the shoulder of a capsule, gets less, and the face beside it keeps full pressure. Each needs a sum of its own. The first was added after comparing with the capsule's lift and drag, the others after comparing with its trim angle. So the capsule is no longer an independent check of the model.
 - *The linear pointed sum acts along the flow.* Along the normal it gave a long booster twice its measured side force near Mach 1.
 - *Lifting parts* came forward from step 3, without hinges. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
 - *Not built yet:* hinges, heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
@@ -95,13 +95,16 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 
 | Craft | Range | Lift | Drag |
 | --- | --- | --- | --- |
-| Capsule, Apollo flight tables (NASA 19740072778) | Mach 3 to 6 | 7 to 8% low | 2 to 4% low |
-| same | Mach 0.4 to 2.4 | 9 to 34% low | 1 to 11% low |
-| Glider, entry fit for the Shuttle, 20 to 40 degrees | Mach 20 | 12 to 23% low | 3 to 10% low |
+| Capsule, Apollo flight tables (NASA 19740072778) | Mach 3 to 6 | 4% low to 4% high | 1 to 6% high |
+| same | Mach 0.9 to 2 | 9 to 13% low | 2 to 3% low |
+| same | Mach 0.4 | 34% low | under 1% low |
+| Glider, entry fit for the Shuttle, 20 to 40 degrees | Mach 20 | 11 to 22% low | 4 to 7% low |
 | Glider, Enterprise flight (NASA TP-2002-209032) | Mach 0.4 | slope 22% high | least drag 23% high, best lift/drag 3.8 for 4.7 |
 | Lifting body, HL-20 (NASA TM-107580), 10 to 20 degrees | Mach 0.3 | 24% low to 6% high | 37 to 15% low |
 | Booster, similar vehicle (NASA TP-3704), side force slope | Mach 0.7 to 4 | 4.3 to 6.9 per radian for 4.3 to 5.2 | no data |
 | Single stage | | no data found | no data found |
+
+**Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The glider's centre of pressure at 40 degrees and Mach 10 to 20 is 63% of its length behind the nose, for 64% published. That was not fitted.
 
 The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
 
@@ -109,13 +112,13 @@ The targets of section 7 are met for the capsule's drag and missed for the glide
 
 | Craft | Patches | Table, rms and worst | Patches, rms and worst | Memory | One read |
 | --- | --- | --- | --- | --- | --- |
-| Capsule | 6,000 | 0.6%, 1.9% | 0.0%, 0.0% | 0.9 MB | 1.5 to 2 µs |
-| Glider | 4,916 | 1.2%, 6.4% | 0.3%, 1.0% | 1.6 MB | 3 µs |
-| Booster | 4,320 | 0.9%, 6.0% | 0.2%, 0.2% | 1.2 MB | 2 µs |
-| Lifting body | 5,782 | 1.0%, 6.1% | 0.2%, 0.8% | 0.4 MB | 1.5 µs |
-| Single stage | 7,056 | 0.7%, 3.4% | 0.3%, 0.7% | 1.7 MB | 3 µs |
+| Capsule | 6,000 | 0.7%, 2.0% | 0.1%, 0.2% | 1.2 MB | 1.5 to 2 µs |
+| Glider | 4,916 | 1.2%, 6.5% | 1.3%, 3.8% | 2.0 MB | 4 µs |
+| Booster | 4,320 | 0.9%, 6.0% | 0.2%, 0.3% | 1.5 MB | 2.5 µs |
+| Lifting body | 5,539 | 1.0%, 6.0% | 2.5%, 8.6% | 0.5 MB | 1.5 µs |
+| Single stage | 6,792 | 0.7%, 3.2% | 0.3%, 0.7% | 2.2 MB | 4 µs |
 
-Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. A 260-part craft compiles in about 20 to 30 ms.
+Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. A 260-part craft compiles in about 20 to 30 ms. The first read of a craft fills three entries and takes 0.3 to 0.6 ms, or 5 ms for 128 round parts that overlap. `cargo run --release -p gravity-aero --example hull_timing` measures this.
 
 **After a loss,** the quick answer is within 0.1 to 3% of a new table on average, over every part of three craft. The worst direction is 28% off, when the main body of the single-stage craft goes and shading changes most.
 

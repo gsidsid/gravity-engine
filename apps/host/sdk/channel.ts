@@ -87,7 +87,7 @@ export class Channel {
         grant,
         minMajor: 1,
         maxMajor: 1,
-        features: endpoint.features,
+        features: [...endpoint.features, ...Receiver.foresees()],
         rules: endpoint.rules,
         content: endpoint.content,
         lastEvent: endpoint.lastEvent,
@@ -215,9 +215,10 @@ export class Channel {
       if (
         info.content !== this.endpoint.content ||
         info.rules !== this.endpoint.rules ||
-        !info.features.every((f) => this.endpoint.features.includes(f))
+        !info.features.every((f) => this.endpoint.features.includes(f) || Receiver.foresees().includes(f))
       )
         throw Error('negotiation failed')
+      this.receiver.welcome(info.features)
       this.clock = new WorldClock(info.hz)
       this.welcome = info
       this.session = p.session
