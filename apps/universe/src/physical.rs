@@ -118,6 +118,7 @@ fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
         universe_us: s.universe_us,
         rate: s.rate,
         sky: s.sky,
+        left: s.only.is_some(),
     }
 }
 /// How long a group has to be fit to return to the sky before it does.
