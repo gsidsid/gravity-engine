@@ -1,0 +1,57 @@
+# Pictures of vehicles before and after a change. They say nothing about speed.
+name: Vehicle pictures
+on:
+  push:
+    branches: [work/graphics-vehicles-pictures]
+permissions:
+  contents: read
+concurrency:
+  group: vehicle-pictures
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { RUSTUP_TOOLCHAIN: 1.90.0, CARGO_INCREMENTAL: 0 }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - id: built
+        uses: actions/cache@v6
+        with:
+          path: apps/web/src/pkg
+          key: web-engine-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: web-engine, path: apps/web/src/pkg, retention-days: 3 }
+  views:
+    name: ${{ matrix.look }}
+    needs: engine
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { look: [after, before] }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - if: matrix.look == 'before'
+        run: git checkout origin/work/graphics -- apps/web/src
+      - uses: actions/download-artifact@v8
+        with: { name: web-engine, path: apps/web/src/pkg }
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - run: cd apps/web && SIZE=1440x900 node scripts/shoot.mjs artifacts/shots scripts/shoot.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'vehicles-${{ matrix.look }}', path: apps/web/artifacts/shots, if-no-files-found: ignore, retention-days: 7 }
