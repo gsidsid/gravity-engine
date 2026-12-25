@@ -31,7 +31,8 @@ vec2 lumenOct(vec3 n){
   n/=abs(n.x)+abs(n.y)+abs(n.z);
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
-// kind: 1 opaque, 2 glazing, 3 thin foliage. frame: 0 the site, 1 the ship.
+// kind: 1 opaque, 2 glazing, 3 thin foliage. frame: 0 the site, 1 the
+// ship, 2 to 31 a moving body with a number from Pipeline.motion.
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
   vec2 o=clamp(lumenOct(n)*.5+.5,0.,1.)*65535.;
   vec2 hi=floor(o/256.),lo=o-hi*256.;

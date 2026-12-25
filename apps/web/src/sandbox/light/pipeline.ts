@@ -27,6 +27,7 @@ import {
 } from './passes'
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { light, type Lamp } from './lamps'
+import { Motion } from './motion'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
 import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
 import { openWeb, type Web } from './web'
@@ -87,6 +88,8 @@ export class Pipeline {
   view = 0
   exposure = 1
   tracing = true
+  /** Plants and stones darken what they stand on. */
+  grounded = true
   /** Trace bounce light less often where it has settled. */
   sparing = true
   /** Read sunlight from the map where it is certain. */
@@ -96,6 +99,9 @@ export class Pipeline {
   readonly frame: LightFrame
   /** Flames and flares that light the surfaces around them. */
   readonly lamps = new Set<Lamp>()
+  /** Vehicles and other bodies that move by themselves. */
+  readonly motion = new Motion()
+  private bodiesBefore = new Float32Array(0)
   private readonly scene: Scene
   private readonly engine: Engine
   private readonly quad: EffectRenderer
@@ -187,7 +193,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -211,7 +217,7 @@ export class Pipeline {
       resolve: stage(
         'supersampling',
         resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
         ['lit', 'past', 'surfaceMeta', 'depthMap'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source']),
@@ -429,6 +435,7 @@ export class Pipeline {
     }
     const still = !frame.running && same(screen, last.screen) && same(site as Matrix, last.site) && same(ship, last.ship)
     if (still !== !this.moving) this.moving = !still
+    this.bodiesBefore = this.motion.advance(last.screen)
     last.screen.copyFrom(screen)
     last.site.copyFrom(site as Matrix)
     last.ship.copyFrom(ship)
@@ -656,6 +663,7 @@ export class Pipeline {
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
     effect.setFloat('sparing', flag(this.sparing && !this.reset))
+    effect.setFloat('grounded', flag(this.grounded))
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
     effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
@@ -780,6 +788,8 @@ export class Pipeline {
     effect.setFloat('moving', this.moving ? 1 : 0)
     effect.setFloat('shipDepth', frame.cabin)
     effect.setFloat('gale', Math.hypot(...frame.weather.wind))
+    effect.setFloat('bodies', this.motion.used)
+    if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
     this.draw()
 
     let source = t.image[now]
