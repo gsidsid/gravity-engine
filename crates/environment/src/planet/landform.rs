@@ -12,9 +12,11 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
+mod glacier;
 mod impact;
 mod nature;
 mod scarp;
+pub use glacier::{Cold, Glaciers, Ice};
 pub use impact::Impacts;
 pub use nature::Nature;
 pub use scarp::Scarps;
@@ -179,6 +181,8 @@ pub struct Shape {
     pub impacts: Option<Impacts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scarps: Option<Scarps>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glaciers: Option<Glaciers>,
 }
 
 impl Shape {
@@ -189,6 +193,7 @@ impl Shape {
             || !(self.strata_m == 0. || (5. ..=1000.).contains(&self.strata_m))
             || self.impacts.is_some_and(|i| !i.validate(radius_m))
             || self.scarps.is_some_and(|s| !s.validate())
+            || self.glaciers.is_some_and(|g| !g.validate())
         {
             return Err("invalid landform shape".into());
         }
@@ -204,6 +209,10 @@ pub struct Ground {
     pub crest: f64,
     /// Share of the range's full height, 0 to 1.
     pub uplift: f64,
+    /// Depth of ice in metres, part of the height.
+    pub ice: f64,
+    /// Share of loose rubble that ice has dropped, 0 to 1.
+    pub till: f64,
 }
 
 /// Crest lines per range length.
@@ -248,6 +257,7 @@ pub struct Memo {
     /// The patches around the last place, by octave. Samples come in rows, so
     /// most need no search.
     near: [Around; OCTAVES],
+    paths: glacier::Paths,
 }
 #[derive(Debug, Default)]
 struct Around {
@@ -539,17 +549,34 @@ impl Land {
         }
     }
 
+    /// Land that water made, without rubble, beds or impacts.
+    fn watered(&self, memo: &mut Memo, field: V, spacing: f64) -> (Grad, Cut, Base) {
+        let base = self.base(field);
+        let water = self.cut(memo, &base, OCTAVES, spacing);
+        let mut height = self.form(&base, self.round()).scale(self.relief_m);
+        height.v += water.height;
+        height.g = add(tangent(base.n, height.g), water.slope);
+        (height, water, base)
+    }
+
     /// The ground at `field`, a place on the sphere in metres, for a view with
     /// samples `spacing` metres apart.
     pub fn ground(&self, memo: &mut Memo, field: V, spacing: f64) -> Ground {
         let s = self.shape;
-        let base = self.base(field);
+        let (mut height, water, base) = self.watered(memo, field, spacing);
         let up = self.form(&base, self.round());
-        let water = self.cut(memo, &base, OCTAVES, spacing);
-        let mut height = up.scale(self.relief_m);
-        height.v += water.height;
-        height.g = add(tangent(base.n, height.g), water.slope);
         let mut crest = water.crest;
+        let mut ice = glacier::Cover::default();
+        if let Some(glaciers) = &s.glaciers {
+            // Paths start from the land that water left, seen from afar.
+            let mut paths = std::mem::take(&mut memo.paths);
+            let form = |at: V| self.watered(memo, at, glacier::COARSE * self.range_m).0;
+            let carved = glaciers.carve(self, &mut paths, field, height, spacing, form);
+            memo.paths = paths;
+            height = height.plus(carved.by);
+            crest *= 1. - carved.scour;
+            ice = glaciers.cover(self, &carved, height, spacing);
+        }
         if let Some(impacts) = &s.impacts {
             let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
             height.v += dug.v;
@@ -594,7 +621,10 @@ impl Land {
                 size *= 0.5;
             }
         }
+        height = height.plus(ice.by);
         Ground {
+            ice: ice.depth,
+            till: ice.till,
             uplift: up.v,
             height,
             crest: crest.clamp(-1., 1.),

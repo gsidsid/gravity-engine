@@ -54,6 +54,7 @@ impl Shape {
             strata_m: 0.,
             impacts,
             scarps: None,
+            glaciers: None,
         })
     }
 }
