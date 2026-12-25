@@ -121,7 +121,4 @@ What is missing:
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
   the middle of the region, the error in orbital energy equals about 65 mm/s.
-- A restart computes the steps since the last checkpoint again before it lets pilots in. A
-  checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
-  the speed can take minutes.
 - Reinforcements arrive sooner, as a slow fight sees it.

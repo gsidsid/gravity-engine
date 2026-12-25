@@ -6,4 +6,4 @@ GRANT INSERT ON gravity.frontier, gravity.cuts, gravity.history, gravity.outcome
   gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed TO gravity_runtime;
 GRANT UPDATE ON gravity.frontier, gravity.cuts, gravity.history,
   gravity.consumer_offsets TO gravity_runtime;
-GRANT DELETE ON gravity.history TO gravity_runtime;
+GRANT DELETE ON gravity.history, gravity.cuts TO gravity_runtime;

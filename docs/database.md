@@ -51,7 +51,7 @@ GRANT INSERT ON gravity.frontier, gravity.cuts, gravity.history, gravity.outcome
   gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed TO gravity_runtime;
 GRANT UPDATE ON gravity.frontier, gravity.cuts, gravity.history,
   gravity.consumer_offsets TO gravity_runtime;
-GRANT DELETE ON gravity.history TO gravity_runtime;
+GRANT DELETE ON gravity.history, gravity.cuts TO gravity_runtime;
 ```
 
 Start the server with the `gravity_runtime` setting. It never creates or changes a table. It stops with a clear message if the schema is missing, older or newer than the build, or different from it.
