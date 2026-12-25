@@ -5,7 +5,7 @@ import type { Lamp } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import { airflowOf, type Jet, type Triple } from './airflow'
 import { createGrit } from './grit'
-import { lay, type Ground } from './ground'
+import type { Ground } from './ground'
 import { expand, mainEngine } from './nozzle'
 import { createPuffs } from './puffs'
 
@@ -48,7 +48,18 @@ const exits = { x: -12, radius: 1.57 }
 const wounds: readonly Triple[] = [[-8.5, 1.1, -2.4], [2.5, 1.2, 1.2], [-3.5, -0.4, 3.4]]
 const wrap = (a: number) => a * 2 * Math.PI
 
+type Effects = ReturnType<typeof build>
+const active = new WeakMap<Scene, Effects>()
+/** The effects of a scene, for damage and other sources of sparks and smoke.
+ * Undefined in the old look, which has none. */
+export const effectsOf = (scene: Scene): Effects | undefined => active.get(scene)
 export function createEffects(scene: Scene, ship: TransformNode) {
+  const effects = build(scene, ship)
+  active.set(scene, effects)
+  return effects
+}
+
+function build(scene: Scene, ship: TransformNode) {
   const air = airflowOf(scene), pipeline = pipelineOf(scene)
   const puffs = createPuffs(scene), grit = createGrit(scene)
   let seed = 20431, last = NaN, clock = 0, dt = 0
@@ -368,10 +379,11 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     /** What is in the air now. Read only. */
     loose: { puffs: puffs.live, grains: grit.live },
     dispose() {
+      active.delete(scene)
       pipeline?.lamps.delete(flame)
       puffs.dispose()
       grit.dispose()
     },
   }
 }
-export { lay }
+export { lay } from './ground'
