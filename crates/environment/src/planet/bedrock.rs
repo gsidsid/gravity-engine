@@ -151,12 +151,18 @@ impl Cliff {
     pub fn unit_at(&self, s: f64) -> usize {
         self.units.partition_point(|u| u.top <= s).min(self.units.len() - 1)
     }
-    /// The large form of the wall: distance into the rock, before it breaks.
-    fn deep(&self, p: P, s: f64, n: usize) -> f64 {
+    /// How far a layer's face stands out at level `s`.
+    fn out(&self, n: usize, s: f64) -> f64 {
+        let u = &self.units[n];
+        u.reach + (u.top.min(self.height_m) - s.min(self.height_m)).max(0.) * u.lean
+    }
+    /// The large form of the wall: distance into the rock, before it breaks,
+    /// and the room left before a neighbour that stands further out.
+    fn deep(&self, p: P, s: f64, n: usize) -> (f64, f64) {
         let k = self.key;
         let u = &self.units[n];
         let lean = u.lean;
-        let out = u.reach + (u.top.min(self.height_m) - s.min(self.height_m)).max(0.) * lean;
+        let out = self.out(n, s);
         let x = p[0];
         // Bays are round and buttresses sharp: water and frost work in bays.
         let ridge = |q: f64| 1. - 2. * q.abs();
@@ -167,11 +173,13 @@ impl Cliff {
         let block = |k: Key, size: f64, amount: f64| {
             let q = x + 0.3 * size * noise(child(k, 1), [x / size, p[1] / (2.6 * size), 0.4]);
             let (i, a, b) = cell(k, q, size);
-            let t = (q - a) / (b - a);
-            let turn = draw(k, 3 * i + 1) - 0.5;
-            amount * (draw(k, 3 * i) - 0.5 + 1.1 * turn * (t - 0.5))
+            let at = |i: i64, t: f64| amount * (draw(k, 3 * i) - 0.5 + 1.1 * (draw(k, 3 * i + 1) - 0.5) * (t - 0.5));
+            let here = at(i, (q - a) / (b - a));
+            let (gap, other) = if q - a < b - q { (q - a, at(i - 1, 1.)) } else { (b - q, at(i + 1, 0.)) };
+            (here, 0.6 * gap, other - here)
         };
-        let mut face = out + 62. * wide + 17. * mid + 5. * small + block(child(k, 8), 88., 19.) + block(child(k, 9), 31., 7.);
+        let blocks = [block(child(k, 8), 88., 19.), block(child(k, 9), 31., 7.)];
+        let mut face = out + 62. * wide + 17. * mid + 5. * small + blocks[0].0 + blocks[1].0;
         // Master cracks run through every layer and widen into chimneys.
         let (i, a, b) = cell(child(k, 14), x + 0.35 * p[2] + 5. * noise(child(k, 15), [x / 70., p[1] / 95., 0.]), 58.);
         let near = (x + 0.35 * p[2] - a).abs().min((b - x - 0.35 * p[2]).abs());
@@ -179,7 +187,23 @@ impl Cliff {
         face -= 11. * open * open * open * (1. - smooth(near / (3. + 9. * open)));
         let grade = 1. / (1. + lean * lean).sqrt() * 0.86;
         let rim = self.height_m + 7. * noise(child(k, 17), [x / 95., 0.1, p[2] / 95.]) + 2.2 * noise(child(k, 18), [x / 21., 0.1, p[2] / 21.]) + 0.06 * (-p[2]).max(0.);
-        smin((face - p[2]) * grade, (rim - p[1]) * 0.93, 5. + 4. * noise(child(k, 19), [x / 60., 0., 0.]))
+        let round = 5. + 4. * noise(child(k, 19), [x / 60., 0., 0.]);
+        let big = smin((face - p[2]) * grade, (rim - p[1]) * 0.93, round);
+        let mut room = 1e9f64;
+        let mut beside = |gap: f64, more: f64| if more > 0. { room = room.min(gap.max(-big - more)) };
+        for b in blocks { beside(b.1, b.2) }
+        // Layers above and below, as many as are closer than the face.
+        for m in (0..n).rev() {
+            let top = self.units[m].top;
+            if s - top > -big + 4. { break }
+            beside(s - top, self.out(m, top) - out)
+        }
+        for m in n + 1..self.units.len() {
+            let base = self.units[m].base;
+            if base - s > -big + 4. { break }
+            beside(base - s, self.out(m, base) - out)
+        }
+        (big, room)
     }
     /// How shattered the rock is here: large sound panels, broken belts.
     fn broken(&self, p: P) -> f64 {
@@ -204,9 +228,11 @@ impl Cliff {
     pub fn solid(&self, p: P, fine: f64) -> Found {
         let s = self.level(p);
         let n = self.unit_at(s);
-        let big = self.deep(p, s, n);
+        let (big, room) = self.deep(p, s, n);
         let mut f = Found { distance: -big, kind: 0, key: 0, unit: n, bed: 0, deep: big };
         if big.abs() < 7. { f = self.wall(p, s, n, big, fine) } else { f.distance = -big + 5. * big.signum() }
+        // Never claim more room than there is up to the next block's side.
+        if f.distance > 0. { f.distance = f.distance.min((room - 2.).max(0.06 + 2. * fine)) }
         let ground = p[1] - self.debris(p[0], p[2]);
         let slack = 0.77 * ground;
         if slack >= 14. { f.distance = f.distance.min(slack - 12.); return f }
@@ -236,6 +262,9 @@ impl Cliff {
             // Most slabs still stand in line. The few that fell left a hole.
             let off = if scale == 0 { 0.5 * (draw(id, 1) - 0.5) - 4.2 * rise(h, 0.72, 1.) + 1.3 * rise(h, 0.14, 0.) }
                 else { 0.16 * (draw(id, 1) - 0.5) - (0.5 + 1.6 * weak) * rise(h, 0.7 - 0.25 * weak, 1.) };
+            let turn = |n: i64, by: f64| by * (draw(id, n) - 0.5);
+            let steep = if off < -0.4 { 2.6 } else { 1. };
+            let off = off + steep * (turn(5, 0.16) * (a - 0.5 * (a0 + a1)) + turn(6, 0.16) * (b - 0.5 * (b0 + b1)) + turn(7, 0.12) * (s - 0.5 * (s0 + s1)));
             return Piece { off, id, lo: [a0, b0, s0], hi: [a1, b1, s1], wear: 0.05, open: 0.09 * draw(id, 2) * draw(id, 3) * draw(id, 4), unit: 0, bed: l };
         }
         let n = self.unit_at(s);
@@ -258,7 +287,11 @@ impl Cliff {
         // Beds differ in strength, so each stands out or back as a whole.
         let bed = 0.16 * u.rock.bed_m.min(1.6) * (draw(kb, 4) - 0.6);
         let gone = 0.42 * weak * weak;
-        let off = bed + 0.03 * thick * (draw(id, 1) - 0.5) - if h < gone { thick * (0.25 + 0.75 * draw(id, 2)) } else { 0. };
+        let off = bed + 0.03 * thick * (draw(id, 1) - 0.5) - if h < gone {
+            // A block breaks out along a slanting face, seldom along a square one.
+            let t = |n: i64| 1.5 * (draw(id, n) - 0.5);
+            (thick * (0.15 + 0.55 * draw(id, 2)) + t(7) * (a - 0.5 * (a0 + a1)) + t(8) * (s - 0.5 * (s0 + s1))).max(0.)
+        } else { 0.05 * (draw(id, 7) - 0.5) * (a - 0.5 * (a0 + a1)) + 0.09 * (draw(id, 8) - 0.5) * (s - 0.5 * (s0 + s1)) };
         let wear = thick * (0.01 + 0.05 * draw(id, 5) * weak + 0.16 * u.rock.dissolves * draw(kb, 6));
         let open = thick.min(2.) * (0.012 + 0.06 * weak) * (draw(id, 6) - 0.45).max(0.);
         Piece { off, id, lo: [a0, b0, s0], hi: [a1, b1, s1], wear, open, unit: n, bed: l }
@@ -268,6 +301,15 @@ impl Cliff {
         let mut weak = self.broken(p);
         if self.units[n].lean > 0.4 { weak = 0.15 }
         let q = [p[0] * self.across[0][0] + p[2] * self.across[0][1], p[0] * self.across[1][0] + p[2] * self.across[1][1], s];
+        // Old strain bent the cracks. Each layer has its own lean, and a crack
+        // turns a little at every size.
+        let bend = |i: i64, size: f64| noise(child(k, 200 + i), [p[0] / size, p[1] / size, p[2] / size]);
+        let lean = 0.42 * noise(child(k, 210), [p[0] / 150., s / 34., p[2] / 150.]);
+        let q = [
+            q[0] + lean * (s - self.height_m * 0.5) * 0.25 + 1.5 * bend(0, 17.) + 0.34 * bend(1, 3.4) + 0.07 * bend(2, 0.7),
+            q[1] - 0.2 * lean * (s - self.height_m * 0.5) + 1.5 * bend(3, 19.) + 0.34 * bend(4, 3.9) + 0.07 * bend(5, 0.8),
+            q[2] + 0.75 * bend(6, 21.) + 0.2 * bend(7, 3.1) + 0.05 * bend(8, 0.6),
+        ];
         let own = [self.piece(0, q, weak), self.piece(1, q, weak), self.piece(2, q, weak)];
         let u = &self.units[own[2].unit];
         let sum = own[0].off + own[1].off + own[2].off;
@@ -291,7 +333,7 @@ impl Cliff {
             if o.open > fine * 0.3 { d = d.max((o.open - gap).min(o.open * 14. + d)) }
         }
         let mut best = Found { distance: d, kind: 0, key: own[2].id, unit: own[2].unit.max(n.min(own[2].unit)), bed: own[2].bed, deep: big };
-        if d.abs() > 1.2 { best.distance = d * 0.7; return best }
+        if d.abs() > 1.2 { best.distance = d * 0.62; return best }
         let kr = child(k, 61);
         let g = u.rock.grain_m;
         // Coarse waves of the break, then steps, then grain.
@@ -306,7 +348,7 @@ impl Cliff {
             let pit = noise(child(k, 64), [p[0] / 0.45, s / 0.3, p[2] / 0.45]) + 0.4 * noise(child(k, 65), [p[0] / 0.13, s / 0.1, p[2] / 0.13]);
             d += 0.2 * u.rock.dissolves * rise(pit, 0.25, 0.75) * rise(noise(child(k, 66), [p[0] / 11., s / 6., p[2] / 11.]), 0., 0.4);
         }
-        best.distance = d * 0.7;
+        best.distance = d * 0.62;
         best
     }
     /// Debris: many small pieces and few large ones, each a broken block.
@@ -345,6 +387,7 @@ impl Cliff {
                     }
                 }
             }
+            else { best.distance = best.distance.min(0.77 * ground - 0.65 * size) }
             size *= 0.56;
             class += 1;
         }

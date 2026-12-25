@@ -57,7 +57,13 @@ fn main() {
             let nb = unit([g([1., 0., 0.], broad), g([0., 1., 0.], broad), g([0., 0., 1.], broad)]);
             // Colour comes from the rock itself: its layer, its block, its grain.
             let u = if f.kind == 0 { f.unit } else { let k = if f.key == 0 { 3 } else { f.key }; (draw(k, 200) * c.units.len() as f64) as usize };
-            let base = tone[kind_of(u.min(c.units.len() - 1))];
+            // Layers grade into each other over a few beds.
+            let shift = 5. * noise(child(c.key, 90), [p[0] / 25., p[1] / 3., p[2] / 25.]) + 2.5 * noise(child(c.key, 91), [p[0] / 5., p[1] / 0.7, p[2] / 5.]);
+            let base = if f.kind == 0 {
+                let mut m = [0.; 3];
+                for (o, w) in [(-3., 0.25), (0., 0.5), (3., 0.25)] { let q = tone[kind_of(c.unit_at(p[1] + shift + o))]; for i in 0..3 { m[i] += w * q[i] } }
+                m
+            } else { tone[kind_of(u.min(c.units.len() - 1))] };
             let bed = draw(child(f.key, 1), 0);
             let layer = noise(child(c.key, 80), [p[0] / 60., p[1] / 0.9, p[2] / 60.]) + 0.7 * noise(child(c.key, 81), [p[0] / 90., p[1] / 5.5, p[2] / 90.]);
             let grain = rough(child(c.key, 82), p, 0.35, e, 0.72);
@@ -89,7 +95,7 @@ fn main() {
             let haze = 1. - 1. / (1. + t / 5200.);
             for i in 0..3 { col[i] = lerp(r[i] * (v * [3.1, 2.8, 2.35][i] + amb * [0.42, 0.56, 0.8][i] + warm * [1., 0.8, 0.6][i]), [0.55, 0.64, 0.76][i], haze) }
         }
-        for i in 0..3 { let x = col[i] * 0.5; let m = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14); out.push((m.clamp(0., 1.).powf(1. / 2.2) * 255.) as u8) }
+        for i in 0..3 { let x = col[i] * 0.42; let m = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14); out.push((m.clamp(0., 1.).powf(1. / 2.2) * 255.) as u8) }
     } out };
     // JOBS=1 keeps to one core. By default every core draws rows.
     let jobs = std::env::var("JOBS").ok().and_then(|j| j.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
