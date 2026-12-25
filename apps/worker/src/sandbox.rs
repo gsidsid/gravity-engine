@@ -516,6 +516,9 @@ struct Pilot {
     assist: bool,
     step_s: f64,
     rcs_kg: f64,
+    /// Angular acceleration that the air gives the craft, body axes.
+    #[serde(default)]
+    air_rad_s2: [f64; 3],
 }
 
 fn full_authority() -> f64 {
@@ -545,11 +548,14 @@ pub fn steer(input: &str) -> Result<String, String> {
         || !(0. ..=1.).contains(&p.authority)
         || !(0. ..=0.25).contains(&p.step_s)
         || !(0. ..=100.).contains(&p.rcs_kg)
+        || !p.air_rad_s2.iter().all(|x| x.abs() <= 1000.)
     {
         return Err("invalid steering quaternion, rates, axes, interval or propellant".into());
     }
     let mut pose = Rotation::from_quaternion(p.attitude_xyzw.into());
-    let mut omega = Vec3::from(p.omega_rad_s);
+    // Half of the push from the air acts before the jets and half after.
+    let push = Vec3::from(p.air_rad_s2) * (0.5 * p.step_s);
+    let mut omega = Vec3::from(p.omega_rad_s) + push;
     let mut fuel = p.rcs_kg;
     let mut impulse = Vec3::zeros();
     let mut left = p.step_s;
@@ -609,6 +615,7 @@ pub fn steer(input: &str) -> Result<String, String> {
     if left != 0. {
         return Err("steering interval did not advance".into());
     }
+    omega += push;
     pose.renormalize();
     let out = Attitude {
         attitude_xyzw: if p.step_s == 0. {
@@ -803,6 +810,26 @@ mod tests {
         p["axes"] = json!([0, 0, 0]);
         p["assist"] = json!(true);
         assert_eq!(rotate(&mut p)["omega_rad_s"], empty["omega_rad_s"]);
+    }
+
+    #[test]
+    fn the_air_turns_the_craft_and_assist_resists_it() {
+        let turn = |assist: bool, push: f64| {
+            let mut p = pilot();
+            p["axes"] = json!([0, 0, 0]);
+            p["assist"] = json!(assist);
+            p["step_s"] = json!(0.025);
+            p["air_rad_s2"] = json!([0, 0, push]);
+            for _ in 0..40 {
+                rotate(&mut p);
+            }
+            p["omega_rad_s"][2].as_f64().unwrap()
+        };
+        near(turn(false, 0.5), 0.5, 1e-12);
+        assert!(turn(true, 0.5).abs() < 0.01);
+        // More than the jets can hold.
+        assert!(turn(true, 4.) > 2.);
+        assert_eq!(turn(false, 0.), 0.);
     }
 
     #[test]
