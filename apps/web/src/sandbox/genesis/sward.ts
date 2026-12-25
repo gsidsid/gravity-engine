@@ -1,0 +1,490 @@
+import { at, bell, child, clamp, cos, draw, exp, fractal, mix, noise, pow, rise, sin, TAU, type Key, type P } from './exact.ts'
+import { flora, founder, individual, thrives, type Genome, type Species } from './genome.ts'
+import { founders } from './founders.ts'
+import { grow, palette, skin } from './grow.ts'
+import type { Place } from './matter.ts'
+import type { Tone } from './world.ts'
+
+// The living skin of the ground: grass and moss, one blade at a time. What
+// grows where follows from heat, moisture, soil, light and slope through the
+// same law as the trees. Every tuft, blade and moss leaf is addressed by the
+// square of ground it stands on, so tiles can be sown in any order.
+
+/** What the ground cover needs to know about a point. */
+export type Spot = Pick<Place, 'height' | 'slope' | 'sx' | 'sz' | 'kelvin' | 'moist' | 'soil' | 'light' | 'frozen' | 'pool' | 'sand' | 'fresh'> & {
+  /** Share of the ground that is loose stone or bare rock. */
+  stone: number
+  /** Share of the grains fine enough to stick and crack. */
+  clay: number
+  /** Leaves and wood that come down, as a share of a closed forest's fall. */
+  shed: number
+  /** Trodden, driven on or scoured: 0 none to 1 always. */
+  worn: number
+  /** Colour of the bare ground when dry. */
+  tone: Tone
+}
+export type Land = (x: number, z: number) => Spot
+
+/** Mosses are plants without roots: they drink through their leaves, live on
+ * a skin of soil or none, and leave the light to others. */
+const moss = founder({
+  height_m: 0.03, stout: 0.012, units: 6, stems: 40, leaf_m: 0.0034, leaves: 5, lean: 1.0, slim: 0.17, widest: 0.3, tip: 1.3, curl: 0.3, fold: 0.3,
+  green: 0.12, dark: 0.12, turned: 0.6, warm_k: 281, width_k: 20, wet: 0.72, shade: 0.98, root_m: 0.01, wood: 0.05,
+})
+/** Low plants that creep among grass and spread by runners. */
+const creeper = founder({
+  height_m: 0.06, stout: 0.012, units: 4, stems: 7, splay: 1.15, bare: 0.3, reach: 0.4, orders: 0, up: 0.75, seek: 0.6, kink: 0.25, weep: 0.05,
+  leaf_m: 0.021, leaves: 1.2, lean: 1.15, slim: 0.4, widest: 0.62, tip: 0.5, heart: 0.35, leaflets: 3, fan: 1, fold: 0.2, curl: 0.1, green: 0.45, dark: 0.45,
+  bloom: 0.1, petals: 9, petal_m: 0.005, hue: 0.95, warm_k: 283, width_k: 11, wet: 0.5, shade: 0.3, root_m: 0.05, wood: 0.1,
+})
+/** Leaves pressed to the ground around one root, out of reach of grazing. */
+const rosette = founder({
+  height_m: 0.035, stout: 0.05, units: 4, stems: 1, splay: 0.1, bare: 0, whorl: 0.1, reach: 0.05, orders: 0, up: 0.3, leaf_m: 0.085, leaves: 2.6, lean: 1.25, slim: 0.2, widest: 0.62, tip: 0.7,
+  lobes: 3, cut: 0.25, teeth: 6, bite: 0.05, fold: 0.18, curl: 0.35, ripple: 0.12, green: 0.4, dark: 0.35, turned: 0.6, warm_k: 283, width_k: 12, wet: 0.42, shade: 0.35, root_m: 0.08, wood: 0.1,
+})
+export type Turf = { key: Key; grasses: Species[]; mosses: Species[]; herbs: Species[]; hold: Map<string, Hold> }
+type Hold = { g: Genome; fresh: P; old: P }
+export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'creeper', 'moss']): Turf {
+  const line = (name: string, g: Genome, genera: number, each: number) => (allow.includes(name) ? flora(child(key, 61), { [name]: g }, [name], genera, each) : [])
+  return { key: child(key, 62), grasses: line('grass', founders.grass, 3, 3), herbs: [...line('herb', rosette, 2, 3), ...line('creeper', creeper, 1, 3)], mosses: line('moss', moss, 2, 2), hold: new Map() }
+}
+/** Genes of a species in this neighbourhood. They change over hundreds of
+ * metres, so one copy serves 16 m of ground. */
+function local(t: Turf, s: Species, x: number, z: number): Hold {
+  const i = Math.floor(x / 16),
+    j = Math.floor(z / 16)
+  const name = s.id + i + ',' + j
+  let h = t.hold.get(name)
+  if (!h) {
+    const g = individual(s, child(s.key, 999), (i + 0.5) * 16, (j + 0.5) * 16)
+    const c = palette(g, child(s.key, 998))
+    h = { g, fresh: c.leaf, old: c.old }
+    if (t.hold.size > 4000) t.hold.clear()
+    t.hold.set(name, h)
+  }
+  return h
+}
+
+/** Who holds the ground at a point. Neighbours of one species keep together,
+ * since they spread by roots and seed, so each has patches of many sizes. */
+export type Stand = { grass: number[]; grassy: number; moss: number[]; mossy: number; herb: number[]; herby: number }
+export function stand(t: Turf, s: Spot, x: number, z: number): Stand {
+  const patch = (k: Key, m: number) => fractal(k, x / m, 0.4, z / m, 3, 0.62)
+  const room = (1 - 0.9 * s.stone) * (1 - 0.85 * s.worn)
+  // Fallen leaves smother what is short, and trees drink first.
+  const under = 1 - 0.8 * rise(s.shed, 0.25, 0.9)
+  const gaps = rise(s.moist + 0.5 * damp(t, x, z), -0.06, 0.3)
+  let grassy = 0
+  const grass = t.grasses.map((q) => {
+    const v = thrives(q.genome, s) * exp(3.4 * patch(child(q.key, 77), 1.9))
+    grassy += v
+    return v
+  })
+  const cover = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room * under * gaps
+  let herby = 0
+  const herb = t.herbs.map((q) => {
+    const v = thrives(q.genome, s) * exp(4 * patch(child(q.key, 77), 1.1))
+    herby += v
+    return v
+  })
+  let mossy = 0
+  const wetter = { ...s, soil: Math.max(s.soil, 0.02), slope: s.slope * 0.4 }
+  const moss = t.mosses.map((q) => {
+    const v = thrives(q.genome, wetter) * exp(3 * patch(child(q.key, 77), 0.7))
+    mossy += v
+    return v
+  })
+  return {
+    grass, grassy: cover, herb, herby: clamp(0.9 * herby) * room * under * (0.3 + 0.7 * cover), moss,
+    // Moss takes what taller plants and litter leave open.
+    mossy: clamp(1 - exp(-1.6 * mossy)) * (1 - 0.75 * cover) * (1 - 0.7 * s.worn) * (1 - 0.7 * rise(s.shed, 0.4, 1)),
+  }
+}
+/** Pockets that hold more water and dung than the ground around them. */
+const damp = (t: Turf, x: number, z: number) => fractal(child(t.key, 3), x / 0.33, 0, z / 0.33, 3) + 0.6 * fractal(child(t.key, 4), x / 2.7, 0.4, z / 2.7, 3)
+function pick(shares: readonly number[], u: number) {
+  let sum = 0
+  for (const v of shares) sum += v
+  let left = u * sum
+  for (let i = 0; i < shares.length; i++) if ((left -= shares[i]) < 0) return i
+  return shares.length - 1
+}
+
+/** Moss grows as cushions that swell where they started first. Height of the
+ * living surface above the soil, 0 where there is none. */
+export function cushion(t: Turf, mossy: number, x: number, z: number) {
+  if (mossy < 0.03) return 0
+  const k = child(t.key, 8)
+  const edge = mossy * 1.25 + 0.55 * noise(k, x / 0.09, 0.5, z / 0.09) + 0.3 * noise(k, x / 0.031, 3.5, z / 0.031)
+  const here = rise(edge, 0.42, 0.6)
+  if (here <= 0) return 0
+  // Pillows run into each other, and each is lumpy itself.
+  const c = 0.075
+  let top = 0
+  const u = (x + 0.02 * noise(k, x / 0.035, 6.1, z / 0.035)) / c - 0.5,
+    v = (z + 0.02 * noise(k, x / 0.035, 9.4, z / 0.035)) / c - 0.5
+  const i = Math.floor(u),
+    j = Math.floor(v)
+  for (let a = 0; a < 2; a++)
+    for (let b = 0; b < 2; b++) {
+      const q = at(k, i + a, j + b)
+      const dx = i + a + draw(q, 0) - u - 0.5,
+        dz = j + b + draw(q, 1) - v - 0.5
+      const r = 0.28 + 0.22 * draw(q, 2)
+      const d = 1 - (dx * dx + dz * dz) / (r * r)
+      if (d > 0) top += r * c * 0.75 * d * (0.3 + 0.7 * draw(q, 3))
+    }
+  const lumps = 0.008 * fractal(child(k, 5), x / 0.022, 0.6, z / 0.022, 3)
+  return Math.max(0.0006, here * (0.0045 + (top + lumps) * rise(edge, 0.45, 0.9)))
+}
+
+/** One blade. Angles in radians, lengths in metres. */
+export type Leaf = {
+  x: number
+  y: number
+  z: number
+  /** Direction it leans to, and how far from upright at its foot. */
+  way: number
+  lean: number
+  /** Turn towards the ground, and sideways, from foot to tip. */
+  bend: number
+  veer: number
+  /** A break: where, and by how much it folds over. */
+  snap: number
+  drop: number
+  twist: number
+  length: number
+  width: number
+  /** 0 flat to 1 folded along the middle. */
+  fold: number
+  /** 0 leaf, 1 flowering stem, 2 scale or chip that is widest in the middle. */
+  kind: number
+  fresh: P
+  old: P
+  /** 0 green, 1 dead. Blades die from the tip down. */
+  age: number
+  /** Order in which blades give way as the view moves off, 0 stays longest. */
+  rank: number
+  own: number
+}
+
+export const tuft = 1 / 16
+export const shoot = 1 / 288
+
+/** Share of blades kept where the smallest visible length is `fine`. What
+ * stays grows wider by the same factor, so the ground stays as covered. */
+export const kept = (width: number, fine: number) => clamp((width * 1.6) / Math.max(1e-9, fine), 0.012, 1)
+
+export type Surface = (x: number, z: number) => number
+/** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
+export function* grass(t: Turf, land: Land, floor: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number): Generator<Leaf> {
+  const k0 = child(t.key, 1)
+  for (let j = j0; j < j1; j++)
+    for (let i = i0; i < i1; i++) {
+      const k = at(k0, i, j)
+      const x = (i + draw(k, 0)) * tuft,
+        z = (j + draw(k, 1)) * tuft
+      const s = land(x, z)
+      const who = stand(t, s, x, z)
+      const f = fine(x, z)
+      const grows = draw(k, 2) < who.grassy
+      const n = pick(who.grass, draw(k, 3))
+      const sp = t.grasses[n]
+      if (!sp) return
+      const h = local(t, sp, x, z)
+      const g = h.g
+      // Rich, moist ground grows long blades, wear and drought keep them short.
+      const vigour = clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 0.95 * damp(t, x, z)) * (1 - 0.6 * s.worn)
+      const dry = clamp(1.05 - 1.5 * s.moist - 0.6 * damp(t, x, z) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3)) * (0.45 + 0.55 * g.turned)
+      const long = 0.5 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
+      const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
+      const share = kept(wide0, f)
+      const swell = Math.min(9, 1 / share)
+      const hue = 1 + 0.16 * bell(k, 5)
+      const rich = 0.5 + 0.5 * noise(child(t.key, 7), x / 2.3, 0, z / 2.3)
+      const fresh: P = [h.fresh[0] * hue * mix(1.3, 0.85, rich), h.fresh[1] * mix(1.12, 0.92, rich), h.fresh[2] * mix(0.9, 1.1, rich)]
+      const straw: P = [0.56, 0.44, 0.26]
+      if (grows) {
+        const many = Math.round(clamp(g.stems * (0.35 + 0.65 * vigour) * mix(0.6, 1.3, draw(k, 6)), 5, 34))
+        const wide = tuft * (0.18 + 0.35 * draw(k, 7))
+        const way0 = TAU * draw(k, 8)
+        for (let m = 0; m < many; m++) {
+          const q = child(k, 100 + m)
+          const rank = draw(q, 0)
+          if (rank >= share) continue
+          const stem = m === 0 && draw(k, 9) < g.bloom * vigour * 0.9
+          const from = TAU * draw(q, 1),
+            r = Math.sqrt(draw(q, 2))
+          const bx = x + wide * r * cos(from),
+            bz = z + wide * r * sin(from)
+          const dead = draw(q, 3) < 0.08 + 0.42 * dry
+          const age = dead ? 0.75 + 0.25 * draw(q, 4) : clamp(0.55 * dry * draw(q, 4) + 0.12 * draw(q, 5))
+          const length = stem ? long * (1.35 + 0.5 * draw(q, 6)) : long * mix(0.35, 1.2, pow(draw(q, 6), 0.7))
+          const broken = draw(q, 7) < (dead ? 0.4 : 0.09)
+          yield {
+            x: bx, y: floor(bx, bz) - 0.002, z: bz,
+            way: mix(way0, from, 0.86) + 0.55 * bell(q, 8),
+            lean: stem ? 0.12 * bell(q, 9) : (g.splay + 0.6 * s.worn + 0.35 * (1 - vigour)) * (0.15 + 1.15 * r) + 0.17 * bell(q, 9) + (dead ? 0.35 : 0),
+            bend: stem ? 0.25 : (0.1 + 1.5 * g.curl * draw(q, 10) + 1.0 * g.weep * rise(length, 0.06, 0.3)) * (0.35 + 1.1 * draw(q, 11)),
+            veer: 0.5 * bell(q, 12),
+            snap: 0.25 + 0.6 * draw(q, 13), drop: broken ? 0.8 + 1.2 * draw(q, 14) : 0,
+            twist: 1.1 * bell(q, 15), length,
+            width: (stem ? 0.0016 : wide0 * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
+            fold: clamp(g.fold + 0.2 * bell(q, 17)), kind: stem ? 1 : 0,
+            fresh, old: [straw[0] * (0.75 + 0.5 * draw(q, 18)), straw[1] * (0.72 + 0.5 * draw(q, 18)), straw[2] * (0.65 + 0.55 * draw(q, 19))],
+            age, rank, own: draw(q, 20),
+          }
+        }
+      }
+      // Thatch: last year's blades, flat on the ground until they rot. Dry
+      // ground keeps them for years.
+      const lies = who.grassy * 5 + 70 * dry * rise(who.grassy + 0.25 + 0.9 * patchy(t, x, z), 0.05, 0.6) * (1 - 0.5 * s.worn)
+      const count = Math.floor(lies * (0.5 + draw(k, 10)) + draw(k, 11))
+      for (let m = 0; m < count; m++) {
+        const q = child(k, 400 + m)
+        const rank = draw(q, 0)
+        if (rank >= share) continue
+        const bx = (i + draw(q, 1)) * tuft,
+          bz = (j + draw(q, 2)) * tuft
+        const rot = pow(draw(q, 3), 1.5)
+        const shade = 0.55 + 0.6 * draw(q, 4)
+        yield {
+          x: bx, y: floor(bx, bz) + 0.0008 + 0.005 * draw(q, 5) * Math.min(1, lies / 12), z: bz,
+          // Blades that fell together lie roughly together.
+          way: TAU * noise(child(t.key, 9), x / 0.23, 0, z / 0.23) * 1.4 + 0.9 * bell(q, 6),
+          lean: 1.5 + 0.09 * bell(q, 7), bend: 0.12 * bell(q, 8), veer: 0.5 * bell(q, 9),
+          snap: draw(q, 10), drop: 0, twist: 1.6 * bell(q, 11),
+          length: long * mix(0.12, 0.7, draw(q, 12)) + 0.012, width: Math.max(0.0016, wide0) * (0.6 + 0.8 * draw(q, 13)) * swell, fold: 0.5 * draw(q, 14), kind: 0,
+          fresh, old: [mix(straw[0], 0.17, rot) * shade, mix(straw[1], 0.125, rot) * shade, mix(straw[2], 0.08, rot) * shade],
+          age: 1, rank, own: draw(q, 15),
+        }
+      }
+    }
+}
+const patchy = (t: Turf, x: number, z: number) => fractal(child(t.key, 10), x / 0.7, 0, z / 0.7, 3)
+
+export const plot = 1 / 7
+export type Flora = { positions: number[]; normals: number[]; indices: number[]; part: number[]; along: number[]; tones: number[]; kinds: number[] }
+/** Broad-leaved plants between the grass, grown by the same rules as trees. */
+export function herbs(t: Turf, land: Land, floor: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number): Flora {
+  const out: Flora = { positions: [], normals: [], indices: [], part: [], along: [], tones: [], kinds: [] }
+  const k0 = child(t.key, 13)
+  for (let j = j0; j < j1; j++)
+    for (let i = i0; i < i1; i++) {
+      const k = at(k0, i, j)
+      const x = (i + draw(k, 0)) * plot,
+        z = (j + draw(k, 1)) * plot
+      const f = fine(x, z)
+      const s = land(x, z)
+      const who = stand(t, s, x, z)
+      if (draw(k, 2) >= who.herby * 0.5) continue
+      const sp = t.herbs[pick(who.herb, draw(k, 3))]
+      const share = clamp(0.03 / Math.max(1e-6, f * 4))
+      if (!sp || draw(k, 5) >= share) continue
+      const h = local(t, sp, x, z)
+      const vigour = clamp(0.35 + 0.6 * s.moist + 0.5 * noise(child(t.key, 5), x / 0.8, 0, z / 0.8)) * (1 - 0.5 * s.worn)
+      const size = mix(0.4, 1.15, vigour * draw(k, 6)) / Math.sqrt(share)
+      const g = { ...h.g, leaf_m: h.g.leaf_m * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)), bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0 }
+      const p = grow(g, k, { toLight: [0.1, 0.98, 0.1], light: s.light, wind: [0.2, 0, 0.1], gravity: 9.81, age: 0.6, vigour }, Math.max(0.012, g.height_m * size))
+      const one = skin(p, { sides: 4, rows: f < 0.0005 ? 12 : f < 0.0012 ? 7 : 3, wide: f < 0.0005 ? 2 : 1, bark: false })
+      const ink = palette(g, k)
+      const first = out.positions.length / 3
+      const y = floor(x, z) - 0.001
+      for (let v = 0; v < one.positions.length; v += 3) {
+        const px = x + one.positions[v],
+          pz = z + one.positions[v + 2]
+        out.positions.push(px, Math.max(y + one.positions[v + 1], floor(px, pz) + 0.0008), pz)
+        const e = (v / 3) * 4,
+          kind = one.part[e],
+          lit = one.part[e + 1]
+        const old = one.part[e + 2] * one.part[e + 2]
+        for (let c = 0; c < 3; c++) out.tones.push((kind === 1 ? mix(ink.leaf[c], ink.old[c], old) : kind === 3 ? ink.petal[c] : mix(ink.leaf[c], [0.2, 0.09, 0.05][c], 0.5)) * lit)
+        out.kinds.push(kind === 1 || kind === 3 ? 1 : 0)
+      }
+      for (const v of one.normals) out.normals.push(v)
+      for (const v of one.part) out.part.push(v)
+      for (let v = 0; v < (one.along?.length ?? 0); v += 2) out.along.push(first + one.along![v], one.along![v + 1])
+      for (const v of one.indices) out.indices.push(first + v)
+    }
+  return out
+}
+
+/** Moss leaves of the squares i0..i1, j0..j1 (each `shoot` wide). `high`
+ * is the depth of the living surface above the soil. */
+export function* mosses(t: Turf, land: Land, high: Surface, floor: Surface, i0: number, j0: number, i1: number, j1: number, fine: (x: number, z: number) => number): Generator<Leaf> {
+  const k0 = child(t.key, 2)
+  for (let j = j0; j < j1; j++)
+    for (let i = i0; i < i1; i++) {
+      const k = at(k0, i, j)
+      const x = (i + draw(k, 0)) * shoot,
+        z = (j + draw(k, 1)) * shoot
+      const deep = high(x, z)
+      if (deep <= 0.0008) continue
+      const share = kept(0.0016, fine(x, z))
+      const rank = draw(k, 2)
+      if (rank >= share) continue
+      const s = land(x, z)
+      const n = pick(stand(t, s, x, z).moss, 0.5 + 0.35 * noise(child(t.key, 12), x / 0.12, 0, z / 0.12))
+      const h = local(t, t.mosses[n], x, z)
+      const swell = Math.min(5, 1 / Math.sqrt(share))
+      // Dry moss folds its leaves to the stem and turns brown at the tips.
+      const wet = rise(s.moist, 0.25, 0.6)
+      const y = floor(x, z)
+      const lit = 0.95 + 0.75 * rise(deep, 0.004, 0.02) + 0.2 * bell(k, 3)
+      const fresh: P = [h.fresh[0] * lit * mix(1.5, 1.05, wet), h.fresh[1] * lit, h.fresh[2] * lit * 0.7]
+      const star = 5 + Math.floor(3 * draw(k, 4))
+      const turnBy = TAU * draw(k, 5)
+      const tilt = 0.3 * bell(k, 6)
+      for (let m = 0; m < star; m++) {
+        const q = child(k, 10 + m)
+        const inner = m % 2
+        yield {
+          x, y: y + 0.0014 * draw(k, 7) + inner * 0.0006, z, way: turnBy + (TAU * m) / star + 0.25 * bell(q, 0),
+          lean: mix(0.35, inner ? 0.7 : 1.1, wet) + tilt * cos((TAU * m) / star) + 0.12 * bell(q, 1), bend: mix(-0.3, 0.55, wet), veer: 0, snap: 1, drop: 0, twist: 0.2 * bell(q, 2),
+          length: h.g.leaf_m * (0.8 + 0.5 * draw(q, 3)) * swell, width: h.g.leaf_m * 0.42 * (0.8 + 0.4 * draw(q, 4)) * swell, fold: 0.4, kind: 2,
+          fresh, old: [0.2, 0.13, 0.04], age: clamp((1 - wet) * 0.5 + 0.25 * draw(q, 5) * draw(k, 8)), rank, own: draw(q, 6),
+        }
+      }
+    }
+}
+
+/** Half width along a blade, as a share of its width. */
+export function profile(kind: number, t: number, own: number) {
+  if (kind === 1) return t < 0.74 ? 0.5 : 0.5 + 1.9 * sin(clamp((t - 0.74) / 0.26) * 3.1416) * (0.65 + 0.35 * sin(t * 160 + own * 6))
+  if (kind === 2) return 0.5 * Math.sqrt(Math.max(0, 4 * t * (1 - t))) * (1.25 - 0.5 * t) + 0.04 * (1 - t)
+  return 0.5 * (0.62 + 0.38 * rise(t, 0, 0.3)) * Math.sqrt(Math.max(0, 1 - t * t * t)) * (1 - 0.35 * t)
+}
+/** Air and burden on a blade: `push` is `airBend` of the shared airflow, at
+ * most 1 long. `load` is 0 to 1 of what the blade can carry upright. */
+export type Strain = { push: P; load: number }
+export const calm: Strain = { push: [0, 0, 0], load: 0 }
+
+/** Middle line of a blade: a walk of equal steps, so wind and snow bend it
+ * and never stretch it. The vertex shader takes the same steps. */
+export function trail(b: Leaf, rows: number, strain: Strain, low: Surface) {
+  const points: P[] = [[b.x, b.y, b.z]],
+    along: P[] = []
+  const step = b.length / rows
+  // Short stiff blades give way less than long ones.
+  const give = 2.4 * clamp(b.length / 0.12, 0.12, 1.2)
+  let [x, y, z] = points[0]
+  const [px, py, pz] = strain.push
+  for (let i = 0; i < rows; i++) {
+    const t = (i + 0.5) / rows
+    const down = b.lean + b.bend * t * (0.5 + 0.5 * t) + b.drop * rise(t, b.snap - 0.06, b.snap + 0.06) + 1.5 * strain.load * t
+    const way = b.way + b.veer * t
+    const s = sin(down)
+    let dx = cos(way) * s + px * give * (0.3 + t),
+      dy = cos(down) + (py - 0.5 * Math.sqrt(px * px + pz * pz)) * give * (0.3 + t) * 0.6,
+      dz = sin(way) * s + pz * give * (0.3 + t)
+    const l = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-9)
+    dx *= l
+    dy *= l
+    dz *= l
+    const floor = low(x + dx * step, z + dz * step) + 0.0006 + 0.004 * b.own * t
+    const to = Math.max(y + dy * step, floor)
+    const rise_ = (to - y) / step
+    const flat = Math.sqrt(Math.max(0.02, 1 - Math.min(0.98, rise_ * rise_)) / Math.max(1e-6, dx * dx + dz * dz))
+    if (to > y + dy * step) {
+      dx *= flat
+      dz *= flat
+      dy = rise_
+    }
+    x += dx * step
+    y = to
+    z += dz * step
+    along.push([dx, dy, dz])
+    points.push([x, y, z])
+  }
+  return { points, along }
+}
+export type Mesh = { positions: number[]; normals: number[]; indices: number[]; tones: number[] }
+export const mesh = (): Mesh => ({ positions: [], normals: [], indices: [], tones: [] })
+/** Colour along a blade: pale at the sheath, dead from the tip inwards. */
+export function dye(b: Leaf, t: number, out: P) {
+  const dead = b.age >= 1 ? 1 : clamp((t - (1.12 - 1.25 * b.age)) * 5) * clamp(b.age * 6)
+  const foot = b.kind === 2 ? 0 : (1 - rise(t, 0, 0.22)) * 0.55
+  for (let k = 0; k < 3; k++) {
+    const live = mix(b.fresh[k] * (b.kind === 2 ? 0.55 + 0.75 * t : 0.82 + 0.3 * t), [0.24, 0.24, 0.12][k], foot * 0.6)
+    out[k] = mix(live, b.old[k], b.kind === 1 ? clamp(0.45 + dead) : dead)
+  }
+  return out
+}
+/** Adds one blade as a strip. `wide` 1 gives it a middle rib, else it is flat.
+ * `cap` is the depth of snow or dust that lies on what faces up. */
+export function strip(out: Mesh, b: Leaf, rows: number, wide: number, strain: Strain, low: Surface, cap = 0, capTone: Tone = [0.8, 0.83, 0.88]) {
+  const { points, along } = trail(b, rows, strain, low)
+  const tone: P = [0, 0, 0]
+  const cols = wide ? 3 : 2
+  const first = out.positions.length / 3
+  for (let r = 0; r <= rows; r++) {
+    const t = r / rows,
+      p = points[r]
+    const a = along[Math.max(0, r - 1)],
+      c = along[Math.min(rows - 1, r)]
+    let ax = a[0] + c[0],
+      ay = a[1] + c[1],
+      az = a[2] + c[2]
+    let l = 1 / Math.sqrt(ax * ax + ay * ay + az * az + 1e-12)
+    ax *= l
+    ay *= l
+    az *= l
+    // Side: level, then turned about the blade by its twist.
+    const w = b.way + b.veer * t
+    let sx = -sin(w),
+      sy = 0,
+      sz = cos(w)
+    const k = sx * ax + sz * az
+    sx -= ax * k
+    sy -= ay * k
+    sz -= az * k
+    l = 1 / Math.sqrt(sx * sx + sy * sy + sz * sz + 1e-12)
+    sx *= l
+    sy *= l
+    sz *= l
+    const turned = b.twist * (0.25 + t) * (b.lean > 1.3 ? 0.35 : 1),
+      cc = cos(turned),
+      ss = sin(turned)
+    let nx = ay * sz - az * sy,
+      ny = az * sx - ax * sz,
+      nz = ax * sy - ay * sx
+    if (ny < 0) {
+      nx = -nx
+      ny = -ny
+      nz = -nz
+    }
+    const ux = sx * cc + nx * ss,
+      uy = sy * cc + ny * ss,
+      uz = sz * cc + nz * ss
+    nx = nx * cc - sx * ss
+    ny = ny * cc - sy * ss
+    nz = nz * cc - sz * ss
+    const half = Math.max(0.00004, b.width * profile(b.kind, t, b.own))
+    dye(b, t, tone)
+    const lies = cap > 0 ? clamp(1.6 * Math.abs(ny) - 0.35) * rise(t, 0.05, 0.3) : 0
+    for (let c2 = 0; c2 < cols; c2++) {
+      const e = wide ? c2 - 1 : c2 * 2 - 1
+      const up = b.fold * 0.55 * Math.abs(e) * half + (e === 0 ? lies * Math.min(cap, half * 1.7) : 0)
+      const swell = cap > 0 ? 1 + lies * 0.35 : 1
+      out.positions.push(p[0] + ux * e * half * swell + nx * up, p[1] + uy * e * half * swell + ny * up, p[2] + uz * e * half * swell + nz * up)
+      // Rounded normals stand for the curve across a blade.
+      const q = e * (lies > 0.3 ? 0.9 : -(0.25 + 0.5 * b.fold))
+      const m = 1 / Math.sqrt(1 + q * q)
+      out.normals.push((nx + ux * q) * m, (ny + uy * q) * m, (nz + uz * q) * m)
+      const rib = e === 0 ? 1.12 : 0.96
+      for (let v = 0; v < 3; v++) out.tones.push(mix(tone[v] * rib, capTone[v], lies))
+    }
+    if (r)
+      for (let c2 = 0; c2 < cols - 1; c2++) {
+        const q = first + r * cols + c2
+        out.indices.push(q, q + 1, q - cols, q + 1, q - cols + 1, q - cols)
+      }
+  }
+}
+/** Rows a blade needs so that no corner shows at a visible length of `fine`. */
+export const rowsFor = (b: Leaf, fine: number) => {
+  if (b.kind === 2) return b.length < fine * 5 ? 2 : 3
+  if (b.kind === 1) return b.length < fine * 60 ? 5 : 16
+  const turn = Math.abs(b.bend) + b.drop + Math.abs(b.veer) * 0.6 + 0.4
+  return Math.max(2, Math.min(9, Math.ceil(Math.sqrt((b.length * turn) / (8 * Math.max(fine, 1e-5))) * 1.3)))
+}
