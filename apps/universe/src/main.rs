@@ -20,6 +20,9 @@ World
   --world NAME            World to open or create [local]
   --profile NAME          fleet, physical or mixed [fleet]
   --blueprint FILE        Authored world, needs --profile physical
+  --damage                Hits and heat wear ships down part by part, instead of
+                          one failure for the whole ship. Needs --profile physical
+                          or mixed. The world must have been created with it.
   --actors N              Pilots the world has room for [2]
   --isolated              Pilots control their own craft only
   --verify                Replay the whole journal, report and exit
@@ -83,6 +86,49 @@ fn announce(mut line: serde_json::Value, listeners: &Listeners, settings: &Setti
     Ok(())
 }
 
+/// Everything that starts a combined world, whatever its rules.
+#[cfg(feature = "physical")]
+struct Run {
+    key: Key,
+    name: String,
+    /// Read the world and exit. True replays the whole journal.
+    read_only: Option<bool>,
+    pilots: (IpAddr, u16),
+    operator: Option<(IpAddr, u16)>,
+    settings: Settings,
+}
+#[cfg(feature = "physical")]
+impl Run {
+    async fn combined<W, A>(
+        self,
+        adapter: A,
+        initial: impl FnOnce() -> Result<gravity_authority::Domain<gravity_coupling::Space<W>>>,
+    ) -> Result<()>
+    where
+        W: gravity_coupling::damage::Wear,
+        A: gravity_transport::Adapter<Simulation = gravity_coupling::Space<W>>,
+    {
+        use gravity_universe::physical::report;
+        let (rules, name, settings) = (adapter.rules(), self.name, self.settings);
+        let pool = connect().await?;
+        if let Some(full) = self.read_only {
+            let (d, audit) = gravity_store::inspect(&pool, &self.key, rules, full).await?;
+            println!("{}", json!({"history":audit,"balance":report::<W>(&d)?}));
+            return Ok(());
+        }
+        let listeners = bind(self.pilots, self.operator).await?;
+        let journal = Journal::acquire(pool, self.key, rules, initial()?).await?;
+        announce(
+            json!({"world":name,"domain":DOMAIN,"tick":journal.state().tick,
+            "at_us":journal.state().now.to_string(),"fence":journal.fence(),"actors":settings.actors,"rules":rules,
+            "content":adapter.content(),"balance":report(journal.state())?}),
+            &listeners,
+            &settings,
+        )?;
+        server::run(listeners, journal, adapter, settings).await
+    }
+}
+
 #[tokio::main(worker_threads = 3)]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -103,6 +149,7 @@ async fn main() -> Result<()> {
     let mut inspect = false;
     let mut blueprint = None;
     let mut explicit_actors = false;
+    let mut damage = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--recover-stalls" => settings.recover_stalls = true,
@@ -120,6 +167,7 @@ async fn main() -> Result<()> {
             "--operator-listen" => {
                 operator_listen = Some(value(&mut args, "--operator-listen")?.parse::<IpAddr>()?)
             }
+            "--damage" => damage = true,
             "--isolated" => access = Access::Isolated,
             "--actors" => {
                 settings.actors = args.next().unwrap_or_default().parse()?;
@@ -153,6 +201,10 @@ async fn main() -> Result<()> {
         blueprint.is_none() || profile == "physical",
         "--blueprint requires --profile physical"
     );
+    ensure!(
+        !damage || profile != "fleet",
+        "--damage requires --profile physical or mixed"
+    );
     let _ = explicit_actors;
     ensure!(
         operator_listen.is_none() || operator_port.is_some(),
@@ -171,15 +223,12 @@ async fn main() -> Result<()> {
         settings.check(listen, operator.map(|(ip, _)| ip))?;
     }
     let key = Key::new(&world, DOMAIN)?;
-    let pool = connect().await?;
     if profile != "fleet" {
         #[cfg(not(feature = "physical"))]
         bail!("build with --features physical to start a combined profile");
         #[cfg(feature = "physical")]
         {
-            use gravity_coupling::Physical;
-            use gravity_transport::Adapter;
-            use gravity_universe::physical::{Combined, report};
+            use gravity_universe::physical::{Combined, Worn};
             ensure!(
                 matches!(profile.as_str(), "physical" | "mixed"),
                 "unsupported profile"
@@ -205,34 +254,30 @@ async fn main() -> Result<()> {
             } else {
                 (Combined::new(profile == "mixed"), None)
             };
-            if verify || inspect {
-                let (d, audit) =
-                    gravity_store::inspect::<Physical>(&pool, &key, adapter.rules(), verify)
-                        .await?;
-                println!("{}", json!({"history":audit,"balance":report(&d)?}));
-                return Ok(());
-            }
-            let listeners = bind((listen, port), operator).await?;
-            let journal = Journal::acquire(
-                pool,
+            let actors = settings.actors;
+            let content = adapter.clone();
+            let world_id = world;
+            let world = move || match genesis {
+                Some(d) => Ok(d),
+                None => content.model(actors, access),
+            };
+            let run = Run {
                 key,
-                adapter.rules(),
-                match genesis {
-                    Some(d) => d,
-                    None => adapter.model(settings.actors, access)?,
-                },
-            )
-            .await?;
-            announce(
-                json!({"world":world,"domain":DOMAIN,"tick":journal.state().tick,
-                "at_us":journal.state().now.to_string(),"fence":journal.fence(),"actors":settings.actors,"rules":adapter.rules(),
-                "content":adapter.content(),"balance":report(journal.state())?}),
-                &listeners,
-                &settings,
-            )?;
-            return server::run(listeners, journal, adapter, settings).await;
+                name: world_id,
+                read_only: (verify || inspect).then_some(verify),
+                pilots: (listen, port),
+                operator,
+                settings,
+            };
+            return if damage {
+                run.combined(Worn::new(adapter), || Worn::initial(world()?))
+                    .await
+            } else {
+                run.combined(adapter, world).await
+            };
         }
     }
+    let pool = connect().await?;
     if verify || inspect {
         let (_, report) = gravity_store::inspect::<Fleet>(&pool, &key, RULES, verify).await?;
         println!("{}", serde_json::to_string(&report)?);
