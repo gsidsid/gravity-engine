@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A slow world starts again in about a second.** The server saves an extra checkpoint once the ticks since the last one took a second to compute, and deletes it at the next one. Before, a restart could take as long as the slow part itself.
+- **To upgrade an existing installation**, run the new `gravity-migrate` and then apply [`deploy/grants.sql`](deploy/grants.sql) again before the first start. The server's role now has to delete from `gravity.cuts`, and the server refuses to start without that right. The Compose file does both by itself.
+
 ## 0.1.0, first public version (25 December 2026)
 
 Gravity Engine simulates vehicles, stations and worlds in space. It is a Rust workspace that runs without graphics. The same simulation code runs in a program on your computer, in a multiplayer server and in a web browser. You can stop a simulation, save it, restore it and replay it. Most parts are optional, so you can use only what you need.
