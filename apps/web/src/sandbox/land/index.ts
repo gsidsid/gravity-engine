@@ -273,6 +273,13 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
       material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
   }
   const last = new Vector3()
+  // For picture tests: the drawn ground, coarse until the fine tiles arrive.
+  if (import.meta.env.DEV)
+    Object.assign(globalThis, {
+      __tiles: () => tiles?.stats,
+      __ground: (x: number, z: number) =>
+        tiles?.height(x, z) ?? geometry.position[3 * (locate(data.axis, z) * n + locate(data.axis, x)) + 1],
+    })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
@@ -307,7 +314,6 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     /** Choose tiles for a camera in site metres. */
     follow(eye: Vector3) {
       tiles?.update(eye)
-      // Lens tool only, not for merging.
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
     get tiles() {
