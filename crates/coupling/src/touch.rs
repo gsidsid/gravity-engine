@@ -41,8 +41,9 @@ pub struct Primary {
     pub mu_m3_s2: f64,
     pub radius_m: f64,
 }
-/// One craft as far as contact is concerned. Craft of several regions can be compared
-/// after [`Region::sees`] has brought them to one time.
+/// One craft as far as contact is concerned. To compare craft of several regions, bring
+/// them to one time with [`Way::body`], as if they already shared a clock. A view for a
+/// pilot, such as [`Region::sees`], is not meant for this.
 #[derive(Clone, Copy, Debug)]
 pub struct Craft {
     pub id: u64,
@@ -479,7 +480,7 @@ pub struct Load {
 pub struct Rules {
     /// The time a tick may take before its region slows.
     pub tick_us: f64,
-    /// How long a craft has to be out of everyone's reach before it returns to the sky.
+    /// How long a group has to be fit to return before it returns to the sky.
     pub wait_us: i64,
 }
 /// What one decision leaves for the next.
@@ -487,14 +488,14 @@ pub struct Rules {
 pub struct Memory {
     /// Measured over estimated time.
     pub scale: f64,
-    /// Since when each craft outside the sky has been alone.
-    pub alone_us: BTreeMap<u64, i64>,
+    /// Since when the group of each craft outside the sky has been fit to return.
+    pub ready_us: BTreeMap<u64, i64>,
 }
 impl Default for Memory {
     fn default() -> Self {
         Self {
             scale: 1.,
-            alone_us: BTreeMap::new(),
+            ready_us: BTreeMap::new(),
         }
     }
 }
@@ -513,8 +514,10 @@ pub enum Order {
 /// - A group leaves the sky when the time measured there, and what the contacts to come
 ///   would add, no longer fits in a tick. The most expensive leave first. Groups that fit
 ///   in one tick together share a region.
-/// - A craft returns after it has been alone for a while. So a group on the edge moves at
-///   most once in that time.
+/// - A group is fit to return when it is not in contact and would fit in half of the time
+///   that the sky has left, even if all of it touched. A craft alone always is. It returns
+///   after it has been fit for a while. So a group on the edge moves at most once in that
+///   time, and one that flies on in formation gets back to the time of the universe.
 /// - A craft in contact never moves. One in none of the regions is on its way, and its
 ///   group waits for it.
 ///
@@ -549,12 +552,12 @@ pub fn decide(
     }
     let mut next = Memory {
         scale: memory.scale,
-        alone_us: BTreeMap::new(),
+        ready_us: BTreeMap::new(),
     };
     let mut orders = vec![];
     let mut back = BTreeMap::<&String, Vec<u64>>::new();
     let mut estimate = BTreeMap::<Option<&String>, f64>::new();
-    let mut above = vec![];
+    let (mut above, mut below) = (vec![], vec![]);
     for g in groups {
         let mut parts = BTreeMap::<Option<&String>, Vec<u64>>::new();
         let places: Option<Vec<_>> = g.ids.iter().map(|id| place.get(id).copied()).collect();
@@ -567,14 +570,7 @@ pub fn decide(
             *estimate.entry(at).or_default() += g.now_us;
             match at {
                 None => above.push(g),
-                Some(region) if g.ids.len() == 1 && !g.in_contact() => {
-                    let id = g.ids[0];
-                    let since = *memory.alone_us.get(&id).unwrap_or(&now_us);
-                    if now_us.saturating_sub(since) >= rules.wait_us {
-                        back.entry(region).or_default().push(id);
-                    }
-                    next.alone_us.insert(id, since);
-                }
+                Some(region) if !g.in_contact() => below.push((region, g)),
                 Some(_) => {}
             }
             continue;
@@ -631,6 +627,24 @@ pub fn decide(
             ids.extend(&g.ids);
         } else {
             fresh.push((cost(g), g.ids.clone()));
+        }
+    }
+    // Whoever returns takes from what the sky has left, the cheapest first.
+    let mut left = rules.tick_us - sum;
+    let half = left / 2.;
+    below.sort_by(|a, b| a.1.touching_us.total_cmp(&b.1.touching_us));
+    for (region, g) in below {
+        let alone = g.ids.len() == 1;
+        if !alone && cost(g) > half {
+            continue;
+        }
+        let known = |id| memory.ready_us.get(id).copied().unwrap_or(now_us);
+        let since = g.ids.iter().map(known).max().unwrap_or(now_us);
+        next.ready_us.extend(g.ids.iter().map(|&id| (id, since)));
+        let waited = now_us.saturating_sub(since) >= rules.wait_us;
+        if waited && (alone || cost(g) <= left / 2.) {
+            left -= cost(g);
+            back.entry(region).or_default().extend(&g.ids);
         }
     }
     let sorted = |mut ids: Vec<u64>| {

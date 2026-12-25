@@ -529,6 +529,48 @@ fn a_group_on_the_edge_does_not_go_back_and_forth() {
     // In at once, and out after three quiet seconds.
     assert_eq!(moves, [0, 62_900_000]);
 }
+/// Three craft that fly on side by side after a fight, always within reach.
+#[test]
+fn a_formation_returns_when_the_sky_has_room() {
+    let regions: BTreeMap<_, _> = [("a".into(), load([1, 2, 3], 1_000.))].into();
+    let formation = |held: &[u64], cost| [pack(&[1, 2, 3], held, 10., cost)];
+    let run = |groups: &dyn Fn(i64) -> [Group; 1], sky_us| {
+        let mut memory = Memory::default();
+        (0..20).find_map(|k| {
+            let (sky, now_us) = (load([], sky_us), k * 1_000_000);
+            let (next, orders) =
+                decide(&memory, now_us, &sky, &regions, &groups(k), &RULES).unwrap();
+            memory = next;
+            assert!(orders.is_empty() || orders == [merge("a", &[1, 2, 3])]);
+            (!orders.is_empty()).then_some(k)
+        })
+    };
+    // Three quiet seconds, counted from the end of the last contact.
+    assert_eq!(run(&|_| formation(&[], 5_000.), 5_000.), Some(3));
+    let until_five = |k| formation(if k < 5 { &[2] } else { &[] }, 5_000.);
+    assert_eq!(run(&until_five, 5_000.), Some(8));
+    // It would fit in what is left, but not in half of it.
+    assert_eq!(run(&|_| formation(&[], 7_000.), 5_000.), None);
+    assert_eq!(run(&|_| formation(&[], 5_000.), 30_000.), None);
+    // A look at which it does not fit starts the wait again.
+    let once = |k| formation(&[], if k == 2 { 7_000. } else { 5_000. });
+    assert_eq!(run(&once, 5_000.), Some(6));
+}
+#[test]
+fn formations_return_only_as_far_as_the_sky_has_room() {
+    let regions: BTreeMap<_, _> = [("a".into(), load(1..=8, 1_000.))].into();
+    let groups: Vec<_> = (0..4)
+        .map(|k| pack(&[2 * k + 1, 2 * k + 2], &[], 10., 4_000.))
+        .collect();
+    let memory = Memory {
+        ready_us: (1..=8).map(|id| (id, 0)).collect(),
+        ..Default::default()
+    };
+    let sky = load([], 4_667.);
+    let look = decide(&memory, 3_000_000, &sky, &regions, &groups, &RULES);
+    // Of 12 ms left the first takes 4, and the second half of the rest.
+    assert_eq!(look.unwrap().1, [merge("a", &[1, 2, 3, 4])]);
+}
 #[test]
 fn estimates_follow_the_measured_time() {
     let sky = load([1, 2, 3, 4], 1_000.);
@@ -618,7 +660,7 @@ fn orders_never_touch_a_contact_or_name_a_craft_twice() {
         let regions: BTreeMap<String, Load> =
             [("a".into(), a), ("b".into(), b), ("c".into(), c)].into();
         let memory = Memory {
-            alone_us: (1..=40)
+            ready_us: (1..=40)
                 .map(|id| (id, draw.below(5) as i64 * 1_000_000))
                 .collect(),
             ..Default::default()

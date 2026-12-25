@@ -95,8 +95,11 @@ certain only when it is too late to leave, so a group has to leave while it appr
 - Split a group off when the measured load of its region, plus the estimated cost of the
   contact, no longer fits in a tick. Scale the estimate by measured over estimated cost so
   far. A docking that fits stays in the sky.
-- Merge a region back when nothing in it is in contact or about to be.
-- Wait between the two, so that a group on the edge does not go back and forth.
+- Merge a group back when it has not been in contact for a while and, even if all of it
+  touched, would fit in half of the time that the sky has left. So a fleet that flies on
+  in formation does not keep its slow clock. A ship that nobody can reach always returns.
+- Leaving at a full tick and returning at half, after a wait, keeps a group on the edge
+  from going back and forth.
 - To test: a group that is already in contact might leave by copying the whole region, solver
   included, and removing everybody else from the copy. If the course then stays the same as
   without the split, rule 6 is needed only for merging.
