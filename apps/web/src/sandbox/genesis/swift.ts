@@ -27,11 +27,33 @@ export function bell(key: Key, n: number) {
   q = stir((b + Math.imul(p, 0x27d4eb2f)) ^ 0x85a308d3)
   const c = (p + q) | 0,
     d = stir(q ^ Math.imul(p, 0x165667b1))
-  const sum = (a & 0xffff) + (a >>> 16) + (b & 0xffff) + (b >>> 16) + (c & 0xffff) + (c >>> 16) + (d & 0xffff) + (d >>> 16)
+  const sum =
+    (a & 0xffff) +
+    (a >>> 16) +
+    (b & 0xffff) +
+    (b >>> 16) +
+    (c & 0xffff) +
+    (c >>> 16) +
+    (d & 0xffff) +
+    (d >>> 16)
   return (sum / 65535 - 4) * 1.224744871391589
 }
-function corner(a: number, b: number, i: number, j: number, k: number, x: number, y: number, z: number) {
-  const g = stir(a ^ Math.imul(i, 0x9e3779b1) ^ Math.imul(stir(b ^ Math.imul(j, 0x85ebca77)) ^ Math.imul(k, 0xc2b2ae3d), 0x27d4eb2f)) & 15
+function corner(
+  a: number,
+  b: number,
+  i: number,
+  j: number,
+  k: number,
+  x: number,
+  y: number,
+  z: number,
+) {
+  const g =
+    stir(
+      a ^
+        Math.imul(i, 0x9e3779b1) ^
+        Math.imul(stir(b ^ Math.imul(j, 0x85ebca77)) ^ Math.imul(k, 0xc2b2ae3d), 0x27d4eb2f),
+    ) & 15
   const u = g < 8 ? x : y,
     v = g < 4 ? y : g === 12 || g === 14 ? x : z
   return (g & 1 ? -u : u) + (g & 2 ? -v : v)

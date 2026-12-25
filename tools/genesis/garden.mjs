@@ -20,7 +20,7 @@ export const paint = (g, k, mesh) => {
   for (let i = 0; i < (mesh.along?.length ?? 0); i += 2) at.set(mesh.along[i], mesh.along[i + 1])
   return (i) => {
     const [kind, tone, a, b] = [m[i * 4], m[i * 4 + 1], m[i * 4 + 2], m[i * 4 + 3]], by = (v, ...o) => [...v.map((x) => x * tone), ...o]
-    if (kind === 1) { const o = Math.min(1, a * 1.2); return [...by(mix(c.leaf, c.old, o * o)), 1, 0.75 - 0.3 * g.gloss, 0.04, at.get(i), at.has(i) ? b : undefined] }
+    if (kind === 1) { const o = Math.min(1, a * 1.2); return [...by(a > 0.97 ? c.dead : mix(c.leaf, c.old, o * o)), 1, 0.75 - 0.3 * g.gloss, 0.04, at.get(i), at.has(i) ? b : undefined] }
     if (kind === 2) return by(c.leaf.map((v) => v * 1.15), 0, 0.6, 0.05)
     if (kind === 3) return by(c.petal, 1, 0.9, 0)
     if (kind === 4) return by(c.spine, 0, 0.6, 0)
@@ -40,7 +40,7 @@ function make(s, seed, detail, x = 0, death) {
   if (p.leaves.length > 40000) p = grow(g, k, setting(w), h, 9, (keep = 40000 / p.leaves.length))
   if (death) p = decay(p, k, death)
   const big = p.leaves.length > 6000 && !(g.leaflets >= 2 && p.leaves.length < 400)
-  const m = skin(p, detail ?? { sides: 9, rows: big ? 3 : g.leaflets > 1 ? 6 : 12, wide: big ? 1 : 3, bark: true })
+  const m = skin(p, detail ?? { sides: 9, rows: big ? 3 : g.leaflets > 1 ? 6 : 12, wide: big ? 1 : 3, bark: true, twigs: h > 5 && g.orders >= 2.5 })
   console.log(s.id.padEnd(18), h.toFixed(2).padStart(6), 'm', String(p.axes.length).padStart(6), 'axes', String(p.leaves.length).padStart(6), 'leaves', ms.toFixed(1).padStart(6), 'ms', String(m.indices.length / 3).padStart(8), 'triangles', keep < 1 ? `(1 in ${(1 / keep).toFixed(0)} leaves)` : '')
   return { g, k, m }
 }
@@ -54,7 +54,10 @@ let cols = 6, W = 1, H = 1
 const names = list === 'all' ? Object.keys(founders) : list.split(',')
 if (mode === 'plants') { const n = +(rest[0] ?? 6), many = names.length === 1 ? n : 1; cols = n; for (const id of names) for (let i = 0; i < many; i++) put(make(find(id), i + +(rest[1] ?? 0), undefined, i * 40), +(rest[2] ?? 1)) }
 else if (mode === 'leaves') { cols = 5 * Math.max(1, Math.round(Math.sqrt(names.length / 5))); for (const id of names) for (let i = 0; i < 5; i++) { const s = find(id), k = child(s.key, 500 + i), g = individual(s, k, 0, 0)
-  put({ g, k, m: skin({ axes: [], leaves: [{ at: [0, 0, 0], along: [0, 1, 0], face: [0, 0, 1], length: 1, key: k, age: i === 4 ? 0.85 : 0.08 * i, sun: 0.3 + 0.15 * i, kind: 'leaf', open: i === 0 && g.coil > 0.2 ? 0.35 : undefined }], height: 1, radius: 1, genome: { ...g, curl: g.curl * 0.4, weep: 0 } }, { sides: 9, rows: g.leaflets > 12 ? 14 : g.palm > 0.5 ? 24 : 80, wide: g.leaflets > 12 ? 1 : 12, bark: false }) }) } }
+  const m = skin({ axes: [], leaves: [{ at: [0, 0, 0], along: [0, 1, 0], face: [0, 0, 1], length: 1, key: k, age: i === 4 ? 0.85 : 0.08 * i, sun: 0.3 + 0.15 * i, kind: 'leaf', open: i === 0 && g.coil > 0.2 ? 0.35 : undefined }], height: 1, radius: 1, genome: { ...g, curl: g.curl * 0.4, weep: 0 } }, { sides: 9, rows: g.leaflets > 12 ? 14 : g.palm > 0.5 ? 24 : 80, wide: g.leaflets > 12 ? 1 : 12, bark: false })
+  // A leaf on a central stalk lies flat, so look at it from above.
+  if (g.shield > 0.12) for (const v of [m.positions, m.normals]) for (let q = 0; q < v.length; q += 3) [v[q + 1], v[q + 2]] = [-v[q + 2], v[q + 1]]
+  put({ g, k, m }) } }
 else if (mode === 'bark') { cols = names.length; H = 1.35; for (const id of names) { const s = find(id), k = child(s.key, 77), g = individual(s, k, 0, 0), r = +(rest[0] ?? 0.22), L = 1.35 * r * 2, pts = [0, 1, 2, 3].map((i) => [0, (L * i) / 3, 0])
   put({ g, k, m: skin({ axes: [{ order: 1, key: k, points: pts, radii: pts.map(() => r), vigour: 1, along: [0, 1, 0] }], leaves: [], height: 9, radius: 1, genome: g }, { sides: 9, rows: 9, wide: 1, bark: true, rind: r / 95 }) }, 1, [[-r, 0, -r], [r, L, r]]) } }
 else if (mode === 'dead') { const years = list && rest[0].split(',').map(Number); cols = years.length; for (const y of years) put(make(find(list), 0, { sides: 12, rows: 6, wide: 2, bark: true, rind: 0.03 }, 0, y ? { years: y, kelvin: +(rest[1] ?? 283), moist: +(rest[2] ?? 0.6) } : undefined)) }

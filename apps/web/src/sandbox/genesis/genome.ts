@@ -10,23 +10,23 @@ import type { World } from './world.ts'
 export const genes = {
   // Body
   height_m: [0.03, 70, 0.5, 'log'],
-  stout: [0.004, 0.6, 0.25, 'log'], // stem radius at the foot per height
+  stout: [0.0015, 0.6, 0.21, 'log'], // stem radius at the foot per height
   taper: [0.4, 1.6, 0.3],
   units: [3, 34, 0.4], // steps in the main stem
   stems: [1, 60, 0.4, 'log'],
   splay: [0, 1.35, 0.4], // how far several stems lean out
   // Branching
   bare: [0, 0.75, 0.5], // share of the stem without branches
-  whorl: [1, 6, 0.4], // branches per step
+  whorl: [0, 6, 0.33], // branches per step
   spiral: [1.2, 3.1416, 0.25], // turn between neighbouring branches
-  fork: [0.12, 1.5, 0.5], // angle between stem and branch, low down
+  fork: [0.12, 2, 0.37], // angle between stem and branch, low down
   close: [0, 1.1, 0.4], // how much that angle closes towards the top
   reach: [0.05, 1.1, 0.5], // longest branch per height
   apical: [0, 1, 0.6], // 1: one leader rules, 0: all branches equal
   middle: [0, 1, 0.5], // longest branches: 0 at the foot, 1 near the top
   orders: [0, 4, 0.35],
   ratio: [0.2, 1, 0.28], // child length per parent length
-  crowd: [0.5, 2.2, 0.4], // branches per length on side branches
+  crowd: [0.3, 2.2, 0.36], // branches per length on side branches
   flat: [0, 1, 0.5], // side branches lie in one plane
   // Bending
   up: [-0.5, 0.9, 0.5], // growth turns up or down
@@ -34,7 +34,7 @@ export const genes = {
   kink: [0, 0.75, 0.5], // crooked growth
   weep: [0, 1.4, 0.45], // sags under its weight
   // Leaves
-  leaf_m: [0.002, 1.6, 0.5, 'log'],
+  leaf_m: [0.002, 6, 0.42, 'log'],
   leaves: [0, 5, 0.5], // leaves per step of a twig
   tuft: [1, 26, 0.5, 'log'], // blades from one bud
   lean: [0.1, 1.6, 0.4], // leaf angle to twig
@@ -117,15 +117,94 @@ export const names = Object.keys(genes) as Gene[]
 
 /** Founders are written in plain units. What is left out is `plain`. */
 const plain: Genome = {
-  height_m: 1, stout: 0.012, taper: 0.9, units: 10, stems: 1, splay: 0.3, bare: 0.1, whorl: 1, spiral: 2.399963, fork: 0.8, close: 0.3,
-  reach: 0.4, apical: 0.5, middle: 0.3, orders: 2, ratio: 0.45, crowd: 1, flat: 0.2, up: 0.2, seek: 0.3, kink: 0.2, weep: 0.25,
-  leaf_m: 0.05, leaves: 1, tuft: 1, lean: 0.8, slim: 0.28, widest: 0.42, tip: 1, heart: 0.1, lobes: 0, cut: 0, teeth: 0, bite: 0, leaflets: 0, fan: 0,
-  fold: 0.2, curl: 0.2, ripple: 0.06, gloss: 0.4, green: 0.4, dark: 0.45, hairy: 0.05, turned: 0.3, bark: 0.4, pale: 0.35,
-  bloom: 0, petals: 5, petal_m: 0.012, hue: 0.5, spike: 0.3, swell: 0, ribs: 0, spines: 0,
-  warm_k: 284, width_k: 9, wet: 0.5, shade: 0.4, root_m: 0.3, wood: 0.5,
-  palm: 0, shield: 0, parallel: 0, again: 1, thick: 0, roll: 0, split: 0, stalk: 0.16, coil: 0, holds: 1, skirt: 0,
-  joint: 0, hollow: 0, pinch: 0, flatten: 0, warts: 0, areole: 0.5, thorn: 0.3, cork: 0.4, yields: 0.3, sheds: 0.1, strand: 3,
-  scape: 0, umbel: 0, disc: 0, cob: 0, plume: 0, pigment: 0,
+  height_m: 1,
+  stout: 0.012,
+  taper: 0.9,
+  units: 10,
+  stems: 1,
+  splay: 0.3,
+  bare: 0.1,
+  whorl: 1,
+  spiral: 2.399963,
+  fork: 0.8,
+  close: 0.3,
+  reach: 0.4,
+  apical: 0.5,
+  middle: 0.3,
+  orders: 2,
+  ratio: 0.45,
+  crowd: 1,
+  flat: 0.2,
+  up: 0.2,
+  seek: 0.3,
+  kink: 0.2,
+  weep: 0.25,
+  leaf_m: 0.05,
+  leaves: 1,
+  tuft: 1,
+  lean: 0.8,
+  slim: 0.28,
+  widest: 0.42,
+  tip: 1,
+  heart: 0.1,
+  lobes: 0,
+  cut: 0,
+  teeth: 0,
+  bite: 0,
+  leaflets: 0,
+  fan: 0,
+  fold: 0.2,
+  curl: 0.2,
+  ripple: 0.06,
+  gloss: 0.4,
+  green: 0.4,
+  dark: 0.45,
+  hairy: 0.05,
+  turned: 0.3,
+  bark: 0.4,
+  pale: 0.35,
+  bloom: 0,
+  petals: 5,
+  petal_m: 0.012,
+  hue: 0.5,
+  spike: 0.3,
+  swell: 0,
+  ribs: 0,
+  spines: 0,
+  warm_k: 284,
+  width_k: 9,
+  wet: 0.5,
+  shade: 0.4,
+  root_m: 0.3,
+  wood: 0.5,
+  palm: 0,
+  shield: 0,
+  parallel: 0,
+  again: 1,
+  thick: 0,
+  roll: 0,
+  split: 0,
+  stalk: 0.16,
+  coil: 0,
+  holds: 1,
+  skirt: 0,
+  joint: 0,
+  hollow: 0,
+  pinch: 0,
+  flatten: 0,
+  warts: 0,
+  areole: 0.5,
+  thorn: 0.3,
+  cork: 0.4,
+  yields: 0.3,
+  sheds: 0.1,
+  strand: 3,
+  scape: 0,
+  umbel: 0,
+  disc: 0,
+  cob: 0,
+  plume: 0,
+  pigment: 0,
 }
 export const founder = (g: Partial<Genome>): Genome => ({ ...plain, ...g })
 
@@ -140,7 +219,6 @@ const fromUnit = (n: Gene, u: number) => {
   return log ? low * exp2(t * lg(high / low)) : low + (high - low) * t
 }
 
-
 /** A child line. `step` 1 is the change between genera. Genes change in
  * bursts: most a little, a few by a lot, as in real lineages. */
 export function mutate(parent: Genome, key: Key, step: number): Genome {
@@ -154,7 +232,13 @@ export function mutate(parent: Genome, key: Key, step: number): Genome {
 
 export type Species = { id: string; founder: string; genome: Genome; key: Key }
 /** The species of a world: a tree of descent under each founder. */
-export function flora(key: Key, founders: Record<string, Genome>, use: readonly string[], genera = 3, each = 4): Species[] {
+export function flora(
+  key: Key,
+  founders: Record<string, Genome>,
+  use: readonly string[],
+  genera = 3,
+  each = 4,
+): Species[] {
   const list: Species[] = []
   use.forEach((name, f) => {
     const k = child(child(key, 51), f)
@@ -163,20 +247,44 @@ export function flora(key: Key, founders: Record<string, Genome>, use: readonly 
       const genus = a ? mutate(founders[name], ka, 1) : founders[name]
       for (let b = 0; b < each; b++) {
         const kb = child(ka, b + 100)
-        list.push({ id: `${name} ${a + 1}.${b + 1}`, founder: name, key: kb, genome: a + b ? mutate(genus, kb, 0.45) : genus })
+        list.push({
+          id: `${name} ${a + 1}.${b + 1}`,
+          founder: name,
+          key: kb,
+          genome: a + b ? mutate(genus, kb, 0.45) : genus,
+        })
       }
     }
   })
   return list
 }
 
-const fixed = ['fan', 'swell', 'palm', 'shield', 'again', 'roll', 'joint', 'pinch', 'flatten', 'coil', 'umbel', 'disc', 'cob', 'plume', 'pigment'] as const satisfies readonly Gene[]
+const fixed = [
+  'fan',
+  'swell',
+  'palm',
+  'shield',
+  'again',
+  'roll',
+  'joint',
+  'pinch',
+  'flatten',
+  'coil',
+  'umbel',
+  'disc',
+  'cob',
+  'plume',
+  'pigment',
+] as const satisfies readonly Gene[]
 /** Genes of one individual: its species, the drift of its valley, itself. */
 export function individual(s: Species, key: Key, x: number, z: number): Genome {
   const out = {} as Genome
   names.forEach((n, i) => {
     const drift = noise(child(s.key, i), x / 640, 0.5, z / 640)
-    out[n] = fromUnit(n, toUnit(n, s.genome[n]) + genes[n][2] * (0.12 * drift + 0.045 * bell(key, 200 + i)))
+    out[n] = fromUnit(
+      n,
+      toUnit(n, s.genome[n]) + genes[n][2] * (0.12 * drift + 0.045 * bell(key, 200 + i)),
+    )
   })
   // Traits that switch are fixed in a species. They do not flicker inside it.
   if (s.genome.leaflets < 2) out.leaflets = 0
@@ -188,15 +296,31 @@ export function individual(s: Species, key: Key, x: number, z: number): Genome {
 /** How well a species does at a place, 0 to 1. The same law for all. What
  * wins at a place decides what grows there, so forests thin out by themselves
  * where it gets too cold, dry, steep or dark. */
-export function thrives(g: Genome, at: { kelvin: number; moist: number; soil: number; light: number; slope: number; pool: number; frozen: number }) {
+export function thrives(
+  g: Genome,
+  at: {
+    kelvin: number
+    moist: number
+    soil: number
+    light: number
+    slope: number
+    pool: number
+    frozen: number
+  },
+) {
   const t = (at.kelvin - g.warm_k) / g.width_k
   const heat = Math.max(0, 1 - t * t)
   // Dry ground starves large thin leaves first. Wet ground drowns dry roots.
   const thirst = g.wet * 0.75 + 0.04
-  const drink = rise(at.moist, thirst * 0.35, thirst) * (1 - rise(at.moist, 0.45 + 0.6 * g.wet, 1 + 0.5 * g.wet))
-  const hold = rise(at.soil, 0.1 * g.root_m, g.root_m) * (1 - rise(at.slope, 0.75 + 0.3 / (1 + g.height_m), 1.5 + 0.5 / (1 + g.height_m)))
+  const drink =
+    rise(at.moist, thirst * 0.35, thirst) * (1 - rise(at.moist, 0.45 + 0.6 * g.wet, 1 + 0.5 * g.wet))
+  const hold =
+    rise(at.soil, 0.1 * g.root_m, g.root_m) *
+    (1 - rise(at.slope, 0.75 + 0.3 / (1 + g.height_m), 1.5 + 0.5 / (1 + g.height_m)))
   const see = rise(at.light, 0.5 * (1 - g.shade) * 0.7, 0.35 + 0.5 * (1 - g.shade))
-  return heat * drink * hold * see * (1 - rise(at.pool, 0.02, 0.4 * g.wet + 0.05)) * (1 - 0.9 * at.frozen)
+  return (
+    heat * drink * hold * see * (1 - rise(at.pool, 0.02, 0.4 * g.wet + 0.05)) * (1 - 0.9 * at.frozen)
+  )
 }
 
 /** Tallest stem that stands under its own weight (Greenhill 1881), so low
@@ -211,4 +335,3 @@ export function tallest(g: Genome, w: World) {
   return k * g.stout * g.stout * 0.125 * (1 + g.hollow * g.hollow)
 }
 export const limits = (g: Genome, w: World) => Math.min(g.height_m, tallest(g, w))
-

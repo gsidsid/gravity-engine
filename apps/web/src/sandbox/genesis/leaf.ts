@@ -61,20 +61,28 @@ export function edge(b: Blade, t: number, side: number) {
   // Two arcs that meet at the widest point; `tip` draws the upper one out.
   const low = t / m,
     high = (1 - t) / (1 - m)
-  let w = t < m ? pow(1 - (1 - low) * (1 - low), 0.5 + 0.35 * (1 - b.heart)) : pow(1 - (1 - high) * (1 - high), 0.5 * b.tip + 0.12 * b.tip * b.tip)
+  let w =
+    t < m
+      ? pow(1 - (1 - low) * (1 - low), 0.5 + 0.35 * (1 - b.heart))
+      : pow(1 - (1 - high) * (1 - high), 0.5 * b.tip + 0.12 * b.tip * b.tip)
   // Both halves grow on their own.
   const lop = side * 0.05 * bell(b.key, 14) + 0.07 * noise(b.key, t * 3.1, side * 3.3, 0.4)
   w *= 1 + lop + b.ripple * 0.6 * noise(b.key, t * 7.3, side * 5.1, 1.4)
   if (b.lobes >= 1 && b.cut > 0.02) {
-    const phase = t * b.lobes + 0.14 * noise(b.key, t * b.lobes * 0.8, side * 2.7, 6.1) + side * 0.06 * bell(b.key, 15)
+    const phase =
+      t * b.lobes +
+      0.14 * noise(b.key, t * b.lobes * 0.8, side * 2.7, 6.1) +
+      side * 0.06 * bell(b.key, 15)
     const wave = 0.5 + 0.5 * cos(6.283185307179586 * (phase - 0.5))
     const deep = b.cut * (0.82 + 0.36 * noise(b.key, Math.floor(phase) * 1.7, side, 8.8))
     w *= 1 - deep * pow(wave, 1.6) * smooth(t * 5) * smooth((1 - t) * 5)
   }
   if (b.teeth >= 1 && b.bite > 0.001) {
-    const s = t * b.teeth * (1 + 0.12 * noise(b.key, t * 4, side, 11.3)) + 0.3 * draw(b.key, side > 0 ? 16 : 17)
+    const s =
+      t * b.teeth * (1 + 0.12 * noise(b.key, t * 4, side, 11.3)) + 0.3 * draw(b.key, side > 0 ? 16 : 17)
     const f = s - Math.floor(s)
-    w *= 1 - b.bite * (0.6 + 0.8 * draw(child(b.key, Math.floor(s) * 2 + (side > 0 ? 1 : 0)), 3)) * f * 1.6
+    w *=
+      1 - b.bite * (0.6 + 0.8 * draw(child(b.key, Math.floor(s) * 2 + (side > 0 ? 1 : 0)), 3)) * f * 1.6
   }
   // Wind tears a wide blade between its side veins.
   if (b.split > 0) {
@@ -92,10 +100,30 @@ export function edge(b: Blade, t: number, side: number) {
 /** Lobes at the base reach back behind the stalk. */
 export const back = (b: Blade, t: number) => -b.heart * 0.2 * exp(-t * 16)
 
-export type Mesh = { positions: number[]; normals: number[]; indices: number[]; part: number[]; along?: number[] }
+export type Mesh = {
+  positions: number[]
+  normals: number[]
+  indices: number[]
+  part: number[]
+  along?: number[]
+}
 /** Surface of one blade. `part` holds: kind, tone, age, share of width. */
-export function lay(out: Mesh, b: Blade, foot: P, along: P, face: P, length: number, rows: number, tone: number, wide = 2) {
-  const side: P = [along[1] * face[2] - along[2] * face[1], along[2] * face[0] - along[0] * face[2], along[0] * face[1] - along[1] * face[0]]
+export function lay(
+  out: Mesh,
+  b: Blade,
+  foot: P,
+  along: P,
+  face: P,
+  length: number,
+  rows: number,
+  tone: number,
+  wide = 2,
+) {
+  const side: P = [
+    along[1] * face[2] - along[2] * face[1],
+    along[2] * face[0] - along[0] * face[2],
+    along[0] * face[1] - along[1] * face[0],
+  ]
   const first = out.positions.length / 3
   // The midrib curls: walk along it, turning a little at each row.
   let x = 0,
@@ -122,17 +150,35 @@ export function lay(out: Mesh, b: Blade, foot: P, along: P, face: P, length: num
       const q = c / wide,
         half = c === 0 ? 0 : edge(b, Math.min(0.9995, Math.max(0.0005, t)), c < 0 ? -1 : 1) * length
       const bend = q * 3.141592653589793 * b.roll
-      const lift = b.fold * Math.abs(q) * half * 0.8 + b.ripple * half * 1.4 * q * q * sin(t * 19 + 6 * draw(b.key, 18) + (c < 0 ? 2 : 0)) + (b.roll ? ((1 - cos(bend)) * half) / (3.141592653589793 * b.roll) : 0)
+      const lift =
+        b.fold * Math.abs(q) * half * 0.8 +
+        b.ripple * half * 1.4 * q * q * sin(t * 19 + 6 * draw(b.key, 18) + (c < 0 ? 2 : 0)) +
+        (b.roll ? ((1 - cos(bend)) * half) / (3.141592653589793 * b.roll) : 0)
       const wide_ = b.roll ? (sin(bend) * half) / (3.141592653589793 * b.roll) : q * half
       const set = q * q * back(b, t) * length
       for (let k = 0; k < 3; k++)
-        out.positions.push(foot[k] + along[k] * x + face[k] * y + side[k] * wide_ + n[k] * lift + u[k] * set)
-      const tilt = b.roll ? -sin(clamp(bend, -1.5, 1.5)) / cos(clamp(bend, -1.5, 1.5)) : b.fold * 0.8 * (c < 0 ? 1 : c > 0 ? -1 : 0)
+        out.positions.push(
+          foot[k] + along[k] * x + face[k] * y + side[k] * wide_ + n[k] * lift + u[k] * set,
+        )
+      const tilt = b.roll
+        ? -sin(clamp(bend, -1.5, 1.5)) / cos(clamp(bend, -1.5, 1.5))
+        : b.fold * 0.8 * (c < 0 ? 1 : c > 0 ? -1 : 0)
       const l = Math.sqrt(1 + tilt * tilt)
-      out.normals.push((n[0] + side[0] * tilt) / l, (n[1] + side[1] * tilt) / l, (n[2] + side[2] * tilt) / l)
+      out.normals.push(
+        (n[0] + side[0] * tilt) / l,
+        (n[1] + side[1] * tilt) / l,
+        (n[2] + side[2] * tilt) / l,
+      )
       out.part.push(1, plain ? tone : tone * veins(b, t, q), b.age, q)
       if (plain) out.along?.push(out.positions.length / 3 - 1, t)
-      if (b.thick) belly.push(out.positions.length - 3, half * b.thick * 2 * Math.sqrt(Math.max(0, 1 - q * q)), n[0], n[1], n[2])
+      if (b.thick)
+        belly.push(
+          out.positions.length - 3,
+          half * b.thick * 2 * Math.sqrt(Math.max(0, 1 - q * q)),
+          n[0],
+          n[1],
+          n[2],
+        )
     }
     if (r)
       for (let c = 0; c < cols - 1; c++) {
@@ -154,14 +200,24 @@ export function lay(out: Mesh, b: Blade, foot: P, along: P, face: P, length: num
     }
     out.part.push(out.part[m * 4], out.part[m * 4 + 1], out.part[m * 4 + 2], out.part[m * 4 + 3])
   }
-  for (let i = start; i < end; i += 3) out.indices.push(out.indices[i] + under - first, out.indices[i + 2] + under - first, out.indices[i + 1] + under - first)
+  for (let i = start; i < end; i += 3)
+    out.indices.push(
+      out.indices[i] + under - first,
+      out.indices[i + 2] + under - first,
+      out.indices[i + 1] + under - first,
+    )
   settle(out, under, end)
 }
 /** Brightness of the veins at a share of the length and of the half width. */
 export function veins(b: Blade, t: number, q: number) {
   const s = q * 9 * (0.6 + 0.4 * b.slim)
   const line = b.thick ? 0 : Math.max(0, 1 - Math.abs(s - Math.floor(s) - 0.5) * 5)
-  return 0.94 + 0.16 * line + 0.1 * noise(b.key, t * 9, q * 3, 41) + (b.thick ? 0.18 * smooth(Math.abs(q) * 6 - 5) : 0.25 * Math.max(0, 1 - Math.abs(q) * 14))
+  return (
+    0.94 +
+    0.16 * line +
+    0.1 * noise(b.key, t * 9, q * 3, 41) +
+    (b.thick ? 0.18 * smooth(Math.abs(q) * 6 - 5) : 0.25 * Math.max(0, 1 - Math.abs(q) * 14))
+  )
 }
 /** Even out the normals of a new piece of surface from its triangles. What is
  * there already only says which side is out. `ring`: vertices of one closed
@@ -191,7 +247,8 @@ export function settle(out: Mesh, first: number, start: number, ring = 0) {
   }
   if (ring)
     for (let v = 0; v + ring * 3 <= sum.length; v += ring * 3)
-      for (let k = 0; k < 3; k++) sum[v + k] = sum[v + (ring - 1) * 3 + k] = sum[v + k] + sum[v + (ring - 1) * 3 + k]
+      for (let k = 0; k < 3; k++)
+        sum[v + k] = sum[v + (ring - 1) * 3 + k] = sum[v + k] + sum[v + (ring - 1) * 3 + k]
   for (let v = 0; v < sum.length; v += 3) {
     const w = v + first * 3
     let l = Math.sqrt(sum[v] * sum[v] + sum[v + 1] * sum[v + 1] + sum[v + 2] * sum[v + 2])
@@ -218,21 +275,45 @@ export function reach(b: Blade, angle: number) {
   if (b.lobes >= 2 && b.cut > 0.02) {
     // Outer lobes reach less far, but further than the plain circle does.
     if (b.shield <= 0.12) r = mix3(r, 1 - 0.62 * pow(Math.abs(n / (count * 0.5)), 1.5), b.cut)
-    r *= (1 + 0.07 * bell(own, 0)) * (1 - b.cut * (0.9 + 0.12 * bell(own, 1)) * pow(d, 0.75 + 0.35 * b.tip + 6 * b.split))
+    r *=
+      (1 + 0.07 * bell(own, 0)) *
+      (1 - b.cut * (0.9 + 0.12 * bell(own, 1)) * pow(d, 0.75 + 0.35 * b.tip + 6 * b.split))
   }
   if (b.teeth >= 1 && b.bite > 0.001) {
     const u = Math.abs(s - n) * (b.teeth / count) * 2.2 + 0.2 * draw(own, 2)
     r *= 1 - b.bite * 1.6 * (1 - Math.abs(2 * (u - Math.floor(u)) - 1)) * smooth(d * 5)
   }
-  r *= 1 + 0.06 * noise(b.key, cos(angle) * 1.7, sin(angle) * 1.7, 3.3) + b.ripple * 0.3 * noise(b.key, cos(angle) * 4, sin(angle) * 4, 5.3)
+  r *=
+    1 +
+    0.06 * noise(b.key, cos(angle) * 1.7, sin(angle) * 1.7, 3.3) +
+    b.ripple * 0.3 * noise(b.key, cos(angle) * 4, sin(angle) * 4, 5.3)
   if (b.shield <= 0.12) r *= smooth((half * (1 - 0.35 / count) + 0.12 - Math.abs(angle)) * 7)
-  if (b.worn > 0.02) r *= 1 - 0.7 * smooth((noise(b.key, cos(angle) * 3, sin(angle) * 3, 21.7) - 0.4 + 0.5 * b.worn) * 4) * b.worn
+  if (b.worn > 0.02)
+    r *=
+      1 -
+      0.7 *
+        smooth((noise(b.key, cos(angle) * 3, sin(angle) * 3, 21.7) - 0.4 + 0.5 * b.worn) * 4) *
+        b.worn
   return Math.max(0.012, r)
 }
 const mix3 = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, t * 1.6)
 /** Surface of a leaf with spreading veins, as a fan of rings. */
-export function spread(out: Mesh, b: Blade, foot: P, along: P, face: P, length: number, rings: number, perVein: number, tone: number) {
-  const side: P = [along[1] * face[2] - along[2] * face[1], along[2] * face[0] - along[0] * face[2], along[0] * face[1] - along[1] * face[0]]
+export function spread(
+  out: Mesh,
+  b: Blade,
+  foot: P,
+  along: P,
+  face: P,
+  length: number,
+  rings: number,
+  perVein: number,
+  tone: number,
+) {
+  const side: P = [
+    along[1] * face[2] - along[2] * face[1],
+    along[2] * face[0] - along[0] * face[2],
+    along[0] * face[1] - along[1] * face[0],
+  ]
   const count = Math.max(1, Math.floor(b.lobes) | 1),
     round = b.shield > 0.12,
     half = round ? 3.141592653589793 : 1.87 + 1.1 * b.heart
@@ -251,13 +332,23 @@ export function spread(out: Mesh, b: Blade, foot: P, along: P, face: P, length: 
         x = r * cos(angle),
         y = r * sin(angle) * broad
       // Pleats along the veins, a bowl or a droop, and a wavy rim.
-      const lift = -b.curl * 0.45 * r * r + b.fold * r * (0.5 - 2 * Math.abs(off)) * (1.4 / Math.sqrt(count)) + b.ripple * u * u * 0.22 * noise(b.key, x * 5, y * 5, 7.7)
-      for (let k = 0; k < 3; k++) out.positions.push(foot[k] + (along[k] * x + side[k] * y + face[k] * lift) * length)
+      const lift =
+        -b.curl * 0.45 * r * r +
+        b.fold * r * (0.5 - 2 * Math.abs(off)) * (1.4 / Math.sqrt(count)) +
+        b.ripple * u * u * 0.22 * noise(b.key, x * 5, y * 5, 7.7)
+      for (let k = 0; k < 3; k++)
+        out.positions.push(foot[k] + (along[k] * x + side[k] * y + face[k] * lift) * length)
       out.normals.push(face[0], face[1], face[2])
       const main = Math.max(0, 1 - Math.abs(off) * u * 26),
         w = u * 7 - Math.abs(off) * 5,
         minor = Math.max(0, 1 - Math.abs(w - Math.floor(w) - 0.5) * 9) * 0.5
-      out.part.push(1, tone * (0.94 + 0.3 * Math.max(main, minor) * smooth(u * 6) + 0.1 * noise(b.key, x * 12, y * 12, 41)), b.age, 0)
+      out.part.push(
+        1,
+        tone *
+          (0.94 + 0.3 * Math.max(main, minor) * smooth(u * 6) + 0.1 * noise(b.key, x * 12, y * 12, 41)),
+        b.age,
+        0,
+      )
       if (i && j) {
         const p = first + i * (rings + 1) + j,
           q = p - rings - 1
