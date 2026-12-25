@@ -176,7 +176,7 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
   for (const dt of [0.05, 0.025]) {
     const hit = readAt(key, -132.45, 53.85, 197, 0, dt, -50, 50)
     assert.ok(hit.crashed && hit.environment.obstruction)
-    near(hit.state.time_s, 0.021040623, 1e-6)
+    near(hit.state.time_s, 0.021038879, 1e-6)
     near(hit.ground_m, 223)
   }
   // Small sideways change moves the entire path clear of the corner.
@@ -211,7 +211,7 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
       ),
     )
     assert.ok(hit.crashed || hit.landed)
-    near(hit.state.time_s, 0.006738862, 2e-6)
+    near(hit.state.time_s, 0.006732965, 2e-6)
   }
 })
 

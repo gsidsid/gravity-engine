@@ -1312,6 +1312,7 @@ dependencies = [
  "nalgebra",
  "noise",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1389,6 +1390,20 @@ dependencies = [
  "gravity-runtime",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gravity-foresight"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "gravity-dynamics",
+ "gravity-flight",
+ "gravity-spatial",
+ "gravity-transport",
+ "nalgebra",
+ "prost",
+ "prost-build",
 ]
 
 [[package]]
@@ -1629,13 +1644,14 @@ dependencies = [
  "gravity-dynamics",
  "gravity-fleet",
  "gravity-flight",
+ "gravity-foresight",
  "gravity-runtime",
  "gravity-spatial",
  "gravity-store",
  "gravity-transport",
  "gravity-workshop",
+ "proptest",
  "prost",
- "prost-build",
  "serde",
  "serde_json",
  "tokio",
@@ -1653,6 +1669,7 @@ dependencies = [
  "gravity-dynamics",
  "gravity-environment",
  "gravity-forecast",
+ "gravity-foresight",
  "gravity-runtime",
  "gravity-spatial",
  "gravity-timers",
