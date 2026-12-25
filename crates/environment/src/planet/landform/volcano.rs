@@ -292,8 +292,8 @@ struct Hole {
 }
 
 impl Hole {
-    /// Its ground at `p`. `still` is the same place before noise moved it.
-    fn ground(&self, still: Place, p: Place) -> Grad {
+    /// Its ground at `p`.
+    fn ground(&self, p: Place) -> Grad {
         let [x, y, _] = spread(mix(self.seed ^ 0x0b5e));
         let k = 1. / (x * x + y * y).sqrt().max(1e-3);
         let (dx, dy) = if x * x + y * y > 1e-3 {
@@ -310,25 +310,25 @@ impl Hole {
         };
         let s = p[0].scale(dx).plus(p[1].scale(dy));
         let side = p[1].scale(dx).plus(p[0].scale(-dy));
-        let (past, bed) = if self.open > 0. && s.v > 0. {
-            let run = still[0].scale(dx).plus(still[1].scale(dy));
-            let left = above(above(run).scale(-1. / self.open).shift(1.));
-            let out = length(level(0.), side)
-                .plus(s.scale(-0.4))
-                .shift(-self.flat);
+        // Both sides meet at `s` = 0, so each part has to be the same there.
+        let (out, bed, ribbed) = if self.open > 0. && s.v > 0. {
+            let left = above(s.scale(-1. / self.open).shift(1.));
+            let out = length(level(0.), side).plus(s.scale(-0.4));
             // Past its end the cut comes up to the plain and leaves it alone.
-            let end = above(run.shift(-0.8 * self.open)).scale(0.3);
+            let end = above(s.shift(-0.8 * self.open)).scale(0.3);
             let bed = left.times(left).scale(self.floor).plus(end);
-            return bed.plus(above(out).scale(self.slope));
+            let ribbed = s.scale(-1.).shift(0.3 * self.open);
+            (out, bed, ribbed.fade(0., 0.3 * self.open))
         } else {
-            (s, level(self.floor))
+            (length(s, side), level(self.floor), level(1.))
         };
-        let out = above(length(past, side).shift(-self.flat));
-        if self.deep == 0. || out.v == 0. {
+        let out = above(out.shift(-self.flat));
+        if self.deep == 0. || out.v == 0. || ribbed.v == 0. {
             return bed.plus(out.scale(self.slope));
         }
         // Rubble lies at the foot. Above it chutes part the rock into ribs.
         let rock = out.scale(self.slope / self.deep).fade(0.15, 0.7);
+        let rock = rock.times(ribbed);
         let (_, way) = around(p);
         let first = 2.5 + 3.5 * (self.flat / (self.flat + self.deep));
         let high = out.scale(1. / (self.flat + self.deep));
@@ -375,6 +375,8 @@ struct Work {
     /// What fell in, and how much of a pit's floor this is.
     cut: Grad,
     floor: Grad,
+    /// Depth of its shallowest pit.
+    deep: f64,
     crest: f64,
 }
 
@@ -515,12 +517,14 @@ impl Volcanoes {
         let mut done = Vec::with_capacity(found.len());
         for (m, p, t, pile, seen) in &found {
             // Where two mountains meet, the higher one's flows hide the other's.
-            let all = whole.shift(1.);
+            // At their feet both are thin, and a flow must not end on a line.
+            let thin = 0.05 * m.high;
+            let all = whole.shift(thin);
             let own = Grad {
                 v: 1. / all.v,
                 g: mul(all.g, -1. / (all.v * all.v)),
             };
-            let own = own.times(pile.scale(*seen).shift(1.)).fade(0.25, 0.75);
+            let own = own.times(pile.scale(*seen).shift(thin)).fade(0.25, 0.75);
             let mut w = self.finish(m, *p, *t, *pile, own, spacing);
             for part in [&mut w.body, &mut w.detail, &mut w.cut, &mut w.floor] {
                 *part = part.scale(*seen);
@@ -530,11 +534,18 @@ impl Volcanoes {
         }
         let mut cut = level(0.);
         for (i, w) in done.iter().enumerate() {
-            // A fallen roof took with it what the neighbours had laid there.
+            // A fallen roof took with it what the neighbours had laid there, but
+            // a small pit does not reach through all that a large one did.
             let mut detail = w.detail;
             for (_, o) in done.iter().enumerate().filter(|(j, _)| *j != i) {
                 if o.floor.v > 0. {
-                    detail = detail.times(o.floor.scale(-1.).shift(1.));
+                    let most = 0.4 * o.deep;
+                    let size = root(detail.times(detail).shift(most * most));
+                    let per = Grad {
+                        v: most / size.v,
+                        g: mul(size.g, -most / (size.v * size.v)),
+                    };
+                    detail = minus(detail, detail.times(per).times(o.floor));
                 }
             }
             out = out.plus(w.body).plus(detail);
@@ -647,7 +658,7 @@ impl Volcanoes {
             fresh = cover;
         }
         h = h.plus(self.vents(m, p, spacing));
-        let (after, floor) = self.pits(m, p, h, spacing);
+        let (after, floor, deep) = self.pits(m, p, h, spacing);
         let mut detail = minus(h, pile);
         let bare = pile.fade(0., 0.02 * m.high).times(own);
         if bare.v > 0. {
@@ -662,6 +673,7 @@ impl Volcanoes {
             cut: minus(after, h).times(keep),
             crest: crest * (1. - floor.v) - floor.v,
             floor,
+            deep,
         }
     }
 
@@ -744,6 +756,8 @@ impl Volcanoes {
         let thick = self.flow_m * (0.1 * m.foot / m.high).clamp(0.3, 3.) * (1. - 0.6 * self.worn);
         let slim = between(0.09, 0.4, self.stiff);
         let mut cell = 0.5 * m.foot;
+        // A narrow flow has no room for tall blocks.
+        let mut rough = 1.;
         for octave in 0..FLOWS {
             let shown = shown(1.2 * slim * cell, spacing);
             if shown == 0. || slim * cell < 40. {
@@ -836,9 +850,10 @@ impl Volcanoes {
                 };
                 all = all.plus(hidden.times(*cover).scale(-0.7 * shown));
                 all = all.plus(body.scale(shown));
-                fresh = fresh.plus(cover.times(fresh.scale(-1.).shift(1.)));
+                fresh = fresh.plus(cover.times(fresh.scale(-1.).shift(1.)).scale(rough));
             }
             cell *= FINER;
+            rough *= FINER;
         }
         let near = t.scale(-1.).shift(1.3).fade(0., 0.2);
         (all.times(near), fresh.times(near))
@@ -928,17 +943,17 @@ impl Volcanoes {
             slope: LOOSE,
             deep: 0.,
         };
-        let bowl = bowl.ground(q, q);
+        let bowl = bowl.ground(q);
         let cut = lower(h, bowl, 0.05 * m.high);
         let foot = t.scale(-1.).shift(1.15).fade(0., 0.2);
         h.plus(minus(cut, h).times(foot).scale(shown))
     }
 
     /// The summit falls into the chamber below it, once or many times.
-    fn pits(&self, m: &Mount, p: Place, h: Grad, spacing: f64) -> (Grad, Grad) {
+    fn pits(&self, m: &Mount, p: Place, h: Grad, spacing: f64) -> (Grad, Grad, f64) {
         let draw = |k: u32| part(m.seed, 96 + k);
         if m.dome && draw(0) > 0.3 {
-            return (h, level(0.));
+            return (h, level(0.), 0.);
         }
         // A cone mostly keeps a small crater. Now and then it loses its head.
         let great = m.steep < 0.5 || draw(1) < 0.45 * self.collapse;
@@ -958,7 +973,7 @@ impl Volcanoes {
         let shown = shown(wide, spacing);
         let r = length(p[0], p[1]);
         if shown == 0. || r.v > 3. * wide && (open == 0. || r.v > 1.1 * m.foot) {
-            return (h, level(0.));
+            return (h, level(0.), 0.);
         }
         let count = if great {
             1 + (4.99 * draw(3)) as u32
@@ -968,11 +983,12 @@ impl Volcanoes {
         // Walls fail in bites, so the outline is a row of bays.
         let long = if great { 1. + 0.5 * draw(5) } else { 1. };
         let q = [p[0].scale(1. / long), p[1].scale(long.sqrt())];
-        let q = stir(m.seed ^ 0x61, q, 0.8 * wide, 0.24 * wide);
-        let q = stir(m.seed ^ 0x62, q, 0.27 * wide, 0.055 * wide);
-        let q = stir(m.seed ^ 0x63, q, 0.09 * wide, 0.013 * wide);
+        let q = stir(m.seed ^ 0x61, q, 0.8 * wide, 0.2 * wide);
+        let q = stir(m.seed ^ 0x62, q, 0.27 * wide, 0.042 * wide);
+        let q = stir(m.seed ^ 0x63, q, 0.09 * wide, 0.01 * wide);
         let mut out = h;
         let mut floor = level(0.);
+        let mut least = f64::INFINITY;
         for i in 0..count {
             let draw = |k: u32| part(m.seed, 128 + 8 * i + k);
             let own = if i == 0 { 1. } else { 0.3 + 0.45 * draw(0) };
@@ -984,10 +1000,17 @@ impl Volcanoes {
             let rim = m.pile(m.far(edge)).v;
             let deep = own * (0.1 + 0.16 * draw(1)) * between(1., 1.9, m.steep);
             let deep = if i == 0 { deep } else { deep + 0.05 * wide };
-            let slope = self.wall(deep);
-            let bed = rim - deep;
+            // The stretch makes one side steeper.
+            let slope = self.wall(deep) / long.sqrt();
             let flat = (own - deep / slope).max(0.15 * own);
             let open = if i == 0 { open } else { 0. };
+            // A slide runs out onto the plain and digs no hole in it.
+            let bed = if open > 0. {
+                (rim - deep).max(0.02 * m.high)
+            } else {
+                rim - deep
+            };
+            least = least.min(deep);
             let hole = Hole {
                 seed: m.seed,
                 flat,
@@ -996,7 +1019,11 @@ impl Volcanoes {
                 slope,
                 deep,
             };
-            let mut hole = hole.ground(from(p, c), from(q, c));
+            let mut hole = hole.ground(from(q, c));
+            if open > 0. {
+                // Above everything before the scar is no longer looked at.
+                hole = hole.plus(above(r.shift(-0.75 * m.foot)).scale(0.3));
+            }
             // Lava lakes froze level, with low swells where they sank.
             let calm = hole.shift(-bed).scale(-1.).shift(0.4 * deep);
             if calm.v > 0. {
@@ -1004,7 +1031,7 @@ impl Volcanoes {
                 let calm = calm.fade(0., 0.4 * deep);
                 hole = hole.plus(swell.times(calm).scale(0.03 * deep));
             }
-            let up = hole.shift(-bed).fade(0.05 * deep, 0.5 * deep);
+            let up = hole.shift(-bed).fade(0.05 * deep, 0.8 * deep);
             let inside = up.scale(-1.).shift(1.);
             let inside = inside.times(minus(h, hole).fade(0., 0.3 * deep));
             if inside.v > floor.v {
@@ -1012,7 +1039,11 @@ impl Volcanoes {
             }
             out = lower(out, hole, 0.03 * deep);
         }
-        (h.plus(minus(out, h).scale(shown)), floor.scale(shown))
+        (
+            h.plus(minus(out, h).scale(shown)),
+            floor.scale(shown),
+            least,
+        )
     }
 }
 
@@ -1114,47 +1145,180 @@ mod tests {
         }
     }
 
+    /// The summit of a high mountain. The mountains are far apart, so a climb
+    /// leads from the best of a few thousand places to the top.
+    fn summit(v: &Volcanoes, seed: u32, radius_m: f64) -> V {
+        let pile = |p: V| v.raise(seed, radius_m, p, 2000.).pile.v;
+        let places = (0..4000).map(|i| place(radius_m, i, 4000));
+        let (mut high, mut top) = places
+            .map(|p| (pile(p), p))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        let mut step = 0.25 * v.largest_m;
+        while step > 0.002 * v.largest_m {
+            let from = top;
+            for axis in 0..6 {
+                let mut p = from;
+                p[axis / 2] += if axis % 2 == 0 { step } else { -step };
+                let p = mul(p, radius_m / dot(p, p).sqrt());
+                let h = pile(p);
+                if h > high {
+                    (high, top) = (h, p);
+                }
+            }
+            if top == from {
+                step *= 0.5;
+            }
+        }
+        top
+    }
+
+    /// Follows the ground along a line, and closes in on the greater half of any
+    /// sudden rise. A gap is one that never gets smaller.
+    fn walk(at: impl Fn(f64) -> Grad, from: f64, step: f64, steps: u32, what: &str) {
+        let look = |x: f64| {
+            let h = at(x);
+            assert!(h.slope() < 5.5, "{what}: slope {} at {x}", h.slope());
+            (x, h)
+        };
+        let mut a = look(from);
+        for i in 1..=steps {
+            let next = look(from + f64::from(i) * step);
+            let mut b = next;
+            let steep = a.1.slope().max(b.1.slope());
+            while (a.1.v - b.1.v).abs() > (1.2 * steep + 0.1) * step && b.0 - a.0 > 1e-3 {
+                let m = look(0.5 * (a.0 + b.0));
+                if (m.1.v - a.1.v).abs() > (m.1.v - b.1.v).abs() {
+                    b = m;
+                } else {
+                    a = m;
+                }
+            }
+            let gap = (a.1.v - b.1.v).abs();
+            assert!(
+                b.0 - a.0 > 1e-3 || gap < 0.1,
+                "{what}: gap of {gap} m at {}",
+                a.0
+            );
+            a = next;
+        }
+    }
+
     #[test]
-    fn the_ground_has_no_gap_across_a_whole_mountain() {
-        for name in ALL {
+    fn no_line_over_a_summit_meets_a_gap_or_a_sheer_wall() {
+        let worlds = [
+            ("hot spot", [5, 24, 29]),
+            ("arc", [5, 6, 18]),
+            ("rhyolite", [5, 18, 34]),
+            ("mars", [5, 18, 24]),
+            ("io", [5, 15, 36]),
+            ("moonlet", [5, 12, 37]),
+            ("heavy", [5, 15, 49]),
+        ];
+        for (name, seed) in worlds.iter().flat_map(|(n, s)| s.map(|s| (*n, s))) {
             let (radius_m, v) = world(name);
-            let height = |p: V| v.raise(5, radius_m, p, 8.).height;
-            let coarse = |i: u32| {
-                v.raise(5, radius_m, place(radius_m, i, 4000), 2000.)
-                    .height
-                    .v
-            };
-            let top = (0..4000).max_by(|a, b| coarse(*a).total_cmp(&coarse(*b)));
-            let top = place(radius_m, top.unwrap(), 4000);
-            for way in [[0.36, 0.48, 0.8], [0.8, -0.6, 0.1]] {
-                let side = cross(top, way);
-                let side = mul(side, 1. / dot(side, side).sqrt());
-                let step = 1.4 * v.largest_m / 1200.;
+            let height = |p: V| v.raise(seed, radius_m, p, 8.).height;
+            let top = summit(&v, seed, radius_m);
+            for way in 0..6 {
+                let [x, y] = super::super::turn(f64::from(way) / 12.);
+                let k = 1. / (x * x + y * y).sqrt();
+                let east = cross(top, [0.36, 0.48, 0.8]);
+                let east = mul(east, 1. / dot(east, east).sqrt());
+                let north = mul(cross(top, east), 1. / radius_m);
+                let side = add(mul(east, x * k), mul(north, y * k));
+                let step = 1.3 * v.largest_m / 1000.;
                 let at = |x: f64| {
                     let p = add(top, mul(side, x));
                     height(mul(p, radius_m / dot(p, p).sqrt()))
                 };
-                let mut a = (-600. * step, at(-600. * step));
-                for i in -599..=600 {
-                    let next = (f64::from(i) * step, at(f64::from(i) * step));
-                    let mut b = next;
-                    let steep = a.1.slope().max(b.1.slope());
-                    // Close in on the greater half of any sudden rise.
-                    while (a.1.v - b.1.v).abs() > (1.2 * steep + 0.1) * step && b.0 - a.0 > 1e-3 {
-                        let x = 0.5 * (a.0 + b.0);
-                        let m = (x, at(x));
-                        if (m.1.v - a.1.v).abs() > (m.1.v - b.1.v).abs() {
-                            b = m;
-                        } else {
-                            a = m;
+                let what = format!("{name}, seed {seed}, way {way}");
+                walk(at, -500. * step, step, 1000, &what);
+            }
+        }
+    }
+
+    #[test]
+    fn a_pit_open_on_one_side_has_no_gap() {
+        for name in ["arc", "moonlet", "heavy"] {
+            let (_, v) = world(name);
+            let foot = 0.36 * v.largest_m;
+            // Few cones have such a pit, so look for some that do.
+            let open = |seed: &u32| {
+                let m = v.mount(*seed, foot);
+                m.steep > 0.5 && !m.dome && part(m.seed, 96 + 4) < 0.15
+            };
+            for seed in (0..).map(mix).filter(open).take(6) {
+                let m = v.mount(seed, foot);
+                let at = |x: f64, y: f64| {
+                    let p = [
+                        Grad {
+                            v: x,
+                            g: [1., 0., 0.],
+                        },
+                        Grad {
+                            v: y,
+                            g: [0., 1., 0.],
+                        },
+                    ];
+                    let (t, pile) = m.stand(p);
+                    let w = v.finish(&m, p, t, pile, level(1.), 8.);
+                    w.body.plus(w.detail).plus(w.cut)
+                };
+                let what = format!("{name}, mountain {seed}");
+                // Rings cross both ends of the line where the pit opens, and
+                // rays its far end.
+                for ring in [0.03, 0.08, 0.2, 0.45, 0.8] {
+                    let r = ring * foot;
+                    let step = core::f64::consts::TAU * r / 400.;
+                    let ring = |x: f64| {
+                        let (s, c) = (x / r).sin_cos();
+                        let h = at(r * c, r * s);
+                        let along = h.g[1] * c - h.g[0] * s;
+                        Grad {
+                            v: h.v,
+                            g: [along, 0., 0.],
                         }
-                    }
-                    if b.0 - a.0 <= 1e-3 {
-                        let gap = (a.1.v - b.1.v).abs();
-                        assert!(gap < 0.1, "{name} {gap} m at {}", a.0);
-                    }
-                    a = next;
+                    };
+                    walk(ring, 0., step, 400, &what);
                 }
+                for ray in 0..12 {
+                    let (s, c) = (core::f64::consts::TAU / 12. * f64::from(ray)).sin_cos();
+                    walk(|x| at(c * x, s * x), 0., 1.3 * foot / 300., 300, &what);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn known_walls_stay_away() {
+        // World, seed, and a place that had a gap or a slope from 15 to 790.
+        let places = [
+            ("arc", 6, [-3689782.520522, 588049.04309, 5160362.80451]),
+            (
+                "mars",
+                24,
+                [-2014434.034558, -996556.895201, 2537918.413787],
+            ),
+            (
+                "hot spot",
+                29,
+                [-2839278.16143, 5669190.567236, 623232.568457],
+            ),
+            ("moonlet", 12, [-52115.676972, -223687.122825, 98732.098611]),
+            (
+                "heavy",
+                49,
+                [9613933.295325, -5232941.994376, 1090231.478416],
+            ),
+        ];
+        for (name, seed, p) in places {
+            let (radius_m, v) = world(name);
+            let height = |p: V| v.raise(seed, radius_m, p, 8.).height;
+            let east = cross(p, [0.36, 0.48, 0.8]);
+            let east = mul(east, 1. / dot(east, east).sqrt());
+            let north = mul(cross(p, east), 1. / radius_m);
+            for side in [east, north] {
+                walk(|x| height(add(p, mul(side, x))), -50., 1., 100, name);
             }
         }
     }
