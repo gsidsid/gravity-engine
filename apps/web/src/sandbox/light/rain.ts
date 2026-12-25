@@ -122,7 +122,7 @@ void main(){
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);
   vec3 n=turn*N;
-  bool ship=code>7;
+  bool ship=code/8==1;
   float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
   if(reach<=0.&&!(ship&&ice>0.))return;
   float level=smoothstep(.9,.985,n.y);
