@@ -15,12 +15,14 @@
 mod impact;
 mod nature;
 mod scarp;
+mod volcano;
 pub use impact::Impacts;
 pub use nature::Nature;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+pub use volcano::{Magma, Volcanoes};
 
 type V = [f64; 3];
 

@@ -14,7 +14,7 @@ mod weather;
 use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
-pub use landform::{Impacts, Memo, Nature, Scarps, Shape};
+pub use landform::{Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
