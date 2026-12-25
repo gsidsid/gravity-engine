@@ -4,9 +4,9 @@
 //
 // Everything on the surface comes from the position inside the rock and from
 // causes: minerals, beds, liquid, air, light, age. Built for a shader: 32-bit
-// integers, + - * / sqrt floor, no loops over more than eight cells. All fine
-// lattices have whole numbers of cells per metre, so a shader may take whole
-// metres off the position and add them back as integers.
+// integers, + - * / sqrt floor, no search over more than eight cells. Lattices
+// finer than 20 cm have whole numbers of cells per metre, so a shader may take
+// whole metres off the position and add them back as integers.
 #[allow(dead_code)]
 #[path = "../src/planet/bedrock.rs"]
 mod bedrock;
@@ -20,6 +20,7 @@ fn unit(a: P) -> P { times(a, 1. / dot(a, a).sqrt().max(1e-12)) }
 fn cross(a: P, b: P) -> P { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
 fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
 fn blend(a: P, b: P, t: f64) -> P { [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)] }
+fn whole(x: f64) -> f64 { (x + 0.5).floor() }
 fn clamp(x: f64) -> f64 { x.min(1.).max(0.) }
 fn rise(x: f64, a: f64, b: f64) -> f64 { let t = clamp((x - a) / (b - a)); t * t * (3. - 2. * t) }
 
@@ -64,7 +65,8 @@ fn turn(p: P) -> P { [2. * p[0] - p[1] + 2. * p[2], 2. * p[0] + 2. * p[1] - p[2]
 fn seen(size: f64, fine: f64) -> f64 { rise(size / fine, 1.2, 4.) }
 
 /// Cells per metre, whether turned (three times finer), and height in metres
-/// of a break one metre rough: a wave of length w is w^0.7 high.
+/// of a break one metre rough: a wave of length w is about w^0.7 high. From
+/// 14 to 3 cm it is held back, because facets carry the form there.
 const LADDER: [(f64, bool, f64); 10] = [
     (1., false, 1.), (1., true, 0.4635), (7., false, 0.17), (5., true, 0.075), (33., false, 0.05),
     (24., true, 0.0501), (160., false, 0.02865), (117., true, 0.01653), (770., false, 0.00954), (560., true, 0.00552),
@@ -86,7 +88,8 @@ fn grain(k: u32, q: P) -> Grain {
                 q[1] - b[1] - j as f64 - 0.1 - at[1] * 0.00078125,
                 q[2] - b[2] - l as f64 - 0.1 - at[2] * 0.00078125,
             ];
-            let d = dot(o, o);
+            // Some grow four times as fast as others.
+            let d = dot(o, o) * (0.45 + 0.35 * (h >> 30) as f64);
             if d < one { two = one; one = d; id = h; off = o } else if d < two { two = d }
         }
     } }
@@ -218,13 +221,11 @@ struct Place {
 
 struct Lichen { id: u32, inside: f64, r: f64, thick: f64, patch: f64, plate: u32, rim: f64, plates: f64 }
 struct Form {
-    /// Height over the shape, metres, and without what lies on it.
+    /// Height over the shape, in metres.
     h: f64,
-    rock_h: f64,
     band: f64,
     pick: u32,
     seen: f64,
-    rim: f64,
     /// 0 broken off just now, 1 as old as the oldest face.
     old: f64,
     pit: f64,
@@ -297,10 +298,12 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     }
 
     // Grains. They gather in clusters, which stay visible when one grain is not.
-    let near = 1. / m.grain_m;
-    band += 1.1 * noise(sub(k, 32), times(p, 0.23 * near)) * seen(4.3 * m.grain_m, fine) + 0.7 * noise(sub(k, 33), times(p, 0.071 * near)) * seen(14. * m.grain_m, fine);
-    let g = grain(sub(k, 31), [p[0] / (m.grain_m * m.flat), bed / m.grain_m, p[2] / (m.grain_m * m.flat)]);
+    let near = whole(1. / m.grain_m);
+    let along = whole(near / m.flat).max(1.);
+    band += 1.1 * noise(sub(k, 32), times(p, whole(0.23 * near))) * seen(4.3 * m.grain_m, fine) + 0.7 * noise(sub(k, 33), times(p, whole(0.071 * near))) * seen(14. * m.grain_m, fine);
     let sharp = seen(m.grain_m, fine);
+    let jag = if sharp > 0. { 0.3 * noise(sub(k, 34), times(p, 3. * near)) } else { 0. };
+    let g = grain(sub(k, 31), add([p[0] * along, bed * near, p[2] * along], [1., -0.8, 0.7], jag));
     let mut lumps = 0.;
     if sharp > 0. {
         let worn = w.worn * old;
@@ -308,7 +311,7 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
         // Fresh crystals split along flat faces, each at its own angle. Old
         // ones stand out by how hard they are.
         let face = [draw(g.id, 2) - 0.5, draw(g.id, 3) - 0.5, draw(g.id, 4) - 0.5];
-        lumps = m.grain_m.min(0.012) * sharp * (mix(0.75, 0.25, worn) * dot(face, g.off) + mix(0.1, 0.42, worn) * (what.hard - 0.6) - 0.2 * worn * (1. - rise(g.rim, 0., 0.22)));
+        lumps = m.grain_m.min(0.012) * sharp * (mix(0.75, 0.25, worn) * dot(face, g.off) + mix(0.1, 0.42, worn) * (what.hard - 0.6) - 0.1 * worn * (1. - rise(g.rim, 0., 0.14)));
         h += lumps * m.breaks.max(0.4);
     }
 
@@ -318,7 +321,8 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
         for (n, size) in [(0, 1.), (1, 0.37), (2, 0.14)] {
             let s = m.gas_m * size;
             if s < fine { continue }
-            let b = ball(sub(k, 41 + n), times(add([p[0], bed * 1.35, p[2]], [1., 0.7, -0.9], 0.11 * s * noise(sub(k, 48), times(p, 1.7 / s))), 1. / s), clamp(m.gas * (1.1 + 1.6 * bend + 0.5 * n as f64)), 0.27);
+            let per_m = whole(1. / s);
+            let b = ball(sub(k, 41 + n), add([p[0] * per_m, bed * 1.35 * per_m, p[2] * per_m], [1., 0.7, -0.9], 0.11 * noise(sub(k, 48), times(p, 2. * per_m))), clamp(m.gas * (1.1 + 1.6 * bend + 0.5 * n as f64)), 0.27);
             let floor = clamp(b.deep * 1.7);
             h -= 0.62 * s * b.r * (floor * (2. - floor)).sqrt() * seen(s * 0.5, fine);
             pit = pit.max(rise(b.deep, 0., 0.35) * seen(s * 0.5, fine));
@@ -359,7 +363,6 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     h -= 0.005 * torn * (1. - rise(line, 0., 0.012));
     pit = pit.max(torn * (1. - rise(line, 0.002, 0.014)));
 
-    let rock_h = h;
     // How far this point lies below its surroundings, 0 to 1.
     pit = pit.max(rise(-deep, 0.1, 1.1) * 0.8);
 
@@ -373,10 +376,10 @@ fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     let dusty = rise(fill - low, -0.0012, 0.0012) * rise(level, 0., 0.0004);
     if fill > low { h += (fill - low).min(level * 2.) * 0.85 * dusty }
     // So does liquid, once the rock has drunk enough.
-    let brim = -0.0075 + 0.012 * at.wet * rise(at.n[1], 0.75, 0.99);
+    let brim = -0.01 + 0.0075 * at.wet * rise(at.n[1], 0.75, 0.99);
     let pool = rise(at.wet, 0.5, 0.8) * rise(brim - low, 0., 0.0008);
     if pool > 0. { h = mix(h, h + (brim - low).max(0.), pool) }
-    Form { h, rock_h, band, pick: g.id, seen: sharp, rim: g.rim, old, pit, vein, lichen, dusty, pool }
+    Form { h, band, pick: g.id, seen: sharp, old, pit, vein, lichen, dusty, pool }
 }
 /// Which mineral a number between 0 and 1 falls on. A band above 0 holds more
 /// of the light ones, below 0 more of the dark ones.
@@ -403,7 +406,7 @@ fn lichen(k: u32, w: &Weather, at: &Place, old: f64, bend: f64, ragged: f64) -> 
     for (n, per_m) in [(0, 6.), (1, 14.), (2, 33.), (3, 90.)] {
         if 0.6 / per_m < fine { continue }
         let q = add(times(p, per_m), [0.7, 0.5, -0.6], 0.16 * ragged);
-        let b = ball(sub(k, 68 + n), q, clamp(likes * 1.3), 0.12);
+        let b = ball(sub(k, 68 + n), q, clamp(likes * 1.5), [0.32, 0.24, 0.14, 0.12][n as usize]);
         if b.deep <= 0. { continue }
         let r = b.r / per_m;
         // A colony is no older than the face it sits on.
@@ -454,7 +457,7 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
     iron = mix(iron, one.iron, f.seen);
     let mut rough = mix(0.9, mix(0.85, 0.22, one.shine * draw(f.pick, 6)), f.seen * (1. - f.old * w.rind));
     // Grains never average out fully: clusters of them stay visible.
-    let clump = noise(sub(k, 71), times(turn(p), 6.)) * seen(0.055, at.fine) + 0.6 * noise(sub(k, 72), times(p, 47.)) * seen(0.021, at.fine);
+    let clump = noise(sub(k, 58), times(turn(p), 6.)) * seen(0.055, at.fine) + 0.6 * noise(sub(k, 72), times(p, 47.)) * seen(0.021, at.fine);
     tone = times(tone, 1. + 0.2 * clump);
     tone = blend(tone, [0.62, 0.6, 0.55], 0.85 * f.vein);
 
@@ -467,7 +470,7 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
     tone = blend(tone, [grey * 0.97, grey * 0.94, grey * 0.89], 0.6 * w.rind * old);
     let stain = w.rust * old * clamp(iron * mix(0.55, 0.25, f.seen) + mean_iron * (0.25 + 2.6 * broad) + 0.5 * f.pit * mean_iron);
     let rust = blend([0.30, 0.115, 0.032], [0.42, 0.23, 0.085], clamp(0.5 + 1.4 * clump));
-    tone = blend(tone, [rust[0] * (0.45 + 1.2 * grey), rust[1] * (0.45 + 1.2 * grey), rust[2] * (0.45 + 1.2 * grey)], 0.8 * clamp(stain));
+    tone = blend(tone, [rust[0] * (0.22 + 1.5 * grey), rust[1] * (0.22 + 1.5 * grey), rust[2] * (0.22 + 1.5 * grey)], 0.8 * clamp(stain));
     tone = times(tone, 1. - w.space * old * 0.42 * clamp(1. + broad));
 
     // What liquid leaves on its way down from a ledge.
@@ -482,8 +485,8 @@ fn paint(k: u32, m: &Make, w: &Weather, at: &Place, f: &Form) -> Paint {
     let run = w.seep * steep * rise(reach, 0., 0.22) * old;
     // It is thick or not there: thin films wear off as fast as they grow.
     let gate = noise(sub(k, 57), [p[0] * 0.047, p[1] * 0.06, p[2] * 0.047]);
-    let film = w.coat * (1.25 + 2.2 * gate + 0.8 * broad + (0.7 + 1.5 * gate) * lane * steep + 0.25 * clump - 0.7 * at.edge) * rise(at.open, 0.05, 0.4) + 0.5 * w.coat * run;
-    let coat = old * rise(film, 0.1, 0.9);
+    let film = w.coat * (1.25 + 1.3 * gate + 0.45 * broad + (1.1 + 1.5 * gate) * lane * steep + 0.25 * clump - 0.7 * at.edge) * rise(at.open, 0.05, 0.4) + 0.5 * w.coat * run;
+    let coat = old * rise(film, 0., 1.05);
     tone = blend(tone, times(w.coat_tone, 0.8 + 0.5 * clamp(0.5 + clump)), 0.93 * coat);
     rough = mix(rough, 0.5, coat * 0.8);
     // Where life is wet, the lanes hold a dark film. Rock that dissolves
@@ -602,7 +605,11 @@ impl Scene {
         for (r, w) in [(0.1, 0.3), (0.3, 0.35), (0.9, 0.35)] { open += clamp(self.base(add(add(p, n, r * 0.6), [0., 1., 0.], r * 0.6)).0 / (r * 0.85)) * w }
         // Way up to the ledge or rim that liquid comes from.
         let mut drop = 25.;
-        for i in 0..12 { let y = 0.12 * [1., 1.5, 2.4, 3.8, 6., 9., 14., 22., 35., 55., 90., 150.][i]; let d = self.base(add(add(p, n, 0.05), [0., 1., 0.], y)).0; if d < 0. || (d > 0.05 + 0.6 * y) { drop = y; break } }
+        // It is a place above that is inside rock, or one that nothing hangs over.
+        let ends = |y: f64| { let d = self.base(add(add(p, n, 0.05), [0., 1., 0.], y)).0; d < 0. || d > 0.05 + 0.6 * y };
+        let (mut low, mut y) = (0.05, 0.12);
+        while y < 25. && !ends(y) { low = y; y *= 1.55 }
+        if y < 25. { for _ in 0..5 { let m = 0.5 * (low + y); if ends(m) { y = m } else { low = m } } drop = y }
         let edge = rise(dot(n, self.normal(p, 0.09)), 0.99, 0.85);
         let up = self.stone.map_or(p[1], |s| p[1] - s.2);
         Place { p, bed: up + 0.12 * p[0] + 0.05 * p[2], n, open, drop, edge, wet: self.wet, dust_m: self.dust, coarse: COARSE * 1.5, fine }
