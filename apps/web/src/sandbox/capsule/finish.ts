@@ -1,3 +1,6 @@
+import { ablator } from '../light/ablator'
+import { response, surfaceOutputs } from '../light/glsl'
+import { pipelineOf } from '../light/pipeline'
 import { coverageGLSL } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -24,6 +27,12 @@ const vertexSource = `
 
 const fragmentSource = `
   precision highp float;
+#ifdef LUMEN
+  ${surfaceOutputs}
+  ${response}
+  ${ablator}
+  uniform mat4 world;
+#endif
   uniform vec3 cameraPosition,lightA,lightB,tintA,tintB;
   uniform float heat,skin,shield,failed,fill;
   uniform sampler2D stencil;
@@ -63,6 +72,54 @@ const fragmentSource = `
       if(print.a<.36)discard;
       base=print.rgb;rough=.51;
     }
+#ifdef LUMEN
+    // Only what the skin is made of. The light stage adds sun, sky, weather,
+    // the glow of hot parts and the hot air itself.
+    vec3 body=normalize(N*mat3(world)),paint_=pow(max(base,vec3(0.)),vec3(2.2)),bump=vec3(0.);
+    vec3 glow=vec3(0.);
+    float px=.5*(length(dFdx(local))+length(dFdy(local)));
+    float alloy=min(.95,kind),ao=paint.a,solid=1.;
+    // The same finish serves the ship's nose and the small return article.
+    bool ship=local.x>5.;
+    if(kind>6.5){
+      // The patches of the nose meet in one point that has no normal.
+      float pole=smoothstep(.02,.14,length(local.yz));
+      N=normalize(mix(normalize(mat3(world)*vec3(1.,0.,0.)),N,pole));
+      body=normalize(N*mat3(world));ao=mix(1.,ao,pole);
+      vec3 form=ship?vec3(10.98,1.62,.232):vec3(.72,.86,.118);
+      Ablator a=ablatorAt(local,body,form.x,form.y,form.z,shield,px);
+      paint_=a.albedo;rough=a.rough;alloy=0.;ao*=a.ao;bump=a.bump;
+    }else if(kind>3.5){
+      glow=paint_*(1.-failed)*6.;paint_=vec3(.1);rough=.3;alloy=0.;
+    }else if(kind>2.5){
+      paint_=vec3(.01,.013,.016);rough=.03;alloy=0.;solid=2.;
+    }else{
+      float cloth=step(1.5,kind);
+      if(cloth>.5){
+        vec3 q=local*34.;
+        bump=(vec3(wearNoise(q),wearNoise(q+17.),wearNoise(q+41.))-.5)*.9;
+        alloy=.95;
+      }
+      float broad=wearCloud(local*(ship?vec3(3.1,3.7,3.7):vec3(7.,9.,9.)),px*3.5);
+      float fine=mix(wearNoise(local*vec3(170.,96.,96.)),.5,smoothstep(.002,.012,px));
+      // Fittings behind the shield take the heat that spills past its edge.
+      float spill=(1.-shield)*(ship?smoothstep(9.9,11.,local.x):smoothstep(-.6,1.05,local.x));
+      float baked=clamp(spill*1.2+(broad-.5)*.5*step(.001,spill),0.,1.);
+      paint_*=mix(vec3(1.),temper(baked),step(.5,alloy));
+      float soot=smoothstep(.35,1.,baked+.35*(broad-.5))*(1.-.45*step(.5,alloy));
+      paint_=mix(paint_,vec3(.028,.025,.023),soot*.8);
+      paint_*=(.9+.2*broad)*(.95+.1*fine);
+      rough=clamp(rough+.16*(broad-.5)+.1*(fine-.5)+.3*soot,.12,.95);
+      alloy*=1.-.8*soot;
+    }
+    paint_=mix(paint_,vec3(.02),failed*.6);
+    N=normalize(N+mat3(world)*bump);
+    vec3 nx=dFdx(N),ny=dFdy(N);
+    rough=sqrt(sqrt(clamp(pow(rough,4.)+min(.18,.25*(dot(nx,nx)+dot(ny,ny))),0.,1.)));
+    gl_FragColor=vec4(pack(glow),0.);
+    lumenSurface(N,clamp(paint_,0.,.92),rough,alloy,1.,mix(.5,1.,ao),solid,1.);
+    return;
+#endif
     float face=clamp(dot(N,V),0.,1.);
     float fres=pow(1.-face,3.);
     float fleck=grain(floor(local*520.));
@@ -148,6 +205,7 @@ export function finish(scene: Scene) {
         'hullReveal',
       ],
       samplers: ['stencil'],
+      defines: pipelineOf(scene) ? ['LUMEN'] : [],
     },
   )
   m.setTexture('stencil', decal).setFloat('hullReveal', 1)
