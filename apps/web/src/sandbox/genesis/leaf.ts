@@ -1,4 +1,5 @@
-import { bell, child, clamp, cos, draw, exp, noise, pow, sin, smooth, type Key, type P } from './exact.ts'
+import { child, clamp, cos, exp, pow, sin, smooth, type Key, type P } from './exact.ts'
+import { bell, draw, noise } from './swift.ts'
 import type { Genome } from './genome.ts'
 
 // The outline of a leaf as a formula. The same few numbers drive the shader,
@@ -117,4 +118,3 @@ export function lay(out: Mesh, b: Blade, foot: P, along: P, face: P, length: num
       }
   }
 }
-void child

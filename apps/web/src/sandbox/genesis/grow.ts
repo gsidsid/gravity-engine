@@ -1,4 +1,5 @@
-import { add, bell, beside, child, clamp, cos, cross, dot, draw, mix, noise, pow, sin, size, smooth, turn, unit, type Key, type P } from './exact.ts'
+import { add, beside, child, clamp, cos, cross, dot, mix, pow, sin, size, smooth, turn, unit, type Key, type P } from './exact.ts'
+import { bell, draw, noise } from './swift.ts'
 import type { Genome } from './genome.ts'
 import { blade, lay, type Mesh } from './leaf.ts'
 
@@ -35,10 +36,17 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
   const windy = size(at.wind)
   const larger = Math.min(3.4, Math.sqrt(1 / keep))
 
+  const small = Math.min(1.25, pow(height / g.height_m, 0.3))
+  const toX = at.toLight[0] * (0.18 * g.seek),
+    toY = at.toLight[1] * (0.18 * g.seek),
+    toZ = at.toLight[2] * (0.18 * g.seek)
+  const [upX, upY, upZ] = add([0, 1, 0], at.toLight, 0.6 * g.seek)
+
   /** Share of light left at a point of the crown. */
   const lit = (p: P) => {
     let l = at.light
-    for (const n of at.neighbours ?? []) {
+    if (!at.neighbours) return l
+    for (const n of at.neighbours) {
       const x = p[0] - n.at[0],
         z = p[2] - n.at[2],
         d = Math.sqrt(x * x + z * z)
@@ -76,12 +84,20 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       out.radius = Math.max(out.radius, Math.sqrt(p[0] * p[0] + p[2] * p[2]))
     }
     out.axes.push({ order, key: k, points, radii, vigour, along })
-    const on = (t: number): { p: P; d: P; r: number } => {
+    // Each piece of the axis is straight, so its direction, and a direction at
+    // a right angle to it, are worked out once for all that sits on it.
+    const pieces: { d: P; e: P }[] = []
+    const piece = (i: number) => {
+      const d = unit(add(points[i + 1], points[i], -1))
+      return (pieces[i] = { d, e: beside(d) })
+    }
+    const on = (t: number): { p: P; d: P; e: P; r: number } => {
       const f = Math.min(steps - 1e-6, Math.max(0, t * steps)),
         i = Math.floor(f)
       const a = points[i],
-        b = points[i + 1]
-      return { p: add(a, add(b, a, -1), f - i), d: unit(add(b, a, -1)), r: mix(radii[i], radii[i + 1], f - i) }
+        b = points[i + 1],
+        { d, e } = pieces[i] ?? piece(i)
+      return { p: add(a, add(b, a, -1), f - i), d, e, r: mix(radii[i], radii[i + 1], f - i) }
     }
 
     if (order < levels) {
@@ -104,7 +120,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
           let e: P
           const angle = clamp(g.fork - g.close * t + 0.11 * bell(kb, 3), 0.08, 2.2) * (order ? 0.8 : 1)
           if (order && draw(kb, 4) < g.flat) e = turn(plane, here.d, (i + j) % 2 ? 1.5708 + 0.25 * bell(kb, 5) : -1.5708 + 0.25 * bell(kb, 5))
-          else e = turn(beside(here.d), here.d, round)
+          else e = turn(here.e, here.d, round)
           const way = unit(add([here.d[0] * cos(angle), here.d[1] * cos(angle), here.d[2] * cos(angle)], e, sin(angle)))
           const l = lit(add(here.p, way, long * 0.6))
           const lee = windy > 0 ? 1 + 0.045 * dot(way, at.wind) : 1
@@ -134,19 +150,66 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
           if (order === 0 && t < g.bare * 0.6) continue
           const here = on(t)
           const age = clamp(1.1 * (1 - t) * draw(kl, 2) + 0.35 * draw(kl, 3) - 0.35 + 0.5 * (1 - at.vigour))
-          const e = turn(beside(here.d), here.d, spin + 0.3 * bell(kl, 4))
+          const e = turn(here.e, here.d, spin + 0.3 * bell(kl, 4))
           const tufts = Math.max(1, Math.round(g.tuft * (0.8 + 0.4 * draw(kl, 5)) * (keep < 1 ? Math.sqrt(keep) : 1)))
+          const ripe = mix(0.8, 1.05, 1 - age),
+            set = 0.72 + 0.4 * sin(Math.min(1, 0.2 + t) * 2.6),
+            open = g.lean * (1.15 - 0.35 * t)
+          const [dx, dy, dz] = here.d
+          // This runs once for every leaf of a plant, up to half a million
+          // times, so it is written out in plain numbers.
           for (let q = 0; q < tufts; q++) {
             const kq = child(kl, 70 + q)
-            const spread = tufts > 1 ? turn(e, here.d, ((q + 0.4 * bell(kq, 1)) * 6.283185) / tufts) : e
-            const a = clamp(g.lean * (1.15 - 0.35 * t) + 0.16 * bell(kq, 2), 0.05, 2.4)
-            let way = unit(add([here.d[0] * cos(a), here.d[1] * cos(a), here.d[2] * cos(a)], spread, sin(a)))
-            way = unit(add(way, at.toLight, 0.18 * g.seek))
+            let ex = e[0],
+              ey = e[1],
+              ez = e[2]
+            if (tufts > 1) {
+              const w = ((q + 0.4 * bell(kq, 1)) * 6.283185) / tufts
+              const c = cos(w),
+                s = sin(w),
+                k = (ex * dx + ey * dy + ez * dz) * (1 - c)
+              const x = ex * c + (dy * ez - dz * ey) * s + dx * k,
+                y = ey * c + (dz * ex - dx * ez) * s + dy * k
+              ez = ez * c + (dx * ey - dy * ex) * s + dz * k
+              ex = x
+              ey = y
+            }
+            const a = clamp(open + 0.16 * bell(kq, 2), 0.05, 2.4),
+              ca = cos(a),
+              sa = sin(a)
+            let x = dx * ca + ex * sa,
+              y = dy * ca + ey * sa,
+              z = dz * ca + ez * sa
+            let l = Math.sqrt(x * x + y * y + z * z) || 1
+            x = x / l + toX
+            y = y / l + toY
+            z = z / l + toZ
+            l = Math.sqrt(x * x + y * y + z * z) || 1
+            x /= l
+            y /= l
+            z /= l
             // The upper side turns to the light.
-            let face = unit(cross(way, cross(add([0, 1, 0], at.toLight, 0.6 * g.seek), way)))
-            face = turn(face, way, 0.33 * bell(kq, 3))
-            const long = g.leaf_m * (1 + 0.17 * bell(kq, 4)) * mix(0.8, 1.05, 1 - age) * (0.72 + 0.4 * sin(Math.min(1, 0.2 + t) * 2.6)) * larger * Math.min(1.25, pow(height / g.height_m, 0.3))
-            out.leaves.push({ at: here.p, along: way, face, length: long, key: kq, age, sun: light, kind: 'leaf' })
+            const ux = upY * z - upZ * y,
+              uy = upZ * x - upX * z,
+              uz = upX * y - upY * x
+            let fx = y * uz - z * uy,
+              fy = z * ux - x * uz,
+              fz = x * uy - y * ux
+            l = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1
+            fx /= l
+            fy /= l
+            fz /= l
+            const roll = 0.33 * bell(kq, 3),
+              c = cos(roll),
+              s = sin(roll),
+              k = (fx * x + fy * y + fz * z) * (1 - c)
+            const face: P = [
+              fx * c + (y * fz - z * fy) * s + x * k,
+              fy * c + (z * fx - x * fz) * s + y * k,
+              fz * c + (x * fy - y * fx) * s + z * k,
+            ]
+            const long = g.leaf_m * (1 + 0.17 * bell(kq, 4)) * ripe * set * larger * small
+            out.leaves.push({ at: here.p, along: [x, y, z], face, length: long, key: kq, age, sun: light, kind: 'leaf' })
           }
         }
       }
@@ -199,7 +262,7 @@ export const near: Detail = { sides: 9, rows: 14, wide: 2, bark: true }
 export function skin(p: Plant, d: Detail): Mesh {
   const out: Mesh = { positions: [], normals: [], indices: [], part: [], along: d.rows > 5 ? [] : undefined }
   const g = p.genome
-  const top = Math.max(...p.axes.map((x) => x.order))
+  const top = p.axes.reduce((m, x) => Math.max(m, x.order), 0)
   const needles = !!d.twigs && g.slim < 0.06 && g.tuft > 1 && g.orders >= 1.5
   for (const x of p.axes) {
     if (needles && x.order > 0 && x.order >= top - 1) {
