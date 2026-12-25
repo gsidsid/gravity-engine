@@ -70,7 +70,9 @@ pub struct Region<'a> {
 impl Region<'_> {
     /// The craft of `other` as this region sees them. Its orbit carries them to the time
     /// of the universe, and the orbit of this region from there to its own time. For want
-    /// of a newer state, one is continued for at most `ahead_us`.
+    /// of a newer state, one is continued for at most `ahead_us`. Their speeds are those of
+    /// the places shown, on the clock of this region. A client that draws or predicts with
+    /// them is right until the next state comes.
     pub fn sees(
         &self,
         other: &Outline,
@@ -110,8 +112,11 @@ impl Region<'_> {
                 // Nobody learns the mass of a craft by looking at it.
                 mass_kg: 1.,
             };
-            for way in [&there, &here].into_iter().flatten() {
-                body = way.body(&body);
+            if let Some(there) = &there {
+                body = there.seen(&body, rate);
+            }
+            if let Some(here) = &here {
+                body = here.seen(&body, 1. / self.rate);
             }
             let frame = other.frames.get(usize::from(craft.frame));
             let craft_seen = Outside {

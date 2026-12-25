@@ -30,6 +30,8 @@ const PERIOD: Duration = Duration::from_millis(50);
 const IN_FLIGHT: u64 = 3;
 /// How long a published state may be continued while its machine answers.
 pub(super) const AHEAD: Duration = Duration::from_millis(200);
+/// The same for entities between two regions, where no newer state can come.
+const BETWEEN: Duration = Duration::from_secs(2);
 /// How often to look for other machines.
 const SEARCH: Duration = Duration::from_millis(500);
 /// Connections that have not proved yet that they come from a machine.
@@ -96,6 +98,14 @@ pub(super) struct Shown<O> {
     pub only: Option<Vec<u64>>,
 }
 impl<O> Shown<O> {
+    /// Only these entities, which have left the region since.
+    pub fn between(self, ids: Vec<u64>) -> Self {
+        Self {
+            ahead_us: BETWEEN.as_micros() as i64,
+            only: Some(ids),
+            ..self
+        }
+    }
     pub fn seen(&self) -> Seen<'_, O> {
         Seen {
             state: &self.outline,
@@ -197,6 +207,7 @@ struct Sent {
     fence: u64,
     universe_us: i64,
     rate: f64,
+    sky: bool,
     /// Whose own entity is here.
     pilots: Vec<Actor>,
     outline: Vec<u8>,
@@ -220,6 +231,7 @@ struct Remote<O> {
     fence: u64,
     universe_us: i64,
     rate: f64,
+    sky: bool,
     pilots: BTreeSet<Actor>,
     outline: Arc<O>,
     only: Option<Vec<u64>>,
@@ -231,6 +243,7 @@ impl<O: DeserializeOwned> Remote<O> {
             fence: sent.fence,
             universe_us: sent.universe_us,
             rate: sent.rate,
+            sky: sent.sky,
             pilots: sent.pilots.into_iter().collect(),
             outline: Arc::new(gravity_store::decode(&sent.outline)?),
             only: sent.only,
@@ -239,15 +252,19 @@ impl<O: DeserializeOwned> Remote<O> {
     }
 }
 impl<O> Remote<O> {
-    fn shown(&self, sky: bool, silent: Duration) -> Shown<O> {
-        Shown {
+    fn shown(&self, silent: Duration) -> Shown<O> {
+        let shown = Shown {
             outline: self.outline.clone(),
             universe_us: self.universe_us,
             rate: self.rate,
-            sky,
+            sky: self.sky,
             // Its craft go on along their orbits until the machine is given up.
             ahead_us: (AHEAD + silent).as_micros() as i64,
-            only: self.only.clone(),
+            only: None,
+        };
+        match &self.only {
+            Some(ids) => shown.between(ids.clone()),
+            None => shown,
         }
     }
 }
@@ -331,7 +348,7 @@ impl<A: Adapter> Peers<A> {
     pub fn others(&self, own: &[Arc<Region<A::Simulation>>]) -> Vec<Shown<A::Outline>> {
         self.each(|_, domain, region, silent| {
             let elsewhere = !own.iter().any(|r| r.domain == domain);
-            elsewhere.then(|| region.shown(domain == self.build.sky, silent))
+            elsewhere.then(|| region.shown(silent))
         })
     }
     /// What has left a region of another machine. Read [`Self::others`] before this, or an
@@ -341,7 +358,7 @@ impl<A: Adapter> Peers<A> {
         let answers = known.values().map(|p| (p, p.heard.elapsed()));
         let answers = answers.filter(|(_, silent)| *silent < self.term);
         answers
-            .flat_map(|(p, silent)| p.passing.iter().map(move |r| r.shown(false, silent)))
+            .flat_map(|(p, silent)| p.passing.iter().map(move |r| r.shown(silent)))
             .collect()
     }
     /// The machine with this pilot's own entity.
@@ -706,7 +723,7 @@ fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     if app.holding.as_ref().is_some_and(|h| h.left().is_zero()) {
         return Ok((vec![], vec![]));
     }
-    let draw = |name: &str, view: &Arc<View<A::Simulation>>, only: Option<&[u64]>| {
+    let draw = |name: &str, view: &Arc<View<A::Simulation>>, sky, only: Option<&[u64]>| {
         app.outlines.with(&app.adapter, name, view, |drawn| {
             if let Some(sent) = &drawn.sent {
                 return Ok(sent.clone());
@@ -717,6 +734,7 @@ fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
                 fence: view.fence,
                 universe_us: view.universe_us,
                 rate: view.rate,
+                sky,
                 pilots: (1..=app.settings.actors).filter(home).collect(),
                 outline: gravity_store::encode(&*drawn.outline)?,
                 only: only.map(<[u64]>::to_vec),
@@ -728,12 +746,19 @@ fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     let mut regions = Vec::new();
     for region in open.iter() {
         let view = region.view.borrow().clone();
-        regions.push(draw(&region.domain, &view, None)?);
+        regions.push(draw(
+            &region.domain,
+            &view,
+            region.domain == app.domain,
+            None,
+        )?);
     }
     // After the regions, or an entity could be in neither.
     let all = app.passing.all();
     app.outlines.keep(&open, &all);
-    let passing = all.iter().map(|p| draw(&p.passage, &p.view, Some(&p.ids)));
+    let passing = all
+        .iter()
+        .map(|p| draw(&p.passage, &p.view, p.sky, Some(&p.ids)));
     let passing = passing.collect::<Result<_>>()?;
     Ok((regions, passing))
 }

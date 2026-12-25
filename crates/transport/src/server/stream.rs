@@ -315,13 +315,15 @@ fn look<A: Adapter>(
     let passing = app.passing.all();
     app.outlines.keep(&open, &passing);
     for passed in &*passing {
-        let shown = app
-            .outlines
-            .of(&app.adapter, &passed.passage, &passed.view, false)?;
-        between.push(Shown {
-            only: Some(passed.ids.clone()),
-            ..shown
-        });
+        let Passed {
+            passage,
+            view,
+            sky,
+            ids,
+            ..
+        } = &**passed;
+        let shown = app.outlines.of(&app.adapter, passage, view, *sky)?;
+        between.push(shown.between(ids.clone()));
     }
     if let Some(peers) = &app.peers {
         between.extend(peers.passing());

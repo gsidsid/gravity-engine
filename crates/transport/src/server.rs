@@ -44,7 +44,7 @@ mod gate;
 mod mesh;
 use end::End;
 pub use mesh::{Mesh, Secret};
-use mesh::{Outlines, Peers, Shown};
+use mesh::{Outlines, Peers};
 mod operator;
 mod regions;
 pub use regions::{Control, Orders, control};
