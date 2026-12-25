@@ -44,6 +44,13 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     planet::landscape(input, detail, east, south)
 }
 
+/// Some rows of the contact survey, for workers that share it.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn landscape_share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    planet::share(input, part, parts)
+}
+
 /// Heights on an even grid, for whatever stands on the ground.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]

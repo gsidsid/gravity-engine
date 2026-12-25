@@ -542,6 +542,40 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Some rows of the coarse survey, behind the header and axes of all of it.
+fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+    let steps = overview();
+    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let mut samples = Vec::with_capacity(steps.len() * rows.len());
+    let mut memo = w.memo.borrow_mut();
+    // The widest gap to a neighbour tells what this place can show.
+    let gap = |k: usize| {
+        let to = |a: usize, b: usize| steps[b] - steps[a];
+        to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
+    };
+    for b in rows {
+        for (a, &i) in steps.iter().enumerate() {
+            let gap = gap(a).max(gap(b)) as u32;
+            let s = land.vertex(&mut memo, i, steps[b], gap);
+            samples.push(s.ok_or("no even lattice")?);
+        }
+    }
+    Ok(encode(w, &axis, &axis, &samples))
+}
+
+/// Share `part` of `parts` of the coarse survey, so that several workers can
+/// make it together. Together the shares hold what `landscape` sends.
+pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    if !(1..=64).contains(&parts) || part >= parts {
+        return Err("invalid survey share".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let rows = overview().len();
+    let edge = |k: u32| rows * k as usize / parts as usize;
+    band(&w, land, edge(part)..edge(part + 1))
+}
+
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
     if !east.is_finite() || !south.is_finite() {
         return Err("invalid surface origin".into());
@@ -555,22 +589,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            let steps = overview();
-            let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
-            let mut samples = Vec::with_capacity(steps.len() * steps.len());
-            let mut memo = w.memo.borrow_mut();
-            // The widest gap to a neighbour tells what this place can show.
-            let gap = |k: usize| {
-                let to = |a: usize, b: usize| steps[b] - steps[a];
-                to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
-            };
-            for (b, &j) in steps.iter().enumerate() {
-                for (a, &i) in steps.iter().enumerate() {
-                    let gap = gap(a).max(gap(b)) as u32;
-                    samples.push(land.vertex(&mut memo, i, j, gap).ok_or("no even lattice")?);
-                }
-            }
-            Ok(encode(&w, &axis, &axis, &samples))
+            band(&w, land, 0..overview().len())
         }
     } else if detail {
         Err("no ground mesh at sea".into())
