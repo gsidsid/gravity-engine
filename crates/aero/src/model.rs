@@ -5,6 +5,11 @@ use crate::{
     terrain::{Ground, Patch},
 };
 use gravity_assembly::{Cluster, Form, Part, Port, Pose, Socket};
+use gravity_dynamics::{
+    Body, Field, PointMass,
+    attractor::{Attractor, Since},
+    irregular::Irregular,
+};
 use gravity_environment::{column::Column, facets::Facet};
 use gravity_flight::{Engine, Vehicle};
 use gravity_spatial::{Point, Vec3, rotation};
@@ -38,6 +43,47 @@ pub struct Planet {
     pub radiation_sink_k: f64,
     #[serde(default)]
     pub terrain: Option<Patch>,
+    /// Ground and gravity of a body that is not round. Its pull and spin must match the
+    /// fields above. `radius_m` is then only the reference for air heights and for the
+    /// two-body apsides, somewhere between the inner and outer radius of the shape.
+    #[serde(default)]
+    pub body: Option<Irregular>,
+}
+
+/// Built-in gravity. Field time starts at the model epoch.
+pub(crate) enum Gravity<'a> {
+    Point(PointMass),
+    Shape(Since<'a, Irregular>),
+}
+impl Field for Gravity<'_> {
+    fn acceleration(&self, t_s: f64, body: &Body) -> Vec3 {
+        match self {
+            Self::Point(f) => f.acceleration(t_s, body),
+            Self::Shape(f) => f.acceleration(t_s, body),
+        }
+    }
+}
+
+impl Planet {
+    fn check_body(&self, shape: &Irregular, epoch_us: i64) -> Result<(), String> {
+        let q = shape.attitude(epoch_us, 0.);
+        let omega = shape.omega_rad_s(&q);
+        let spin = &shape.definition().spin;
+        // The contact solver turns the ground at a constant rate about a fixed axis.
+        if spin.precession_rad_s.cross(&omega).norm() > 1e-12 * omega.norm_squared() {
+            return Err("ground contact needs a steady spin".into());
+        }
+        if shape.mu_m3_s2() != self.mu_m3_s2
+            || (omega - self.omega_rad_s).norm() > 1e-12 * omega.norm()
+            || !(shape.shape().inner_radius_m()..=shape.outer_radius_m()).contains(&self.radius_m)
+        {
+            return Err("the planet and its body differ in pull, spin or radius".into());
+        }
+        if self.terrain.is_some() {
+            return Err("a body has its own ground and takes no raised patch".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -236,6 +282,14 @@ impl Model {
     /// the same Cluster and Parry validation used for standalone assemblies.
     pub(crate) fn compile(&mut self) -> Result<Compiled, String> {
         let p = &self.planet;
+        // Smallest radius, strongest pull and size of the primary.
+        let (least, pull, size) = match &p.body {
+            Some(shape) => {
+                p.check_body(shape, self.epoch_us)?;
+                (1., shape.strongest_m_s2(0.), shape.outer_radius_m())
+            }
+            None => (1000., p.mu_m3_s2 / p.radius_m.powi(2), p.radius_m),
+        };
         let c = &mut self.craft;
         if self.version != VERSION {
             return Err(format!(
@@ -245,9 +299,9 @@ impl Model {
         }
         if !(60..=1000).contains(&self.cadence_hz)
             || !(1.0..=1e7).contains(&self.acceleration_bound_m_s2)
-            || !(1000.0..=1e8).contains(&p.radius_m)
+            || !(least..=1e8).contains(&p.radius_m)
             || !(1.0..=1e25).contains(&p.mu_m3_s2)
-            || p.mu_m3_s2 / p.radius_m.powi(2) > self.acceleration_bound_m_s2
+            || pull > self.acceleration_bound_m_s2
             || !(0.0..=0.1).contains(&p.omega_rad_s.norm())
             || !(0.0..=1e4).contains(&p.radiation_sink_k)
             || !gravity_flight::identifier(&p.frame)
@@ -297,7 +351,7 @@ impl Model {
         let sphere = hull.compute_local_bounding_sphere();
         let hull_radius_m = sphere.radius + (sphere.center - dry.center_m).norm();
         if !(0.001..=1e10).contains(&dry.mass_kg)
-            || !(0.001..=p.radius_m * 0.1).contains(&hull_radius_m)
+            || !(0.001..=size * 0.1).contains(&hull_radius_m)
             || dry.inertia_kg_m2.cholesky().is_none()
         {
             return Err("dry mass, inertia or assembly extent beyond flight profile".into());
@@ -366,7 +420,7 @@ impl Model {
             return Err("thermal stiffness exceeds the microsecond domain".into());
         }
         Ok(Compiled {
-            ground: Ground::compile(p)?,
+            ground: Ground::compile(p, self.epoch_us)?,
             hull,
             dry_kg: dry.mass_kg,
             dry_center: dry.center_m,
@@ -375,6 +429,13 @@ impl Model {
             links,
             thermal_step_us,
         })
+    }
+
+    pub(crate) fn gravity(&self) -> Gravity<'_> {
+        match &self.planet.body {
+            Some(shape) => Gravity::Shape(Since(shape, self.epoch_us)),
+            None => Gravity::Point(PointMass(self.planet.mu_m3_s2)),
+        }
     }
 
     pub(crate) fn fuel_inertia(&self) -> f64 {
