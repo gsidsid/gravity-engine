@@ -1,0 +1,603 @@
+//! The shape of eroded land, as a function of place alone.
+//!
+//! Real mountains get their look from water: gullies run down the slope, join
+//! into larger ones, and leave spurs and worn crests between them. A water
+//! simulation needs a whole region at once. This field instead lays patches of
+//! waves along the fall line, octave by octave. Each patch has one direction,
+//! taken from the slope that the larger waves left at its centre, so a wave
+//! never folds. Any tile of any planet can be sampled alone and in any order.
+//!
+//! Water is one process among several. Impacts, scarps and beds each add to the
+//! same ground, and a world without one of them simply leaves it out.
+//!
+//! Only + - * /, square root and floor are used on numbers that reach a
+//! height, so a server and a browser get the same bits.
+mod impact;
+mod nature;
+mod scarp;
+pub use impact::Impacts;
+pub use nature::Nature;
+pub use scarp::Scarps;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+type V = [f64; 3];
+
+fn add(a: V, b: V) -> V {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn mul(a: V, k: f64) -> V {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V, b: V) -> V {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// A value with its gradient by position.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Grad {
+    pub v: f64,
+    pub g: V,
+}
+impl Grad {
+    pub fn slope(self) -> f64 {
+        dot(self.g, self.g).sqrt()
+    }
+    fn plus(self, o: Self) -> Self {
+        Self {
+            v: self.v + o.v,
+            g: add(self.g, o.g),
+        }
+    }
+    fn times(self, o: Self) -> Self {
+        Self {
+            v: self.v * o.v,
+            g: add(mul(self.g, o.v), mul(o.g, self.v)),
+        }
+    }
+    fn scale(self, k: f64) -> Self {
+        Self {
+            v: self.v * k,
+            g: mul(self.g, k),
+        }
+    }
+    fn shift(self, k: f64) -> Self {
+        Self {
+            v: self.v + k,
+            g: self.g,
+        }
+    }
+    /// |v| with its crease rounded over a width `e`, zero at zero.
+    fn soft_abs(self, e: f64) -> Self {
+        let r = (self.v * self.v + e * e).sqrt();
+        Self {
+            v: r - e,
+            g: mul(self.g, self.v / r),
+        }
+    }
+    /// max(v, 0) with a round foot of width `e`.
+    fn soft_floor(self, e: f64) -> Self {
+        let r = (self.v * self.v + e * e).sqrt();
+        Self {
+            v: 0.5 * (self.v + r),
+            g: mul(self.g, 0.5 * (1. + self.v / r)),
+        }
+    }
+    fn fade(self, low: f64, high: f64) -> Self {
+        let w = 1. / (high - low);
+        let t = ((self.v - low) * w).clamp(0., 1.);
+        Self {
+            v: t * t * (3. - 2. * t),
+            g: mul(self.g, 6. * t * (1. - t) * w),
+        }
+    }
+}
+
+fn mix(mut x: u32) -> u32 {
+    x = (x ^ (x >> 16)).wrapping_mul(0x7feb_352d);
+    x = (x ^ (x >> 15)).wrapping_mul(0x846c_a68b);
+    x ^ (x >> 16)
+}
+fn hash(seed: u32, i: i64, j: i64, k: i64) -> u32 {
+    mix(seed
+        ^ mix((i as u32).wrapping_mul(0x9e37_79b1)
+            ^ mix((j as u32).wrapping_mul(0x85eb_ca6b) ^ (k as u32).wrapping_mul(0xc2b2_ae35))))
+}
+/// Three numbers in -1..1 from one hash.
+fn spread(h: u32) -> V {
+    const S: f64 = 2. / 1023.;
+    [
+        f64::from(h & 1023) * S - 1.,
+        f64::from((h >> 10) & 1023) * S - 1.,
+        f64::from((h >> 20) & 1023) * S - 1.,
+    ]
+}
+
+/// Gradient noise with its exact derivative, about -1..1.
+pub fn noise(seed: u32, p: V) -> Grad {
+    let f = p.map(f64::floor);
+    let c = f.map(|x| x as i64);
+    let r = [p[0] - f[0], p[1] - f[1], p[2] - f[2]];
+    let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
+    let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
+    let mut out = Grad::default();
+    for corner in 0..8 {
+        let o = [corner & 1, (corner >> 1) & 1, corner >> 2];
+        let g = spread(hash(
+            seed,
+            c[0] + o[0] as i64,
+            c[1] + o[1] as i64,
+            c[2] + o[2] as i64,
+        ));
+        let at = [r[0] - o[0] as f64, r[1] - o[1] as f64, r[2] - o[2] as f64];
+        let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
+        let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
+        let value = dot(g, at);
+        let all = w[0] * w[1] * w[2];
+        out.v += value * all;
+        out.g[0] += g[0] * all + value * e[0] * w[1] * w[2];
+        out.g[1] += g[1] * all + value * w[0] * e[1] * w[2];
+        out.g[2] += g[2] * all + value * w[0] * w[1] * e[2];
+    }
+    out.scale(1.35)
+}
+
+/// Cosine and sine of a full turn `t`, close to the true ones, from
+/// polynomials so that every machine gets the same bits.
+fn turn(t: f64) -> [f64; 2] {
+    let wave = |t: f64| {
+        let x = t - (t + 0.5).floor();
+        let y = 16. * x * (0.5 - x.abs());
+        // One correction brings the parabola within 0.1% of the sine.
+        0.5 * (0.225 * (y * 0.5 * y.abs() - y) + y) * 0.5 + 0.25 * y
+    };
+    [wave(t + 0.25), wave(t)]
+}
+
+/// What has worked on the land. Lengths are in metres, `wear` runs from 0 to
+/// 1 and `erosion` from 0, where nothing flows, to 1.5.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    /// 0 keeps narrow crests, 1 wears them round.
+    pub wear: f64,
+    /// Depth of the gullies against their width.
+    pub erosion: f64,
+    /// Distance between the largest gullies.
+    pub gully_m: f64,
+    /// Height of one bed of hard and soft rock. Zero has no steps.
+    pub strata_m: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impacts: Option<Impacts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scarps: Option<Scarps>,
+}
+
+impl Shape {
+    pub(super) fn validate(&self, radius_m: f64) -> Result<(), String> {
+        if !(0. ..=1.).contains(&self.wear)
+            || !(0. ..=1.5).contains(&self.erosion)
+            || !(50. ..=20_000.).contains(&self.gully_m)
+            || !(self.strata_m == 0. || (5. ..=1000.).contains(&self.strata_m))
+            || self.impacts.is_some_and(|i| !i.validate(radius_m))
+            || self.scarps.is_some_and(|s| !s.validate())
+        {
+            return Err("invalid landform shape".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Ground {
+    /// Height above the plain, in metres, with its slope.
+    pub height: Grad,
+    /// 1 on the crest of a spur, -1 in the bed of a gully.
+    pub crest: f64,
+    /// Share of the range's full height, 0 to 1.
+    pub uplift: f64,
+}
+
+/// Crest lines per range length.
+const FOLD: f64 = 0.93;
+/// Sizes of gullies, each half as wide as the one before.
+const OCTAVES: usize = 6;
+/// Reach of one patch of waves, in its own size, squared.
+const REACH: f64 = 1.17;
+/// Patches to remember before starting afresh.
+const REMEMBER: usize = 1 << 16;
+
+/// One patch of waves. Its direction and strength hold for all of it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swath {
+    centre: V,
+    along: V,
+    strength: f64,
+}
+
+/// Mixes a patch address. Speed matters here and secrecy does not.
+#[derive(Default)]
+pub struct Mixer(u64);
+impl Hasher for Mixer {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 29)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(u64::from(*b));
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(23) ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+/// Patches worked out so far. A memo only saves time: a fresh one gives the
+/// same land.
+#[derive(Debug, Default)]
+pub struct Memo {
+    all: HashMap<[u64; 2], Swath, BuildHasherDefault<Mixer>>,
+    /// The patches around the last place, by octave. Samples come in rows, so
+    /// most need no search.
+    near: [Around; OCTAVES],
+}
+#[derive(Debug, Default)]
+struct Around {
+    cell: [i64; 3],
+    known: u32,
+    swaths: [Swath; 27],
+}
+
+/// The land of one planet.
+#[derive(Clone, Copy, Debug)]
+pub struct Land {
+    pub seed: u32,
+    pub range_m: f64,
+    pub relief_m: f64,
+    pub shape: Shape,
+    /// Fixed for the planet. A patch must not depend on the place that asked
+    /// for it first, not even in its last bit.
+    pub radius_m: f64,
+}
+
+/// The large form at one place, before water.
+struct Base {
+    n: V,
+    swell: Grad,
+    line: Grad,
+    /// What a scarp adds, as a share of the relief, and how much this is a face.
+    lift: Grad,
+    face: f64,
+}
+/// What the gullies down to some size have done at one place.
+struct Cut {
+    height: f64,
+    slope: V,
+    level: f64,
+    calm: f64,
+    crest: f64,
+}
+
+fn tangent(n: V, g: V) -> V {
+    add(g, mul(n, -dot(g, n)))
+}
+/// How much of a feature shows between samples `spacing` apart. One that is
+/// too small for them is left out, so a coarse view shows its mean and not
+/// chance hits.
+fn shown(size: f64, spacing: f64) -> f64 {
+    ((size - 2. * spacing) / (2. * spacing).max(1e-3)).clamp(0., 1.)
+}
+fn ramp(v: f64, low: f64, high: f64) -> f64 {
+    Grad { v, g: [0.; 3] }.fade(low, high).v
+}
+
+impl Land {
+    fn base(&self, field: V) -> Base {
+        let per = |k: f64| k / self.range_m;
+        let sample = |salt: u32, wavelength: f64| {
+            let k = per(wavelength);
+            let mut q = noise(self.seed ^ salt, mul(field, k));
+            q.g = mul(q.g, k);
+            q
+        };
+        // Bend the chains, so that no crest follows the noise lattice, and
+        // fray them, so that none runs smooth.
+        let bend: [Grad; 3] = std::array::from_fn(|a| {
+            let salt = 0x51ab_0d11_u32.wrapping_mul(2 * a as u32 + 1);
+            sample(salt, 0.79)
+                .scale(0.27)
+                .plus(sample(salt ^ 0x1f83, 2.9).scale(0.06))
+                .plus(sample(salt ^ 0x7c25, 7.7).scale(0.022))
+        });
+        let bent = |k: f64, salt: u32| {
+            let m = per(k);
+            let q: V = std::array::from_fn(|a| field[a] * m + k * bend[a].v);
+            let v = noise(self.seed ^ salt, q);
+            let mut g = mul(v.g, m);
+            for (a, b) in bend.iter().enumerate() {
+                g = add(g, mul(b.g, k * v.g[a]));
+            }
+            Grad { v: v.v, g }
+        };
+        // Broad swells make the massifs. The crests are worn folds of the same
+        // field, so ridges run along the high ground and rivers along the low.
+        let (lift, face) = match &self.shape.scarps {
+            Some(s) => s.lift(self, field),
+            None => Default::default(),
+        };
+        Base {
+            n: mul(field, 1. / dot(field, field).sqrt()),
+            line: bent(FOLD, 0xa54f_f53a),
+            swell: bent(0.41, 0x3c6e_f372)
+                .scale(0.66)
+                .plus(bent(1.9, 0xbb67_ae85).scale(0.27))
+                .plus(bent(3.7, 0x1f83_d9ab).scale(0.11))
+                .shift(0.42),
+            lift: lift.scale(1. / self.relief_m),
+            face,
+        }
+    }
+    fn round(&self) -> f64 {
+        0.012 + 0.14 * self.shape.wear * self.shape.wear
+    }
+    /// Share of the full height, with crests worn over a width `round`.
+    fn form(&self, b: &Base, round: f64) -> Grad {
+        let up = b
+            .swell
+            .plus(b.line.soft_abs(round).scale(-0.68))
+            .soft_floor(0.16);
+        // Squaring the low part keeps valleys wide and lets peaks stand up.
+        up.times(up.shift(1.0)).scale(0.5).plus(b.lift)
+    }
+    fn wave(&self, octave: usize) -> f64 {
+        self.shape.gully_m / f64::from(1_u32 << octave)
+    }
+
+    /// The patch of waves in one cell of an octave's lattice.
+    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3]) -> Swath {
+        let key = [
+            ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
+            ((cell[2] as u64) << 32) | octave as u64,
+        ];
+        if let Some(s) = memo.all.get(&key) {
+            return *s;
+        }
+        let wave = self.wave(octave);
+        let h = hash(
+            self.seed ^ mix(0x9b05 + octave as u32),
+            cell[0],
+            cell[1],
+            cell[2],
+        );
+        let o = spread(h);
+        let centre: V = std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
+        let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
+        let base = self.base(mul(n, self.radius_m));
+        // A large gully cannot turn within a narrow crest, so it follows the
+        // slope of a form that is worn to its own size.
+        let worn = self.form(&base, self.round().max(1.1 * FOLD * wave / self.range_m));
+        let done = self.cut(memo, &base, octave, 0.);
+        // Side gullies meet the main one at a sharp angle: they follow the
+        // whole range more than the bank they cut.
+        let g = add(tangent(n, mul(worn.g, self.relief_m)), mul(done.slope, 0.6));
+        let slope = dot(g, g).sqrt();
+        // Sound rock is hardly cut and weak rock deeply, and the gullies stand
+        // closer in some places than in others. One spacing and one depth
+        // everywhere would print a pattern on the mountain.
+        let vary = |salt: u32, reach: f64| {
+            let salt = mix(salt + 16 * octave as u32);
+            noise(self.seed ^ salt, mul(centre, 1. / reach)).v
+        };
+        let weak = ramp(vary(0x3f1a, 3.7) + 0.6 * vary(0x3f2b, 9.1), -0.6, 0.25);
+        let close = (1. + 0.8 * vary(0x3f3c, 5.3)).clamp(0.6, 1.6);
+        let s = Swath {
+            centre,
+            along: mul(cross(n, g), close / slope.max(1e-9)),
+            strength: ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm * (0.2 + 0.8 * weak),
+        };
+        if memo.all.len() >= REMEMBER {
+            memo.all.clear();
+        }
+        memo.all.insert(key, s);
+        s
+    }
+
+    /// Ripples across the fall line: the wave, its slope, and its strength.
+    /// Neighbouring patches agree on the direction but not on the phase, so a
+    /// crest that runs down the slope ends, forks and joins others like a
+    /// real spur.
+    fn furrows(&self, memo: &mut Memo, octave: usize, field: V) -> (Grad, f64) {
+        let p = mul(field, 1. / self.wave(octave));
+        let c = p.map(|x| x.floor() as i64);
+        if memo.near[octave].cell != c {
+            memo.near[octave].cell = c;
+            memo.near[octave].known = 0;
+        }
+        // The least squared distance along one axis to any centre in a cell
+        // rules out most neighbours.
+        let far: [[f64; 3]; 3] = std::array::from_fn(|a| {
+            std::array::from_fn(|i| {
+                let d = ((p[a] - (c[a] + i as i64 - 1) as f64 - 0.5).abs() - 0.42).max(0.);
+                d * d
+            })
+        });
+        let (mut re, mut im, mut total, mut strength) = (0., 0., 0., 0.);
+        let mut turned = [0.; 3];
+        for k in 0..3 {
+            for j in 0..3 {
+                for i in 0..3 {
+                    if far[0][i] + far[1][j] + far[2][k] >= REACH {
+                        continue;
+                    }
+                    let at = i + 3 * j + 9 * k;
+                    if memo.near[octave].known >> at & 1 == 0 {
+                        let cell = [
+                            c[0] + i as i64 - 1,
+                            c[1] + j as i64 - 1,
+                            c[2] + k as i64 - 1,
+                        ];
+                        // This looks at larger waves only, never at this octave.
+                        let s = self.swath(memo, octave, cell);
+                        memo.near[octave].swaths[at] = s;
+                        memo.near[octave].known |= 1 << at;
+                    }
+                    let s = &memo.near[octave].swaths[at];
+                    let d = add(p, mul(s.centre, -1.));
+                    let near = 1. - dot(d, d) * (1. / REACH);
+                    if near <= 0. {
+                        continue;
+                    }
+                    let w = near * near * near;
+                    let [a, b] = turn(dot(d, s.along));
+                    re += w * a;
+                    im += w * b;
+                    turned = add(turned, mul(s.along, -std::f64::consts::TAU * w * b));
+                    total += w;
+                    strength += w * s.strength;
+                }
+            }
+        }
+        // Where patches cancel, stretch the wave back towards full height.
+        // Rarely no patch reaches a place, and the wave fades out there.
+        let length = (re * re + im * im).sqrt();
+        let k = 1. / (0.35 * total + 0.65 * length).max(0.05);
+        let wave = Grad {
+            v: re * k,
+            g: mul(turned, k / self.wave(octave)),
+        };
+        (wave, strength / total.max(0.05))
+    }
+
+    /// Rills cut the slope that the larger gullies left. The largest ones
+    /// start at the summits and break them into horns.
+    fn cut(&self, memo: &mut Memo, base: &Base, octaves: usize, spacing: f64) -> Cut {
+        let up = self.form(base, self.round());
+        let field = mul(base.n, self.radius_m);
+        // Where the ground is level there is no fall line. A summit then
+        // counts as a crest and a valley floor as a bed.
+        let mut out = Cut {
+            height: 0.,
+            slope: [0.; 3],
+            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.),
+            calm: 1.,
+            crest: 0.,
+        };
+        // Falling rock cuts a raised edge even where nothing flows.
+        let worn = self.shape.erosion.max(0.8 * base.face);
+        let deep = 0.24 * worn * up.v.min(0.25) * 4.;
+        let mut share = 1.;
+        for octave in 0..octaves {
+            let wave = self.wave(octave);
+            // Water cuts no gullies narrower than about 32 m into a mountain.
+            let cut = deep * ((wave - 32.) * (1. / 32.)).clamp(0., 1.) * wave * share;
+            let shown = shown(wave, spacing);
+            if cut * shown == 0. {
+                out.height -= 0.4 * cut;
+                share *= 0.9;
+                continue;
+            }
+            let (f, steep) = self.furrows(memo, octave, field);
+            let v = out.level + (f.v - out.level) * steep;
+            out.height += (v * shown - 0.4) * cut;
+            out.slope = add(out.slope, tangent(base.n, mul(f.g, steep * cut * shown)));
+            out.crest += v * share * shown * 0.5;
+            // Small gullies die out on the crests and beds of the larger ones.
+            out.level = v;
+            let side = (1.7 * (1. - f.v * f.v)).clamp(0., 1.);
+            out.calm = 1. - steep * (1. - side * (2. - side));
+            share *= 0.9;
+        }
+        out
+    }
+
+    /// Hard beds stand as steps and soft beds as slopes. The layers dip, and
+    /// no two are equally thick or hard.
+    fn beds(&self, field: V, height: Grad, thick_m: f64, sharp: f64, share: f64) -> Grad {
+        let salt = mix(0x510e_527f ^ thick_m as u32);
+        let tilt = noise(self.seed ^ salt, mul(field, 1. / 5200.));
+        let y = height.v / thick_m + 0.65 * (180. / thick_m).max(0.6) * tilt.v;
+        let bed = y.floor();
+        let part = y - bed;
+        let [thick, hard, _] = spread(hash(self.seed ^ 0x9b05_688c ^ salt, bed as i64, 0, 0));
+        let foot = 0.5 + 0.22 * thick;
+        let steep = sharp * (1. + 0.27 * hard);
+        let t = ((part - foot) * steep + 0.5).clamp(0., 1.);
+        let step = t * t * (3. - 2. * t) - part;
+        let ends = (6. * part * (1. - part)).min(1.);
+        let k = (0.55 + 0.35 * hard) * share * ends;
+        Grad {
+            v: height.v + k * step * thick_m,
+            g: mul(height.g, 1. + k * (6. * t * (1. - t) * steep - 1.)),
+        }
+    }
+
+    /// The ground at `field`, a place on the sphere in metres, for a view with
+    /// samples `spacing` metres apart.
+    pub fn ground(&self, memo: &mut Memo, field: V, spacing: f64) -> Ground {
+        let s = self.shape;
+        let base = self.base(field);
+        let up = self.form(&base, self.round());
+        let water = self.cut(memo, &base, OCTAVES, spacing);
+        let mut height = up.scale(self.relief_m);
+        height.v += water.height;
+        height.g = add(tangent(base.n, height.g), water.slope);
+        let mut crest = water.crest;
+        if let Some(impacts) = &s.impacts {
+            let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
+            height.v += dug.v;
+            height.g = add(height.g, tangent(base.n, dug.g));
+            crest += rim;
+        }
+        if s.strata_m > 0. {
+            let high = ramp(height.v / self.relief_m, 0.05, 0.2);
+            height = self.beds(field, height, s.strata_m, 1.9, high);
+        }
+        if let Some(scarps) = s.scarps.filter(|_| base.face > 0.) {
+            // A few thick beds make the great walls, thin ones break them up.
+            // On level ground a bed is a floor, not a step. A slope that is
+            // steep already gets no steeper: the mesh would draw it as grooves.
+            let part = |slope: f64| {
+                ramp(base.face, 0., 0.35) * ramp(slope, 0.22, 0.6) * (1. - ramp(slope, 1.1, 2.4))
+            };
+            let thick = 0.23 * scarps.height_m;
+            height = self.beds(field, height, thick, 2.2, part(height.slope()));
+            if thick > 6. * spacing {
+                height = self.beds(field, height, 0.19 * thick, 1.9, 0.7 * part(height.slope()));
+            }
+        }
+        // Bare rock breaks into blocks that follow no fall line. They are found
+        // at the height of the rock itself. Taken at sea level, one pattern
+        // would run down the whole of a steep face as grooves.
+        let slope = height.slope();
+        let bare = ramp(slope, 0.4, 0.95) * s.erosion.max(0.7 * base.face);
+        if bare > 0. {
+            let mut size = 210.;
+            for octave in 0..5_u32 {
+                let shown = shown(size, spacing);
+                if shown == 0. {
+                    break;
+                }
+                let at = mul(field, (1. + height.v / self.radius_m) / size);
+                let q = noise(self.seed ^ mix(0x4cf5 + octave), at).soft_abs(0.06);
+                // A block stands out from a wall and not up from it.
+                let deep = (0.29 + 0.08 * (slope - 1.).clamp(0., 2.)) * size * bare * shown;
+                height.v += (0.3 - q.v) * deep;
+                height.g = add(height.g, tangent(base.n, mul(q.g, -deep / size)));
+                size *= 0.5;
+            }
+        }
+        Ground {
+            uplift: up.v,
+            height,
+            crest: crest.clamp(-1., 1.),
+        }
+    }
+}

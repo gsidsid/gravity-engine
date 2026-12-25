@@ -13,6 +13,44 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
+  /** Heights every `step` metres in a square around the site, in rows. */
+  seat?: { step: number; heights: Float32Array }
+}
+
+/** Height of the ground as drawn. The survey axis widens away from the site,
+ * so whatever stands on the ground asks the even grid where there is one. */
+export function elevation(data: LandData, x: number, z: number) {
+  const { seat, axis, vertices } = data
+  if (seat) {
+    const n = Math.round(Math.sqrt(seat.heights.length))
+    const u = x / seat.step + (n - 1) / 2,
+      v = z / seat.step + (n - 1) / 2
+    if (u >= 0 && v >= 0 && u < n - 1 && v < n - 1) {
+      const i = Math.floor(u),
+        j = Math.floor(v)
+      return triangle(seat.heights, n, j * n + i, u - i, v - j, 0, 1)
+    }
+  }
+  const find = (x: number) => {
+    let a = 0,
+      b = axis.length - 1
+    while (b - a > 1) {
+      const c = (a + b) >> 1
+      if (axis[c] <= x) a = c
+      else b = c
+    }
+    return a
+  }
+  const i = find(x),
+    j = find(z)
+  return triangle(
+    vertices,
+    axis.length,
+    j * axis.length + i,
+    clamp((x - axis[i]) / (axis[i + 1] - axis[i])),
+    clamp((z - axis[j]) / (axis[j + 1] - axis[j])),
+    0,
+  )
 }
 
 export const clamp = (x: number) => Math.min(1, Math.max(0, x))

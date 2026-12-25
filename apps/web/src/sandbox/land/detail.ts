@@ -39,7 +39,13 @@ function samples(source: Float64Array, coords: Float64Array) {
 
 // Blend only the outer 18% of the patch radius. Values in the landing
 // footprint stay exactly as supplied by the high-resolution contact model.
-export function refine(data: LandData, base: ReturnType<typeof grid>, detail: LandDetail) {
+export function refine(
+  data: LandData,
+  base: ReturnType<typeof grid>,
+  detail: LandDetail,
+  /** Height of the mesh around the patch, where it is known. */
+  around?: (x: number, z: number) => number | undefined,
+) {
   const { east, south, vertices, biomes } = detail
   const n = east.length,
     width = data.axis.length
@@ -77,8 +83,13 @@ export function refine(data: LandData, base: ReturnType<typeof grid>, detail: La
           (south[n - 1] - south[j]) / (south[n - 1] - south[0]),
         ) / 0.09,
       )
-      const low = triangle(data.vertices, width, cell, x, z, 0)
       const h = vertices[k * 4]
+      const low =
+        amount === 1
+          ? h
+          : around
+            ? (around(east[i], south[j]) ?? h)
+            : triangle(data.vertices, width, cell, x, z, 0)
       if (!Number.isFinite(h + vertices[k * 4 + 1] + vertices[k * 4 + 2] + vertices[k * 4 + 3]))
         throw new RangeError('Invalid surface detail height')
       heights[k] = amount === 1 ? h : low + amount * (h - low)
