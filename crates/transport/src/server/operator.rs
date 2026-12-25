@@ -383,6 +383,7 @@ mod tests {
             fence: 1,
             universe_us: 0,
             rate: 1.,
+            work: Default::default(),
         })
     }
     async fn ask(port: u16, path: &str) -> (u16, String) {

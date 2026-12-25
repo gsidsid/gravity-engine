@@ -43,6 +43,7 @@ mod end;
 mod gate;
 use end::End;
 mod operator;
+mod pace;
 mod plan;
 mod regions;
 pub use regions::{Control, Orders, control};
@@ -292,7 +293,7 @@ struct View<M> {
     universe_us: i64,
     /// How fast the clock of this region runs, where 1 is as fast as the universe.
     rate: f64,
-    work: plan::Work,
+    work: pace::Work,
 }
 impl<M: Model> View<M> {
     fn seen(&self, sky: bool) -> Seen<'_, M> {

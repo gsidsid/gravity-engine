@@ -399,8 +399,11 @@ impl<A: Adapter> Hub<A> {
     ) -> Result<()> {
         let count = |ids: &Vec<u64>| ids.len();
         let all = || from.view.borrow().state.model.members().len();
-        let room = to.view.borrow().state.model.room();
-        ensure!(ids.as_ref().map_or_else(all, count) <= room, "no room");
+        let count = ids.as_ref().map_or_else(all, count);
+        let view = to.view.borrow().clone();
+        // A full region lets nobody in for as long as it stays that slow.
+        let full = view.work.full && to.domain != self.sky().domain;
+        ensure!(count <= view.state.model.room() && !full, "no room");
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
