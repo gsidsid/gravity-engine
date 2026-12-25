@@ -5,10 +5,6 @@ use super::*;
 use gravity_fleet::Ship;
 
 impl Physical {
-    pub fn now(&self) -> i64 {
-        self.island.at_us()
-    }
-
     pub fn withdraw(&mut self, id: u64) -> Result<(Ship, Rig), String> {
         if self.is_active(id)
             || self.incident.iter().any(|pair| pair.contains(&id))
@@ -36,9 +32,15 @@ impl Physical {
             self.rigs.remove(&id).unwrap(),
         ))
     }
+}
+impl<W: Wear> Space<W> {
+    pub fn now(&self) -> i64 {
+        self.island.at_us()
+    }
 
     pub fn install(&mut self, id: u64, ship: Ship, rig: Rig) -> Result<(), String> {
         if id == 0
+            || self.wear.damage().is_some() && id >= breakup::FIRST_WRECK
             || self.fleet.ships.contains_key(&id)
             || self.rigs.contains_key(&id)
             || self.is_active(id)
@@ -55,10 +57,13 @@ impl Physical {
         v.validate()?;
         h.validate()?;
         rig.validate(h)?;
-        let props = h.compile()?;
+        let props = match self.compiled.get(&rig.hardware) {
+            Some(ready) => ready.clone(),
+            None => Arc::new(h.compile()?),
+        };
         if self.now() != v.now()
             || self.reference.mu != v.mu_m3_s2
-            || (v.dry_kg - props.dry.mass()).abs() > v.dry_kg * 1e-10
+            || (v.dry_kg - props.hull.dry.mass()).abs() > v.dry_kg * 1e-10
             || rig.failed && v.connected()
             || v.burning() && v.active().is_none()
         {
