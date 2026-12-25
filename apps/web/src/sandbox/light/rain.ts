@@ -279,8 +279,10 @@ void main(){
     float steep=1.-smoothstep(.35,.8,g.y);
     float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
     float runs=steep>0.?smoothed(vec2(across*1.7,at.y*.11))*.5+smoothed(vec2(across*7.,at.y*.31+3.))*.5:0.;
-    damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8);
-    float porous=smoothstep(.4,.82,rough)*(1.-metal);
+    // While it rains a closed film runs down.
+    damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
+    // Hulls and walls are painted or sealed. Open ground drinks.
+    float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
     float grey=dot(albedo,vec3(.3,.6,.1));
     // Water in the pores traps light: darker and a little more saturated.
     vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
