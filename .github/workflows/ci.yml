@@ -3,12 +3,14 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   # A pull request and a manual run of the same branch count as one, newest first.
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # A fork's branch of the same name stays apart.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
@@ -37,21 +39,21 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             apps/host/package-lock.json
+      - run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      # Compiled dependencies come from the last run on main. Branches only read them.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref_name == 'main' }}
+          shared-key: ${{ matrix.suite }}
       - name: Prepare native tools
         run: |
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler postgresql-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-          rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           # The licence notices check reads every locked crate offline.
           cargo fetch --locked
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-          key: ${{ matrix.suite }}
       - name: Prepare browser tools
         if: matrix.suite != 'core'
         run: |

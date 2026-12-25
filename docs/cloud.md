@@ -32,12 +32,14 @@ cargo fetch --locked
 ## Check your work
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
-2. Before each push: `cargo fmt --all --check`, Clippy for your packages and `python3 tools/repository.py`.
-3. Push and open a pull request. GitHub then runs `core`, `client` and `online` on Linux.
+2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
+3. Push and open a pull request. Into `main`, GitHub runs `core`, `client` and `online` on Linux. Into another `work/` branch it runs only the short check from step 2.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push, and start `ci.yml` by hand only when there is no pull request. A new push stops the older run of the same branch.
+Many branches share GitHub's machines. Group your commits before you push, and start `ci.yml` by hand only when there is no pull request. A newer run of a branch stops the older one, and a manual run tests the branch alone, not merged into `main`.
+
+If you point an open pull request at `main` later, push once more or close and reopen it. Only then do the full checks start, and it cannot merge without them.
 
 ### Pictures
 
