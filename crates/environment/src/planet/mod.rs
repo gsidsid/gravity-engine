@@ -96,6 +96,11 @@ pub struct Surface {
     pub crest: f64,
     /// Share of a mountain range's full height, 0 to 1, before anything cut it.
     pub uplift: f64,
+    /// How much this is the face of a scarp, 0 to 1.
+    pub face: f64,
+    /// Share of the ground under fallen rock at rest, 0 to 1. The smooth
+    /// grain of the contact surface makes room for solid stones by this much.
+    pub loose: f64,
     pub biome: Biome,
     pub cover: Cover,
     pub site: Option<u32>,
@@ -149,6 +154,8 @@ struct Terrain {
     height: f64,
     crest: f64,
     uplift: f64,
+    face: f64,
+    loose: f64,
 }
 
 #[derive(Clone)]
@@ -240,7 +247,7 @@ impl Planet {
         spacing_m: f64,
         memo: &mut Memo,
     ) -> Result<Surface, String> {
-        if !(spacing_m >= 0.) {
+        if spacing_m.is_nan() || spacing_m < 0. {
             return Err("invalid terrain sample spacing".into());
         }
         let up = Chart::new(direction, self.spec.radius_m)?.up;
@@ -288,6 +295,8 @@ impl Planet {
             height,
             crest: 0.,
             uplift: 0.,
+            face: 0.,
+            loose: 0.,
         }
     }
 
@@ -350,6 +359,8 @@ impl Planet {
             height,
             crest: g.crest,
             uplift: g.uplift.clamp(0., 1.),
+            face: g.face,
+            loose: if height > 0. { g.loose } else { 0. },
         }
     }
 
@@ -384,6 +395,8 @@ impl Planet {
             mut height,
             mut crest,
             uplift,
+            mut face,
+            mut loose,
         } = if let Some(shape) = d.landform {
             self.eroded(n, base, shelf, shape, spacing, memo)
         } else {
@@ -402,6 +415,8 @@ impl Planet {
                 let blend = fade(distance / g.shoulder_m);
                 height = g.elevation_m + (height - g.elevation_m) * blend;
                 crest *= blend;
+                face *= blend;
+                loose *= blend;
                 if distance == 0. {
                     site = Some(g.id);
                 }
@@ -463,6 +478,8 @@ impl Planet {
             rock: outcrop,
             crest,
             uplift,
+            face,
+            loose,
             cover,
             site,
             biome,
