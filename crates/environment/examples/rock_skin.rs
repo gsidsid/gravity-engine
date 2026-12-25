@@ -10,6 +10,9 @@
 #[allow(dead_code)]
 #[path = "../src/planet/bedrock.rs"]
 mod bedrock;
+#[allow(dead_code)]
+#[path = "../src/planet/rubble.rs"]
+mod rubble;
 use std::io::Write;
 
 type P = [f64; 3];
@@ -1234,7 +1237,7 @@ fn rocks() -> Vec<(Make, Air)> {
 /// A shape to put the skin on: distance, and the ground it stands on.
 struct Scene {
     cliff: Option<bedrock::Cliff>,
-    stone: Option<(u64, f64, f64)>,
+    stone: Option<rubble::Stone>,
     wall: bool,
     key: u32,
     make: Make,
@@ -1252,8 +1255,8 @@ impl Scene {
         }
         let ground = p[1] - 0.03 * noise(77, times(p, 1.3)) - 0.012 * noise(78, times(p, 5.));
         let mut d = 1e9f64;
-        if let Some((key, half, y)) = self.stone {
-            d = bedrock::stone(key, [p[0], p[1] - y, p[2]], half, COARSE)
+        if let Some(stone) = &self.stone {
+            d = stone.distance(p, COARSE)
         }
         if self.wall {
             // Three beds of blocks: ledges, a roof and open cracks.
@@ -1343,7 +1346,7 @@ impl Scene {
             drop = y
         }
         let edge = rise(dot(n, self.normal(p, 0.09)), 0.99, 0.85);
-        let up = self.stone.map_or(p[1], |s| p[1] - s.2);
+        let up = self.stone.as_ref().map_or(p[1], |s| p[1] - s.centre[1]);
         Place {
             p,
             bed: up + 0.12 * p[0] + 0.05 * p[2],
@@ -1690,7 +1693,22 @@ fn main() {
         let key = bedrock::child(4100 + seed as u64, i as i64);
         let s = Scene {
             cliff,
-            stone: if wall { None } else { Some((key, 0.62, 0.3)) },
+            stone: (!wall).then(|| {
+                let rock = bedrock::Rock {
+                    bed_m: 1.4,
+                    crack_m: 2.,
+                    hard: 0.9,
+                    grain_m: 0.02,
+                    dissolves: 0.,
+                };
+                let rest = rubble::Rest {
+                    foot: [0.; 3],
+                    flat: [0., 1., 0.],
+                    sunk: 0.1,
+                    travel: 0.1,
+                };
+                rubble::Stone::new(key, 0, &rock, 0.62, rest)
+            }),
             wall,
             key: sub(seed, i),
             make: *m,
