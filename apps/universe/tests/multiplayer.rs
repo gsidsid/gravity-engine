@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use gravity_flight::Vector;
+#[cfg(feature = "physical")]
+use gravity_transport::foresight::Foresight;
 use gravity_transport::wire::{self, packet::Body};
 use gravity_universe::{flight::v1::BurnOutcome, orbit::v1::action::Operation, pilot::*, *};
 use prost::Message;
@@ -56,7 +58,13 @@ impl Host {
             let port = self.port;
             let token = tokio::task::spawn_blocking(move || local_grant(port, actor)).await??;
             let join = physical::Combined::new(self.profile == "mixed").hello(token, cursor);
-            let c = gravity_transport::client::Client::connect(port, name, DOMAIN, join).await?;
+            // These clients predict. Those of the fleet profile take the older updates.
+            let rules = &gravity_foresight::Orbit;
+            let c = gravity_transport::client::Client::connect_foreseeing(
+                port, name, DOMAIN, join, rules,
+            )
+            .await?;
+            assert!(c.welcome.features.iter().any(|f| f == rules.name()));
             let systems =
                 orbit::v1::Engineering::decode(c.replica.visible["systems"].data.as_slice())?;
             assert!(systems.constrained && systems.members == 32 && !systems.failed);
@@ -187,7 +195,8 @@ async fn voyage(name: &str, isolated: bool, profile: &'static str) -> Result<()>
     if isolated {
         assert_eq!(live.spent_mg, 2_000_000);
         assert_eq!(r.outcome, "FINISHED");
-        assert!(deviation < 0.001);
+        // A client that predicts may be another millimetre off.
+        assert!(deviation < if profile == "fleet" { 0.001 } else { 0.002 });
     } else {
         assert_eq!(r.reason, "FEED_LOST");
         assert_eq!(r.outcome, "INTERRUPTED");

@@ -50,6 +50,7 @@ async fn run(
     churn: u64,
     count: u32,
     mixed: bool,
+    foresee: bool,
 ) -> Result<Stats> {
     let start = Instant::now();
     let mut s = Stats {
@@ -66,13 +67,14 @@ async fn run(
     loop {
         let began = Instant::now();
         let ticket = tokio::task::spawn_blocking(move || local_grant(port, actor)).await??;
-        let mut c = Client::connect(
-            port,
-            &world,
-            DOMAIN,
-            Combined::new(mixed).hello(ticket, last),
-        )
-        .await?;
+        let join = Combined::new(mixed).hello(ticket, last);
+        let mut c = if foresee {
+            let c =
+                Client::connect_foreseeing(port, &world, DOMAIN, join, &gravity_foresight::Orbit);
+            c.await?
+        } else {
+            Client::connect(port, &world, DOMAIN, join).await?
+        };
         s.sessions += 1;
         let id = format!("pilot-{actor}-{}", s.sessions);
         let lease = claim(&mut c, &id).await?;
@@ -202,6 +204,8 @@ async fn main() -> Result<()> {
     let churn = next()?.parse()?;
     let actors = next()?.parse()?;
     let profile = next()?;
+    // A last word `foresee` lets the clients predict.
+    let foresee = next().is_ok_and(|word| word == "foresee");
     ensure!(
         (1..=128).contains(&actors)
             && (churn == 0 || churn >= 600)
@@ -213,7 +217,7 @@ async fn main() -> Result<()> {
         let name = world.clone();
         let mixed = profile == "mixed";
         set.spawn(async move {
-            run(port, name, actor, end, churn, actors, mixed)
+            run(port, name, actor, end, churn, actors, mixed, foresee)
                 .await
                 .with_context(|| format!("pilot {actor}"))
         });
