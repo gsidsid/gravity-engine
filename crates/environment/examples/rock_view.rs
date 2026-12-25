@@ -65,9 +65,9 @@ fn main() {
                 m
             } else { tone[kind_of(u.min(c.units.len() - 1))] };
             let bed = draw(child(f.key, 1), 0);
-            let layer = noise(child(c.key, 80), [p[0] / 60., p[1] / 0.9, p[2] / 60.]) + 0.7 * noise(child(c.key, 81), [p[0] / 90., p[1] / 5.5, p[2] / 90.]);
+            let layer = 1.3 * noise(child(c.key, 80), [p[0] / 260., (p[1] + shift * 0.2) / 1.7, p[2] / 260.]) + 0.7 * noise(child(c.key, 81), [p[0] / 90., p[1] / 5.5, p[2] / 90.]);
             let grain = rough(child(c.key, 82), p, 0.35, e, 0.72);
-            let mut v = 1. + 0.22 * (bed - 0.5) + 0.13 * layer * (f.kind == 0) as u8 as f64 + 0.2 * grain;
+            let mut v = 1. + 0.22 * (bed - 0.5) + 0.24 * layer * (f.kind == 0) as u8 as f64 + 0.2 * grain;
             let mut r = [base[0] * v, base[1] * v, base[2] * v];
             // Dark varnish runs down below ledges, fresh scars are pale.
             if f.kind == 0 {

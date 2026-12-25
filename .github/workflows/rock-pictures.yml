@@ -15,8 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          for seed in 7 12; do for view in far mid foot near stones; do
-            tools/genesis/draw.sh rock $view 1280 720 $seed && mv target/genesis/$view.png target/genesis/$view-$seed.png
+          for seed in 7; do for view in far mid foot near stones; do
+            tools/genesis/draw.sh rock $view 960 540 $seed && mv target/genesis/$view.png target/genesis/$view-$seed.png
           done; done
       - uses: actions/upload-artifact@v7
         if: always()

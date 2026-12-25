@@ -126,7 +126,13 @@ pub struct Cliff {
     /// Steepest slope at which debris rests, as rise over run.
     pub rest: f64,
     pub debris_m: f64,
+    /// Chutes: place along the wall, foot of the chute, its height, how deep
+    /// it is cut and how wide its mouth is.
+    chutes: Vec<[f64; 5]>,
 }
+const CHUTE: f64 = 104.;
+/// Chutes are known this many spacings to each side of the middle.
+const REACH: i64 = 40;
 /// Names the block a point belongs to, for its colour and age.
 #[derive(Clone, Copy, Default)]
 pub struct Found { pub distance: f64, pub kind: u8, pub key: Key, pub unit: usize, pub bed: i64, pub deep: f64 }
@@ -168,7 +174,19 @@ impl Cliff {
         let a = 0.35 + 0.5 * draw(key, 3);
         let set = |t: f64| { let l = (1. + t * t).sqrt(); [1. / l, t / l] };
         let across = [set(a), { let q = set(a - 0.2 + 0.5 * draw(key, 4)); [-q[1], q[0]] }];
-        Cliff { key, height_m, units, dip: [0.05 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)], across, rest, debris_m }
+        let mut cliff = Cliff { key, height_m, units, dip: [0.05 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)], across, rest, debris_m, chutes: vec![] };
+        // Falling rock and water keep to the same few ways down, so they cut
+        // chutes, and each chute feeds a cone of debris below it.
+        let k = child(key, 35);
+        for i in -REACH..=REACH {
+            let x = (i as f64 + 0.15 + 0.7 * draw(k, 5 * i)) * CHUTE;
+            let size = draw(k, 5 * i + 1);
+            let y = debris_m * (0.35 + 1.35 * size);
+            cliff.chutes.push([x, 0., y, 6. + 24. * size * size, 5. + 13. * draw(k, 5 * i + 2)]);
+        }
+        let feet: Vec<f64> = cliff.chutes.iter().map(|c| { let s = cliff.level([c[0], c[2], 0.]); let n = cliff.unit_at(s); cliff.front(c[0], c[2], cliff.out(n, s)).0 }).collect();
+        for (c, z) in cliff.chutes.iter_mut().zip(feet) { c[1] = z }
+        cliff
     }
     /// Height within the pile of beds, which are tilted and gently warped.
     fn level(&self, p: P) -> f64 {
@@ -182,22 +200,18 @@ impl Cliff {
         let u = &self.units[n];
         u.reach + (u.top.min(self.height_m) - s.min(self.height_m)).max(0.) * u.lean
     }
-    /// The large form of the wall: distance into the rock, before it breaks,
-    /// and the room left before a neighbour that stands further out.
-    fn deep(&self, p: P, s: f64, n: usize) -> (f64, f64) {
+    /// Where the wall stands at `x` along it and height `y`, and its two
+    /// nearest flat-sided corners.
+    fn front(&self, x: f64, y: f64, out: f64) -> (f64, [(f64, f64, f64); 2]) {
         let k = self.key;
-        let u = &self.units[n];
-        let lean = u.lean;
-        let out = self.out(n, s);
-        let x = p[0];
         // Bays are round and buttresses sharp: water and frost work in bays.
         let ridge = |q: f64| 1. - 2. * q.abs();
-        let wide = noise(child(k, 11), [x / 310., p[1] / 900., 0.3]);
-        let mid = ridge(noise(child(k, 12), [x / 120., p[1] / 420., 0.7]));
-        let small = ridge(noise(child(k, 13), [x / 43., p[1] / 150., 0.2]));
+        let wide = noise(child(k, 11), [x / 310., y / 900., 0.3]);
+        let mid = ridge(noise(child(k, 12), [x / 120., y / 420., 0.7]));
+        let small = ridge(noise(child(k, 13), [x / 43., y / 150., 0.2]));
         // The largest corners are flat-sided, because old cracks set them.
         let block = |k: Key, size: f64, amount: f64| {
-            let q = x + 0.3 * size * noise(child(k, 1), [x / size, p[1] / (2.6 * size), 0.4]);
+            let q = x + 0.3 * size * noise(child(k, 1), [x / size, y / (2.6 * size), 0.4]);
             let (i, a, b) = cell(k, q, size);
             let at = |i: i64, t: f64| amount * (draw(k, 3 * i) - 0.5 + 1.1 * (draw(k, 3 * i + 1) - 0.5) * (t - 0.5));
             let here = at(i, (q - a) / (b - a));
@@ -206,6 +220,27 @@ impl Cliff {
         };
         let blocks = [block(child(k, 8), 88., 19.), block(child(k, 9), 31., 7.)];
         let mut face = out + 62. * wide + 17. * mid + 5. * small + blocks[0].0 + blocks[1].0;
+        // Chutes narrow downward to a throat and open into bowls above it.
+        let i = (x / CHUTE).floor() as i64 + REACH;
+        for j in i - 1..=i + 1 {
+            if j < 0 || j as usize >= self.chutes.len() { continue }
+            let [cx, _, foot, deep, mouth] = self.chutes[j as usize];
+            let up = (y - foot).max(0.);
+            let wide = mouth * (0.7 + 0.012 * up);
+            let q = (x - cx + 9. * noise(child(k, 36), [cx, y / 63., 0.5])) / wide;
+            face -= deep * rise(y, foot - 35., foot + 60.) * (1. - rise(y, self.height_m * 0.75, self.height_m * 1.15) * 0.6) / (1. + q * q * q * q);
+        }
+        (face, blocks)
+    }
+    /// The large form of the wall: distance into the rock, before it breaks,
+    /// and the room left before a neighbour that stands further out.
+    fn deep(&self, p: P, s: f64, n: usize) -> (f64, f64) {
+        let k = self.key;
+        let u = &self.units[n];
+        let lean = u.lean;
+        let out = self.out(n, s);
+        let x = p[0];
+        let (mut face, blocks) = self.front(x, p[1], out);
         // Master cracks run through every layer and widen into chimneys.
         let (i, a, b) = cell(child(k, 14), x + 0.35 * p[2] + 5. * noise(child(k, 15), [x / 70., p[1] / 95., 0.]), 58.);
         let near = (x + 0.35 * p[2] - a).abs().min((b - x - 0.35 * p[2]).abs());
@@ -239,16 +274,23 @@ impl Cliff {
     /// Foot of the wall: height of the debris surface.
     pub fn debris(&self, x: f64, z: f64) -> f64 {
         let k = self.key;
-        let fan = noise(child(k, 31), [x / 190., 0.4, 0.]) + 0.3 * noise(child(k, 32), [x / 74., 0.4, 0.]);
-        let head = self.debris_m * (1. + 0.8 * fan);
-        let s = self.level([x, head, 0.]);
-        let n = self.unit_at(s);
-        let u = &self.units[n];
-        let wall = u.reach + (u.top - s).max(0.) * u.lean + 62. * noise(child(k, 11), [x / 310., head / 900., 0.3]);
-        let run = z - wall;
-        let cone = head - self.rest * run;
-        let floor = 0.012 * run + 2.4 * noise(child(k, 33), [x / 64., 0., z / 64.]) + 0.5 * noise(child(k, 34), [x / 13., 0., z / 13.]);
-        -smin(-cone, -floor, 16.)
+        // Each chute feeds a cone at the angle where broken rock comes to rest.
+        // Cones meet in sharp valleys. Between them lies a thin apron.
+        let mut pile = -1e9f64;
+        let i = (x / CHUTE).floor() as i64 + REACH;
+        for j in i - 2..=i + 2 {
+            if j < 0 || j as usize >= self.chutes.len() { continue }
+            let [cx, cz, foot, ..] = self.chutes[j as usize];
+            let (dx, dz) = (x - cx, z - cz + 4.);
+            let far = (dx * dx + dz * dz).sqrt();
+            // Ribs and furrows run from the tip.
+            let turn = 7. * dx / far.max(20.);
+            let ribs = 1.1 * noise(child(k, 32), [turn * 2.1, j as f64 * 7.3, far / 60.]) * rise(far, 8., 50.);
+            let h = foot + 5. - self.rest * far + ribs + 0.00045 * far * far;
+            pile = if pile < -1e8 { h } else { smax(pile, h, 1.6) };
+        }
+        let floor = 0.012 * z + 2.4 * noise(child(k, 33), [x / 64., 0., z / 64.]) + 0.5 * noise(child(k, 34), [x / 13., 0., z / 13.]);
+        smax(pile, floor, 13.)
     }
 
     pub fn solid(&self, p: P, fine: f64) -> Found {
@@ -311,7 +353,8 @@ impl Cliff {
         let thick = (s1 - s0).min(gap);
         let h = draw(id, 0);
         // Beds differ in strength, so each stands out or back as a whole.
-        let bed = 0.16 * u.rock.bed_m.min(1.6) * (draw(kb, 4) - 0.6);
+        let band = draw(kb, 4);
+        let bed = 0.55 * u.rock.bed_m.min(1.6) * (band * band - 0.45);
         let gone = 0.42 * weak * weak;
         let off = bed + 0.03 * thick * (draw(id, 1) - 0.5) - if h < gone {
             // A block breaks out along a slanting face, seldom along a square one.
