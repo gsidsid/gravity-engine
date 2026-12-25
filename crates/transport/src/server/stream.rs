@@ -2,6 +2,7 @@ use super::end::{End, PARTING, broken};
 use super::gate::Pass;
 use super::*;
 use axum::extract::ws::CloseFrame;
+use foresight::{Flow, Foresight, Forward};
 use gravity_authority::Slot;
 use std::convert::Infallible;
 use tokio::sync::OwnedSemaphorePermit;
@@ -154,6 +155,8 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> 
         bail!(End::Incompatible)
     }
     link.session = token();
+    let rules = app.adapter.foresight();
+    let ahead = hello.features.iter().any(|f| f == rules.name());
     let session = Session {
         actor,
         id: link.session.clone(),
@@ -175,7 +178,9 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> 
                 .adapter
                 .features()
                 .iter()
-                .map(|s| s.to_string())
+                .copied()
+                .chain(ahead.then(|| rules.name()))
+                .map(String::from)
                 .collect(),
             rules: app.adapter.rules().into(),
             content: app.adapter.content().into(),
@@ -187,6 +192,7 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> 
         .await?;
         let mut stream = Stream {
             cursor: hello.last_event,
+            ahead: ahead.then(|| (rules, Forward::default(), Flow::default())),
             ..Default::default()
         };
         stream.publish(link, &app.adapter, &session, &first).await?;
@@ -216,10 +222,14 @@ struct Pending {
     event: u64,
     bytes: usize,
     sent: Instant,
+    /// Something was left out for want of room.
+    full: bool,
 }
 #[derive(Default)]
 struct Stream {
     publisher: Publisher,
+    /// For a client that predicts: it replaces `publisher`.
+    ahead: Option<(&'static dyn Foresight, Forward, Flow)>,
     cursor: u64,
     last_tick: u64,
     serial: u64,
@@ -243,7 +253,13 @@ impl Stream {
             self.rtts.pop_front();
         }
         self.rtts.push_back(latency);
-        self.publisher.ack(&ack);
+        match &mut self.ahead {
+            Some((_, forward, flow)) => {
+                forward.ack(&ack);
+                flow.answered(latency, p.full);
+            }
+            None => self.publisher.ack(&ack),
+        }
         if !ack.missing_base {
             self.cursor = ack.last_event
         }
@@ -266,7 +282,11 @@ impl Stream {
                 && self.bytes < 1_048_576,
             End::Slow
         );
-        if self.bytes >= 262_144 && !v.state.tick.is_multiple_of(12) {
+        let room = match &self.ahead {
+            Some((_, _, flow)) => flow.room(self.bytes),
+            None => 262_144usize.saturating_sub(self.bytes),
+        };
+        if room == 0 && !v.state.tick.is_multiple_of(12) {
             return Ok(());
         }
         let now = v.state.now;
@@ -341,8 +361,16 @@ impl Stream {
             omitted,
             ..Default::default()
         };
-        let sections = adapter.project(&v.state, actor)?;
-        let chunks = self.publisher.prepare(frame, sections)?;
+        let (chunks, full) = match &mut self.ahead {
+            Some((rules, forward, _)) => {
+                let sections = adapter.survey(&v.state, actor)?;
+                forward.prepare(frame, sections, *rules, room)?
+            }
+            None => {
+                let sections = adapter.project(&v.state, actor)?;
+                (self.publisher.prepare(frame, sections)?, false)
+            }
+        };
         if chunks[0].base == 0 {
             link.stats.keys.add(1);
         }
@@ -364,6 +392,7 @@ impl Stream {
             event: latest,
             bytes,
             sent,
+            full,
         });
         self.bytes += bytes;
         link.stats.peak_pending.peak(self.bytes as u64);
@@ -467,7 +496,11 @@ async fn serve<A: Adapter>(
                     Body::Query(q)=>{
                         queries+=1;
                         ensure!(queries<=16,End::Flood);
-                        let filtered=app.adapter.project(&snapshot.state,session.actor)?;
+                        let filtered=if stream.ahead.is_some(){
+                            app.adapter.survey(&snapshot.state,session.actor)?
+                        }else{
+                            app.adapter.project(&snapshot.state,session.actor)?
+                        };
                         let reply=q.input.as_ref().and_then(|p|app.adapter.query(&filtered,p).ok());
                         link.message(Body::Query(wire::Query{nonce:q.nonce,input:reply})).await?;
                     }
