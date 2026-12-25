@@ -4,6 +4,8 @@
 //! only, so host and browser agree. `fine` is the smallest size that matters
 //! to the caller: 5 cm for contact, a pixel for a picture.
 
+use super::rubble::{Ground, Kind, Lie, Nest, Rubble};
+
 pub type P = [f64; 3];
 pub type Key = u64;
 
@@ -53,6 +55,13 @@ fn smin(a: f64, b: f64, r: f64) -> f64 {
     a.min(b) - h * h * 0.25 / r
 }
 
+/// The whole number at or below `x`. Many targets call a function for `floor`.
+#[inline(always)]
+pub fn down(x: f64) -> i64 {
+    let i = x as i64;
+    i - (x < i as f64) as i64
+}
+#[inline(always)]
 fn slope(k: Key, i: i64, j: i64, l: i64, x: f64, y: f64, z: f64) -> f64 {
     let h = mixed(
         k ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15)
@@ -64,9 +73,8 @@ fn slope(k: Key, i: i64, j: i64, l: i64, x: f64, y: f64, z: f64) -> f64 {
 }
 /// Gradient noise in about -1..1, never periodic.
 pub fn noise(k: Key, p: P) -> f64 {
-    let f = [p[0].floor(), p[1].floor(), p[2].floor()];
-    let (i, j, l) = (f[0] as i64, f[1] as i64, f[2] as i64);
-    let (x, y, z) = (p[0] - f[0], p[1] - f[1], p[2] - f[2]);
+    let (i, j, l) = (down(p[0]), down(p[1]), down(p[2]));
+    let (x, y, z) = (p[0] - i as f64, p[1] - j as f64, p[2] - l as f64);
     let e = |t: f64| t * t * t * (t * (t * 6. - 15.) + 10.);
     let (u, v, w) = (e(x), e(y), e(z));
     let g = |a: i64, b: i64, c: i64| {
@@ -191,6 +199,7 @@ pub struct Cliff {
     /// Chutes: place along the wall, foot of the chute, its height, how deep
     /// it is cut and how wide its mouth is.
     chutes: Vec<[f64; 5]>,
+    pub rubble: Rubble,
 }
 const CHUTE: f64 = 104.;
 /// Chutes are known this many spacings to each side of the middle.
@@ -232,6 +241,28 @@ fn cell(k: Key, x: f64, pitch: f64) -> (i64, f64, f64) {
         i += 1
     }
     (i, edge(i) * pitch, edge(i + 1) * pitch)
+}
+
+thread_local! { static NEST: std::cell::RefCell<Nest> = Default::default() }
+
+impl Lie for Cliff {
+    fn height(&self, x: f64, z: f64) -> f64 {
+        self.debris(x, z)
+    }
+    fn ground(&self, x: f64, z: f64) -> Ground {
+        let (e, r) = (1.5, 9.);
+        let h = self.debris(x, z);
+        let at = |a: f64, b: f64| self.debris(x + a, z + b);
+        let round = (at(-r, 0.) + at(r, 0.)) * 0.5 - h;
+        let floor = 0.012 * z;
+        Ground {
+            height: h,
+            normal: unit([at(-e, 0.) - at(e, 0.), 2. * e, at(0., -e) - at(0., e)]),
+            crest: (-round / 1.2).clamp(-1., 1.),
+            face: rise(h - floor, self.debris_m * 0.35, self.debris_m),
+            loose: lerp(0.3, 1., rise(h - floor, 1.5, 12.)),
+        }
+    }
 }
 
 impl Cliff {
@@ -282,7 +313,9 @@ impl Cliff {
             let q = set(a - 0.2 + 0.5 * draw(key, 4));
             [-q[1], q[0]]
         }];
+        let shed: Vec<Rock> = units.iter().map(|u| u.rock).collect();
         let mut cliff = Cliff {
+            rubble: Rubble::new(child(key, 71), &shed, 16.),
             key,
             height_m,
             units,
@@ -494,20 +527,19 @@ impl Cliff {
         }
         let ground = p[1] - self.debris(p[0], p[2]);
         let slack = 0.77 * ground;
-        if slack >= 14. {
-            f.distance = f.distance.min(slack - 12.);
+        if slack >= 18. {
+            f.distance = f.distance.min(slack - 16.);
             return f;
         }
-        if slack < f.distance + 14. {
-            let mut d = Found {
-                distance: slack.max(-1e9),
-                kind: 1,
-                key: 0,
+        if slack < f.distance + 18. {
+            let h = NEST.with(|n| self.rubble.near(&mut n.borrow_mut(), self, p, fine));
+            let d = Found {
+                distance: h.distance,
+                kind: if h.kind == Kind::Soil { 1 } else { 2 },
+                key: h.key,
+                unit: h.rock,
                 ..f
             };
-            if slack > -4. {
-                self.stones(p, ground, fine, &mut d)
-            }
             if d.distance < f.distance {
                 f = d
             }
