@@ -1,0 +1,27 @@
+✔ inclined circular orbit matches direct trigonometry (5.630872ms)
+✔ eccentric, near-parabolic and escape orbits preserve energy and angular momentum (5.432364ms)
+✔ accelerated forecasting cannot change the original state (14.806127ms)
+✔ the old launch phase fails under compressed travel (0.303794ms)
+✔ two drums vs three preserve the original idealized margins (0.36652ms)
+✔ ideal impulses naively translated into finite inertial burns miss (11.064399ms)
+✔ targeted flight leaves a 50 m stand-off, no automatic dock (12.078878ms)
+✔ the same commands with a third drum miss by 32 km (18.66546ms)
+✔ substep convergence on smooth powered flight (38.599057ms)
+✔ an unobserved coast, 600 reads and a serialized restart have identical outcomes (34.50181ms)
+✔ a 12 kg leak rejects the guarded burn on the same trajectory, online or offline (13.879883ms)
+✔ same-time damage precedes ignition even with reversed input order (8.523174ms)
+✔ duplicate event delivery is idempotent and late changes fail (32.756325ms)
+✔ 300 seeded rate changes conserve the state at equal accumulated arc time (14.698592ms)
+✔ both endpoints outside, yet a 100x encounter triggers inside the sweep (6.121097ms)
+✔ a track predicted before drop cannot trigger a stale second encounter (3.390076ms)
+✔ line tangency, near miss and overload fallback (0.472852ms)
+✔ 256 seeded oblique fly-throughs match analytic straight-line crossings (81.241395ms)
+✔ six phased receivers cut the regular window interval by six (0.415544ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 553.090142

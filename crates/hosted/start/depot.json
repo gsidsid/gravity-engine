@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "modules": { "depot": 1 },
+  "seed": "7",
+  "epoch_us": "0",
+  "entities": {
+    "1": { "depot.hold": { "units": 0 } },
+    "2": { "depot.hold": { "units": 0 } },
+    "3": { "depot.stock": { "units": 10, "capacity": 20, "keeper": "1" } }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "epoch_us": "9007199254740993",
+  "system": [3, -1, 4],
+  "seed": 42,
+  "world": 10,
+  "altitude_m": 110000.0,
+  "initial_gap_m": 120.0,
+  "desired_gap_m": 40.0,
+  "transfer_s": 60,
+  "pulse_s": 2,
+  "reserve_mg": 5000000,
+  "work": 10000,
+  "intervention": "disconnect"
+}

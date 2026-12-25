@@ -1,0 +1,112 @@
+syntax = "proto3";
+package gravity.session.v1;
+
+// Exactly one envelope per WS frame. Feature payloads are generated independently.
+message Packet {
+  uint32 major = 1;
+  uint32 minor = 2;
+  string universe = 3;
+  string domain = 4;
+  string session = 5;
+  uint64 sequence = 6;
+  oneof body {
+    Join join = 10;
+    Welcome welcome = 11;
+    Command command = 12;
+    Sample sample = 13;
+    Receipt receipt = 14;
+    Frame frame = 15;
+    Ack ack = 16;
+    Sync sync = 17;
+    string error = 18;
+    Query query = 19;
+    ReceiptQuery lookup = 20;
+  }
+}
+message Join {
+  string grant = 1;
+  uint32 min_major = 2;
+  uint32 max_major = 3;
+  repeated string features = 4;
+  string rules = 5;
+  string content = 6;
+  uint64 last_event = 7;
+}
+message Welcome {
+  repeated string features = 1;
+  string rules = 2;
+  string content = 3;
+  int64 committed_us = 4;
+  uint32 hz = 5;
+  uint64 tick = 6;
+  uint64 generation = 7;
+}
+message Slot { uint64 entity = 1; uint32 channel = 2; }
+message Command {
+  string id = 1;
+  Slot slot = 2;
+  optional uint64 owner_epoch = 3;
+  optional uint64 config = 4;
+  string lease = 5;
+  optional int64 expires_us = 6;
+  oneof op { bool claim = 7; bool release = 8; Payload invoke = 9; }
+}
+message Payload { string feature = 1; bytes data = 2; }
+message Sample {
+  Slot slot = 1;
+  string lease = 2;
+  string window = 3;
+  uint64 input_seq = 4;
+  Payload value = 5;
+}
+message ReceiptQuery { string id = 1; }
+message Receipt {
+  string id = 1;
+  int64 effective_us = 2;
+  int64 earliest_us = 3;
+  string outcome = 4;
+}
+message Window {
+  Slot slot = 1;
+  string lease = 2;
+  string window = 3;
+  int64 until_us = 4;
+  uint64 applied_seq = 5;
+  uint64 generation = 6;
+  bool armed = 7;
+}
+message Section { string key = 1; Payload value = 2; }
+message Event {
+  uint64 seq = 1;
+  int64 at_us = 2;
+  uint64 subject = 3;
+  string kind = 4;
+  string cause = 5;
+  bytes detail = 6;
+}
+// Chunk indices are zero-based. A delta is complete relative to its named
+// acknowledged keyframe. Apply it only after reassembling all chunks.
+message Frame {
+  uint64 id = 1;
+  uint64 base = 2;
+  uint64 tick = 3;
+  int64 at_us = 4;
+  repeated Section changed = 5;
+  repeated string removed = 6;
+  repeated Window windows = 7;
+  repeated Event events = 8;
+  uint64 last_event = 9;
+  bool history_gap = 10;
+  uint32 chunk = 11;
+  uint32 count = 12;
+  uint64 probe = 13;
+  uint64 omitted = 14;
+}
+message Ack {
+  uint64 frame = 1;
+  uint64 last_event = 2;
+  bool missing_base = 3;
+  uint64 probe = 4;
+}
+message Sync { uint64 nonce = 1; int64 receive_us = 2; int64 reply_us = 3; }
+message Query { uint64 nonce = 1; Payload input = 2; }

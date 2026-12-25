@@ -1,0 +1,123 @@
+{
+  "epoch_us": "9007199254740993",
+  "close_us": 120000000,
+  "actors": { "carrier": 1, "supplier": 2, "buyer": 3 },
+  "ship": "101",
+  "outbound": { "from": "10", "to": "20", "good": 3 },
+  "inbound": { "from": "20", "to": "10", "good": 4 },
+  "profile": {
+    "goods": {
+      "2": { "name": "Methalox", "mass_mg": 1000000, "volume_ml": 1000 },
+      "3": { "name": "Alloy", "mass_mg": 5000000, "volume_ml": 500 },
+      "4": { "name": "Insulation", "mass_mg": 2000000, "volume_ml": 5000 }
+    },
+    "propellant": 2,
+    "ports": {
+      "10": { "name": "Yard", "operator": 4, "fuel_price_micro": 100000, "fuel_lots_per_second": 7 },
+      "20": { "name": "Habitat", "operator": 4, "fuel_price_micro": 130000, "fuel_lots_per_second": 3 }
+    },
+    "participants": {
+      "1": { "credit_micro": 100000000, "stock": {} },
+      "2": { "credit_micro": 80000000, "stock": { "10": { "3": 60 } } },
+      "3": { "credit_micro": 80000000, "stock": { "20": { "4": 20 } } },
+      "4": { "credit_micro": 0, "stock": { "10": { "2": 100 }, "20": { "2": 100 } } }
+    },
+    "vehicles": {
+      "101": {
+        "owner": 1, "at": "10", "dry_mg": 900000000, "max_cargo_mg": 230000000,
+        "hold_ml": 32000, "tank_lots": 64, "fuel_lots": 0, "cargo": {}
+      }
+    },
+    "lanes": [
+      {
+        "from": "10", "to": "20", "duration_us": "7000000", "max_wet_mg": 1050000000,
+        "base_price_micro": 1000000, "price_micro_per_kg": 900,
+        "fuel_base_lots": 3, "fuel_lots_per_tonne": 5
+      },
+      {
+        "from": "20", "to": "10", "duration_us": "8000000", "max_wet_mg": 1200000000,
+        "base_price_micro": 800000, "price_micro_per_kg": 700,
+        "fuel_base_lots": 3, "fuel_lots_per_tonne": 4
+      }
+    ]
+  },
+  "base": {
+    "tariff_base_micro": 1000000,
+    "tariff_per_kg_micro": 900,
+    "fuel_price_micro": 100000,
+    "refuel_lots": 8,
+    "lots": 10,
+    "buy_limit_micro": 1000000,
+    "sell_limit_micro": 1000000,
+    "asks": [[4, 900000], [40, 1000000]],
+    "bids": [[8, 1500000], [30, 1350000]],
+    "own_bid": null,
+    "contract": null,
+    "hold_us": 0,
+    "return": null
+  },
+  "cases": [
+    { "name": "base", "set": {} },
+
+    { "name": "tariff-low", "set": { "tariff_base_micro": 500000 } },
+    { "name": "tariff-high", "set": { "tariff_base_micro": 2000000 } },
+    { "name": "tariff-loss", "set": { "tariff_base_micro": 4000000 } },
+    { "name": "tariff-by-mass", "set": { "tariff_base_micro": 0, "tariff_per_kg_micro": 1800 } },
+
+    { "name": "cargo-light", "set": { "lots": 4 } },
+    { "name": "cargo-heavy", "set": { "lots": 20, "refuel_lots": 9 } },
+    { "name": "cargo-lane-limit", "set": { "lots": 28, "refuel_lots": 9 } },
+    { "name": "cargo-over-lane-limit", "set": { "lots": 29, "refuel_lots": 9 } },
+    { "name": "cargo-short-of-fuel", "set": { "lots": 28 } },
+    { "name": "cargo-over-hold", "set": { "lots": 47, "asks": [[60, 900000]] } },
+
+    { "name": "fuel-cheap", "set": { "fuel_price_micro": 50000 } },
+    { "name": "fuel-dear", "set": { "fuel_price_micro": 200000 } },
+    { "name": "fuel-loss", "set": { "fuel_price_micro": 500000 } },
+
+    { "name": "no-asks-at-limit", "set": { "buy_limit_micro": 800000 } },
+    { "name": "thin-asks", "set": { "asks": [[4, 900000]] } },
+    { "name": "thin-bids", "set": { "bids": [[6, 1500000]] } },
+    { "name": "no-bids", "set": { "bids": [] } },
+    { "name": "self-trade", "set": { "own_bid": [1, 1600000] } },
+
+    { "name": "return-empty", "set": { "return": { "refuel_lots": 7, "lots": 0 } } },
+    {
+      "name": "return-loaded",
+      "set": {
+        "return": {
+          "refuel_lots": 7, "lots": 6,
+          "buy_limit_micro": 700000, "sell_limit_micro": 1000000,
+          "asks": [[6, 700000]], "bids": [[6, 1200000]]
+        }
+      }
+    },
+
+    {
+      "name": "contract-delivered",
+      "set": {
+        "contract": { "lots": 4, "reward_micro": 3000000, "collateral_micro": 4000000, "deliver_by_us": 20000000, "wait_us": 0 }
+      }
+    },
+    {
+      "name": "contract-only",
+      "set": {
+        "lots": 0,
+        "contract": { "lots": 4, "reward_micro": 3000000, "collateral_micro": 4000000, "deliver_by_us": 20000000, "wait_us": 0 }
+      }
+    },
+    {
+      "name": "contract-late",
+      "set": {
+        "contract": { "lots": 4, "reward_micro": 3000000, "collateral_micro": 4000000, "deliver_by_us": 20000000, "wait_us": 15000000 }
+      }
+    },
+    {
+      "name": "contract-missed-launch",
+      "set": {
+        "hold_us": 15000000,
+        "contract": { "lots": 4, "reward_micro": 3000000, "collateral_micro": 4000000, "deliver_by_us": 20000000, "wait_us": 0 }
+      }
+    }
+  ]
+}

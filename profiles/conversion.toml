@@ -1,0 +1,14 @@
+version = 1
+summary = "Meter coupled resources, carry rejected material and heat, and isolate a power outage."
+package = "gravity-conversion"
+kind = "bin"
+target = "gravity-conversion"
+features = []
+fixture = "examples/conversion/reclaimer.json"
+docs = "docs/conversion.md"
+request = "gravity_conversion::Scenario"
+report = "gravity_conversion::Report"
+edit = ["model","segments"]
+observe = ["final_state","receipts"]
+units = ["us","mg","mJ","ppm"]
+events = "receipts"

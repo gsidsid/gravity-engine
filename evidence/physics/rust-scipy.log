@@ -1,0 +1,11 @@
+Python 3.11.13, NumPy 2.4.4, SciPy 1.17.1
+24 one-hour coasts, seed 358. Max errors 1.91503e-07 m and 2.28251e-10 m/s
+2 drums, two burns at 60 Hz. Errors 9.61356e-08 m, 4.50119e-10 m/s and 0 kg
+2 drums, two burns at 120 Hz. Errors 9.59986e-08 m, 4.5007e-10 m/s and 0 kg
+2 drums, two burns at 240 Hz. Errors 7.99071e-08 m, 3.78375e-10 m/s and 0 kg
+2 drums at 1 Hz, as a control: 7.53253e-06 m and 2.96718e-08 m/s
+3 drums, two burns at 60 Hz. Errors 9.8516e-08 m, 4.88979e-10 m/s and 2.27374e-13 kg
+3 drums, two burns at 120 Hz. Errors 8.28033e-08 m, 4.18002e-10 m/s and 2.27374e-13 kg
+3 drums, two burns at 240 Hz. Errors 1.00645e-07 m, 4.98876e-10 m/s and 2.27374e-13 kg
+3 drums at 1 Hz, as a control: 8.97943e-06 m and 4.34381e-08 m/s
+PASS

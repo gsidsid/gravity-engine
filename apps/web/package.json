@@ -1,0 +1,47 @@
+{
+  "name": "@gravity/workbench",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run pack && tsc --noEmit && vite build",
+    "pack": "node scripts/pack.mjs",
+    "capture": "node scripts/capture.mjs",
+    "probe": "node scripts/worker.mjs probe",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "visual": "vite build --logLevel error && playwright test",
+    "bench": "node scripts/bench.mjs",
+    "online": "node scripts/online.mjs",
+    "scene": "node scripts/scene.mjs",
+    "assets": "node scripts/assets.mjs",
+    "presentation": "node scripts/presentation.mjs",
+    "assets:workshop": "node ../../examples/assets/check.mjs",
+    "assets:bench": "node scripts/asset-edits.mjs"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.40.0",
+    "@babylonjs/loaders": "9.40.0",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "ajv": "8.20.0",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "sharp": "0.35.6",
+    "typescript": "6.0.3",
+    "vite": "8.4.6"
+  }
+}

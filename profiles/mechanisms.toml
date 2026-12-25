@@ -1,0 +1,14 @@
+version = 1
+summary = "Control moving assemblies with latches, energy stores, ports and breakable joints."
+package = "gravity-mechanisms"
+kind = "bin"
+target = "gravity-mechanisms"
+features = []
+fixture = "examples/mechanisms/piston.json"
+docs = "docs/mechanisms.md"
+request = "gravity_mechanisms::Scenario"
+report = "gravity_mechanisms::Report"
+edit = ["model","initial_orders","segments","trace_every"]
+observe = ["initial","final_state","events","trace"]
+units = ["us","kg","m","m/s","N","N·m","J"]
+events = "events"

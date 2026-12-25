@@ -1,0 +1,22 @@
+# Send only what the server build reads. Worlds, credentials and build products
+# can never reach an image, because nothing is included unless it is named here.
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+!apps
+!crates
+!examples
+!tools/__init__.py
+!tools/notices
+!deploy/start
+**/node_modules
+**/dist
+**/target
+**/__pycache__
+**/.env*
+**/*.key
+**/*.pem
+**/*.dump
+apps/web

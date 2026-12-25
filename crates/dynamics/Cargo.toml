@@ -1,0 +1,25 @@
+[package]
+name = "gravity-dynamics"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+nalgebra.workspace = true
+petgraph.workspace=true
+serde.workspace = true
+gravity-spatial = {path = "../spatial"}
+ode_solvers = "0.5.0"
+ricemath-orbit = "0.1.2"
+rstar = "0.12.2"
+serde_json.workspace = true
+bincode.workspace = true
+
+[features]
+flight = []
+
+[[bin]]
+name = "gravity-flight"
+path = "src/bin/flight.rs"
+required-features = ["flight"]

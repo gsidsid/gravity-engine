@@ -1,0 +1,23 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test equal_path_time_matches_ordinary_energy_and_angular_momentum_and_shared_clock ... opposed 100x guards, exact 0.249990624 s, drop 0.249990000 s, pending contact 62 us later
+ok
+test unfunded_reach_expires_and_inert_debris_has_no_extra_range ... ok
+test spool_signature_cancellation_aggression_lock_and_atomic_budget_failure ... ok
+test moving_field_beats_second_field_and_invalidates_third_party_prediction ... ok
+test energy_heat_and_discontinuities_act_on_shared_time ... ok
+test tangency_and_overtaking_do_not_need_endpoint_overlap ... ok
+test opposed_100x_between_samples_then_ordinary_contact_before_the_endpoint ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

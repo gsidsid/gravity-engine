@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "purpose": "Reviewable dependency boundaries. Use normal Cargo features and Bevy plugin lists to realize them. This file is not a runtime loader.",
+  "requires": {
+    "runtime": [],
+    "spatial": ["runtime"],
+    "dynamics": ["spatial"],
+    "contact": ["spatial"],
+    "handoff": ["dynamics", "contact"],
+    "assembly": ["spatial"],
+    "networks": ["runtime"],
+    "fields": ["spatial"],
+    "observation": ["runtime"],
+    "forecast": ["observation"],
+    "wire": ["runtime"],
+    "store": ["runtime"],
+    "authority": ["wire", "observation"],
+    "generation": ["runtime"],
+    "processes": ["runtime"],
+    "browser": ["observation"],
+    "scene": ["browser", "spatial"]
+  },
+  "profiles": [
+    {"id":"timers","choose":["runtime"],"exclude":["spatial","dynamics","store","browser","wire","authority","networks"]},
+    {"id":"mechanism","choose":["assembly","contact","networks","observation"],"exclude":["dynamics","handoff","authority","store","browser"]},
+    {"id":"trajectory-viewer","choose":["dynamics","forecast","scene"],"exclude":["contact","handoff","assembly","networks","authority","store"]},
+    {"id":"coupled-field","choose":["fields","assembly","handoff","networks","forecast"],"exclude":["store","authority","browser"]},
+    {"id":"shared-apparatus","choose":["contact","assembly","authority","store","scene"],"exclude":["dynamics","generation","processes"]},
+    {"id":"integrated","choose":["fields","assembly","handoff","networks","forecast","authority","store","generation","processes","scene"],"exclude":[]}
+  ]
+}

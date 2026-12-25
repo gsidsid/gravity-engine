@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "hz": 10,
+  "ticks": 110,
+  "restore_tick": 12,
+  "layout": {
+    "frame": "primary",
+    "epoch_us": "9007199254740993",
+    "mu_m3_s2": 100000000000.0,
+    "primary_radius_m": 100000.0,
+    "stations": {
+      "10": {
+        "position_m": [
+          200000.0,
+          0.0,
+          0.0
+        ],
+        "velocity_m_s": [
+          -0.0,
+          707.1067811865476,
+          0.0
+        ],
+        "capture_m": 1.0,
+        "max_closing_m_s": 0.1,
+        "max_spin_rad_s": 0.01,
+        "bays": 2
+      },
+      "20": {
+        "position_m": [
+          199999.999,
+          19.999999966666667,
+          0.0
+        ],
+        "velocity_m_s": [
+          -0.07071067800080363,
+          707.1067776510137,
+          0.0
+        ],
+        "capture_m": 1.0,
+        "max_closing_m_s": 0.1,
+        "max_spin_rad_s": 0.01,
+        "bays": 2
+      }
+    }
+  },
+  "profile": {
+    "goods": {
+      "2": {
+        "name": "Methalox",
+        "mass_mg": 1000000,
+        "volume_ml": 1000
+      },
+      "3": {
+        "name": "Alloy",
+        "mass_mg": 5000000,
+        "volume_ml": 500
+      },
+      "4": {
+        "name": "Insulation",
+        "mass_mg": 2000000,
+        "volume_ml": 5000
+      },
+      "5": {
+        "name": "Hull plate",
+        "mass_mg": 100000000,
+        "volume_ml": 5000
+      }
+    },
+    "propellant": 2,
+    "ports": {
+      "10": {
+        "name": "Yard",
+        "operator": 4,
+        "fuel_price_micro": 100000,
+        "fuel_lots_per_second": 7
+      },
+      "20": {
+        "name": "Habitat",
+        "operator": 4,
+        "fuel_price_micro": 130000,
+        "fuel_lots_per_second": 3
+      }
+    },
+    "participants": {
+      "1": {
+        "credit_micro": 50000000,
+        "stock": {
+          "10": {
+            "4": 9
+          }
+        }
+      },
+      "2": {
+        "credit_micro": 80000000,
+        "stock": {
+          "10": {
+            "3": 10,
+            "5": 2
+          }
+        }
+      },
+      "3": {
+        "credit_micro": 25000000,
+        "stock": {
+          "10": {
+            "5": 3
+          },
+          "20": {
+            "5": 2
+          }
+        }
+      },
+      "4": {
+        "credit_micro": 5000000,
+        "stock": {
+          "10": {
+            "2": 100
+          },
+          "20": {
+            "2": 48
+          }
+        }
+      },
+      "5": {
+        "credit_micro": 12000000,
+        "stock": {}
+      }
+    },
+    "vehicles": {
+      "101": {
+        "owner": 1,
+        "at": "10",
+        "dry_mg": 900000000,
+        "max_cargo_mg": 230000000,
+        "hold_ml": 32000,
+        "tank_lots": 64,
+        "fuel_lots": 8,
+        "cargo": {}
+      }
+    },
+    "lanes": [
+      {
+        "from": "10",
+        "to": "20",
+        "duration_us": "7000000",
+        "max_wet_mg": 1050000000,
+        "base_price_micro": 1000000,
+        "price_micro_per_kg": 900,
+        "fuel_base_lots": 3,
+        "fuel_lots_per_tonne": 5
+      },
+      {
+        "from": "20",
+        "to": "10",
+        "duration_us": "8000000",
+        "max_wet_mg": 1200000000,
+        "base_price_micro": 800000,
+        "price_micro_per_kg": 700,
+        "fuel_base_lots": 3,
+        "fuel_lots_per_tonne": 4
+      }
+    ]
+  },
+  "equipment": {
+    "101": {
+      "members": 8,
+      "engine": {
+        "id": "chemical",
+        "flow_mg_s": 2000000,
+        "exhaust_m_s": 3000.0,
+        "capacity_mg": 64000000
+      }
+    }
+  },
+  "commands": [
+    {
+      "tick": 1,
+      "actor": 1,
+      "id": "skip-flight",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Launch": {
+              "ship": "101",
+              "to": "20",
+              "max_price_micro": 5000000,
+              "sponsor": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 1,
+      "actor": 2,
+      "id": "offer",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Offer": {
+              "kind": {
+                "Freight": {
+                  "origin": "10"
+                }
+              },
+              "destination": "20",
+              "good": 3,
+              "lots": 2,
+              "reward_micro": 8000000,
+              "collateral_micro": 4000000,
+              "accept_by_us": "9007199259740993",
+              "deliver_by_us": "9007199266740993"
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 2,
+      "actor": 1,
+      "id": "accept",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Accept": {
+              "contract": "1",
+              "ship": "101"
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 3,
+      "actor": 1,
+      "id": "undock",
+      "op": {
+        "Invoke": {
+          "Depart": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 5000000,
+            "sponsor": null
+          }
+        }
+      }
+    },
+    {
+      "tick": 4,
+      "actor": 1,
+      "id": "pilot",
+      "ship": "101",
+      "op": "Claim"
+    },
+    {
+      "tick": 5,
+      "actor": 1,
+      "id": "too-far",
+      "ship": "101",
+      "op": {
+        "Invoke": {
+          "Capture": {
+            "site": "20"
+          }
+        }
+      }
+    },
+    {
+      "tick": 6,
+      "actor": 1,
+      "id": "arm",
+      "ship": "101",
+      "op": {
+        "Invoke": {
+          "Fly": {
+            "Arm": {
+              "frame": "primary",
+              "engine": "chemical",
+              "plan": {
+                "id": "transfer",
+                "legs": [
+                  {
+                    "id": "push",
+                    "start_us": "9007199255740993",
+                    "duration_us": "400000",
+                    "reserve_mg": 2000000,
+                    "power": {
+                      "axis": [
+                        0.0,
+                        1.0,
+                        0.0
+                      ],
+                      "throttle_ppm": 1000000
+                    }
+                  },
+                  {
+                    "id": "brake",
+                    "start_us": "9007199263390993",
+                    "duration_us": "399650",
+                    "reserve_mg": 2000000,
+                    "power": {
+                      "axis": [
+                        0.0,
+                        -1.0,
+                        0.0
+                      ],
+                      "throttle_ppm": 1000000
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 7,
+      "actor": 2,
+      "id": "stranger",
+      "ship": "101",
+      "op": {
+        "Invoke": {
+          "Capture": {
+            "site": "20"
+          }
+        }
+      }
+    },
+    {
+      "tick": 12,
+      "actor": 1,
+      "id": "lost-link",
+      "op": "Leave"
+    },
+    {
+      "tick": 18,
+      "actor": 1,
+      "id": "rejoin",
+      "ship": "101",
+      "op": "Claim"
+    },
+    {
+      "tick": 36,
+      "actor": 1,
+      "id": "pending",
+      "ship": "101",
+      "op": {
+        "Invoke": {
+          "Capture": {
+            "site": "20"
+          }
+        }
+      }
+    },
+    {
+      "tick": 82,
+      "actor": 1,
+      "id": "eta-is-not-delivery",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Deliver": {
+              "contract": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 91,
+      "actor": 1,
+      "id": "dock",
+      "ship": "101",
+      "op": {
+        "Invoke": {
+          "Capture": {
+            "site": "20"
+          }
+        }
+      }
+    },
+    {
+      "tick": 92,
+      "actor": 1,
+      "id": "deliver",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Deliver": {
+              "contract": "1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 93,
+      "actor": 1,
+      "id": "buy-fuel",
+      "op": {
+        "Invoke": {
+          "Trade": {
+            "Refuel": {
+              "ship": "101",
+              "lots": 3,
+              "max_price_micro": 390000
+            }
+          }
+        }
+      }
+    },
+    {
+      "tick": 99,
+      "actor": 1,
+      "id": "pump-running",
+      "op": {
+        "Invoke": {
+          "Depart": {
+            "ship": "101",
+            "to": "10",
+            "max_price_micro": 3000000,
+            "sponsor": null
+          }
+        }
+      }
+    }
+  ]
+}

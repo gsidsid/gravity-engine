@@ -1,0 +1,226 @@
+{
+  "model": {
+    "version": 1,
+    "epoch_us": "9007199254740993",
+    "cadence_hz": 60,
+    "acceleration_bound_m_s2": 1500.0,
+    "planet": {
+      "frame": "large-inertial-v1",
+      "mu_m3_s2": 398600441800000.0,
+      "radius_m": 6371000.0,
+      "omega_rad_s": [
+        0,
+        0,
+        7.292115e-05
+      ],
+      "air": {
+        "layers": [
+          {
+            "height_m": 0,
+            "density_kg_m3": 1.22,
+            "temperature_k": 288,
+            "sound_m_s": 340.17407308611865
+          },
+          {
+            "height_m": 10000,
+            "density_kg_m3": 0.414,
+            "temperature_k": 224,
+            "sound_m_s": 300.0053332859267
+          },
+          {
+            "height_m": 20000,
+            "density_kg_m3": 0.09,
+            "temperature_k": 218,
+            "sound_m_s": 295.9601324503015
+          },
+          {
+            "height_m": 30000,
+            "density_kg_m3": 0.0184,
+            "temperature_k": 227,
+            "sound_m_s": 302.0076157980126
+          },
+          {
+            "height_m": 40000,
+            "density_kg_m3": 0.004,
+            "temperature_k": 248,
+            "sound_m_s": 315.66818021460443
+          },
+          {
+            "height_m": 50000,
+            "density_kg_m3": 0.00103,
+            "temperature_k": 268,
+            "sound_m_s": 328.14996571689596
+          },
+          {
+            "height_m": 60000,
+            "density_kg_m3": 0.00031,
+            "temperature_k": 247,
+            "sound_m_s": 315.0311095749116
+          },
+          {
+            "height_m": 70000,
+            "density_kg_m3": 8.3e-05,
+            "temperature_k": 216,
+            "sound_m_s": 294.59938900140304
+          },
+          {
+            "height_m": 80000,
+            "density_kg_m3": 1.8e-05,
+            "temperature_k": 198,
+            "sound_m_s": 282.0574409583977
+          },
+          {
+            "height_m": 90000,
+            "density_kg_m3": 3.4e-06,
+            "temperature_k": 190,
+            "sound_m_s": 276.3005609838677
+          },
+          {
+            "height_m": 100000,
+            "density_kg_m3": 6e-07,
+            "temperature_k": 196,
+            "sound_m_s": 280.6292928402165
+          },
+          {
+            "height_m": 110000,
+            "density_kg_m3": 1e-07,
+            "temperature_k": 209,
+            "sound_m_s": 289.786473114257
+          },
+          {
+            "height_m": 120000,
+            "density_kg_m3": 0.0,
+            "temperature_k": 230,
+            "sound_m_s": 303.99671050851845
+          }
+        ]
+      },
+      "radiation_sink_k": 220.0
+    },
+    "craft": {
+      "members": [
+        {
+          "id": 1,
+          "dry_kg": 1400.0,
+          "half_extents_m": [
+            1.5,
+            0.8,
+            0.8
+          ]
+        }
+      ],
+      "engine": {
+        "id": "main",
+        "flow_mg_s": 24000000,
+        "exhaust_m_s": 2900.0,
+        "capacity_mg": 2300000000
+      },
+      "thrust_offset_m": [
+        -1.4,
+        0,
+        0
+      ],
+      "tank_radius_m": 0.6,
+      "gimbal_limit_rad": 0.16,
+      "gimbal_rate_rad_s": 0.22,
+      "wheel": {
+        "torque_nm": 300.0,
+        "momentum_nms": 800.0,
+        "rotor_inertia_kg_m2": 15.0,
+        "power_mw": 12000000,
+        "energy_mj": 5000000000,
+        "heat_cell": 1,
+        "response_rad_s": 1.5
+      },
+      "cells": [
+        {
+          "id": 1,
+          "member": 1,
+          "facet": {
+            "offset_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "area_m2": 3.0,
+            "nose_radius_m": 1.0,
+            "heat_coefficient": 0.000183,
+            "curve": [
+              {
+                "mach": 0,
+                "drag": 0.7,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 1,
+                "drag": 1.1,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 3,
+                "drag": 0.95,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 10,
+                "drag": 1.05,
+                "lift_slope": 0.0
+              }
+            ]
+          },
+          "skin_j_k": 18000.0,
+          "core_j_k": 100000.0,
+          "conductance_w_k": 30.0,
+          "radiating_m2": 1.8,
+          "skin_limit_k": 1800.0,
+          "core_limit_k": 520.0,
+          "failure": "disconnect_feed",
+          "coating": {
+            "mass_kg": 80.0,
+            "activation_k": 1250.0,
+            "latent_j_kg": 12000000.0,
+            "inertia_radius_m": 1.0
+          }
+        }
+      ],
+      "impact_limit_ns": 5500.0
+    }
+  },
+  "initial": {
+    "position_m": [
+      6486000.0,
+      0.0,
+      0.0
+    ],
+    "velocity_m_s": [
+      -600.0,
+      7550.0,
+      0.0
+    ],
+    "attitude_xyzw": [
+      0.0,
+      0.0,
+      0.7363688686071674,
+      0.6765802903914657
+    ],
+    "spin_rad_s": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fuel_mg": 100000000,
+    "temperature_k": 290.0
+  },
+  "segments": [
+    {
+      "duration_us": "160000000",
+      "control": {}
+    }
+  ],
+  "trace_every_ticks": 60
+}

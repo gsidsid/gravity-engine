@@ -1,0 +1,141 @@
+//! The combined profile is an optional composition. The smaller wire and
+//! database packages compile without Rapier or this application root.
+use crate::*;
+use gravity_coupling::{Physical, fixture, traffic::Survey};
+use gravity_spatial::canonical;
+use serde_json::{Value, json};
+
+pub const ENGINEERING: &str = "engineering.v1";
+pub const PHYSICAL_RULES: &str = "gravity.physical.1.5.0";
+#[derive(Clone, Debug)]
+pub enum Combined {
+    Physical,
+    Mixed,
+    Authored { rules: String, genesis: String },
+}
+impl Combined {
+    pub fn new(mixed: bool) -> Self {
+        if mixed { Self::Mixed } else { Self::Physical }
+    }
+    pub fn authored(genesis: &str) -> Result<Self> {
+        ensure!(
+            genesis.len() == 64
+                && genesis
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "invalid genesis"
+        );
+        Ok(Self::Authored {
+            rules: format!("{PHYSICAL_RULES}.workshop.1.{genesis}"),
+            genesis: genesis.into(),
+        })
+    }
+    pub fn model(&self, actors: u32, access: Access) -> Result<Domain<Physical>> {
+        ensure!(
+            !matches!(self, Self::Authored { .. }),
+            "provide the authored genesis"
+        );
+        let mut p =
+            fixture(EPOCH, actors, actors.min(24), 32, access).map_err(anyhow::Error::msg)?;
+        if matches!(self, Self::Mixed) {
+            p.survey = Some(
+                Survey::new(EPOCH, 2000, 200, p.reference.mu, 7e6).map_err(anyhow::Error::msg)?,
+            )
+        }
+        Domain::new(EPOCH, 60, p).map_err(anyhow::Error::msg)
+    }
+    pub fn hello(&self, grant: String, last_event: u64) -> wire::Join {
+        wire::Join {
+            features: self.features().iter().map(|s| s.to_string()).collect(),
+            rules: self.rules().into(),
+            content: self.content().into(),
+            ..join(grant, last_event)
+        }
+    }
+}
+pub fn report(d: &Domain<Physical>) -> Result<Value> {
+    let p = &d.model;
+    let total = p.fleet.accounted_mg().map_err(anyhow::Error::msg)?;
+    let power = p.rigs.values().map(|r| r.consumed_mj as u128).sum::<u128>();
+    let initial = p
+        .rigs
+        .values()
+        .map(|r| {
+            let def = &p.definitions[&r.hardware];
+            def.bus.ports[&def.source].units as u128
+        })
+        .sum::<u128>();
+    let stock = p
+        .rigs
+        .values()
+        .map(|r| {
+            let def = &p.definitions[&r.hardware];
+            r.bus.ports[&def.source].units as u128
+        })
+        .sum::<u128>();
+    ensure!(
+        power + stock == initial && total == p.fleet.fuel_endowment_mg,
+        "ledger mismatch"
+    );
+    Ok(
+        json!({"active":p.active_count(),"entities":p.fleet.ships.len(),"promotions":p.promotions,"retirements":p.retirements,
+        "members":p.rigs.values().map(|r|r.cells.len()).sum::<usize>(),"contacts":p.contacts,
+        "power":{"initial_mj":initial.to_string(),"remaining_mj":stock.to_string(),"spent_mj":power.to_string()},
+        "fuel":{"initial_mg":total.to_string(),"spent_mg":p.fleet.ships.values().map(|s|s.vehicle.spent_mg()).sum::<u64>().to_string(),
+            "remaining_mg":p.fleet.ships.values().map(|s|s.vehicle.fuel_mg()).sum::<u64>().to_string()},
+        "survey":p.survey.as_ref().map(|s|json!({"quiet":s.quiet,"pulses":s.pulses,"activations":s.activations,
+            "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
+    )
+}
+impl Adapter for Combined {
+    type Simulation = Physical;
+    fn features(&self) -> &[&str] {
+        &[FEATURE, ENGINEERING]
+    }
+    fn rules(&self) -> &str {
+        match self {
+            Self::Authored { rules, .. } => rules,
+            _ => PHYSICAL_RULES,
+        }
+    }
+    fn content(&self) -> &str {
+        match self {
+            Self::Physical => "rigs.1",
+            Self::Mixed => "survey.1",
+            Self::Authored { genesis, .. } => genesis,
+        }
+    }
+    fn action(&self, p: &wire::Payload) -> Result<Action> {
+        Orbital.action(p)
+    }
+    fn control(&self, p: &wire::Payload) -> Result<Manual> {
+        Orbital.control(p)
+    }
+    fn project(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
+        let fleet = &world.model.fleet;
+        let mut view = project_fleet(fleet, world.now, &world.leases, actor)?;
+        if let Some(id) = fleet.subject(actor) {
+            let r = &world.model.rigs[&id];
+            let reading = api::Engineering {
+                orientation_xyzw: canonical(&r.orientation).into(),
+                spin_rad_s: Some(vector(r.spin)),
+                members: r.cells.len() as u32,
+                constrained: world.model.is_active(id),
+                failed: r.failed,
+                peak_core_k: r.core_peak(),
+                spent_mj: r.consumed_mj,
+                last_contact_us: r.last_hit_us,
+                skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
+                core_k: r.cells.iter().map(|t| t.core_k).collect(),
+            };
+            view.insert("systems".into(), payload(ENGINEERING, &reading));
+        }
+        Ok(view)
+    }
+    fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
+        Orbital.event(e)
+    }
+    fn query(&self, s: &Sections, p: &wire::Payload) -> Result<wire::Payload> {
+        Orbital.query(s, p)
+    }
+}

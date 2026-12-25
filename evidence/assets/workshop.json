@@ -1,0 +1,50 @@
+{
+  "command": "npm run assets:workshop --prefix apps/web -- --prebuilt",
+  "revision": "bd4fabbc35988323bff1f57b3f306bc01e5520d3274d1baff64954d062f83f7d",
+  "prebuilt": true,
+  "workshop_binary_sha256": "917e9eb0398fc935e92da2e4887e1f1927bae5596a1dc5baf844495ce4879ba4",
+  "physics": "0d47d0ebfc846d1f5f40cdacae855b68f2355ea1917cbf399bac9896998b9f05",
+  "unchanged": [
+    "physical digest",
+    "mass properties",
+    "compiled member and socket transforms"
+  ],
+  "display": [
+    "7fb2b0158253f49f80234c2b15eb88560732dde5a748e68d08602ba2d5e52a3b",
+    "de4b8fb8a0354e85d26ebbc13ed2658572d1b286db99f681189e354ce0829de8",
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  ],
+  "model": [
+    "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+    "81279e63036ca88921409faa574848010a4b71b33e22f17693a171b45f3bd44b",
+    null
+  ],
+  "bindings": [
+    {
+      "part": "relay",
+      "connector": 9,
+      "asset": "relay-01",
+      "node": "socket.port-a",
+      "error_m": 0,
+      "outward_error": 0,
+      "up_error": 0
+    },
+    {
+      "part": "relay",
+      "connector": 9,
+      "asset": "relay-blue",
+      "node": "socket.port-a",
+      "error_m": 0,
+      "outward_error": 0,
+      "up_error": 0
+    }
+  ],
+  "elapsed_ms": 298.73933300000004,
+  "coverage": {
+    "receipt": "evidence/progress/checks/web-art-swap-1798169305862611000.json",
+    "result": "passed",
+    "elapsed_ms": 797.75,
+    "passed": 0,
+    "ignored": 0
+  }
+}

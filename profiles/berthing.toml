@@ -1,0 +1,14 @@
+version = 1
+summary = "Load a sealed parcel, fly to a moving berth, validate capture, settle freight and refuel."
+package = "gravity-berthing"
+kind = "bin"
+target = "gravity-berthing"
+features = []
+fixture = "examples/deadweight/port-run.json"
+docs = "docs/berthing.md"
+request = "gravity_berthing::scenario::Scenario"
+report = "gravity_berthing::scenario::Report"
+edit = ["layout","equipment","profile","commands","hz","ticks","restore_tick"]
+observe = ["decisions","events","ships","balances_micro","audit","restored_in_burn","replayed_ticks","digest"]
+units = ["us","m","m/s","kg","mg","microcredits","J","N s"]
+events = "events"

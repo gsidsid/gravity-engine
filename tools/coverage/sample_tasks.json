@@ -1,0 +1,198 @@
+[
+  {
+    "title": "Evaluate data-defined objectives from committed events",
+    "links": [
+      "G21",
+      "processes"
+    ],
+    "paths": [
+      "crates/processes/src/objectives.rs",
+      "crates/processes/src/lib.rs",
+      "crates/processes/tests/objectives.rs",
+      "docs/objectives.md"
+    ],
+    "description": "Add an optional, deterministic objective evaluator using typed, scoped facts and integer time. Support counters, all or any conditions, expiry, cancellation and a single durable completion receipt. Keep destination, sponsor and weapon concepts out of the primitive.",
+    "acceptance": "Headless tests show duplicate or reordered facts cannot award twice, expiry ties are defined, invalid or excessive input fails atomically, and a restored active objective yields identical results. Document the public API.",
+    "priority": 1,
+    "requires": []
+  },
+  {
+    "title": "Publish a sponsorship example with earned access",
+    "links": [
+      "G21",
+      "G23",
+      "processes"
+    ],
+    "paths": [
+      "crates/processes/examples/sponsor.rs",
+      "examples/sponsorship",
+      "docs/sponsorship.md"
+    ],
+    "description": "Consume objective receipts in a headless example. Make survey and recovery two independent routes to authorization for a catalog item. Treat authoritative receipts as inputs and put the game policy in authored data.",
+    "acceptance": "Repeatable example covers both routes, revoked access, a duplicate receipt and replay after restart. No client grant shortcut or changes to the engine kernel.",
+    "priority": 2,
+    "requires": [
+      "T001"
+    ]
+  },
+  {
+    "title": "Quote a haul against real market depth",
+    "links": [
+      "G21",
+      "exchange"
+    ],
+    "paths": [
+      "crates/exchange/src/quotes.rs",
+      "crates/exchange/src/lib.rs",
+      "crates/exchange/tests/quotes.rs",
+      "docs/quotes.md"
+    ],
+    "description": "Build a side-effect-free quote for moving goods across two local order books. Account for partial fills, available volume, fees, shipment costs and the book revision. Reuse the authoritative order matching semantics.",
+    "acceptance": "Use actual public exchange operations to verify matched quantities and net credit deltas. Test stale quotes, zero liquidity, overflow and exhausted cargo capacity. The quote never reserves or moves goods.",
+    "priority": 1,
+    "requires": []
+  },
+  {
+    "title": "Schedule bounded world encounters from observations",
+    "links": [
+      "G23",
+      "guidance"
+    ],
+    "paths": [
+      "crates/guidance/src/director.rs",
+      "crates/guidance/src/lib.rs",
+      "crates/guidance/tests/director.rs",
+      "docs/director.md"
+    ],
+    "description": "Implement a deterministic encounter scheduler that consumes authorized observations and returns typed spawn or dispatch proposals. Support per-region capacity, cooldowns, conflicting proposals, delayed arrival and a finite work cap. Leave fleet composition to a consumer.",
+    "acceptance": "An unseen region stays private, simultaneous candidates have stable order, rejected dispatches release reservations, duplicate inputs cannot double dispatch, and restoring mid-cooldown reproduces the sequence.",
+    "priority": 1,
+    "requires": []
+  },
+  {
+    "title": "Exercise resource networks against an independent oracle",
+    "links": [
+      "G14",
+      "networks"
+    ],
+    "paths": [
+      "crates/networks/tests/flow_oracle.rs",
+      "docs/flow-oracle.md"
+    ],
+    "description": "Enumerate small directed topologies, supplies and all-or-none demands. Compare feasibility and conservation with an independent bounded enumeration. Cover isolated ports, cyclic paths, disabled links, split input and priorities.",
+    "acceptance": "Report seed or enumeration bounds, case count and conservation results. Include a fractional-rate partition and restore check. Record minimal counterexamples when a production change needs a separate scope.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Stress reference frames and coordinate precision",
+    "links": [
+      "G08",
+      "spatial"
+    ],
+    "paths": [
+      "crates/spatial/tests/precision_envelopes.rs",
+      "docs/frame-precision.md"
+    ],
+    "description": "Use public frame APIs to test round trips across parent changes, rotations and large translations. Compare transformed velocities against independent kinematic values. Cover out-of-range values and a reproducible extremes sweep.",
+    "acceptance": "Publish tested operating ranges, absolute and relative errors, and a failing guard case. Check temporal consistency as well as positions. Do not relax tolerances to hide loss of precision.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Validate asset manifests under partial updates",
+    "links": [
+      "G16",
+      "content"
+    ],
+    "paths": [
+      "crates/content/tests/manifest_transitions.rs",
+      "docs/manifest-transitions.md"
+    ],
+    "description": "Exercise catalog revision changes as a graph of public and restricted resources. Use the real importer or public catalog builders to test swaps, missing dependencies, removal, redundant updates and rollback.",
+    "acceptance": "Demonstrate exactly which resources are invalidated, prove restricted source metadata stays private, and show failed updates preserve the last usable manifest with a repeatable test.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Compare isolated travel against fine stepping",
+    "links": [
+      "G09",
+      "G12",
+      "travel"
+    ],
+    "paths": [
+      "crates/travel/tests/cadence.rs",
+      "docs/travel-cadence.md"
+    ],
+    "description": "Exercise travel under different valid step partitions. Include a turn, a boundary interrupt, a reservation conflict and interrupted accelerated travel where supported. Use a separately stepped reference trajectory.",
+    "acceptance": "Document condition-specific tolerances, conserved quantities and the maximum difference in event time. Include a saved mid-flight cut and show a failed prediction leaves authoritative state untouched.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Check receipt privacy across independent consumers",
+    "links": [
+      "G07",
+      "G23",
+      "regions"
+    ],
+    "paths": [
+      "crates/regions/tests/recipient_views.rs",
+      "docs/recipient-views.md"
+    ],
+    "description": "Construct two observing groups with different range, channel and occlusion. Run equivalent histories with and without a hidden object. Verify late grants, revocation and replay produce the right scoped records.",
+    "acceptance": "Compare actual serialized recipient observations and allowed actions. Show hidden state cannot leak through identifiers, ordering or counts and that a public observation does not grant control.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Model a fleet response with an authored scenario",
+    "links": [
+      "G23",
+      "guidance"
+    ],
+    "paths": [
+      "crates/guidance/examples/response.rs",
+      "examples/response",
+      "docs/response.md"
+    ],
+    "description": "Use the dispatch scheduler in a non-rendering example. A civilian incident can dispatch a nearest response group. A theater incident uses a separate policy. Include one unavailable origin and a response arrival outside the observation window.",
+    "acceptance": "Expose deterministic fixture input, eligibility and dispatch records. Demonstrate shared authority time, no knowledge of hidden targets, a bounded queue, delayed cancellation and replay from an active response.",
+    "priority": 2,
+    "requires": [
+      "T004"
+    ]
+  },
+  {
+    "title": "Check plugin compatibility across save upgrades",
+    "links": [
+      "G04",
+      "G06",
+      "composition"
+    ],
+    "paths": [
+      "crates/composition/tests/upgrade_matrix.rs",
+      "docs/plugin-upgrades.md"
+    ],
+    "description": "Exercise a producer, optional consumer and two schema versions with independent registration orders. Use the existing typed plugin and migration interfaces. Cover pending actions, removed providers and a rollback attempt.",
+    "acceptance": "Link actual check commands, expected old and new records, a rejected incompatible version, and proof a failed migration does not publish a partially upgraded world.",
+    "priority": 2,
+    "requires": []
+  },
+  {
+    "title": "Bound forecast error after loss of observation",
+    "links": [
+      "G12",
+      "forecast"
+    ],
+    "paths": [
+      "crates/forecast/tests/stale_tracks.rs",
+      "docs/forecast-horizons.md"
+    ],
+    "description": "Compare a forecast from the current recipient cut with an authoritative trajectory after a hidden change. Check how error, validity and work bounds vary with horizon and observation age.",
+    "acceptance": "Record a small deterministic sweep, an invalidation case, a refused excess budget and a restored branch. Prove the observer cannot mutate the source or inherit another pilot’s visibility.",
+    "priority": 3,
+    "requires": []
+  }
+]

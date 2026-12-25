@@ -1,0 +1,13 @@
+{"v":1,"id":1,"op":"describe"}
+{"v":1,"id":2,"op":"act","commands":[{"id":"pilot","action":{"kind":"claim"}}]}
+{"v":1,"id":3,"op":"step","ticks":2}
+{"v":1,"id":4,"op":"act","commands":[{"id":"arm","grant":"pilot","action":{"kind":"arm","plan":"drift","legs":[{"id":"push","offset_us":"500123","duration_us":"900000","reserve_mg":900000000,"power":{"axis":[0,1,0],"throttle_ppm":800000}}]}}]}
+{"v":1,"id":5,"op":"step","event":"IGNITED"}
+{"v":1,"id":6,"op":"save","name":"lit"}
+{"v":1,"id":7,"op":"fork","name":"cut-short"}
+{"v":1,"id":8,"op":"act","commands":[{"tick":48,"action":{"kind":"leave"}},{"tick":60,"actor":0,"action":{"kind":"resume"}}]}
+{"v":1,"id":9,"op":"step","to_us":"2000000"}
+{"v":1,"id":10,"op":"act","branch":"cut-short","commands":[{"id":"stop","grant":"pilot","action":{"kind":"cancel","plan":"drift"}}]}
+{"v":1,"id":11,"op":"step","branch":"cut-short","to_us":"2000000"}
+{"v":1,"id":12,"op":"compare","left":"main","right":"cut-short"}
+{"v":1,"id":13,"op":"close"}

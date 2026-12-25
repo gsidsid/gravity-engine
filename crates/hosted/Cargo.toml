@@ -1,0 +1,25 @@
+[package]
+name="gravity-hosted"
+version="0.1.0"
+edition="2024"
+license="Apache-2.0"
+publish=false
+description="Runs a set of composition plugins as a persistent multiplayer world."
+
+[dependencies]
+gravity-composition={path="../composition"}
+gravity-authority={path="../authority"}
+gravity-store={path="../store"}
+gravity-transport={path="../transport",features=["server"]}
+anyhow="1"
+bevy_ecs.workspace=true
+schemars="1.2"
+serde.workspace=true
+serde_json={workspace=true,features=["float_roundtrip"]}
+sqlx={version="0.8",default-features=false,features=["runtime-tokio","postgres"]}
+tokio={version="1",features=["rt-multi-thread","macros","net"]}
+tracing="0.1"
+tracing-subscriber="0.3"
+
+[dev-dependencies]
+gravity-transport={path="../transport",features=["client"]}

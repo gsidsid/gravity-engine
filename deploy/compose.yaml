@@ -1,0 +1,133 @@
+# One world, its database and a TLS proxy on one machine. See docs/deploy.md.
+name: gravity
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}
+
+x-server: &server
+  <<: *hardened
+  image: ${GRAVITY_IMAGE:-gravity-universe:local}
+  build: {context: .., dockerfile: deploy/Dockerfile}
+  tmpfs: ["/tmp:mode=1777,size=1m"]
+
+services:
+  # No network at all. Programs reach it through the socket volume, so it needs no
+  # certificate and nothing outside this machine can connect.
+  database:
+    <<: *hardened
+    image: postgres:16-bookworm
+    user: postgres
+    network_mode: none
+    restart: unless-stopped
+    shm_size: 128m
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_DB: world
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+      POSTGRES_INITDB_ARGS: --auth=scram-sha-256 --data-checksums
+    secrets: [admin_password, migrate_password, runtime_password]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+      - ./roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    healthcheck:
+      # The first start runs a temporary server on the socket only. Loopback
+      # answers once the real one is up.
+      test: [CMD, pg_isready, --quiet, --host=127.0.0.1]
+      interval: 5s
+      start_period: 60s
+
+  migrate:
+    <<: *server
+    command: [gravity-migrate]
+    network_mode: none
+    environment:
+      GRAVITY_DATABASE_URL: postgres://gravity_migrate@%2Fvar%2Frun%2Fpostgresql/${GRAVITY_DATABASE:-world}
+      GRAVITY_PASSWORD_FILE: /run/secrets/migrate_password
+    secrets: [migrate_password]
+    volumes: ["socket:/var/run/postgresql:ro"]
+    depends_on: {database: {condition: service_healthy}}
+
+  grants:
+    <<: *hardened
+    image: postgres:16-bookworm
+    user: postgres
+    network_mode: none
+    entrypoint:
+      - sh
+      - -c
+      - PGPASSWORD="$$(cat /run/secrets/migrate_password)" exec psql -X -q -h /var/run/postgresql -U gravity_migrate -d "$$DATABASE" -f /grants.sql
+    environment: {DATABASE: "${GRAVITY_DATABASE:-world}"}
+    secrets: [migrate_password]
+    volumes: ["socket:/var/run/postgresql:ro", "./grants.sql:/grants.sql:ro"]
+    # The image declares a data volume. This one is empty and goes away.
+    tmpfs: [/var/lib/postgresql/data]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+  universe:
+    <<: *server
+    command:
+      - gravity-universe
+      - --world
+      - ${GRAVITY_WORLD:-main}
+      - --profile
+      - ${GRAVITY_PROFILE:-fleet}
+      - --actors
+      - ${GRAVITY_ACTORS:-2}
+      - --listen
+      - 0.0.0.0
+      - --port
+      - "8877"
+      - --origin
+      - ${GRAVITY_ORIGIN:?set GRAVITY_ORIGIN in deploy/.env}
+      - --keys
+      - /run/secrets/pilot_keys
+      - --operator-port
+      - "9877"
+    healthcheck:
+      # The operator port stays on loopback inside the container.
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9877; printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3; read -r _ code _ <&3; [ \"$$code\" = 200 ]"]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks: [inside]
+    environment:
+      GRAVITY_DATABASE_URL: postgres://gravity_runtime@%2Fvar%2Frun%2Fpostgresql/${GRAVITY_DATABASE:-world}
+      GRAVITY_PASSWORD_FILE: /run/secrets/runtime_password
+    secrets: [runtime_password, pilot_keys]
+    volumes: ["socket:/var/run/postgresql:ro"]
+    depends_on: {grants: {condition: service_completed_successfully}}
+
+  proxy:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:1.28-alpine
+    restart: unless-stopped
+    networks: [inside, outside]
+    # IPv4 only. Over IPv6 the proxy would see every pilot at one Docker address.
+    ports: ["0.0.0.0:${GRAVITY_PORT:-443}:8443"]
+    environment: {GRAVITY_HOST: "${GRAVITY_HOST:?set GRAVITY_HOST in deploy/.env}"}
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${GRAVITY_SECRETS:-./secrets}/tls:/etc/nginx/tls:ro
+    tmpfs: ["/tmp:mode=1777,size=16m", "/etc/nginx/conf.d:mode=1777,size=1m"]
+    depends_on: {universe: {condition: service_healthy}}
+
+networks:
+  inside: {internal: true}
+  outside: {}
+
+volumes:
+  data: {}
+  socket: {}
+
+secrets:
+  admin_password: {file: "${GRAVITY_SECRETS:-./secrets}/admin_password"}
+  migrate_password: {file: "${GRAVITY_SECRETS:-./secrets}/migrate_password"}
+  runtime_password: {file: "${GRAVITY_SECRETS:-./secrets}/runtime_password"}
+  pilot_keys: {file: "${GRAVITY_SECRETS:-./secrets}/pilot_keys.json"}

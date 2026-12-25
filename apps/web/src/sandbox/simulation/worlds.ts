@@ -1,0 +1,48 @@
+// Serialization boundary shared by the physics, map and visual workers.
+// The demo's flight scenarios select content. The Rust recipe owns all
+// elevations, biome weights, weather, obstruction heights and wave phases.
+const seeds={alpine:7,dune:77,ice:50,meadow:26,marsh:38,badlands:39,ocean:18}
+export type Theme=keyof typeof seeds
+export type WorldKey={theme:Theme,seed:number,port:boolean}
+export type Environment={
+  offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
+  speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],
+  cloud:number,precipitation:number,visibility_m:number,temperature_k:number
+}
+const flight=(title:string,theme:Theme,port=false,vertical=false)=>({
+ title,theme,port,pod:'survey',alt:3200,e:0,rate:1,aim:vertical||theme==='ocean'?'radial-out':'prograde'
+} as const)
+export const approaches={
+  spaceport:flight('Range 04','alpine',true),
+  snowport:flight('Frost terminal','ice',true),
+  dustport:flight('Copper terminal','badlands',true,true),
+  alpine:flight('Alpine descent','alpine'),
+  forest:flight('Forest clearing','alpine',false,true),
+  meadow:flight('High meadow','meadow'),
+  marsh:flight('Estuary','marsh'),
+  dune:flight('Dune sea','dune'),
+  badlands:flight('Badlands','badlands'),
+  ice:flight('Ice field','ice'),
+  ocean:flight('Water landing','ocean'),
+} as const
+// Initial position on the site chart and ground-relative velocity, both
+// in east/up/south order. Height is measured above the local support.
+export function approachFor(mission:string){
+ switch(mission){
+   case 'ocean':return {east:0,south:0,height:135,velocity:[0,-10,0]} as const
+   case 'forest':return {east:-1722,south:120,height:19,velocity:[3,-.6,0]} as const
+   case 'marsh':return {east:916,south:1477,height:89.5,velocity:[56,-3.5,-4]} as const
+   case 'dustport':return {east:0,south:0,height:105,velocity:[0,-9,0]} as const
+   case 'snowport':return {east:-2800,south:-2750,height:1150,velocity:[105,-10,103]} as const
+   default:return {east:-1800,south:160,height:mission==='spaceport'?595:450,velocity:[94,-6,-8]} as const
+ }
+}
+
+export function worldFor({mission,seed}:{mission:string,seed?:number}):WorldKey|undefined{
+  if(!Object.hasOwn(approaches,mission))return
+  const {theme,port}=approaches[mission as keyof typeof approaches]
+  return {theme,seed:seed??seeds[theme],port}
+}
+export function validWorld({mission,seed}:{mission:string,seed?:number}){
+ return seed===undefined||Object.hasOwn(approaches,mission)&&(seed>>>0)===seed
+}

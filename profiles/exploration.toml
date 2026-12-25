@@ -1,0 +1,15 @@
+version = 1
+summary = "Plan a rendezvous from permitted observations and replay the resulting flight."
+package = "gravity-guidance"
+kind = "example"
+target = "exploration"
+features = ["exploration"]
+fixture = "examples/exploration/convoy.json"
+docs = "docs/cosmos.md"
+request = "gravity_guidance::exploration::Scenario"
+report = "gravity_guidance::exploration::Report"
+edit = ["system", "world", "altitude_m", "initial_gap_m", "desired_gap_m", "transfer_s", "pulse_s", "reserve_mg", "intervention", "work", "epoch_us", "seed"]
+observe = ["facts", "outcome", "work", "spent_mg", "actual_gap_m", "recording_sha256"]
+units = ["us", "m", "m/s", "s", "mg"]
+events = "facts"
+seed = "seed"

@@ -1,0 +1,60 @@
+    Blocking waiting for file lock on build directory
+   Compiling gravity-spatial v0.1.0
+   Compiling gravity-dynamics v0.1.0
+   Compiling gravity-contact v0.1.0
+   Compiling gravity-assembly v0.1.0
+   Compiling gravity-environment v0.1.0
+    Finished `test` profile [unoptimized] target(s) in 8.09s
+     Running unittests src/lib.rs (target/debug/deps/gravity_assembly-26fbafd3b6f0f4ad)
+
+running 2 tests
+test tests::invalid_or_busy_ports_are_atomic ... ok
+test tests::spin_split_rejoin_preserves_inertia_motion_and_history ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/gravity_contact-43d6cc403e2ac520)
+
+running 3 tests
+test tests::transient_trigger_sweep ... ok
+test tests::thin_wall_ccd_and_restart ... ok
+test tests::moving_linear_stage ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/deps/gravity_dynamics-11dff045f52f5128)
+
+running 10 tests
+test flight::tests::malformed_actions_are_rejected_before_execution ... ok
+test encounters::tests::opposed_conics ... ok
+test tests::conic_energy_and_reverse ... ok
+test encounters::tests::tangent_and_budget ... ok
+test tests::linear_primary_and_radial_fallback ... ok
+test encounters::tests::oblique_moving_targets_and_stale_suffix ... ok
+test tests::vacuum_rocket_and_depletion ... ok
+test flight::tests::resumed_burn_is_charged_only_once ... ok
+test encounters::index::tests::indexed_sweeps_equal_exhaustive ... ok
+test encounters::index::tests::sparse_and_saturated_work_bounds ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running unittests src/lib.rs (target/debug/deps/gravity_environment-90dc12dcddfc1332)
+
+running 6 tests
+test tests::unpowered_soak_and_threshold ... ok
+test terrain::tests::moving_seam_and_missing_physics ... ok
+test tests::rotation_exposure_and_torque ... ok
+test handoff::tests::promote_before_contact ... ok
+test tests::atmosphere_swap_and_heat_balance ... ok
+test handoff::tests::repeated_representations_preserve_state ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/deps/gravity_spatial-33c8a4404e856ab0)
+
+running 2 tests
+test tests::asymmetric_socket_and_sign ... ok
+test tests::moving_rotating_frame_and_camera ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,455 @@
+{
+  "profile": "berthing",
+  "version": 1,
+  "scope": "isolated-test",
+  "backend": "native",
+  "driver": "virtual",
+  "revision": "089b80c9705b3a48d964bf0286ab2a8ce677e4b53b56f382de7febf77b2e220e",
+  "artifact": "9e0e445b675f274de6d9bf0629a73eefec6a231ca62414240328438f4d9f91e6",
+  "request": "b1a0593aca2873601a69d91eeaea581da3173cb73bfd938bd8f03f581dd6b572",
+  "reproduce": "./gravity run-scenario --profile berthing examples/deadweight/port-run.json",
+  "units": [
+    "us",
+    "m",
+    "m/s",
+    "kg",
+    "mg",
+    "microcredits",
+    "J",
+    "N s"
+  ],
+  "timing_ms": {
+    "selection": 376.808,
+    "cargo": 151339.656,
+    "execution": 499.195,
+    "total": 152231.295
+  },
+  "status": "ok",
+  "result": {
+    "rules": "gravity.berthing/1.physical/1.4.exchange/1",
+    "decisions": [
+      {
+        "tick": 1,
+        "actor": 1,
+        "id": "skip-flight",
+        "outcome": "FORBIDDEN",
+        "approach": null
+      },
+      {
+        "tick": 1,
+        "actor": 2,
+        "id": "offer",
+        "outcome": "APPLIED",
+        "approach": null
+      },
+      {
+        "tick": 2,
+        "actor": 1,
+        "id": "accept",
+        "outcome": "APPLIED",
+        "approach": null
+      },
+      {
+        "tick": 3,
+        "actor": 1,
+        "id": "undock",
+        "outcome": "DEPARTED",
+        "approach": null
+      },
+      {
+        "tick": 4,
+        "actor": 1,
+        "id": "pilot",
+        "outcome": "CLAIMED",
+        "approach": null
+      },
+      {
+        "tick": 5,
+        "actor": 1,
+        "id": "too-far",
+        "outcome": "APPROACH_UNSAFE",
+        "approach": {
+          "site": "20",
+          "at_us": "9007199255240993",
+          "offset_m": [
+            0.0363553189963568,
+            -19.99996694890882,
+            0.0
+          ],
+          "drift_m_s": [
+            0.07071056126540087,
+            0.0001285354629771973,
+            0.0
+          ],
+          "spin_rad_s": 0.0,
+          "within_corridor": false
+        }
+      },
+      {
+        "tick": 6,
+        "actor": 1,
+        "id": "arm",
+        "outcome": "SCHEDULED",
+        "approach": null
+      },
+      {
+        "tick": 7,
+        "actor": 2,
+        "id": "stranger",
+        "outcome": "FORBIDDEN",
+        "approach": null
+      },
+      {
+        "tick": 18,
+        "actor": 1,
+        "id": "rejoin",
+        "outcome": "CLAIMED",
+        "approach": null
+      },
+      {
+        "tick": 36,
+        "actor": 1,
+        "id": "pending",
+        "outcome": "DRIVE_ARMED",
+        "approach": {
+          "site": "20",
+          "at_us": "9007199258340993",
+          "offset_m": [
+            0.25555341242579743,
+            -13.721273716730138,
+            0.0
+          ],
+          "drift_m_s": [
+            0.0707077073572755,
+            2.6163280762986005,
+            0.0
+          ],
+          "spin_rad_s": 0.0,
+          "within_corridor": false
+        }
+      },
+      {
+        "tick": 82,
+        "actor": 1,
+        "id": "eta-is-not-delivery",
+        "outcome": "BUSY",
+        "approach": null
+      },
+      {
+        "tick": 91,
+        "actor": 1,
+        "id": "dock",
+        "outcome": "BERTH_SECURED",
+        "approach": {
+          "site": "20",
+          "at_us": "9007199263840993",
+          "offset_m": [
+            0.6445025699504185,
+            0.015961741043611255,
+            0.0
+          ],
+          "drift_m_s": [
+            0.07074390573467326,
+            0.0012700299870402887,
+            0.0
+          ],
+          "spin_rad_s": 0.0,
+          "within_corridor": true
+        }
+      },
+      {
+        "tick": 92,
+        "actor": 1,
+        "id": "deliver",
+        "outcome": "APPLIED",
+        "approach": null
+      },
+      {
+        "tick": 93,
+        "actor": 1,
+        "id": "buy-fuel",
+        "outcome": "APPLIED",
+        "approach": null
+      },
+      {
+        "tick": 99,
+        "actor": 1,
+        "id": "pump-running",
+        "outcome": "BUSY",
+        "approach": null
+      }
+    ],
+    "events": [
+      {
+        "actor": 2,
+        "seq": 1,
+        "at_us": "9007199254840993",
+        "subject": "1",
+        "kind": "OFFERED",
+        "cause": "offer"
+      },
+      {
+        "actor": 2,
+        "seq": 2,
+        "at_us": "9007199254940993",
+        "subject": "1",
+        "kind": "CARRIER_ACCEPTED",
+        "cause": ""
+      },
+      {
+        "actor": 1,
+        "seq": 1,
+        "at_us": "9007199254940993",
+        "subject": "1",
+        "kind": "APPLIED",
+        "cause": "accept"
+      },
+      {
+        "actor": 1,
+        "seq": 2,
+        "at_us": "9007199255040993",
+        "subject": "101",
+        "kind": "DEPARTED",
+        "cause": "undock"
+      },
+      {
+        "actor": 1,
+        "seq": 3,
+        "at_us": "9007199255140993",
+        "subject": "101",
+        "kind": "CLAIMED",
+        "cause": "pilot"
+      },
+      {
+        "actor": 1,
+        "seq": 4,
+        "at_us": "9007199255340993",
+        "subject": "101",
+        "kind": "SCHEDULED",
+        "cause": "arm"
+      },
+      {
+        "actor": 1,
+        "seq": 5,
+        "at_us": "9007199255740993",
+        "subject": "101",
+        "kind": "IGNITED",
+        "cause": "transfer"
+      },
+      {
+        "actor": 1,
+        "seq": 6,
+        "at_us": "9007199255940993",
+        "subject": "101",
+        "kind": "RELEASED",
+        "cause": ""
+      },
+      {
+        "actor": 1,
+        "seq": 7,
+        "at_us": "9007199256140993",
+        "subject": "101",
+        "kind": "FINISHED",
+        "cause": "transfer"
+      },
+      {
+        "actor": 1,
+        "seq": 8,
+        "at_us": "9007199256540993",
+        "subject": "101",
+        "kind": "CLAIMED",
+        "cause": "rejoin"
+      },
+      {
+        "actor": 1,
+        "seq": 9,
+        "at_us": "9007199263390993",
+        "subject": "101",
+        "kind": "IGNITED",
+        "cause": "transfer"
+      },
+      {
+        "actor": 1,
+        "seq": 10,
+        "at_us": "9007199263790643",
+        "subject": "101",
+        "kind": "FINISHED",
+        "cause": "transfer"
+      },
+      {
+        "actor": 1,
+        "seq": 11,
+        "at_us": "9007199263840993",
+        "subject": "101",
+        "kind": "BERTH_SECURED",
+        "cause": "dock"
+      },
+      {
+        "actor": 1,
+        "seq": 12,
+        "at_us": "9007199263840993",
+        "subject": "101",
+        "kind": "REVOKED",
+        "cause": ""
+      },
+      {
+        "actor": 2,
+        "seq": 3,
+        "at_us": "9007199263940993",
+        "subject": "1",
+        "kind": "RECEIVED",
+        "cause": ""
+      },
+      {
+        "actor": 1,
+        "seq": 13,
+        "at_us": "9007199263940993",
+        "subject": "1",
+        "kind": "DELIVERED",
+        "cause": "deliver"
+      },
+      {
+        "actor": 1,
+        "seq": 14,
+        "at_us": "9007199264040993",
+        "subject": "3",
+        "kind": "REFUELING",
+        "cause": "buy-fuel"
+      },
+      {
+        "actor": 1,
+        "seq": 15,
+        "at_us": "9007199265040993",
+        "subject": "3",
+        "kind": "SERVICE_COMPLETE",
+        "cause": ""
+      }
+    ],
+    "balances_micro": {
+      "1": 55783800,
+      "2": 72000000,
+      "3": 25000000,
+      "4": 7216200,
+      "5": 12000000
+    },
+    "ships": {
+      "101": {
+        "ship": "101",
+        "posted": {
+          "ship": "101",
+          "location": {
+            "Docked": "20"
+          },
+          "at_us": "9007199265740993",
+          "dry_mg": 900000000,
+          "cargo_mg": 0,
+          "volume_ml": 0,
+          "fuel_mg": 9400700,
+          "wet_mg": 909400700,
+          "tank_capacity_mg": 64000000,
+          "unposted_burn_mg": 599300
+        },
+        "physical_fuel_mg": 9400700,
+        "unmetered_mg": 0,
+        "physical_mass_kg": 909.4007,
+        "physical_cargo_mg": 0,
+        "spent_mg": 1599300,
+        "epoch": 2,
+        "config": 1,
+        "powered": true,
+        "failure": false
+      }
+    },
+    "audit": {
+      "market": {
+        "at_us": "9007199265740993",
+        "totals": {
+          "1": 172000000,
+          "2": 156,
+          "3": 10,
+          "4": 9,
+          "5": 7
+        },
+        "commands": 9,
+        "rejected": 3,
+        "entries": 9,
+        "postings": 15,
+        "orders": 0,
+        "fills": 0,
+        "active_orders": 0,
+        "deliveries": 1,
+        "defaults": 0,
+        "voyages": 1,
+        "sponsored": 0,
+        "spent_micro": 0,
+        "burned_lots": 1,
+        "burned_mg": 1599300
+      },
+      "unmetered_mg": 0,
+      "burned_mg": 1599300,
+      "captures": 1,
+      "docked": 1,
+      "free": 0,
+      "support": {
+        "10": {
+          "captures": 0,
+          "reaction_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "angular_reaction_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "heat_j": 0.0,
+          "work_j": 0.0,
+          "transferred_mg": -10000000,
+          "parcel_momentum_ns": [
+            4.999999583333343,
+            -7071.066044098597,
+            0.0
+          ],
+          "parcel_angular_nms": [
+            0.0,
+            0.0,
+            -1414213562.373095
+          ]
+        },
+        "20": {
+          "captures": 1,
+          "reaction_ns": [
+            64.82976473598859,
+            1.1638563691447115,
+            0.0
+          ],
+          "angular_reaction_nms": [
+            0.0,
+            0.0,
+            232017.0858594398
+          ],
+          "heat_j": 2.2938944488866215,
+          "work_j": -820.3005195640901,
+          "transferred_mg": 7000000,
+          "parcel_momentum_ns": [
+            -155.71967511898978,
+            4947.3095024861705,
+            0.0
+          ],
+          "parcel_angular_nms": [
+            0.0,
+            0.0,
+            989949493.6611667
+          ]
+        }
+      }
+    },
+    "digest": "1387ddd44b1cdff68928c9b0999e2f6ee7857f3c1c67107f02e2df8ac7dca968",
+    "restored_tick": 12,
+    "restored_in_burn": true,
+    "replayed_ticks": 98
+  },
+  "result_sha256": "25f7847c002557d7bf74a6adb2a0def46d8599c0cbc80ffd43a41d6457feaa1d",
+  "event_count": 18
+}

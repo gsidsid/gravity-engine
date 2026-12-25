@@ -1,0 +1,72 @@
+//! The headless scenario behind `./gravity run-scenario --profile @NAME@`.
+use crate::{Level, composition};
+use gravity_composition::{Id, Machine, Manifest, author::Fixture};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Events allowed in one run, so that a bad input cannot run forever.
+const BUDGET: usize = 65_536;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub setup: Fixture,
+    pub observer: Id,
+    /// The run is saved here, restored from JSON and played again.
+    #[serde(with = "instant")]
+    pub restore_us: i64,
+    #[serde(with = "instant")]
+    pub until_us: i64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Report {
+    pub modules: Manifest,
+    /// Every committed outcome in order, refusals included.
+    pub facts: Value,
+    /// What the observer may see at the end. Hidden subjects are left out.
+    pub seen: BTreeMap<Id, Level>,
+}
+impl Scenario {
+    pub fn run(&self) -> Result<Report, String> {
+        let profile = composition()?;
+        let mut machine = self.setup.instantiate(&profile)?;
+        machine.advance(self.restore_us, BUDGET)?;
+        let raw = serde_json::to_vec(&machine.cut()?).map_err(|e| e.to_string())?;
+        let save = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let mut restored = profile.restore(save)?;
+        machine.advance(self.until_us, BUDGET)?;
+        restored.advance(self.until_us, BUDGET)?;
+        if text(&machine)? != text(&restored)? {
+            return Err("the restored run differs".into());
+        }
+        let mut seen = BTreeMap::new();
+        for id in self.setup.entities.keys() {
+            if let Some(level) = machine.observe(self.observer, *id)? {
+                seen.insert(*id, level);
+            }
+        }
+        Ok(Report {
+            modules: profile.manifest().clone(),
+            facts: serde_json::to_value(machine.time().facts()).map_err(|e| e.to_string())?,
+            seen,
+        })
+    }
+}
+fn text(machine: &Machine) -> Result<String, String> {
+    serde_json::to_string(&machine.cut()?).map_err(|e| e.to_string())
+}
+
+/// Instants are decimal strings, because JSON numbers lose digits above 2^53.
+mod instant {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    pub fn serialize<S: Serializer>(at: &i64, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(at)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<i64, D::Error> {
+        let text = String::deserialize(from)?;
+        let at = text.parse::<i64>().ok();
+        at.filter(|at| at.to_string() == text)
+            .ok_or_else(|| D::Error::custom("expected microseconds as a decimal string"))
+    }
+}

@@ -1,0 +1,352 @@
+import { entrances, type Entrance } from './entrances.ts'
+import type { LandData } from '../land/field.ts'
+import { elevation } from '../simulation/relief.ts'
+
+// A single field feeds the clearance query and both resolutions of the
+// ground shader. No separate floating road meshes, artificial heights or
+// crossings through a reserved runway.
+type Point = [number, number]
+type Segment = { a: Point; b: Point; half: number; endHalf: number; offset: number }
+type Terminal = { apron: readonly [number, number, number, number] }
+export const bins = 256
+const metres = 80
+const halfSpan = bins * metres * 0.5
+
+function connections(data: LandData, terminal: Terminal) {
+  const survey = { east: data.axis, south: data.axis, vertices: data.vertices }
+  const [cx, cz, hx, hz] = terminal.apron
+  const n = 289,
+    spacing = 68
+  const coord = (p: number) => ((p % n) - (n >> 1)) * spacing
+  const point = (k: number): Point => [coord(k), coord(Math.floor(k / n))]
+  const inside = ([x, z]: Point) => Math.abs(x - cx) < hx - 13 && Math.abs(z - cz) < hz - 13
+  const previous = new Int32Array(n * n).fill(-1)
+  const heights = new Float32Array(n * n)
+  const cost = new Float64Array(n * n).fill(Infinity)
+  const heap: number[] = []
+  const index = new Int32Array(n * n).fill(-1)
+  function place(i: number, k: number) {
+    heap[i] = k
+    index[k] = i
+  }
+  function relax(k: number, value: number) {
+    cost[k] = value
+    let i = index[k]
+    if (i < 0) i = heap.length
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (cost[heap[parent]] <= value) break
+      place(i, heap[parent])
+      i = parent
+    }
+    place(i, k)
+  }
+  // Dijkstra with low slope as a routing preference. Culverts, cuttings and
+  // vehicle drivability are outside this surface treatment.
+  for (let k = 0; k < n * n; k++) {
+    const p = point(k)
+    heights[k] = elevation(survey, ...p)
+  }
+  // Check short chords along each candidate. A small net height change
+  // cannot justify passing through a cliff between sample points.
+  function passable(a: Point, b: Point) {
+    const dx = b[0] - a[0],
+      dz = b[1] - a[1]
+    const length = Math.hypot(dx, dz)
+    if (length < 0.05) return true
+    const n = Math.ceil(length / 7)
+    // An almost flat centreline can still hang its outboard track over a
+    // steep cut. Probe the full 16 m formation at 21 m intervals and reject
+    // a crossfall greater than one metre from the centre to either side.
+    const du = (-dz / length) * 8,
+      dv = (dx / length) * 8
+    let prev = elevation(survey, ...a)
+    for (let i = 1; i <= n; i++) {
+      const h = elevation(survey, a[0] + dx * (i / n), a[1] + dz * (i / n))
+      if (!Number.isFinite(h) || Math.abs(h - prev) * n > 0.14 * length) return false
+      if (i % 3 === 1 || i === n) {
+        const u = a[0] + (dx * i) / n,
+          v = a[1] + (dz * i) / n
+        const left = elevation(survey, u - du, v - dv),
+          right = elevation(survey, u + du, v + dv)
+        if (!Number.isFinite(left + right) || Math.max(Math.abs(left - h), Math.abs(right - h)) > 1)
+          return false
+      }
+      prev = h
+    }
+    return true
+  }
+  const surveyIndex = (x: number) => Math.max(0, Math.min(n - 1, Math.round(x / spacing) + (n >> 1)))
+  const mouths = new Map<number, Entrance>()
+  for (const gate of entrances(data.theme)) {
+    const [x, z, u, v] = gate
+    // The collector can leave the apron at a bearing that has an actual
+    // receiving bay. Keep the last metres square to that threshold. In
+    // steep districts let the gate sit closer to the prepared ground.
+    if (!inside([x, z])) continue
+    for (const setback of [138, 54, 24]) {
+      const a = u && v ? x + u * (321 + setback) : u ? cx + u * (hx + setback) : x
+      const b = u && v ? z + v * (321 + setback) : v ? cz + v * (hz + setback) : z
+      const k = surveyIndex(a) + n * surveyIndex(b)
+      if (inside(point(k)) || !Number.isFinite(heights[k])) continue
+      const [px, pz] = point(k)
+      const toe: Point = [x + u * 32, z + v * 32]
+      if (!passable([x, z], toe) || !passable(toe, [px, pz])) continue
+      mouths.set(k, gate)
+      relax(k, Math.hypot(x - px, z - pz))
+      break
+    }
+  }
+  // The apron is not a generic through-road. Both regional and isolated
+  // surveys must go around it, even at a corner of the relief grid.
+  function drain() {
+    while (heap.length) {
+      const k = heap[0],
+        last = heap.pop()!
+      index[k] = -1
+      if (heap.length) {
+        let i = 0
+        for (;;) {
+          let next = 2 * i + 1
+          if (next >= heap.length) break
+          if (next + 1 < heap.length && cost[heap[next + 1]] < cost[heap[next]]) next++
+          if (cost[last] <= cost[heap[next]]) break
+          place(i, heap[next])
+          i = next
+        }
+        place(i, last)
+      }
+      const row = Math.floor(k / n),
+        col = k % n
+      for (let j = -1; j <= 1; j++)
+        for (let i = -1; i <= 1; i++) {
+          if (row + j < 0 || row + j >= n || col + i < 0 || col + i >= n) continue
+          const to = k + i + n * j
+          if (cost[to] <= cost[k] || mouths.has(to) || inside(point(to))) continue
+          const distance = spacing * (i * j === 0 ? 1 : Math.SQRT2)
+          const grade = Math.abs(heights[k] - heights[to]) / distance
+          if (grade > 0.127) continue
+          const next = cost[k] + distance * (1 + 28 * grade * grade)
+          if (next < cost[to] && passable(point(k), point(to))) {
+            previous[to] = k
+            relax(to, next)
+          }
+        }
+    }
+  }
+  drain()
+  const flow = new Map<number, number>(),
+    incoming = new Map<number, number>()
+  const terminals: Point[] = []
+  for (const d of data.districts ?? []) {
+    if (!Number.isFinite(d.base) || inside([d.x, d.z])) continue
+    const start = surveyIndex(d.x) + n * surveyIndex(d.z)
+    // Isolated plateaux can support local traffic without a fabricated
+    // climb to the terminal. Seed their own network on first encounter.
+    if (!Number.isFinite(cost[start])) {
+      if (!Number.isFinite(heights[start])) continue
+      relax(start, 0)
+      drain()
+    }
+    terminals.push([d.x, d.z])
+    incoming.set(start, 2)
+    for (let k = start; previous[k] >= 0; k = previous[k]) {
+      if (!flow.has(k)) incoming.set(previous[k], (incoming.get(previous[k]) ?? 0) + 1)
+      flow.set(k, (flow.get(k) ?? 0) + 1)
+    }
+  }
+  // Relax short staircase bends between fixed junctions. Preserve the
+  // selected contour by limiting motion across steep slopes.
+  const upstream = new Map<number, number>()
+  const nodes = new Map<number, Point>()
+  for (const k of flow.keys()) {
+    upstream.set(previous[k], k)
+    nodes.set(k, point(k))
+    nodes.set(previous[k], point(previous[k]))
+  }
+  for (let round = 0; round < 3; round++) {
+    for (const [k, p] of nodes) {
+      const u = upstream.get(k),
+        v = previous[k]
+      if (u == null || v < 0 || incoming.get(k) !== 1) continue
+      const a = nodes.get(u)!,
+        b = nodes.get(v)!
+      const grade = Math.abs(heights[u] - heights[v]) / spacing
+      const relax = 0.238 / (1 + 5 * grade)
+      const moved: Point = [
+        p[0] + relax * (a[0] + b[0] - 2 * p[0]),
+        p[1] + relax * (a[1] + b[1] - 2 * p[1]),
+      ]
+      if (passable(a, moved) && passable(moved, b)) nodes.set(k, moved)
+    }
+  }
+  const segments: Segment[] = []
+  const mid = (a: Point, b: Point): Point => [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+  function add(a: Point, b: Point, half: number, offset: number) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (len > 0.1) segments.push({ a, b, half, endHalf: half, offset })
+    return offset + len
+  }
+  // Ease the loop into the gate, including the side branches of a
+  // junction. Preserve a straight final 32 m for oversized deliveries.
+  const ramps = new Map<number, { merge: Point; toe: Point; start: Point; end: Point }>()
+  for (const [k, [x, z, u, v]] of mouths) {
+    if (!nodes.has(k)) continue
+    const start = point(k),
+      toe: Point = [x + 32 * u, z + 32 * v]
+    const merge = mid(start, toe)
+    ramps.set(k, { start, merge, toe, end: [x, z] })
+  }
+  function sweep(a: Point, handle: Point, b: Point, half: number) {
+    const points = [a]
+    for (let j = 1; j <= 7; j++) {
+      const t = j / 8,
+        s = 1 - t
+      points.push([
+        a[0] * s * s + handle[0] * 2 * s * t + b[0] * t * t,
+        a[1] * s * s + handle[1] * 2 * s * t + b[1] * t * t,
+      ])
+    }
+    points.push(b)
+    if (points.slice(1).some((p, i) => !passable(points[i], p))) return false
+    for (let i = 1; i < points.length; i++) add(points[i - 1], points[i], half, 0)
+    return true
+  }
+  const direct = new Set<number>()
+  for (const [k, count] of flow) {
+    const j = previous[k],
+      l = previous[j]
+    const a = nodes.get(k)!,
+      b = nodes.get(j)!
+    // A branch has a four-lane formation and cable service margins, a
+    // shared trunk adds segregated transfer lanes for oversize freight.
+    const half = 9.84 + Math.min(7.72, Math.log2(count) * 3.44)
+    const entry = incoming.get(k) === 1 ? mid(a, b) : a
+    const ramp = ramps.get(j)
+    if (ramp) {
+      if (!sweep(entry, ramp.start, ramp.merge, half)) {
+        add(entry, ramp.start, half, 0)
+        direct.add(j)
+      }
+      continue
+    }
+    if (l < 0 || incoming.get(j) !== 1) {
+      add(entry, b, half, 0)
+      continue
+    }
+    // Round a grade change where one feeder bends into the next. At
+    // junctions all branches meet at the same fixed survey coordinate.
+    const c = nodes.get(l)!,
+      start = mid(a, b),
+      end = mid(b, c)
+    let chain = add(entry, start, half, 0)
+    const p = mid(start, b),
+      q = mid(b, end),
+      bend = mid(p, q)
+    const a0 = mid(mid(start, p), mid(p, bend)),
+      b0 = mid(mid(bend, q), mid(q, end))
+    const pieces = [start, a0, bend, b0, end]
+    if (!pieces.slice(1).every((v, i) => passable(pieces[i], v))) pieces.splice(1, 3, b)
+    for (let i = 1; i < pieces.length; i++) chain = add(pieces[i - 1], pieces[i], half, chain)
+  }
+  for (const a of terminals) {
+    const k = surveyIndex(a[0]) + n * surveyIndex(a[1])
+    if (inside(a) || !nodes.has(k) || !passable(a, point(k))) continue
+    if (ramps.has(k)) direct.add(k)
+    if (previous[k] < 0 && !mouths.has(k)) add(point(k), a, 9.84, 0)
+    else add(a, point(k), 9.84, 0)
+  }
+  for (const [k, { merge, toe, start, end }] of ramps) {
+    const half = 14.61
+    if (direct.has(k)) add(start, merge, half, 0)
+    add(merge, toe, half, 0)
+    add(toe, end, half, 0)
+  }
+  // Retain chainage through every bend, independent of survey-cell size.
+  const forward = new Map(segments.map((segment) => [segment.a.join(), segment]))
+  const finished = new Set<Segment>()
+  function placeChain(line: Segment): number {
+    if (finished.has(line)) return line.offset
+    finished.add(line)
+    const next = forward.get(line.b.join())
+    const metres = Math.hypot(line.a[0] - line.b[0], line.a[1] - line.b[1])
+    line.offset = (next ? placeChain(next) : 0) - metres
+    // Approach markings fan out at most 1:19 laterally. Evaluation at
+    // either end of a join returns exactly the same width and chainage.
+    line.endHalf = next?.half ?? line.half
+    const limit = metres / 19
+    line.half = Math.max(line.endHalf - limit, Math.min(line.endHalf + limit, line.half))
+    return line.offset
+  }
+  for (const line of segments) placeChain(line)
+  return segments
+}
+
+type Network = ReturnType<typeof build>
+const roads = new WeakMap<LandData, Network>()
+function bin(v: number) {
+  return Math.floor((v + halfSpan) / metres)
+}
+function build(data: LandData, terminal: Terminal) {
+  const sections = connections(data, terminal)
+  const cells = new Map<number, Segment[]>()
+  let entries = 0
+  for (const line of sections) {
+    const { a, b } = line
+    const left = Math.max(0, bin(Math.min(a[0], b[0]) - 46)),
+      right = Math.min(bins - 1, bin(Math.max(a[0], b[0]) + 46))
+    const top = Math.max(0, bin(Math.min(a[1], b[1]) - 46)),
+      bottom = Math.min(bins - 1, bin(Math.max(a[1], b[1]) + 46))
+    for (let j = top; j <= bottom; j++)
+      for (let i = left; i <= right; i++) {
+        const key = i + j * bins
+        let bucket = cells.get(key)
+        if (!bucket) cells.set(key, (bucket = []))
+        bucket.push(line)
+        entries++
+      }
+  }
+  function clearance(x: number, z: number) {
+    const i = bin(x),
+      j = bin(z)
+    if (i < 0 || j < 0 || i >= bins || j >= bins) return Infinity
+    const lines = cells.get(i + j * bins)
+    if (!lines) return Infinity
+    let near = Infinity
+    for (const { a, b, half, endHalf } of lines) {
+      const dx = b[0] - a[0],
+        dz = b[1] - a[1]
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)))
+      const u = x - a[0] - t * dx,
+        v = z - a[1] - t * dz
+      near = Math.min(near, Math.sqrt(u * u + v * v) - (half + t * (endHalf - half)) - 4.2)
+    }
+    return near
+  }
+  function packing() {
+    // Sparse variable length lookup per 80 m cell. Endpoint data stays in
+    // metres so new contact patches can resolve sub-pixel lane paint.
+    const rows = bins + Math.ceil((2 * entries) / bins)
+    const pixels = new Float32Array(bins * rows * 4)
+    let at = bins * bins
+    for (const [key, lines] of cells) {
+      pixels[key * 4] = at
+      pixels[key * 4 + 1] = lines.length
+      for (const { a, b, half, offset, endHalf } of lines) {
+        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, 0], at * 4)
+        at += 2
+      }
+    }
+    return { pixels, rows }
+  }
+  return { clearance, packing, sections }
+}
+
+export function routes(data: LandData, terminal: Terminal) {
+  let map = roads.get(data)
+  if (!map) {
+    map = build(data, terminal)
+    roads.set(data, map)
+  }
+  return map
+}

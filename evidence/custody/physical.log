@@ -1,0 +1,31 @@
+    Finished `release` profile [optimized] target(s) in 0.51s
+     Running unittests src/lib.rs (target/release/deps/gravity_custody-d38738253d676a4f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/handoff.rs (target/release/deps/handoff-f5d503edbe8bd600)
+
+running 11 tests
+test active_burn_crosses_delayed_destination_exactly_once ... ignored, private postgres
+test collision_clearance_ticket_cas_and_wrong_build_guard ... ignored, private postgres
+test contested_agreements_duplicates_rollback_and_corruption ... ignored, private postgres
+test exact_transit_power_exhaustion_has_one_disposition_per_child ... ignored, private postgres
+test faults::sigkill_around_five_boundaries_and_restore ... ignored, private postgres and Unix child process faults
+test jump_pays_once_and_delayed_quarantine_preserves_exit_velocity ... ignored, private postgres
+test repeated_bidirectional_transfer_keeps_one_identity_and_measures_hot_commits ... ignored, private postgres
+test physical_delivery_rebalances_mass_momentum_and_revisions ... ok
+test only_parties_see_terms_and_private_command_ids_never_cross_accounts ... ok
+test departure_gates_failed_preparations_and_revokes_manual_streams ... ok
+test sealed_trials_preserve_input_identity_and_never_mutate_the_source ... ok
+
+test result: ok. 4 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests gravity_custody
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+{"receipt": "evidence/progress/checks/physical-custody-1798167699777251000.json", "result": "passed", "elapsed_ms": 1345.75, "passed": 4, "ignored": 7}

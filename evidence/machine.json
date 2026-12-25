@@ -1,0 +1,42 @@
+{
+  "system": [
+    "darwin",
+    "25.6.0",
+    "arm64"
+  ],
+  "cpu": "Apple M2",
+  "cores": 8,
+  "memory": 17179869184,
+  "free_bytes": 7457505280,
+  "gpu": [
+    "Chipset Model: Apple M2",
+    "Metal Support: Metal 4"
+  ],
+  "chrome": "159.0.8154.113",
+  "versions": {
+    "rustc": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+    "cargo": "cargo 1.90.0 (840b83a10 2025-07-30)",
+    "node": "v24.16.0",
+    "npm": "11.13.0",
+    "psql": "psql (PostgreSQL) 16.8 (Homebrew)",
+    "protoc": "libprotoc 25.3",
+    "initdb": "initdb (PostgreSQL) 16.8 (Homebrew)",
+    "pg_ctl": "pg_ctl (PostgreSQL) 16.8 (Homebrew)",
+    "bindgen": "wasm-bindgen 0.2.105"
+  },
+  "targets": [
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown"
+  ],
+  "postgres_local": true,
+  "free_loopback": {
+    "5173": true,
+    "8765": true
+  },
+  "probes": {
+    "native": true,
+    "worker": true,
+    "browser_checks": "./gravity capture",
+    "db_test": "./gravity test-integration"
+  }
+}

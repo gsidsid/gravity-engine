@@ -1,0 +1,14 @@
+version = 1
+summary = "Settle freight and procurement orders, launch quotes, fuel and salvage at separate hubs."
+package = "gravity-exchange"
+kind = "example"
+target = "markets"
+features = []
+fixture = "examples/markets/route.json"
+docs = "examples/markets/README.md"
+request = "gravity_exchange::example::Scenario"
+report = "gravity_exchange::example::RouteReport"
+edit = ["epoch_us","profile","steps"]
+observe = ["decisions","events","available_micro","ships","audit"]
+units = ["us","mg","mL","microcredits"]
+events = "events"

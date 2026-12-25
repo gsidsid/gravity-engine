@@ -1,0 +1,65 @@
+{
+  "as_of_utc": "2026-12-25T02:56:29+00:00",
+  "platform": "Darwin 25.6.0 arm64",
+  "rustc": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "scope": "Six release packages with all features, plus an isolated disposable PostgreSQL cluster. Other workspace packages are excluded.",
+  "source_digest_method": "SHA256 over sorted relative UTF-8 paths, a NUL and each raw SHA256 digest. Includes .rs .toml .sql .py .json files in each named directory.",
+  "source_sha256": {
+    "crates/regions": "a707546abdb19d3b0559925359c972f0472be3b50f29810fc5a4de44ea908ca8",
+    "crates/cosmos": "7b71084323fb53838fb234df100976f23edd4d942911a0cf2833b4123397797c",
+    "crates/guidance": "63119eacd8160e0544249e81a157d215a1040720dd84cce57fa826aef741cd16",
+    "crates/travel": "c5c5b4f55dd5762ec9976285205e41a7ec2aee89b2336f1de3efe60c76a1d2c1",
+    "crates/effects": "523745134c7a43976eea207dcc6389cf1fe14a1021b13a7bcdddd0ef9e0468cf",
+    "crates/interception": "21af2a0136838326174e2540879a8d374919d74f7fd0ae2186fbca55c8effc9d",
+    "examples/exploration": "f9790031da9081f14faa979d8af0c33c9d1806d4edb6220790ad869dd11e0d27",
+    "examples/interception": "49ea40f2853ed6a78079e5185c576daa99ea9bb05a1537068cb177d0013e426b"
+  },
+  "checks": {
+    "fmt": "passed",
+    "clippy": "passed all targets and features with warnings denied in selected packages",
+    "all_features_passed": 36,
+    "postgres_ignored_in_default_suite": 1,
+    "disposable_postgres_passed": 1,
+    "guidance_no_default_features_repeated_passed": 2,
+    "headless_release_binaries": "Convoy, interception, matrix and SciPy flyby oracle rerun directly after the package tests"
+  },
+  "timing_method": "Already built release test binaries, one warmup then five invocations with --exact. Includes process startup. Excludes cargo and compilation. Local shared machine.",
+  "timing": [
+    {
+      "target": "motion",
+      "exact": "flight_preserves_position_velocity_and_acceleration_across_a_real_moving_moon",
+      "wall_ms": [
+        72.996,
+        73.256,
+        69.431,
+        71.743,
+        79.948
+      ],
+      "median_ms": 72.996
+    },
+    {
+      "target": "engagement",
+      "exact": "scoped_defense_fires_after_delivery_and_seals_only_pre_contact_time",
+      "wall_ms": [
+        276.937,
+        287.67,
+        283.088,
+        282.625,
+        268.884
+      ],
+      "median_ms": 282.625
+    },
+    {
+      "target": "contact",
+      "exact": "between_clear_endpoints_exact_timing_impulse_rotation_heat_and_conservation",
+      "wall_ms": [
+        7.081,
+        6.093,
+        5.478,
+        6.119,
+        6.149
+      ],
+      "median_ms": 6.119
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+Private PostgreSQL in /tmp/gravity.XXXXXXXX, removed on exit. Stop with Ctrl+C.
+    Finished `release` profile [optimized] target(s) in 0.14s
+     Running unittests src/lib.rs (target/release/deps/gravity_custody-d38738253d676a4f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/handoff.rs (target/release/deps/handoff-f5d503edbe8bd600)
+
+running 7 tests
+test active_burn_crosses_delayed_destination_exactly_once ... moving zero_pose_error admission_spent_mg=362999 {"domains":2,"replayed":110,"receipts":10,"events":36,"changes":26,"operations":22,"postings":19,"members":10,"balances":12,"active_claims":1,"expired_claims":0,"terminals":1,"notices":3,"consumed":3,"waiting":0,"installed":1,"retired":0,"fuel_endowment_mg":40000000,"fuel_spent_mg":498667,"electrical_endowment_mj":100000000000,"electrical_spent_mj":28556,"departure_cost_mj":223}
+ok
+test collision_clearance_ticket_cas_and_wrong_build_guard ... ok
+test contested_agreements_duplicates_rollback_and_corruption ... contested {"domains":1,"replayed":10,"receipts":4,"events":10,"changes":5,"operations":5,"postings":1,"members":10,"balances":12,"active_claims":0,"expired_claims":1,"terminals":2,"notices":0,"consumed":0,"waiting":0,"installed":0,"retired":0,"fuel_endowment_mg":40000000,"fuel_spent_mg":0,"electrical_endowment_mj":100000000000,"electrical_spent_mj":3333,"departure_cost_mj":0}
+ok
+test exact_transit_power_exhaustion_has_one_disposition_per_child ... wreck power_lost_us=338850 {"domains":2,"replayed":31,"receipts":7,"events":21,"changes":11,"operations":9,"postings":4,"members":10,"balances":12,"active_claims":0,"expired_claims":0,"terminals":2,"notices":1,"consumed":1,"waiting":0,"installed":0,"retired":1,"fuel_endowment_mg":40000000,"fuel_spent_mg":4045,"electrical_endowment_mj":7000,"electrical_spent_mj":7000,"departure_cost_mj":223}
+recover power_lost_us=338850 {"domains":2,"replayed":31,"receipts":7,"events":18,"changes":10,"operations":8,"postings":4,"members":10,"balances":12,"active_claims":1,"expired_claims":0,"terminals":1,"notices":1,"consumed":1,"waiting":0,"installed":1,"retired":0,"fuel_endowment_mg":40000000,"fuel_spent_mg":4045,"electrical_endowment_mj":7000,"electrical_spent_mj":7000,"departure_cost_mj":223}
+ok
+test faults::sigkill_around_five_boundaries_and_restore ... SIGKILL outer before trade
+SIGKILL outer after trade
+SIGKILL outer before settle
+SIGKILL outer after settle
+SIGKILL outer before departure
+SIGKILL outer after departure
+SIGKILL inward before waiting
+SIGKILL inward after waiting
+restored waiting ticket in fresh database from 91773 byte private archive
+SIGKILL inward before arrival
+SIGKILL inward after arrival
+post-restore equal digest at tick 125 {"domains":2,"replayed":150,"receipts":10,"events":46,"changes":34,"operations":31,"postings":26,"members":10,"balances":12,"active_claims":0,"expired_claims":1,"terminals":3,"notices":2,"consumed":2,"waiting":0,"installed":1,"retired":0,"fuel_endowment_mg":40000000,"fuel_spent_mg":498667,"electrical_endowment_mj":100000000000,"electrical_spent_mj":41889,"departure_cost_mj":223}
+ok
+test jump_pays_once_and_delayed_quarantine_preserves_exit_velocity ... jump elapsed_us=950000 delayed_us=710000 {"domains":2,"replayed":73,"receipts":7,"events":20,"changes":17,"operations":14,"postings":13,"members":10,"balances":12,"active_claims":1,"expired_claims":0,"terminals":0,"notices":2,"consumed":2,"waiting":0,"installed":1,"retired":0,"fuel_endowment_mg":40000000,"fuel_spent_mg":0,"electrical_endowment_mj":100000000000,"electrical_spent_mj":1095629,"departure_cost_mj":1073963}
+ok
+test repeated_bidirectional_transfer_keeps_one_identity_and_measures_hot_commits ... timing {"arrival_us":[1908,2321,1886,1692,1706,2604,2472,2021,1765,1692,1634,1475,1749,1383,1507,1539,1500,1396,1828,1568,1438,2033,1391,1397,1525,1434,1571,1460,1291,1313,1956,1739],"departure_us":[7411,2616,1780,2115,1701,1738,1690,1854,1624,2246,2085,1691,1624,1808,1672,1508,1543,1811,2736,1511,1412,1484,1554,1474,1522,1695,2151,1811,1383,1359,1505,1886],"run":0}
+timing {"arrival_us":[2992,1939,2055,1798,1737,1587,1531,1565,2279,1506,1410,1750,6687,1755,1502,2174,1442,1782,1505,1949,2463,1541,1718,1365,1817,1429,1571,1756,1481,1559,1529,1640],"departure_us":[1845,1902,1937,1791,1592,1550,2539,1432,1516,1574,1768,1602,1689,1680,1695,2604,1846,1387,1424,1682,1467,1890,1658,1388,1338,1540,1415,1584,1487,2001,1982,2195],"run":1}
+timing {"arrival_us":[2425,2153,1675,1491,1685,1641,4782,2377,1708,1674,7156,2356,2025,1849,1594,1407,1975,1569,1632,1475,1784,2671,1743,1621,2234,2064,2967,2850,2583,2472,1968,1682],"departure_us":[2417,2823,1622,1694,1425,1521,3797,2213,2121,2622,2828,2646,1937,1945,1649,1824,1831,1623,1474,1679,1403,2399,2023,1722,1569,2390,3478,3912,2549,2935,5155,1568],"run":2}
+ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.61s
+
+   Doc-tests gravity_custody
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+{"receipt": "evidence/progress/checks/custody-pg-1798167703214796000.json", "result": "passed", "elapsed_ms": 3266.81, "passed": 7, "ignored": 0}

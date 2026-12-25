@@ -1,0 +1,77 @@
+{
+  "metadata": {
+    "os": "26.6.2",
+    "cpu": "Apple M2",
+    "memory_bytes": "17179869184",
+    "rust": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+    "database": "pg_dump (PostgreSQL) 16.8 (Homebrew)",
+    "profile": "release",
+    "workers": "cargo -j 2, one test thread, shared machine"
+  },
+  "aggregate": {
+    "departure_us": {
+      "p50": 1695,
+      "p95": 3478,
+      "p99": 7411,
+      "max": 7411,
+      "samples": 96
+    },
+    "arrival_us": {
+      "p50": 1706,
+      "p95": 2967,
+      "p99": 7156,
+      "max": 7156,
+      "samples": 96
+    }
+  },
+  "per_run": [
+    {
+      "departure_us": {
+        "p50": 1691,
+        "p95": 2736,
+        "p99": 7411,
+        "max": 7411,
+        "samples": 32
+      },
+      "arrival_us": {
+        "p50": 1571,
+        "p95": 2472,
+        "p99": 2604,
+        "max": 2604,
+        "samples": 32
+      }
+    },
+    {
+      "departure_us": {
+        "p50": 1658,
+        "p95": 2539,
+        "p99": 2604,
+        "max": 2604,
+        "samples": 32
+      },
+      "arrival_us": {
+        "p50": 1640,
+        "p95": 2992,
+        "p99": 6687,
+        "max": 6687,
+        "samples": 32
+      }
+    },
+    {
+      "departure_us": {
+        "p50": 1945,
+        "p95": 3912,
+        "p99": 5155,
+        "max": 5155,
+        "samples": 32
+      },
+      "arrival_us": {
+        "p50": 1849,
+        "p95": 4782,
+        "p99": 7156,
+        "max": 7156,
+        "samples": 32
+      }
+    }
+  ]
+}

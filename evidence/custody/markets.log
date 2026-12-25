@@ -1,0 +1,53 @@
+   Compiling gravity-authority v0.2.0 (./crates/authority)
+   Compiling gravity-store v0.2.0 (./crates/store)
+   Compiling gravity-exchange v0.2.0 (./crates/exchange)
+    Finished `release` profile [optimized] target(s) in 1m 32s
+     Running unittests src/lib.rs (target/release/deps/gravity_exchange-220bda5544f74787)
+
+running 1 test
+test audit::tests::independent_audit_detects_wrong_receipts_aliases_and_balanced_false_postings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/authority.rs (target/release/deps/authority-953252f793e80a08)
+
+running 2 tests
+test authority_issues_scoped_effects_and_exact_interior_deadlines ... ok
+test partial_service_recovery_retries_fences_and_full_sql_replay ... ignored, uses apps/host/disposable.sh with a private PostgreSQL cluster
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/markets.rs (target/release/deps/markets-76c2bac4e04cbb11)
+
+running 11 tests
+test a_full_book_still_accepts_crossing_liquidity_and_expires_the_rest ... ok
+test freight_sealed_until_delivery_and_default_in_place_at_exclusive_deadline ... ok
+test holds_tanks_launch_and_sponsor_guardrails ... ok
+test local_price_time_priority_refund_partial_cancel_and_retry ... ok
+test malformed_policy_and_unknown_fields_are_rejected ... ok
+test marketable_sell_takes_highest_bid_first_and_expiry_returns_only_unfilled_credit ... ok
+test offers_cancel_expire_and_procurement_cannot_forge_freight_history ... ok
+test salvage_exclusive_claim_release_expiry_stale_and_exhaustion ... ok
+test self_cross_after_partial_match_rolls_back_the_entire_batch ... ok
+test service_locks_supply_and_funds_interrupts_and_accounts_for_elapsed_work ... ok
+test sponsor_redeems_once_and_only_for_approved_cargo ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/pilot.rs (target/release/deps/pilot-5b91748451078a6c)
+
+running 3 tests
+test deliberate_seal_breach_pays_collateral_once_and_preserves_wet_mass ... ok
+test flight_drives_arrival_measured_fuel_and_consumption_below_a_commercial_lot ... ok
+test missed_deadline_keeps_payload_aboard_and_does_not_earn_a_subsidy ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests ../../examples/markets/main.rs (target/release/examples/markets-6727c7dd0762dbfc)
+
+running 1 test
+test route_is_reproducible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+{"receipt": "evidence/progress/checks/exchange-market-1798170328507033000.json", "result": "passed", "elapsed_ms": 93914.89, "passed": 17, "ignored": 1}

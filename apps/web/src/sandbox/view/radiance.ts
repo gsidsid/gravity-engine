@@ -1,0 +1,56 @@
+import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { Scene } from '@babylonjs/core/scene'
+
+// Local radiance includes the actual sky, terrain and port. It has no ship,
+// HUD or particles, and no sampling of its own target. The covered mesh may
+// turn every frame while the world-space cube remains useful between updates.
+export function createRadiance(scene:Scene,station:TransformNode){
+ const engine=scene.getEngine()
+ if(engine.version<2)return
+ const size=engine.getRenderWidth()>1100?128:64
+ const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
+ const sky=scene.getMeshByName('sky')!
+ const rtt=probe.cubeTexture,position=new Vector3()
+ scene.metadata??={}
+ scene.metadata.gravityRadianceTarget='vessel'
+ scene.metadata.gravityRadianceOrigin=probe.position
+ // The visible skydome follows the camera. It must instead be centred on
+ // the vehicle during all six faces or the horizon would swim in the glass.
+ rtt.onBeforeBindObservable.add(()=>{
+    position.copyFrom(sky.position)
+    sky.position.copyFrom(probe.position);sky.computeWorldMatrix(true)
+ })
+ rtt.onAfterUnbindObservable.add(()=>{
+    sky.position.copyFrom(position);sky.computeWorldMatrix(true)
+    scene.metadata.gravityRadiance=rtt
+ })
+ probe.refreshRate=0
+ let warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
+ const off=()=>{const i=scene.customRenderTargets.indexOf(rtt);if(i!==-1)scene.customRenderTargets.splice(i,1)}
+ function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
+   scene.metadata.gravityRadianceTarget=active?'vessel':'none'
+   if(!active){off();lastView='';return}
+   if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity}
+   if(lastView!==view||root!==ground){
+     root=ground;lastView=view;last=-Infinity
+     if(!scene.customRenderTargets.includes(rtt))scene.customRenderTargets.push(rtt)
+   }
+   // The same probe can ride the observer target. Following an apron or
+   // airborne vehicle no longer reflects a sky several kilometres away.
+   const moved=focus?Vector3.DistanceSquared(probe.position,focus)>50*50:probe.position.lengthSquared()>0
+   if(focus)probe.position.copyFrom(focus)
+   else probe.position.setAll(0)
+   // Throttle cube capture independently from direct and specular lighting.
+   // A time jump, payload or camera change invalidates the previous capture.
+   if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
+     const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+     // A mesh that reads the capture must never draw into it.
+     probe.renderList=[sky,...meshes.filter(m=>!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+     rtt.resetRefreshCounter()
+     last=time
+   }
+ }
+ return {update,dispose(){off();delete scene.metadata.gravityRadiance;delete scene.metadata.gravityRadianceOrigin;delete scene.metadata.gravityRadianceTarget;probe.dispose()}}
+}

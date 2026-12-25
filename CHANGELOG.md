@@ -1,0 +1,73 @@
+# Changelog
+
+## 0.1.0, first public version (25 December 2026)
+
+Gravity Engine simulates vehicles, stations and worlds in space. It is a Rust workspace that runs without graphics. The same simulation code runs in a program on your computer, in a multiplayer server and in a web browser. You can stop a simulation, save it, restore it and replay it. Most parts are optional, so you can use only what you need.
+
+Start with the [README](README.md) or the [module map](docs/README.md).
+
+### What it does
+
+- **Time and replay.** Simulation time is a whole number of microseconds. Commands and events run in a fixed order, and a saved state continues as if it had not stopped.
+- **Flight.** Ships coast on orbits and burn propellant in finite burns. A fuel tank that runs dry stops the burn at that moment. Optional forces add flattened planets, the pull of other bodies, sunlight pressure and eclipses.
+- **Collisions and structure.** Ships are assemblies of welded parts. Contacts, moving mechanisms, broken joints and local impact damage change the mass and how the vehicle can move.
+- **Air, heat and landing.** Vehicles fly through an atmosphere, heat up, lose heat shield and touch down.
+- **Power and resources.** Networks share out flows by priority. Converters turn one resource into another and account for what is lost.
+- **Sensing and forecasts.** Each observer receives only what the host permits. Signals can arrive late because of light time and fade with distance. Private forecasts work from that view and state how far they can be trusted.
+- **Control.** Libraries hold attitude, share thrust between engines, plan from permitted observations and schedule encounters.
+- **Transfer windows.** A search finds when to leave for another body and what the trip costs. See [Transfer windows](docs/transfer-windows.md).
+- **Generated systems.** Star systems, charts and terrain come from seeds.
+- **Trade.** Local markets match orders by price and time. Freight, fueling, docking and payment settle from the real flight. Tests check that money and stock balance.
+- **Persistent multiplayer worlds.** A server commits its progress to PostgreSQL before clients see it. It recovers after a stop, and a full history can be replayed and checked. It can use a managed database over checked TLS connections, serve pilots on other machines from behind a TLS proxy, and report health and metrics.
+- **Input checks.** Tests feed damaged and oversized data to the network protocol, saved worlds, ship designs, content files and the browser worker, and check that each is refused without a crash.
+- **Deployment.** The files in `deploy` run one world behind a TLS proxy, with Docker Compose or systemd. The guide covers backup, restore and pilot keys.
+- **Browser.** Shared Rust code runs in WebAssembly. The client kit connects to a world. The flight sandbox runs locally and needs no account.
+- **Flight sandbox.** Seventeen flights in the browser, from docking approaches and burn planning to entry, landing in a forest and three spaceports with moving traffic. You can change the ship, draw a path in space, and build new worlds from a seed. It follows your settings for larger text, reduced motion, more contrast and forced colors. See [Flight sandbox](docs/sandbox.md).
+- **Tools for people and agents.** One command describes modules, runs scenarios and picks checks for a change. Another command generates a working module with its profile, test and guide. Guides cover plugins, ship designs, 3D models and save upgrades. A dependency check covers licences, withdrawn packages and known vulnerabilities.
+- **Sessions for agents.** `./gravity session` opens a private orbital world that an agent flies one request at a time. It can look, act, step, save, go back, and compare two branches. It covers the orbital profile only.
+
+### Known limits
+
+- This is an engine with examples. It is not a finished game.
+- The world server listens only on your own machine unless you give it pilot keys, exact web origins and a public address. It has no TLS of its own, so it needs a proxy in front. Connections without a key cannot take a pilot's place, but a fast enough flood of them keeps new pilots from joining, so the proxy has to limit each address. One pilot with a valid key who reconnects nonstop can also crowd out others. Remove that key and restart the server.
+- Saved records work only with the build that wrote them. A library function can upgrade a world. It has no command and was tested only with small models and the fleet profile. It refuses a world with cargo custody, so such a world needs the build that saved it.
+- Plugins are compiled code with full access to the process. The engine does not isolate them.
+- In the sandbox, vehicles, moving cranes, air traffic, trees and small fixtures are scenery. You cannot hit them. About one generated port in ten has no trucks between its districts.
+- At normal contrast, the fuel label is hard to read in front of a bright cloud. The setting for more contrast gives it a plain background.
+- The sandbox is made for a desktop or laptop. In a phone-sized window the shipyard and the thermal lab are cramped, and one time label runs outside its box.
+- The sandbox uses simplified physics: one planet, point gravity and a simple drag model. It is separate from multiplayer worlds.
+- The encounter scheduler and the sponsorship example are not connected to the multiplayer server.
+- One ship whose internal change counter is full stops its whole world from advancing until the host replaces that ship. This was found by reading the code, not by a test.
+- Multiplayer worlds do not use the new orbital forces, and the search for close encounters ignores them. Only the first flattening term is modeled.
+- Crowds are limited. When steps take longer than a tick, the world runs slowly and still saves every tick. On the test Mac, 32 touching ships of up to 32 parts fit in a tick. Uneven ships, whose boxes do not line up, are different. When they meet at more than about 3 m/s each, a single tick can take up to 0.8 seconds, even with few ships. With 128 parts, only pressing together can take up to 1.9 seconds. The world slows for that moment. With `--recover-stalls`, a tick over 500 ms holds it instead. Fewer pilots do not prevent this. Keep such ships to about 16 parts. See [Crowding](docs/crowding.md).
+- Multiplayer worlds have no air, terrain or landing. Those parts work in their own programs and in the sandbox. In the physical profile, a ship that reaches the planet is wrecked and stays where it hit, and the other ships fly on. In the plain fleet profile, ships pass through the planet. A ship that falls exactly through its center could stop that world. The built-in ships do not carry enough fuel to do it.
+- The flight world does not load plugins. A separate server, `gravity-hosted`, runs plugins as a multiplayer world without ships. See [Run plugins in a world](docs/hosted-worlds.md). To change the flight world, edit its Rust model. On a full plugin server, four or more pilots who make a plugin crash in the same instant can cost other pilots an order or a delivery.
+- Opening a world replays up to 30 seconds of play. After ticks with thousands of events this can take long: 40 ticks of 8,320 events took 12.6 seconds on a busy Mac.
+- The engine refuses a plugin system that can change data its module did not declare. It cannot check operations, systems that take the whole world, or queued commands. `describe().unchecked` lists those.
+- The browser client kit measures server time when you ask it to. After a long pause in a busy world, its estimate can be wrong by more than the error it reports, for several seconds. The kit does not reconnect by itself. See [its guide](apps/host/sdk/README.md).
+
+### Worlds saved before this release
+
+- The rules are now `gravity.fleet.1.1.0` and `gravity.physical.1.5.0`. Berthing and custody build on the physical 1.5 rules.
+- Burns of one ship must now start at least 250 ms apart. The server refuses a closer one with `TOO_FREQUENT`.
+- Upgrade a fleet world with the [upgrade call](docs/world-upgrades.md). Keep a custody world on the build that saved it.
+- A physical world saved by an older build may refuse to open, or report a state mismatch, once several ships had been close together. There is no repair. Go back to a backup that opens. See [Upgrades](docs/database.md).
+- Physical ships that collide fast are now wrecked when the push is more than the hull can take. Before, collisions from about 200 m/s often left no damage. A wrecked ship loses its engine.
+- Create a physical world again if a development build saved it before that fix, even under the 1.5.0 rules. It opens, but collisions between its old ships report no push.
+- An old physical world that stopped on too many commands takes about 9 seconds for that one tick with 128 ships. Without `--recover-stalls` the server saves the tick and stops. Start it once more.
+
+### Not tested
+
+- **Long running.** The long soak test and the test with players joining and leaving were deferred. The longest complete runs are two of 30 minutes with 32 scripted pilots, and both replayed in full. Eight other attempts stopped early, often while the computer was busy. Seven exceeded the server's 500 ms lag limit and one lost a connection. The cause was not confirmed. Both 30-minute runs used an earlier version of the server. On the same busy Mac, later multiplayer tests also stopped at this limit or lost their connection.
+- **Containers and upgrades on a host.** The server package has not been run in a container yet. The development Mac could not run one, so a GitHub check will be the first try. Nobody has run the upgrade commands for Docker Compose or systemd in the [deployment guide](docs/deploy.md).
+- **Hosted databases.** No PostgreSQL provider has been tried. TLS and restricted roles were tested with PostgreSQL 16 on one Mac.
+- **GitHub.** No workflow has run there yet, including the weekly dependency check and the engine checks.
+- **Other browsers.** The sandbox has only been tested in Chrome on one Mac. Screen readers and Windows high contrast have not been tried.
+- **Sandbox on GitHub.** The browser flight check needs a graphics card, so it is a separate Mac workflow and no check that runs on pull requests covers it yet. It has only run on the development Mac.
+- **Other computers.** Recorded results come from one Apple silicon Mac. Linux is an intended target, but no recorded run covers it.
+- **Public servers.** No test has run the server on a public address or behind a real TLS proxy.
+- **Capacity.** Nothing here shows how many players a server can hold or how it behaves over the internet.
+- **Drawing speed.** Frame rate, graphics memory and load time have not been measured on a quiet computer. Only the size of the web files is checked: 9.2 MiB compressed for the whole client. The orbital lab can draw with WebGPU (`?graphics=webgpu`), checked against WebGL 2 in one browser on one Mac. WebGL 2 is the default, and the sandbox uses only that.
+- **Edit speed.** Data, Rust and server changes have not been timed in a large project.
+- **Going back.** Upgrading a world with traffic on it and returning to the older build were rehearsed with a test build, not with two released versions. Custody worlds, histories over 60 seconds and a crash in the middle of an upgrade were not covered.
+- **Rebuild speed.** In all six WebAssembly edit-speed measurements, 95% of saves finished within the eight-second target. Three of 600 took longer, up to 8.2 seconds. One grew more than allowed with project size: three edits at once in a project ten times larger took 6.1 seconds against a limit of 5.7.

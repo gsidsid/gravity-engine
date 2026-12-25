@@ -1,0 +1,17 @@
+
+> @gravity/workbench@0.1.0 visual
+> vite build --logLevel error && playwright test
+
+[WebServer] (node:11881) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 3 tests using 1 worker
+
+(node:11913) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 tests/recovery.spec.ts:3:1 › failed module worker holds controls until a fresh WASM generation arrives (1.8s)
+  ✓  2 tests/visual.spec.ts:7:3 › orbit reference frame (1.5s)
+  ✓  3 tests/visual.spec.ts:7:3 › mobile reference frame (1.7s)
+
+  3 passed (6.3s)
+{"receipt": "evidence/progress/checks/web-recovery-1798169304767045000.json", "result": "passed", "elapsed_ms": 7865.62, "passed": 0, "ignored": 0}

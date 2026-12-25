@@ -1,0 +1,196 @@
+//! A sparse, fixed physical lattice on top of a patch. Both collision and
+//! streamed meshes evaluate the same vertices. Crossing an origin snap can
+//! never reseed a stone or change the accepted height under a stationary skid.
+use super::super::{Cover, noise};
+use super::{Contact, Patch, Surface};
+use gravity_spatial::Vec3;
+
+pub struct Detail {
+    pub east_m: Vec<f64>,
+    pub south_m: Vec<f64>,
+    pub samples: Vec<Surface>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Relief<'a> {
+    patch: &'a Patch,
+    spacing: f64,
+    height: f64,
+}
+impl Patch {
+    pub fn relief(&self, spacing_m: f64, amplitude_m: f64) -> Result<Relief<'_>, String> {
+        if !(0.05..=100.).contains(&spacing_m) || !(0.0..=spacing_m * 4.).contains(&amplitude_m) {
+            return Err("invalid detail spacing or amplitude".into());
+        }
+        Ok(Relief {
+            patch: self,
+            spacing: spacing_m,
+            height: amplitude_m,
+        })
+    }
+}
+
+impl Relief<'_> {
+    /// Covers the coarser interpolation plus all allowed small deviations.
+    pub fn height_bounds_m(self) -> [f64; 2] {
+        let [lo, hi] = self.patch.height_bounds_m();
+        [
+            (lo - self.height).max(0.),
+            (hi + self.height).min(self.patch.max_m),
+        ]
+    }
+    pub fn slope_bound(self) -> f64 {
+        // A chord over a coarse triangle edge can be no steeper than its
+        // steepest parent. Each endpoint may move by the full amplitude.
+        (self.patch.slope_bound() + 2. * self.height / self.spacing) * std::f64::consts::SQRT_2
+    }
+    fn vertex(self, x: f64, z: f64) -> Result<Surface, String> {
+        let p = self.patch;
+        let (i, j) = (p.index(x)?, p.index(z)?);
+        let n = p.axis.len();
+        let k = i + j * n;
+        let (a, b, c, d) = (
+            p.vertices[k],
+            p.vertices[k + 1],
+            p.vertices[k + n],
+            p.vertices[k + n + 1],
+        );
+        let u = ((x - p.axis[i]) / (p.axis[i + 1] - p.axis[i])).clamp(0., 1.);
+        let v = ((z - p.axis[j]) / (p.axis[j + 1] - p.axis[j])).clamp(0., 1.);
+        let (a, u, v) = if u + v <= 1. {
+            (a, u, v)
+        } else {
+            (d, 1. - v, 1. - u)
+        };
+        let mix = |a: f64, b: f64, c: f64| a + u * (b - a) + v * (c - a);
+        let interpolate = |get: fn(Surface) -> f64| mix(get(a), get(b), get(c));
+        let rock = interpolate(|s| s.rock);
+        let site = if a.site == b.site && b.site == c.site {
+            a.site
+        } else {
+            None
+        };
+        let natural = interpolate(|s| if s.site.is_some() { 0. } else { 1. });
+        let coarse = interpolate(|s| s.height_m);
+        let height_m = if natural <= 0. || coarse <= 0. || self.height == 0. {
+            coarse
+        } else {
+            // Wavelengths are physical. Sample directions on the body, so
+            // moving the window leaves both phases and relief unchanged.
+            let at = p.chart.direction(x, z) * p.chart.radius;
+            let block = noise(&p.grain, at / 7.33 + Vec3::new(0.12, 0.94, 1.25));
+            let grit = noise(&p.grain, at / 2.87 + Vec3::new(15.2, -3.71, 8.96));
+            // At sub-metre spacing, add fractured bedrock, coarse aggregate
+            // and rounded patches of smaller clasts. Band-limit octaves above
+            // the lattice Nyquist limit. Smooth the breakup on snow and silt.
+            let fine = (1. - self.spacing / 0.72).clamp(0., 1.);
+            let accent = if fine > 0. {
+                let fissure = noise(&p.grain, at / 1.38 + Vec3::new(1.92, 12.182, -5.69));
+                let clast = noise(&p.grain, at / 0.79 + Vec3::new(-6.888, 5.7, 0.48));
+                let broken = ((1. - fissure.abs()).powi(3) - 0.48) * 1.65;
+                0.61 * (fissure * (1. - rock) + broken * rock) + 0.39 * clast
+            } else {
+                0.
+            };
+            let grain = ((block * 0.69 + grit * 0.31) * (1. - 0.28 * fine) + 0.28 * fine * accent)
+                * (0.34 + 0.66 * rock);
+            (coarse + self.height * natural * grain).clamp(0., p.max_m)
+        };
+        let [aa, bb, cc] = [a, b, c].map(|s| s.cover.layers());
+        let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] =
+            std::array::from_fn(|i| mix(aa[i], bb[i], cc[i]));
+        let cover = Cover {
+            meadow,
+            forest,
+            riparian,
+            steppe,
+            scrub,
+            desert,
+            snow,
+            stone,
+        };
+        let dominant = if u > v && u > 1. - u - v {
+            b
+        } else if v > 1. - u - v {
+            c
+        } else {
+            a
+        };
+        Ok(Surface {
+            height_m,
+            rock,
+            moisture: interpolate(|s| s.moisture),
+            temperature_k: interpolate(|s| s.temperature_k),
+            cover,
+            site,
+            biome: dominant.biome,
+        })
+    }
+    pub fn contact(self, point: Vec3) -> Result<Contact, String> {
+        let [x, z] = self
+            .patch
+            .offset(point)
+            .ok_or("point behind detail chart")?;
+        let d = self.spacing;
+        let [i, j] = [x, z].map(|u| (u / d).floor());
+        let (x0, z0) = (i * d, j * d);
+        let (x1, z1) = ((i + 1.) * d, (j + 1.) * d);
+        Ok(self.patch.on_triangle(
+            [x, z],
+            [x0, z0],
+            [d, d],
+            [
+                self.vertex(x0, z0)?,
+                self.vertex(x1, z0)?,
+                self.vertex(x0, z1)?,
+                self.vertex(x1, z1)?,
+            ],
+        ))
+    }
+
+    /// A bounded window of the canonical lattice. Its centre is rounded to
+    /// the nearest vertex before choosing either edge. No mesh is cached.
+    pub fn window(self, center_m: [f64; 2], segments: u32) -> Result<Detail, String> {
+        if !(2..=512).contains(&segments) || !segments.is_multiple_of(2) {
+            return Err("invalid detail resolution".into());
+        }
+        let k = (segments / 2) as i32;
+        self.window_at(center_m, &(-k..=k).collect::<Vec<_>>())
+    }
+
+    /// Sample a nested LOD directly from the same collision lattice. Offsets
+    /// are integer cell counts from the snapped centre. Varying the stride
+    /// changes the triangle density without changing the sampled vertices.
+    pub fn window_at(self, center_m: [f64; 2], offsets: &[i32]) -> Result<Detail, String> {
+        if !(3..=513).contains(&offsets.len())
+            || offsets.windows(2).any(|pair| pair[0] >= pair[1])
+            || !offsets.contains(&0)
+        {
+            return Err("invalid detail lattice".into());
+        }
+        let axis = |u: f64| -> Result<Vec<f64>, String> {
+            let k = (u / self.spacing).round();
+            self.patch
+                .index((k + f64::from(offsets[0])) * self.spacing)?;
+            self.patch
+                .index((k + f64::from(offsets[offsets.len() - 1])) * self.spacing)?;
+            Ok(offsets
+                .iter()
+                .map(|i| (k + f64::from(*i)) * self.spacing)
+                .collect())
+        };
+        let east_m = axis(center_m[0])?;
+        let south_m = axis(center_m[1])?;
+        let mut samples = Vec::with_capacity(east_m.len() * south_m.len());
+        for &z in &south_m {
+            for &x in &east_m {
+                samples.push(self.vertex(x, z)?);
+            }
+        }
+        Ok(Detail {
+            east_m,
+            south_m,
+            samples,
+        })
+    }
+}

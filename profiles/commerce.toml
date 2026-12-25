@@ -1,0 +1,14 @@
+version = 1
+summary = "Run a timed recipe, reserve lots and settle a two-party exchange."
+package = "gravity-processes"
+kind = "example"
+target = "commerce"
+features = []
+fixture = "examples/commerce/sort.json"
+docs = "docs/custody.md"
+request = "examples/commerce/main.rs#Scenario"
+report = "serde_json::Value"
+edit = ["epoch_us", "lots", "buyer_accepts", "price_microcredits_per_g", "recipe"]
+observe = ["ready_us", "disposition", "delivered_g", "remaining_buyer_microcredits", "total_mass_mg"]
+units = ["us", "mg", "g", "J", "microcredits"]
+events = ""

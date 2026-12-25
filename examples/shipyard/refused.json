@@ -1,0 +1,3 @@
+[
+  {"op":"replace","path":"/assemblies/0/members/2/kind","value":"engine"}
+]

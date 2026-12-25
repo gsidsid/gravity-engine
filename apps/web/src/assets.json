@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "definition": "baa0df4220aa31145fba96b31000745ae1940ede13f56bd079a94e90b534afca",
+  "id": "relay-01",
+  "name": "Relay 01",
+  "sockets": [
+    {
+      "id": "port-a",
+      "position": [
+        0.71,
+        0.45,
+        0.94
+      ]
+    }
+  ],
+  "instance": {
+    "id": "relay-01.local",
+    "connector": "port-a"
+  },
+  "model": {
+    "file": "relay.glb",
+    "sha256": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+    "bytes": 144992,
+    "credit": "Gravity Engine procedural model"
+  },
+  "maps": [
+    {
+      "file": "earth.jpg",
+      "sha256": "fb67ac030214c1891994c8f976e7f6c9cd5b0f21586aba8567250781a4fe708e",
+      "bytes": 593729,
+      "credit": "NASA Earth Observatory"
+    },
+    {
+      "file": "night.jpg",
+      "sha256": "d87de751a264e4f8ff69c68de5dab9606daee87a6f15ae743c93200743bd7ec1",
+      "bytes": 779638,
+      "credit": "NASA Earth Observatory"
+    }
+  ]
+}

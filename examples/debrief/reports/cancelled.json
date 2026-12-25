@@ -1,0 +1,354 @@
+{
+  "backend": "native",
+  "count": 1,
+  "failures": 0,
+  "results": [
+    {
+      "checks": [
+        {
+          "actual": "CANCELLED",
+          "expect": {
+            "code": "CANCELLED",
+            "id": "stop",
+            "kind": "outcome"
+          },
+          "pass": true
+        }
+      ],
+      "driver": "virtual",
+      "final": {
+        "at_us": "9007199256740993",
+        "burning": false,
+        "consumed_mj": 48000,
+        "contact_count": 1,
+        "contacts": [
+          {
+            "flux_w_m2": 5.491040873097865e-05,
+            "handle": "72",
+            "relative_m": [
+              -0.11858074553310871,
+              53.83710199465713,
+              0.0
+            ],
+            "relative_m_s": [
+              -0.05929028402777092,
+              -0.845819350455713,
+              0.0
+            ]
+          }
+        ],
+        "core_peak_k": 290.0000815047412,
+        "cursor": "5",
+        "failed": false,
+        "feed_open": true,
+        "frame": "cairn.inertial",
+        "fuel_mg": 959550222,
+        "mass_kg": 1749.5502213999998,
+        "nearest_m": 53.83723258653185,
+        "offset_us": "2000000",
+        "position_m": [
+          6999983.730600516,
+          15093.257658029954,
+          0.0
+        ],
+        "powered": true,
+        "radial_m_s": 0.0030769396802625693,
+        "spent_mg": 449778,
+        "subject": "9007199254741003",
+        "tick": 120,
+        "truncated": false,
+        "valid_until_us": "9007199257240993",
+        "velocity_m_s": [
+          -16.26939317866543,
+          7546.88144309055,
+          0.0
+        ]
+      },
+      "id": "cancelled",
+      "metrics": {
+        "checkpoint_bytes": 0,
+        "elapsed_us": 9974,
+        "executed": 120,
+        "from_tick": 0
+      },
+      "observer": 1,
+      "proof": {
+        "at_us": "9007199256740993",
+        "effects": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+        "history": "c38d94b85d98454a3daa3512fe2d12aa5ef3224a6e6a81e958dc8d23012d0166",
+        "input": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+        "state": "6583a7245d452bc00de99bad82a45863a3b7d585ea9d1bb145d272e702037d43",
+        "tick": 120
+      },
+      "readings": {
+        "events": [
+          {
+            "at_us": "9007199254757659",
+            "cause": "pilot",
+            "name": "CLAIMED",
+            "offset_us": "16666",
+            "seq": "1",
+            "subject": "9007199254741003",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "cause": "arm",
+            "name": "SCHEDULED",
+            "offset_us": "50000",
+            "seq": "2",
+            "subject": "9007199254741003",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255241116",
+            "cause": "drift",
+            "name": "IGNITED",
+            "offset_us": "500123",
+            "record": {
+              "at_us": "9007199255241116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 2,
+              "spent_mg": 0,
+              "state": "IGNITED"
+            },
+            "seq": "3",
+            "subject": "9007199254741003",
+            "tick": 31
+          },
+          {
+            "at_us": "9007199255490993",
+            "cause": "drift",
+            "name": "INTERRUPTED",
+            "offset_us": "750000",
+            "record": {
+              "at_us": "9007199255490993",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "CANCELLED",
+              "revision": 3,
+              "spent_mg": 449778,
+              "state": "INTERRUPTED"
+            },
+            "seq": "4",
+            "subject": "9007199254741003",
+            "tick": 45
+          },
+          {
+            "at_us": "9007199255490993",
+            "cause": "drift",
+            "name": "CANCELLED",
+            "offset_us": "750000",
+            "record": {
+              "at_us": "9007199255490993",
+              "burn": "trim",
+              "plan": "drift",
+              "reason": "CANCELLED",
+              "revision": 3,
+              "spent_mg": 0,
+              "state": "CANCELLED"
+            },
+            "seq": "5",
+            "subject": "9007199254741003",
+            "tick": 45
+          }
+        ],
+        "receipts": [
+          {
+            "at_us": "9007199254757659",
+            "code": "CLAIMED",
+            "earliest_us": "9007199255007659",
+            "id": "pilot",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "code": "SCHEDULED",
+            "earliest_us": "9007199255040993",
+            "id": "arm",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255490993",
+            "code": "CANCELLED",
+            "earliest_us": "9007199255740993",
+            "id": "stop",
+            "tick": 45
+          }
+        ],
+        "samples": [
+          {
+            "at_us": "9007199254740993",
+            "burning": false,
+            "consumed_mj": 0,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.261320432789928e-05,
+                "handle": "72",
+                "relative_m": [
+                  0.0,
+                  55.0,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.0592904187,
+                  0.0,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0,
+            "cursor": "0",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 960000000,
+            "mass_kg": 1750.0,
+            "nearest_m": 55.0,
+            "offset_us": "0",
+            "position_m": [
+              7000000.0,
+              0.0,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0,
+            "spent_mg": 0,
+            "subject": "9007199254741003",
+            "tick": 0,
+            "truncated": false,
+            "valid_until_us": "9007199255240993",
+            "velocity_m_s": [
+              0.0,
+              7546.053290107542,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199255740993",
+            "burning": false,
+            "consumed_mj": 24000,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.322512678205886e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.05929040629416704,
+                  54.68288989927714,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929038369675155,
+                  -0.8457562948788109,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.00002339920746,
+            "cursor": "5",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959550222,
+            "mass_kg": 1749.5502213999998,
+            "nearest_m": 54.68292204234101,
+            "offset_us": "1000000",
+            "position_m": [
+              6999995.9326489465,
+              7546.3689067053165,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0012535136078248854,
+            "spent_mg": 449778,
+            "subject": "9007199254741003",
+            "tick": 60,
+            "truncated": false,
+            "valid_until_us": "9007199256240993",
+            "velocity_m_s": [
+              -8.134701318119962,
+              7546.894597851512,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199256740993",
+            "burning": false,
+            "consumed_mj": 48000,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.491040873097865e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.11858074553310871,
+                  53.83710199465713,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929028402777092,
+                  -0.845819350455713,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000815047412,
+            "cursor": "5",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959550222,
+            "mass_kg": 1749.5502213999998,
+            "nearest_m": 53.83723258653185,
+            "offset_us": "2000000",
+            "position_m": [
+              6999983.730600516,
+              15093.257658029954,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0030769396802625693,
+            "spent_mg": 449778,
+            "subject": "9007199254741003",
+            "tick": 120,
+            "truncated": false,
+            "valid_until_us": "9007199257240993",
+            "velocity_m_s": [
+              -16.26939317866543,
+              7546.88144309055,
+              0.0
+            ]
+          }
+        ]
+      },
+      "scope": "operator",
+      "signature": {
+        "content": "0d47d0ebfc846d1f5f40cdacae855b68f2355ea1917cbf399bac9896998b9f05",
+        "profile": "gravity.experiment.orbital@1",
+        "rules": "b3bcf33d5b671f6038c3a20bf336390b9a8a00cc159beeb55ecf467e537488bf",
+        "seed": "9007199254741017"
+      },
+      "status": "ok",
+      "stop": "target"
+    }
+  ],
+  "scope": "trusted-local",
+  "status": "ok",
+  "version": "gravity.experiment.orbital@1",
+  "revision": "e1f933ced5ce53053b43422ed5a6d4722e092743514753995f25b1106f15befc",
+  "artifact": "b3bcf33d5b671f6038c3a20bf336390b9a8a00cc159beeb55ecf467e537488bf",
+  "request": "9c27612f4f85b40fe294ca56103d10234eb5f00c9b1cf91ec8c2f01423ccca2d",
+  "blueprint": "examples/workshop/shipyard.json",
+  "reproduce": "./gravity run-scenario examples/debrief/cases/cancelled.json --profile orbital --output .local/claude-germain/debrief/cancelled",
+  "profile": "orbital",
+  "timing_ms": {
+    "selection": 5812.06,
+    "cargo": 701027.77,
+    "execution": 416.727,
+    "total": 707268.522
+  }
+}

@@ -1,0 +1,26 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+  optimizeDeps: { entries: ['index.html', 'compat.html', 'sandbox.html'] },
+  worker: { format: 'es' },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    fs: {
+      allow: [
+        '.',
+        '../../examples/surface/entry.json',
+        '../host/client.ts',
+        '../host/relay_pb.ts',
+        '../host/node_modules/@bufbuild/protobuf',
+      ],
+    },
+  },
+  build: {
+    target: 'es2022',
+    rollupOptions: { input: ['index.html', 'sandbox.html'] },
+  },
+})

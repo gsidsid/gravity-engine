@@ -1,0 +1,361 @@
+{
+  "aggregate": {
+    "after": 1800,
+    "checkpoint_us": {
+      "max": 37296,
+      "min": 13914,
+      "n": 60,
+      "p50": 20050,
+      "p95": 25650,
+      "p99": 37296
+    },
+    "lag_us": {
+      "max": 245447,
+      "min": 3464,
+      "n": 108000,
+      "p50": 6950,
+      "p95": 8770,
+      "p99": 15124
+    },
+    "pack_us": {
+      "max": 107754,
+      "min": 23138,
+      "n": 60,
+      "p50": 26434,
+      "p95": 44043,
+      "p99": 107754
+    },
+    "queue_us": {
+      "max": 39297,
+      "min": 3,
+      "n": 288000,
+      "p50": 10639,
+      "p95": 12473,
+      "p99": 13259
+    },
+    "sessions": {
+      "max": 32,
+      "min": 32,
+      "n": 108000,
+      "p50": 32,
+      "p95": 32,
+      "p99": 32
+    },
+    "simulation_us": {
+      "max": 108545,
+      "min": 2869,
+      "n": 108000,
+      "p50": 4798,
+      "p95": 5985,
+      "p99": 7267
+    },
+    "sql_us": {
+      "max": 200898,
+      "min": 133,
+      "n": 108000,
+      "p50": 307,
+      "p95": 706,
+      "p99": 1337
+    },
+    "through": 109800
+  },
+  "counters": {
+    "bytes": 3179964870,
+    "closed": 32,
+    "commands": 32,
+    "delivered": 64,
+    "event_bytes": 1079,
+    "events": 64,
+    "frames": 1171122,
+    "joins": 32,
+    "keyframes": 29280,
+    "omitted": 0,
+    "packed": 109800,
+    "rejected": 0,
+    "retries": 0,
+    "samples": 292768,
+    "sent_events": 32
+  },
+  "database": {
+    "archive": 26935296,
+    "checkpoint": 109800,
+    "checkpoints": 3,
+    "commands": 32,
+    "commit": "on",
+    "connections": 1,
+    "db": 38990307,
+    "deliveries": 64,
+    "events": 64,
+    "fsync": "on",
+    "journal": 2809856,
+    "queued": 0,
+    "spans": 61,
+    "staged": 120,
+    "tick": 109920,
+    "wal": 146544886
+  },
+  "evidence_sha256": {
+    "clients.ndjson": "ddf41fd1bec04037c9a6ca35d86149990d07047528da0117e9e9f589461c2ad3",
+    "memory.ndjson": "290f698650592a425eee965c607809b231fd54759036ccba9093b01c933af656",
+    "server.ndjson": "6a730d87531736887b6dd8aeeabbb58f5fb19aea8ab5d04c9138789f1f1508d1"
+  },
+  "finished": "2026-12-25T02:36:19.986048+00:00",
+  "footprint": {
+    "clients": {
+      "cpu_percent": {
+        "max": 3.5,
+        "mean": 2.756,
+        "min": 0.0,
+        "p50": 2.8,
+        "p95": 3.3,
+        "p99": 3.5
+      },
+      "rss_kib": {
+        "max": 13760,
+        "mean": 12884.459,
+        "min": 32,
+        "p50": 13104,
+        "p95": 13264,
+        "p99": 13760
+      }
+    },
+    "host": {
+      "cpu_percent": {
+        "max": 42.0,
+        "mean": 33.577,
+        "min": 2.1,
+        "p50": 34.6,
+        "p95": 39.4,
+        "p99": 42.0
+      },
+      "rss_kib": {
+        "max": 33072,
+        "mean": 30203.541,
+        "min": 20448,
+        "p50": 30576,
+        "p95": 31920,
+        "p99": 33072
+      }
+    }
+  },
+  "initial": {
+    "active": 24,
+    "contacts": 0,
+    "entities": 32,
+    "fuel": {
+      "initial_mg": "1280000000",
+      "remaining_mg": "1280000000",
+      "spent_mg": "0"
+    },
+    "members": 1024,
+    "power": {
+      "initial_mj": "3200000000000",
+      "remaining_mj": "3200000000000",
+      "spent_mj": "0"
+    },
+    "promotions": 24,
+    "retirements": 0,
+    "survey": {
+      "activations": 0,
+      "comparisons": 0,
+      "pulses": 200,
+      "quiet": 2000,
+      "refreshes": 0
+    }
+  },
+  "live_wall_s": 1832.405,
+  "observers": {
+    "active_frames": {
+      "max": 36597,
+      "mean": 27447.438,
+      "min": 0,
+      "p50": 36596,
+      "p95": 36597,
+      "p99": 36597
+    },
+    "controls": {
+      "max": 9149,
+      "mean": 9149,
+      "min": 9149,
+      "p50": 9149,
+      "p95": 9149,
+      "p99": 9149
+    },
+    "down_kib_s": {
+      "max": 53.056,
+      "mean": 53.034,
+      "min": 53.025,
+      "p50": 53.027,
+      "p95": 53.056,
+      "p99": 53.056
+    },
+    "gaps": {
+      "max": 0,
+      "mean": 0,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "observed": {
+      "max": 9149,
+      "mean": 9149,
+      "min": 9149,
+      "p50": 9149,
+      "p95": 9149,
+      "p99": 9149
+    },
+    "peak_join_us": {
+      "max": 122971,
+      "mean": 112930.531,
+      "min": 104315,
+      "p50": 106132,
+      "p95": 122928,
+      "p99": 122971
+    },
+    "peak_pause_us": {
+      "max": 271111,
+      "mean": 270228.406,
+      "min": 268948,
+      "p50": 270259,
+      "p95": 271068,
+      "p99": 271111
+    },
+    "peak_tick_gap": {
+      "max": 3,
+      "mean": 3,
+      "min": 3,
+      "p50": 3,
+      "p95": 3,
+      "p99": 3
+    },
+    "sessions": {
+      "max": 1,
+      "mean": 1,
+      "min": 1,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1
+    },
+    "snapshots": {
+      "max": 36597,
+      "mean": 36596.562,
+      "min": 36596,
+      "p50": 36597,
+      "p95": 36597,
+      "p99": 36597
+    },
+    "spent_mg": {
+      "max": 24833,
+      "mean": 6049.938,
+      "min": 0,
+      "p50": 0,
+      "p95": 24800,
+      "p99": 24833
+    },
+    "watchdogs": {
+      "max": 0,
+      "mean": 0,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    }
+  },
+  "peak_pending": 2749,
+  "provenance": {
+    "binaries": {
+      "gravity-load": "b948a62b6575b5bb980e40d0248a19a84358c0498f04f8efdb4662f13c82891e",
+      "gravity-universe": "973447d6f51f58d944751d660953d674120ed2288eb3c0f3334e6b6513b82c79"
+    },
+    "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+    "cores": 8,
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "postgres": "postgres (PostgreSQL) 16.8 (Homebrew)",
+    "source": "011e0da5bbf53301d8c779bee8033f6a18f225bafe3a7dca031bf96ba47e383f",
+    "source_files": 63
+  },
+  "replay_hz": 263.77,
+  "started": "2026-12-25T01:58:50.395355+00:00",
+  "verified": {
+    "balance": {
+      "active": 24,
+      "contacts": 0,
+      "entities": 32,
+      "fuel": {
+        "initial_mg": "1280000000",
+        "remaining_mg": "1279806402",
+        "spent_mg": "193598"
+      },
+      "members": 1024,
+      "power": {
+        "initial_mj": "3200000000000",
+        "remaining_mj": "3198827520000",
+        "spent_mj": "1172480000"
+      },
+      "promotions": 24,
+      "retirements": 0,
+      "survey": {
+        "activations": 748400,
+        "comparisons": 1121009,
+        "pulses": 200,
+        "quiet": 2000,
+        "refreshes": 4474547
+      }
+    },
+    "history": {
+      "actions": 32,
+      "at_us": 9007201086740993,
+      "checkpoint": 109800,
+      "digest": [
+        37,
+        23,
+        175,
+        78,
+        208,
+        50,
+        140,
+        185,
+        172,
+        90,
+        214,
+        203,
+        5,
+        61,
+        77,
+        235,
+        31,
+        76,
+        79,
+        117,
+        124,
+        73,
+        169,
+        253,
+        152,
+        187,
+        135,
+        202,
+        145,
+        80,
+        49,
+        10
+      ],
+      "events": 64,
+      "fence": 1,
+      "replayed": 109920,
+      "tick": 109920
+    }
+  },
+  "verify_seconds": 416.734,
+  "wal_bytes_delta": 141254718,
+  "workload": {
+    "actors": 32,
+    "churn": 0,
+    "profile": "mixed",
+    "reserve_mib": 512,
+    "sample": 30,
+    "seconds": 1800,
+    "warm": 30
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "os": "26.6.2",
+  "cpu": "Apple M2",
+  "memory_bytes": "17179869184",
+  "rust": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "database": "pg_dump (PostgreSQL) 16.8 (Homebrew)",
+  "profile": "release",
+  "workers": "nice -n 12 cargo -j 1, one test thread, shared machine"
+}

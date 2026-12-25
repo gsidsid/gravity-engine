@@ -1,0 +1,19 @@
+[package]
+name = "gravity-effects"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-dynamics = { path = "../dynamics" }
+gravity-spatial = { path = "../spatial" }
+gravity-assembly = { path = "../assembly" }
+gravity-contact = { path = "../contact" }
+gravity-environment = { path = "../environment" }
+gravity-runtime.workspace = true
+serde.workspace = true
+rapier3d-f64.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true

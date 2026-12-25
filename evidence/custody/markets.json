@@ -1,0 +1,476 @@
+{
+  "rules": "gravity.exchange/1.processes/1",
+  "decisions": [
+    {
+      "actor": 3,
+      "id": "plate-ask",
+      "at_us": "9007199254740993",
+      "result": {
+        "Ok": {
+          "Order": {
+            "order": "1",
+            "remaining": 3,
+            "fills": []
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "plate-bid",
+      "at_us": "9007199254740993",
+      "result": {
+        "Ok": {
+          "Order": {
+            "order": "2",
+            "remaining": 0,
+            "fills": [
+              {
+                "maker": "1",
+                "taker": "2",
+                "site": "10",
+                "good": 5,
+                "lots": 2,
+                "lot_price_micro": 2000000,
+                "at_us": "9007199254740993"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "actor": 3,
+      "id": "cancel-remainder",
+      "at_us": "9007199254740993",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "load",
+      "at_us": "9007199254740993",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "fill",
+      "at_us": "9007199254740993",
+      "result": {
+        "Ok": {
+          "Refueling": {
+            "id": "3",
+            "site": "10",
+            "ship": "101",
+            "complete_us": "9007199258169565"
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "safety-interlock",
+      "at_us": "9007199254740993",
+      "result": {
+        "Err": "Busy"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "too-heavy",
+      "at_us": "9007199258169565",
+      "result": {
+        "Err": "Capacity"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "shed-one",
+      "at_us": "9007199258169565",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 2,
+      "id": "ship-alloy",
+      "at_us": "9007199258169565",
+      "result": {
+        "Ok": {
+          "Contract": "4"
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "take-freight",
+      "at_us": "9007199258169565",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "not-earned",
+      "at_us": "9007199258169565",
+      "result": {
+        "Err": "Ineligible"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "outbound",
+      "at_us": "9007199258169565",
+      "result": {
+        "Ok": {
+          "Launched": {
+            "voyage": "5",
+            "quote": {
+              "ship": "101",
+              "from": "10",
+              "to": "20",
+              "wet_mg": 1042000000,
+              "fuel_lots": 9,
+              "gross_micro": 1937800,
+              "subsidy": null,
+              "charged_micro": 1937800,
+              "arrival_us": "9007199265169565"
+            }
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "deliver-alloy",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Delivered": {
+            "contract": "4",
+            "customer": 2,
+            "carrier": 1,
+            "ship": "101",
+            "voyage": "5",
+            "lots": 2,
+            "good": 3,
+            "delivered_us": "9007199265169565"
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "warehouse",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "resell-plate",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Order": {
+            "order": "6",
+            "remaining": 1,
+            "fills": []
+          }
+        }
+      }
+    },
+    {
+      "actor": 2,
+      "id": "builder",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Order": {
+            "order": "7",
+            "remaining": 0,
+            "fills": [
+              {
+                "maker": "6",
+                "taker": "7",
+                "site": "20",
+                "good": 5,
+                "lots": 1,
+                "lot_price_micro": 4600000,
+                "at_us": "9007199265169565"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "claim",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Salvage": {
+            "Reserved": {
+              "claim": "8",
+              "ship": "101",
+              "until_us": "9007199267169565"
+            }
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "recover",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Salvage": "Exhausted"
+        }
+      }
+    },
+    {
+      "actor": 2,
+      "id": "buy-insulation",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Contract": "9"
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "take-order",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": "Applied"
+      }
+    },
+    {
+      "actor": 1,
+      "id": "inbound",
+      "at_us": "9007199265169565",
+      "result": {
+        "Ok": {
+          "Launched": {
+            "voyage": "10",
+            "quote": {
+              "ship": "101",
+              "from": "20",
+              "to": "10",
+              "wet_mg": 929000000,
+              "fuel_lots": 7,
+              "gross_micro": 1450300,
+              "subsidy": null,
+              "charged_micro": 1450300,
+              "arrival_us": "9007199273169565"
+            }
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "deliver-insulation",
+      "at_us": "9007199273169565",
+      "result": {
+        "Ok": {
+          "Delivered": {
+            "contract": "9",
+            "customer": 2,
+            "carrier": 1,
+            "ship": "101",
+            "voyage": null,
+            "lots": 3,
+            "good": 4,
+            "delivered_us": "9007199273169565"
+          }
+        }
+      }
+    },
+    {
+      "actor": 1,
+      "id": "earned-discount",
+      "at_us": "9007199273169565",
+      "result": {
+        "Ok": {
+          "Launched": {
+            "voyage": "11",
+            "quote": {
+              "ship": "101",
+              "from": "10",
+              "to": "20",
+              "wet_mg": 916000000,
+              "fuel_lots": 8,
+              "gross_micro": 1824400,
+              "subsidy": {
+                "sponsor": "90",
+                "deliveries": [
+                  "4"
+                ],
+                "paid_micro": 1200000
+              },
+              "charged_micro": 624400,
+              "arrival_us": "9007199280169565"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "actor": 1,
+      "kind": "ServiceComplete",
+      "reference": "3",
+      "at_us": "9007199258169565"
+    },
+    {
+      "actor": 1,
+      "kind": "Arrived",
+      "reference": "5",
+      "at_us": "9007199265169565"
+    },
+    {
+      "actor": 1,
+      "kind": "Arrived",
+      "reference": "10",
+      "at_us": "9007199273169565"
+    },
+    {
+      "actor": 1,
+      "kind": "Arrived",
+      "reference": "11",
+      "at_us": "9007199280169565"
+    },
+    {
+      "actor": 5,
+      "kind": "SponsorExpired",
+      "reference": "90",
+      "at_us": "9007199314740993"
+    }
+  ],
+  "available_micro": {
+    "1": 56187500,
+    "2": 63400000,
+    "3": 29000000,
+    "4": 12612500,
+    "5": 10800000
+  },
+  "ships": {
+    "101": {
+      "manifest": {
+        "ship": "101",
+        "location": {
+          "Docked": "20"
+        },
+        "at_us": "9007199314740993",
+        "dry_mg": 900000000,
+        "cargo_mg": 0,
+        "volume_ml": 0,
+        "fuel_mg": 8000000,
+        "wet_mg": 908000000,
+        "tank_capacity_mg": 64000000,
+        "unposted_burn_mg": 0
+      },
+      "location": {
+        "Docked": "20"
+      },
+      "crossing": null,
+      "cargo": {},
+      "sealed": {},
+      "mass_mg": 0,
+      "volume_ml": 0,
+      "fuel_lots": 8,
+      "service": null,
+      "pending_fuel_lots": 0,
+      "contract": null
+    },
+    "202": {
+      "manifest": {
+        "ship": "202",
+        "location": {
+          "Docked": "20"
+        },
+        "at_us": "9007199314740993",
+        "dry_mg": 800000000,
+        "cargo_mg": 0,
+        "volume_ml": 0,
+        "fuel_mg": 8000000,
+        "wet_mg": 808000000,
+        "tank_capacity_mg": 64000000,
+        "unposted_burn_mg": 0
+      },
+      "location": {
+        "Docked": "20"
+      },
+      "crossing": null,
+      "cargo": {},
+      "sealed": {},
+      "mass_mg": 0,
+      "volume_ml": 0,
+      "fuel_lots": 8,
+      "service": null,
+      "pending_fuel_lots": 0,
+      "contract": null
+    },
+    "303": {
+      "manifest": {
+        "ship": "303",
+        "location": {
+          "Docked": "10"
+        },
+        "at_us": "9007199314740993",
+        "dry_mg": 850000000,
+        "cargo_mg": 0,
+        "volume_ml": 0,
+        "fuel_mg": 8000000,
+        "wet_mg": 858000000,
+        "tank_capacity_mg": 64000000,
+        "unposted_burn_mg": 0
+      },
+      "location": {
+        "Docked": "10"
+      },
+      "crossing": null,
+      "cargo": {},
+      "sealed": {},
+      "mass_mg": 0,
+      "volume_ml": 0,
+      "fuel_lots": 8,
+      "service": null,
+      "pending_fuel_lots": 0,
+      "contract": null
+    }
+  },
+  "audit": {
+    "at_us": "9007199314740993",
+    "totals": {
+      "1": 172000000,
+      "2": 172,
+      "3": 10,
+      "4": 12,
+      "5": 7
+    },
+    "commands": 23,
+    "rejected": 3,
+    "entries": 24,
+    "postings": 38,
+    "orders": 4,
+    "fills": 2,
+    "active_orders": 0,
+    "deliveries": 2,
+    "defaults": 0,
+    "voyages": 3,
+    "sponsored": 1,
+    "spent_micro": 1200000,
+    "burned_lots": 24,
+    "burned_mg": 24000000
+  }
+}

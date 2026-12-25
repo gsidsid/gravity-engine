@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "id": "shipyard-catalog",
+  "units": "SI",
+  "credit": {"author":"Gravity Engine", "license":"Local project fixture", "origin":"examples/shipyard/catalog.json"},
+  "environment": {
+    "frame": "cairn.inertial",
+    "epoch_us": "9007199254740993",
+    "primary_radius_m": 6200000,
+    "mu_m3_s2": 398600441800000,
+    "origin_m": [7000000,0,0],
+    "origin_velocity_m_s": [0,7546.053290107542,0]
+  },
+  "parts": [
+    {"kind":"relay","revision":1,"mass_kg":480,
+     "shape":{"type":"box","half_extents_m":[1,0.71,0.7]},
+     "battery_mj":1200000000,"standby_mw":24000,
+     "connectors":[
+       {"id":1,"interface":"ring","at_m":[0,-0.71,0],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":2,"interface":"boom","at_m":[1,0,0],"outward":[1,0,0],"up":[0,1,0]},
+       {"id":3,"interface":"boom","at_m":[-1,0,0],"outward":[-1,0,0],"up":[0,1,0]},
+       {"id":9,"interface":"service","at_m":[0.94,0.71,0.45],"outward":[0,1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"tank","revision":2,"mass_kg":125,
+     "shape":{"type":"cylinder","radius_m":0.6,"half_height_m":0.9},
+     "tank_mg":1125000000,
+     "connectors":[
+       {"id":1,"interface":"ring","at_m":[0,0.9,0],"outward":[0,1,0],"up":[0,0,1]},
+       {"id":2,"interface":"ring","at_m":[0,-0.9,0],"outward":[0,-1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"thruster","revision":1,"mass_kg":185,
+     "shape":{"type":"cylinder","radius_m":0.49,"half_height_m":0.24},
+     "motor":{"id":"coil.1","exhaust_m_s":3290,"flow_mg_s":2250000},
+     "connectors":[{"id":1,"interface":"ring","at_m":[0,0.24,0],"outward":[0,1,0],"up":[0,0,1]}]},
+    {"kind":"boom","revision":1,"mass_kg":14,
+     "shape":{"type":"cylinder","radius_m":0.05,"half_height_m":1.5},
+     "connectors":[
+       {"id":1,"interface":"boom","at_m":[0,1.5,0],"outward":[0,1,0],"up":[0,0,1]},
+       {"id":2,"interface":"sensor","at_m":[0,-1.5,0],"outward":[0,-1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"sensor","revision":1,"mass_kg":11,"standby_mw":3000,
+     "shape":{"type":"sphere","radius_m":0.25},
+     "connectors":[{"id":1,"interface":"sensor","at_m":[0,0.25,0],"outward":[0,1,0],"up":[0,0,1]}]},
+
+    {"kind":"spine","revision":1,"mass_kg":14000,
+     "shape":{"type":"box","half_extents_m":[1.5,9,1.5]},
+     "battery_mj":90000000000,"standby_mw":600000,
+     "connectors":[
+       {"id":1,"interface":"truss","at_m":[0,9,0],"outward":[0,1,0],"up":[0,0,1]},
+       {"id":2,"interface":"truss","at_m":[0,-9,0],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":11,"interface":"truss","at_m":[1.5,3,0],"outward":[1,0,0],"up":[0,1,0]},
+       {"id":12,"interface":"truss","at_m":[-1.5,3,0],"outward":[-1,0,0],"up":[0,1,0]},
+       {"id":13,"interface":"truss","at_m":[0,3,1.5],"outward":[0,0,1],"up":[0,1,0]},
+       {"id":14,"interface":"truss","at_m":[0,3,-1.5],"outward":[0,0,-1],"up":[0,1,0]},
+       {"id":21,"interface":"cargo","at_m":[1.5,-5,0],"outward":[1,0,0],"up":[0,1,0]},
+       {"id":22,"interface":"cargo","at_m":[-1.5,-5,0],"outward":[-1,0,0],"up":[0,1,0]},
+       {"id":23,"interface":"cargo","at_m":[0,-5,1.5],"outward":[0,0,1],"up":[0,1,0]},
+       {"id":24,"interface":"cargo","at_m":[0,-5,-1.5],"outward":[0,0,-1],"up":[0,1,0]}
+     ]},
+    {"kind":"bridge","revision":1,"mass_kg":3200,
+     "shape":{"type":"capsule","half_segment_m":1,"radius_m":1.4},
+     "connectors":[{"id":1,"interface":"truss","at_m":[0,-2.4,0],"outward":[0,-1,0],"up":[0,0,1]}]},
+    {"kind":"drum","revision":1,"mass_kg":1800,
+     "shape":{"type":"cylinder","radius_m":2,"half_height_m":4},
+     "tank_mg":60000000000,
+     "connectors":[{"id":1,"interface":"truss","at_m":[0,0,2],"outward":[0,0,1],"up":[0,1,0]}]},
+    {"kind":"pod","revision":1,"mass_kg":6000,
+     "shape":{"type":"box","half_extents_m":[1.2,2.4,1.2]},
+     "connectors":[{"id":1,"interface":"cargo","at_m":[0,0,1.2],"outward":[0,0,1],"up":[0,1,0]}]},
+    {"kind":"keel","revision":1,"mass_kg":2600,
+     "shape":{"type":"box","half_extents_m":[2.4,0.4,2.4]},
+     "connectors":[
+       {"id":1,"interface":"truss","at_m":[0,0.4,0],"outward":[0,1,0],"up":[0,0,1]},
+       {"id":11,"interface":"truss","at_m":[1.3,-0.4,1.3],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":12,"interface":"truss","at_m":[-1.3,-0.4,1.3],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":13,"interface":"truss","at_m":[-1.3,-0.4,-1.3],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":14,"interface":"truss","at_m":[1.3,-0.4,-1.3],"outward":[0,-1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"engine","revision":1,"mass_kg":900,
+     "shape":{"type":"cylinder","radius_m":0.9,"half_height_m":0.8},
+     "motor":{"id":"torch.4","exhaust_m_s":3900,"flow_mg_s":25000000},
+     "connectors":[{"id":1,"interface":"truss","at_m":[0,0.8,0],"outward":[0,1,0],"up":[0,0,1]}]}
+  ],
+  "assemblies": [
+    {"id":201,"revision":1,"members":[
+      {"id":10,"kind":"relay","revision":1},
+      {"id":20,"kind":"tank","revision":2,"mount":{"parent":{"member":10,"socket":1},"socket":1}},
+      {"id":30,"kind":"thruster","revision":1,"mount":{"parent":{"member":20,"socket":2},"socket":1}},
+      {"id":41,"kind":"boom","revision":1,"mount":{"parent":{"member":10,"socket":2},"socket":1}},
+      {"id":42,"kind":"boom","revision":1,"mount":{"parent":{"member":10,"socket":3},"socket":1}},
+      {"id":51,"kind":"sensor","revision":1,"mount":{"parent":{"member":41,"socket":2},"socket":1}},
+      {"id":52,"kind":"sensor","revision":1,"mount":{"parent":{"member":42,"socket":2},"socket":1}}
+    ],
+    "systems":{"temperature_k":290,"skin_j_k":6000,"core_j_k":24000,"conductance_w_k":45,
+      "radiating_m2":0.2,"failure_k":850,"impulse_limit_ns":120000,"engine_heat_w_per_n":0.2,
+      "effective_tank_radius_m":0.6}},
+    {"id":202,"revision":1,"members":[
+      {"id":10,"kind":"relay","revision":1},
+      {"id":20,"kind":"tank","revision":2,"mount":{"parent":{"member":10,"socket":1},"socket":1}},
+      {"id":21,"kind":"tank","revision":2,"mount":{"parent":{"member":20,"socket":2},"socket":1}},
+      {"id":30,"kind":"thruster","revision":1,"mount":{"parent":{"member":21,"socket":2},"socket":1}}
+    ],
+    "systems":{"temperature_k":290,"skin_j_k":6000,"core_j_k":24000,"conductance_w_k":45,
+      "radiating_m2":0.2,"failure_k":850,"impulse_limit_ns":120000,"engine_heat_w_per_n":0.2,
+      "effective_tank_radius_m":0.6}},
+    {"id":301,"revision":1,"members":[
+      {"id":1,"kind":"spine","revision":1},
+      {"id":2,"kind":"bridge","revision":1,"mount":{"parent":{"member":1,"socket":1},"socket":1}},
+      {"id":3,"kind":"keel","revision":1,"mount":{"parent":{"member":1,"socket":2},"socket":1}},
+      {"id":11,"kind":"drum","revision":1,"mount":{"parent":{"member":1,"socket":11},"socket":1}},
+      {"id":12,"kind":"drum","revision":1,"mount":{"parent":{"member":1,"socket":12},"socket":1}},
+      {"id":13,"kind":"drum","revision":1,"mount":{"parent":{"member":1,"socket":13},"socket":1}},
+      {"id":14,"kind":"drum","revision":1,"mount":{"parent":{"member":1,"socket":14},"socket":1}},
+      {"id":21,"kind":"pod","revision":1,"mount":{"parent":{"member":1,"socket":21},"socket":1}},
+      {"id":22,"kind":"pod","revision":1,"mount":{"parent":{"member":1,"socket":22},"socket":1}},
+      {"id":23,"kind":"pod","revision":1,"mount":{"parent":{"member":1,"socket":23},"socket":1}},
+      {"id":24,"kind":"pod","revision":1,"mount":{"parent":{"member":1,"socket":24},"socket":1}},
+      {"id":31,"kind":"engine","revision":1,"mount":{"parent":{"member":3,"socket":11},"socket":1}},
+      {"id":32,"kind":"engine","revision":1,"mount":{"parent":{"member":3,"socket":12},"socket":1}},
+      {"id":33,"kind":"engine","revision":1,"mount":{"parent":{"member":3,"socket":13},"socket":1}},
+      {"id":34,"kind":"engine","revision":1,"mount":{"parent":{"member":3,"socket":14},"socket":1}}
+    ],
+    "systems":{"temperature_k":290,"skin_j_k":150000,"core_j_k":900000,"conductance_w_k":600,
+      "radiating_m2":6,"failure_k":850,"impulse_limit_ns":9000000,"engine_heat_w_per_n":0.2,
+      "effective_tank_radius_m":4}}
+  ],
+  "instances": [
+    {"entity":"9007199254742001","actor":1,"assembly":201,"revision":1,"offset_m":[0,0,0],
+     "delta_m_s":[0,0,0],"fuel_mg":900000000,"keep_active":true,"beacon_w":2,
+     "contacts":[{"for_entity":"9007199254742002","handle":"12"},{"for_entity":"9007199254743001","handle":"31"}]},
+    {"entity":"9007199254742002","actor":2,"assembly":202,"revision":1,"offset_m":[60,0,0],
+     "delta_m_s":[0,0,0],"fuel_mg":2250000000,"beacon_w":2,
+     "contacts":[{"for_entity":"9007199254742001","handle":"11"},{"for_entity":"9007199254743001","handle":"31"}]},
+    {"entity":"9007199254743001","actor":3,"assembly":301,"revision":1,"offset_m":[-120,0,0],
+     "delta_m_s":[0,0,0],"fuel_mg":180000000000,"keep_active":true,"beacon_w":8,
+     "contacts":[{"for_entity":"9007199254742001","handle":"11"},{"for_entity":"9007199254742002","handle":"12"}]}
+  ],
+  "artwork": [
+    {"part":"relay","asset":"relay-01","sha256":"0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+     "credit":{"author":"Gravity Engine","license":"Local project fixture","origin":"apps/web/scripts/pack.mjs"},
+     "anchors":[{"connector":9,"node":"socket.port-a","position":[0.71,0.45,0.94]}]}
+  ]
+}

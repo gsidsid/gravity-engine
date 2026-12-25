@@ -1,0 +1,349 @@
+{
+  "machine": "arm64",
+  "python": "3.11.13",
+  "numpy": "2.4.4",
+  "scipy": "1.17.1",
+  "entries": {
+    "coated": {
+      "reference": {
+        "state": [
+          6315700.440424795,
+          1006883.1040298553,
+          -514.4993955951613,
+          1501.9890735193082,
+          1233.0855610860626,
+          322.782496569566,
+          58.387166192573,
+          305924665.5603878,
+          26316870.114757396
+        ],
+        "peak_skin_k": 1250.0,
+        "events_s": {
+          "ablation_began": 61.2750997168821
+        }
+      },
+      "computed": {
+        "60": {
+          "errors": {
+            "position_m": 7.715898485927947e-05,
+            "velocity_m_s": 1.0189938448535365e-06,
+            "skin_k": 7.87313683758839e-06,
+            "peak_skin_k": 0.0,
+            "core_k": 1.2359976153675234e-08,
+            "remaining_kg": 1.1794078602633817e-08,
+            "heat_relative": 1.1371281694039226e-10,
+            "event_us": 0.28311789179724656,
+            "energy_residual_j": 4.336237907409668e-06
+          },
+          "event_times_s": {
+            "ablation_began": 61.275099999999995
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 70414.22996766279,
+            "aerodynamic_w": 5606823.221602267,
+            "skin_k": 1250.0,
+            "core_k": 322.78249658192595,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 9601,
+            "contact_steps": 0,
+            "trial_steps": 9615
+          },
+          "heat_j": 305924665.5951753
+        },
+        "120": {
+          "errors": {
+            "position_m": 2.9471536316001355e-06,
+            "velocity_m_s": 7.993957112533235e-08,
+            "skin_k": 1.223446133735706e-06,
+            "peak_skin_k": 0.0,
+            "core_k": 2.6165594135818537e-09,
+            "remaining_kg": 1.6535182112420443e-09,
+            "heat_relative": 2.8353319692087098e-11,
+            "event_us": 0.28311789179724656,
+            "energy_residual_j": 1.862645149230957e-06
+          },
+          "event_times_s": {
+            "ablation_began": 61.275099999999995
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 70414.22968462155,
+            "aerodynamic_w": 5606823.115720992,
+            "skin_k": 1250.0,
+            "core_k": 322.7824965669494,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 19201,
+            "contact_steps": 0,
+            "trial_steps": 19214
+          },
+          "heat_j": 305924665.5517138
+        },
+        "240": {
+          "errors": {
+            "position_m": 3.9647334259877725e-06,
+            "velocity_m_s": 1.736861706935078e-08,
+            "skin_k": 2.0315269466664176e-07,
+            "peak_skin_k": 0.0,
+            "core_k": 1.3068301996099763e-10,
+            "remaining_kg": 5.586571205640212e-10,
+            "heat_relative": 8.121503469737945e-12,
+            "event_us": 0.28311789179724656,
+            "energy_residual_j": 5.207955837249756e-06
+          },
+          "event_times_s": {
+            "ablation_began": 61.275099999999995
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 70414.22969923967,
+            "aerodynamic_w": 5606823.032172328,
+            "skin_k": 1250.0,
+            "core_k": 322.7824965694353,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 38401,
+            "contact_steps": 0,
+            "trial_steps": 38413
+          },
+          "heat_j": 305924665.56287235
+        }
+      }
+    },
+    "bare": {
+      "reference": {
+        "state": [
+          6316281.40129193,
+          1004253.8816528141,
+          -511.1095896747633,
+          1487.098450158065,
+          1488.180122585473,
+          349.6126666403991,
+          0.0,
+          299412632.26383775,
+          271884123.3932595
+        ],
+        "peak_skin_k": 2691.986078952086,
+        "events_s": {
+          "thermal_limit": 73.36987307032207
+        }
+      },
+      "computed": {
+        "60": {
+          "errors": {
+            "position_m": 0.0001264616087469651,
+            "velocity_m_s": 1.6593194954917292e-07,
+            "skin_k": 5.494468950928422e-07,
+            "peak_skin_k": 4.939020982419606e-06,
+            "core_k": 7.597861895192182e-09,
+            "remaining_kg": 0.0,
+            "heat_relative": 1.8508417021223522e-10,
+            "event_us": 0.9296779239775788,
+            "energy_residual_j": 7.599592208862305e-07
+          },
+          "event_times_s": {
+            "thermal_limit": 73.369874
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67282.90869167726,
+            "aerodynamic_w": 5470545.199304271,
+            "skin_k": 2691.986074013065,
+            "core_k": 349.6126666328012,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 9601,
+            "contact_steps": 0,
+            "trial_steps": 9615
+          },
+          "heat_j": 299412632.20842123
+        },
+        "120": {
+          "errors": {
+            "position_m": 2.5910475301556513e-06,
+            "velocity_m_s": 3.132746217642416e-08,
+            "skin_k": 2.5379677026649006e-08,
+            "peak_skin_k": 4.348136371845612e-06,
+            "core_k": 1.5734826774860267e-09,
+            "remaining_kg": 0.0,
+            "heat_relative": 2.6253776930218464e-11,
+            "event_us": 0.9296779239775788,
+            "energy_residual_j": 2.037733793258667e-06
+          },
+          "event_times_s": {
+            "thermal_limit": 73.369874
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67282.90814481374,
+            "aerodynamic_w": 5470545.022219116,
+            "skin_k": 2691.9860746039494,
+            "core_k": 349.6126666388256,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 19201,
+            "contact_steps": 0,
+            "trial_steps": 19214
+          },
+          "heat_j": 299412632.25597703
+        },
+        "240": {
+          "errors": {
+            "position_m": 6.64304511278102e-06,
+            "velocity_m_s": 3.03722275482004e-08,
+            "skin_k": 2.2609128791373223e-08,
+            "peak_skin_k": 8.246502602560213e-06,
+            "core_k": 9.804921319300774e-10,
+            "remaining_kg": 0.0,
+            "heat_relative": 2.8839153287663066e-11,
+            "event_us": 0.9296779239775788,
+            "energy_residual_j": 6.556510925292969e-07
+          },
+          "event_times_s": {
+            "thermal_limit": 73.369874
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67282.90778781952,
+            "aerodynamic_w": 5470544.927331872,
+            "skin_k": 2691.9860871985884,
+            "core_k": 349.6126666413796,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 38401,
+            "contact_steps": 0,
+            "trial_steps": 38413
+          },
+          "heat_j": 299412632.27247256
+        }
+      }
+    },
+    "thin": {
+      "reference": {
+        "state": [
+          6316280.973345019,
+          1004256.8514204571,
+          -511.1103598584346,
+          1487.1021914943842,
+          1488.131214043569,
+          346.3078214204245,
+          -1.9949319973733282e-16,
+          299418229.0273156,
+          248221085.03248894
+        ],
+        "peak_skin_k": 2691.979522827949,
+        "events_s": {
+          "ablation_began": 61.27759482138263,
+          "coating_exhausted": 78.76651399701453,
+          "thermal_limit": 83.82439760871132
+        }
+      },
+      "computed": {
+        "60": {
+          "errors": {
+            "position_m": 0.00012376487453107828,
+            "velocity_m_s": 1.5724347945005377e-07,
+            "skin_k": 5.513302312465385e-07,
+            "peak_skin_k": 3.257433490944095e-06,
+            "core_k": 6.126128937467001e-09,
+            "remaining_kg": 1.9949319973733282e-16,
+            "heat_relative": 1.89305460196465e-10,
+            "event_us": 0.39128867967974656,
+            "energy_residual_j": 4.544854164123535e-07
+          },
+          "event_times_s": {
+            "ablation_began": 61.277595,
+            "coating_exhausted": 78.766514,
+            "thermal_limit": 83.824398
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67283.25257191148,
+            "aerodynamic_w": 5470660.081536366,
+            "skin_k": 2691.9795195705155,
+            "core_k": 346.30782141429836,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 9603,
+            "contact_steps": 0,
+            "trial_steps": 9645
+          },
+          "heat_j": 299418228.9706341
+        },
+        "120": {
+          "errors": {
+            "position_m": 1.9137092648445547e-06,
+            "velocity_m_s": 3.745512277233201e-08,
+            "skin_k": 2.8870317692053504e-08,
+            "peak_skin_k": 2.755811692622956e-06,
+            "core_k": 1.5124896890483797e-09,
+            "remaining_kg": 1.9949319973733282e-16,
+            "heat_relative": 2.5906388145813253e-11,
+            "event_us": 1.0029854706772312,
+            "energy_residual_j": 2.2798776626586914e-06
+          },
+          "event_times_s": {
+            "ablation_began": 61.277595,
+            "coating_exhausted": 78.766515,
+            "thermal_limit": 83.824398
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67283.2522531483,
+            "aerodynamic_w": 5470659.885719245,
+            "skin_k": 2691.9795200721373,
+            "core_k": 346.307821418912,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 19203,
+            "contact_steps": 0,
+            "trial_steps": 19242
+          },
+          "heat_j": 299418229.0195588
+        },
+        "240": {
+          "errors": {
+            "position_m": 5.22345743802031e-06,
+            "velocity_m_s": 1.9852225418125255e-08,
+            "skin_k": 2.1476580513990484e-08,
+            "peak_skin_k": 2.847376890713349e-06,
+            "core_k": 1.0143139661522582e-09,
+            "remaining_kg": 1.9949319973733282e-16,
+            "heat_relative": 2.687583489091594e-11,
+            "event_us": 0.39128867967974656,
+            "energy_residual_j": 2.253800630569458e-06
+          },
+          "event_times_s": {
+            "ablation_began": 61.277595,
+            "coating_exhausted": 78.766514,
+            "thermal_limit": 83.824398
+          },
+          "maximum": {
+            "altitude_m": 115000.0,
+            "dynamic_pressure_pa": 67283.25177818199,
+            "aerodynamic_w": 5470659.800105324,
+            "skin_k": 2691.979519980572,
+            "core_k": 346.3078214214388,
+            "spin_rad_s": 0.0,
+            "impulse_ns": 0.0,
+            "penetration_m": 0.0,
+            "smooth_steps": 38403,
+            "contact_steps": 0,
+            "trial_steps": 38439
+          },
+          "heat_j": 299418229.0353627
+        }
+      }
+    }
+  }
+}

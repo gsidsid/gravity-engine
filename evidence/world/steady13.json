@@ -1,0 +1,506 @@
+{
+  "aggregate": {
+    "after": 600,
+    "checkpoint_us": {
+      "max": 33132,
+      "min": 18446,
+      "n": 5,
+      "p50": 24872,
+      "p95": 33132,
+      "p99": 33132
+    },
+    "lag_us": {
+      "max": 214202,
+      "min": 3902,
+      "n": 9000,
+      "p50": 8243,
+      "p95": 11328,
+      "p99": 74917
+    },
+    "pack_us": {
+      "max": 89939,
+      "min": 35220,
+      "n": 5,
+      "p50": 57833,
+      "p95": 89939,
+      "p99": 89939
+    },
+    "queue_us": {
+      "max": 155771,
+      "min": 17,
+      "n": 24496,
+      "p50": 8901,
+      "p95": 12573,
+      "p99": 15083
+    },
+    "sessions": {
+      "max": 32,
+      "min": 24,
+      "n": 9000,
+      "p50": 32,
+      "p95": 32,
+      "p99": 32
+    },
+    "simulation_us": {
+      "max": 98057,
+      "min": 3123,
+      "n": 9000,
+      "p50": 5467,
+      "p95": 7304,
+      "p99": 8495
+    },
+    "sql_us": {
+      "max": 107630,
+      "min": 200,
+      "n": 9000,
+      "p50": 630,
+      "p95": 1272,
+      "p99": 4484
+    },
+    "through": 9600
+  },
+  "bounded": {
+    "inbound": {
+      "max": 32,
+      "mean": 17.706,
+      "min": 14,
+      "p50": 15,
+      "p95": 32,
+      "p99": 32
+    },
+    "leases": {
+      "max": 32,
+      "mean": 30.118,
+      "min": 0,
+      "p50": 32,
+      "p95": 32,
+      "p99": 32
+    },
+    "recent_events": {
+      "max": 316,
+      "mean": 171.412,
+      "min": 32,
+      "p50": 160,
+      "p95": 316,
+      "p99": 316
+    },
+    "subscribers": {
+      "max": 33,
+      "mean": 31.118,
+      "min": 1,
+      "p50": 33,
+      "p95": 33,
+      "p99": 33
+    }
+  },
+  "counters": {
+    "bytes": 294259838,
+    "closed": 158,
+    "commands": 158,
+    "delivered": 316,
+    "event_bytes": 8225,
+    "events": 316,
+    "frames": 108568,
+    "joins": 158,
+    "keyframes": 2816,
+    "omitted": 0,
+    "packed": 9000,
+    "rejected": 0,
+    "retries": 0,
+    "samples": 25560,
+    "sent_events": 284
+  },
+  "database": {
+    "archive": 2686976,
+    "checkpoint": 9000,
+    "checkpoints": 3,
+    "commands": 158,
+    "commit": "on",
+    "connections": 1,
+    "db": 14946787,
+    "deliveries": 316,
+    "events": 316,
+    "fsync": "on",
+    "journal": 2703360,
+    "queued": 0,
+    "spans": 5,
+    "staged": 720,
+    "tick": 9720,
+    "wal": 19046486
+  },
+  "evidence_sha256": {
+    "clients.ndjson": "592198d421d00577b3207fbe406a1c81e816685f25350096f53a96368dce5734",
+    "memory.ndjson": "f949824e2b20c73e9266fcf490a1dd6fa9ee2e57f9dd358b36158ff56f1909b9",
+    "server.ndjson": "10b94ce3bc50ffba008241d6d56556547368959aad39b9dfe1a831f3469ff4fd"
+  },
+  "finished": "2026-12-25T03:11:36.717423+00:00",
+  "footprint": {
+    "clients": {
+      "cpu_percent": {
+        "max": 4.9,
+        "mean": 3.275,
+        "min": 0.0,
+        "p50": 3.4,
+        "p95": 4.9,
+        "p99": 4.9
+      },
+      "first_quarter_rss_kib": {
+        "max": 14656,
+        "mean": 10644,
+        "min": 32,
+        "p50": 13760,
+        "p95": 14656,
+        "p99": 14656
+      },
+      "last_quarter_rss_kib": {
+        "max": 15168,
+        "mean": 14676,
+        "min": 14416,
+        "p50": 14560,
+        "p95": 15168,
+        "p99": 15168
+      },
+      "rss_kib": {
+        "max": 16336,
+        "mean": 14112,
+        "min": 32,
+        "p50": 14912,
+        "p95": 16336,
+        "p99": 16336
+      }
+    },
+    "host": {
+      "cpu_percent": {
+        "max": 49.8,
+        "mean": 38.987,
+        "min": 1.6,
+        "p50": 41.6,
+        "p95": 49.8,
+        "p99": 49.8
+      },
+      "first_quarter_rss_kib": {
+        "max": 52784,
+        "mean": 34088,
+        "min": 19984,
+        "p50": 29152,
+        "p95": 52784,
+        "p99": 52784
+      },
+      "last_quarter_rss_kib": {
+        "max": 64144,
+        "mean": 57120,
+        "min": 47920,
+        "p50": 56672,
+        "p95": 64144,
+        "p99": 64144
+      },
+      "rss_kib": {
+        "max": 68416,
+        "mean": 53530,
+        "min": 19984,
+        "p50": 56624,
+        "p95": 68416,
+        "p99": 68416
+      }
+    }
+  },
+  "initial": {
+    "active": 24,
+    "contacts": 0,
+    "entities": 32,
+    "fuel": {
+      "initial_mg": "1280000000",
+      "remaining_mg": "1280000000",
+      "spent_mg": "0"
+    },
+    "members": 1024,
+    "power": {
+      "initial_mj": "3200000000000",
+      "remaining_mj": "3200000000000",
+      "spent_mj": "0"
+    },
+    "promotions": 24,
+    "retirements": 0,
+    "survey": {
+      "activations": 0,
+      "comparisons": 0,
+      "pulses": 200,
+      "quiet": 2000,
+      "refreshes": 0
+    }
+  },
+  "live_wall_s": 162.407,
+  "observers": {
+    "active_frames": {
+      "max": 3390,
+      "mean": 2540.719,
+      "min": 0,
+      "p50": 3387,
+      "p95": 3390,
+      "p99": 3390
+    },
+    "controls": {
+      "max": 799,
+      "mean": 798.75,
+      "min": 798,
+      "p50": 799,
+      "p95": 799,
+      "p99": 799
+    },
+    "down_kib_s": {
+      "max": 56.259,
+      "mean": 56.208,
+      "min": 56.141,
+      "p50": 56.207,
+      "p95": 56.243,
+      "p99": 56.259
+    },
+    "gaps": {
+      "max": 0,
+      "mean": 0,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    },
+    "observed": {
+      "max": 799,
+      "mean": 798.75,
+      "min": 798,
+      "p50": 799,
+      "p95": 799,
+      "p99": 799
+    },
+    "peak_join_us": {
+      "max": 236434,
+      "mean": 98641.25,
+      "min": 90632,
+      "p50": 91987,
+      "p95": 142199,
+      "p99": 236434
+    },
+    "peak_pause_us": {
+      "max": 236735,
+      "mean": 220333.344,
+      "min": 219176,
+      "p50": 219805,
+      "p95": 220588,
+      "p99": 236735
+    },
+    "peak_tick_gap": {
+      "max": 7,
+      "mean": 4.594,
+      "min": 3,
+      "p50": 4,
+      "p95": 6,
+      "p99": 7
+    },
+    "sessions": {
+      "max": 5,
+      "mean": 4.938,
+      "min": 4,
+      "p50": 5,
+      "p95": 5,
+      "p99": 5
+    },
+    "snapshots": {
+      "max": 3391,
+      "mean": 3387.812,
+      "min": 3384,
+      "p50": 3388,
+      "p95": 3390,
+      "p99": 3391
+    },
+    "spent_mg": {
+      "max": 3200,
+      "mean": 685.375,
+      "min": 0,
+      "p50": 0,
+      "p95": 3200,
+      "p99": 3200
+    },
+    "watchdogs": {
+      "max": 0,
+      "mean": 0,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "p99": 0
+    }
+  },
+  "peak_pending": 2745,
+  "provenance": {
+    "binaries": {
+      "gravity-load": "7197144dfffe0881950fa585c7ade7ed91f2a13ca01f1c706b664fa543b9ba1e",
+      "gravity-universe": "f0d33cf0da1fb58adeb5a42e8e48d7c1957e105bcf61e80c73496464f41348c3"
+    },
+    "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+    "cores": 8,
+    "inputs": [
+      ".cargo/config.toml",
+      "Cargo.lock",
+      "Cargo.toml",
+      "apps/universe/Cargo.toml",
+      "apps/universe/build.rs",
+      "apps/universe/proto/operations.proto",
+      "apps/universe/src/bin/load.rs",
+      "apps/universe/src/lib.rs",
+      "apps/universe/src/main.rs",
+      "apps/universe/src/physical.rs",
+      "apps/universe/src/pilot.rs",
+      "crates/assembly/Cargo.toml",
+      "crates/assembly/src/hardware.rs",
+      "crates/assembly/src/lib.rs",
+      "crates/authority/Cargo.toml",
+      "crates/authority/src/lib.rs",
+      "crates/contact/Cargo.toml",
+      "crates/contact/src/lib.rs",
+      "crates/contact/src/query.rs",
+      "crates/contact/src/rigid.rs",
+      "crates/content/Cargo.toml",
+      "crates/content/src/lib.rs",
+      "crates/coupling/Cargo.toml",
+      "crates/coupling/src/lib.rs",
+      "crates/coupling/src/manifest.rs",
+      "crates/coupling/src/rig.rs",
+      "crates/coupling/src/traffic.rs",
+      "crates/dynamics/Cargo.toml",
+      "crates/dynamics/src/bin/flight.rs",
+      "crates/dynamics/src/encounters.rs",
+      "crates/dynamics/src/encounters/index.rs",
+      "crates/dynamics/src/encounters/rolling.rs",
+      "crates/dynamics/src/flight.rs",
+      "crates/dynamics/src/lib.rs",
+      "crates/environment/Cargo.toml",
+      "crates/environment/src/column.rs",
+      "crates/environment/src/facets.rs",
+      "crates/environment/src/handoff.rs",
+      "crates/environment/src/lib.rs",
+      "crates/environment/src/terrain.rs",
+      "crates/fleet/Cargo.toml",
+      "crates/fleet/src/lib.rs",
+      "crates/flight/Cargo.toml",
+      "crates/flight/src/lib.rs",
+      "crates/networks/Cargo.toml",
+      "crates/networks/src/lib.rs",
+      "crates/regions/Cargo.toml",
+      "crates/regions/src/lib.rs",
+      "crates/regions/src/sensing.rs",
+      "crates/runtime/Cargo.toml",
+      "crates/runtime/src/lib.rs",
+      "crates/spatial/Cargo.toml",
+      "crates/spatial/src/lib.rs",
+      "crates/store/Cargo.toml",
+      "crates/store/build.rs",
+      "crates/store/migrations/0001_history.sql",
+      "crates/store/migrations/0002_retention.sql",
+      "crates/store/migrations/0003_archive.sql",
+      "crates/store/src/lib.rs",
+      "crates/store/src/maintenance.rs",
+      "crates/store/src/replay.rs",
+      "crates/transport/Cargo.toml",
+      "crates/transport/build.rs",
+      "crates/transport/proto/session.proto",
+      "crates/transport/src/client.rs",
+      "crates/transport/src/lib.rs",
+      "crates/transport/src/replication.rs",
+      "crates/transport/src/server.rs",
+      "crates/transport/src/server/stream.rs",
+      "crates/transport/src/server/writer.rs",
+      "crates/workshop/Cargo.toml",
+      "crates/workshop/src/compile.rs",
+      "crates/workshop/src/lib.rs",
+      "crates/workshop/src/main.rs",
+      "crates/workshop/src/pack.rs",
+      "examples/orbital/contracts/flight.v1.proto"
+    ],
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "postgres": "postgres (PostgreSQL) 16.8 (Homebrew)",
+    "source": "726c611f6e221f1f0057f7f22930fe30761d2b12e42fca74abee756728abad72",
+    "source_archive": "cacd6108a99e53d88a3302266e110f15adb9c65488ef670c46d64d8ad627d768",
+    "source_files": 76
+  },
+  "replay_hz": 180.24,
+  "started": "2026-12-25T03:07:56.272292+00:00",
+  "verified": {
+    "balance": {
+      "active": 24,
+      "contacts": 0,
+      "entities": 32,
+      "fuel": {
+        "initial_mg": "1280000000",
+        "remaining_mg": "1279978068",
+        "spent_mg": "21932"
+      },
+      "members": 1024,
+      "power": {
+        "initial_mj": "3200000000000",
+        "remaining_mj": "3199896320000",
+        "spent_mj": "103680000"
+      },
+      "promotions": 24,
+      "retirements": 0,
+      "survey": {
+        "activations": 66080,
+        "comparisons": 99041,
+        "pulses": 200,
+        "quiet": 2000,
+        "refreshes": 395730
+      }
+    },
+    "history": {
+      "actions": 158,
+      "at_us": 9007199416740993,
+      "checkpoint": 9000,
+      "digest": [
+        87,
+        134,
+        193,
+        239,
+        143,
+        214,
+        168,
+        12,
+        182,
+        196,
+        178,
+        113,
+        215,
+        214,
+        21,
+        145,
+        21,
+        115,
+        75,
+        180,
+        52,
+        58,
+        79,
+        176,
+        183,
+        108,
+        5,
+        74,
+        237,
+        106,
+        209,
+        44
+      ],
+      "events": 316,
+      "fence": 1,
+      "replayed": 9720,
+      "tick": 9720
+    }
+  },
+  "verify_seconds": 53.929,
+  "wal_bytes_delta": 13756268,
+  "workload": {
+    "actors": 32,
+    "churn": 40,
+    "profile": "mixed",
+    "reserve_mib": 512,
+    "sample": 10,
+    "seconds": 150,
+    "warm": 10
+  }
+}

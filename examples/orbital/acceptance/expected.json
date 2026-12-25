@@ -1,0 +1,401 @@
+[
+    {
+        "id": "nominal",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "capture",
+                "FINISHED",
+                "9007199882634501"
+            ]
+        ],
+        "propellant_mg": "6752530",
+        "r_m": [
+            -191950.00133925813,
+            0.002646307903445333,
+            0
+        ],
+        "v_m_s": [
+            -1.1251476741767907e-05,
+            -721.6878373719921,
+            0
+        ]
+    },
+    {
+        "id": "three-drums",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "capture",
+                "FINISHED",
+                "9007199882634501"
+            ]
+        ],
+        "propellant_mg": "6752530",
+        "r_m": [
+            -175484.13671127066,
+            -27622.480431654632,
+            0
+        ],
+        "v_m_s": [
+            128.1757771827343,
+            -744.4182983287224,
+            0
+        ]
+    },
+    {
+        "id": "lost-12kg",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "leak",
+                "LOSS",
+                "9007199555740993"
+            ],
+            [
+                "capture",
+                "SKIPPED_FUEL",
+                "9007199878370265"
+            ]
+        ],
+        "propellant_mg": "37394890",
+        "r_m": [
+            -191952.48446013324,
+            171.10819029724007,
+            0
+        ],
+        "v_m_s": [
+            -1.1712616855200366,
+            -640.9857556126816,
+            0
+        ]
+    },
+    {
+        "id": "coast-restart-and-hit",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "leak",
+                "LOSS",
+                "9007199555740993"
+            ],
+            [
+                "capture",
+                "SKIPPED_FUEL",
+                "9007199878370265"
+            ]
+        ],
+        "propellant_mg": "37394890",
+        "r_m": [
+            -191952.48446013336,
+            171.10819029755112,
+            0
+        ],
+        "v_m_s": [
+            -1.1712616855213938,
+            -640.9857556126813,
+            0
+        ]
+    },
+    {
+        "id": "first-burn-restart",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "capture",
+                "FINISHED",
+                "9007199882634501"
+            ]
+        ],
+        "propellant_mg": "6752530",
+        "r_m": [
+            -191950.00133925644,
+            0.002646304954296852,
+            0
+        ],
+        "v_m_s": [
+            -1.1251463152527064e-05,
+            -721.6878373719967,
+            0
+        ]
+    },
+    {
+        "id": "second-burn-restart",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "capture",
+                "FINISHED",
+                "9007199882634501"
+            ]
+        ],
+        "propellant_mg": "6752530",
+        "r_m": [
+            -191950.00133925804,
+            0.0026463079042987614,
+            0
+        ],
+        "v_m_s": [
+            -1.1251476746931745e-05,
+            -721.6878373719919,
+            0
+        ]
+    },
+    {
+        "id": "hit-at-ignition",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "leak",
+                "LOSS",
+                "9007199878370265"
+            ],
+            [
+                "capture",
+                "SKIPPED_FUEL",
+                "9007199878370265"
+            ]
+        ],
+        "propellant_mg": "37394890",
+        "r_m": [
+            -191952.48446013322,
+            171.10819029733102,
+            0
+        ],
+        "v_m_s": [
+            -1.1712616855203297,
+            -640.9857556126816,
+            0
+        ]
+    },
+    {
+        "id": "hit-during-capture",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "leak",
+                "LOSS",
+                "9007199879370265"
+            ],
+            [
+                "capture",
+                "INTERRUPTED",
+                "9007199882109754"
+            ]
+        ],
+        "propellant_mg": "0",
+        "r_m": [
+            -191950.0260886696,
+            1.7082677297209443,
+            0
+        ],
+        "v_m_s": [
+            -0.13905283306405836,
+            -712.1059191614746,
+            0
+        ]
+    },
+    {
+        "id": "hit-during-capture-restart",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "IGNITED",
+                "9007199878370265"
+            ],
+            [
+                "leak",
+                "LOSS",
+                "9007199879370265"
+            ],
+            [
+                "capture",
+                "INTERRUPTED",
+                "9007199882109754"
+            ]
+        ],
+        "propellant_mg": "0",
+        "r_m": [
+            -191950.0260886696,
+            1.7082677297212285,
+            0
+        ],
+        "v_m_s": [
+            -0.1390528330640579,
+            -712.1059191614745,
+            0
+        ]
+    },
+    {
+        "id": "hold-7kg",
+        "status": "SCHEDULED",
+        "events": [
+            [
+                "injection",
+                "IGNITED",
+                "9007199255740993"
+            ],
+            [
+                "injection",
+                "FINISHED",
+                "9007199265801504"
+            ],
+            [
+                "capture",
+                "SKIPPED_FUEL",
+                "9007199878370265"
+            ]
+        ],
+        "propellant_mg": "49394890",
+        "r_m": [
+            -191952.48446013322,
+            171.10819029733102,
+            0
+        ],
+        "v_m_s": [
+            -1.1712616855203297,
+            -640.9857556126816,
+            0
+        ]
+    },
+    {
+        "id": "wrong-epoch",
+        "status": "STALE_OWNER"
+    },
+    {
+        "id": "expired",
+        "status": "EXPIRED"
+    },
+    {
+        "id": "too-late",
+        "status": "TOO_LATE"
+    },
+    {
+        "id": "overlap",
+        "status": "OVERLAP"
+    },
+    {
+        "id": "zero-axis",
+        "status": "BAD_AXIS"
+    },
+    {
+        "id": "imprecise-clock",
+        "status": "MALFORMED"
+    }
+]

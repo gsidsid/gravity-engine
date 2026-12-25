@@ -1,0 +1,74 @@
+{
+  "status": "paused",
+  "observation": "A 500 ms safety threshold was exceeded after the first sample during concurrent development. No cause was isolated. The attempt did not reach its measured window or replay. The same frozen build was selected for the retry.",
+  "source": "011e0da5bbf53301d8c779bee8033f6a18f225bafe3a7dca031bf96ba47e383f",
+  "stop_reason": "Error: safe frontier lag exceeded, writer paused",
+  "started": "2026-12-25T03:15:57.596543+00:00",
+  "last_full_sample": {
+    "bytes": 51486052,
+    "checkpoint_us": {
+      "max": 30726,
+      "n": 1,
+      "p50": 30726,
+      "p95": 30726,
+      "p99": 30726
+    },
+    "closed": 0,
+    "commands": 32,
+    "delivered": 32,
+    "event_bytes": 1079,
+    "events": 32,
+    "frames": 19005,
+    "joins": 32,
+    "keyframes": 480,
+    "lag_us": {
+      "max": 253682,
+      "n": 1800,
+      "p50": 7585,
+      "p95": 26831,
+      "p99": 176255
+    },
+    "max_pending": 2744,
+    "omitted": 0,
+    "pack_us": {
+      "max": 47007,
+      "n": 1,
+      "p50": 47007,
+      "p95": 47007,
+      "p99": 47007
+    },
+    "packed": 1800,
+    "queue_us": {
+      "max": 49497,
+      "n": 4832,
+      "p50": 9055,
+      "p95": 10472,
+      "p99": 14842
+    },
+    "rejected": 0,
+    "retries": 0,
+    "samples": 4736,
+    "sent_events": 32,
+    "sessions": 32,
+    "simulation_us": {
+      "max": 94064,
+      "n": 1800,
+      "p50": 5375,
+      "p95": 7062,
+      "p99": 10541
+    },
+    "sql_us": {
+      "max": 85410,
+      "n": 1800,
+      "p50": 670,
+      "p95": 1179,
+      "p99": 11492
+    },
+    "tick": 1800
+  },
+  "digest": {
+    "server.ndjson": "4c4c67dca857b5e2358c5e31b4dc14aaa810b910d678d6c778618e6b5ed19c9d",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "00fc4e2aa7e2b4378be49e5360e24086ee28aa04446345911a1d44f583e5a217"
+  }
+}

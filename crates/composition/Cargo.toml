@@ -1,0 +1,22 @@
+[package]
+name = "gravity-composition"
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-runtime.workspace = true
+bevy_ecs.workspace = true
+# Refusals name the system and the data. Bevy drops those names without this.
+bevy_utils = {version="=0.17.3",default-features=false,features=["debug"]}
+bevy_app = {version="=0.17.3",default-features=false,features=["std"]}
+schemars="1.2"
+serde.workspace = true
+serde_json = {workspace=true,features=["float_roundtrip"]}
+serde_path_to_error = "0.1"
+gravity-content={path="../content"}
+sha2="0.10"
+
+[dev-dependencies]
+proptest={version="1",default-features=false,features=["std"]}

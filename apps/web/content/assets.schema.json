@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Gravity local presentation sources",
+  "type": "object",
+  "required": ["schema", "unit", "basis", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 2 },
+    "unit": { "const": "m" },
+    "basis": { "const": "RH +Y up +Z forward" },
+    "workshop": { "type": "string", "maxLength": 256, "pattern": "\\.json$" },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": { "$ref": "#/definitions/model" }
+    }
+  },
+  "definitions": {
+    "id": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$" },
+    "label": { "type": "string", "maxLength": 256, "pattern": "\\S" },
+    "credit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["author", "origin", "license"],
+      "properties": {
+        "author": { "$ref": "#/definitions/label" },
+        "origin": { "$ref": "#/definitions/label" },
+        "license": { "$ref": "#/definitions/label" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "credit", "sockets"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "source": { "type": "string", "maxLength": 256, "pattern": "\\.glb$" },
+        "credit": { "$ref": "#/definitions/credit" },
+        "fallback": { "$ref": "#/definitions/id" },
+        "sockets": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["node", "outward", "up"],
+            "properties": {
+              "node": { "$ref": "#/definitions/label" },
+              "outward": { "enum": ["+X", "+Y", "+Z", "-X", "-Y", "-Z"] },
+              "up": { "enum": ["+X", "+Y", "+Z", "-X", "-Y", "-Z"] }
+            }
+          }
+        },
+        "prune": { "type": "boolean" },
+        "colors": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["material", "rgba"],
+            "properties": {
+              "material": { "$ref": "#/definitions/label" },
+              "rgba": {
+                "type": "array",
+                "minItems": 4,
+                "maxItems": 4,
+                "items": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

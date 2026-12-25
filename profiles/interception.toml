@@ -1,0 +1,14 @@
+version = 1
+summary = "Evaluate a time-bounded encounter with a moving defender and physical consequences."
+package = "gravity-interception"
+kind = "bin"
+target = "gravity-interception"
+features = []
+fixture = "examples/interception/engagement.json"
+docs = "docs/cosmos.md"
+request = "gravity_interception::Scenario"
+report = "gravity_interception::Report"
+edit = ["epoch_us", "latency_ms", "seeker_work", "defender_work", "sweep_work", "evasive_burn", "reacquire", "point_defense", "optical_screen", "seeker_fuel_mg", "defender_fuel_mg"]
+observe = ["outcome", "decisions", "burns", "contact", "component", "work", "recording_sha256"]
+units = ["us", "ms", "mg", "J", "m"]
+events = "burns"

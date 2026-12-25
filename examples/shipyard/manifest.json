@@ -1,0 +1,28 @@
+{
+  "ships": {
+    "survey": {
+      "assembly": 201, "actor": 1,
+      "dry_kg": 840, "thrust_n": 7402.5, "capacity_mg": 1125000000,
+      "engines": {"thruster": 1}, "tanks": {"tank": 1},
+      "held": {"propellant_mg": 900000000, "battery_mj": 1200000000, "cargo_kg": {}}
+    },
+    "survey long range": {
+      "assembly": 202, "actor": 2,
+      "dry_kg": 915, "thrust_n": 7402.5, "capacity_mg": 2250000000,
+      "engines": {"thruster": 1}, "tanks": {"tank": 2},
+      "held": {"propellant_mg": 2250000000, "battery_mj": 1200000000, "cargo_kg": {}}
+    },
+    "freighter": {
+      "assembly": 301, "actor": 3,
+      "dry_kg": 54600, "thrust_n": 390000, "capacity_mg": 240000000000,
+      "engines": {"engine": 4}, "tanks": {"drum": 4},
+      "held": {"propellant_mg": 180000000000, "battery_mj": 90000000000, "cargo_kg": {"pod": 24000}}
+    }
+  },
+  "tuned": {
+    "freighter": {
+      "dry_kg": 36600, "thrust_n": 312000,
+      "held": {"propellant_mg": 120000000000, "battery_mj": 90000000000, "cargo_kg": {"pod": 6000}}
+    }
+  }
+}

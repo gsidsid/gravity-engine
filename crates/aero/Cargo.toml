@@ -1,0 +1,21 @@
+[package]
+name = "gravity-aero"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-runtime.workspace = true
+gravity-environment = { path = "../environment" }
+gravity-assembly = { path = "../assembly" }
+gravity-contact = { path = "../contact" }
+gravity-dynamics = { path = "../dynamics" }
+gravity-spatial = { path = "../spatial" }
+gravity-flight = { path = "../flight" }
+nalgebra.workspace = true
+rapier3d-f64.workspace = true
+ode_solvers = "0.5.0"
+serde.workspace = true
+serde_json.workspace = true
+bincode.workspace = true

@@ -1,0 +1,43 @@
+{
+  "id": "nacre-kite-v1",
+  "release_us": "9007199255740993",
+  "admission_us": "9007199254740993",
+  "stop_us": "9007199882634501",
+  "rtt_us": "50000",
+  "mu_m3_s2": 100000000000,
+  "radius_m": 100000,
+  "atmosphere_top_m": 15000,
+  "frame_id": "nacre-inertial",
+  "r_m": [
+    125000,
+    0,
+    0
+  ],
+  "v_m_s": [
+    0,
+    804.4212378354996,
+    0
+  ],
+  "hull_kg": 1000,
+  "drum_count": 2,
+  "drum_mass_kg": 120,
+  "propellant_mg": "150000000",
+  "thrust_N": 24000,
+  "exhaust_m_s": 2400,
+  "depot_radius_m": 192000,
+  "depot_lead_rad": 0.7852310929506179,
+  "stand_off_goal_m": [
+    -191950,
+    0,
+    0
+  ],
+  "goal_velocity_m_s": [
+    0,
+    -721.6878364870322,
+    0
+  ],
+  "puncture": {
+    "at_us": "9007199555740993",
+    "loss_mg": "12000000"
+  }
+}

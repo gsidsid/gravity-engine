@@ -1,0 +1,29 @@
+import type { Scene } from '@babylonjs/core/scene'
+import { Works } from '../port/kit'
+import { Yard } from '../port/fabrication'
+import { mountPort, type PortPlan } from '../port/mount'
+import type { Outlet } from '../port/vapour'
+import { plates } from './plan'
+import { annex } from './annex'
+import { docks } from './docks'
+import { refinery } from './refinery'
+import { transit } from './transit'
+import { copperFinish, copperSheet } from './paving'
+
+export function planTerminal(): PortPlan {
+  const works = new Works(),
+    yard = new Yard(works)
+  refinery(yard)
+  docks(yard)
+  annex(yard)
+  const routes = transit(yard)
+  const outlets: Outlet[] = []
+  for (const [x, z, , , h] of plates.receiver) outlets.push([x, h * 0.96, z, 2.4])
+  for (const [x, z, , , h] of plates.furnace) outlets.push([x, h * 0.945, z, 1.59])
+  for (const [x, z, , , h] of plates.reactor) outlets.push([x, h * 0.904, z, 1.96])
+  for (const [x, z] of plates.dispatch) outlets.push([x - 21, 24, z + 32, 0.44])
+  return { works, yard, routes, outlets }
+}
+export function createCopper(scene: Scene) {
+  return mountPort(scene, 'Copper • solar works', copperFinish, 2, planTerminal, copperSheet)
+}

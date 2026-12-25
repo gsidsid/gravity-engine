@@ -1,0 +1,14 @@
+version = 1
+summary = "Evaluate ascent, atmospheric entry and touchdown on a rotating body."
+package = "gravity-aero"
+kind = "bin"
+target = "gravity-surface"
+features = []
+fixture = "examples/surface/entry.json"
+docs = "docs/surface.md"
+request = "gravity_aero::Scenario"
+report = "gravity_aero::Report"
+edit = ["model", "initial", "segments", "trace_every_ticks"]
+observe = ["initial", "maximum", "final_state", "events", "balance", "trace"]
+units = ["us", "m", "m/s", "kg", "K", "Pa", "J", "ppm"]
+events = "events"

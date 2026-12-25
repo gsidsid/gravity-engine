@@ -1,0 +1,13 @@
+[package]
+name = "gravity-authority"
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-runtime.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true

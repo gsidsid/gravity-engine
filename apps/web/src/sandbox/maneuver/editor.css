@@ -1,0 +1,129 @@
+#maneuver-path {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: var(--panel);
+}
+#maneuver-path button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  /* Centred by margins. The build drops a translate that stands beside a transform. */
+  margin: -15px 0 0 -15px;
+  cursor: move;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  transform: translate3d(-100px, -100px, 0);
+}
+#maneuver-path .insert-grip {
+  color: #cdfafa;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  background: #0a232a9c;
+  cursor: copy;
+  border-color: #8debe572;
+}
+#maneuver-path .height-grip {
+  cursor: ns-resize;
+}
+#maneuver-path .height-grip svg {
+  opacity: 0;
+}
+#maneuver-path .insert-grip svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  margin: auto;
+}
+#maneuver-path button:is(:hover, :focus-visible) {
+  border-color: #defff7;
+  background: #44e5f51c;
+  outline: 0;
+  box-shadow: 0 0 13px #56d3e945;
+}
+#maneuver-path button:active {
+  border-color: #ffe8a7;
+}
+.sequence.path-sequence {
+  --signal: #93ebda;
+  width: max-content;
+  font-variant-numeric: tabular-nums;
+  gap: 1vw;
+  max-width: 93vw;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.path-sequence .commit {
+  gap: 0.12em;
+}
+.path-sequence .point-speed {
+  gap: 0.35em;
+}
+.path-sequence .point-speed input[type='range'] {
+  accent-color: #a2edde;
+  width: clamp(95px, 10vw, 184px);
+}
+.path-sequence .point-speed input[type='number'] {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--signal);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #bdf4ea61;
+  text-align: right;
+  width: 6.2ch;
+  appearance: textfield;
+  pointer-events: auto;
+}
+.path-sequence input[type='number']::-webkit-inner-spin-button,
+.path-sequence input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.path-sequence .path-arrival {
+  min-width: 9ch;
+}
+.path-sequence .path-cost {
+  min-width: 10ch;
+}
+.path-cost i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid #8fe7ee52;
+  border-top-color: #aaf0fd;
+  border-radius: 50%;
+  animation: rotate 1.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .path-cost i {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  #maneuver-path button {
+    forced-color-adjust: none;
+    color: #fff;
+    border-color: #fff;
+  }
+  #maneuver-path .insert-grip {
+    background: #00070c;
+  }
+  #maneuver-path .height-grip svg {
+    opacity: 1;
+  }
+}
+@media (prefers-contrast: more) {
+  .path-sequence .point-speed input[type='number'] {
+    border-bottom-color: currentColor;
+  }
+  #maneuver-path .insert-grip {
+    background: #00070c;
+    border-color: currentColor;
+  }
+}

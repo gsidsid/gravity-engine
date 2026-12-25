@@ -1,0 +1,6 @@
+gravity-exchange v0.2.0 (./crates/exchange)
+gravity-authority v0.2.0 (./crates/authority)
+gravity-runtime v0.1.0 (./crates/runtime)
+gravity-processes v0.2.0 (./crates/processes)
+gravity-runtime v0.1.0 (./crates/runtime) (*)
+gravity-runtime v0.1.0 (./crates/runtime) (*)

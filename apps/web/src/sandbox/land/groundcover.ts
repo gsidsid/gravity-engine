@@ -1,0 +1,225 @@
+import { clearance, clamp, lattice, random, smooth, triangle, type LandData } from './field.ts'
+import { locate } from './detail.ts'
+
+// Each seed belongs to one persistent world cell. Regenerating a nearby
+// window retains the same flowers, shape, height and wind phase in the overlap.
+export function nursery(data: LandData) {
+  const { axis, vertices, theme, biomes } = data
+  const n = axis.length
+  const soil = lattice(data.seed + 11041)
+  const ice = theme === 'ice',
+    dry = theme === 'dune' || theme === 'badlands'
+  const space = 2.75
+  const limit = axis[n - 1]
+  const span = space * 4
+  function sow(col: number, row: number) {
+    const grasses: number[] = [],
+      flowers: number[] = [],
+      reeds: number[] = [],
+      stones: number[] = []
+    for (let j = 4 * row; j < 4 * row + 4; j++)
+      for (let i = 4 * col; i < 4 * col + 4; i++) {
+        const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
+        const a = (i + rand()) * space,
+          b = (j + rand()) * space
+        if (a < axis[0] || b < axis[0] || a >= limit || b >= limit) continue
+        const u = locate(axis, a),
+          v = locate(axis, b)
+        const k = v * n + u,
+          du = (a - axis[u]) / (axis[u + 1] - axis[u]),
+          dv = (b - axis[v]) / (axis[v + 1] - axis[v])
+        const weight = (channel: number, fallback: number) =>
+          biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
+        const h = triangle(vertices, n, k, du, dv, 0)
+        const rock = triangle(vertices, n, k, du, dv, 2)
+        const meadow = weight(0, dry || ice ? 0 : 0.72)
+        const woods = weight(1, dry || ice ? 0 : 0.23)
+        const wet = weight(2, theme === 'marsh' ? 0.9 : 0)
+        const steppe = weight(3, dry ? 0.18 : 0.09),
+          scrub = weight(4, dry ? 0.32 : 0)
+        const mineral = weight(7, rock)
+        const shore = theme === 'marsh' ? 1 - smooth((Math.abs(h - 120.3) - 0.44) / 2.5) : 0
+        const thicket =
+          0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) +
+          0.37 * soil(a * 0.388, b * 0.239)
+        const scatter = 0.76 * soil(a * 0.096, b * 0.055) + 0.24 * rand()
+        const fertility = clamp(
+          meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48,
+        )
+        const blossom = smooth((0.49 * soil(a * 0.058, b * 0.081) + 0.51 * thicket - 0.332) / 0.393)
+        const density = (0.09 + 1.22 * smooth((thicket - 0.207) / 0.533)) * (1 - 0.59 * rock)
+        const hue = soil((a + 0.29 * b) * 0.24, b * 0.197)
+        const color = soil(a * 0.153, b * 0.097)
+        // Re-evaluate the local triangle after jitter. The vertex shader applies
+        // exactly the same diagonal to the optional high-resolution heightfield.
+        function plant(items: number[], east: number, south: number, height: number, kind: number) {
+          if (
+            clearance(data, east, south) <= 0 ||
+            east < axis[0] ||
+            east >= limit ||
+            south < axis[0] ||
+            south >= limit
+          )
+            return
+          const col = locate(axis, east),
+            row = locate(axis, south)
+          const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
+            t = (south - axis[row]) / (axis[row + 1] - axis[row])
+          const y = triangle(vertices, n, row * n + col, s, t, 0)
+          if (theme === 'marsh' && y + height < 119.48) return
+          items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
+        }
+        const debris = Math.floor(
+          rand() +
+            (0.32 + mineral * 3.14 + rock * 0.92 + (dry ? 0.67 : 0)) * scatter * scatter * 3.48,
+        )
+        for (let l = 0; l < debris; l++) {
+          const r = rand(),
+            size = 0.037 + 0.52 * r * r * r * r * (0.39 + mineral)
+          plant(stones, a + (rand() - 0.5) * 3.17, b + (rand() - 0.5) * 3.17, size, -2)
+        }
+        if (ice) continue
+        const seedlings = clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0))
+        const shrubs = Math.floor(rand() + seedlings * 8.3 * smooth((thicket - 0.351) / 0.418))
+        for (let l = 0; l < shrubs; l++) {
+          const marsh = shore > 0.1 || wet > 0.225
+          plant(
+            reeds,
+            a + (rand() - 0.5) * 2.26,
+            b + (rand() - 0.5) * 1.79,
+            (marsh ? 0.76 + rand() * 1.18 : 0.29 + rand() * 0.72) * (0.78 + 0.38 * thicket),
+            marsh ? 1 : 0,
+          )
+        }
+
+        const shoots = Math.floor(
+          rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore),
+        )
+        for (let l = 0; l < shoots; l++) {
+          const high = (0.19 + 0.358 * rand()) * (0.78 + 0.68 * thicket) * (dry ? 0.84 : 1)
+          const local = 0.91 + thicket * 2.42 + rand() * 1.12
+          plant(
+            grasses,
+            a + (rand() - 0.5) * local,
+            b + (rand() - 0.5) * local,
+            high,
+            clamp(0.71 * hue + 0.29 * rand() + 0.17 * steppe - 0.2 * wet),
+          )
+        }
+        const richness =
+          (theme === 'meadow' ? 1 : dry ? 0.16 : 0.41) *
+          clamp(2.8 * meadow + 0.47 * woods + 0.62 * steppe)
+        const clusters = Math.floor(rand() + richness * 5.93 * blossom * density)
+        for (let l = 0; l < clusters; l++) {
+          const east = a + (rand() - 0.5) * 2.5,
+            south = b + (rand() - 0.5) * 3.1
+          const palette = clamp(0.74 * color + 0.26 * rand())
+          const count = 1 + Math.floor(rand() * 4)
+          for (let s = 0; s < count; s++)
+            plant(
+              flowers,
+              east + (rand() - 0.5) * 0.86,
+              south + (rand() - 0.5) * 1.01,
+              0.27 + 0.29 * rand() + 0.21 * blossom,
+              palette,
+            )
+        }
+      }
+    return {
+      grasses: Float32Array.from(grasses),
+      flowers: Float32Array.from(flowers),
+      reeds: Float32Array.from(reeds),
+      stones: Float32Array.from(stones),
+    }
+  }
+  // Cache small world-anchored blocks. A flight updates only the entering
+  // strip, never reseeding the entire disk as it crosses a cell boundary.
+  let cache = new Map<string, ReturnType<typeof sow>>()
+  return (x: number, z: number, east = 0, south = 0) => {
+    const grasses: Float32Array[] = [],
+      flowers: Float32Array[] = [],
+      reeds: Float32Array[] = [],
+      stones: Float32Array[] = []
+    const next = new Map<string, ReturnType<typeof sow>>()
+    const centerX = Math.floor(x / span),
+      centerZ = Math.floor(z / span)
+    for (let row = centerZ - 7; row <= centerZ + 7; row++)
+      for (let col = centerX - 7; col <= centerX + 7; col++) {
+        const dx = (col + 0.5) * span - x,
+          dz = (row + 0.5) * span - z
+        const d = Math.sqrt(dx * dx + dz * dz)
+        if (d > 78) continue
+        const key = col + ' ' + row
+        const seen = cache.get(key)
+        // Keep an extra block of margin behind and to each side. At steep
+        // camera pitches or wide fields of view the caller passes zeroes.
+        if (east * dx + south * dz < 0.34 * d - 13 && (east || south)) {
+          if (seen) next.set(key, seen)
+          continue
+        }
+        const plants = seen ?? sow(col, row)
+        next.set(key, plants)
+        stones.push(plants.stones)
+        if (d < 69) reeds.push(plants.reeds)
+        if (d < 51) {
+          grasses.push(plants.grasses)
+          flowers.push(plants.flowers)
+        }
+      }
+    cache = next
+    return { grasses, flowers, reeds, stones }
+  }
+}
+export type Groundcover = ReturnType<ReturnType<typeof nursery>>
+export const maskSize = 768,
+  maskExtent = 130
+
+// Receiver mask in world metres for nearby pebbles, seed heads and roots.
+// The two channels preserve direct extinction and contact shade separately.
+export function contacts(
+  field: Uint8Array,
+  plants: Groundcover,
+  cx: number,
+  cz: number,
+  sun: { x: number; y: number; z: number },
+) {
+  field.fill(0)
+  const scale = maskSize / maskExtent
+  const east = -sun.x / Math.max(0.163, sun.y),
+    south = -sun.z / Math.max(0.163, sun.y)
+  function stamp(groups: Float32Array[], spread: number, strength: number) {
+    for (const group of groups)
+      for (let i = 0; i < group.length; i += 8) {
+        const x = (group[i] - cx) * scale + maskSize * 0.5 - 0.5,
+          z = (group[i + 2] - cz) * scale + maskSize * 0.5 - 0.5
+        const h = group[i + 3] * scale
+        const vx = h * east,
+          vz = h * south,
+          inv = 1 / (vx * vx + vz * vz + 0.0001)
+        const r = 0.76 + spread * h,
+          falloff = 1 / (r * r)
+        const amount = Math.min(255, h * 164) * strength
+        const i0 = Math.max(0, Math.ceil(x + Math.min(vx, 0) - r)),
+          i1 = Math.min(maskSize - 1, Math.floor(x + Math.max(vx, 0) + r))
+        const j0 = Math.max(0, Math.ceil(z + Math.min(vz, 0) - r)),
+          j1 = Math.min(maskSize - 1, Math.floor(z + Math.max(vz, 0) + r))
+        for (let b = j0; b <= j1; b++)
+          for (let a = i0; a <= i1; a++) {
+            const px = a - x,
+              pz = b - z
+            const t = clamp((px * vx + pz * vz) * inv)
+            const dx = px - t * vx,
+              dz = pz - t * vz
+            const shadow = 1 - (dx * dx + dz * dz) * falloff
+            const contact = 1 - (px * px + pz * pz) * falloff
+            const k = (b * maskSize + a) * 2
+            field[k] = Math.max(field[k], amount * shadow * (1 - 0.59 * t))
+            field[k + 1] = Math.max(field[k + 1], amount * contact)
+          }
+      }
+  }
+  stamp(plants.stones, 1.16, 1)
+  stamp(plants.grasses, 0.48, 0.61)
+  stamp(plants.flowers, 0.15, 0.42)
+  stamp(plants.reeds, 0.32, 0.86)
+}

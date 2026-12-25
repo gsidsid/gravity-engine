@@ -1,0 +1,226 @@
+[
+  {
+    "name": "default",
+    "overrides": {},
+    "outcome": "defense_contact",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "46011",
+      "3": "135775"
+    },
+    "work": 2371,
+    "replayed_cuts": 780,
+    "restored_cuts": 760,
+    "sealed_steps": 779,
+    "recording_sha256": "e44b2762fbb9aa9a3a59d8498f7ad490040f5fcd8d6207decce82399e390b76a",
+    "decisions": [
+      "scheduled",
+      "scheduled",
+      "scheduled"
+    ],
+    "elapsed_s": 7.7910217714309695,
+    "component": 40,
+    "deposited_j": 10997.290101746092,
+    "impact_speed_m_s": 86.31771003401768,
+    "failure": "Thermal"
+  },
+  {
+    "name": "no_defense",
+    "overrides": {
+      "point_defense": false
+    },
+    "outcome": "carrier_contact",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "46011"
+    },
+    "work": 1030,
+    "replayed_cuts": 997,
+    "restored_cuts": 977,
+    "sealed_steps": 996,
+    "recording_sha256": "d11eb800b0feb92fc9edf83ee22caaab7735c2a31344ec5262e184ad68aec6a4",
+    "decisions": [
+      "scheduled",
+      "scheduled"
+    ],
+    "elapsed_s": 9.962502544173697,
+    "component": 10,
+    "deposited_j": 14217.64755766394,
+    "impact_speed_m_s": 60.0720083918075,
+    "failure": "Both"
+  },
+  {
+    "name": "evade",
+    "overrides": {
+      "point_defense": false,
+      "reacquire": false
+    },
+    "outcome": "clear",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "12343"
+    },
+    "work": 1200,
+    "replayed_cuts": 1201,
+    "restored_cuts": 1181,
+    "sealed_steps": 1200,
+    "recording_sha256": "21c8e8a3191860648e2b11323f91699fbdcef6bd93e46ed82986a28e9f145176",
+    "decisions": [
+      "scheduled"
+    ]
+  },
+  {
+    "name": "no_evasion",
+    "overrides": {
+      "point_defense": false,
+      "reacquire": false,
+      "evasive_burn": false
+    },
+    "outcome": "carrier_contact",
+    "fuel_spent_mg": {
+      "1": "0",
+      "2": "12343"
+    },
+    "work": 1040,
+    "replayed_cuts": 997,
+    "restored_cuts": 977,
+    "sealed_steps": 996,
+    "recording_sha256": "2f8c9ac7125e29a639ed4f8fe0bbe390965fd86e0596a9dccff093365375c851",
+    "decisions": [
+      "scheduled"
+    ],
+    "elapsed_s": 9.962497171371535,
+    "component": 10,
+    "deposited_j": 14259.866755718087,
+    "impact_speed_m_s": 60.028247649510405,
+    "failure": "Both"
+  },
+  {
+    "name": "occluded",
+    "overrides": {
+      "optical_screen": true
+    },
+    "outcome": "clear",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "0",
+      "3": "0"
+    },
+    "work": 3600,
+    "replayed_cuts": 1201,
+    "restored_cuts": 1181,
+    "sealed_steps": 1200,
+    "recording_sha256": "13a35dc836825e728fc29d24db1cb0665f60e28535733466dd393187289d1296",
+    "decisions": [
+      "no_track",
+      "no_track",
+      "no_track"
+    ]
+  },
+  {
+    "name": "expired",
+    "overrides": {
+      "latency_ms": 500
+    },
+    "outcome": "clear",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "0",
+      "3": "0"
+    },
+    "work": 3600,
+    "replayed_cuts": 1201,
+    "restored_cuts": 1181,
+    "sealed_steps": 1200,
+    "recording_sha256": "d35a7227e16cb61d1e93f43c5ea6d3f160fec4007b7b6cc57d34e4e51d19def4",
+    "decisions": [
+      "stale",
+      "stale",
+      "stale"
+    ]
+  },
+  {
+    "name": "no_defense_work",
+    "overrides": {
+      "defender_work": 0
+    },
+    "outcome": "carrier_contact",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "46011",
+      "3": "0"
+    },
+    "work": 3024,
+    "replayed_cuts": 997,
+    "restored_cuts": 977,
+    "sealed_steps": 996,
+    "recording_sha256": "8716bc67967902269a5d0a337e6836509feea2b45277342f5bec8ce6a72756cb",
+    "decisions": [
+      "scheduled",
+      "scheduled",
+      "budget_hold"
+    ],
+    "elapsed_s": 9.962502544173697,
+    "component": 10,
+    "deposited_j": 14217.64755766394,
+    "impact_speed_m_s": 60.0720083918075,
+    "failure": "Both"
+  },
+  {
+    "name": "empty_interceptor",
+    "overrides": {
+      "defender_fuel_mg": 0
+    },
+    "outcome": "carrier_contact",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "46011",
+      "3": "0"
+    },
+    "work": 3024,
+    "replayed_cuts": 997,
+    "restored_cuts": 977,
+    "sealed_steps": 996,
+    "recording_sha256": "df1f26a88e37f900e1d53062876bb5f896526573a107cd557f56b1d1febaa4f5",
+    "decisions": [
+      "scheduled",
+      "scheduled",
+      "hold (invalid maneuver window or reserve)"
+    ],
+    "elapsed_s": 9.962502544173697,
+    "component": 10,
+    "deposited_j": 14217.64755766394,
+    "impact_speed_m_s": 60.0720083918075,
+    "failure": "Both"
+  },
+  {
+    "name": "no_planning_work",
+    "overrides": {
+      "defender_work": 0,
+      "seeker_work": 0
+    },
+    "outcome": "clear",
+    "fuel_spent_mg": {
+      "1": "1000000",
+      "2": "0",
+      "3": "0"
+    },
+    "work": 3600,
+    "replayed_cuts": 1201,
+    "restored_cuts": 1181,
+    "sealed_steps": 1200,
+    "recording_sha256": "a36080098570274e11420c14e36f35d581257d58238b35708b991a05ae659716",
+    "decisions": [
+      "budget_hold",
+      "budget_hold",
+      "budget_hold"
+    ]
+  },
+  {
+    "name": "incomplete_sweep",
+    "overrides": {
+      "sweep_work": 2
+    },
+    "error": "Error: \"physical sweep budget exhausted\""
+  }
+]

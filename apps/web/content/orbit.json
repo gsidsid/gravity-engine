@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "earth/relay-01@1",
+  "at_us": "3091000000",
+  "plan": { "altitude_m": 1350000, "eccentricity": 0.21 },
+  "camera": { "alpha": -0.26, "beta": 1.01, "radius": 4.95, "roll": 0.12 },
+  "seed": 34439,
+  "viewport": [1440, 900],
+  "scale": 1
+}

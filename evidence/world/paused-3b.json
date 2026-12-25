@@ -1,0 +1,13 @@
+{
+  "status": "paused",
+  "observation": "Writer stopped again before the first 30 s sample during concurrent foreground activity. The system was under memory pressure. No isolated cause established.",
+  "source": "011e0da5bbf53301d8c779bee8033f6a18f225bafe3a7dca031bf96ba47e383f",
+  "stop_reason": "Error: safe frontier lag exceeded, writer paused",
+  "started": "2026-12-25T03:17:56.402410+00:00",
+  "last_full_sample": null,
+  "digest": {
+    "server.ndjson": "75710c46198626fa9c201e8764702f96d7ea72f50aed56489ea294cd62fb3494",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "e084a1f2121bdee04cf867be64886cd02556a286fa8ee12b61699fb7e3d70e74"
+  }
+}

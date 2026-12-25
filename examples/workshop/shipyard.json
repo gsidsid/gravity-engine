@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "yard-lantern",
+  "units": "SI",
+  "credit": {"author":"Gravity Engine", "license":"Local project fixture", "origin":"examples/workshop/shipyard.json"},
+  "environment": {
+    "frame": "cairn.inertial",
+    "epoch_us": "9007199254740993",
+    "primary_radius_m": 6200000,
+    "mu_m3_s2": 398600441800000,
+    "origin_m": [7000000,0,0],
+    "origin_velocity_m_s": [0,7546.053290107542,0]
+  },
+  "parts": [
+    {"kind":"relay","revision":1,"mass_kg":480,
+     "shape":{"type":"box","half_extents_m":[1,0.71,0.7]},
+     "battery_mj":1200000000,"standby_mw":24000,
+     "connectors":[
+       {"id":1,"interface":"ring","at_m":[0,-0.71,0],"outward":[0,-1,0],"up":[0,0,1]},
+       {"id":9,"interface":"service","at_m":[0.94,0.71,0.45],"outward":[0,1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"tank","revision":2,"mass_kg":125,
+     "shape":{"type":"cylinder","radius_m":0.6,"half_height_m":0.9},
+     "tank_mg":1125000000,
+     "connectors":[
+       {"id":1,"interface":"ring","at_m":[0,0.9,0],"outward":[0,1,0],"up":[0,0,1]},
+       {"id":2,"interface":"ring","at_m":[0,-0.9,0],"outward":[0,-1,0],"up":[0,0,1]}
+     ]},
+    {"kind":"thruster","revision":1,"mass_kg":185,
+     "shape":{"type":"cylinder","radius_m":0.49,"half_height_m":0.24},
+     "motor":{"id":"coil.1","exhaust_m_s":3290,"flow_mg_s":2250000},
+     "connectors":[{"id":1,"interface":"ring","at_m":[0,0.24,0],"outward":[0,1,0],"up":[0,0,1]}]}
+  ],
+  "assemblies": [
+    {"id":101,"revision":4,"members":[
+      {"id":30,"kind":"thruster","revision":1,"mount":{"parent":{"member":20,"socket":2},"socket":1,"roll_rad":0.5}},
+      {"id":10,"kind":"relay","revision":1},
+      {"id":20,"kind":"tank","revision":2,"mount":{"parent":{"member":10,"socket":1},"socket":1}}
+    ],
+    "systems":{"temperature_k":290,"skin_j_k":6000,"core_j_k":24000,"conductance_w_k":45,
+      "radiating_m2":0.2,"failure_k":850,"impulse_limit_ns":120000,"engine_heat_w_per_n":0.2,
+      "effective_tank_radius_m":0.6}}
+  ],
+  "instances": [
+    {"entity":"9007199254741003","actor":1,"assembly":101,"revision":4,"offset_m":[0,0,0],
+    "delta_m_s":[0,0,0],"fuel_mg":960000000,"keep_active":true,"beacon_w":2,
+    "service_peers":[2],"contacts":[{"for_entity":"9007199254741027","handle":"72"}]},
+    {"entity":"9007199254741027","actor":2,"assembly":101,"revision":4,"offset_m":[0,55,0],
+    "delta_m_s":[-0.0592904187,0,0],"fuel_mg":620000000,"beacon_w":2,
+    "contacts":[{"for_entity":"9007199254741003","handle":"19"}]}
+  ],
+  "artwork": [
+    {"part":"relay","asset":"relay-01","sha256":"0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+    "credit":{"author":"Gravity Engine","license":"Local project fixture","origin":"apps/web/scripts/pack.mjs"},
+    "anchors":[{"connector":9,"node":"socket.port-a","position":[0.71,0.45,0.94]}]}
+  ]
+}

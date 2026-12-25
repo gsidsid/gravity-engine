@@ -1,0 +1,4 @@
+Python 3.11.13, NumPy 2.4.4, SciPy 1.17.1
+24 flybys, 48 frame switches, max 87 advancement steps
+Max absolute errors 1.13894144e-07 m, 2.0258706e-10 m/s
+PASS

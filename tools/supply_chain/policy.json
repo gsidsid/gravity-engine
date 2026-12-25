@@ -1,0 +1,178 @@
+{
+  "sources": {
+    "cargo": [
+      "registry+https://github.com/rust-lang/crates.io-index"
+    ],
+    "npm": [
+      "https://registry.npmjs.org/"
+    ]
+  },
+  "licences": [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "OFL-1.1",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib"
+  ],
+  "exceptions": [
+    {
+      "rule": "licence",
+      "kind": "npm",
+      "package": "@img/sharp-libvips-*",
+      "finding": "is under LGPL-3.0-or-later",
+      "owner": "maintainers",
+      "reason": "Image library that prepares and checks assets on a developer's machine. npm installs it, and neither the repository nor a web build contains it.",
+      "dev_only": true
+    },
+    {
+      "rule": "licence",
+      "kind": "npm",
+      "package": "@img/sharp-wasm32",
+      "finding": "is under Apache-2.0 AND LGPL-3.0-or-later AND MIT",
+      "owner": "maintainers",
+      "reason": "Image library that prepares and checks assets on a developer's machine. npm installs it, and neither the repository nor a web build contains it.",
+      "dev_only": true
+    },
+    {
+      "rule": "licence",
+      "kind": "npm",
+      "package": "@img/sharp-win32-*",
+      "finding": "is under Apache-2.0 AND LGPL-3.0-or-later",
+      "owner": "maintainers",
+      "reason": "Image library that prepares and checks assets on a developer's machine. npm installs it, and neither the repository nor a web build contains it.",
+      "dev_only": true
+    },
+    {
+      "rule": "licence",
+      "kind": "npm",
+      "package": "lightningcss*",
+      "finding": "is under MPL-2.0",
+      "owner": "maintainers",
+      "reason": "CSS compiler inside Vite. It runs during a web build and is not part of the result.",
+      "dev_only": true
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "rsa",
+      "finding": "RUSTSEC-2023-0071",
+      "owner": "maintainers",
+      "reason": "Optional database driver of sqlx that no feature here turns on. It is in the lockfile but no target compiles it, which this check confirms on every run.",
+      "not_built": true
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "libsqlite3-sys",
+      "finding": "RUSTSEC-2026-0459",
+      "owner": "maintainers",
+      "reason": "Optional database driver of sqlx that no feature here turns on. It is in the lockfile but no target compiles it, which this check confirms on every run.",
+      "not_built": true
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0574",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in sorted_linked_list::FindMutView::pop. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0575",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in spsc::Spsc::peek. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0576",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in IndexMap::truncate. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0578",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in SortedLinkedList::zeroize. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0579",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in Deque::try_from. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0580",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in pool. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0581",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in Deque::make_contiguous. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0582",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. The flaw is in IndexMap::insert. rstar uses only the binary heap. bevy_tasks uses only the mpmc queue, on targets without full atomic support, which native and WebAssembly builds are not.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "heapless",
+      "finding": "RUSTSEC-2026-0577",
+      "owner": "maintainers",
+      "reason": "Fixed in heapless 0.9.4, which bevy_tasks 0.17 and rstar 0.12 do not accept yet. Remove this when they do. It needs an element whose Drop panics. rstar empties a vector of borrowed tree nodes, which have no Drop, and bevy_tasks calls none of the listed functions.",
+      "version": "0.8.0"
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "bincode",
+      "finding": "RUSTSEC-2025-0141",
+      "owner": "maintainers",
+      "reason": "No longer maintained, with no known vulnerability. Saved worlds and receipts depend on its byte format, so replacing it needs a save upgrade."
+    },
+    {
+      "rule": "advisory",
+      "kind": "cargo",
+      "package": "paste",
+      "finding": "RUSTSEC-2024-0436",
+      "owner": "maintainers",
+      "reason": "No longer maintained, with no known vulnerability. A build-time macro that nalgebra brings in through simba."
+    }
+  ]
+}

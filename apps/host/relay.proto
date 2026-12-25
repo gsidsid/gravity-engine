@@ -1,0 +1,90 @@
+syntax = "proto3";
+package gravity.v1;
+
+// One envelope per binary websocket message. Reject unknown major and features.
+message Envelope {
+  uint32 major = 1;
+  uint32 minor = 2;
+  string world = 3;
+  string domain = 4;
+  string session = 5;
+  uint64 seq = 6;
+  oneof body {
+    Join join = 10;
+    Command command = 11;
+    Sample sample = 12;
+    Keyframe keyframe = 13;
+    Receipt receipt = 14;
+    Sync sync = 15;
+    string error = 16;
+  }
+}
+message Join {
+  string grant = 1;
+  uint32 min_major = 2;
+  uint32 max_major = 3;
+  string feature = 4;
+  uint64 last_event = 5;
+}
+message Command {
+  string id = 1;
+  uint64 owner_epoch = 2;
+  string lease = 3;
+  int64 expires_us = 4;
+  string feature = 5;
+  bytes payload = 6;
+}
+message Sample {
+  string lease = 1;
+  string window = 2;
+  uint64 input_seq = 3;
+  optional sint32 level = 4;
+}
+message Keyframe {
+  int64 at_us = 1;
+  uint64 owner_epoch = 2;
+  string lease = 3;
+  string window = 4;
+  int64 window_end_us = 5;
+  uint64 applied_seq = 6;
+  string feature = 7;
+  bytes payload = 8;
+  repeated Event events = 9;
+  bool history_gap = 10;
+  uint64 last_event = 11;
+}
+message Event {
+  uint64 id = 1;
+  int64 at_us = 2;
+  string kind = 3;
+}
+message Receipt {
+  string id = 1;
+  int64 at_us = 2;
+  string outcome = 3;
+}
+message Sync {
+  uint64 nonce = 1;
+  int64 received_us = 2;
+  int64 replied_us = 3;
+}
+
+// relay.v1 feature payloads
+message RelayAction {
+  enum Verb {
+    UNKNOWN = 0;
+    CLAIM = 1;
+    RUN = 2;
+    DRAIN = 3;
+    REFILL = 4;
+    RELEASE = 5;
+  }
+  Verb verb = 1;
+}
+message RelayView {
+  uint32 units = 1;
+  uint32 capacity = 2;
+  bool occupied = 3;
+  int64 remaining_us = 4;
+  sint32 level = 5;
+}

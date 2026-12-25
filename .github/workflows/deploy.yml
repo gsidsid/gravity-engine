@@ -1,0 +1,42 @@
+name: Deployment package
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/**", ".dockerignore", "Cargo.toml", "Cargo.lock", "crates/**", "apps/**", "!apps/web/**", "examples/**", "tools/__init__.py", "tools/notices/**", "LICENSE", "NOTICE", ".github/workflows/deploy.yml"]
+  pull_request:
+    paths: ["deploy/**", ".dockerignore", "Cargo.toml", "Cargo.lock", "crates/**", "apps/**", "!apps/web/**", "examples/**", "tools/__init__.py", "tools/notices/**", "LICENSE", "NOTICE", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the compose file
+        run: docker compose -f deploy/compose.yaml config -q
+        env:
+          GRAVITY_HOST: play.example.com
+          GRAVITY_ORIGIN: https://play.example.com
+      - name: Build the image
+        run: |
+          docker build --check -f deploy/Dockerfile .
+          docker build -f deploy/Dockerfile -t gravity-universe:check .
+      - name: Check the service unit
+        run: |
+          # systemd-analyze wants the programs in place, so take them from the image.
+          id=$(docker create gravity-universe:check)
+          sudo mkdir -p /opt/gravity
+          sudo docker cp "$id:/opt/gravity/bin" /opt/gravity/bin
+          docker rm "$id"
+          systemd-analyze verify --recursive-errors=no deploy/gravity-universe.service
+      # This also proves the proxy file: nginx refuses to start on a bad one.
+      - name: Serve, restart, back up and restore a world
+        run: deploy/check.sh gravity-universe:check

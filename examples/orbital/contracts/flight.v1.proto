@@ -1,0 +1,84 @@
+syntax = "proto3";
+package gravity.flight.v1;
+
+// The first versioned command boundary. One binary Envelope per WS message.
+// This file freezes the flight-plan subset. Add handshake, snapshot,
+// ingress and other channels per sections 3, 9 and 10 before multiplayer.
+message Envelope {
+  uint32 protocol_major = 1;
+  optional uint32 protocol_minor = 2;
+  string universe_id = 3;
+  string system_id = 4;
+  oneof payload {
+    ArmPlan arm_plan = 10;
+    PlanReceipt plan_receipt = 11;
+    BurnOutcome burn_outcome = 12;
+    ManualControl manual_control = 13;
+    CancelPlan cancel_plan = 14;
+  }
+}
+message Vec3 { optional double x = 1; optional double y = 2; optional double z = 3; }
+message Burn {
+  string burn_id = 1;
+  optional int64 start_us = 2;      // absolute universe time
+  optional int64 duration_us = 3;
+  string engine_group_id = 4;
+  Vec3 thrust_axis = 5;             // unit force direction in named inertial frame
+  string frame_id = 6;
+  optional uint32 throttle_ppm = 7; // 1..1000000
+  optional uint64 reserve_mg = 8;   // required accessible remainder
+}
+message ArmPlan {
+  string command_id = 1;
+  string ship_id = 2;
+  optional uint64 owner_epoch = 3;
+  optional uint64 config_rev = 4;
+  string lease_id = 5;
+  string plan_id = 6;
+  string snapshot_id = 7;
+  optional int64 expires_us = 8; // last permissible admission time, exclusive
+  repeated Burn burns = 9;
+}
+message CancelPlan {
+  string command_id = 1;
+  string ship_id = 2;
+  optional uint64 owner_epoch = 3;
+  string lease_id = 4;
+  string plan_id = 5;
+  optional int64 expires_us = 6;
+}
+message ManualControl {
+  string ship_id = 1;
+  optional uint64 owner_epoch = 2;
+  string lease_id = 3;
+  optional uint64 input_seq = 4;
+  Vec3 rotation_axes = 5;     // roll, pitch, yaw full sampled values
+  Vec3 translation_axes = 6;  // normalized body-frame axes
+  optional uint32 throttle_ppm = 7;
+  string control_window_id = 8;
+}
+enum Disposition {
+  DISPOSITION_UNSPECIFIED = 0;
+  SCHEDULED = 1;
+  REJECTED = 2;
+  CANCELLED = 3;
+}
+message PlanReceipt {
+  string command_id = 1;
+  string plan_id = 2;
+  Disposition disposition = 3;
+  string reason = 4;
+  optional int64 effective_us = 5;
+  string event_id = 6;
+}
+message BurnOutcome {
+  string event_id = 1;
+  string ship_id = 2;
+  string plan_id = 3;
+  string burn_id = 4;
+  optional int64 t_us = 5;
+  string outcome = 6;  // IGNITED, FINISHED, SKIPPED or INTERRUPTED
+  string reason = 7;
+  optional uint64 trajectory_rev = 8;
+  optional uint64 consumed_mg = 9;
+}

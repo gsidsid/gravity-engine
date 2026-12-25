@@ -1,0 +1,17 @@
+[package]
+name = "gravity-flight"
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-dynamics = {path = "../dynamics"}
+gravity-networks = {path = "../networks"}
+gravity-runtime.workspace = true
+serde.workspace = true
+nalgebra.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true
+serde_json.workspace = true

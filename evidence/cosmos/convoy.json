@@ -1,0 +1,50 @@
+{
+  "profile": "convoy.fixed-primary.v1",
+  "intervention": "disconnect",
+  "surface_gravity_m_s2": 8.421532402561521,
+  "initial_gap_m": 120.0,
+  "desired_gap_m": 40.0,
+  "actual_gap_m": 40.00028465900208,
+  "final_position_error_m": 0.0002903162831778289,
+  "final_velocity_error_m_s": 5.108731006386505e-6,
+  "prediction_error_m": 1.3356882664582968e-10,
+  "spent_mg": "924184",
+  "remaining_mg": "39075816",
+  "outcome": "scheduled",
+  "work": 509,
+  "facts": [
+    {
+      "at_us": "9007199254840993",
+      "kind": "CLAIMED"
+    },
+    {
+      "at_us": "9007199254940993",
+      "kind": "SCHEDULED"
+    },
+    {
+      "at_us": "9007199255040993",
+      "kind": "RELEASED"
+    },
+    {
+      "at_us": "9007199255840993",
+      "kind": "IGNITED"
+    },
+    {
+      "at_us": "9007199257840993",
+      "kind": "FINISHED"
+    },
+    {
+      "at_us": "9007199313840993",
+      "kind": "IGNITED"
+    },
+    {
+      "at_us": "9007199315840993",
+      "kind": "FINISHED"
+    }
+  ],
+  "ticks": 611,
+  "restored_during_burn": true,
+  "replayed_from_genesis": true,
+  "replayed_from_checkpoint": true,
+  "recording_sha256": "22803a96a0efdecd66bd9539e67cb130ec31af0022a8928c367723a277f16a53"
+}

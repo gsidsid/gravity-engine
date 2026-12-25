@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "cadence_hz": 60,
+  "epoch_us": "9007199254740993",
+  "boundary_offsets_us": {"0":"0","1":"16666","2":"33333","3":"50000","59":"983333","60":"1000000","216000":"3600000000","1000000":"16666666666"},
+  "example": "One abstract actuator. Its energy store supplies 10 units per microsecond at full scale. No gravity, database or viewport.",
+  "policy": "A command starts only if the store can supply its entire duration at ignition. An external loss is charged before a simultaneous start. Starvation after ignition interrupts the current command, and no resource goes below zero. The transfer and loss are exactly integral in these examples.",
+  "all_offsets_relative_to_epoch": true,
+  "initial_units": 10000,
+  "units_per_us": 10,
+  "start_offset_us": "20000",
+  "end_offset_us": "20800",
+  "cuts_to_check_us": ["19999","20000","20200","20499","20500","20800","20801"],
+  "cases": [
+    {"id":"complete","loss_offset_us":null,"loss_units":0,"remaining_units":2000,"events":[["20000","start"],["20800","finish"]]},
+    {"id":"loss-at-start","loss_offset_us":"20000","loss_units":5000,"remaining_units":5000,"events":[["20000","loss"],["20000","skip"]]},
+    {"id":"loss-during","loss_offset_us":"20200","loss_units":5000,"remaining_units":0,"events":[["20000","start"],["20200","loss"],["20500","interrupt"]]},
+    {"id":"loss-at-cutoff","loss_offset_us":"20800","loss_units":1500,"remaining_units":500,"events":[["20000","start"],["20800","finish"],["20800","loss"]]}
+  ]
+}

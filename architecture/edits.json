@@ -1,0 +1,4 @@
+[
+  {"id":"baseline","epoch_us":"9007199254740993","initial_units":10000,"units_per_us":10,"start_us":"20000","end_us":"20800","loss_us":"20200","loss_units":5000,"stop_us":"20801","cut_us":"20499"},
+  {"id":"smaller-draw","epoch_us":"9007199254740993","initial_units":10000,"units_per_us":5,"start_us":"20000","end_us":"20800","loss_us":"20200","loss_units":5000,"stop_us":"20801","cut_us":"20499"}
+]

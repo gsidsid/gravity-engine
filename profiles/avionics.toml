@@ -1,0 +1,14 @@
+version = 1
+summary = "Track attitude with an actuator allocator and environmental loads."
+package = "gravity-avionics"
+kind = "bin"
+target = "gravity-avionics"
+features = []
+fixture = "examples/avionics/hold.json"
+docs = "docs/avionics.md"
+request = "gravity_avionics::experiment::Experiment"
+report = "gravity_avionics::experiment::Record"
+edit = ["initial", "intervals", "model", "tuning", "trace_every"]
+observe = ["final_state", "balance", "events", "statistics", "trace"]
+units = ["us", "rad", "rad/s", "N", "N·m", "N·m·s", "K", "kg", "ppm"]
+events = "events"

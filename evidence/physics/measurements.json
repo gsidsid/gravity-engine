@@ -1,0 +1,104 @@
+{
+  "before_benchmark_example": {
+    "sources_sha256": "e9d888aa829db25d8966fb64b010ecf967e78f336434a472e0c052478115d1d6",
+    "runner": "First filtered checks, including compiles and lock waits",
+    "measurements": [
+      {
+        "command": "cargo test --locked -p gravity-spatial --lib moving_rotating_frame",
+        "elapsed_ms": 7774.603,
+        "tests": [
+          "tests::moving_rotating_frame_and_camera"
+        ],
+        "rebuilt": true,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-dynamics --lib indexed_sweeps",
+        "elapsed_ms": 1038.234,
+        "tests": [
+          "encounters::index::tests::indexed_sweeps_equal_exhaustive"
+        ],
+        "rebuilt": true,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-contact --lib thin_wall",
+        "elapsed_ms": 1737.075,
+        "tests": [
+          "tests::thin_wall_ccd_and_restart"
+        ],
+        "rebuilt": true,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-assembly --lib spin_split",
+        "elapsed_ms": 145.225,
+        "tests": [
+          "tests::spin_split_rejoin_preserves_inertia_motion_and_history"
+        ],
+        "rebuilt": false,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-environment --lib atmosphere_swap",
+        "elapsed_ms": 2222.96,
+        "tests": [
+          "tests::atmosphere_swap_and_heat_balance"
+        ],
+        "rebuilt": true,
+        "contended": false
+      }
+    ]
+  },
+  "after_benchmark_example": {
+    "sources_sha256": "1a3a0a04b8a22f11cab2d6e6a056b20adb506951d2d1bf76bac3425698bd93b4",
+    "runner": "one filtered test each, includes scheduling and lock waits, no edits",
+    "measurements": [
+      {
+        "command": "cargo test --locked -p gravity-spatial --lib moving_rotating_frame",
+        "elapsed_ms": 7726.244,
+        "tests": [
+          "tests::moving_rotating_frame_and_camera"
+        ],
+        "rebuilt": false,
+        "contended": true
+      },
+      {
+        "command": "cargo test --locked -p gravity-dynamics --lib indexed_sweeps",
+        "elapsed_ms": 183.922,
+        "tests": [
+          "encounters::index::tests::indexed_sweeps_equal_exhaustive"
+        ],
+        "rebuilt": false,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-contact --lib thin_wall",
+        "elapsed_ms": 138.586,
+        "tests": [
+          "tests::thin_wall_ccd_and_restart"
+        ],
+        "rebuilt": false,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-assembly --lib spin_split",
+        "elapsed_ms": 117.496,
+        "tests": [
+          "tests::spin_split_rejoin_preserves_inertia_motion_and_history"
+        ],
+        "rebuilt": false,
+        "contended": false
+      },
+      {
+        "command": "cargo test --locked -p gravity-environment --lib atmosphere_swap",
+        "elapsed_ms": 177.045,
+        "tests": [
+          "tests::atmosphere_swap_and_heat_balance"
+        ],
+        "rebuilt": false,
+        "contended": false
+      }
+    ]
+  }
+}

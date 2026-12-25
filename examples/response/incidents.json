@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "epoch_us": "9007199254740993",
+  "window_us": 1200000000,
+  "cadence_us": 60000000,
+  "fresh_us": 90000000,
+  "memory_us": 480000000,
+  "queue": 3,
+  "regions": {
+    "1": {"name": "Harbor lanes", "covered": true, "policy": "nearest", "capacity": 2, "cooldown_us": 60000000},
+    "2": {"name": "Contested belt", "covered": true, "policy": {"measured": {"max_travel_us": 1800000000}}, "capacity": 1, "cooldown_us": 300000000},
+    "3": {"name": "Unwatched reach", "covered": false, "policy": "nearest", "capacity": 1, "cooldown_us": 0}
+  },
+  "groups": {
+    "11": {"name": "Alder tender", "roles": ["civilian"], "strength": 1, "speed_m_s": 1000, "home_m": [0, 0, 0], "closed": {"at_us": -60000000, "reported_us": -30000000}},
+    "12": {"name": "Birch tug", "roles": ["civilian"], "strength": 1, "speed_m_s": 1000, "home_m": [40000, 30000, 0], "closed": {"at_us": 215000000, "reported_us": 290000000}},
+    "13": {"name": "Cedar cutter", "roles": ["civilian", "theater"], "strength": 3, "speed_m_s": 1500, "home_m": [-90000, 0, 0]},
+    "14": {"name": "Dogwood patrol", "roles": ["theater"], "strength": 5, "speed_m_s": 2000, "home_m": [0, 3600000, 0]},
+    "15": {"name": "Elm squadron", "roles": ["theater"], "strength": 9, "speed_m_s": 1000, "home_m": [0, 2200000, 0]}
+  },
+  "incidents": {
+    "101": {"region": "1", "at_us": 30000000, "reported_us": 45000000, "urgency": 2, "threat": 0, "work_us": 60000000, "position_m": [10000, 0, 0]},
+    "102": {"region": "2", "at_us": 100000000, "reported_us": 110000000, "urgency": 1, "threat": 4, "work_us": 300000000, "position_m": [0, 1200000, 0]},
+    "103": {"region": "1", "at_us": 120000000, "reported_us": 130000000, "urgency": 2, "threat": 0, "work_us": 60000000, "position_m": [-90000, 300000, 0]},
+    "104": {"region": "1", "at_us": 185000000, "reported_us": 190000000, "urgency": 1, "threat": 0, "work_us": 60000000, "position_m": [0, 0, 0]},
+    "105": {"region": "1", "at_us": 190000000, "reported_us": 192000000, "urgency": 3, "threat": 0, "work_us": 60000000, "position_m": [-90000, 0, 60000]},
+    "106": {"region": "1", "at_us": 191000000, "reported_us": 195000000, "urgency": 2, "threat": 0, "work_us": 60000000, "position_m": [-90000, 90000, 0]},
+    "107": {"region": "1", "at_us": 192000000, "reported_us": 200000000, "urgency": 3, "threat": 0, "work_us": 60000000, "position_m": [20000, 0, 0]},
+    "108": {"region": "2", "at_us": 790000000, "reported_us": 800000000, "urgency": 1, "threat": 2, "work_us": 60000000, "position_m": [0, 1000000, 0]},
+    "201": {"region": "1", "at_us": 20000000, "reported_us": null, "urgency": 0, "threat": 0, "work_us": 60000000, "position_m": [-80000, 0, 0]},
+    "301": {"region": "3", "at_us": 40000000, "reported_us": 50000000, "urgency": 0, "threat": 0, "work_us": 60000000, "position_m": [5000, 0, 0]}
+  },
+  "recalls": [
+    {"incident": "103", "ordered_us": 240000000, "delay_us": 30000000},
+    {"incident": "104", "ordered_us": 400000000, "delay_us": 30000000}
+  ]
+}

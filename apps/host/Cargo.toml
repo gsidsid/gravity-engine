@@ -1,0 +1,33 @@
+[package]
+name = "gravity-host"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+gravity-runtime.workspace = true
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["ws", "tokio", "http1"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+prost = "0.14"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "json", "migrate"] }
+uuid = {version = "1", features = ["v4"]}
+
+[build-dependencies]
+prost-build = "0.14"
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+futures-util = "0.3"
+gravity-regions = { path = "../../crates/regions" }
+
+[features]
+flight-contract-test = []
+
+[[test]]
+name = "flight_wire"
+required-features = ["flight-contract-test"]

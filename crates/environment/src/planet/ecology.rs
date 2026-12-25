@@ -1,0 +1,75 @@
+//! Continuous cover fields for the surface renderer, scatterers and gameplay.
+//! Their mixed weights are independent of the tile address and frame rate.
+use super::fade;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cover {
+    pub meadow: f64,
+    pub forest: f64,
+    pub riparian: f64,
+    pub steppe: f64,
+    pub scrub: f64,
+    pub desert: f64,
+    pub snow: f64,
+    pub stone: f64,
+}
+
+impl Cover {
+    /// Wire order for texture layers or instance probability fields. The
+    /// weights form a partition of unity. Explicit paving or fluid IDs take
+    /// precedence over this underlying soil description.
+    pub fn layers(self) -> [f64; 8] {
+        [
+            self.meadow,
+            self.forest,
+            self.riparian,
+            self.steppe,
+            self.scrub,
+            self.desert,
+            self.snow,
+            self.stone,
+        ]
+    }
+
+    pub(super) fn resolve(
+        k: f64,
+        rain: f64,
+        outcrop: f64,
+        bank: f64,
+        stand: f64,
+        airless: bool,
+    ) -> Self {
+        let stone = if airless {
+            1.
+        } else {
+            fade((outcrop - 0.36) / 0.53)
+        };
+        let snow = (1. - stone) * fade((281.7 - k) / 11.3) * (0.19 + 0.81 * fade(rain / 0.39));
+        let soil = 1. - stone - snow;
+        let growing = fade((k - 260.) / 17.) * (1. - fade((k - 314.) / 24.));
+        let desert = soil * (1. - fade((rain - 0.08) / 0.25)) * fade((k - 264.) / 28.);
+        let usable = (soil - desert).max(0.);
+        let riparian = usable * bank * fade((rain - 0.26) / 0.44) * growing;
+        let lowland = usable - riparian;
+        let fertile = lowland * fade((rain - 0.29) / 0.28) * growing;
+        let forest = fertile * fade((k - 267.) / 16.) * fade((stand + 0.72 * rain - 0.53) / 0.41);
+        let meadow = fertile - forest;
+        let dry = lowland - fertile;
+        let scrub = dry
+            * fade((k - 257.) / 17.)
+            * (1. - fade((rain - 0.17) / 0.36))
+            * (0.42 + 0.58 * stand);
+        let steppe = dry - scrub;
+        Self {
+            meadow,
+            forest,
+            riparian,
+            steppe,
+            scrub,
+            desert,
+            snow,
+            stone,
+        }
+    }
+}

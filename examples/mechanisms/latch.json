@@ -1,0 +1,264 @@
+{
+  "model": {
+    "version": 1,
+    "frame": 17,
+    "epoch_us": "9007199254740993",
+    "cadence_hz": 1000,
+    "groups": [
+      {
+        "members": [
+          {
+            "id": 11,
+            "position_m": [
+              -0.6,
+              0,
+              0
+            ],
+            "half_extents_m": [
+              0.4,
+              0.3,
+              0.2
+            ],
+            "dry_kg": 10,
+            "sockets": {
+              "1": {
+                "kind": "spline",
+                "offset_m": [
+                  0.6,
+                  0,
+                  0
+                ],
+                "outward": [
+                  1,
+                  0,
+                  0
+                ]
+              }
+            },
+            "heat": {
+              "insulated": {
+                "capacity_j_k": 400,
+                "temperature_k": 290
+              }
+            },
+            "core_limit_k": 500,
+            "damage_limit_j": 1000,
+            "failure": "isolate"
+          },
+          {
+            "id": 22,
+            "position_m": [
+              0.6,
+              0,
+              0
+            ],
+            "half_extents_m": [
+              0.4,
+              0.3,
+              0.2
+            ],
+            "dry_kg": 10,
+            "sockets": {
+              "1": {
+                "kind": "spline",
+                "offset_m": [
+                  -0.6,
+                  0,
+                  0
+                ],
+                "outward": [
+                  -1,
+                  0,
+                  0
+                ]
+              }
+            },
+            "heat": {
+              "insulated": {
+                "capacity_j_k": 400,
+                "temperature_k": 290
+              }
+            },
+            "core_limit_k": 500,
+            "damage_limit_j": 1000,
+            "failure": "isolate"
+          }
+        ],
+        "welds": [
+          101
+        ],
+        "velocity_m_s": [
+          2.0,
+          0.6,
+          -0.1
+        ],
+        "spin_rad_s": [
+          42,
+          0,
+          0
+        ]
+      }
+    ],
+    "joints": [
+      {
+        "id": 101,
+        "ports": [
+          [
+            11,
+            1
+          ],
+          [
+            22,
+            1
+          ]
+        ],
+        "capture_speed_m_s": 0.15,
+        "capture_spin_rad_s": 0.05,
+        "key": {
+          "tangents": [
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ]
+          ],
+          "tolerance_rad": 0.01
+        },
+        "force_limit_n": 100000.0,
+        "torque_limit_nm": 100000.0,
+        "impulse_limit_ns": 1000,
+        "moment_limit_nms": 1000
+      }
+    ],
+    "harness": {
+      "network": {
+        "ports": {
+          "1": {
+            "dimension": "nJ",
+            "capacity": 900000000000,
+            "units": 900000000000
+          },
+          "2": {
+            "dimension": "nJ",
+            "capacity": 0,
+            "units": 0
+          }
+        },
+        "links": {
+          "1": {
+            "from": "1",
+            "to": "2",
+            "per_sec": 120000000000000,
+            "enabled": true,
+            "residual": 0
+          }
+        }
+      },
+      "mounts": {
+        "1": 22,
+        "2": 11
+      },
+      "gates": {
+        "1": 101
+      }
+    },
+    "drives": [
+      {
+        "id": 91,
+        "member": 11,
+        "point_m": [
+          0,
+          0,
+          0
+        ],
+        "force_n": [
+          100,
+          0,
+          0
+        ],
+        "meter": {
+          "input": "2",
+          "power_mw": 2500
+        }
+      }
+    ]
+  },
+  "initial_orders": [
+    {
+      "seq": "1",
+      "command": {
+        "drive": {
+          "drive": 91,
+          "level_ppm": 500000,
+          "duration_us": "61000"
+        }
+      }
+    }
+  ],
+  "segments": [
+    {
+      "duration_us": "10000",
+      "orders": [
+        {
+          "seq": "2",
+          "command": {
+            "detach": {
+              "joint": 101,
+              "powered": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "duration_us": "15000",
+      "orders": [
+        {
+          "seq": "3",
+          "command": {
+            "dock": {
+              "joint": 101
+            }
+          }
+        }
+      ]
+    },
+    {
+      "duration_us": "13000",
+      "orders": [
+        {
+          "seq": "4",
+          "command": {
+            "detach": {
+              "joint": 101,
+              "powered": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "duration_us": "15000",
+      "orders": [
+        {
+          "seq": "5",
+          "command": {
+            "dock": {
+              "joint": 101
+            }
+          }
+        }
+      ]
+    },
+    {
+      "duration_us": "9000",
+      "orders": []
+    }
+  ],
+  "trace_every": 1
+}

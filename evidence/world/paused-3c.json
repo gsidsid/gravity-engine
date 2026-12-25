@@ -1,0 +1,13 @@
+{
+  "status": "paused",
+  "observation": "Writer stopped again before the first 30 s sample. We had already suspended the independent accelerated simulation. No isolated cause established.",
+  "source": "011e0da5bbf53301d8c779bee8033f6a18f225bafe3a7dca031bf96ba47e383f",
+  "stop_reason": "Error: safe frontier lag exceeded, writer paused",
+  "started": "2026-12-25T03:23:56.305105+00:00",
+  "last_full_sample": null,
+  "digest": {
+    "server.ndjson": "c7fcdc4b6d5f1f0e291f66270c703df0e4310e2da742e8d2639fbcd5f1750915",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "ddd26e769c067948ccb2197baa6fb94acb72993815772e6668c27034253b7a1c"
+  }
+}

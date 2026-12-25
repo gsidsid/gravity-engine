@@ -1,0 +1,17 @@
+{
+  "status": "paused",
+  "observation": "Load generator stopped after a connection reset during a busy shared build period. Cause not isolated. Last observed tick is a lower bound. No full replay.",
+  "source": "e2e38835c54a414b4e49011aee9b94ba6442e14b60494c2f9d6dc683cebad13d",
+  "started": "2026-12-25T03:54:40.541713+00:00",
+  "stop_reason": "Pilot 23 connection reset without closing handshake",
+  "digest": {
+    "server.ndjson": "29b0766ee5711d1cb2c65dfb8b92245a386eebdc084e5299884e403938d1ef7f",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "5d21bac52b047f55fc0bacac0329baeb11575918a6f09b8f4e8ee67f9875b882"
+  },
+  "stop_tick": 33960,
+  "pacing": {
+    "holds": 7,
+    "held_s": 3.635495
+  }
+}

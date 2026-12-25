@@ -1,0 +1,36 @@
+    Blocking waiting for file lock on build directory
+   Compiling gravity-processes v0.2.0 (./crates/processes)
+    Finished `release` profile [optimized] target(s) in 45.60s
+     Running unittests src/lib.rs (target/release/deps/gravity_processes-7b107d745abe4103)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/stock.rs (target/release/deps/stock-8402727b26f0dc5f)
+
+running 10 tests
+test altered_saves_and_program_limits_are_checked ... ok
+test deadline_ties_and_irrevocable_prior_work ... ok
+test gross_debits_no_circular_credit_and_wide_conversion ... ok
+test many_partitions_match_an_independent_integer_oracle ... ok
+test obligations_require_exact_preconditions_and_consent ... ok
+test sampled_work_is_exact_with_partial_capacity_pause_and_recovery ... ok
+test shared_ancestor_space_and_nested_asset_identity ... ok
+test shared_exclusive_partial_expiry_and_version_conflict ... ok
+test timed_two_resource_job_and_atomic_settlement ... process_timing {"run":0,"settle_ns":[4375,4542,4417,4500,4458,4542,4292,4500,4458,4542,4500,4541,4500,4458,4417,4500,4375,4583,4417,4500,4375,4500,4375,4583,4375,4584,4375,4541,4375,4583,4375,4500,4417,4500,4333,4542,5167,4500,4417,4583,4333,4542,4417,4541,4416,4458,4500,4500,4375,4584,4417,4500,4417,4583,4500,4708,4458,4500,4333,4458,4375,4541,4333,4584],"start_ns":[9750,9500,9541,9667,9542,9583,9541,9625,9542,9709,9750,9542,9542,9583,9458,9541,9583,9458,9584,9500,9542,9667,9666,9542,9584,9625,9625,9667,9584,9542,9709,9583,9875,9500,9458,9542,32458,9791,9708,9667,9625,9625,9708,9583,9542,9667,9542,9625,9625,9625,9541,9541,9625,9500,9708,9583,9708,9500,9667,9500,9542,9500,9542,9667]}
+process_timing {"run":1,"settle_ns":[4417,4542,4416,4541,4459,4500,4417,4500,4417,4583,4333,4625,4417,4542,4458,4542,4375,4542,4417,4584,4458,4625,4459,4625,4375,4459,4417,4542,4375,4584,4416,13834,7292,7084,6916,6875,6792,6791,6875,6917,6833,6875,6750,6875,6667,6833,6708,6792,6667,6750,6667,6833,6625,6750,6666,6750,6708,6667,6667,6792,6667,7375,6708,6667],"start_ns":[9792,9667,9750,9542,9459,9625,9708,9625,9541,9458,9583,9500,9583,9542,9583,9542,9542,9500,9541,9459,9708,9709,9583,9625,9709,9542,9541,9708,9583,9584,9667,34916,17750,15834,15708,15416,15458,15292,15417,15250,15500,15375,15417,15250,15209,15250,15167,15250,15125,15292,15208,15250,15167,15166,15125,15250,15083,15250,15041,15208,15041,18000,15625,15250]}
+process_timing {"run":2,"settle_ns":[4458,4625,4500,4667,4542,4708,4541,4666,4458,4750,4500,4791,4583,4542,4458,4583,4542,4625,4416,23417,10834,7375,6875,6875,6875,6750,6791,6750,6750,6750,6833,6750,6750,6750,6750,6792,6750,6750,6708,6750,6667,6792,6708,6750,6833,6750,6750,6791,6750,8250,6833,6458,4750,4542,4541,4625,4458,4542,4458,4625,4417,4583,4542,4500],"start_ns":[9708,9875,9959,9750,9708,9834,9708,9625,9708,9708,9750,9875,9750,9750,9708,9750,9750,9792,9833,9959,23542,16750,15667,15375,15250,15209,15208,15250,15167,15125,15208,15125,15083,15084,15166,15083,15125,15209,15083,15041,15416,15125,15208,15125,15208,15167,15125,15167,15167,15125,15458,34208,10250,9916,9708,9750,9708,9709,9625,9583,9791,9500,9708,9625]}
+ok
+test unsigned_offers_do_not_lock_strangers_or_consume_on_expiry ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests ../../examples/commerce/main.rs (target/release/examples/commerce-b9cd603ae95fc3bc)
+
+running 1 test
+test consent_and_rate_change_without_new_engine_code ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+{"receipt": "evidence/progress/checks/conserved-stock-1798170454860434000.json", "result": "changed", "elapsed_ms": 46781.31, "passed": 11, "ignored": 0}

@@ -1,0 +1,22 @@
+{
+  "id": "projection/yard-lantern@1",
+  "schema": 1,
+  "seed": 34439,
+  "viewport": [920, 620],
+  "canvas": [920, 560],
+  "device_scale": 1,
+  "quality": "standard",
+  "asset": "relay-01",
+  "sha256": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+  "entity": "9007199254741003",
+  "frame": "fixture.inertial",
+  "at_us": "9007199254740993",
+  "position_m": [149597870700.25, -111000000000.625, 52700000000.125],
+  "attitude_xyzw": [0, 0, 0.7071067811865476, 0.7071067811865476],
+  "camera": { "alpha": 1.25, "beta": 0.86, "radius": 15 },
+  "socket": "socket.port-a",
+  "expected_socket_m": [0.94, 0.45, -0.71],
+  "expected_forward": [1, 0, 0],
+  "terrain_sha256": "e19012d21720bf0202716557f6ed918c4c8c86deae8c16ee72a231814de2d95f",
+  "rebases": 32
+}

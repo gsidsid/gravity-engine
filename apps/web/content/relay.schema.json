@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "required": ["schema", "id", "name", "unit", "sockets", "arraySegments", "palette", "instance"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+    "unit": { "const": "m" },
+    "arraySegments": { "type": "integer", "minimum": 1, "maximum": 6 },
+    "sockets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "position"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$" },
+          "position": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number", "minimum": -8, "maximum": 8 }
+          }
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "connector"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "connector": { "type": "string", "maxLength": 48 }
+      }
+    },
+    "palette": {
+      "type": "object",
+      "maxProperties": 3,
+      "required": ["foil", "panel", "bus"],
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

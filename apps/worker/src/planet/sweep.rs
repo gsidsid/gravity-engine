@@ -1,0 +1,148 @@
+//! Earliest contact of the descent integrator's cubic with a chart. A row
+//! of fixed-distance probes can fit either side of a wall or a ridge tip.
+use super::{SPACING_M, World};
+use gravity_spatial::Vec3;
+
+#[derive(Clone, Copy)]
+struct Probe {
+    at: f64,
+    x: f64,
+    z: f64,
+    altitude: f64,
+    clearance: f64,
+}
+
+struct Trace<'a> {
+    world: &'a World,
+    height_error: f64,
+    curve_error: f64,
+    water_error: f64,
+    slope: f64,
+    tolerance: f64,
+    remaining: usize,
+}
+
+fn shared_triangle(a: Probe, b: Probe) -> bool {
+    let strip = |s: f64, t: f64| (s.min(t) / SPACING_M).floor() + 1. >= s.max(t) / SPACING_M;
+    strip(a.x, b.x) && strip(a.z, b.z) && strip(a.x + a.z, b.x + b.z)
+}
+
+impl Trace<'_> {
+    fn clear(&self, a: Probe, b: Probe) -> bool {
+        let dt2 = (b.at - a.at).powi(2);
+        let e = self.curve_error * dt2;
+        let (dx, dz) = ((a.x - b.x).abs() / 2., (a.z - b.z).abs() / 2.);
+        // Even if neither endpoint sampled a roof, the swept footprint
+        // can cut across one. Test the expanded chart box before slopes.
+        if self.world.key.port {
+            let roof =
+                self.world
+                    .facilities
+                    .roof((a.x + b.x) / 2., (a.z + b.z) / 2., dx + e, dz + e);
+            if a.altitude.min(b.altitude) - self.height_error * dt2 <= roof + self.tolerance {
+                return false;
+            }
+        }
+        // On a single facet the elevation along the chord is linear. If
+        // it spans a seam, the maximum deviation from the interpolated
+        // endpoint heights is bounded by half the chord times the slope.
+        let gap = if self.world.land.is_none() || shared_triangle(a, b) {
+            0.
+        } else {
+            dx.hypot(dz)
+        };
+        let land_error = self.slope * (e + gap);
+        let error = self.height_error * dt2 + land_error.max(self.water_error * dt2);
+        a.clearance.min(b.clearance) > error + self.tolerance
+    }
+    fn first(
+        &mut self,
+        a: Probe,
+        b: Probe,
+        depth: u32,
+        sample: &impl Fn(f64) -> Result<Probe, String>,
+    ) -> Result<Option<(f64, f64)>, String> {
+        if self.clear(a, b) {
+            return Ok(None);
+        }
+        // Resolve to substantially less than the step's nanosecond
+        // contact tolerance. Only return a bracket with a measured hit.
+        if depth == 0 {
+            return Ok((b.clearance <= self.tolerance).then_some((a.at, b.at)));
+        }
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or("contact segment outside solver budget")?;
+        let m = sample((a.at + b.at) * 0.5)?;
+        if let Some(hit) = self.first(a, m, depth - 1, sample)? {
+            return Ok(Some(hit));
+        }
+        self.first(m, b, depth - 1, sample)
+    }
+}
+
+impl World {
+    pub fn sweep(
+        &self,
+        ends: [Vec3; 2],
+        tangents: [Vec3; 2],
+        epoch: f64,
+        dt: f64,
+        slope: f64,
+        tolerance: f64,
+    ) -> Result<Option<(f64, f64)>, String> {
+        let [p, q] = ends;
+        let [v, w] = tangents;
+        let edge = q - p;
+        let reach = edge.norm().max(v.norm() / 3.).max((edge - w / 3.).norm()) + tolerance;
+        if self.clear_segment(p, epoch, dt, reach) {
+            return Ok(None);
+        }
+        let def = self.planet.definition();
+        let sample = |at: f64| -> Result<Probe, String> {
+            let (f2, f3) = (at * at, at * at * at);
+            let r = p + edge * (3. * f2 - 2. * f3) + v * (f3 - 2. * f2 + at) + w * (f3 - f2);
+            let g = self.support(r, epoch + dt * at)?;
+            let altitude = r.norm() - def.radius_m;
+            Ok(Probe {
+                at,
+                x: g.offset[0],
+                z: g.offset[1],
+                altitude,
+                clearance: altitude - g.height,
+            })
+        };
+        // Bound derivatives with the quadratic and linear Bézier control
+        // hulls. Rotating to body coordinates adds a Coriolis and a
+        // centripetal term. Inside the 20.55 km chart R/X is below 1.01.
+        let mid = 3. * edge - v - w;
+        let speed = mid.norm().max(v.norm()).max(w.norm());
+        let accel = 2. * (mid - v).norm().max((w - mid).norm());
+        let omega = dt * def.spin_rad_s.abs();
+        let rate = speed + omega * (p.norm() + reach);
+        let bend = accel + omega * (speed + rate);
+        // A twice differentiable scalar deviates from a chord by at most
+        // max|f''| * step^2 / 8. Include the curvature of R*(Y,-Z)/X.
+        let height_error = (accel + speed * speed / 6e6) / 8.;
+        let curve_error = (1.2 * bend + 4. * rate * rate / 6e6) / 8.;
+        let mut water_error = 0.;
+        if let Some(sea) = &self.sea {
+            for wave in &sea.waves {
+                let k = std::f64::consts::TAU / wave.wavelength_m;
+                let freq = 1.04 * k * rate + (sea.gravity_m_s2 * k).sqrt() * dt;
+                water_error += wave.amplitude_m * (freq * freq / 8. + k * curve_error);
+            }
+        }
+        let mut scan = Trace {
+            world: self,
+            height_error,
+            curve_error,
+            water_error,
+            slope,
+            tolerance,
+            remaining: 32768,
+        };
+        scan.first(sample(0.)?, sample(1.)?, 28, &sample)
+    }
+}

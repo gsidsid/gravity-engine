@@ -1,0 +1,493 @@
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Buffer } from '@babylonjs/core/Buffers/buffer'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { castCrowns, scatter, understory, coverExtent } from './scatter'
+import { canopy, shootMap } from './canopy'
+import { opacity, crownSize, crownProjection } from './crownLight'
+import { vertexSource, fragmentSource } from './foliage'
+
+import { contacts, maskExtent, maskSize, nursery } from './groundcover'
+import { plantShape, plantVertex, plantFragment } from './botany'
+import { locate, type refine } from './detail'
+import { triangle, smooth, type LandData } from './field'
+import { treeShape, treeVertex, treeFragment } from './tree'
+import { stoneShape } from './stone'
+import { floorShape, floorVertex, floorFragment } from './bracken'
+import { thickets, floorContacts } from './understorey'
+
+// Negative ids select rock resolutions. The three crown passes use 0–2,
+// grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
+// and the continuous woodland floor uses 9–15.
+function shape(
+  layer: number,
+  species: number,
+): { positions: number[]; indices: number[]; traits?: number[]; normals?: number[] } {
+  if (layer >= 9) return floorShape(layer)
+  if (layer === 6 || layer === 6.5) return treeShape(species, layer === 6.5)
+  if (layer >= 3) return plantShape(layer)
+  const positions: number[] = [],
+    indices: number[] = []
+  if (layer < 0) return stoneShape(-layer)
+  const faces = layer === 0 ? 1 : layer === 1 ? 3 : 2
+  for (let j = 0; j < faces; j++) {
+    const a = j * 4
+    positions.push(-0.5, 0, j, 0.5, 0, j, 0.5, 1, j, -0.5, 1, j)
+    indices.push(a, a + 1, a + 2, a, a + 2, a + 3)
+  }
+  return { positions, indices }
+}
+
+// The two small CPU images are identical in every biome, without scene
+// references. Retain only one immutable copy of each across world switches.
+let sprayPixels: Uint8Array | undefined
+let crownPixels: Uint8Array | undefined
+let projected: Uint8Array | undefined
+export function stands(
+  root: TransformNode,
+  data: LandData,
+  climate: Float32Array,
+  relief: RawTexture,
+  common: { defines: string[]; uniforms: string[]; samplers: string[] },
+) {
+  const scene = root.getScene()
+  const { patches, shade, size } = scatter(data, climate)
+  const cover = new RawTexture(
+    shade,
+    size,
+    size,
+    Constants.TEXTUREFORMAT_RG,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  cover.name = 'Basin • canopy shadows'
+  cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
+  const traces = new Uint8Array(maskSize * maskSize * 2)
+  const shadows = new RawTexture(
+    traces,
+    maskSize,
+    maskSize,
+    Constants.TEXTUREFORMAT_RG,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  shadows.name = 'Basin • ground contact'
+  shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
+  const focus = new Vector4(0, 0, maskExtent, 0)
+  const atlasSize = data.theme === 'ice' ? 1 : 1536
+  const phyllo = atlasSize > 1 ? 512 : 1
+  const shoots = RawTexture.CreateRGBATexture(
+    phyllo > 1 ? (sprayPixels ??= shootMap(phyllo)) : new Uint8Array(8),
+    phyllo,
+    phyllo * 2,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  shoots.name = 'Basin • needle and leaf sprays'
+  shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
+  const atlas = RawTexture.CreateRGBATexture(
+    atlasSize > 1 ? (crownPixels ??= canopy(atlasSize)) : new Uint8Array(4),
+    atlasSize,
+    atlasSize,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  atlas.name = 'Basin • foliage'
+  atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
+  const shadowFrame = new Vector4()
+  const cascade =
+    (data.theme === 'alpine' || data.theme === 'meadow') && crownPixels
+      ? crownProjection(
+          data,
+          patches,
+          (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
+        )
+      : undefined
+  const fastLight = cascade
+    ? new RawTexture(
+        cascade.map,
+        crownSize,
+        crownSize,
+        Constants.TEXTUREFORMAT_RG,
+        scene,
+        true,
+        false,
+        Texture.TRILINEAR_SAMPLINGMODE,
+      )
+    : undefined
+  if (fastLight) {
+    fastLight.name = 'Woodland • projected crowns'
+    fastLight.wrapU = fastLight.wrapV = Texture.CLAMP_ADDRESSMODE
+  }
+  function heights(samples: Float32Array, size: number) {
+    return RawTexture.CreateRTexture(
+      samples,
+      size,
+      size,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_FLOAT,
+    )
+  }
+  let elevation = heights(new Float32Array(1), 1)
+  const bounds = new Vector4()
+  const materials: ShaderMaterial[] = []
+  const streams = new Set<Buffer>()
+  function layer(name: string, index: number, species = 0) {
+    const mesh = new Mesh(name, scene)
+    const { positions, indices, traits, normals } = shape(index, species)
+    mesh.setVerticesData('position', positions)
+    if (traits) mesh.setVerticesData('trait', traits, false, 4)
+    if (normals) mesh.setVerticesData('treeNormal', normals, false, 3)
+    mesh.setIndices(indices)
+    mesh.isPickable = false
+    mesh.parent = root
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.metadata = { skipRadiance: true }
+    const shader =
+      index >= 9
+        ? { vertexSource: floorVertex, fragmentSource: floorFragment }
+        : index === 6 || index === 6.5
+          ? { vertexSource: treeVertex, fragmentSource: treeFragment }
+          : traits
+            ? { vertexSource: plantVertex, fragmentSource: plantFragment }
+            : { vertexSource, fragmentSource }
+    const mat = new ShaderMaterial(name, scene, shader, {
+      ...common,
+      attributes: [
+        'position',
+        'origin',
+        'detail',
+        ...(traits ? ['trait'] : []),
+        ...(normals ? ['treeNormal'] : []),
+      ],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows'],
+    })
+    if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
+    mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
+    mat
+      .setFloat('layer', index === 7 || index === 8 ? 3 : index)
+      .setTexture('atlas', atlas)
+      .setTexture('relief', relief)
+    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    mesh.material = mat
+    materials.push(mat)
+    mesh.setEnabled(false)
+    let stream: Buffer | undefined
+    return (items: (Float32Array | number[])[]) => {
+      const count = items.reduce((n, list) => n + list.length, 0)
+      if (stream) {
+        streams.delete(stream)
+        stream.dispose()
+        stream = undefined
+      }
+      mesh.setEnabled(count > 0)
+      if (!count) return
+      const entries = new Float32Array(count)
+      let at = 0
+      for (const item of items) {
+        entries.set(item, at)
+        at += item.length
+      }
+      stream = new Buffer(scene.getEngine(), entries, false, 8, false, true)
+      streams.add(stream)
+      mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
+      mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, 8, true))
+      mesh.forcedInstanceCount = count / 8
+    }
+  }
+  const rocks = [
+    layer('Talus', -1),
+    layer('Tumbled stone', -2),
+    layer('Bedrock', -3),
+    layer('Eroded outcrop', -4),
+  ]
+  function stoneLevels(x: number, y: number, z: number, debris: Float32Array[]) {
+    const levels: number[][] = [[], [], [], []]
+    const collect = (list: Float32Array) => {
+      for (let i = 0; i < list.length; i += 8) {
+        const dx = list[i] - x,
+          dy = list[i + 1] - y,
+          dz = list[i + 2] - z
+        const d = dx * dx + dy * dy + dz * dz
+        const area = (list[i + 3] * list[i + 3]) / Math.max(1, d)
+        if (d > 12500000 || area < 0.00000013) continue
+        const bucket = levels[area > 0.0081 ? 3 : area > 0.00059 ? 2 : area > 0.000023 ? 1 : 0]
+        for (let j = 0; j < 8; j++) bucket.push(list[i + j])
+      }
+    }
+    for (const p of patches) collect(p.stones)
+    for (const list of debris) collect(list)
+    for (let level = 0; level < 4; level++) rocks[level]([levels[level]])
+  }
+  const forest = data.theme !== 'ice'
+  if (forest) layer('Canopy', 0)(patches.map((p) => p.trees))
+  const branches = forest ? layer('Branch layers', 1) : undefined
+  const grass = forest ? layer('Understory', 2) : undefined
+  const blades = forest ? layer('Sward', 3) : undefined
+  const mantle = forest ? layer('Close tussocks', 8) : undefined
+  const leaves = forest ? layer('Grass blades', 7) : undefined
+  const flowers = forest ? layer('Wildflower colonies', 4) : undefined
+  const reeds = forest ? layer('Sedge and sage', 5) : undefined
+  const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
+  const timber = forest ? species.map((name, i) => layer(name, 6, i === 5 ? 6 : i)) : []
+
+  const mediumTrees = cascade
+    ? species.slice(0, 4).map((name, i) => layer(name + ' boughs', 6.5, i))
+    : []
+  let canopyKey = ''
+  function approaches(x: number, y: number, z: number) {
+    if (!mediumTrees.length) return
+    // Select from the cell centre, regardless of our entry heading. Even
+    // at a corner, 149 m of visible boughs + 11 sqrt(3) m fits inside 171 m.
+    x = Math.round(x / 22) * 22
+    y = Math.round(y / 22) * 22
+    z = Math.round(z / 22) * 22
+    const key = x + ' ' + y + ' ' + z
+    if (canopyKey === key) return
+    canopyKey = key
+    const timber: number[][] = mediumTrees.map(() => [])
+    for (const p of patches) {
+      if (Math.abs(p.x - x) > 373 || Math.abs(p.z - z) > 373 || y > p.yMax + 171 || y < p.yMin - 171)
+        continue
+      const t = p.trees
+      for (let i = 0; i < t.length; i += 8) {
+        if (t[i + 7] > 3 || t[i + 3] < 4.5) continue
+        const e = t[i] - x,
+          w = t[i + 1] - y,
+          s = t[i + 2] - z
+        if (e * e + w * w + s * s > 171 ** 2) continue
+        const out = timber[t[i + 7]]
+        for (let j = 0; j < 8; j++) out.push(t[i + j])
+      }
+    }
+    for (const [i, draw] of mediumTrees.entries()) draw([timber[i]])
+  }
+  function groves(x: number, y: number, z: number, angle: number | null) {
+    if (!timber.length) return
+    const trees: number[][] = timber.map(() => [])
+    const east = angle === null ? 0 : Math.cos(angle * 0.25),
+      south = angle === null ? 0 : Math.sin(angle * 0.25)
+    for (const p of patches) {
+      if (Math.abs(p.x - x) > 272 || Math.abs(p.z - z) > 272) continue
+      for (let i = 0; i < p.trees.length; i += 8) {
+        if (p.trees[i + 7] === 7) continue
+        const dx = p.trees[i] - x,
+          dy = p.trees[i + 1] - y,
+          dz = p.trees[i + 2] - z
+        if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
+        const bucket = trees[Math.min(5, p.trees[i + 7])]
+        for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
+      }
+    }
+    timber.forEach((draw, i) => draw([trees[i]]))
+  }
+  const groundLayer =
+    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
+  const brush = groundLayer
+    ? [
+        'Turf and leaves',
+        'Grassy banks',
+        'Ferns',
+        'Root systems',
+        'Fallen wood',
+        'Heath',
+        'Bilberry shoots',
+      ].map((name, i) => layer(name, i + 9))
+    : []
+  const local = nursery(data)
+  const light = Vector3.Up(),
+    ahead = Vector3.Forward(true)
+  let close = '',
+    previous = '',
+    below = false,
+    far = '',
+    lightDirty = false
+  function ground(x: number, y: number, z: number) {
+    const { axis, vertices } = data
+    const i = locate(axis, x),
+      j = locate(axis, z)
+    const h = triangle(
+      vertices,
+      axis.length,
+      j * axis.length + i,
+      (x - axis[i]) / (axis[i + 1] - axis[i]),
+      (z - axis[j]) / (axis[j + 1] - axis[j]),
+      0,
+    )
+    if (Math.abs(y - h) > 87) {
+      if (close) {
+        blades?.([])
+        leaves?.([])
+        mantle?.([])
+        flowers?.([])
+        reeds?.([])
+        for (const draw of timber) draw([])
+        for (const draw of brush) draw([])
+        close = ''
+        focus.w = 0
+      }
+      const key = [Math.round(x / 137), Math.round(y / 137), Math.round(z / 137)].join(' ')
+      if (key !== far) {
+        stoneLevels(x, y, z, [])
+        far = key
+      }
+      return
+    }
+    const a = Math.round(x / 8) * 8,
+      b = Math.round(z / 8) * 8
+    const camera = scene.activeCamera!
+    const gaze = camera.getDirection(ahead)
+    const cull =
+      Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
+    const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
+    const c = Math.round(y / 8) * 8
+    const key = a + ' ' + b + ' ' + angle + ' ' + c
+    if (key === close && !lightDirty) return
+    lightDirty = false
+    const plants = local(
+      a,
+      b,
+      angle === null ? 0 : Math.cos(angle * 0.25),
+      angle === null ? 0 : Math.sin(angle * 0.25),
+    )
+    contacts(traces, plants, a, b, light)
+    if (groundLayer) {
+      const floor = groundLayer(a, c, b, angle, Math.abs(c - h) < 52)
+      floorContacts(traces, floor, a, b, light)
+      brush[0]([floor.near])
+      brush[1]([floor.far])
+      brush[2]([floor.bracken])
+      brush[3]([floor.roots])
+      brush[4]([floor.debris])
+      brush[5]([floor.heath])
+      brush[6]([floor.shoots])
+    }
+    focus.set(a, b, maskExtent, 1)
+    shadows.update(traces)
+    // Choose the curvature resolution by actual viewer distance. Snap the
+    // selection more loosely than the shape to keep silhouettes continuous.
+    const long: number[] = [],
+      medium: number[] = [],
+      fine: number[] = []
+    const dx = angle === null ? 0 : Math.cos(angle * 0.25),
+      dz = angle === null ? 0 : Math.sin(angle * 0.25)
+    const visible = (list: Float32Array[], to: number) => {
+      const result: number[] = []
+      for (const block of list)
+        for (let k = 0; k < block.length; k += 8) {
+          const u = block[k] - a,
+            v = block[k + 1] - c,
+            w = block[k + 2] - b
+          const r = u * u + v * v + w * w
+          if (r > to * to || u * dx + w * dz < -6) continue
+          const bucket = list === plants.grasses ? (r < 42 ? fine : r < 221 ? medium : long) : result
+          for (let j = k; j < k + 8; j++) bucket.push(block[j])
+        }
+      return result
+    }
+    visible(plants.grasses, 39)
+    blades?.([long])
+    leaves?.([medium])
+    mantle?.([fine])
+    flowers?.([visible(plants.flowers, 39)])
+    reeds?.([visible(plants.reeds, 60)])
+    stoneLevels(x, y, z, plants.stones)
+    groves(a, c, b, angle)
+    far = ''
+    close = key
+  }
+  return {
+    materials,
+    cover,
+    shadows,
+    focus,
+    fastLight,
+    shadowFrame,
+    place(surface?: ReturnType<typeof refine>) {
+      if (surface) {
+        const { east, south, heights: field } = surface
+        const n = east.length
+        if (elevation.getSize().width === n) elevation.update(field)
+        else {
+          elevation.dispose()
+          elevation = heights(field, n)
+        }
+        bounds.set(east[0], south[0], east[n - 1], south[n - 1])
+      } else bounds.setAll(0)
+      for (const mat of materials)
+        mat
+          .setTexture('heightfield', elevation)
+          .setVector4('bounds', bounds)
+          .setFloat('nested', surface?.nested ? 1 : 0)
+    },
+    shade(x: number, y: number, z: number) {
+      light.set(x, y, z)
+      lightDirty = true
+      castCrowns(patches, shade, size, x, y, z)
+      cover.update(shade)
+    },
+    update() {
+      const camera = scene.activeCamera?.globalPosition
+      if (!camera) return
+      const x = camera.x - root.position.x,
+        y = camera.y - root.position.y,
+        z = camera.z - root.position.z
+      if (cascade && fastLight) {
+        const cx = x - 0.52 * camera.x,
+          cz = z - 0.52 * camera.z
+        const i = locate(data.axis, cx),
+          j = locate(data.axis, cz)
+        const local = y - data.vertices[(i + j * data.axis.length) * 4]
+        if (cascade.update(cx, cz, light, local < 515)) fastLight.update(cascade.map)
+        const p = cascade.origin
+        const strength = smooth((515 - local) / 227)
+        shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
+      }
+      approaches(x, y, z)
+      ground(x, y, z)
+      if (!branches || !grass) return
+      const i = Math.round(x / 77),
+        j = Math.round(z / 77),
+        h = Math.round(y / 77)
+      const key = i + ' ' + j + ' ' + h
+      if (key === previous) return
+      previous = key
+      const near = patches.filter(
+        (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
+      )
+      branches(near.map((p) => p.trees))
+      const lower = near.some(
+        (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
+      )
+      if (lower) grass([understory(data, i * 77, j * 77, 234)])
+      else if (below) grass([])
+      below = lower
+    },
+    dispose() {
+      for (const buffer of streams) buffer.dispose()
+      elevation.dispose()
+      atlas.dispose()
+      shoots.dispose()
+      cover.dispose()
+      shadows.dispose()
+      fastLight?.dispose()
+    },
+  }
+}

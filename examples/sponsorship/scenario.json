@@ -1,0 +1,88 @@
+{
+  "epoch_us": "9007199254740993",
+  "policy": {
+    "facts": {
+      "scan": {
+        "id": 1,
+        "max": 4
+      },
+      "beacon": {
+        "id": 2,
+        "max": 1
+      },
+      "debris_g": {
+        "id": 3,
+        "max": 1000000
+      }
+    },
+    "routes": {
+      "survey": {
+        "require": "All",
+        "goals": [
+          {
+            "kind": "scan",
+            "subject": "501",
+            "target": 2
+          },
+          {
+            "kind": "scan",
+            "subject": "502",
+            "target": 1
+          }
+        ],
+        "window_us": "60000000"
+      },
+      "recovery": {
+        "require": "Any",
+        "goals": [
+          {
+            "kind": "beacon",
+            "subject": "601",
+            "target": 1
+          },
+          {
+            "kind": "debris_g",
+            "subject": null,
+            "target": 500000
+          }
+        ],
+        "window_us": "90000000"
+      }
+    },
+    "items": {
+      "expedition-hull": [
+        "survey",
+        "recovery"
+      ]
+    }
+  },
+  "steps": [
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Denied"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Enroll": {"route": "survey"}}}}, "expect": "Enrolled"}},
+    {"Do": {"input": {"Client": {"actor": 8, "request": {"Enroll": {"route": "recovery"}}}}, "expect": "Enrolled"}},
+    {"Do": {"input": {"Client": {"actor": 9, "request": {"Enroll": {"route": "survey"}}}}, "expect": "Enrolled"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Enroll": {"route": "survey"}}}}, "expect": "AlreadyEnrolled"}},
+    {"Do": {"input": {"Observe": {"through_us": "10000000", "events": [{"id": "101", "actor": 7, "kind": "scan", "subject": "501", "after_us": "4000000", "amount": 1}, {"id": "101", "actor": 7, "kind": "scan", "subject": "501", "after_us": "4000000", "amount": 1}, {"id": "102", "actor": 9, "kind": "scan", "subject": "501", "after_us": "6000000", "amount": 1}]}}, "expect": {"Granted": []}}},
+    "Restart",
+    {"Do": {"input": {"Observe": {"through_us": "20000000", "events": [{"id": "101", "actor": 7, "kind": "scan", "subject": "501", "after_us": "4000000", "amount": 1}, {"id": "104", "actor": 7, "kind": "scan", "subject": "501", "after_us": "15000000", "amount": 1}, {"id": "103", "actor": 7, "kind": "scan", "subject": "502", "after_us": "12000000", "amount": 1}, {"id": "105", "actor": 8, "kind": "beacon", "subject": "601", "after_us": "18000000", "amount": 1}]}}, "expect": {"Granted": [{"actor": 7, "route": "survey"}, {"actor": 8, "route": "recovery"}]}}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Allowed"}},
+    {"Do": {"input": {"Client": {"actor": 8, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Allowed"}},
+    {"Do": {"input": {"Client": {"actor": 9, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Denied"}},
+    {"Do": {"input": {"Redeem": {"serial": 1, "objective": "1", "holder": 7, "scope": "7", "fact": "104", "at_us": "9007199269740993"}}, "expect": "Duplicate"}},
+    {"Do": {"input": {"Redeem": {"serial": 1, "objective": "1", "holder": 9, "scope": "9", "fact": "104", "at_us": "9007199269740993"}}, "expect": "Forged"}},
+    {"Do": {"input": {"Revoke": {"actor": 7, "route": "survey"}}, "expect": "Revoked"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Denied"}},
+    {"Do": {"input": {"Client": {"actor": 8, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Allowed"}},
+    "Restart",
+    {"Do": {"input": {"Redeem": {"serial": 1, "objective": "1", "holder": 7, "scope": "7", "fact": "104", "at_us": "9007199269740993"}}, "expect": "Duplicate"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Denied"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Enroll": {"route": "survey"}}}}, "expect": "Barred"}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Enroll": {"route": "recovery"}}}}, "expect": "Enrolled"}},
+    {"Do": {"input": {"Observe": {"through_us": "40000000", "events": [{"id": "106", "actor": 7, "kind": "debris_g", "subject": null, "after_us": "30000000", "amount": 300000}, {"id": "107", "actor": 7, "kind": "debris_g", "subject": "602", "after_us": "35000000", "amount": 250000}]}}, "expect": {"Granted": [{"actor": 7, "route": "recovery"}]}}},
+    {"Do": {"input": {"Client": {"actor": 7, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Allowed"}},
+    {"Do": {"input": {"Observe": {"through_us": "60000000", "events": [{"id": "108", "actor": 9, "kind": "scan", "subject": "501", "after_us": "59000000", "amount": 1}, {"id": "109", "actor": 9, "kind": "scan", "subject": "502", "after_us": "60000000", "amount": 1}]}}, "expect": {"Granted": []}}},
+    {"Do": {"input": {"Client": {"actor": 9, "request": {"Access": {"item": "expedition-hull"}}}}, "expect": "Denied"}},
+    {"Do": {"input": {"Client": {"actor": 9, "request": {"Enroll": {"route": "survey"}}}}, "expect": "Enrolled"}},
+    "Restart"
+  ]
+}

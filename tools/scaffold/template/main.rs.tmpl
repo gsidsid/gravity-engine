@@ -1,0 +1,23 @@
+use gravity_@IDENT@::scenario::Scenario;
+use std::io::{self, Read};
+
+const LIMIT: u64 = 4 * 1024 * 1024;
+
+/// Reads one JSON scenario from a file, or from standard input for `-`. Only a
+/// finished report reaches standard output.
+fn main() -> Result<(), String> {
+    let path = std::env::args_os().nth(1).ok_or("expected a scenario")?;
+    let input: Box<dyn Read> = if path == "-" {
+        Box::new(io::stdin())
+    } else {
+        Box::new(std::fs::File::open(path).map_err(|e| e.to_string())?)
+    };
+    let mut raw = Vec::new();
+    let read = input.take(LIMIT + 1).read_to_end(&mut raw);
+    if read.map_err(|e| e.to_string())? as u64 > LIMIT {
+        return Err("the scenario exceeds 4 MiB".into());
+    }
+    let scenario: Scenario = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    println!("{}", serde_json::json!(scenario.run()?));
+    Ok(())
+}

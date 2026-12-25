@@ -1,0 +1,7 @@
+node_modules
+dist
+artifacts
+src/pkg
+src/assets.json
+public
+package-lock.json

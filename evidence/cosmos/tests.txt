@@ -1,0 +1,167 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test only_disclosed_coordinates_can_produce_a_route ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test residency_is_disposable_simulation_is_not ... ok
+test exact_retries_versions_discovery_order_and_independent_streams ... ok
+test generated_envelopes_are_validated_before_use ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+test priced_velocity_is_continuous_retries_are_anchor_based ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test moving_body_occludes_and_unmasks_a_scoped_emitter ... ok
+test stops_before_exclusion_instead_of_skipping_the_moon ... ok
+test flight_preserves_position_velocity_and_acceleration_across_a_real_moving_moon ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 1 test
+test one_committed_definition_across_concurrent_visitors_and_upgrades ... ignored, requires the disposable PostgreSQL cluster
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test miss_budget_stale_witness_and_time_mapping_denied ... ok
+test one_sphere_cannot_claim_two_members_at_a_boundary ... ok
+2 km/s, contact at 49511.50119305 µs, 49 sweep units, momentum residual 0.0000000000009095259262595012 N s, heat 2893745.3901211135 J
+Angular residual 0.04079785948136012 N m s (0.0000066252717178729646 relative)
+test simultaneous_loads_aggregate_once_and_restore ... ok
+test between_clear_endpoints_exact_timing_impulse_rotation_heat_and_conservation ... ok
+test powered_interval_and_rotating_hull_use_verified_geometry ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test event_job_is_superseded_restorable_and_cut_specific ... ok
+test periodic_overrun_discards_partial_progress ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test projected_inputs_hidden_world_equivalence_and_typed_command_parity ... ok
+test active_correction_improves_a_larger_transfer ... ok
+test predictions_are_conditional_and_fuel_is_finite ... ok
+test budgets_use_identical_fallback_and_recorded_commands_replay ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test invalid_profile_and_unresolved_physics_do_not_report_safe_flight ... ok
+test scoped_defense_fires_after_delivery_and_seals_only_pre_contact_time ... ok
+test no_defense_if_reserve_or_solver_denied ... ok
+test first_pass_cannot_read_private_plan_and_reacquisition_matters ... ok
+test observed_only_and_no_control_on_occlusion_expiry_or_deterministic_work_hold ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+
+
+running 2 tests
+test tests::hidden_changes_do_not_affect_observer_or_autonomous_actions ... ok
+test tests::boundaries_match_and_visibility_never_mutates_terrain ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test hidden_off_axis_out_of_band_occluded_and_expired_never_take_slots ... ok
+test cadence_history_hysteresis_sharing_and_restore ... ok
+test seams_own_negative_and_positive_vertices_once ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+opposed 100x guards, exact 0.249990624 s, drop 0.249990000 s, pending contact 62 us later
+test equal_path_time_matches_ordinary_energy_and_angular_momentum_and_shared_clock ... ok
+test tangency_and_overtaking_do_not_need_endpoint_overlap ... ok
+test opposed_100x_between_samples_then_ordinary_contact_before_the_endpoint ... ok
+test moving_field_beats_second_field_and_invalidates_third_party_prediction ... ok
+test energy_heat_and_discontinuities_act_on_shared_time ... ok
+test unfunded_reach_expires_and_inert_debris_has_no_extra_range ... ok
+test spool_signature_cancellation_aggression_lock_and_atomic_budget_failure ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test periodic_overrun_discards_partial_progress ... ok
+test event_job_is_superseded_restorable_and_cut_specific ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

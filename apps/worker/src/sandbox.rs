@@ -1,0 +1,1245 @@
+//! A stateless, browser-local flight adapter. SI units, Earth-centered inertial
+//! axes, vacuum, point gravity and a spherical absorbing surface. Commands steer
+//! in the instantaneous flight frame. Prediction never spends propellant.
+//! Held retrograde brakes to inertial rest. At rest it uses just enough thrust
+//! to oppose gravity up to the commanded limit. Insufficient authority allows
+//! radial descent, and exhaustion resumes free fall.
+use gravity_dynamics::{Body, Field, PointMass, basis, coast, integrate};
+use gravity_spatial::{Rotation, Vec3};
+use serde::{Deserialize, Serialize};
+use std::{cell::Cell, f64::consts::TAU};
+
+const MU: f64 = 3.986_004_418e14;
+const R: f64 = 6_371_000.;
+const MAX_THRUST: f64 = 200_000.;
+const EXHAUST: f64 = 460. * 9.80665;
+const SURFACE_EPS: f64 = 1e-6;
+/// Numerical zero when approaching the velocity-direction singularity, m/s.
+const REST_EPS: f64 = 1e-7;
+/// Below this transverse speed, aiming straight out during a near-radial
+/// descent leaves less than 0.03 micrometres of drift over a 300 s tick.
+const TRANSVERSE_EPS: f64 = 1e-10;
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "kebab-case")]
+enum Aim {
+    Prograde,
+    Retrograde,
+    RadialOut,
+    RadialIn,
+    Normal,
+    AntiNormal,
+    Inertial([f64; 3]),
+}
+
+fn near_unit<const N: usize>(v: [f64; N]) -> bool {
+    (v.iter().map(|x| x * x).sum::<f64>() - 1.).abs() <= 1e-6
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    state: Option<State>,
+    altitude_m: Option<f64>,
+    eccentricity: Option<f64>,
+    dry_kg: f64,
+    fuel_kg: Option<f64>,
+    step_s: f64,
+    throttle: f64,
+    aim: Aim,
+    samples: usize,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct State {
+    position_m: [f64; 3],
+    velocity_m_s: [f64; 3],
+    fuel_kg: f64,
+    time_s: f64,
+}
+
+#[derive(Serialize)]
+struct Report {
+    state: State,
+    path_m: Vec<[f64; 3]>,
+    altitude_m: f64,
+    speed_m_s: f64,
+    periapsis_m: f64,
+    apoapsis_m: Option<f64>,
+    period_s: Option<f64>,
+    delta_v_m_s: f64,
+    thrust_n: f64,
+    impact: bool,
+}
+
+impl Input {
+    fn initial(&self) -> Result<State, String> {
+        if let Aim::Inertial(axis) = self.aim
+            && !near_unit(axis)
+        {
+            return Err("inertial direction must be a finite unit vector".into());
+        }
+        let altitude = self.altitude_m.unwrap_or(400_000.);
+        let e = self.eccentricity.unwrap_or(0.);
+        let fuel = self.fuel_kg.unwrap_or(8_000.);
+        if !(1.0..=1e10).contains(&self.dry_kg)
+            || !(0.0..=1e10).contains(&fuel)
+            || !(0.0..=1e9).contains(&altitude)
+            || !(0.0..1.).contains(&e)
+            || !(0.0..=300.).contains(&self.step_s)
+            || !(0.0..=1.).contains(&self.throttle)
+            || self.samples > 256
+        {
+            return Err("sandbox mass, orbit, time, throttle or samples outside limits".into());
+        }
+        let r = R + altitude;
+        let state = self.state.unwrap_or(State {
+            position_m: [r, 0., 0.],
+            velocity_m_s: [0., (MU * (1. + e) / r).sqrt(), 0.],
+            fuel_kg: fuel,
+            time_s: 0.,
+        });
+        state.check(self.dry_kg)?;
+        if self.step_s > 0. && state.time_s + self.step_s == state.time_s {
+            return Err("step below clock resolution".into());
+        }
+        Ok(state)
+    }
+}
+
+impl State {
+    fn body(self, dry: f64) -> Body {
+        Body {
+            r_m: self.position_m.into(),
+            v_m_s: self.velocity_m_s.into(),
+            mass_kg: self.fuel_kg + dry,
+        }
+    }
+
+    fn check(self, dry: f64) -> Result<(), String> {
+        let b = self.body(dry);
+        if !(1.0..=1e14).contains(&b.r_m.norm())
+            || !(0.0..=1e6).contains(&b.v_m_s.norm())
+            || !(0.0..=1e10).contains(&self.fuel_kg)
+            || !(0.0..=1e12).contains(&self.time_s)
+        {
+            return Err("invalid sandbox state".into());
+        }
+        Ok(())
+    }
+}
+
+fn direction(body: &Body, aim: Aim) -> Option<[f64; 3]> {
+    let r = body.r_m;
+    let v = body.v_m_s;
+    let axis = match aim {
+        Aim::Inertial(axis) => return Some(Vec3::from(axis).normalize().into()),
+        Aim::Prograde | Aim::Retrograde => v.try_normalize(1e-9)?,
+        Aim::RadialIn | Aim::RadialOut => r.try_normalize(1e-9)?,
+        Aim::Normal | Aim::AntiNormal => r.cross(&v).try_normalize(1e-12 * r.norm() * v.norm())?,
+    };
+    Some(
+        match aim {
+            Aim::Prograde | Aim::RadialOut | Aim::Normal => axis,
+            _ => -axis,
+        }
+        .into(),
+    )
+}
+
+/// One smooth interval, split by the caller at burnout. Constant mass flow has
+/// a closed form. Use the dynamics integrator's stage time to evaluate both
+/// wet mass and the continuously rotating direction without committing a trial.
+fn propagate(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<Body, String> {
+    if dt == 0. {
+        return Ok(b);
+    }
+    if force == 0. {
+        let (r, v) = coast(MU, b.r_m.into(), b.v_m_s.into(), dt)?;
+        return Ok(Body {
+            r_m: r.into(),
+            v_m_s: v.into(),
+            ..b
+        });
+    }
+    let flow = force / EXHAUST;
+    let undefined = Cell::new(false);
+    let field = |time: f64, body: &Body| {
+        let mut acceleration = PointMass(MU).acceleration(time, body);
+        if let Some(axis) = direction(body, aim) {
+            let magnitude = force / (b.mass_kg - time * flow).max(dry);
+            for i in 0..3 {
+                acceleration[i] += axis[i] * magnitude;
+            }
+        } else {
+            undefined.set(true);
+        }
+        acceleration
+    };
+    let mut out = integrate(b, &field, dt, None, 60)?;
+    if undefined.get() {
+        return Err("undefined steering direction".into());
+    }
+    out.mass_kg = (b.mass_kg - dt * flow).max(dry);
+    Ok(out)
+}
+
+fn radial_motion(b: Body) -> f64 {
+    b.r_m.dot(&b.v_m_s)
+}
+
+/// Bound the upward curvature of r(t) on a smooth interval. The specific
+/// angular momentum magnitude is monotone for along-track thrust and constant
+/// for radial and normal steering. Inertial commands require a torque bound.
+/// advance guarantees r >= R/2 throughout.
+fn curvature(a: Body, b: Body, dt: f64, force: f64, aim: Aim) -> f64 {
+    let momentum2 = |body: Body| body.r_m.cross(&body.v_m_s).norm_squared();
+    let h2 = if matches!(aim, Aim::Inertial(_)) {
+        // Integrate |dh/dt| <= r*thrust/m. The lower bound on r'' gives
+        // an upper bound on how high r can lie above its chord.
+        let accel = force / b.mass_kg;
+        let r_max = a.r_m.norm().max(b.r_m.norm()) + (4. * MU / R.powi(2) + accel) * dt * dt / 8.;
+        (momentum2(a).sqrt() + r_max * accel * dt).powi(2)
+    } else {
+        momentum2(a).max(momentum2(b))
+    } * (1. + 1e-10);
+    let outward = match aim {
+        Aim::RadialIn | Aim::Normal | Aim::AntiNormal => 0.,
+        _ => force / b.mass_kg,
+    };
+    let endpoint = a.r_m.norm().min(b.r_m.norm());
+    let mut floor = 0.5 * R;
+    // For r'' <= k the radial chord overstates radius by at most k*dt²/8.
+    // A better lower bound on radius tightens the next curvature bound.
+    for _ in 0..4 {
+        let k = (h2 - MU * floor).max(0.) / floor.powi(3) + outward;
+        floor = floor.max(endpoint - k * dt * dt / 8.);
+    }
+    (h2 - MU * floor).max(0.) / floor.powi(3) + outward
+}
+
+/// Find the first sphere crossing in chronological order. A burn can have
+/// both a maximum and a minimum inside one interval, even with two upward
+/// endpoints. Discard a span only when the entire sweep is certified clear.
+fn interval(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<(Body, f64, bool), String> {
+    let at = |t| propagate(b, t, dry, force, aim);
+    let end = at(dt)?;
+    if end.r_m.norm() > R + SURFACE_EPS {
+        // Until first contact r'' >= -mu/R² - thrust/min_mass. The lower
+        // bound is concave, so it suffices to check the two endpoints.
+        let radius = b.r_m.norm();
+        let inward = MU / R.powi(2) + force / end.mass_kg;
+        if radius + (radial_motion(b) / radius - 0.5 * inward * dt) * dt > R + SURFACE_EPS
+            || ((force == 0. || matches!(aim, Aim::Normal | Aim::AntiNormal))
+                && basis(&b, MU).is_some_and(|p| p.periapsis_m > R + SURFACE_EPS))
+        {
+            return Ok((end, dt, false));
+        }
+    }
+    let mut pending = vec![(0., b, dt, end)];
+    for _ in 0..512 {
+        let Some((mut lo, left, mut hi, mut right)) = pending.pop() else {
+            return Ok((end, dt, false));
+        };
+        let width = hi - lo;
+        let r0 = left.r_m.norm();
+        let r1 = right.r_m.norm();
+        let k = curvature(left, right, width, force, aim);
+        let sag = k * width * width / 8.;
+        let descending = radial_motion(left) / r0 + k * width <= 0.;
+        let ascending = radial_motion(right) / r1 - k * width >= 0.;
+        if r1 > R + SURFACE_EPS {
+            if descending || ascending || r0.min(r1) - sag > R {
+                continue;
+            }
+        } else if descending || sag <= 0.01 * SURFACE_EPS {
+            if r1 < R {
+                for _ in 0..48 {
+                    let mid = (lo + hi) * 0.5;
+                    let body = at(mid)?;
+                    if body.r_m.norm() > R {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                        right = body;
+                    }
+                }
+            }
+            return Ok((right, hi, true));
+        }
+        let mid = (lo + hi) * 0.5;
+        let body = at(mid)?;
+        pending.push((mid, body, hi, right));
+        pending.push((lo, left, mid, body));
+    }
+    Err("surface search budget exceeded".into())
+}
+
+/// Bound a retrograde trial before its velocity direction becomes singular.
+/// The maximum possible speed loss in t is c*t + slope*t²/2. Shortening to
+/// 75% leaves a margin for the intermediate Runge-Kutta stages.
+fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64) -> f64 {
+    let speed = b.v_m_s.norm();
+    let r = b.r_m.norm();
+    let radial = radial_motion(b) / r;
+    let g_max = MU / (r - speed_bound * dt).max(0.5 * R).powi(2);
+    // Braking contributes no positive work. Use the *local* gravity limit
+    // here, so distant low-speed holds need no near-Earth step restriction.
+    let v_max = speed + g_max * dt;
+    let gravity = if radial <= 0. && v_max.powi(2) * (r + v_max * dt) <= MU {
+        // For inward motion below circular speed, z = v_rad / |v| obeys
+        // z'=(1-z²)(|v|²-mu/r)/(|v| r) <= 0. Gravity aids this motion by
+        // at least its initial projection, even near a low-speed descent.
+        MU / r.powi(2) * (radial / speed)
+    } else {
+        g_max
+    };
+    let flow = force / EXHAUST;
+    let c = force / b.mass_kg + gravity;
+    let slope = force / b.mass_kg * flow / (b.mass_kg - flow * dt).max(dry);
+    let allowed = 0.75 * speed;
+    if (c + 0.5 * slope * dt) * dt <= allowed {
+        dt
+    } else {
+        let disc = (c * c + 2. * slope * allowed).sqrt();
+        if c >= 0. {
+            2. * allowed / (c + disc)
+        } else {
+            (disc - c) / slope
+        }
+    }
+}
+
+fn advance(q: &Input) -> Result<(State, bool), String> {
+    let start = q.initial()?;
+    let mut b = start.body(q.dry_kg);
+    let mut impact = b.r_m.norm() <= R + SURFACE_EPS;
+    let commanded = MAX_THRUST * q.throttle;
+    let flow = commanded / EXHAUST;
+    let mut fuel = start.fuel_kg;
+    let mut elapsed = 0.;
+    let mut steps = 0;
+    while !impact && elapsed < q.step_s {
+        steps += 1;
+        if steps > 256 {
+            return Err("sandbox step budget exceeded".into());
+        }
+        let left = q.step_s - elapsed;
+        let firing = fuel > 0. && flow > 0.;
+        let force = if firing { commanded } else { 0. };
+        let burnout = if firing { fuel / flow } else { f64::INFINITY };
+        let mut aim = q.aim;
+        let mut dt = left.min(burnout).min(if firing { 30. } else { 300. });
+        if firing && matches!(aim, Aim::Retrograde) && b.v_m_s.norm() <= REST_EPS {
+            let g = MU / b.r_m.norm_squared();
+            if force >= b.mass_kg * g {
+                // Exact gravity balance at rest. dm/dt = -m*g/exhaust.
+                b.v_m_s.fill(0.);
+                let stop = (fuel / q.dry_kg).ln_1p() * EXHAUST / g;
+                let hold = left.min(stop);
+                fuel = if hold >= stop {
+                    0.
+                } else {
+                    (fuel + b.mass_kg * (-hold * g / EXHAUST).exp_m1()).max(0.)
+                };
+                b.mass_kg = q.dry_kg + fuel;
+                elapsed = if hold == left {
+                    q.step_s
+                } else {
+                    elapsed + hold
+                };
+                continue;
+            }
+            // Insufficient authority at rest initiates a radial fall. Split
+            // before mass loss could first make gravity balance possible.
+            b.v_m_s.fill(0.);
+            aim = Aim::RadialOut;
+            dt = dt.min((b.mass_kg * g - force) / (flow * g));
+        }
+        let mass_end = (b.mass_kg - force * dt / EXHAUST).max(q.dry_kg);
+        // Bound displacement before asking a point-gravity solver for a trial.
+        // This keeps an inbound trajectory away from the central singularity.
+        let speed_bound =
+            b.v_m_s.norm() + 4. * MU / R.powi(2) * dt + EXHAUST * (b.mass_kg / mass_end).ln();
+        dt = dt.min((b.r_m.norm() - 0.5 * R) / speed_bound.max(1.));
+        if firing && matches!(aim, Aim::Retrograde) {
+            dt = braking_step(b, force, q.dry_kg, dt, speed_bound);
+            // Near balance, opposing gravity and thrust can leave speed
+            // almost unchanged while the heading turns rapidly. Resolve the
+            // heading time scale until the descent is effectively radial.
+            // Switch only the commanded axis, never the incoming momentum.
+            let radius = b.r_m.norm();
+            if radial_motion(b) < 0. && b.r_m.cross(&b.v_m_s).norm() <= TRANSVERSE_EPS * radius {
+                aim = Aim::RadialOut;
+            } else {
+                // The heading changes on the current acceleration scale.
+                // braking_step separately bounds acceleration during the
+                // shortened interval, including the mass lost before cutoff.
+                let rate = force / b.mass_kg + MU / radius.powi(2);
+                dt = dt.min(6. * b.v_m_s.norm() / rate);
+            }
+        }
+        let (end, spent, hit) = interval(b, dt, q.dry_kg, force, aim)?;
+        elapsed = if spent == left {
+            q.step_s
+        } else {
+            elapsed + spent
+        };
+        if firing {
+            fuel = if spent >= burnout {
+                0.
+            } else {
+                (fuel - spent * flow).max(0.)
+            };
+        }
+        impact = hit;
+        b = end;
+        b.mass_kg = q.dry_kg + fuel;
+    }
+    if impact && (b.r_m.norm() - R).abs() > 2e-9 {
+        b.r_m = b
+            .r_m
+            .try_normalize(1e-12)
+            .ok_or("invalid surface crossing")?
+            * R;
+    }
+    let state = State {
+        position_m: b.r_m.into(),
+        velocity_m_s: b.v_m_s.into(),
+        fuel_kg: fuel,
+        time_s: start.time_s + elapsed,
+    };
+    state.check(q.dry_kg)?;
+    Ok((state, impact))
+}
+
+/// Sample the osculating conic by angle. This is renderer geometry, not a
+/// second simulation. Arc clipping uses the future inbound surface root.
+fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
+    let b = state.body(q.dry_kg);
+    let r = b.r_m.norm();
+    let speed = b.v_m_s.norm();
+    let inverse_a = 2. / r - speed * speed / MU;
+    let a = (inverse_a * r > 1e-12).then(|| inverse_a.recip());
+    let axes = basis(&b, MU);
+    let peri = axes.map_or(0., |p| p.periapsis_m);
+    let apo = a.map(|x| (2. * x - peri).max(peri));
+    let period_s = a.map(|x| TAU * (x.powi(3) / MU).sqrt());
+    let mut path = Vec::with_capacity(q.samples + 1);
+    if !impact && q.samples > 0 {
+        path.push(state.position_m);
+        if let Some(p) = axes {
+            let h = b.r_m.cross(&b.v_m_s);
+            let latus = h.norm_squared() / MU;
+            let ev = b.v_m_s.cross(&h) / MU - p.radial;
+            let e = ev.norm();
+            let ex = ev.dot(&p.radial);
+            let ey = ev.dot(&p.transverse);
+            let start = (-ey).atan2(ex);
+            let incoming = radial_motion(b) < 0.;
+            let hits = peri <= R && (a.is_some() || incoming);
+            let radius_end = if hits { R } else { (6. * R).max(2. * r) };
+            let arc = if !hits && a.is_some() {
+                TAU
+            } else {
+                let anomaly = ((latus / radius_end - 1.) / e).clamp(-1., 1.).acos();
+                (if hits { -anomaly } else { anomaly } - start).rem_euclid(TAU)
+            };
+            for i in 1..=q.samples {
+                let (sin, cos) = (arc * i as f64 / q.samples as f64).sin_cos();
+                let radius = if i == q.samples {
+                    if !hits && a.is_some() { r } else { radius_end }
+                } else {
+                    (latus / (1. + ex * cos + ey * sin)).clamp(R, apo.unwrap_or(radius_end).max(R))
+                };
+                path.push(((p.radial * cos + p.transverse * sin) * radius).into());
+            }
+        } else {
+            let end = if radial_motion(b) <= 0. {
+                R
+            } else {
+                apo.unwrap_or((6. * R).max(2. * r))
+            };
+            for i in 1..=q.samples {
+                path.push((b.r_m * (1. + (end / r - 1.) * i as f64 / q.samples as f64)).into());
+            }
+        }
+    }
+    if path.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("nonfinite predicted trajectory".into());
+    }
+    Ok(Report {
+        state,
+        path_m: path,
+        altitude_m: if impact { 0. } else { r - R },
+        speed_m_s: speed,
+        periapsis_m: peri - R,
+        apoapsis_m: apo.map(|x| x - R),
+        period_s,
+        delta_v_m_s: EXHAUST * (state.fuel_kg / q.dry_kg).ln_1p(),
+        thrust_n: if impact || state.fuel_kg == 0. {
+            0.
+        } else if matches!(q.aim, Aim::Retrograde) && speed <= REST_EPS {
+            (MAX_THRUST * q.throttle).min(MU * b.mass_kg / r.powi(2))
+        } else {
+            MAX_THRUST * q.throttle
+        },
+        impact,
+    })
+}
+
+pub(super) fn run(input: &str) -> Result<String, String> {
+    if input.len() > 4096 {
+        return Err("oversize sandbox input".into());
+    }
+    let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let (state, impact) = advance(&q)?;
+    serde_json::to_string(&report(&q, state, impact)?).map_err(|e| e.to_string())
+}
+
+const AUTHORITY: f64 = 100_f64.to_radians();
+const RATE_LIMIT: f64 = 60_f64.to_radians();
+/// Kilograms per second at full torque on one axis. Opposing jets form
+/// a pure couple, with a separate RCS reservoir and no net translation.
+const RCS_FLOW: f64 = 0.5;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pilot {
+    attitude_xyzw: [f64; 4],
+    omega_rad_s: [f64; 3],
+    axes: [f64; 3],
+    /// Fraction of nominal jet authority available to manual and assist torques.
+    #[serde(default = "full_authority")]
+    authority: f64,
+    assist: bool,
+    step_s: f64,
+    rcs_kg: f64,
+}
+
+fn full_authority() -> f64 {
+    1.
+}
+
+#[derive(Serialize)]
+struct Attitude {
+    attitude_xyzw: [f64; 4],
+    omega_rad_s: [f64; 3],
+    rcs_kg: f64,
+    jets: [f64; 3],
+}
+
+/// Body-to-inertial quaternion. Body rates and commands are right-handed
+/// about +X nose, +Y up, +Z right. This adapter uses equal principal inertias.
+/// Release with assist to brake individual axes, otherwise angular momentum
+/// persists. Jets are the signed fractions delivered on average over the tick.
+pub fn steer(input: &str) -> Result<String, String> {
+    if input.len() > 2048 {
+        return Err("oversize steering command".into());
+    }
+    let p: Pilot = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    if !near_unit(p.attitude_xyzw)
+        || !p.omega_rad_s.iter().all(|x| x.abs() <= 4. * TAU)
+        || !p.axes.iter().all(|x| x.abs() <= 1.)
+        || !(0. ..=1.).contains(&p.authority)
+        || !(0. ..=0.25).contains(&p.step_s)
+        || !(0. ..=100.).contains(&p.rcs_kg)
+    {
+        return Err("invalid steering quaternion, rates, axes, interval or propellant".into());
+    }
+    let mut pose = Rotation::from_quaternion(p.attitude_xyzw.into());
+    let mut omega = Vec3::from(p.omega_rad_s);
+    let mut fuel = p.rcs_kg;
+    let mut impulse = Vec3::zeros();
+    let mut left = p.step_s;
+    // At most three axis stops, one exhaustion and a final coast.
+    for _ in 0..5 {
+        if left == 0. {
+            break;
+        }
+        let mut jets = Vec3::zeros();
+        let mut targets = Vec3::zeros();
+        let mut stops = [f64::INFINITY; 3];
+        for i in 0..3 {
+            let axis = p.axes[i];
+            if fuel == 0. || p.authority == 0. {
+                continue;
+            }
+            if axis != 0. && omega[i] * axis.signum() < RATE_LIMIT {
+                jets[i] = axis * p.authority;
+                targets[i] = axis.signum() * RATE_LIMIT;
+            } else if axis == 0. && p.assist && omega[i] != 0. {
+                jets[i] = -omega[i].signum() * p.authority;
+            } else {
+                continue;
+            }
+            stops[i] = (targets[i] - omega[i]) / (jets[i] * AUTHORITY);
+        }
+        let flow = RCS_FLOW * jets.abs().sum();
+        let empty = if flow > 0. {
+            fuel / flow
+        } else {
+            f64::INFINITY
+        };
+        let dt = stops.iter().copied().fold(left.min(empty), f64::min);
+        let mut next = omega + jets * (dt * AUTHORITY);
+        for i in 0..3 {
+            if dt >= stops[i] {
+                next[i] = targets[i];
+            }
+        }
+        // Integrate body rates by right multiplication. Midpoint rotation
+        // is exact for a fixed axis. Resolve changes of axis at 120 Hz.
+        let n = (dt * 120.).ceil().max(1.) as usize;
+        let h = dt / n as f64;
+        for i in 0..n {
+            let mid = omega + (next - omega) * ((i as f64 + 0.5) / n as f64);
+            pose *= Rotation::from_scaled_axis(mid * h);
+        }
+        impulse += jets * dt;
+        fuel = if dt >= empty {
+            0.
+        } else {
+            (fuel - flow * dt).max(0.)
+        };
+        omega = next;
+        left -= dt;
+    }
+    if left != 0. {
+        return Err("steering interval did not advance".into());
+    }
+    pose.renormalize();
+    let out = Attitude {
+        attitude_xyzw: if p.step_s == 0. {
+            p.attitude_xyzw
+        } else {
+            pose.coords.into()
+        },
+        omega_rad_s: omega.into(),
+        rcs_kg: fuel,
+        jets: if p.step_s == 0. {
+            [0.; 3]
+        } else {
+            (impulse / p.step_s).map(|x| x.clamp(-1., 1.)).into()
+        },
+    };
+    serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn command() -> Input {
+        Input {
+            state: None,
+            altitude_m: None,
+            eccentricity: None,
+            dry_kg: 12_000.,
+            fuel_kg: None,
+            step_s: 0.,
+            throttle: 0.,
+            aim: Aim::Prograde,
+            samples: 0,
+        }
+    }
+
+    fn fly(q: &Input) -> Report {
+        let (state, impact) = advance(q).unwrap();
+        report(q, state, impact).unwrap()
+    }
+
+    fn near(actual: f64, expected: f64, tolerance: f64) {
+        assert!(
+            (actual - expected).abs() <= tolerance,
+            "{actual} != {expected} ± {tolerance}"
+        );
+    }
+
+    fn radius(p: [f64; 3]) -> f64 {
+        p[0].hypot(p[1]).hypot(p[2])
+    }
+
+    #[test]
+    fn starts_at_periapsis_and_draws_one_orbit() {
+        for e in [0., 0.2, 0.79] {
+            let q = Input {
+                eccentricity: Some(e),
+                samples: 256,
+                ..command()
+            };
+            let out = fly(&q);
+            let r = R + 400_000.;
+            let a = r / (1. - e);
+            assert_eq!(out.state.position_m, [r, 0., 0.]);
+            near(out.speed_m_s, (MU * (2. / r - 1. / a)).sqrt(), 1e-10);
+            near(out.altitude_m, 400_000., 1e-8);
+            near(out.periapsis_m, 400_000., 1e-8);
+            near(out.apoapsis_m.unwrap(), 2. * a - r - R, 1e-5);
+            near(out.period_s.unwrap(), TAU * (a.powi(3) / MU).sqrt(), 1e-8);
+            near(out.delta_v_m_s, EXHAUST * (5_f64 / 3.).ln(), 1e-10);
+            assert_eq!(out.path_m.len(), 257);
+            assert_eq!(out.path_m[0], out.state.position_m);
+            near(out.path_m[128][0], r - 2. * a, 1e-5);
+            near(out.path_m[256][0], r, 1e-7);
+            assert!(!out.impact);
+        }
+    }
+
+    #[test]
+    fn inertial_axis_is_fixed_in_earth_coordinates_and_rejects_bad_vectors() {
+        let mut q = json!({"dry_kg":12000,"step_s":0.01,"throttle":1,"samples":0,
+            "aim":{"inertial":[0,0,-1]}});
+        let answer: Value = serde_json::from_str(&crate::sandbox(&q.to_string()).unwrap()).unwrap();
+        near(
+            answer["state"]["velocity_m_s"][2].as_f64().unwrap(),
+            -0.1,
+            2e-6,
+        );
+        for invalid in [
+            json!([0, 0, 0]),
+            json!([1, 1, 1]),
+            json!([1, 0]),
+            json!([null, 0, 0]),
+        ] {
+            q["aim"]["inertial"] = invalid;
+            assert!(crate::sandbox(&q.to_string()).is_err());
+        }
+        let mut burn = Input {
+            aim: Aim::Inertial([0., 0., -1.]),
+            step_s: 60.,
+            throttle: 1.,
+            ..command()
+        };
+        let out = fly(&burn);
+        burn.step_s = 1.;
+        for _ in 0..60 {
+            burn.state = Some(fly(&burn).state);
+        }
+        let small = burn.state.unwrap();
+        for i in 0..3 {
+            near(out.state.position_m[i], small.position_m[i], 1e-4);
+            near(out.state.velocity_m_s[i], small.velocity_m_s[i], 1e-7);
+        }
+    }
+
+    fn pilot() -> Value {
+        json!({"attitude_xyzw":[0,0,0,1],"omega_rad_s":[0,0,0],"axes":[0,0,1],
+               "step_s":0.25,"assist":false,"rcs_kg":100.0})
+    }
+
+    fn rotate(p: &mut Value) -> Value {
+        let out: Value = serde_json::from_str(&steer(&p.to_string()).unwrap()).unwrap();
+        for key in ["attitude_xyzw", "omega_rad_s", "rcs_kg"] {
+            p[key] = out[key].clone();
+        }
+        out
+    }
+
+    #[test]
+    fn body_pitch_accelerates_coasts_and_brakes_without_overshoot() {
+        let mut p = pilot();
+        let accelerated = rotate(&mut p);
+        let angle = 0.5 * AUTHORITY * 0.25_f64.powi(2);
+        near(
+            accelerated["attitude_xyzw"][2].as_f64().unwrap(),
+            (angle / 2.).sin(),
+            1e-13,
+        );
+        near(
+            accelerated["omega_rad_s"][2].as_f64().unwrap(),
+            AUTHORITY * 0.25,
+            1e-14,
+        );
+        near(accelerated["rcs_kg"].as_f64().unwrap(), 99.875, 1e-12);
+        p["axes"] = json!([0, 0, 0]);
+        let coast = rotate(&mut p);
+        near(
+            coast["attitude_xyzw"][2].as_f64().unwrap(),
+            (1.5 * angle).sin(),
+            1e-13,
+        );
+        assert_eq!(coast["rcs_kg"], accelerated["rcs_kg"]);
+        p["assist"] = json!(true);
+        let braked = rotate(&mut p);
+        near(
+            braked["attitude_xyzw"][2].as_f64().unwrap(),
+            (2. * angle).sin(),
+            1e-13,
+        );
+        assert_eq!(braked["omega_rad_s"][2], 0.);
+        assert_eq!(braked["jets"][2], -1.);
+        assert_eq!(braked["rcs_kg"], 99.75);
+    }
+
+    #[test]
+    fn jet_impulse_stops_at_rate_limit_and_splits_at_rcs_exhaustion() {
+        let mut p = pilot();
+        p["omega_rad_s"] = json!([0, 0, 50_f64.to_radians()]);
+        let capped = rotate(&mut p);
+        near(capped["jets"][2].as_f64().unwrap(), 0.4, 1e-12);
+        near(capped["rcs_kg"].as_f64().unwrap(), 99.95, 1e-12);
+        near(
+            capped["omega_rad_s"][2].as_f64().unwrap(),
+            RATE_LIMIT,
+            1e-14,
+        );
+        assert_eq!(rotate(&mut p)["rcs_kg"], capped["rcs_kg"]);
+        p = pilot();
+        p["axes"] = json!([1, -1, 0.5]);
+        p["rcs_kg"] = json!(0.0125);
+        let empty = rotate(&mut p);
+        assert_eq!(empty["rcs_kg"], 0.);
+        for (i, axis) in [1., -1., 0.5].into_iter().enumerate() {
+            near(empty["jets"][i].as_f64().unwrap(), axis * 0.04, 1e-12);
+            near(
+                empty["omega_rad_s"][i].as_f64().unwrap(),
+                axis * AUTHORITY * 0.01,
+                1e-12,
+            );
+        }
+        p["axes"] = json!([0, 0, 0]);
+        p["assist"] = json!(true);
+        assert_eq!(rotate(&mut p)["omega_rad_s"], empty["omega_rad_s"]);
+    }
+
+    #[test]
+    fn pilot_validation_pause_and_exact_replay() {
+        let mut p = pilot();
+        p["axes"] = json!([0.8, -0.2, 0.7]);
+        p["step_s"] = json!(0.016);
+        for _ in 0..12 {
+            rotate(&mut p);
+        }
+        let cut = p.clone();
+        let replay = rotate(&mut p);
+        let mut restored: Value = serde_json::from_str(&cut.to_string()).unwrap();
+        assert_eq!(rotate(&mut restored), replay);
+        p["step_s"] = json!(0.);
+        let paused = rotate(&mut p);
+        for k in ["omega_rad_s", "attitude_xyzw", "rcs_kg"] {
+            assert_eq!(paused[k], replay[k]);
+        }
+        for (key, value) in [
+            ("axes", json!([0, 2, 0])),
+            ("attitude_xyzw", json!([0, 0, 0, 0])),
+            ("omega_rad_s", json!([1e100, 0, 0])),
+            ("rcs_kg", json!(-1)),
+            ("step_s", json!(0.251)),
+        ] {
+            let mut bad = pilot();
+            bad[key] = value;
+            assert!(steer(&bad.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn degraded_torque_applies_to_pilot_and_assist() {
+        let mut p = json!({"attitude_xyzw":[0,0,0,1],"omega_rad_s":[0,0.5,0],"axes":[1,0,0],
+            "step_s":0.25,"assist":true,"rcs_kg":100.0,"authority":0.25});
+        let out: Value = serde_json::from_str(&steer(&p.to_string()).unwrap()).unwrap();
+        assert_eq!(out["jets"], json!([0.25, -0.25, 0.0]));
+        p["authority"] = json!(0.0);
+        let out: Value = serde_json::from_str(&steer(&p.to_string()).unwrap()).unwrap();
+        assert_eq!(out["rcs_kg"], p["rcs_kg"]);
+        assert_eq!(out["omega_rad_s"], json!([0.0, 0.5, 0.0]));
+        p["authority"] = json!(1.01);
+        assert!(steer(&p.to_string()).is_err());
+    }
+
+    #[test]
+    fn all_six_commands_steer_and_use_propellant() {
+        let dt = 0.01;
+        let base = json!({"step_s":dt,"dry_kg":12000,"samples":0,"throttle":1,"aim":"prograde"});
+        let coast = fly(&Input {
+            step_s: dt,
+            ..command()
+        });
+        for (aim, axis, sign) in [
+            ("prograde", 1, 1.),
+            ("retrograde", 1, -1.),
+            ("radial-out", 0, 1.),
+            ("radial-in", 0, -1.),
+            ("normal", 2, 1.),
+            ("anti-normal", 2, -1.),
+        ] {
+            let mut q = base.clone();
+            q["aim"] = json!(aim);
+            let answer: Value =
+                serde_json::from_str(&crate::sandbox(&q.to_string()).unwrap()).unwrap();
+            let state: State = serde_json::from_value(answer["state"].clone()).unwrap();
+            assert_eq!(answer["path_m"], json!([]));
+            near(answer["thrust_n"].as_f64().unwrap(), MAX_THRUST, 0.);
+            near(state.fuel_kg, 8000. - dt * MAX_THRUST / EXHAUST, 1e-10);
+            for i in 0..3 {
+                let expected = if i == axis { sign * 10. * dt } else { 0. };
+                near(
+                    state.velocity_m_s[i] - coast.state.velocity_m_s[i],
+                    expected,
+                    3e-6,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn moving_normal_burn_matches_independent_solution_and_substeps() {
+        // SciPy solve_ivp DOP853, rtol=1e-13, atol=1e-14, max_step=0.125 s
+        // a=-mu*r/|r|^3 + unit(r cross v)*146000/(20000-t*146000/ve).
+        let q = Input {
+            step_s: 120.,
+            throttle: 0.73,
+            aim: Aim::Normal,
+            ..command()
+        };
+        let out = fly(&q);
+        let reference_r = [6708581.507819912, 915543.0366732018, 56179.18596694161];
+        let reference_v = [-1037.1514490422644, 7540.229287487017, 968.5190669635833];
+        let mut small = Input { step_s: 0.5, ..q };
+        for _ in 0..240 {
+            small.state = Some(fly(&small).state);
+        }
+        for state in [out.state, small.state.unwrap()] {
+            for i in 0..3 {
+                near(state.position_m[i], reference_r[i], 1e-4);
+                near(state.velocity_m_s[i], reference_v[i], 1e-7);
+            }
+            near(state.fuel_kg, 4116.211293179716, 1e-8);
+            near(state.time_s, 120., 0.);
+        }
+    }
+
+    #[test]
+    fn burnout_switches_to_coast_at_exhaustion() {
+        let mut q = Input {
+            fuel_kg: Some(50.),
+            step_s: 300.,
+            throttle: 1.,
+            ..command()
+        };
+        let one = fly(&q);
+        assert_eq!(one.state.fuel_kg, 0.);
+        assert_eq!(one.thrust_n, 0.);
+        assert_eq!(one.delta_v_m_s, 0.);
+        q.step_s = 50. / (MAX_THRUST / EXHAUST);
+        let cutoff = fly(&q);
+        q.state = Some(cutoff.state);
+        q.step_s = 300. - q.step_s;
+        let coast = fly(&q);
+        assert_eq!(one.state, coast.state);
+        q.throttle = 0.;
+        assert_eq!(coast.state, fly(&q).state);
+    }
+
+    #[test]
+    fn impact_stops_clock_and_spending_at_first_contact() {
+        let mut q = Input {
+            state: Some(State {
+                position_m: [R + 1000., 0., 0.],
+                velocity_m_s: [-500., 0., 0.],
+                fuel_kg: 8000.,
+                time_s: 42.,
+            }),
+            step_s: 300.,
+            throttle: 1.,
+            aim: Aim::RadialIn,
+            samples: 50,
+            ..command()
+        };
+        let hit = fly(&q);
+        assert!(hit.impact && hit.path_m.is_empty());
+        let dt = hit.state.time_s - 42.;
+        assert!((1.9..2.).contains(&dt));
+        assert!(hit.speed_m_s > 500.);
+        near(radius(hit.state.position_m), R, 3e-9);
+        near(hit.state.fuel_kg, 8000. - MAX_THRUST * dt / EXHAUST, 1e-8);
+        assert_eq!(hit.thrust_n, 0.);
+        q.state = Some(hit.state);
+        assert_eq!(fly(&q).state, hit.state);
+    }
+
+    #[test]
+    fn catches_interior_grazes_even_when_both_endpoints_clear_the_surface() {
+        for offset in [-10., 10.] {
+            let rp = R + offset;
+            let e = 0.1;
+            let a = rp / (1. - e);
+            let (position_m, velocity_m_s) = coast(
+                MU,
+                [rp, 0., 0.],
+                [0., (MU * (1. + e) / rp).sqrt(), 0.],
+                -100.,
+            )
+            .unwrap();
+            let far = coast(MU, position_m, velocity_m_s, 200.).unwrap().0;
+            assert!(radius(far) > R && radius(position_m) > R);
+            let mut q = Input {
+                state: Some(State {
+                    position_m,
+                    velocity_m_s,
+                    fuel_kg: 0.,
+                    time_s: 0.,
+                }),
+                samples: 64,
+                ..command()
+            };
+            let path = fly(&q).path_m;
+            q.step_s = 200.;
+            let out = fly(&q);
+            assert_eq!(out.impact, offset < 0.);
+            if offset < 0. {
+                let anomaly = ((1. - R / a) / e).acos();
+                let t = 100. - (anomaly - e * anomaly.sin()) * (a.powi(3) / MU).sqrt();
+                near(out.state.time_s, t, 1e-7);
+                for i in 0..3 {
+                    near(path[64][i], out.state.position_m[i], 1e-4);
+                }
+            } else {
+                near(out.state.time_s, 200., 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn upward_burn_with_two_interior_surface_crossings_stops_at_the_first() {
+        // Both boundary states are outside and climbing. Independent SciPy
+        // DOP853 with a sphere event and 0.0625 s maximum step finds roots at
+        // 8.9030079959 and 28.3143479196 seconds.
+        for step_s in [28.359037842601538, 5., 1., 0.25, 1. / 60.] {
+            let mut q = Input {
+                dry_kg: 8900.,
+                state: Some(State {
+                    position_m: [6371002.423561906, 0., 0.],
+                    velocity_m_s: [1.1971242427825928, 7731.92778635025, 0.],
+                    time_s: 0.,
+                    fuel_kg: 4803.802981972694,
+                }),
+                step_s,
+                throttle: 1.,
+                ..command()
+            };
+            let mut hit = fly(&q);
+            while !hit.impact && hit.state.time_s < 10. {
+                q.state = Some(hit.state);
+                hit = fly(&q);
+            }
+            assert!(hit.impact);
+            near(hit.state.time_s, 8.9030079959, 1e-6);
+            near(hit.state.fuel_kg, 4409.08378207, 5e-5);
+            near(hit.state.position_m[1], 69420.041686, 0.01);
+            near(hit.state.velocity_m_s[1], 7863.29299138, 2e-5);
+        }
+    }
+
+    fn at_rest(fuel_kg: f64) -> Input {
+        Input {
+            aim: Aim::Retrograde,
+            state: Some(State {
+                position_m: [R + 400_000., 0., 0.],
+                velocity_m_s: [0.; 3],
+                time_s: 0.,
+                fuel_kg,
+            }),
+            step_s: 120.,
+            throttle: 1.,
+            ..command()
+        }
+    }
+
+    #[test]
+    fn held_brake_spends_exact_weight_balancing_fuel_and_releases() {
+        let mut q = at_rest(8000.);
+        let g = MU / (R + 400_000.).powi(2);
+        let out = fly(&q);
+        let wet = 20_000. * (-g * q.step_s / EXHAUST).exp();
+        near(out.state.fuel_kg, wet - q.dry_kg, 1e-10);
+        near(out.thrust_n, wet * g, 1e-9);
+        assert_eq!(out.state.position_m, q.state.unwrap().position_m);
+        assert_eq!(out.speed_m_s, 0.);
+        q.step_s = 1.;
+        for _ in 0..120 {
+            q.state = Some(fly(&q).state);
+        }
+        let held = q.state.unwrap();
+        assert_eq!(held.position_m, out.state.position_m);
+        near(held.fuel_kg, out.state.fuel_kg, 1e-9);
+        q.throttle = 0.;
+        let released = fly(&q);
+        assert!(released.state.velocity_m_s[0] < -8.);
+        assert_eq!(released.state.fuel_kg, held.fuel_kg);
+    }
+
+    #[test]
+    fn underpowered_braking_from_rest_falls_and_spends_only_commanded_fuel() {
+        let mut q = at_rest(8000.);
+        q.throttle = 0.5;
+        q.step_s = 20.;
+        let out = fly(&q);
+        near(out.state.fuel_kg, 8000. - 100_000. * 20. / EXHAUST, 1e-10);
+        near(out.thrust_n, 100_000., 0.);
+        assert!(out.state.velocity_m_s[0] < -70.);
+        q.step_s = 1.;
+        for _ in 0..20 {
+            q.state = Some(fly(&q).state);
+        }
+        let small = q.state.unwrap();
+        near(out.state.position_m[0], small.position_m[0], 1e-5);
+        near(out.state.velocity_m_s[0], small.velocity_m_s[0], 1e-7);
+    }
+
+    #[test]
+    fn near_balance_with_a_micrometre_per_second_of_drift_settles_without_jitter() {
+        let mut q = at_rest(8000.);
+        q.step_s = 30.;
+        let g = MU / (R + 400_000.).powi(2);
+        q.state.as_mut().unwrap().velocity_m_s = [0., 1e-6, 0.];
+        for ratio in [0.999999, 1., 1.000001] {
+            q.throttle = ratio * g * 20_000. / MAX_THRUST;
+            let out = fly(&q);
+            assert_eq!(out.speed_m_s, 0.);
+            near(out.altitude_m, 400_000., 1e-5);
+            near(out.thrust_n, g * (out.state.fuel_kg + q.dry_kg), 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_large_propellant_fraction_brakes_before_the_dry_mass_limit() {
+        let mut q = at_rest(500.);
+        q.dry_kg = 1.;
+        q.step_s = 30.;
+        q.state.as_mut().unwrap().velocity_m_s = [0., 1000., 0.];
+        let out = fly(&q);
+        assert_eq!(out.speed_m_s, 0.);
+        assert!((350. ..400.).contains(&out.state.fuel_kg));
+    }
+
+    #[test]
+    fn distant_nearly_balanced_descent_uses_local_gravity() {
+        let mut q = at_rest(8000.);
+        let r = R + 1e9;
+        q.step_s = 30.;
+        q.throttle = 0.99 * MU / r.powi(2) * 20_000. / MAX_THRUST;
+        let state = q.state.as_mut().unwrap();
+        state.position_m = [r, 0., 0.];
+        state.velocity_m_s = [-1e-6, 0., 0.];
+        let out = fly(&q);
+        near(out.state.time_s, 30., 0.);
+        assert!(out.state.velocity_m_s[0] < -1e-4);
+        assert!(out.state.fuel_kg < 8000.);
+    }
+
+    #[test]
+    fn exhaustion_in_hold_splits_free_fall_at_the_mass_limit() {
+        let q = at_rest(100.);
+        let out = fly(&q);
+        let start = q.state.unwrap();
+        let g = MU / (R + 400_000.).powi(2);
+        let stop = EXHAUST / g * (12_100_f64 / 12_000.).ln();
+        let (r, v) = coast(MU, start.position_m, start.velocity_m_s, q.step_s - stop).unwrap();
+        assert_eq!(out.state.fuel_kg, 0.);
+        assert_eq!(out.thrust_n, 0.);
+        near(out.state.position_m[0], r[0], 1e-6);
+        near(out.state.velocity_m_s[0], v[0], 1e-8);
+    }
+
+    #[test]
+    fn retrograde_reaches_rest_inside_a_tick_without_flipping_the_axis() {
+        let mut q = at_rest(11453.16099833764);
+        q.dry_kg = 10_800.;
+        q.step_s = 270.;
+        let start = q.state.as_mut().unwrap();
+        start.position_m = [27187040.8871, 0., 0.];
+        start.velocity_m_s = [0., 2439.404760832, 0.];
+        let out = fly(&q);
+        assert_eq!(out.speed_m_s, 0.);
+        assert!((1800. ..2200.).contains(&out.state.fuel_kg));
+        assert!((6000. ..8000.).contains(&out.thrust_n));
+        q.step_s = 1.;
+        for _ in 0..270 {
+            q.state = Some(fly(&q).state);
+        }
+        let small = q.state.unwrap();
+        assert_eq!(small.velocity_m_s, [0.; 3]);
+        near(out.state.fuel_kg, small.fuel_kg, 1e-5);
+        for i in 0..3 {
+            near(out.state.position_m[i], small.position_m[i], 0.001);
+        }
+    }
+
+    #[test]
+    fn escaping_and_radial_paths_remain_finite() {
+        let mut q = Input {
+            samples: 64,
+            ..command()
+        };
+        let mut s = q.initial().unwrap();
+        s.velocity_m_s = [2000., 12_000., 0.];
+        q.state = Some(s);
+        let out = fly(&q);
+        assert!(out.apoapsis_m.is_none() && out.period_s.is_none());
+        assert!(out.path_m.windows(2).all(|p| radius(p[1]) > radius(p[0])));
+        near(radius(out.path_m[64]), 6. * R, 1e-7);
+        s.velocity_m_s = [-200., 0., 0.];
+        q.state = Some(s);
+        near(radius(fly(&q).path_m[64]), R, 1e-7);
+        q.aim = Aim::Normal;
+        q.step_s = 10.;
+        q.throttle = 1.;
+        assert!(advance(&q).is_err());
+    }
+
+    #[test]
+    fn checkpoints_roundtrip_and_path_density_cannot_affect_motion() {
+        let mut q =
+            json!({"dry_kg":12000,"step_s":0.125,"throttle":0.36,"aim":"normal","samples":0});
+        let execute = |q: &Value| -> Value {
+            serde_json::from_str(&crate::sandbox(&q.to_string()).unwrap()).unwrap()
+        };
+        for i in 0..64 {
+            let checkpoint = execute(&q);
+            q["samples"] = json!(i * 4);
+            assert_eq!(execute(&q)["state"], checkpoint["state"]);
+            q["state"] = checkpoint["state"].clone();
+            q["step_s"] = json!(0.);
+            q["fuel_kg"] = json!(0.);
+            q["altitude_m"] = json!(0.);
+            assert_eq!(execute(&q)["state"], checkpoint["state"]);
+            q["step_s"] = json!(0.125);
+        }
+        assert_eq!(q["state"]["time_s"], 8.);
+    }
+
+    #[test]
+    fn rejects_malformed_states_and_unbounded_work() {
+        let q = json!({"dry_kg":12000,"step_s":0.125,"throttle":0.36,"aim":"normal","samples":0});
+        for (key, bad) in [
+            ("step_s", json!(-1)),
+            ("step_s", json!(301)),
+            ("samples", json!(257)),
+            ("throttle", json!(1.1)),
+            ("throttle", json!(-0.1)),
+            ("dry_kg", json!(0)),
+            ("fuel_kg", json!(-10)),
+            ("eccentricity", json!(1)),
+            ("altitude_m", json!(-100)),
+            ("aim", json!("sideways")),
+            (
+                "state",
+                json!({"position_m":[0,0,0],"velocity_m_s":[0,0,0],"fuel_kg":1,"time_s":0}),
+            ),
+            (
+                "state",
+                json!({"position_m":[0,0,7000000],"velocity_m_s":[0,0,0],"fuel_kg":1,"time_s":-1}),
+            ),
+            ("surprise", json!(5)),
+        ] {
+            let mut bad_q = q.clone();
+            bad_q[key] = bad;
+            assert!(crate::sandbox(&bad_q.to_string()).is_err(), "{bad_q}");
+        }
+        assert!(crate::sandbox(&" ".repeat(4097)).is_err());
+        assert!(crate::sandbox(&q.to_string().replace("12000", "1e999")).is_err());
+    }
+}

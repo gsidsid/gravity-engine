@@ -1,0 +1,397 @@
+[
+  {
+    "id": "G01",
+    "title": "Baseline",
+    "modules": [
+      "lab",
+      "worker",
+      "host",
+      "web"
+    ],
+    "evidence": [
+      "machine.json",
+      "clean-build.log",
+      "verified.log",
+      "dependencies.json"
+    ],
+    "next": "Check toolchain, device inventory and cold starts on a clean checkout."
+  },
+  {
+    "id": "G02",
+    "title": "Test driver",
+    "modules": [
+      "timers",
+      "lab",
+      "worker",
+      "experiment"
+    ],
+    "evidence": [
+      "cli.log",
+      "native.json",
+      "verified.log"
+    ],
+    "next": "Compare native and worker fixtures, including invalid input and empty filters."
+  },
+  {
+    "id": "G03",
+    "title": "Library probes",
+    "modules": [
+      "runtime",
+      "worker",
+      "contact",
+      "web"
+    ],
+    "evidence": [
+      "edits.json",
+      "profiles.json",
+      "verified.log"
+    ],
+    "next": "Reproduce the edit matrix while other agents are building."
+  },
+  {
+    "id": "G04",
+    "title": "Identity & modules",
+    "modules": [
+      "runtime",
+      "composition",
+      "hosted"
+    ],
+    "evidence": [
+      "native.json"
+    ],
+    "next": "Check plugin registration, schema discovery, removal and conflicts."
+  },
+  {
+    "id": "G05",
+    "title": "Clock & events",
+    "modules": [
+      "runtime",
+      "timers",
+      "authority"
+    ],
+    "evidence": [
+      "cli.log",
+      "native.json"
+    ],
+    "next": "Compare virtual, paced and shuffled histories across ties and cancellations."
+  },
+  {
+    "id": "G06",
+    "title": "Memory cuts",
+    "modules": [
+      "runtime",
+      "timers",
+      "composition",
+      "experiment"
+    ],
+    "evidence": [
+      "cli.log",
+      "native.json",
+      "experiment/"
+    ],
+    "next": "Test migration, branch isolation and recovery of the first divergence."
+  },
+  {
+    "id": "G07",
+    "title": "Observation bridge",
+    "modules": [
+      "worker",
+      "web",
+      "transport"
+    ],
+    "evidence": [
+      "@capture.json",
+      "@online.json"
+    ],
+    "next": "Check cancellation and recovery on the live observer path."
+  },
+  {
+    "id": "G08",
+    "title": "Frames & queries",
+    "modules": [
+      "spatial",
+      "contact"
+    ],
+    "evidence": [
+      "native.json",
+      "@capture.json"
+    ],
+    "next": "Measure precision and round trips at each scale."
+  },
+  {
+    "id": "G09",
+    "title": "Motion",
+    "modules": [
+      "dynamics",
+      "flight",
+      "cosmos"
+    ],
+    "evidence": [
+      "physics/rust-scipy.log",
+      "physics/measurements.json",
+      "cosmos/independent.txt"
+    ],
+    "next": "Check independent truth and error bounds across provider changes."
+  },
+  {
+    "id": "G10",
+    "title": "Contacts",
+    "modules": [
+      "contact",
+      "mechanisms"
+    ],
+    "evidence": [
+      "native.json",
+      "physics/native-tests.log",
+      "mechanisms/"
+    ],
+    "next": "Recheck mechanisms with orbital support removed."
+  },
+  {
+    "id": "G11",
+    "title": "Motion handoff",
+    "modules": [
+      "coupling",
+      "dynamics"
+    ],
+    "evidence": [
+      "physics/encounter-bench.json",
+      "world/rolling-release.json",
+      "world/virtual.ndjson"
+    ],
+    "next": "Exercise adversarial sweeps and crowded contact promotion."
+  },
+  {
+    "id": "G12",
+    "title": "Prediction & replay",
+    "modules": [
+      "forecast",
+      "flight",
+      "worker",
+      "web",
+      "experiment"
+    ],
+    "evidence": [
+      "world/forecast.ndjson",
+      "profiles.json",
+      "experiment/"
+    ],
+    "next": "Compare bounded native and worker branches on the same permitted cut."
+  },
+  {
+    "id": "G13",
+    "title": "Assemblies",
+    "modules": [
+      "assembly",
+      "coupling",
+      "workshop",
+      "mechanisms"
+    ],
+    "evidence": [
+      "native.json",
+      "world/virtual.ndjson",
+      "workshop/",
+      "mechanisms/"
+    ],
+    "next": "Check identity, inertia and load history during moving splits and joins."
+  },
+  {
+    "id": "G14",
+    "title": "Resources",
+    "modules": [
+      "networks",
+      "coupling",
+      "processes",
+      "conversion"
+    ],
+    "evidence": [
+      "native.json",
+      "world/virtual.ndjson",
+      "conversion/"
+    ],
+    "next": "Reconcile partitions and residuals through restart and heavy demand."
+  },
+  {
+    "id": "G15",
+    "title": "Environment",
+    "modules": [
+      "environment",
+      "aero",
+      "avionics"
+    ],
+    "evidence": [
+      "physics/native-tests.log",
+      "surface/"
+    ],
+    "next": "Check launch, landing, loss of shielding and moving boundaries."
+  },
+  {
+    "id": "G16",
+    "title": "Asset pipeline",
+    "modules": [
+      "content",
+      "workshop",
+      "web"
+    ],
+    "evidence": [
+      "@content.log",
+      "@pack.log",
+      "workshop/",
+      "assets/"
+    ],
+    "next": "Check restricted manifests, connector alignment and selective invalidation."
+  },
+  {
+    "id": "G17",
+    "title": "Presentation",
+    "modules": [
+      "web",
+      "worker"
+    ],
+    "evidence": [
+      "@capture.json",
+      "@pacing.json",
+      "@online.json",
+      "assets/"
+    ],
+    "next": "Verify scale changes, recovery and frame budgets on target hardware."
+  },
+  {
+    "id": "G18",
+    "title": "Durable state",
+    "modules": [
+      "store",
+      "host"
+    ],
+    "evidence": [
+      "world/named-world.json",
+      "world/multiplayer.ndjson"
+    ],
+    "next": "Reconcile the journal, outbox and controls around a crash."
+  },
+  {
+    "id": "G19",
+    "title": "Transport",
+    "modules": [
+      "transport",
+      "authority",
+      "universe",
+      "hosted"
+    ],
+    "evidence": [
+      "world/multiplayer.ndjson",
+      "world/reconnect-smoke.json"
+    ],
+    "next": "Check negotiation, control leases and bounded queues under load."
+  },
+  {
+    "id": "G20",
+    "title": "Shared flight",
+    "modules": [
+      "universe",
+      "fleet",
+      "coupling",
+      "berthing"
+    ],
+    "evidence": [
+      "world/multiplayer.ndjson",
+      "world/physical-voyages.ndjson"
+    ],
+    "next": "Repeat the shared interaction under both access policies."
+  },
+  {
+    "id": "G21",
+    "title": "Services",
+    "modules": [
+      "processes",
+      "custody",
+      "exchange",
+      "berthing"
+    ],
+    "evidence": [
+      "custody/",
+      "markets/",
+      "exchange/"
+    ],
+    "next": "Verify reservations, expiry, duplicate delivery and atomic settlement."
+  },
+  {
+    "id": "G22",
+    "title": "Regions",
+    "modules": [
+      "regions",
+      "cosmos",
+      "travel"
+    ],
+    "evidence": [
+      "cosmos/tests.txt",
+      "cosmos/postgres.txt",
+      "cosmos/independent.txt"
+    ],
+    "next": "Check concurrent generation, moving frames and dormant evolution."
+  },
+  {
+    "id": "G23",
+    "title": "Autonomy",
+    "modules": [
+      "guidance",
+      "regions",
+      "effects",
+      "interception"
+    ],
+    "evidence": [
+      "cosmos/convoy.json",
+      "cosmos/tests.txt",
+      "interception/"
+    ],
+    "next": "Prove that pilots and controllers use the same permitted information."
+  },
+  {
+    "id": "G24",
+    "title": "Custody",
+    "modules": [
+      "custody",
+      "store",
+      "coupling"
+    ],
+    "evidence": [
+      "custody/"
+    ],
+    "next": "Test both writer deaths, version refusal and duplicate cross-domain handoff."
+  },
+  {
+    "id": "G25",
+    "title": "Capacity",
+    "modules": [
+      "universe",
+      "coupling",
+      "berthing",
+      "lab",
+      "web"
+    ],
+    "evidence": [
+      "profiles.json",
+      "edits.json",
+      "world/reconnect-smoke.json",
+      "world/"
+    ],
+    "next": "Check saturation, long runs, parallel edits and feature removal."
+  },
+  {
+    "id": "G26",
+    "title": "Local release",
+    "modules": [
+      "universe",
+      "host",
+      "lab",
+      "worker",
+      "web"
+    ],
+    "evidence": [
+      "world/named-world.json",
+      "launcher.log",
+      "clean-build.log"
+    ],
+    "next": "Reproduce the release from clean sources and verify migration, rollback and restore."
+  }
+]

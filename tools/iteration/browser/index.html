@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' ws://127.0.0.1:*; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"
+    />
+    <link rel="icon" href="data:," />
+    <title>Gravity focused edit test</title>
+  </head>
+  <body>
+    <canvas width="384" height="256"></canvas>
+    <output aria-label="Instrument reading"></output>
+    <script type="module" src="/client.ts"></script>
+  </body>
+</html>

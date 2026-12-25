@@ -1,0 +1,426 @@
+{
+  "command": "npm run presentation --prefix apps/web",
+  "revision": "f8a32120cadea46aff32898f805f99e7b2b6e9bffcbf180877b5a623ff3b864d",
+  "fixture": {
+    "id": "projection/yard-lantern@1",
+    "schema": 1,
+    "seed": 34439,
+    "viewport": [
+      920,
+      620
+    ],
+    "canvas": [
+      920,
+      560
+    ],
+    "device_scale": 1,
+    "quality": "standard",
+    "asset": "relay-01",
+    "sha256": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+    "entity": "9007199254741003",
+    "frame": "fixture.inertial",
+    "at_us": "9007199254740993",
+    "position_m": [
+      149597870700.25,
+      -111000000000.625,
+      52700000000.125
+    ],
+    "attitude_xyzw": [
+      0,
+      0,
+      0.7071067811865476,
+      0.7071067811865476
+    ],
+    "camera": {
+      "alpha": 1.25,
+      "beta": 0.86,
+      "radius": 15
+    },
+    "socket": "socket.port-a",
+    "expected_socket_m": [
+      0.94,
+      0.45,
+      -0.71
+    ],
+    "expected_forward": [
+      1,
+      0,
+      0
+    ],
+    "terrain_sha256": "e19012d21720bf0202716557f6ed918c4c8c86deae8c16ee72a231814de2d95f",
+    "rebases": 32
+  },
+  "assertions": [
+    "pinned fixture revision",
+    "failed backend, fresh canvas and real WebGL 2",
+    "drawing buffer dimensions",
+    "projected landmark",
+    "right-handed positive yaw",
+    "loaded off-center port within 1 mm",
+    "typed field migration and independent inspector",
+    "real pointer pick resolves the stable id",
+    "astronomical origin shifts below one CSS pixel",
+    "two complete adaptive revolutions use Babylon lines",
+    "physical, map and backdrop picks",
+    "reduced resolution preserves selection and instruments",
+    "shared container and stable view disposal",
+    "shared kernel tile vertices, exact cuts, rotating surface and mesh pick",
+    "pin while streaming, reject malformed and obsolete terrain",
+    "WebGPU capability probe and verified fallback",
+    "deny remote, private and unobserved assets",
+    "residency limit and cancelled load",
+    "verified fallback after unavailable and corrupt models",
+    "injected DOM freeze neutralizes held input before keyup",
+    "priorities, edge and hold semantics, dead zone, focus and neutral on device loss",
+    "DOM receives new observations during context loss",
+    "restored graphics use the latest snapshot",
+    "explicit validity expiry",
+    "all view resources and input released",
+    "one confirmed effect and one graphics refresh",
+    "Babylon native origin evaluated in a fresh realm",
+    "no requests off loopback",
+    "source revision remained current"
+  ],
+  "node": "v24.16.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "assets": {
+    "revision": "bd4fabbc35988323bff1f57b3f306bc01e5520d3274d1baff64954d062f83f7d",
+    "manifest": "173c746ddf3707fc9fdf0dfc8b5c6421ee07663b72147a9c7ef1f24b90c52035.manifest.json",
+    "bindings": [
+      {
+        "part": "relay",
+        "connector": 9,
+        "asset": "relay-01",
+        "node": "socket.port-a",
+        "error_m": 0,
+        "outward_error": 0,
+        "up_error": 0
+      }
+    ],
+    "model": {
+      "location": "objects/0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2.glb",
+      "sha256": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+      "bytes": 144992
+    }
+  },
+  "build_ms": 398.9081249999999,
+  "browser": "159.0.8154.113",
+  "ready_ms": 2399.1172500000002,
+  "backend": {
+    "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+    "failure": "Error: fixture backend failure",
+    "canvasReplaced": true,
+    "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+  },
+  "initial": {
+    "xyz": [
+      460,
+      280,
+      0.9987465540568033
+    ],
+    "picked": "9007199254741003",
+    "forward": [
+      1,
+      0,
+      -2.220446049250313e-16
+    ],
+    "socket": [
+      0.9399999976158142,
+      0.44999998807907104,
+      -0.7099999785423279
+    ],
+    "telemetry": "290.5 K · fixture.inertial · draft · 0 μs",
+    "width": 920,
+    "height": 560
+  },
+  "capture_sha256": "0fa98f194f70a0de5db8fc4331bceae62e8e3ef91fd85ef0832a65b7e5b9a0f4",
+  "precision": {
+    "drift": [
+      0,
+      0.0000413771416049197,
+      0.0000908606977493245,
+      0.000044081302833762536,
+      0.00011841056156077851,
+      0.0007135999807558156,
+      0.0002142934523500771,
+      0.00027397887299054983,
+      0.00023682115642780657,
+      0.0001588640585335323,
+      0.0014272000316965395,
+      0.00037524964890122905,
+      0.0004285868863929552,
+      0.00035418977623000023,
+      0.0005479576722488112,
+      0.0008414916693780113,
+      0.00047364244660113517,
+      0.00042552682449362064,
+      0.0003177281774528608,
+      0.0004411156479719783,
+      0.002854400344089224,
+      0.001593407585837837,
+      0.0007504993028297368,
+      0.0021375352615995136,
+      0.0008571736995661041,
+      0.0015035503783988496,
+      0.0007083794267835749,
+      0.000847755124663413,
+      0.0010959150494234656,
+      0.00032998510885324215,
+      0.0016829827311261544,
+      0.004560933525298205
+    ],
+    "picks": 32,
+    "vertices": 101,
+    "points": 101,
+    "scales": [
+      {
+        "mode": "map",
+        "scale": 0.5,
+        "id": "9007199254741003"
+      },
+      {
+        "mode": "backdrop",
+        "scale": 0.5,
+        "id": "9007199254741003"
+      }
+    ],
+    "unmoved": true
+  },
+  "reduced": {
+    "xyz": [
+      460,
+      280,
+      0.9987465540568033
+    ],
+    "picked": "9007199254741003",
+    "forward": [
+      1,
+      0,
+      -2.220446049250313e-16
+    ],
+    "socket": [
+      0.9399999976158142,
+      0.44999998807907104,
+      -0.7099999785423279
+    ],
+    "telemetry": "290.5 K · fixture.inertial · draft · 0 μs",
+    "selected": "9007199254741003",
+    "width": 613,
+    "height": 373
+  },
+  "lifecycle": {
+    "before": {
+      "observers": 2,
+      "pointer": 1,
+      "context": 3,
+      "meshes": 8,
+      "transforms": 1,
+      "materials": 7,
+      "textures": 1,
+      "bytes": 303392,
+      "nodes": 8,
+      "models": 1,
+      "consumers": 1
+    },
+    "shared": {
+      "observers": 2,
+      "pointer": 1,
+      "context": 3,
+      "meshes": 16,
+      "transforms": 2,
+      "materials": 7,
+      "textures": 1,
+      "bytes": 303392,
+      "nodes": 16,
+      "models": 1,
+      "consumers": 2
+    },
+    "suspended": {
+      "observers": 1,
+      "pointer": 1,
+      "context": 3,
+      "meshes": 16,
+      "transforms": 2,
+      "materials": 7,
+      "textures": 1,
+      "bytes": 303392,
+      "nodes": 16,
+      "models": 1,
+      "consumers": 2
+    },
+    "count": 12,
+    "after": {
+      "observers": 2,
+      "pointer": 1,
+      "context": 3,
+      "meshes": 8,
+      "transforms": 1,
+      "materials": 7,
+      "textures": 1,
+      "bytes": 303392,
+      "nodes": 8,
+      "models": 1,
+      "consumers": 1
+    }
+  },
+  "terrain": {
+    "vertices": 1089,
+    "triangles": 2048,
+    "seams": 65,
+    "max_error_m": 0,
+    "tile": [
+      0,
+      0
+    ],
+    "drift_px": 0.00008140122321291426,
+    "spin_error_m": 0,
+    "rejected": true,
+    "staleRejected": true,
+    "pinned": true,
+    "promoted": true,
+    "oldDisposed": true,
+    "newDisposed": true
+  },
+  "gpu": {
+    "native": true,
+    "placed": true,
+    "ready": true
+  },
+  "failures": {
+    "outside": "Error: Asset outside authorized manifest not-observed",
+    "remote": "Error: Expected same-origin content",
+    "restricted": "Error: Expected a public manifest",
+    "budget": "Error: No usable asset relay-01 Error: Invalid descriptor or residency budget exceeded, relay-blue Error: Invalid descriptor or residency budget exceeded",
+    "nodes": "Error: No usable asset relay-01 Error: Instance node budget exceeded, relay-blue Error: Instance node budget exceeded",
+    "superseded": "AbortError: signal is aborted without reason",
+    "abandoned": {
+      "bytes": 0,
+      "nodes": 0,
+      "models": 0,
+      "consumers": 0
+    },
+    "fallback": [
+      {
+        "mode": "missing",
+        "loaded": "relay-blue",
+        "failures": [
+          "relay-01 Error: Resource size mismatch /missing/objects/0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2.glb"
+        ],
+        "sha256": "81279e63036ca88921409faa574848010a4b71b33e22f17693a171b45f3bd44b",
+        "socket": true
+      },
+      {
+        "mode": "corrupt",
+        "loaded": "relay-blue",
+        "failures": [
+          "relay-01 Error: Resource digest mismatch /corrupt/objects/0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2.glb"
+        ],
+        "sha256": "81279e63036ca88921409faa574848010a4b71b33e22f17693a171b45f3bd44b",
+        "socket": true
+      }
+    ]
+  },
+  "actions": [
+    {
+      "action": "throttle",
+      "value": 1
+    },
+    {
+      "action": "throttle",
+      "value": 0
+    },
+    {
+      "action": "toggle",
+      "value": 1
+    },
+    {
+      "action": "roll",
+      "value": 0.5
+    },
+    {
+      "action": "roll",
+      "value": 0
+    },
+    {
+      "action": "throttle",
+      "value": 1
+    },
+    {
+      "action": "throttle",
+      "value": 0
+    },
+    {
+      "action": "throttle",
+      "value": 1
+    },
+    {
+      "action": "throttle",
+      "value": 0
+    },
+    {
+      "action": "throttle",
+      "value": 1
+    },
+    {
+      "action": "throttle",
+      "value": 0
+    }
+  ],
+  "restored": {
+    "xyz": [
+      460,
+      280,
+      0.9987465540568033
+    ],
+    "picked": "9007199254741003",
+    "forward": [
+      1,
+      0,
+      -2.220446049250313e-16
+    ],
+    "socket": [
+      0.9399999976158142,
+      0.44999998807907104,
+      -0.7099999785423279
+    ],
+    "telemetry": "302.0 K · fixture.inertial · draft · 0 μs",
+    "width": 920,
+    "height": 560
+  },
+  "final": {
+    "final": {
+      "observers": 0,
+      "pointer": 0,
+      "context": 2,
+      "meshes": 0,
+      "transforms": 0,
+      "materials": 1,
+      "textures": 1,
+      "bytes": 0,
+      "nodes": 0,
+      "models": 0,
+      "consumers": 0
+    },
+    "held": 0,
+    "bindings": 0,
+    "flashes": [
+      "lamp"
+    ],
+    "refreshes": 1,
+    "faults": []
+  },
+  "native_after_standard": {
+    "owner": "Babylon useLargeWorldRendering",
+    "enabled": true,
+    "picks": 32,
+    "max_drift_px": 1314.183580248372
+  },
+  "native_first": {
+    "owner": "Babylon useLargeWorldRendering",
+    "enabled": true,
+    "picks": 32,
+    "max_drift_px": 0.0041990925772341274
+  },
+  "elapsed_ms": 4779.649875
+}

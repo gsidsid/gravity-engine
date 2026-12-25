@@ -1,0 +1,378 @@
+{
+  "buckets": 4,
+  "coincident": {
+    "activations": 0,
+    "density_limits": 15,
+    "max_ms": 460.149375,
+    "p50_ms": 445.487875,
+    "p95_ms": 460.149375,
+    "p99_ms": 460.149375,
+    "samples": 15
+  },
+  "coverage": "CPU index rebuild and earliest candidate query only",
+  "debug_assertions": true,
+  "dispersed": {
+    "activations": 15,
+    "density_limits": 0,
+    "max_ms": 136.939875,
+    "p50_ms": 114.29191599999999,
+    "p95_ms": 136.939875,
+    "p99_ms": 136.939875,
+    "samples": 15
+  },
+  "horizon_s": 1.0,
+  "os": "macos",
+  "quantile": "nearest rank",
+  "quiet": 2000,
+  "refinement_node_budget": 32768,
+  "runs": [
+    {
+      "coincident": {
+        "samples": [
+          {
+            "build_ms": 449.246125,
+            "candidate_pairs": null,
+            "elapsed_ms": 449.247292,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 446.198625,
+            "candidate_pairs": null,
+            "elapsed_ms": 446.199583,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 443.167333,
+            "candidate_pairs": null,
+            "elapsed_ms": 443.16870800000004,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 460.148375,
+            "candidate_pairs": null,
+            "elapsed_ms": 460.149375,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 436.41425,
+            "candidate_pairs": null,
+            "elapsed_ms": 436.415125,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          }
+        ],
+        "summary": {
+          "activations": 0,
+          "density_limits": 5,
+          "max_ms": 460.149375,
+          "p50_ms": 446.199583,
+          "p95_ms": 460.149375,
+          "p99_ms": 460.149375,
+          "samples": 5
+        }
+      },
+      "dispersed": {
+        "samples": [
+          {
+            "build_ms": 89.877291,
+            "candidate_pairs": 200,
+            "elapsed_ms": 114.29191599999999,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 90.205334,
+            "candidate_pairs": 200,
+            "elapsed_ms": 114.178917,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 88.041875,
+            "candidate_pairs": 200,
+            "elapsed_ms": 112.130833,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 90.668209,
+            "candidate_pairs": 200,
+            "elapsed_ms": 115.179584,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 88.538667,
+            "candidate_pairs": 200,
+            "elapsed_ms": 112.673583,
+            "first_candidates": 200,
+            "outcome": "activation"
+          }
+        ],
+        "summary": {
+          "activations": 5,
+          "density_limits": 0,
+          "max_ms": 115.179584,
+          "p50_ms": 114.178917,
+          "p95_ms": 115.179584,
+          "p99_ms": 115.179584,
+          "samples": 5
+        }
+      },
+      "run": 1,
+      "warm_up_excluded": [
+        {
+          "build_ms": 100.683458,
+          "candidate_pairs": 200,
+          "elapsed_ms": 126.254541,
+          "first_candidates": 200,
+          "outcome": "activation"
+        },
+        {
+          "build_ms": 440.399167,
+          "candidate_pairs": null,
+          "elapsed_ms": 440.401042,
+          "first_candidates": null,
+          "outcome": "density_limit"
+        }
+      ]
+    },
+    {
+      "coincident": {
+        "samples": [
+          {
+            "build_ms": 453.052834,
+            "candidate_pairs": null,
+            "elapsed_ms": 453.053875,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 447.815583,
+            "candidate_pairs": null,
+            "elapsed_ms": 447.8165,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 434.44475,
+            "candidate_pairs": null,
+            "elapsed_ms": 434.44570799999997,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 440.539167,
+            "candidate_pairs": null,
+            "elapsed_ms": 440.54025,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 448.062,
+            "candidate_pairs": null,
+            "elapsed_ms": 448.063667,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          }
+        ],
+        "summary": {
+          "activations": 0,
+          "density_limits": 5,
+          "max_ms": 453.053875,
+          "p50_ms": 447.8165,
+          "p95_ms": 453.053875,
+          "p99_ms": 453.053875,
+          "samples": 5
+        }
+      },
+      "dispersed": {
+        "samples": [
+          {
+            "build_ms": 87.650334,
+            "candidate_pairs": 200,
+            "elapsed_ms": 111.856542,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 89.423,
+            "candidate_pairs": 200,
+            "elapsed_ms": 113.574084,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 89.990542,
+            "candidate_pairs": 200,
+            "elapsed_ms": 116.148583,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 94.312166,
+            "candidate_pairs": 200,
+            "elapsed_ms": 118.65199999999999,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 96.18641699999999,
+            "candidate_pairs": 200,
+            "elapsed_ms": 121.994583,
+            "first_candidates": 200,
+            "outcome": "activation"
+          }
+        ],
+        "summary": {
+          "activations": 5,
+          "density_limits": 0,
+          "max_ms": 121.994583,
+          "p50_ms": 116.148583,
+          "p95_ms": 121.994583,
+          "p99_ms": 121.994583,
+          "samples": 5
+        }
+      },
+      "run": 2,
+      "warm_up_excluded": [
+        {
+          "build_ms": 88.59579099999999,
+          "candidate_pairs": 200,
+          "elapsed_ms": 112.98870799999999,
+          "first_candidates": 200,
+          "outcome": "activation"
+        },
+        {
+          "build_ms": 441.070334,
+          "candidate_pairs": null,
+          "elapsed_ms": 441.071417,
+          "first_candidates": null,
+          "outcome": "density_limit"
+        }
+      ]
+    },
+    {
+      "coincident": {
+        "samples": [
+          {
+            "build_ms": 441.40212499999996,
+            "candidate_pairs": null,
+            "elapsed_ms": 441.402958,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 439.579583,
+            "candidate_pairs": null,
+            "elapsed_ms": 439.580625,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 450.08433399999996,
+            "candidate_pairs": null,
+            "elapsed_ms": 450.08520899999996,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 441.13991699999997,
+            "candidate_pairs": null,
+            "elapsed_ms": 441.140584,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          },
+          {
+            "build_ms": 445.486917,
+            "candidate_pairs": null,
+            "elapsed_ms": 445.487875,
+            "first_candidates": null,
+            "outcome": "density_limit"
+          }
+        ],
+        "summary": {
+          "activations": 0,
+          "density_limits": 5,
+          "max_ms": 450.08520899999996,
+          "p50_ms": 441.402958,
+          "p95_ms": 450.08520899999996,
+          "p99_ms": 450.08520899999996,
+          "samples": 5
+        }
+      },
+      "dispersed": {
+        "samples": [
+          {
+            "build_ms": 88.242584,
+            "candidate_pairs": 200,
+            "elapsed_ms": 112.829459,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 109.253167,
+            "candidate_pairs": 200,
+            "elapsed_ms": 136.939875,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 96.15325,
+            "candidate_pairs": 200,
+            "elapsed_ms": 121.130791,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 88.151041,
+            "candidate_pairs": 200,
+            "elapsed_ms": 112.57050000000001,
+            "first_candidates": 200,
+            "outcome": "activation"
+          },
+          {
+            "build_ms": 91.380084,
+            "candidate_pairs": 200,
+            "elapsed_ms": 116.346375,
+            "first_candidates": 200,
+            "outcome": "activation"
+          }
+        ],
+        "summary": {
+          "activations": 5,
+          "density_limits": 0,
+          "max_ms": 136.939875,
+          "p50_ms": 116.346375,
+          "p95_ms": 136.939875,
+          "p99_ms": 136.939875,
+          "samples": 5
+        }
+      },
+      "run": 3,
+      "warm_up_excluded": [
+        {
+          "build_ms": 94.39479200000001,
+          "candidate_pairs": 200,
+          "elapsed_ms": 118.45212500000001,
+          "first_candidates": 200,
+          "outcome": "activation"
+        },
+        {
+          "build_ms": 441.385083,
+          "candidate_pairs": null,
+          "elapsed_ms": 441.385875,
+          "first_candidates": null,
+          "outcome": "density_limit"
+        }
+      ]
+    }
+  ],
+  "status": "ok",
+  "target": "aarch64",
+  "transients": 200
+}

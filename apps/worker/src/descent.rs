@@ -1,0 +1,980 @@
+//! Interactive descent in an Earth-centred inertial frame. One equivalent
+//! drag panel and two thermal nodes follow the pilot's inertial nose vector.
+//! The atmosphere and ground share the same rigid rotation about +Z.
+//!
+//! Without `pad` the ground is a smooth sphere. With `pad`, a direction fixed
+//! to the ground that is inertial at time zero, contact follows the hills of
+//! the drawn landing range around it. The level apron and hollows near the pad
+//! are drawn up to 1.4 m below the deck, but contact there stays on the sphere,
+//! because other parts of the sandbox refuse positions below it. Buildings
+//! have no contact. `on_pad` says if the craft is above the 40 m deck.
+//!
+//! A seeded world replaces that legacy range with physical survey tiles,
+//! local weather and time-varying fluids. Both cannot be supplied together.
+//!
+//! A touchdown is a landing at 5 m/s or less with the nose within 15 degrees of
+//! the surface normal. Any other contact is a crash.
+use crate::planet::{Sensors, World, WorldKey};
+use gravity_dynamics::{Body, Field, PointMass, integrate};
+use gravity_environment::{
+    Atmosphere, Exchange, Panel, RotatingAir, Thermal,
+    column::{Column, Layer, Stratified},
+};
+use gravity_spatial::{Motion, Rotation, Vec3};
+use serde::{Deserialize, Serialize};
+use std::cell::Cell;
+
+const R: f64 = 6_371_000.;
+const MU: f64 = 3.986_004_418e14;
+const SPIN: f64 = 7.292_115e-5;
+const FULL: f64 = 200_000.;
+const EXHAUST: f64 = 460. * 9.80665;
+const SKIN_CAPACITY: f64 = 120_000.;
+const LATENT: f64 = 12_000_000.;
+const ABLATE_K: f64 = 850.;
+const SKIN_LIMIT: f64 = 1350.;
+const CORE_LIMIT: f64 = 460.;
+const SURFACE_EPS: f64 = 1e-6;
+const SPEED_LIMIT: f64 = 5.;
+const TILT_LIMIT_DEG: f64 = 15.;
+const DECK: f64 = 40.;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct State {
+    position_m: [f64; 3],
+    velocity_m_s: [f64; 3],
+    time_s: f64,
+    fuel_kg: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Temperatures {
+    skin_k: f64,
+    core_k: f64,
+    coating_kg: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    state: State,
+    dry_kg: f64,
+    shield_kg: f64,
+    thermal: Option<Temperatures>,
+    nose: [f64; 3],
+    throttle: f64,
+    step_s: f64,
+    #[serde(default)]
+    pad: Option<[f64; 3]>,
+    #[serde(default)]
+    world: Option<WorldKey>,
+}
+
+#[derive(Serialize)]
+struct Output {
+    state: State,
+    thermal: Temperatures,
+    heat_w: f64,
+    dynamic_pressure_pa: f64,
+    airspeed_m_s: f64,
+    vertical_m_s: f64,
+    horizontal_m_s: f64,
+    thrust_n: f64,
+    failed: bool,
+    landed: bool,
+    crashed: bool,
+    /// Contact height above the sphere under the craft.
+    ground_m: f64,
+    /// Angle from the nose to the normal of the ground under the craft.
+    tilt_deg: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_pad: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    environment: Option<Sensors>,
+}
+
+/// The landing range that apps/web/src/sandbox/terrain draws. This repeats
+/// height.ts there, operation for operation, so every vertex has the same bits.
+mod range {
+    use super::{R, SPIN, Vec3};
+
+    const GRID: i32 = 225;
+    /// Above every height `at` can return: 1220 + 134 + 57 - 21.
+    pub const PEAK: f64 = 1400.;
+
+    fn noise(i: i32, j: i32) -> f64 {
+        let mut seed = (i as u32).wrapping_mul(0x9e37_79b1) ^ (j as u32).wrapping_mul(0x85eb_ca6b);
+        seed = (seed ^ (seed >> 16)).wrapping_mul(0x7feb_352d);
+        seed = (seed ^ (seed >> 15)).wrapping_mul(0x846c_a68b);
+        f64::from(seed ^ (seed >> 16)) / 4_294_967_296.
+    }
+    fn blend(x: f64) -> f64 {
+        let t = x.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    }
+    fn sample(x: f64, z: f64) -> f64 {
+        let (i, j) = (x.floor(), z.floor());
+        let (tx, tz) = (blend(x - i), blend(z - j));
+        let (i, j) = (i as i32, j as i32);
+        let (a, b) = (noise(i, j), noise(i + 1, j));
+        let (c, d) = (noise(i, j + 1), noise(i + 1, j + 1));
+        (a + (b - a) * tx) * (1. - tz) + (c + (d - c) * tx) * tz
+    }
+    fn at(x: f64, z: f64) -> f64 {
+        let d = (x * x + z * z).sqrt();
+        if d < 220. {
+            return -1.25;
+        }
+        let u = x + 0.32 * z + 385. * sample(x / 1750. + 7., z / 2250.);
+        let v = z - 0.23 * x + 273. * sample(x / 2050., z / 1360. + 3.);
+        let ridge = 1. - (sample(u / 1490. + 12., v / 906. - 13.) * 2. - 1.).abs();
+        let folds = 1. - (sample(u / 428. - 28., v / 314.) * 2. - 1.).abs();
+        let plate = sample(u / 3500. + 12., v / 3370. - 13.);
+        let rugged = 37. * sample(u / 124., v / 115.)
+            + 15. * sample(u / 55., v / 49.)
+            + 5. * sample(x / 23., z / 23.);
+        let rise = blend((d - 250.) / 2850.);
+        let mountain = rise * (180. + 1040. * plate * plate) * (0.24 + ridge * ridge * 0.76)
+            + folds * (19. + 115. * rise);
+        let clear = blend((d - 220.) / 520.);
+        let shoulder =
+            1. - (1. - blend((x.abs() - 29.) / 92.)) * (1. - blend((z.abs() - 680.) / 225.));
+        -1.25 + clear * shoulder * (mountain + rugged - 21.)
+    }
+    fn coordinate(i: i32) -> f64 {
+        let half = f64::from(GRID - 1) / 2.;
+        let v = (f64::from(i) - half) / half;
+        v * (422. + 10940. * (v * v * v * v))
+    }
+    /// The row whose cell holds `x`, or None beyond the edge of the mesh.
+    fn cell(x: f64) -> Option<i32> {
+        if !(coordinate(0)..coordinate(GRID - 1)).contains(&x) {
+            return None;
+        }
+        let (mut low, mut high) = (0, GRID - 1);
+        while high - low > 1 {
+            let mid = (low + high) / 2;
+            if coordinate(mid) <= x {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        Some(low)
+    }
+
+    /// Height of the drawn triangle at (x, z) and its slope along each axis.
+    /// Vertices are rounded to f32 because the mesh stores them that way.
+    pub fn facet(x: f64, z: f64) -> Option<(f64, f64, f64)> {
+        let (i, j) = (cell(x)?, cell(z)?);
+        let round = |v: f64| f64::from(v as f32);
+        let axis = |k| (round(coordinate(k)), round(coordinate(k + 1)));
+        let ((x0, x1), (z0, z1)) = (axis(i), axis(j));
+        let vertex = |i, j| round(at(coordinate(i), coordinate(j)));
+        let (u, v) = ((x - x0) / (x1 - x0), (z - z0) / (z1 - z0));
+        let (b, c) = (vertex(i + 1, j), vertex(i, j + 1));
+        let (height, du, dv) = if u + v <= 1. {
+            let a = vertex(i, j);
+            (a + u * (b - a) + v * (c - a), b - a, c - a)
+        } else {
+            let d = vertex(i + 1, j + 1);
+            let (du, dv) = (d - c, d - b);
+            (d - (1. - u) * du - (1. - v) * dv, du, dv)
+        };
+        Some((height, du / (x1 - x0), dv / (z1 - z0)))
+    }
+
+    /// The range placed on the rotating ground.
+    pub struct Site {
+        up: Vec3,
+        east: Vec3,
+    }
+    impl Site {
+        pub fn new(pad: [f64; 3]) -> Result<Self, String> {
+            let up = Vec3::from(pad);
+            if !(0.999999..=1.000001).contains(&up.norm_squared()) {
+                return Err("landing pad must be a finite unit vector".into());
+            }
+            let up = up.normalize();
+            // East is undefined at the poles.
+            let east = Vec3::z().cross(&up).try_normalize(1e-3);
+            Ok(Self {
+                up,
+                east: east.ok_or("landing pad is too close to a pole")?,
+            })
+        }
+        /// East, up and south at the pad after `time` seconds of rotation.
+        fn axes(&self, time: f64) -> [Vec3; 3] {
+            let (sin, cos) = (SPIN * time).sin_cos();
+            let turn = |v: Vec3| Vec3::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos, v.z);
+            let (east, up) = (turn(self.east), turn(self.up));
+            [east, up, east.cross(&up)]
+        }
+        /// East and south offsets of the ground under `r`.
+        pub fn offset(&self, r: Vec3, time: f64) -> Option<(f64, f64)> {
+            let ([east, up, south], down) = (self.axes(time), r.normalize());
+            (down.dot(&up) > 0.).then(|| (R * down.dot(&east), R * down.dot(&south)))
+        }
+        /// Height above the sphere and the outward normal under `r`.
+        pub fn ground(&self, r: Vec3, time: f64) -> (f64, Vec3) {
+            let level = (0., r.normalize());
+            let Some((h, dx, dz)) = self.offset(r, time).and_then(|(x, z)| facet(x, z)) else {
+                return level;
+            };
+            if h <= 0. {
+                return level;
+            }
+            let [east, _, south] = self.axes(time);
+            (h, (level.1 - east * dx - south * dz).normalize())
+        }
+    }
+}
+
+pub(crate) fn atmosphere() -> Column {
+    // Same knots as examples/surface/entry.json. Column interpolates density
+    // in log space and closes smoothly into vacuum at 120 km.
+    let layers = [
+        (1.22, 288.),
+        (0.414, 224.),
+        (0.09, 218.),
+        (0.0184, 227.),
+        (0.004, 248.),
+        (0.00103, 268.),
+        (0.00031, 247.),
+        (8.3e-5, 216.),
+        (1.8e-5, 198.),
+        (3.4e-6, 190.),
+        (6e-7, 196.),
+        (1e-7, 209.),
+        (0., 230.),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (density_kg_m3, temperature_k))| Layer {
+        height_m: i as f64 * 10_000.,
+        density_kg_m3,
+        temperature_k,
+        sound_m_s: (1.4_f64 * 287. * temperature_k).sqrt(),
+        wind_m_s: Vec3::zeros(),
+    })
+    .collect();
+    Column { layers }
+}
+
+fn relative(body: Body) -> Vec3 {
+    body.v_m_s - (Vec3::z() * SPIN).cross(&body.r_m)
+}
+
+#[derive(Clone, Copy)]
+struct Snapshot {
+    body: Body,
+    fuel: f64,
+    thermal: Temperatures,
+    /// Seconds since the start of this call.
+    elapsed: f64,
+}
+
+impl Snapshot {
+    fn failed(self) -> bool {
+        self.thermal.skin_k >= SKIN_LIMIT || self.thermal.core_k >= CORE_LIMIT
+    }
+}
+
+struct Descent<'a> {
+    air: Stratified<'a>,
+    nose: Vec3,
+    dry: f64,
+    command: f64,
+    epoch: f64,
+    site: Option<range::Site>,
+    world: Option<std::rc::Rc<World>>,
+    limits: (f64, f64, f64),
+}
+
+impl Descent<'_> {
+    /// Contact height above the sphere and the outward normal under a point.
+    fn surface(&self, r: Vec3, elapsed: f64) -> Result<(f64, Vec3), String> {
+        if let Some(world) = &self.world {
+            let g = world.support(r, self.epoch + elapsed)?;
+            return Ok((g.height, g.normal));
+        }
+        Ok(match &self.site {
+            // Most of a flight is above every hill.
+            Some(site) if r.norm() < R + range::PEAK => site.ground(r, self.epoch + elapsed),
+            _ => (0., r.normalize()),
+        })
+    }
+    fn ground(&self, s: Snapshot) -> Result<bool, String> {
+        let r = s.body.r_m.norm();
+        if r > R + self.limits.0 + SURFACE_EPS {
+            return Ok(false);
+        }
+        Ok(r <= R + self.surface(s.body.r_m, s.elapsed)?.0 + SURFACE_EPS)
+    }
+
+    fn launch(&self, q: &Input) -> Result<Snapshot, String> {
+        let thermal = q.thermal.unwrap_or(Temperatures {
+            skin_k: 295.,
+            core_k: 295.,
+            coating_kg: q.shield_kg,
+        });
+        let s = q.state;
+        let body = Body {
+            r_m: s.position_m.into(),
+            v_m_s: s.velocity_m_s.into(),
+            mass_kg: q.dry_kg + s.fuel_kg + thermal.coating_kg,
+        };
+        if !(100. ..=1e8).contains(&q.dry_kg)
+            || !(0. ..=1e8).contains(&s.fuel_kg)
+            || !(0. ..=500.).contains(&q.shield_kg)
+            || !(0. ..=q.shield_kg).contains(&thermal.coating_kg)
+            || !(1. ..=1e6).contains(&thermal.skin_k)
+            || !(1. ..=1e6).contains(&thermal.core_k)
+            || !(0. ..=1e12).contains(&s.time_s)
+            || !(0. ..=5.).contains(&q.step_s)
+            || !(0. ..=1.).contains(&q.throttle)
+            || !(R - SURFACE_EPS..=R + 500_000.).contains(&body.r_m.norm())
+            || !(0. ..=30_000.).contains(&body.v_m_s.norm())
+            || q.step_s > 0. && (q.step_s < 1e-9 || s.time_s + q.step_s == s.time_s)
+        {
+            return Err("descent state, mass, time or thermal input outside limits".into());
+        }
+        if body.r_m.norm() < R + self.surface(body.r_m, 0.)?.0 - SURFACE_EPS
+            && !(q.step_s == 0.
+                && self
+                    .world
+                    .as_ref()
+                    .map(|world| world.support(body.r_m, self.epoch))
+                    .transpose()?
+                    .is_some_and(|g| g.obstruction))
+        {
+            return Err("descent starts below the ground of the landing range".into());
+        }
+        Ok(Snapshot {
+            body,
+            fuel: s.fuel_kg,
+            thermal,
+            elapsed: 0.,
+        })
+    }
+
+    fn exchange(&self, b: Body, elapsed: f64) -> Result<(Exchange, f64), String> {
+        let at_us = ((self.epoch + elapsed) * 1e6).round() as i64;
+        let air = if let Some(world) = &self.world {
+            world.planet.sample(b.r_m, at_us)?
+        } else {
+            self.air.sample(b.r_m, at_us)?
+        };
+        let flow = (b.v_m_s - air.velocity_m_s)
+            .try_normalize(1e-12)
+            .unwrap_or(self.nose);
+        let incidence = flow.dot(&self.nose).clamp(-1., 1.);
+        let front = incidence.max(0.);
+        // Equivalent projected capsule disk. The leading shield is blunt,
+        // while side-on flight exposes a larger area and a tighter radius.
+        let panel = Panel {
+            normal: flow,
+            offset_m: Vec3::zeros(),
+            area_m2: 22. + 14. * (1. - incidence * incidence),
+            drag: 1. + 0.35 * front,
+            lift: 0.,
+            nose_radius_m: 0.8 + 1.6 * front * front,
+            heat_coefficient: 1.83e-4,
+        };
+        let motion = Motion {
+            frame: 1,
+            at_us,
+            position_m: b.r_m.into(),
+            velocity_m_s: b.v_m_s,
+        };
+        let sampled = RotatingAir {
+            origin: air,
+            omega_rad_s: Vec3::zeros(),
+        };
+        let exchange = panel.sample(&sampled, &motion, Rotation::identity(), Vec3::zeros())?;
+        Ok((exchange, front.powi(4)))
+    }
+
+    fn force(&self, s: Snapshot) -> Result<f64, String> {
+        Ok(if s.fuel > 0. && !self.ground(s)? && !s.failed() {
+            self.command
+        } else {
+            0.
+        })
+    }
+
+    /// One smooth trial. No propellant or heat is committed by the solver's
+    /// intermediate stages. The outer loop splits at exhaustion and events.
+    fn trial(&self, s: Snapshot, dt: f64) -> Result<Snapshot, String> {
+        let force = self.force(s)?;
+        let flow = force / EXHAUST;
+        let (start, coverage) = self.exchange(s.body, s.elapsed)?;
+        let loss = if s.thermal.skin_k >= ABLATE_K && s.thermal.coating_kg > 0. {
+            (start.heat_w * coverage / LATENT).min(s.thermal.coating_kg / dt)
+        } else {
+            0.
+        };
+        let invalid = Cell::new(false);
+        let field = |t: f64, b: &Body| {
+            let gravity = PointMass(MU).acceleration(t, b);
+            let Ok((air, _)) = self.exchange(*b, s.elapsed + t) else {
+                invalid.set(true);
+                return gravity;
+            };
+            let mass = (s.body.mass_kg - (flow + loss) * t).max(self.dry);
+            gravity + (air.load.force_n + self.nose * force) / mass
+        };
+        let mut body = integrate(s.body, &field, dt, None, 60)?;
+        if invalid.get() {
+            return Err("outside aerodynamic envelope".into());
+        }
+        let (end, final_coverage) = self.exchange(body, s.elapsed + dt)?;
+        let thermal = advance_heat(
+            s.thermal,
+            dt,
+            (start.heat_w + end.heat_w) * 0.5,
+            (coverage + final_coverage) * 0.5,
+        )?;
+        let fuel = if flow > 0. && dt >= s.fuel / flow {
+            0.
+        } else {
+            (s.fuel - flow * dt).max(0.)
+        };
+        body.mass_kg = self.dry + fuel + thermal.coating_kg;
+        Ok(Snapshot {
+            body,
+            fuel,
+            thermal,
+            elapsed: s.elapsed + dt,
+        })
+    }
+
+    /// Fractions of the step from `a` to `b` just before and just after the
+    /// craft first enters a hill. A step can cross a ridge with both ends in
+    /// the open. Chart worlds trace the swept cubic against the mesh and
+    /// the building envelopes. The smooth legacy range uses metre probes.
+    fn hill(&self, a: Snapshot, b: Snapshot) -> Result<Option<(f64, f64)>, String> {
+        if self.site.is_none() && self.world.is_none() {
+            return Ok(None);
+        }
+        let dt = b.elapsed - a.elapsed;
+        let (p, q) = (a.body.r_m, b.body.r_m);
+        let (v, w) = (a.body.v_m_s * dt, b.body.v_m_s * dt);
+        let travel = (relative(a.body).norm().max(relative(b.body).norm()) + self.limits.2) * dt;
+        if p.norm().min(q.norm()) > R + self.limits.0 + travel {
+            return Ok(None);
+        }
+        if let Some(world) = &self.world {
+            return world.sweep(
+                [p, q],
+                [v, w],
+                self.epoch + a.elapsed,
+                dt,
+                self.limits.1,
+                SURFACE_EPS,
+            );
+        }
+        // A cubic through both ends, relative to `p` to keep precision.
+        let clearance = |f: f64| {
+            let (f2, f3) = (f * f, f * f * f);
+            let bend = v * (f3 - 2. * f2 + f) + w * (f3 - f2);
+            let r = p + (q - p) * (3. * f2 - 2. * f3) + bend;
+            Ok::<_, String>(r.norm() - R - self.surface(r, a.elapsed + dt * f)?.0)
+        };
+        let count = travel.ceil().max(1.) as usize;
+        if count > 8192 {
+            return Err("contact segment outside solver budget".into());
+        }
+        let at = |k: usize| k as f64 / count as f64;
+        let row: Vec<f64> = (0..=count)
+            .map(|k| clearance(at(k)))
+            .collect::<Result<_, _>>()?;
+        for k in 0..=count {
+            let (before, after) = (k.saturating_sub(1), (k + 1).min(count));
+            if row[k] <= 0. {
+                return Ok(Some((at(before), at(k))));
+            }
+            // Scale the near-miss search to the bound of the selected mesh.
+            if row[k] > row[before] || row[k] > row[after] || row[k] > 1. + self.limits.1 {
+                continue;
+            }
+            let (mut low, mut high) = (at(before), at(after));
+            for _ in 0..40 {
+                let (l, h) = (low + (high - low) / 3., high - (high - low) / 3.);
+                let (x, y) = (clearance(l)?, clearance(h)?);
+                if x.min(y) <= 0. {
+                    return Ok(Some((at(before), if x <= 0. { l } else { h })));
+                }
+                if x < y { high = h } else { low = l }
+            }
+        }
+        Ok(None)
+    }
+
+    fn step(&self, s: Snapshot, available: f64) -> Result<(Snapshot, f64), String> {
+        let force = self.force(s)?;
+        let mut dt = available.min(0.05);
+        if force > 0. {
+            dt = dt.min(s.fuel / (force / EXHAUST));
+        }
+        // Before surface contact, drag does no positive work in the rotating
+        // frame. Bound airspeed by thrust and gravity, and radial curvature
+        // by the largest projected area, drag coefficient and air density.
+        let accel = force / self.dry;
+        let speed = relative(s.body).norm() + (12. + accel) * dt;
+        let curvature = (speed + 510.).powi(2) / (R - 5000.)
+            + accel
+            + 0.5 * 1.22 * 36. * 1.35 * speed.powi(2) / self.dry;
+        let vertical = s.body.r_m.normalize().dot(&s.body.v_m_s);
+        let mut next = self.trial(s, dt)?;
+        // Search the earlier half before accepting an ambiguous grazing pass.
+        while vertical + curvature * dt > 0.
+            && s.body.r_m.norm().min(next.body.r_m.norm()) - curvature * dt * dt / 8. <= R
+            && curvature * dt * dt / 8. > SURFACE_EPS * 0.01
+        {
+            dt *= 0.5;
+            next = self.trial(s, dt)?;
+        }
+        let mut low = 0.;
+        if let Some((clear, inside)) = self.hill(s, next)? {
+            low = dt * clear;
+            dt *= inside;
+            next = self.trial(s, dt)?;
+            if low > 0. && self.trial(s, low)?.failed() {
+                low = 0.;
+            }
+        }
+        if next.failed() || self.ground(next)? {
+            for _ in 0..32 {
+                if dt - low <= 1e-9 {
+                    break;
+                }
+                let mid = 0.5 * (dt + low);
+                let probe = self.trial(s, mid)?;
+                if probe.failed() || self.ground(probe)? {
+                    dt = mid;
+                    next = probe;
+                } else {
+                    low = mid;
+                }
+            }
+        }
+        Ok((next, dt))
+    }
+
+    fn run(&self, q: &Input) -> Result<Output, String> {
+        let mut s = self.launch(q)?;
+        for _ in 0..1024 {
+            if s.elapsed >= q.step_s || self.ground(s)? || s.failed() {
+                break;
+            }
+            let left = q.step_s - s.elapsed;
+            let (next, dt) = self.step(s, left)?;
+            s = next;
+            if dt >= left {
+                s.elapsed = q.step_s;
+            }
+        }
+        if s.elapsed < q.step_s && !s.failed() && !self.ground(s)? {
+            return Err("descent step budget exceeded".into());
+        }
+        let ground = self.ground(s)?;
+        let (height, _) = self.surface(s.body.r_m, s.elapsed)?;
+        // Rounding moves a point sideways too, which matters on a slope. The
+        // wider margin there leaves a craft that already rests on it alone.
+        let margin = if height > 0. { 1e-7 } else { 2e-9 };
+        // An obstruction has a vertical wall. Do not lift a side impact
+        // onto its roof, either here or during a checkpoint re-evaluation.
+        let wall = if ground {
+            self.world
+                .as_ref()
+                .map(|w| w.support(s.body.r_m, self.epoch + s.elapsed))
+                .transpose()?
+                .is_some_and(|g| g.obstruction)
+        } else {
+            false
+        };
+        if ground && !wall && (s.body.r_m.norm() - R - height).abs() > margin {
+            s.body.r_m = s.body.r_m.normalize() * (R + height);
+        }
+        // Read the ground again at the stored position, so a restore repeats it.
+        let (ground_m, normal) = self.surface(s.body.r_m, s.elapsed)?;
+        let w = relative(s.body);
+        let up = s.body.r_m.normalize();
+        let vertical_m_s = w.dot(&up);
+        let (air, _) = self.exchange(s.body, s.elapsed)?;
+        let failed = s.failed();
+        // Both lengths are one. This form stays exact near 0 and 180 degrees.
+        let tilt = 2.
+            * (self.nose - normal)
+                .norm()
+                .atan2((self.nose + normal).norm());
+        let tilt_deg = tilt.to_degrees();
+        let environment = self
+            .world
+            .as_ref()
+            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed))
+            .transpose()?;
+        let impact_speed = environment.map_or_else(|| w.norm(), |e| e.speed_m_s);
+        let landed =
+            ground && !wall && !failed && impact_speed <= SPEED_LIMIT && tilt_deg <= TILT_LIMIT_DEG;
+        let deck = |(x, z): (f64, f64)| x * x + z * z <= DECK * DECK;
+        let on_pad = self
+            .site
+            .as_ref()
+            .map(|site| {
+                let below = site.offset(s.body.r_m, self.epoch + s.elapsed);
+                below.is_some_and(deck)
+            })
+            .or_else(|| {
+                q.world.filter(|key| key.port).and_then(|_| {
+                    environment.map(|e| !e.water && !e.obstruction && deck(e.offset_m.into()))
+                })
+            });
+        Ok(Output {
+            state: State {
+                position_m: s.body.r_m.into(),
+                velocity_m_s: s.body.v_m_s.into(),
+                time_s: q.state.time_s + s.elapsed,
+                fuel_kg: s.fuel,
+            },
+            thermal: s.thermal,
+            heat_w: air.heat_w,
+            dynamic_pressure_pa: air.dynamic_pressure_pa,
+            airspeed_m_s: environment
+                .map_or_else(|| w.norm(), |e| Vec3::from(e.relative_air_m_s).norm()),
+            vertical_m_s,
+            horizontal_m_s: (w - up * vertical_m_s).norm(),
+            thrust_n: self.force(s)?,
+            failed,
+            landed,
+            crashed: ground && !failed && !landed,
+            ground_m,
+            tilt_deg,
+            on_pad,
+            environment,
+        })
+    }
+}
+
+/// Split incoming heat between sensible heating, radiation, conduction and
+/// latent heat. Only the windward covered fraction can consume nose coating.
+/// Scale power rates to the exact duration represented by Thermal's integer
+/// clock, including fractional microseconds at frame and contact boundaries.
+fn advance_heat(
+    before: Temperatures,
+    dt: f64,
+    power: f64,
+    coverage: f64,
+) -> Result<Temperatures, String> {
+    let us = (dt * 1e6).ceil().max(1.) as i64;
+    let scale = dt * 1e6 / us as f64;
+    let mut nodes = Thermal {
+        skin_k: before.skin_k,
+        core_k: before.core_k,
+        skin_j_k: SKIN_CAPACITY,
+        core_j_k: 1_800_000.,
+        conductance_w_k: 300. * scale,
+        radiating_m2: 14. * scale,
+    };
+    nodes.advance(us, power * scale, f64::MAX)?;
+    let excess = (nodes.skin_k - before.skin_k.max(ABLATE_K)).max(0.) * SKIN_CAPACITY;
+    let consumed = (excess * coverage / LATENT).min(before.coating_kg);
+    Ok(Temperatures {
+        skin_k: nodes.skin_k - consumed * LATENT / SKIN_CAPACITY,
+        core_k: nodes.core_k,
+        coating_kg: before.coating_kg - consumed,
+    })
+}
+
+pub(super) fn run(input: &str) -> Result<String, String> {
+    if input.len() > 4096 {
+        return Err("oversize descent input".into());
+    }
+    let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let axis = Vec3::from(q.nose);
+    if !(0.999999..=1.000001).contains(&axis.norm_squared()) {
+        return Err("descent nose must be a finite unit vector".into());
+    }
+    let column = atmosphere();
+    let air = column.bind(R, Vec3::z() * SPIN, i64::MIN, i64::MAX)?;
+    if q.world.is_some() && q.pad.is_some() {
+        return Err("choose either the reference range or a seeded world".into());
+    }
+    let world = q.world.map(WorldKey::resolve).transpose()?;
+    let limits = world
+        .as_ref()
+        .map(|w| w.limits())
+        .transpose()?
+        .unwrap_or((range::PEAK, 4., 0.));
+    Descent {
+        world,
+        limits,
+        air,
+        nose: axis.normalize(),
+        dry: q.dry_kg,
+        command: FULL * q.throttle,
+        epoch: q.state.time_s,
+        site: q.pad.map(range::Site::new).transpose()?,
+    }
+    .run(&q)
+    .and_then(|out| serde_json::to_string(&out).map_err(|e| e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn request(height: f64, v: [f64; 3], fuel: f64, shield: f64, nose: [f64; 3]) -> Value {
+        let axis: [f64; 3] = Vec3::from(nose).normalize().into();
+        json!({
+            "state":{"position_m":[R+height,0.,0.],"velocity_m_s":v,"time_s":0.,"fuel_kg":fuel},
+            "dry_kg":8900.,"shield_kg":shield,"nose":axis,"step_s":0.,"throttle":0.
+        })
+    }
+
+    fn tick(q: &mut Value, dt: f64, throttle: f64) -> Value {
+        q["step_s"] = json!(dt);
+        q["throttle"] = json!(throttle);
+        let reply: Value = serde_json::from_str(&run(&q.to_string()).unwrap()).unwrap();
+        q["state"] = reply["state"].clone();
+        q["thermal"] = reply["thermal"].clone();
+        reply
+    }
+
+    #[test]
+    fn latent_energy_equals_removed_sensible_heat() {
+        let before = Temperatures {
+            skin_k: ABLATE_K,
+            core_k: 300.,
+            coating_kg: 500.,
+        };
+        let bare = advance_heat(before, 0.01, 1e7, 0.).unwrap();
+        let shield = advance_heat(before, 0.01, 1e7, 1.).unwrap();
+        let sensible = (bare.skin_k - shield.skin_k) * SKIN_CAPACITY;
+        let latent = (bare.coating_kg - shield.coating_kg) * LATENT;
+        assert!(latent > 0. && (sensible - latent).abs() < 1e-5);
+        assert_eq!(bare.core_k, shield.core_k);
+        assert!((shield.skin_k - ABLATE_K).abs() < 1e-10);
+    }
+
+    #[test]
+    fn crosses_air_boundary_and_resumes_from_exact_thermal_state() {
+        let mut q = request(120100., [-200., 7800., 0.], 2000., 500., [0., 1., 0.]);
+        assert_eq!(tick(&mut q, 0., 0.)["heat_w"], 0.);
+        let inside = tick(&mut q, 1., 0.);
+        assert!(inside["heat_w"].as_f64().unwrap() > 0.);
+        assert!(inside["dynamic_pressure_pa"].as_f64().unwrap() > 0.);
+        let mut restore: Value = serde_json::from_str(&q.to_string()).unwrap();
+        assert_eq!(tick(&mut q, 0.25, 0.3), tick(&mut restore, 0.25, 0.3));
+    }
+
+    #[test]
+    fn hot_entry_survives_with_nose_coating_and_stops_without_it() {
+        let v = [-700., 7600., 0.];
+        for shield in [0., 500.] {
+            let mut q = request(75000., v, 2500., shield, v);
+            for _ in 0..4 {
+                tick(&mut q, 5., 0.);
+            }
+            let out = tick(&mut q, 0., 0.);
+            if shield == 0. {
+                assert_eq!(out["failed"], true);
+                assert!(out["state"]["time_s"].as_f64().unwrap() < 20.);
+                assert_eq!(tick(&mut q, 1., 1.), out);
+            } else {
+                assert_eq!(out["failed"], false);
+                assert!(out["thermal"]["coating_kg"].as_f64().unwrap() < shield);
+                assert_eq!(out["state"]["time_s"], 20.);
+            }
+        }
+    }
+
+    #[test]
+    fn rotating_ground_distinguishes_ballistic_and_braked_arrivals() {
+        let mut q = request(190., [-18., 464.6, 0.], 1350., 0., [1., 0., 0.]);
+        let crash = tick(&mut q.clone(), 5., 0.);
+        assert_eq!(crash["crashed"], true);
+        assert!(crash["airspeed_m_s"].as_f64().unwrap() > 50.);
+        tick(&mut q, 3., 0.);
+        tick(&mut q, 4., 1.);
+        let landed = tick(&mut q, 5., 0.45);
+        assert_eq!(landed["landed"], true);
+        assert!(landed["airspeed_m_s"].as_f64().unwrap() < 5.);
+        assert!(landed["state"]["velocity_m_s"][1].as_f64().unwrap() > 450.);
+        assert_eq!(landed["thrust_n"], 0.);
+        assert_eq!(tick(&mut q, 1., 1.), landed);
+    }
+
+    /// A craft `height` above the sphere over a point of the range, moving at
+    /// `v` east, up and south relative to the ground.
+    fn above(east: f64, south: f64, height: f64, v: [f64; 3], nose: [f64; 3]) -> Value {
+        let up = (R * R - east * east - south * south).sqrt();
+        // At longitude zero on the equator: up +X, east +Y, south -Z.
+        let r = Vec3::new(up, east, -south).normalize() * (R + height);
+        let ground = (Vec3::z() * SPIN).cross(&r);
+        let speed: [f64; 3] = (ground + Vec3::new(v[1], v[0], -v[2])).into();
+        let mut q = request(0., speed, 500., 0., nose);
+        let r: [f64; 3] = r.into();
+        q["state"]["position_m"] = json!(r);
+        q["pad"] = json!([1., 0., 0.]);
+        q
+    }
+
+    #[test]
+    fn a_touchdown_needs_the_nose_within_fifteen_degrees() {
+        for (degrees, lands) in [
+            (0., true),
+            (14.9, true),
+            (15.1, false),
+            (90., false),
+            (180., false),
+        ] {
+            let (sin, cos) = f64::to_radians(degrees).sin_cos();
+            for nose in [[cos, sin, 0.], [cos, 0., -sin]] {
+                let mut q = above(0., 0., 0.01, [0., -3., 0.], nose);
+                let out = tick(&mut q, 1., 0.);
+                assert_eq!(out["landed"], lands, "{degrees}");
+                assert_eq!(out["crashed"], !lands, "{degrees}");
+                assert!((out["tilt_deg"].as_f64().unwrap() - degrees).abs() < 1e-3);
+                assert_eq!(tick(&mut q, 1., 1.), out);
+            }
+        }
+    }
+
+    const RANGE: [(f64, f64, f64); 5] = [
+        (0., 0., -1.25),
+        (15., 600., -1.25),
+        (500., 300., 37.042544876976976),
+        (-7000., 4000., 548.4280842026483),
+        (11000., -11000., 248.10292113370738),
+    ];
+
+    #[test]
+    fn contact_follows_the_drawn_hills() {
+        // Read from the drawn mesh. descent-checks.mjs compares many more.
+        for (east, south, height) in RANGE {
+            let (drawn, _, _) = range::facet(east, south).unwrap();
+            assert!((drawn - height).abs() < 1e-9, "{east} {south}");
+        }
+        let (east, south, height) = RANGE[2];
+        // This slope is too steep for an upright craft. One that leans with
+        // the slope can land. East is +Y and south is -Z here.
+        let (_, dx, dz) = range::facet(east, south).unwrap();
+        let slope = dx.hypot(dz).atan().to_degrees();
+        assert!(slope > TILT_LIMIT_DEG + 1.);
+        for (nose, lands, tilt) in [([1., 0., 0.], false, slope), ([1., -dx, dz], true, 0.)] {
+            let mut q = above(east, south, height + 1., [0., -1., 0.], nose);
+            let out = tick(&mut q, 5., 0.);
+            assert_eq!(
+                (&out["landed"], &out["crashed"]),
+                (&json!(lands), &json!(!lands))
+            );
+            assert_eq!(out["on_pad"], false);
+            assert!((out["tilt_deg"].as_f64().unwrap() - tilt).abs() < 0.02);
+            let r: [f64; 3] = serde_json::from_value(out["state"]["position_m"].clone()).unwrap();
+            assert!((Vec3::from(r).norm() - R - height).abs() < 0.02);
+            assert_eq!(tick(&mut q, 5., 1.), out);
+        }
+        // The same place without a pad is still open air.
+        let mut open = above(east, south, height + 1., [0., -1., 0.], [1., 0., 0.]);
+        open.as_object_mut().unwrap().remove("pad");
+        let out = tick(&mut open, 1., 0.);
+        assert_eq!(
+            (&out["landed"], &out["crashed"]),
+            (&json!(false), &json!(false))
+        );
+        // A craft cannot start inside a hill.
+        let buried = above(east, south, height - 1., [0.; 3], [1., 0., 0.]);
+        assert!(
+            run(&buried.to_string())
+                .unwrap_err()
+                .contains("below the ground")
+        );
+    }
+
+    #[test]
+    fn a_touchdown_needs_five_metres_per_second_or_less() {
+        for (speed, lands) in [(4.9, true), (5.1, false)] {
+            for v in [[0., -speed, 0.], [speed - 0.01, -0.01, 0.]] {
+                let mut q = above(0., 0., 1e-5, v, [1., 0., 0.]);
+                let out = tick(&mut q, 1., 0.);
+                assert!((out["airspeed_m_s"].as_f64().unwrap() - speed).abs() < 0.02);
+                assert_eq!(out["landed"], lands, "{v:?}");
+                assert_eq!(out["crashed"], !lands, "{v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_long_step_cannot_pass_through_a_ridge() {
+        // At 900 m/s a 0.05 s solver step covers 45 m, more than any of these
+        // ridges is wide. The first is met on its flank. The next three pass
+        // up to 3 m under a crest, so a search with wide gaps steps over them.
+        // The last three clip less than a metre of rock, between samples.
+        for (east, south, height, speed, open) in [
+            (-3880., -5400., 300., 900., 0.069),
+            (-244.2, -3500., 558.15, 900., 0.018),
+            (263.3, -3000., 1025.32, 900., 0.014),
+            (-274.4, 6700., 922.69, 300., 0.051),
+            (-1061.1, -4200., 1163.48, 900., 0.033),
+            (-1091.5, -4100., 1132.36, 300., 0.101),
+            (-1261.5, -3800., 1174.23, 900., 0.033),
+        ] {
+            let mut q = above(east, south, height, [speed, 0., 0.], [0., 1., 0.]);
+            let mut short = q.clone();
+            let long = tick(&mut q, 90. / speed, 0.);
+            // Fly to just before contact. Steps of 0.09 m or less then find it
+            // on their own.
+            let mut last = tick(&mut short, open, 0.);
+            assert_eq!(last["crashed"], false);
+            for _ in 0..15 {
+                last = tick(&mut short, 1e-4, 0.);
+                if last["crashed"] == true {
+                    break;
+                }
+            }
+            let place = format!("{east} {south}");
+            assert_eq!(long["crashed"], true, "{place}");
+            assert_eq!(last["crashed"], true, "{place}");
+            let time = |v: &Value| v["state"]["time_s"].as_f64().unwrap();
+            assert!((time(&long) - time(&last)).abs() < 1e-6, "{place}");
+        }
+    }
+
+    #[test]
+    fn contact_reaches_the_highest_summit() {
+        // The highest vertex of the drawn mesh. A ceiling below it would let a
+        // craft sink into the summit.
+        let (east, south) = (-1387.520263671875, -3421.826171875);
+        let (height, _, _) = range::facet(east, south).unwrap();
+        assert!((height - 1260.7717).abs() < 1e-3);
+        let mut q = above(east, south, height + 1., [0., -1., 0.], [1., 0., 0.]);
+        let out = tick(&mut q, 2., 0.);
+        assert!(out["landed"] == true || out["crashed"] == true);
+        assert!((out["ground_m"].as_f64().unwrap() - height).abs() < 0.02);
+    }
+
+    #[test]
+    fn the_pad_turns_with_the_ground_and_its_deck_ends_at_40_m() {
+        for (east, inside) in [(0., true), (39.9, true), (-40.1, false)] {
+            let mut q = above(east, 0., 0.01, [0., -1., 0.], [1., 0., 0.]);
+            let out = tick(&mut q, 1., 0.);
+            assert_eq!(
+                (&out["landed"], &out["on_pad"]),
+                (&json!(true), &json!(inside))
+            );
+        }
+        // An hour later the same inertial place is far from the pad.
+        let mut q = above(0., 0., 5000., [0.; 3], [1., 0., 0.]);
+        q["state"]["time_s"] = json!(3600.);
+        assert_eq!(tick(&mut q, 0., 0.)["on_pad"], false);
+        for pad in [[0., 0., 1.], [1., 1., 0.]] {
+            q["pad"] = json!(pad);
+            assert!(run(&q.to_string()).is_err());
+        }
+    }
+}

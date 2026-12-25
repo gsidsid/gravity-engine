@@ -1,0 +1,14 @@
+version = 1
+summary = "@SUMMARY@"
+package = "gravity-@NAME@"
+kind = "bin"
+target = "gravity-@NAME@"
+features = []
+fixture = "examples/@NAME@/basic.json"
+docs = "docs/@NAME@.md"
+request = "gravity_@IDENT@::scenario::Scenario"
+report = "gravity_@IDENT@::scenario::Report"
+edit = ["setup","observer","restore_us","until_us"]
+observe = ["modules","facts","seen"]
+units = ["us","item"]
+events = "facts"

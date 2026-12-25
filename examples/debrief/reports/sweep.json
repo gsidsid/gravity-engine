@@ -1,0 +1,1340 @@
+{
+  "backend": "native",
+  "count": 3,
+  "failures": 0,
+  "results": [
+    {
+      "checks": [
+        {
+          "actual": "SCHEDULED",
+          "expect": {
+            "code": "SCHEDULED",
+            "id": "arm",
+            "kind": "outcome"
+          },
+          "pass": true
+        },
+        {
+          "actual": "500123",
+          "expect": {
+            "kind": "event",
+            "name": "IGNITED",
+            "offset_us": "500123"
+          },
+          "pass": true
+        },
+        {
+          "actual": "1400123",
+          "expect": {
+            "kind": "event",
+            "name": "FINISHED",
+            "offset_us": "1400123"
+          },
+          "pass": true
+        },
+        {
+          "actual": 1620000.0,
+          "expect": {
+            "field": "spent_mg",
+            "kind": "final",
+            "max": 1620000.0,
+            "min": 1620000.0
+          },
+          "pass": true
+        },
+        {
+          "actual": 958380000.0,
+          "expect": {
+            "field": "fuel_mg",
+            "kind": "final",
+            "max": 958380000.0,
+            "min": 958380000.0
+          },
+          "pass": true
+        },
+        {
+          "actual": 1.0,
+          "expect": {
+            "field": "contact_count",
+            "kind": "final",
+            "max": 1.0,
+            "min": 1.0
+          },
+          "pass": true
+        }
+      ],
+      "driver": "virtual",
+      "final": {
+        "at_us": "9007199256740993",
+        "burning": false,
+        "consumed_mj": 48000,
+        "contact_count": 1,
+        "contacts": [
+          {
+            "flux_w_m2": 5.9311638377672754e-05,
+            "handle": "72",
+            "relative_m": [
+              -0.11858074739575386,
+              51.80109825886029,
+              0.0
+            ],
+            "relative_m_s": [
+              -0.059290290171947646,
+              -3.047136308368863,
+              0.0
+            ]
+          }
+        ],
+        "core_peak_k": 290.0003031651233,
+        "cursor": "6",
+        "failed": false,
+        "feed_open": true,
+        "frame": "cairn.inertial",
+        "fuel_mg": 958380000,
+        "mass_kg": 1748.38,
+        "nearest_m": 51.80123398354282,
+        "offset_us": "2000000",
+        "position_m": [
+          6999983.730600518,
+          15095.29366176575,
+          0.0
+        ],
+        "powered": true,
+        "radial_m_s": 0.010019089349089683,
+        "spent_mg": 1620000,
+        "subject": "9007199254741003",
+        "tick": 120,
+        "truncated": false,
+        "valid_until_us": "9007199257240993",
+        "velocity_m_s": [
+          -16.269393172521255,
+          7549.082760048464,
+          0.0
+        ]
+      },
+      "id": "voyage",
+      "metrics": {
+        "checkpoint_bytes": 16542,
+        "elapsed_us": 13604,
+        "executed": 120,
+        "from_tick": 0
+      },
+      "observer": 1,
+      "proof": {
+        "at_us": "9007199256740993",
+        "effects": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+        "history": "d933b9ab8527245e5f51097895c054ccaf41724a824acf2928672858dda90d49",
+        "input": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+        "state": "3c3988fe8d44dc68eec4cd9901e1357c07c676dde17d80d11af1a7560e2033ed",
+        "tick": 120
+      },
+      "readings": {
+        "events": [
+          {
+            "at_us": "9007199254757659",
+            "cause": "pilot",
+            "name": "CLAIMED",
+            "offset_us": "16666",
+            "seq": "1",
+            "subject": "9007199254741003",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "cause": "arm",
+            "name": "SCHEDULED",
+            "offset_us": "50000",
+            "seq": "2",
+            "subject": "9007199254741003",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255241116",
+            "cause": "drift",
+            "name": "IGNITED",
+            "offset_us": "500123",
+            "record": {
+              "at_us": "9007199255241116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 2,
+              "spent_mg": 0,
+              "state": "IGNITED"
+            },
+            "seq": "3",
+            "subject": "9007199254741003",
+            "tick": 31
+          },
+          {
+            "at_us": "9007199255540993",
+            "cause": "",
+            "name": "RELEASED",
+            "offset_us": "800000",
+            "seq": "4",
+            "subject": "9007199254741003",
+            "tick": 48
+          },
+          {
+            "at_us": "9007199255724326",
+            "cause": "",
+            "name": "RESUMED",
+            "offset_us": "983333",
+            "seq": "5",
+            "subject": "0",
+            "tick": 60
+          },
+          {
+            "at_us": "9007199256141116",
+            "cause": "drift",
+            "name": "FINISHED",
+            "offset_us": "1400123",
+            "record": {
+              "at_us": "9007199256141116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 3,
+              "spent_mg": 1620000,
+              "state": "FINISHED"
+            },
+            "seq": "6",
+            "subject": "9007199254741003",
+            "tick": 85
+          }
+        ],
+        "receipts": [
+          {
+            "at_us": "9007199254757659",
+            "code": "CLAIMED",
+            "earliest_us": "9007199255007659",
+            "id": "pilot",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "code": "SCHEDULED",
+            "earliest_us": "9007199255040993",
+            "id": "arm",
+            "tick": 3
+          }
+        ],
+        "samples": [
+          {
+            "at_us": "9007199254740993",
+            "burning": false,
+            "consumed_mj": 0,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.261320432789928e-05,
+                "handle": "72",
+                "relative_m": [
+                  0.0,
+                  55.0,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.0592904187,
+                  0.0,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0,
+            "cursor": "0",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 960000000,
+            "mass_kg": 1750.0,
+            "nearest_m": 55.0,
+            "offset_us": "0",
+            "position_m": [
+              7000000.0,
+              0.0,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0,
+            "spent_mg": 0,
+            "subject": "9007199254741003",
+            "tick": 0,
+            "truncated": false,
+            "valid_until_us": "9007199255240993",
+            "velocity_m_s": [
+              0.0,
+              7546.053290107542,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199255540993",
+            "burning": true,
+            "consumed_mj": 19200,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.2905551284823336e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.04743232950568199,
+                  54.84780872196916,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929039609044651,
+                  -1.0149914173189245,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000094690598,
+            "cursor": "4",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 54.84782923168061,
+            "offset_us": "800000",
+            "position_m": [
+              6999997.396895235,
+              6036.994054599945,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0010393539263517937,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 48,
+            "truncated": false,
+            "valid_until_us": "9007199256040993",
+            "velocity_m_s": [
+              -6.50776150837539,
+              7547.065424225696,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199256740993",
+            "burning": false,
+            "consumed_mj": 48000,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.9311638377672754e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.11858074739575386,
+                  51.80109825886029,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.059290290171947646,
+                  -3.047136308368863,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0003031651233,
+            "cursor": "6",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 958380000,
+            "mass_kg": 1748.38,
+            "nearest_m": 51.80123398354282,
+            "offset_us": "2000000",
+            "position_m": [
+              6999983.730600518,
+              15095.29366176575,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.010019089349089683,
+            "spent_mg": 1620000,
+            "subject": "9007199254741003",
+            "tick": 120,
+            "truncated": false,
+            "valid_until_us": "9007199257240993",
+            "velocity_m_s": [
+              -16.269393172521255,
+              7549.082760048464,
+              0.0
+            ]
+          }
+        ]
+      },
+      "scope": "operator",
+      "signature": {
+        "content": "0d47d0ebfc846d1f5f40cdacae855b68f2355ea1917cbf399bac9896998b9f05",
+        "profile": "gravity.experiment.orbital@1",
+        "rules": "20246f3901f850aeadfa54364e22b3fe61a7c942360aec2b3317043a8215088a",
+        "seed": "9007199254741017"
+      },
+      "status": "ok",
+      "stop": "target"
+    },
+    {
+      "baseline_id": "voyage",
+      "checks": [
+        {
+          "actual": "800000",
+          "expect": {
+            "kind": "event",
+            "name": "INTERRUPTED",
+            "offset_us": "800000"
+          },
+          "pass": true
+        },
+        {
+          "actual": 539778.0,
+          "expect": {
+            "field": "spent_mg",
+            "kind": "final",
+            "max": 539779.0,
+            "min": 539778.0
+          },
+          "pass": true
+        }
+      ],
+      "driver": "virtual",
+      "final": {
+        "at_us": "9007199256740993",
+        "burning": false,
+        "consumed_mj": 48000,
+        "contact_count": 1,
+        "contacts": [
+          {
+            "flux_w_m2": 5.533578603041288e-05,
+            "handle": "72",
+            "relative_m": [
+              -0.11858074553310871,
+              53.629773468992425,
+              0.0
+            ],
+            "relative_m_s": [
+              -0.05929028478755782,
+              -1.0150670544426248,
+              0.0
+            ]
+          }
+        ],
+        "core_peak_k": 290.0001040515769,
+        "cursor": "7",
+        "failed": false,
+        "feed_open": false,
+        "frame": "cairn.inertial",
+        "fuel_mg": 959460222,
+        "mass_kg": 1749.4602214000001,
+        "nearest_m": 53.62990456572392,
+        "offset_us": "2000000",
+        "position_m": [
+          6999983.730600516,
+          15093.464986555618,
+          0.0
+        ],
+        "powered": true,
+        "radial_m_s": 0.003665400167765398,
+        "spent_mg": 539778,
+        "subject": "9007199254741003",
+        "tick": 120,
+        "truncated": false,
+        "valid_until_us": "9007199257240993",
+        "velocity_m_s": [
+          -16.269393177905645,
+          7547.050690794537,
+          0.0
+        ]
+      },
+      "first_difference": {
+        "left": {
+          "events": [
+            {
+              "at_us": "9007199255540993",
+              "cause": "",
+              "name": "RELEASED",
+              "offset_us": "800000",
+              "seq": "4",
+              "subject": "9007199254741003",
+              "tick": 48
+            }
+          ],
+          "proof": {
+            "at_us": "9007199255540993",
+            "effects": "ad3d03b13677d7d03720878a05b21d1f269f574d0354195ace42ab4db6fcd6a5",
+            "history": "07585270ef0ddfd5a0f43cf54d3ce9611bb43c1b40fa4e4b2fa40d2a3637edd6",
+            "input": "752874dbf48b64153ec6e1bc6536ae5924ce8e3e40bb880aea72b0485093b042",
+            "state": "bccb6eb9118577b7586cf7bd4b4f36031326e584f6fd5ed17f58f2baa393a4c9",
+            "tick": 48
+          },
+          "reading": {
+            "at_us": "9007199255540993",
+            "burning": true,
+            "consumed_mj": 19200,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.2905551284823336e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.04743232950568199,
+                  54.84780872196916,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929039609044651,
+                  -1.0149914173189245,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000094690598,
+            "cursor": "4",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 54.84782923168061,
+            "offset_us": "800000",
+            "position_m": [
+              6999997.396895235,
+              6036.994054599945,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0010393539263517937,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 48,
+            "truncated": false,
+            "valid_until_us": "9007199256040993",
+            "velocity_m_s": [
+              -6.50776150837539,
+              7547.065424225696,
+              0.0
+            ]
+          },
+          "receipts": []
+        },
+        "reason": "input",
+        "right": {
+          "events": [
+            {
+              "at_us": "9007199255540993",
+              "cause": "off",
+              "name": "FEED_CLOSED",
+              "offset_us": "800000",
+              "seq": "4",
+              "subject": "9007199254741003",
+              "tick": 48
+            },
+            {
+              "at_us": "9007199255540993",
+              "cause": "drift",
+              "name": "INTERRUPTED",
+              "offset_us": "800000",
+              "record": {
+                "at_us": "9007199255540993",
+                "burn": "push",
+                "plan": "drift",
+                "reason": "FEED_LOST",
+                "revision": 4,
+                "spent_mg": 539778,
+                "state": "INTERRUPTED"
+              },
+              "seq": "5",
+              "subject": "9007199254741003",
+              "tick": 48
+            }
+          ],
+          "proof": {
+            "at_us": "9007199255540993",
+            "effects": "022bf545d3b34a79ea6c4e5e10a3aa27c9a6a01cecc047308ccbac63d61a7fb0",
+            "history": "8b9d71f7b207b1f1c85f91baa66ee0d208ee6c24256ad6ab31efcde3f6d3e447",
+            "input": "df26b5f3a96569c77d1d1209cb1d1166611ec25e244597946bf154593eaf614e",
+            "state": "a2569a77a2c0fdc61a02ab6496f9f8f93bca0fb6c9a4d1589c93b65468238308",
+            "tick": 48
+          },
+          "reading": {
+            "at_us": "9007199255540993",
+            "burning": false,
+            "consumed_mj": 19200,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.2905551284823336e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.04743232950568199,
+                  54.84780872196916,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929039609044651,
+                  -1.0149914173189245,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000094690598,
+            "cursor": "5",
+            "failed": false,
+            "feed_open": false,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 54.84782923168061,
+            "offset_us": "800000",
+            "position_m": [
+              6999997.396895235,
+              6036.994054599945,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0010393539263517937,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 48,
+            "truncated": false,
+            "valid_until_us": "9007199256040993",
+            "velocity_m_s": [
+              -6.50776150837539,
+              7547.065424225696,
+              0.0
+            ]
+          },
+          "receipts": [
+            {
+              "at_us": "9007199255540993",
+              "code": "FEED_CLOSED",
+              "earliest_us": "9007199255790993",
+              "id": "off",
+              "tick": 48
+            }
+          ]
+        },
+        "tick": 48
+      },
+      "id": "cut-feed",
+      "metrics": {
+        "checkpoint_bytes": 0,
+        "elapsed_us": 7930,
+        "executed": 73,
+        "from_tick": 47
+      },
+      "observer": 1,
+      "paired_complete": true,
+      "proof": {
+        "at_us": "9007199256740993",
+        "effects": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+        "history": "9b72e327c8cf88009af6753576d4f12a4af077f1bdb9c939a396d19140777b04",
+        "input": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+        "state": "0f57cd7c05cecc6388f1670752fa95d8f83323698a0bebfb71207064c9d104f9",
+        "tick": 120
+      },
+      "readings": {
+        "events": [
+          {
+            "at_us": "9007199254757659",
+            "cause": "pilot",
+            "name": "CLAIMED",
+            "offset_us": "16666",
+            "seq": "1",
+            "subject": "9007199254741003",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "cause": "arm",
+            "name": "SCHEDULED",
+            "offset_us": "50000",
+            "seq": "2",
+            "subject": "9007199254741003",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255241116",
+            "cause": "drift",
+            "name": "IGNITED",
+            "offset_us": "500123",
+            "record": {
+              "at_us": "9007199255241116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 2,
+              "spent_mg": 0,
+              "state": "IGNITED"
+            },
+            "seq": "3",
+            "subject": "9007199254741003",
+            "tick": 31
+          },
+          {
+            "at_us": "9007199255540993",
+            "cause": "off",
+            "name": "FEED_CLOSED",
+            "offset_us": "800000",
+            "seq": "4",
+            "subject": "9007199254741003",
+            "tick": 48
+          },
+          {
+            "at_us": "9007199255540993",
+            "cause": "drift",
+            "name": "INTERRUPTED",
+            "offset_us": "800000",
+            "record": {
+              "at_us": "9007199255540993",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "FEED_LOST",
+              "revision": 4,
+              "spent_mg": 539778,
+              "state": "INTERRUPTED"
+            },
+            "seq": "5",
+            "subject": "9007199254741003",
+            "tick": 48
+          },
+          {
+            "at_us": "9007199255724326",
+            "cause": "",
+            "name": "RELEASED",
+            "offset_us": "983333",
+            "seq": "6",
+            "subject": "9007199254741003",
+            "tick": 60
+          },
+          {
+            "at_us": "9007199255724326",
+            "cause": "",
+            "name": "RESUMED",
+            "offset_us": "983333",
+            "seq": "7",
+            "subject": "0",
+            "tick": 60
+          }
+        ],
+        "receipts": [
+          {
+            "at_us": "9007199254757659",
+            "code": "CLAIMED",
+            "earliest_us": "9007199255007659",
+            "id": "pilot",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "code": "SCHEDULED",
+            "earliest_us": "9007199255040993",
+            "id": "arm",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255540993",
+            "code": "FEED_CLOSED",
+            "earliest_us": "9007199255790993",
+            "id": "off",
+            "tick": 48
+          }
+        ],
+        "samples": [
+          {
+            "at_us": "9007199254740993",
+            "burning": false,
+            "consumed_mj": 0,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.261320432789928e-05,
+                "handle": "72",
+                "relative_m": [
+                  0.0,
+                  55.0,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.0592904187,
+                  0.0,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0,
+            "cursor": "0",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 960000000,
+            "mass_kg": 1750.0,
+            "nearest_m": 55.0,
+            "offset_us": "0",
+            "position_m": [
+              7000000.0,
+              0.0,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0,
+            "spent_mg": 0,
+            "subject": "9007199254741003",
+            "tick": 0,
+            "truncated": false,
+            "valid_until_us": "9007199255240993",
+            "velocity_m_s": [
+              0.0,
+              7546.053290107542,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199255540993",
+            "burning": false,
+            "consumed_mj": 19200,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.2905551284823336e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.04743232950568199,
+                  54.84780872196916,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929039609044651,
+                  -1.0149914173189245,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000094690598,
+            "cursor": "5",
+            "failed": false,
+            "feed_open": false,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 54.84782923168061,
+            "offset_us": "800000",
+            "position_m": [
+              6999997.396895235,
+              6036.994054599945,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0010393539263517937,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 48,
+            "truncated": false,
+            "valid_until_us": "9007199256040993",
+            "velocity_m_s": [
+              -6.50776150837539,
+              7547.065424225696,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199256740993",
+            "burning": false,
+            "consumed_mj": 48000,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.533578603041288e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.11858074553310871,
+                  53.629773468992425,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929028478755782,
+                  -1.0150670544426248,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0001040515769,
+            "cursor": "7",
+            "failed": false,
+            "feed_open": false,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 53.62990456572392,
+            "offset_us": "2000000",
+            "position_m": [
+              6999983.730600516,
+              15093.464986555618,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.003665400167765398,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 120,
+            "truncated": false,
+            "valid_until_us": "9007199257240993",
+            "velocity_m_s": [
+              -16.269393177905645,
+              7547.050690794537,
+              0.0
+            ]
+          }
+        ]
+      },
+      "scope": "operator",
+      "signature": {
+        "content": "0d47d0ebfc846d1f5f40cdacae855b68f2355ea1917cbf399bac9896998b9f05",
+        "profile": "gravity.experiment.orbital@1",
+        "rules": "20246f3901f850aeadfa54364e22b3fe61a7c942360aec2b3317043a8215088a",
+        "seed": "9007199254741017"
+      },
+      "status": "ok",
+      "stop": "target",
+      "variation": {
+        "edits": [
+          {
+            "op": "replace",
+            "path": "/commands/2",
+            "value": {
+              "action": {
+                "kind": "valve",
+                "open": false
+              },
+              "actor": 1,
+              "grant": "pilot",
+              "id": "off",
+              "tick": 48
+            }
+          },
+          {
+            "op": "replace",
+            "path": "/expect",
+            "value": [
+              {
+                "kind": "event",
+                "name": "INTERRUPTED",
+                "offset_us": "800000"
+              },
+              {
+                "field": "spent_mg",
+                "kind": "final",
+                "max": 539779,
+                "min": 539778
+              }
+            ]
+          }
+        ],
+        "id": "cut-feed"
+      }
+    },
+    {
+      "baseline_id": "voyage",
+      "checks": [
+        {
+          "actual": "SCHEDULED",
+          "expect": {
+            "code": "SCHEDULED",
+            "id": "arm",
+            "kind": "outcome"
+          },
+          "pass": true
+        },
+        {
+          "actual": "500123",
+          "expect": {
+            "kind": "event",
+            "name": "IGNITED",
+            "offset_us": "500123"
+          },
+          "pass": true
+        },
+        {
+          "actual": "1400123",
+          "expect": {
+            "kind": "event",
+            "name": "FINISHED",
+            "offset_us": "1400123"
+          },
+          "pass": true
+        },
+        {
+          "actual": 1620000.0,
+          "expect": {
+            "field": "spent_mg",
+            "kind": "final",
+            "max": 1620000.0,
+            "min": 1620000.0
+          },
+          "pass": true
+        },
+        {
+          "actual": 958380000.0,
+          "expect": {
+            "field": "fuel_mg",
+            "kind": "final",
+            "max": 958380000.0,
+            "min": 958380000.0
+          },
+          "pass": true
+        },
+        {
+          "actual": 1.0,
+          "expect": {
+            "field": "contact_count",
+            "kind": "final",
+            "max": 1.0,
+            "min": 1.0
+          },
+          "pass": true
+        }
+      ],
+      "driver": "virtual",
+      "final": {
+        "at_us": "9007199256740993",
+        "burning": false,
+        "consumed_mj": 48000,
+        "contact_count": 1,
+        "contacts": [
+          {
+            "flux_w_m2": 5.9311638377672754e-05,
+            "handle": "72",
+            "relative_m": [
+              -0.11858074739575386,
+              51.80109825886029,
+              0.0
+            ],
+            "relative_m_s": [
+              -0.059290290171947646,
+              -3.047136308368863,
+              0.0
+            ]
+          }
+        ],
+        "core_peak_k": 290.0003031651233,
+        "cursor": "6",
+        "failed": false,
+        "feed_open": true,
+        "frame": "cairn.inertial",
+        "fuel_mg": 958380000,
+        "mass_kg": 1748.38,
+        "nearest_m": 51.80123398354282,
+        "offset_us": "2000000",
+        "position_m": [
+          6999983.730600518,
+          15095.29366176575,
+          0.0
+        ],
+        "powered": true,
+        "radial_m_s": 0.010019089349089683,
+        "spent_mg": 1620000,
+        "subject": "9007199254741003",
+        "tick": 120,
+        "truncated": false,
+        "valid_until_us": "9007199257240993",
+        "velocity_m_s": [
+          -16.269393172521255,
+          7549.082760048464,
+          0.0
+        ]
+      },
+      "first_difference": null,
+      "id": "repaint",
+      "metrics": {
+        "checkpoint_bytes": 0,
+        "elapsed_us": 0,
+        "executed": 0,
+        "from_tick": 120
+      },
+      "observer": 1,
+      "paired_complete": true,
+      "proof": {
+        "at_us": "9007199256740993",
+        "effects": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+        "history": "d933b9ab8527245e5f51097895c054ccaf41724a824acf2928672858dda90d49",
+        "input": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+        "state": "3c3988fe8d44dc68eec4cd9901e1357c07c676dde17d80d11af1a7560e2033ed",
+        "tick": 120
+      },
+      "readings": {
+        "events": [
+          {
+            "at_us": "9007199254757659",
+            "cause": "pilot",
+            "name": "CLAIMED",
+            "offset_us": "16666",
+            "seq": "1",
+            "subject": "9007199254741003",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "cause": "arm",
+            "name": "SCHEDULED",
+            "offset_us": "50000",
+            "seq": "2",
+            "subject": "9007199254741003",
+            "tick": 3
+          },
+          {
+            "at_us": "9007199255241116",
+            "cause": "drift",
+            "name": "IGNITED",
+            "offset_us": "500123",
+            "record": {
+              "at_us": "9007199255241116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 2,
+              "spent_mg": 0,
+              "state": "IGNITED"
+            },
+            "seq": "3",
+            "subject": "9007199254741003",
+            "tick": 31
+          },
+          {
+            "at_us": "9007199255540993",
+            "cause": "",
+            "name": "RELEASED",
+            "offset_us": "800000",
+            "seq": "4",
+            "subject": "9007199254741003",
+            "tick": 48
+          },
+          {
+            "at_us": "9007199255724326",
+            "cause": "",
+            "name": "RESUMED",
+            "offset_us": "983333",
+            "seq": "5",
+            "subject": "0",
+            "tick": 60
+          },
+          {
+            "at_us": "9007199256141116",
+            "cause": "drift",
+            "name": "FINISHED",
+            "offset_us": "1400123",
+            "record": {
+              "at_us": "9007199256141116",
+              "burn": "push",
+              "plan": "drift",
+              "reason": "",
+              "revision": 3,
+              "spent_mg": 1620000,
+              "state": "FINISHED"
+            },
+            "seq": "6",
+            "subject": "9007199254741003",
+            "tick": 85
+          }
+        ],
+        "receipts": [
+          {
+            "at_us": "9007199254757659",
+            "code": "CLAIMED",
+            "earliest_us": "9007199255007659",
+            "id": "pilot",
+            "tick": 1
+          },
+          {
+            "at_us": "9007199254790993",
+            "code": "SCHEDULED",
+            "earliest_us": "9007199255040993",
+            "id": "arm",
+            "tick": 3
+          }
+        ],
+        "samples": [
+          {
+            "at_us": "9007199254740993",
+            "burning": false,
+            "consumed_mj": 0,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.261320432789928e-05,
+                "handle": "72",
+                "relative_m": [
+                  0.0,
+                  55.0,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.0592904187,
+                  0.0,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0,
+            "cursor": "0",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 960000000,
+            "mass_kg": 1750.0,
+            "nearest_m": 55.0,
+            "offset_us": "0",
+            "position_m": [
+              7000000.0,
+              0.0,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0,
+            "spent_mg": 0,
+            "subject": "9007199254741003",
+            "tick": 0,
+            "truncated": false,
+            "valid_until_us": "9007199255240993",
+            "velocity_m_s": [
+              0.0,
+              7546.053290107542,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199255540993",
+            "burning": true,
+            "consumed_mj": 19200,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.2905551284823336e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.04743232950568199,
+                  54.84780872196916,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.05929039609044651,
+                  -1.0149914173189245,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0000094690598,
+            "cursor": "4",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 959460222,
+            "mass_kg": 1749.4602214000001,
+            "nearest_m": 54.84782923168061,
+            "offset_us": "800000",
+            "position_m": [
+              6999997.396895235,
+              6036.994054599945,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.0010393539263517937,
+            "spent_mg": 539778,
+            "subject": "9007199254741003",
+            "tick": 48,
+            "truncated": false,
+            "valid_until_us": "9007199256040993",
+            "velocity_m_s": [
+              -6.50776150837539,
+              7547.065424225696,
+              0.0
+            ]
+          },
+          {
+            "at_us": "9007199256740993",
+            "burning": false,
+            "consumed_mj": 48000,
+            "contact_count": 1,
+            "contacts": [
+              {
+                "flux_w_m2": 5.9311638377672754e-05,
+                "handle": "72",
+                "relative_m": [
+                  -0.11858074739575386,
+                  51.80109825886029,
+                  0.0
+                ],
+                "relative_m_s": [
+                  -0.059290290171947646,
+                  -3.047136308368863,
+                  0.0
+                ]
+              }
+            ],
+            "core_peak_k": 290.0003031651233,
+            "cursor": "6",
+            "failed": false,
+            "feed_open": true,
+            "frame": "cairn.inertial",
+            "fuel_mg": 958380000,
+            "mass_kg": 1748.38,
+            "nearest_m": 51.80123398354282,
+            "offset_us": "2000000",
+            "position_m": [
+              6999983.730600518,
+              15095.29366176575,
+              0.0
+            ],
+            "powered": true,
+            "radial_m_s": 0.010019089349089683,
+            "spent_mg": 1620000,
+            "subject": "9007199254741003",
+            "tick": 120,
+            "truncated": false,
+            "valid_until_us": "9007199257240993",
+            "velocity_m_s": [
+              -16.269393172521255,
+              7549.082760048464,
+              0.0
+            ]
+          }
+        ]
+      },
+      "scope": "operator",
+      "signature": {
+        "content": "0d47d0ebfc846d1f5f40cdacae855b68f2355ea1917cbf399bac9896998b9f05",
+        "profile": "gravity.experiment.orbital@1",
+        "rules": "20246f3901f850aeadfa54364e22b3fe61a7c942360aec2b3317043a8215088a",
+        "seed": "9007199254741017"
+      },
+      "status": "ok",
+      "stop": "target",
+      "variation": {
+        "hardware": [
+          {
+            "op": "replace",
+            "path": "/artwork/0/asset",
+            "value": "relay-night"
+          }
+        ],
+        "id": "repaint"
+      }
+    }
+  ],
+  "scope": "trusted-local",
+  "status": "ok",
+  "version": "gravity.experiment.orbital@1",
+  "revision": "f92075f03574c32cc71a0506f47f67649a844aff5117edda2658c4ca1332a202",
+  "artifact": "20246f3901f850aeadfa54364e22b3fe61a7c942360aec2b3317043a8215088a",
+  "request": "00470513585c74a3c26d23aff0f98521850258cf69e4edc1490a4f24f1225f4f",
+  "blueprint": "examples/workshop/shipyard.json",
+  "reproduce": "./gravity sweep examples/debrief/cases/sweep.json --profile orbital --output .local/claude-germain/debrief/sweep",
+  "profile": "orbital",
+  "timing_ms": {
+    "selection": 174.025,
+    "cargo": 77453.487,
+    "execution": 582.387,
+    "total": 78226.227
+  }
+}

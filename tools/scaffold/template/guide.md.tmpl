@@ -1,0 +1,31 @@
+# @TITLE@
+
+@SUMMARY@
+
+This page and its module were generated as a working starting point. The module holds a stock of units. Anyone can order a take, a take larger than the stock is refused, and only the stock's keeper can see the level.
+
+```sh
+./gravity run-scenario --profile @NAME@
+./gravity check -p @NAME@ --target-test scenario
+./gravity describe --profile @NAME@
+```
+
+The example takes six units from ten, then refuses the next six. The run is also saved at 1.5 s, restored from JSON and played again. It fails if the two runs differ.
+
+| Part | Where |
+| --- | --- |
+| Saved component, operation, observation and Bevy plugin | [lib.rs](../crates/@NAME@/src/lib.rs) |
+| Headless scenario and its report | [scenario.rs](../crates/@NAME@/src/scenario.rs) |
+| Tests for restore, refusal, privacy and damaged input | [tests](../crates/@NAME@/tests/scenario.rs) |
+| Example input | [basic.json](../examples/@NAME@/basic.json) |
+| Registration | [@NAME@.toml](../profiles/@NAME@.toml) |
+
+## Make it yours
+
+1. Replace `Stock`, `Take` and `Level` with your own data, order and view. Keep the names in the `@NAME@.` namespace, and keep the `sender` field in every order that pilots may send.
+2. Change the example and the tests together. Keep one refused order and one restore.
+3. Update `observe`, `edit` and `units` in the registration, then this page.
+4. If your state changes as time passes, and not only on orders, add a [system that uses the elapsed time](new-module.md#change-state-as-time-passes).
+5. After a save has shipped, change saved fields only with an [upgrade step](plugin-upgrades.md).
+
+To run the module in a persistent multiplayer world, [add it to the plugin server](hosted-worlds.md) with one dependency and one line. To combine it with others in a program of your own, add `Install` to a [composition](standalone-composition.md).

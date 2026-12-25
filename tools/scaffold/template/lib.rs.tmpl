@@ -1,0 +1,125 @@
+//! @SUMMARY@
+//!
+//! A stock of units that anyone can draw from and only its keeper can see.
+//! Replace the stock with your own data. `docs/@NAME@.md` explains each part.
+use bevy_ecs::prelude::*;
+use gravity_composition::*;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub mod scenario;
+
+const OWNER: &str = "@NAME@";
+
+/// The saved component. Changing its fields needs a conversion in `MIGRATIONS`
+/// and a new module version, see `docs/plugin-upgrades.md`.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Stock {
+    pub units: u32,
+    pub capacity: u32,
+    /// Who may see the level. Always a stable ID, never a Bevy entity.
+    #[schemars(with = "String")]
+    pub keeper: Id,
+}
+impl Contract for Stock {
+    const OWNER: &'static str = OWNER;
+    const NAME: &'static str = "@NAME@.stock";
+    fn validate(&self) -> Result<(), String> {
+        if self.units > self.capacity {
+            return Err(format!("{} units exceed {}", self.units, self.capacity));
+        }
+        Ok(())
+    }
+}
+impl Stored for Stock {
+    fn check_links(&self, _: Id, world: &World) -> Result<(), String> {
+        entity(world, self.keeper).map(|_| ())
+    }
+}
+
+/// The operation. Running short is an ordinary refusal and changes nothing. An
+/// `Err` is for broken state and rejects the whole advance.
+///
+/// `sender` is who asks. A multiplayer host fills it in with the pilot it signed in,
+/// and never accepts it from a client. Without this field no pilot can send the
+/// operation, only other plugins can.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Take {
+    #[schemars(with = "String")]
+    pub sender: Id,
+    pub units: u32,
+}
+impl Contract for Take {
+    const OWNER: &'static str = OWNER;
+    const NAME: &'static str = "@NAME@.take";
+    fn validate(&self) -> Result<(), String> {
+        if self.units == 0 {
+            return Err("take at least one unit".into());
+        }
+        Ok(())
+    }
+}
+impl Operation for Take {
+    const PHASE: Phase = Phase::Start;
+    fn apply(self, world: &mut World, edge: &Edge) -> Result<Outcome, String> {
+        entity(world, self.sender)?;
+        let row = entity(world, edge.target)?;
+        let mut stock = world.get_mut::<Stock>(row).ok_or("not a stock")?;
+        let Some(left) = stock.units.checked_sub(self.units) else {
+            return Ok(Outcome::new("SHORT"));
+        };
+        stock.units = left;
+        Ok(Outcome::new("TAKEN"))
+    }
+}
+
+/// The observation: everything one observer may know about one subject. A
+/// hidden stock and a missing one both answer `None`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Level {
+    pub units: u32,
+}
+impl Contract for Level {
+    const OWNER: &'static str = OWNER;
+    const NAME: &'static str = "@NAME@.level";
+}
+impl Observation for Level {
+    fn read(world: &World, observer: Id, subject: Id) -> Result<Option<Self>, String> {
+        let row = entity(world, subject).ok();
+        let stock = row.and_then(|row| world.get::<Stock>(row));
+        let visible = stock.filter(|stock| stock.keeper == observer);
+        Ok(visible.map(|stock| Self { units: stock.units }))
+    }
+}
+
+/// The Bevy plugin. Add it next to other plugins in a host's composition.
+pub struct Install;
+impl Plugin for Install {
+    fn build(&self, app: &mut App) {
+        app.declare(Module {
+            name: OWNER,
+            version: 1,
+            requires: &[],
+            writes: &[Stock::NAME],
+            fields: &[Field {
+                path: "@NAME@.stock.units",
+                units: "item",
+                range: "0..=capacity",
+                writable: true,
+            }],
+        })
+        .stored::<Stock>()
+        .operation::<Take>()
+        .observation::<Level>();
+    }
+}
+
+/// This module on its own, as the scenario and the tests use it.
+pub fn composition() -> Result<Composition, String> {
+    Composition::new(|app| {
+        app.add_plugins(Install);
+    })
+}

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "profile": "orbital",
+  "id": "free-flight",
+  "seed": "9007199254741017",
+  "observer": 1,
+  "budget": {"steps": 3600, "wall_ms": 10000},
+  "stop_tick": 3600
+}

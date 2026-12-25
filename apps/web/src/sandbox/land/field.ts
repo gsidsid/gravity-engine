@@ -1,0 +1,332 @@
+import { routes } from '../districts/routes.ts'
+import type { District } from '../simulation/sites'
+
+/** The simulation owns all positions and the NE–SW diagonal of every cell.
+ * Channels are elevation (metres), moisture, stone fraction, temperature (K). */
+export type LandData = {
+  theme: 'alpine' | 'dune' | 'ice' | 'marsh' | 'meadow' | 'badlands'
+  seed: number
+  /** Reserve the graded spaceport footprint. Wilderness has no paving. */
+  port?: boolean
+  districts?: readonly District[]
+  axis: Float64Array
+  vertices: Float32Array
+  /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
+  biomes?: Float32Array
+}
+
+export const clamp = (x: number) => Math.min(1, Math.max(0, x))
+export function smooth(x: number) {
+  const t = clamp(x)
+  return t * t * (3 - 2 * t)
+}
+
+export function random(seed: number) {
+  let value = ((seed >>> 0) % 2147483646) + 1
+  return () => (value = (value * 16807) % 2147483647) / 2147483647
+}
+
+// A tiny periodic lattice feeds both the tree-line mask and the packed
+// relief maps. World-space sampling keeps clearings stable across camera cuts.
+export function lattice(seed: number) {
+  const rng = random(seed)
+  const pixels = Float32Array.from({ length: 256 * 256 }, rng)
+  return (x: number, z: number, period = 256) => {
+    const i = Math.floor(x),
+      j = Math.floor(z),
+      u = smooth(x - i),
+      v = smooth(z - j)
+    const a = i & (period - 1),
+      b = (i + 1) & (period - 1),
+      c = (j & (period - 1)) * 256,
+      d = ((j + 1) & (period - 1)) * 256
+    return (
+      (1 - v) * (pixels[c + a] + u * (pixels[c + b] - pixels[c + a])) +
+      v * (pixels[d + a] + u * (pixels[d + b] - pixels[d + a]))
+    )
+  }
+}
+
+// Physical grades in apps/worker/src/planet.rs. The smaller apron is the
+// rendered pavement. Keep its weathering and the scatter setback independent.
+const rangeSite = {
+  center: [180, 20],
+  half: [1615, 1305],
+  apron: [175, 10, 1485, 1170],
+  corner: 146,
+  rounded: false,
+} as const
+const frostSite = {
+  center: [0, 0],
+  half: [2190, 1860],
+  apron: [0, 0, 2150, 1810],
+  corner: 350,
+  rounded: true,
+} as const
+const copperSite = {
+  center: [0, 0],
+  half: [1710, 1610],
+  apron: [0, 0, 1655, 1555],
+  corner: 146,
+  rounded: false,
+} as const
+
+export function portSite(theme: LandData['theme']) {
+  return theme === 'ice' ? frostSite : theme === 'badlands' ? copperSite : rangeSite
+}
+
+export function portHalfExtents(theme: LandData['theme'] | 'ocean'): readonly [number, number] {
+  return theme === 'ocean' ? [0, 0] : portSite(theme).half
+}
+
+// A scatter query only consumes the inner 189 m of the shoulder. Index each
+// immutable parcel once, rather than scanning an entire city per grass root.
+type Parcels = readonly District[]
+const survey = new WeakMap<Parcels, Map<number, District[]>>()
+function parcels(plan: Parcels, x: number, z: number) {
+  let cells = survey.get(plan)
+  if (!cells) {
+    cells = new Map()
+    survey.set(plan, cells)
+    const bin = (n: number) => Math.floor(Math.max(-21000, Math.min(21000, n)) / 512)
+    for (const d of plan) {
+      const u = d.halfX + 206,
+        v = d.halfZ + 206
+      for (let j = bin(d.z - v); j <= bin(d.z + v); j++)
+        for (let i = bin(d.x - u); i <= bin(d.x + u); i++) {
+          const key = i + j * 128
+          const group = cells.get(key)
+          if (group) group.push(d)
+          else cells.set(key, [d])
+        }
+    }
+  }
+  return cells.get(Math.floor(x / 512) + Math.floor(z / 512) * 128)
+}
+
+// A 17 m crown setback keeps branches outside each physical grade. Only
+// Range 04 has a runway service corridor protruding beyond its grade.
+export function clearance(data: LandData, x: number, z: number) {
+  if (!data.port) return Infinity
+  const site = portSite(data.theme)
+  let perimeter =
+    Math.max(
+      Math.abs(x - site.center[0]) - site.half[0],
+      Math.abs(z - site.center[1]) - site.half[1],
+    ) - 17
+  const nearby = data.districts && parcels(data.districts, x, z)
+  if (nearby)
+    for (const d of nearby) {
+      const distance = Math.max(Math.abs(x - d.x) - d.halfX, Math.abs(z - d.z) - d.halfZ)
+      perimeter = Math.min(perimeter, distance - 17)
+    }
+  if (data.districts?.length && perimeter > -18) {
+    perimeter = Math.min(perimeter, routes(data, site).clearance(x, z))
+  }
+  if (site !== rangeSite) return perimeter
+  const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)
+  return Math.min(perimeter, approach)
+}
+
+export function grid(data: LandData) {
+  const { axis, vertices, theme, biomes } = data
+  const n = axis.length
+  if (n < 2 || n > 1024 || vertices.length !== 4 * n * n || (biomes && biomes.length !== 8 * n * n))
+    throw new RangeError('Invalid surface grid dimensions')
+  for (let i = 0; i < n; i++)
+    if (!Number.isFinite(axis[i]) || (i > 0 && axis[i - 1] >= axis[i]))
+      throw new RangeError('Surface coordinates must increase')
+  const position = new Float32Array(3 * n * n),
+    normal = new Float32Array(3 * n * n)
+  const uv = new Float32Array(2 * n * n),
+    climate = new Float32Array(4 * n * n)
+  const indices = new Uint32Array(6 * (n - 1) * (n - 1))
+  const grass = new Float32Array(4 * n * n),
+    mineral = new Float32Array(4 * n * n)
+  const illumination = new Uint8Array(4 * n * n)
+  const noise = lattice(data.seed)
+  let head = 0
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i,
+        x = axis[i],
+        z = axis[j],
+        h = vertices[k * 4]
+      const a = Math.max(0, i - 1),
+        b = Math.min(n - 1, i + 1),
+        c = Math.max(0, j - 1),
+        d = Math.min(n - 1, j + 1)
+      let nx = (vertices[4 * (j * n + a)] - vertices[4 * (j * n + b)]) / (axis[b] - axis[a])
+      let nz = (vertices[4 * (c * n + i)] - vertices[4 * (d * n + i)]) / (axis[d] - axis[c])
+      // A basin stretches towards its outer rim. A 10 m central difference
+      // interpolated for 100 m in the other direction draws a vertical comb.
+      // Estimate the narrow tangent over a comparable physical baseline,
+      // preserving the measured vertices and the detail of regular cells.
+      const dx = axis[b] - axis[a],
+        dz = axis[d] - axis[c]
+      const aspect = Math.max(dx, dz) / Math.min(dx, dz)
+      if (aspect > 1.75) {
+        const radius = Math.min(18, Math.ceil(0.566 * aspect))
+        const weight = 0.83 * smooth((aspect - 1.75) / 2.91)
+        if (dx > dz) {
+          const lo = Math.max(0, j - radius),
+            hi = Math.min(n - 1, j + radius)
+          const broad =
+            (vertices[4 * (lo * n + i)] - vertices[4 * (hi * n + i)]) / (axis[hi] - axis[lo])
+          nz += (broad - nz) * weight
+        } else {
+          const lo = Math.max(0, i - radius),
+            hi = Math.min(n - 1, i + radius)
+          const broad =
+            (vertices[4 * (j * n + lo)] - vertices[4 * (j * n + hi)]) / (axis[hi] - axis[lo])
+          nx += (broad - nx) * weight
+        }
+      }
+      const up = 1 / Math.sqrt(1 + nx * nx + nz * nz)
+      position[k * 3] = x
+      position[k * 3 + 1] = h
+      position[k * 3 + 2] = z
+      normal[k * 3] = nx * up
+      normal[k * 3 + 1] = up
+      normal[k * 3 + 2] = nz * up
+      uv[k * 2] = (i + 0.5) / n
+      uv[k * 2 + 1] = (j + 0.5) / n
+      if (i + 1 < n && j + 1 < n) {
+        indices[head++] = k
+        indices[head++] = k + 1
+        indices[head++] = k + n
+        indices[head++] = k + n
+        indices[head++] = k + 1
+        indices[head++] = k + n + 1
+      }
+      // Sample eight horizons over several baselines. Concave cuts receive less
+      // diffuse skylight than exposed crags, independently of sun orientation.
+      let obstruction = 0
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dz) continue
+          let slope = 0
+          for (let step = 1; step <= 27; step *= 3) {
+            const col = i + dx * step,
+              row = j + dz * step
+            if (col < 0 || col >= n || row < 0 || row >= n) break
+            const dh = vertices[(row * n + col) * 4] - h
+            const u = axis[col] - x,
+              v = axis[row] - z
+            slope = Math.max(slope, dh / Math.sqrt(u * u + v * v))
+          }
+          obstruction += slope / Math.sqrt(1 + slope * slope)
+        }
+      const wet = vertices[k * 4 + 1],
+        rock = vertices[k * 4 + 2],
+        kelvin = vertices[k * 4 + 3]
+      let woodland = 0
+      if (biomes) {
+        for (let c = 0; c < 4; c++) {
+          if (!Number.isFinite(biomes[k * 8 + c] + biomes[k * 8 + c + 4]))
+            throw new RangeError('Invalid surface coverage')
+          grass[k * 4 + c] = biomes[k * 8 + c]
+          mineral[k * 4 + c] = biomes[k * 8 + c + 4]
+        }
+      }
+      if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
+      if (theme !== 'ice' || biomes) {
+        const warp = 184 * noise(x / 289, z / 390)
+        const band =
+          0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
+          0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
+          0.144 * noise(x / 63, z / 92) +
+          0.139 * noise(z / 27, x / 46)
+        const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
+        const preserve = smooth(clearance(data, x, z) / (54 + 135 * noise(x / 184, z / 143)))
+        const woods = biomes
+          ? clamp(
+              0.186 * grass[4 * k] +
+                1.23 * grass[4 * k + 1] +
+                0.72 * grass[4 * k + 2] +
+                0.067 * mineral[4 * k],
+            )
+          : theme === 'dune' || theme === 'badlands'
+            ? 0
+            : 1
+        const water = theme === 'marsh' ? smooth((h - 119.71) / 1.86) : 1
+        woodland =
+          suitable *
+          preserve *
+          water *
+          woods *
+          smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+      }
+      climate[k * 4] = wet
+      climate[k * 4 + 1] = rock
+      climate[k * 4 + 2] = kelvin
+      climate[k * 4 + 3] = woodland
+      illumination[4 * k] = 255
+      illumination[4 * k + 1] = 255 * clamp(1 - obstruction * 0.14)
+      illumination[4 * k + 2] = 255 * woodland
+      illumination[4 * k + 3] = 255
+    }
+  return { position, normal, uv, climate, grass, mineral, indices, illumination }
+}
+
+// March a height envelope from the sunward edge in O(n²). The minor-axis
+// interpolation accounts for the deliberately non-uniform sample spacing.
+// A ridge continues to occlude a distant receiver across intervening valleys.
+export function castShadows(
+  data: LandData,
+  field: Uint8Array,
+  east: number,
+  up: number,
+  south: number,
+) {
+  const { axis, vertices } = data,
+    n = axis.length
+  const xMajor = Math.abs(east) > Math.abs(south)
+  const major = xMajor ? east : south,
+    minor = xMajor ? south : east
+  const order = major > 0 ? -1 : 1
+  const width = Math.max(0.00001, Math.abs(major))
+  const envelope = new Float32Array(n * n)
+  const stride = xMajor ? 1 : n,
+    lateral = xMajor ? n : 1
+  for (let i = order === -1 ? n - 1 : 0; i >= 0 && i < n; i += order) {
+    const last = i - order
+    const step = last < 0 || last >= n ? 0 : Math.abs(axis[i] - axis[last]) / width
+    let col = 0
+    for (let j = 0; j < n; j++) {
+      const at = i * stride + j * lateral
+      const h = vertices[at * 4]
+      const cross = axis[j] + minor * step
+      while (col + 2 < n && axis[col + 1] < cross) col++
+      let barrier = -Infinity
+      if (step && cross >= axis[0] && cross <= axis[n - 1]) {
+        const a = last * stride + col * lateral
+        const blend = (cross - axis[col]) / (axis[col + 1] - axis[col])
+        barrier = envelope[a] + blend * (envelope[a + lateral] - envelope[a]) - up * step
+      }
+      envelope[at] = Math.max(h, barrier)
+      const softness = 1.49 + Math.min(49, step * 0.22)
+      field[4 * at] = up <= 0 ? 0 : 255 * (1 - smooth((barrier - h + 0.16 * softness) / softness))
+    }
+  }
+}
+
+// Local barycentric interpolation matches the deck solver, including the
+// upper half of a saddle cell where bilinear interpolation would float roots.
+export function triangle(
+  values: Float32Array,
+  n: number,
+  k: number,
+  x: number,
+  z: number,
+  channel: number,
+  stride = 4,
+) {
+  const a = stride * k + channel,
+    b = a + stride,
+    c = a + stride * n,
+    d = c + stride
+  return x + z <= 1
+    ? values[a] * (1 - x - z) + values[b] * x + values[c] * z
+    : values[d] * (x + z - 1) + values[c] * (1 - x) + values[b] * (1 - z)
+}

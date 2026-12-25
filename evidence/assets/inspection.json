@@ -1,0 +1,192 @@
+{
+  "compiler": "6b7e44c81f5737eb471818895f65b28dfe3bf3f9cebe4db52a04b865eaa8257a",
+  "revision": "bd4fabbc35988323bff1f57b3f306bc01e5520d3274d1baff64954d062f83f7d",
+  "manifests": {
+    "restricted": {
+      "sha256": "dcfcdf5c52f0dee34ea8d50863317b61981311f5fd76e6899c55eb276f569114",
+      "bytes": 785
+    },
+    "public": {
+      "sha256": "173c746ddf3707fc9fdf0dfc8b5c6421ee07663b72147a9c7ef1f24b90c52035",
+      "bytes": 767
+    }
+  },
+  "bindings": [
+    {
+      "part": "relay",
+      "connector": 9,
+      "asset": "relay-01",
+      "node": "socket.port-a",
+      "error_m": 0,
+      "outward_error": 0,
+      "up_error": 0
+    }
+  ],
+  "imports": [
+    {
+      "id": "relay-01",
+      "action": "imported",
+      "key": "e48002b6a3c3daa591f1e8a583a2678f0b2e3f546e86dd112e11ca808d4aabb7",
+      "descriptor": "60a12634cec1c0a8320183e3e5bc53d360e989dfd52074d0feb43ad8c7a793fe",
+      "elapsed_ms": 41.75399999999999,
+      "format": 1,
+      "unit": "m",
+      "bounds": {
+        "min": [
+          -5.325000228881835,
+          -0.7149999737739563,
+          -2.0149999237060556
+        ],
+        "max": [
+          5.324999866485596,
+          2.0199999986588955,
+          2.309999999552965
+        ]
+      },
+      "poses": [
+        {
+          "node": "socket.port-a",
+          "position": [
+            0.71,
+            0.45,
+            0.94
+          ],
+          "at_m": [
+            0.94,
+            0.71,
+            0.45
+          ],
+          "rotation_xyzw": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "outward": [
+            0,
+            1,
+            0
+          ],
+          "up": [
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "clips": [],
+      "images": [],
+      "materials": [
+        "foil",
+        "panel",
+        "bus",
+        "frame",
+        "dark",
+        "traces",
+        "signal"
+      ],
+      "stats": {
+        "vertices": 5028,
+        "elements": 9432,
+        "draws": 7,
+        "nodes": 8,
+        "decoded": 158400,
+        "keys": 0,
+        "resident_bytes": 303392
+      },
+      "validator": {
+        "errors": 0,
+        "warnings": 0,
+        "infos": 1
+      },
+      "model": {
+        "location": "objects/0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2.glb",
+        "sha256": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+        "bytes": 144992
+      }
+    },
+    {
+      "id": "relay-blue",
+      "action": "imported",
+      "key": "c5bf93f22c9193178b5676d18635986f9d4d58c8d9055321f0d61625bc7b90e0",
+      "descriptor": "d36ab4737778f90393708cadb73367019e4315509b8868764aa610002e68ba2b",
+      "elapsed_ms": 35.16429200000002,
+      "format": 1,
+      "unit": "m",
+      "bounds": {
+        "min": [
+          -5.325000228881835,
+          -0.7149999737739563,
+          -2.0149999237060556
+        ],
+        "max": [
+          5.324999866485596,
+          2.0199999986588955,
+          2.309999999552965
+        ]
+      },
+      "poses": [
+        {
+          "node": "socket.port-a",
+          "position": [
+            0.71,
+            0.45,
+            0.94
+          ],
+          "at_m": [
+            0.94,
+            0.71,
+            0.45
+          ],
+          "rotation_xyzw": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "outward": [
+            0,
+            1,
+            0
+          ],
+          "up": [
+            0,
+            0,
+            1
+          ]
+        }
+      ],
+      "clips": [],
+      "images": [],
+      "materials": [
+        "foil",
+        "panel",
+        "bus",
+        "frame",
+        "dark",
+        "traces",
+        "signal"
+      ],
+      "stats": {
+        "vertices": 5028,
+        "elements": 9432,
+        "draws": 7,
+        "nodes": 8,
+        "decoded": 158400,
+        "keys": 0,
+        "resident_bytes": 303388
+      },
+      "validator": {
+        "errors": 0,
+        "warnings": 0,
+        "infos": 1
+      },
+      "model": {
+        "location": "objects/81279e63036ca88921409faa574848010a4b71b33e22f17693a171b45f3bd44b.glb",
+        "sha256": "81279e63036ca88921409faa574848010a4b71b33e22f17693a171b45f3bd44b",
+        "bytes": 144988
+      }
+    }
+  ],
+  "elapsed_ms": 82.598917
+}

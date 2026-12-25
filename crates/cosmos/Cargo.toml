@@ -1,0 +1,28 @@
+[package]
+name = "gravity-cosmos"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+postgres = ["dep:gravity-store", "dep:sqlx", "dep:anyhow", "dep:tokio"]
+
+[dependencies]
+gravity-dynamics = { path = "../dynamics" }
+gravity-spatial = { path = "../spatial" }
+gravity-regions = { path = "../regions" }
+gravity-runtime.workspace = true
+gravity-store = { path = "../store", optional = true }
+serde.workspace = true
+bincode.workspace = true
+petgraph.workspace = true
+rand = { version = "0.8", default-features = false }
+rand_chacha = { version = "0.3", default-features = false }
+sha2 = "0.10"
+anyhow = { version = "1", optional = true }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"], optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true

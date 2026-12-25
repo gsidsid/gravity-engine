@@ -1,0 +1,80 @@
+{
+  "package": "gravity-mechanisms",
+  "manifest_sha256": "c01c032991e748184be94c83a74152e0f8591489bcc2f92152ba770ef226ab9b",
+  "--no-default-features": {
+    "command": "cargo tree --locked --offline --no-default-features -p gravity-mechanisms --edges normal --prefix none",
+    "engine_and_numerics": {
+      "gravity-assembly": [
+        "0.1.0"
+      ],
+      "gravity-contact": [
+        "0.1.0"
+      ],
+      "gravity-mechanisms": [
+        "0.1.0"
+      ],
+      "gravity-networks": [
+        "0.1.0"
+      ],
+      "gravity-runtime": [
+        "0.1.0"
+      ],
+      "gravity-spatial": [
+        "0.1.0"
+      ],
+      "nalgebra": [
+        "0.33.3"
+      ],
+      "parry3d-f64": [
+        "0.21.1"
+      ],
+      "petgraph": [
+        "0.8.3"
+      ],
+      "rapier3d-f64": [
+        "0.26.1"
+      ]
+    }
+  },
+  "--all-features": {
+    "command": "cargo tree --locked --offline --all-features -p gravity-mechanisms --edges normal --prefix none",
+    "engine_and_numerics": {
+      "gravity-assembly": [
+        "0.1.0"
+      ],
+      "gravity-contact": [
+        "0.1.0"
+      ],
+      "gravity-dynamics": [
+        "0.1.0"
+      ],
+      "gravity-environment": [
+        "0.1.0"
+      ],
+      "gravity-mechanisms": [
+        "0.1.0"
+      ],
+      "gravity-networks": [
+        "0.1.0"
+      ],
+      "gravity-runtime": [
+        "0.1.0"
+      ],
+      "gravity-spatial": [
+        "0.1.0"
+      ],
+      "nalgebra": [
+        "0.33.3"
+      ],
+      "parry3d-f64": [
+        "0.21.1"
+      ],
+      "petgraph": [
+        "0.8.3"
+      ],
+      "rapier3d-f64": [
+        "0.26.1"
+      ]
+    }
+  }
+}

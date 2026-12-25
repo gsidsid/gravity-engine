@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs a program with a database password taken from the file GRAVITY_PASSWORD_FILE.
+# The password goes to the program in a passfile that only this user can read, so it
+# is never in an environment variable or on a command line.
+set -eu
+if [ -n "${GRAVITY_PASSWORD_FILE:-}" ]; then
+    umask 077
+    PGPASSFILE="$(mktemp "${TMPDIR:-/tmp}/passfile.XXXXXX")"
+    export PGPASSFILE
+    # A passfile separates its fields with colons and escapes with backslashes.
+    password="$(sed 's/[\\:]/\\&/g' "$GRAVITY_PASSWORD_FILE")"
+    [ -n "$password" ] || { echo "GRAVITY_PASSWORD_FILE is empty" >&2; exit 1; }
+    printf '*:*:*:*:%s\n' "$password" > "$PGPASSFILE"
+    unset password GRAVITY_PASSWORD_FILE
+fi
+exec "$@"

@@ -1,0 +1,8 @@
+{
+  "schema": 1, "id": "trial-017", "profile": "timers",
+  "fixture": "actuator/loss-during@1", "seed": "17",
+  "backend": "native", "scope": "isolated-test",
+  "edits": [{"path": "/actuator/units_per_us", "value": 5}],
+  "stop": {"offset_us": "20801", "max_events": 64, "wall_ms": 500},
+  "observe": ["actuator.mode", "store.units"], "compare": "unmodified"
+}

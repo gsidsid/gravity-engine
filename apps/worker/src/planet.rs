@@ -1,0 +1,471 @@
+//! The reference flight's planet recipes. Resolved surfaces are immutable.
+//! Each Worker retains one physical neighborhood, even when the renderer
+//! switches LOD or requests another forecast from the same seed.
+mod settlement;
+mod sweep;
+use gravity_environment::planet::{
+    Climate, Definition, Patch, Planet, VERSION,
+    water::{Sea, Wave},
+};
+use gravity_spatial::Vec3;
+use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Theme {
+    Alpine,
+    Dune,
+    Ice,
+    Ocean,
+    Meadow,
+    Marsh,
+    Badlands,
+}
+#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorldKey {
+    pub theme: Theme,
+    pub seed: u32,
+    #[serde(default)]
+    pub port: bool,
+}
+
+pub(crate) struct World {
+    key: WorldKey,
+    pub planet: Planet,
+    pub land: Option<Patch>,
+    pub sea: Option<Sea>,
+    facilities: settlement::Site,
+}
+
+thread_local! {
+    static LAST: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
+}
+
+impl WorldKey {
+    fn recipe(self) -> Definition {
+        let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
+            match self.theme {
+                Theme::Alpine => (286., 244., 0.6, 6., 3., 5.3, 2880., 7100.),
+                Theme::Dune => (311., 263., 0.12, 14., -4., 8., 1330., 5100.),
+                Theme::Ice => (268., 213., 0.82, -9., 4., 6., 2260., 8200.),
+                Theme::Meadow => (294., 253., 0.52, 5., 4., 2.8, 1230., 5800.),
+                Theme::Badlands => (305., 222., 0.325, -17., 7., 8., 2050., 4700.),
+                Theme::Marsh => (297., 256., 0.91, 4., -9., 5., 1350., 7750.),
+                Theme::Ocean => (298., 254., 0.68, 11., 5., 7., 1850., 6000.),
+            };
+        let sea = self.theme == Theme::Ocean;
+        Definition {
+            version: VERSION,
+            seed: self.seed,
+            radius_m: 6_371_000.,
+            spin_rad_s: 7.292115e-5,
+            relief_m,
+            range_m,
+            sea_fraction: if sea { 1. } else { 0.23 },
+            climate: Climate {
+                seed: self.seed ^ 0x3f01_8f92,
+                equator_k,
+                pole_k,
+                lapse_k_per_km: if self.theme == Theme::Alpine {
+                    10.3
+                } else {
+                    6.1
+                },
+                humidity,
+                wind_east_m_s: east,
+                wind_north_m_s: north,
+                gust_m_s,
+                cell_m: 4500.,
+                mixing_height_m: 11500.,
+            },
+            air: crate::descent::atmosphere(),
+            grades: if !self.port {
+                vec![]
+            } else {
+                vec![settlement::hub(self.theme)]
+            },
+        }
+    }
+
+    pub fn resolve(self) -> Result<Rc<World>, String> {
+        LAST.with(|slot| {
+            if let Some(w) = slot.borrow().as_ref().filter(|w| w.key == self) {
+                return Ok(w.clone());
+            }
+            if self.port && self.theme == Theme::Ocean {
+                return Err("open sea has no graded spaceport".into());
+            }
+            let mut axis: Vec<_> = (-144..=144)
+                .map(|i| {
+                    let v = f64::from(i) / 144.;
+                    v * (1550. + 19000. * v.powi(4))
+                })
+                .collect();
+            if self.port {
+                settlement::pin_edges(self.theme, &mut axis);
+            }
+            let mut recipe = self.recipe();
+            let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
+            let planet = recipe.build()?;
+            let sea = if matches!(self.theme, Theme::Ocean | Theme::Marsh) {
+                let sea = Sea {
+                    mean_m: if self.theme == Theme::Marsh {
+                        120.
+                    } else {
+                        12.
+                    },
+                    gravity_m_s2: 9.81,
+                    waves: [
+                        [29.0_f64, 0.31, 126.2, 4.81],
+                        [38.0_f64, 0.41, 86.4, 0.67],
+                        [17.0_f64, 0.38, 62.7, 2.25],
+                        [53.0_f64, 0.305, 52.3, 5.89],
+                        [-7.0_f64, 0.21, 48.9, 2.73],
+                        [107.0_f64, 0.28, 39.2, 0.14],
+                        [42.0_f64, 0.245, 32.8, 4.26],
+                        [-32.0_f64, 0.212, 27.1, 3.19],
+                        [83.0_f64, 0.177, 22.7, 1.43],
+                        [61.0_f64, 0.119, 18.4, 5.48],
+                        [-44.0_f64, 0.101, 14.1, 0.36],
+                        [-13.0_f64, 0.079, 11.4, 2.18],
+                        [119.0_f64, 0.067, 8.93, 4.08],
+                        [8.0_f64, 0.044, 6.73, 5.98],
+                        [-63.0_f64, 0.031, 5.31, 3.74],
+                        [-25.0_f64, 0.019, 3.37, 1.79],
+                    ]
+                    .map(|[angle, amplitude_m, wavelength_m, phase_rad]| {
+                        let (south, east) = angle.to_radians().sin_cos();
+                        Wave {
+                            east,
+                            south,
+                            amplitude_m: if self.theme == Theme::Marsh {
+                                amplitude_m * 0.14
+                            } else {
+                                amplitude_m
+                            },
+                            wavelength_m,
+                            phase_rad,
+                        }
+                    })
+                    .to_vec(),
+                };
+                sea.validate()?;
+                Some(sea)
+            } else {
+                None
+            };
+            let land = if self.theme == Theme::Ocean {
+                None
+            } else {
+                Some(planet.patch(Vec3::x(), &axis)?)
+            };
+            let result = Rc::new(World {
+                facilities,
+                key: self,
+                planet,
+                land,
+                sea,
+            });
+            slot.replace(Some(result.clone()));
+            Ok(result)
+        })
+    }
+}
+
+fn read(input: &str) -> Result<Rc<World>, String> {
+    if input.len() > 128 {
+        return Err("invalid planet request".into());
+    }
+    serde_json::from_str::<WorldKey>(input)
+        .map_err(|e| e.to_string())?
+        .resolve()
+}
+
+use gravity_environment::planet::{Surface, Weather};
+const RELIEF_M: f64 = 0.94;
+const SPACING_M: f64 = 0.25;
+const APRON_M: f64 = 180.;
+fn detail_offsets() -> [i32; 257] {
+    std::array::from_fn(|i| {
+        let k = i as i32 - 128;
+        let n = k.abs();
+        k.signum()
+            * match n {
+                0..=48 => n,
+                49..=80 => 48 + (n - 48) * 2,
+                81..=100 => 112 + (n - 80) * 4,
+                101..=116 => 192 + (n - 100) * 8,
+                _ => 320 + (n - 116) * 16,
+            }
+    })
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(crate) struct Sensors {
+    #[serde(flatten)]
+    pub weather: Weather,
+    pub offset_m: [f64; 2],
+    pub water: bool,
+    pub obstruction: bool,
+    pub wave_speed_m_s: f64,
+    pub speed_m_s: f64,
+    pub relative_air_m_s: [f64; 3],
+}
+
+pub(crate) struct Ground {
+    pub height: f64,
+    pub normal: Vec3,
+    pub offset: [f64; 2],
+    pub water: bool,
+    pub obstruction: bool,
+    pub speed: f64,
+}
+
+fn rotate(v: Vec3, a: f64) -> Vec3 {
+    let (s, c) = a.sin_cos();
+    Vec3::new(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
+}
+
+impl World {
+    pub fn limits(&self) -> Result<(f64, f64, f64), String> {
+        let mut peak = 0.0_f64;
+        let mut slope = 0.0_f64;
+        let mut rising = 0.;
+        if let Some(p) = &self.land {
+            let d = p.relief(SPACING_M, RELIEF_M)?;
+            peak = self.facilities.peak().max(d.height_bounds_m()[1]);
+            slope = d.slope_bound();
+        }
+        if let Some(sea) = &self.sea {
+            peak = peak.max(sea.height_bounds_m()?[1]);
+            slope = slope.max(1.);
+            rising = sea
+                .waves
+                .iter()
+                .map(|w| {
+                    w.amplitude_m
+                        * (sea.gravity_m_s2 * std::f64::consts::TAU / w.wavelength_m).sqrt()
+                })
+                .sum();
+        }
+        Ok((peak, slope, rising))
+    }
+    /// Conservative test before the sub-metre contact trace. Every point on
+    /// the cubic is contained in its Bézier control hull. Bound its rotated
+    /// projection, include detail lattice support and the swept roof volumes.
+    pub fn clear_segment(&self, start: Vec3, epoch: f64, dt: f64, reach: f64) -> bool {
+        let Some(mesh) = &self.land else { return false };
+        let d = self.planet.definition();
+        let p = rotate(start, -d.spin_rad_s * epoch);
+        let guard = reach + start.norm() * d.spin_rad_s.abs() * dt;
+        if p.x <= guard {
+            return false;
+        }
+        let [x, z] = [p.y * d.radius_m / p.x, -p.z * d.radius_m / p.x];
+        let span = guard * (d.radius_m + x.abs().max(z.abs())) / (p.x - guard) + SPACING_M + 0.001;
+        let Ok(peak) = mesh.ceiling([x - span, z - span], [x + span, z + span]) else {
+            return false;
+        };
+        let low = start.norm() - reach - d.radius_m;
+        if low <= peak + RELIEF_M
+            || self
+                .sea
+                .as_ref()
+                .is_some_and(|s| s.height_bounds_m().is_ok_and(|b| low <= b[1]))
+        {
+            return false;
+        }
+        self.facilities.roof(x, z, span, span) < low
+    }
+    pub fn support(&self, r: Vec3, seconds: f64) -> Result<Ground, String> {
+        let d = self.planet.definition();
+        let rot = d.spin_rad_s * seconds;
+        let local = rotate(r, -rot);
+        let unit = local.normalize();
+        let scale = d.radius_m / local.x.max(1.);
+        let offset = [local.y * scale, -local.z * scale];
+        let [east, south] = offset;
+        // Approaches use the fixed site at +X. A low-altitude trajectory
+        // cannot be silently extrapolated over missing terrain triangles.
+        if local.x <= 0. || east.abs().max(south.abs()) > 20548. {
+            if r.norm() < d.radius_m + d.relief_m + 25. {
+                return Err("exit from active landing patch below safe handoff altitude".into());
+            }
+            return Ok(Ground {
+                height: self.planet.surface(unit)?.height_m,
+                normal: r.normalize(),
+                offset,
+                water: false,
+                obstruction: false,
+                speed: 0.,
+            });
+        }
+        let mut g = Ground {
+            height: 0.,
+            normal: r.normalize(),
+            offset,
+            water: false,
+            obstruction: false,
+            speed: 0.,
+        };
+        if let Some(land) = &self.land {
+            let hit = land.relief(SPACING_M, RELIEF_M)?.contact(local)?;
+            g.height = hit.height_m;
+            g.normal = rotate(hit.normal, rot);
+            // Solid service structures have vertical sides. Classify them
+            // separately so a slow collision cannot become a safe landing.
+            if self.key.port {
+                let roof = self.facilities.roof(east, south, 0., 0.);
+                if roof > g.height {
+                    g.height = roof;
+                    g.obstruction = true;
+                }
+            }
+        }
+        if let Some(sea) = &self.sea {
+            let hit = sea.sample(east, south, seconds)?;
+            if hit.height_m > g.height {
+                let x = hit.normal.x / hit.normal.y;
+                let z = hit.normal.z / hit.normal.y;
+                let tangent = Vec3::new(-(x * east + z * south) / d.radius_m, x, -z);
+                let slope = d.radius_m / ((d.radius_m + hit.height_m) * unit.x);
+                g.normal = rotate((unit + tangent * slope).normalize(), rot);
+                g.height = hit.height_m;
+                g.speed = hit.vertical_m_s;
+                g.water = true;
+            }
+        }
+        Ok(g)
+    }
+    pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64) -> Result<Sensors, String> {
+        let g = self.support(r, seconds)?;
+        let (air, weather) = self.planet.observe(r, (seconds * 1e6).round() as i64)?;
+        let deck =
+            Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
+        Ok(Sensors {
+            weather,
+            water: g.water,
+            obstruction: g.obstruction,
+            offset_m: g.offset,
+            wave_speed_m_s: g.speed,
+            speed_m_s: (velocity - deck).norm(),
+            relative_air_m_s: (velocity - air.velocity_m_s).into(),
+        })
+    }
+}
+
+fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
+    // LE header: revision, rows, wave count, cover channels and mean water
+    // level. The aligned double arrays precede the two packed float textures.
+    let sea = w.sea.as_ref();
+    let count = sea.map_or(0, |s| s.waves.len());
+    let mut out = Vec::with_capacity(24 + 40 * count + 16 * east.len() + 48 * surface.len());
+    out.extend(
+        [1, east.len() as u32, count as u32, 8]
+            .into_iter()
+            .flat_map(u32::to_le_bytes),
+    );
+    out.extend(sea.map_or(0., |s| s.mean_m).to_le_bytes());
+    if let Some(sea) = sea {
+        for v in &sea.waves {
+            out.extend(
+                [v.east, v.south, v.amplitude_m, v.wavelength_m, v.phase_rad]
+                    .into_iter()
+                    .flat_map(f64::to_le_bytes),
+            );
+        }
+    }
+    out.extend(
+        east.iter()
+            .chain(south.iter())
+            .flat_map(|v| v.to_le_bytes()),
+    );
+    let narrow = |v: f64| (v as f32).to_le_bytes();
+    for s in surface {
+        out.extend(
+            [s.height_m, s.moisture, s.rock, s.temperature_k]
+                .into_iter()
+                .flat_map(narrow),
+        );
+    }
+    for s in surface {
+        out.extend(s.cover.layers().into_iter().flat_map(narrow));
+    }
+    out
+}
+/// Static plan in the same chart as the landscape. One upload per site.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn site_plan(input: &str) -> Result<String, String> {
+    let w = read(input)?;
+    serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
+}
+
+pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
+    if !east.is_finite() || !south.is_finite() {
+        return Err("invalid surface origin".into());
+    }
+    let w = read(input)?;
+    if let Some(land) = &w.land {
+        if detail {
+            let grid = land.relief(SPACING_M, RELIEF_M)?.window_at(
+                [east, south].map(|n| (n / 4.).round() * 4.),
+                &detail_offsets(),
+            )?;
+            Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
+        } else {
+            Ok(encode(&w, land.axis_m(), land.axis_m(), land.vertices()))
+        }
+    } else if detail {
+        Err("no ground mesh at sea".into())
+    } else {
+        Ok(encode(&w, &[], &[], &[]))
+    }
+}
+
+/// South-first equirectangular albedo in sRGB. The surface materials blend
+/// continuously at the same coordinates used for sampled landing patches.
+pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
+    if !(32..=1024).contains(&width) || !width.is_power_of_two() {
+        return Err("invalid planet atlas resolution".into());
+    }
+    let w = read(input)?;
+    let mut out = Vec::with_capacity((width * width * 2) as usize);
+    use std::f64::consts::{PI, TAU};
+    let palette: [[f64; 3]; 8] = [
+        [128., 142., 78.],
+        [57., 82., 49.],
+        [66., 103., 70.],
+        [157., 144., 87.],
+        [126., 97., 66.],
+        [200., 157., 99.],
+        [215., 225., 228.],
+        [114., 106., 101.],
+    ];
+    let water = w.sea.as_ref().map_or(0., |s| s.mean_m);
+    let lon: Vec<_> = (0..width)
+        .map(|x| ((f64::from(x) + 0.5) * TAU / f64::from(width) - PI).sin_cos())
+        .collect();
+    for y in 0..width / 2 {
+        let (z, r) = ((f64::from(y) + 0.5) * TAU / f64::from(width) - PI / 2.).sin_cos();
+        for &(s, c) in &lon {
+            let p = w.planet.surface(Vec3::new(r * c, r * s, z))?;
+            let submerged = p.height_m <= water;
+            let mut color = [0.; 3];
+            let deep = p.moisture * 0.4 + p.rock * 0.2;
+            if submerged && p.temperature_k > 271. {
+                color = [14. + deep * 11., 39. + deep * 56., 66. + deep * 59.];
+            } else {
+                for (row, mix) in palette.iter().zip(p.cover.layers()) {
+                    for i in 0..3 {
+                        color[i] += row[i] * mix;
+                    }
+                }
+            }
+            out.extend(color.map(|v| v.round().clamp(0., 255.) as u8));
+            out.push(255);
+        }
+    }
+    Ok(out)
+}

@@ -1,0 +1,42 @@
+[package]
+name = "gravity-guidance"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+default = ["exploration"]
+fleet = [
+    "dep:gravity-authority", "dep:gravity-dynamics", "dep:gravity-fleet",
+    "dep:gravity-flight", "dep:gravity-spatial", "dep:nalgebra",
+    "dep:ricemath-orbit", "gravity-forecast/flight"
+]
+exploration = ["fleet", "dep:gravity-cosmos", "dep:serde_json"]
+
+[dependencies]
+gravity-runtime.workspace = true
+gravity-forecast = { path = "../forecast" }
+gravity-authority = { path = "../authority", optional = true }
+gravity-dynamics = { path = "../dynamics", optional = true }
+gravity-fleet = { path = "../fleet", optional = true }
+gravity-flight = { path = "../flight", optional = true }
+gravity-spatial = { path = "../spatial", optional = true }
+gravity-cosmos = { path = "../cosmos", optional = true }
+nalgebra = { workspace = true, optional = true }
+ricemath-orbit = { version = "0.1.2", optional = true }
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+bincode.workspace = true
+sha2 = "0.10"
+
+[dev-dependencies]
+gravity-universe = { path = "../../apps/universe" }
+gravity-transport = { path = "../transport" }
+prost = "0.14"
+serde_json.workspace = true
+
+[[example]]
+name = "exploration"
+path = "../../examples/exploration/main.rs"
+required-features = ["exploration"]

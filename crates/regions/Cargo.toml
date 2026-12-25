@@ -1,0 +1,13 @@
+[package]
+name="gravity-regions"
+version="0.1.0"
+edition="2024"
+license="Apache-2.0"
+
+[dependencies]
+gravity-runtime.workspace=true
+serde.workspace=true
+# Exact float parsing, so a restored Scanner keeps every measured bit.
+serde_json={workspace=true,features=["float_roundtrip"]}
+nalgebra.workspace=true
+noise="0.9"

@@ -1,0 +1,23 @@
+[package]
+name = "gravity-interception"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-authority = { path = "../authority" }
+gravity-dynamics = { path = "../dynamics" }
+gravity-spatial = { path = "../spatial" }
+gravity-assembly = { path = "../assembly" }
+gravity-effects = { path = "../effects" }
+gravity-environment = { path = "../environment" }
+gravity-regions = { path = "../regions" }
+gravity-fleet = { path = "../fleet" }
+gravity-flight = { path = "../flight" }
+gravity-guidance = { path = "../guidance", default-features = false, features = ["fleet"] }
+gravity-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bincode.workspace = true
+sha2 = "0.10"

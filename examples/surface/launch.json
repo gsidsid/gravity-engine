@@ -1,0 +1,269 @@
+{
+  "model": {
+    "version": 1,
+    "epoch_us": "9007199254740993",
+    "cadence_hz": 60,
+    "acceleration_bound_m_s2": 1500.0,
+    "planet": {
+      "frame": "compact-inertial-v1",
+      "mu_m3_s2": 100000000000.0,
+      "radius_m": 100000.0,
+      "omega_rad_s": [
+        0,
+        0,
+        0.0002
+      ],
+      "air": {
+        "layers": [
+          {
+            "height_m": 0,
+            "density_kg_m3": 0.85,
+            "temperature_k": 300.0,
+            "sound_m_s": 345.0
+          },
+          {
+            "height_m": 2000,
+            "density_kg_m3": 0.36940847723101644,
+            "temperature_k": 280.0,
+            "sound_m_s": 333.0
+          },
+          {
+            "height_m": 5000,
+            "density_kg_m3": 0.10583730072750451,
+            "temperature_k": 250.0,
+            "sound_m_s": 315.0
+          },
+          {
+            "height_m": 10000,
+            "density_kg_m3": 0.013178275559157916,
+            "temperature_k": 200.0,
+            "sound_m_s": 285.0
+          },
+          {
+            "height_m": 14000,
+            "density_kg_m3": 0.0024890547405954605,
+            "temperature_k": 200.0,
+            "sound_m_s": 285.0
+          },
+          {
+            "height_m": 16000,
+            "density_kg_m3": 0.0,
+            "temperature_k": 200.0,
+            "sound_m_s": 285.0
+          }
+        ]
+      },
+      "radiation_sink_k": 250.0
+    },
+    "craft": {
+      "members": [
+        {
+          "id": 1,
+          "dry_kg": 1400.0,
+          "half_extents_m": [
+            1.5,
+            0.8,
+            0.8
+          ]
+        }
+      ],
+      "engine": {
+        "id": "main",
+        "flow_mg_s": 24000000,
+        "exhaust_m_s": 2900.0,
+        "capacity_mg": 2300000000
+      },
+      "thrust_offset_m": [
+        -1.4,
+        0,
+        0
+      ],
+      "tank_radius_m": 0.6,
+      "gimbal_limit_rad": 0.16,
+      "gimbal_rate_rad_s": 0.22,
+      "wheel": {
+        "torque_nm": 300.0,
+        "momentum_nms": 800.0,
+        "rotor_inertia_kg_m2": 15.0,
+        "power_mw": 12000000,
+        "energy_mj": 5000000000,
+        "heat_cell": 1,
+        "response_rad_s": 1.5
+      },
+      "cells": [
+        {
+          "id": 1,
+          "member": 1,
+          "facet": {
+            "offset_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "normal": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "area_m2": 1.8,
+            "nose_radius_m": 1.0,
+            "heat_coefficient": 0.000183,
+            "curve": [
+              {
+                "mach": 0,
+                "drag": 0.7,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 1,
+                "drag": 1.1,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 3,
+                "drag": 0.95,
+                "lift_slope": 0.0
+              },
+              {
+                "mach": 10,
+                "drag": 1.05,
+                "lift_slope": 0.0
+              }
+            ]
+          },
+          "skin_j_k": 18000.0,
+          "core_j_k": 100000.0,
+          "conductance_w_k": 30.0,
+          "radiating_m2": 1.8,
+          "skin_limit_k": 1800.0,
+          "core_limit_k": 520.0,
+          "failure": "disconnect_feed"
+        }
+      ],
+      "impact_limit_ns": 5500.0
+    }
+  },
+  "initial": {
+    "position_m": [
+      100001.5,
+      0.0,
+      0.0
+    ],
+    "velocity_m_s": [
+      0.0,
+      20.0003,
+      0.0
+    ],
+    "attitude_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "spin_rad_s": [
+      0,
+      0,
+      0.0002
+    ],
+    "fuel_mg": 2000000000,
+    "temperature_k": 290.0
+  },
+  "segments": [
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.08715574274765817,
+            0.0,
+            0.9961946980917455
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.17364817766693033,
+            0.0,
+            0.984807753012208
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.6427876096865393,
+            0.0,
+            0.766044443118978
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.9396926207859083,
+            0.0,
+            0.3420201433256688
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.9437117929513976,
+            0.0,
+            -0.330768879800471
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10599953",
+      "control": {
+        "throttle_ppm": 1000000,
+        "steering": {
+          "horizon": [
+            0.2777906004938018,
+            0.0,
+            -0.9606416513337807
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "60000000",
+      "control": {}
+    }
+  ],
+  "trace_every_ticks": 60
+}

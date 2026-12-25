@@ -1,0 +1,77 @@
+{
+  "format": "gravity.debrief@1",
+  "source": {
+    "version": "gravity.experiment.orbital@1",
+    "sha256": "028b65109370754633b4702ee88b42eadfde2415acd5b7be1cb5df3c3ec38cdb",
+    "reproduce": "./gravity run-scenario examples/debrief/cases/cancelled.json --profile orbital --output .local/claude-germain/debrief/cancelled",
+    "revision": "e1f933ced5ce53053b43422ed5a6d4722e092743514753995f25b1106f15befc",
+    "artifact": "b3bcf33d5b671f6038c3a20bf336390b9a8a00cc159beeb55ecf467e537488bf"
+  },
+  "status": "ok",
+  "operation": "run-scenario",
+  "missions": [
+    {
+      "id": "cancelled",
+      "status": "ok",
+      "epoch_us": "9007199254740993",
+      "horizon": {
+        "complete": true,
+        "stop": "target",
+        "reached_tick": 120,
+        "reached_us": "2000000",
+        "requested_tick": 120
+      },
+      "burns": [
+        {
+          "plan": "drift",
+          "burn": "push",
+          "state": "INTERRUPTED",
+          "ignited_us": "500123",
+          "ended_us": "750000",
+          "duration_us": "249877",
+          "spent_mg": 449778,
+          "reason": "CANCELLED"
+        },
+        {
+          "plan": "drift",
+          "burn": "trim",
+          "state": "CANCELLED",
+          "decided_us": "750000",
+          "spent_mg": 0,
+          "reason": "CANCELLED"
+        }
+      ],
+      "propellant": {
+        "spent_mg": 449778,
+        "ended_burns_mg": 449778,
+        "other_mg": 0,
+        "left_mg": 959550222
+      },
+      "commands": [
+        {
+          "id": "pilot",
+          "code": "CLAIMED",
+          "offset_us": "16666"
+        },
+        {
+          "id": "arm",
+          "code": "SCHEDULED",
+          "offset_us": "50000"
+        },
+        {
+          "id": "stop",
+          "code": "CANCELLED",
+          "offset_us": "750000"
+        }
+      ],
+      "checks": {
+        "passed": 1,
+        "failed": []
+      },
+      "omitted": [
+        "first_difference"
+      ]
+    }
+  ],
+  "omitted": []
+}

@@ -1,0 +1,50 @@
+# The flight sandbox draws in 3D and needs a graphics card, which the Linux
+# runners do not have. This runs apart from the engine checks until it has
+# proved reliable on GitHub's Macs.
+name: Sandbox check
+on:
+  push:
+    branches: [main]
+    paths: [apps/web/**, apps/worker/**, apps/host/**, crates/**, Cargo.lock, tools/ci.sh, tools/wasm.sh, .github/workflows/sandbox.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sandbox:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Prepare tools
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+          cargo install wasm-bindgen-cli --locked --version 0.2.105
+      - name: Fly the sandbox
+        run: tools/ci.sh sandbox
+      - name: Keep browser evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-sandbox
+          path: apps/web/artifacts
+          if-no-files-found: ignore
+          retention-days: 7

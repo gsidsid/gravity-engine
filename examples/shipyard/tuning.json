@@ -1,0 +1,5 @@
+[
+  {"op":"replace","path":"/parts/8/mass_kg","value":1500},
+  {"op":"replace","path":"/parts/10/motor/flow_mg_s","value":20000000},
+  {"op":"replace","path":"/instances/2/fuel_mg","value":120000000000}
+]

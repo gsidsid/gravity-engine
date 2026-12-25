@@ -1,0 +1,33 @@
+
+> @gravity/workbench@0.1.0 test
+> node --test --test-concurrency=1 tests/*.test.mjs
+
+✔ external relay GLB pins the shipyard port, basis and digest, independent of artwork replacement (192.338417ms)
+✔ migration accepts the precise legacy shape, invalid units, origins, metadata and dependency graphs fail (1.522666ms)
+✔ direct source refresh reuses its sibling, preserves releases and validates cached artifacts (226.54425ms)
+✔ missing, relinked and changed sources cannot pass from cache or issue a new manifest (143.912917ms)
+✔ missing, duplicated, scaled, mirrored, non-orthogonal and outdated sockets fail at the named binding (160.77025ms)
+✔ nested authored poses conjugate positive yaw, preserve animation targets and keep moving ports out of physics (24.896083ms)
+✔ rejects invalid chunks, data and network URIs, mandatory extensions and decoded allocation bombs before load (7.290625ms)
+✔ local embedded JPEG decoder accepts the bounded texture and rejects oversized decoded residency (56.1795ms)
+prune: Removed types... Mesh (157), Node (157), Primitive (164), Accessor (492)
+✔ old definitions migrate, invalid units, dimensions and stale connectors fail (1.854375ms)
+prune: Removed types... Mesh (157), Node (157), Primitive (164), Accessor (492)
+✔ the public GLB is reproducible, color changes preserve connector geometry (153.029875ms)
+✔ cancel superseded branches, reject stale responses, coalesce seeks and recover (0.789042ms)
+✔ independent view registrations share an immutable cut, clear vanished sub-elements and release observers (2.595125ms)
+✔ replays seek without live writes, forecasts reject stale jobs and component migrations validate (1.104459ms)
+✔ failed tools cannot suppress independent observers or leave dangling registrations (1.010791ms)
+✔ confirmed effects drop stale cursors and duplicate event identities in a bounded window (0.950417ms)
+✔ basis conjugation, physical origin rebases, symbolic scaling and distant angular size preserve SI data (0.630792ms)
+✔ adaptive overlays preserve two complete turns, split events and refine the original trajectory (5.107084ms)
+✔ suspension can send one neutral action, late live cuts cannot roll back the validity clock (0.725375ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1888.092958
+{"receipt": "evidence/progress/checks/web-assets-1798169290822904000.json", "result": "passed", "elapsed_ms": 2156.37, "passed": 0, "ignored": 0}

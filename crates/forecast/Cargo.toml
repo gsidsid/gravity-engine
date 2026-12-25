@@ -1,0 +1,28 @@
+[package]
+name = "gravity-forecast"
+version = "0.2.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+flight = ["dep:gravity-flight","dep:gravity-dynamics"]
+
+[dependencies]
+gravity-runtime.workspace = true
+serde.workspace = true
+bincode.workspace = true
+gravity-dynamics = {path="../dynamics", optional=true}
+gravity-flight = {path="../flight", optional=true}
+
+[dev-dependencies]
+gravity-fleet={path="../fleet"}
+gravity-authority={path="../authority"}
+gravity-coupling={path="../coupling"}
+serde_json.workspace = true
+
+[[test]]
+name="voyage"
+path="tests/voyage.rs"
+required-features=["flight"]
+

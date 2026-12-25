@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "epoch_us": "9007199254740993",
+  "latency_ms": 200,
+  "seeker_work": 10000,
+  "defender_work": 10000,
+  "sweep_work": 30000,
+  "evasive_burn": true,
+  "reacquire": true,
+  "point_defense": true,
+  "optical_screen": false,
+  "seeker_fuel_mg": 1500000,
+  "defender_fuel_mg": 800000
+}

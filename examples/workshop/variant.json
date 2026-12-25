@@ -1,0 +1,5 @@
+[
+  {"op":"replace","path":"/parts/1/mass_kg","value":140},
+  {"op":"replace","path":"/parts/1/tank_mg","value":1200000000},
+  {"op":"replace","path":"/instances/0/fuel_mg","value":1160000000}
+]

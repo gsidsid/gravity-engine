@@ -1,0 +1,262 @@
+{
+  "status": "paused",
+  "observation": "Load ran through four full samples before safety shutdown. Backpressure test retained separately from steady results.",
+  "source": "011e0da5bbf53301d8c779bee8033f6a18f225bafe3a7dca031bf96ba47e383f",
+  "stop_reason": "safe frontier lag exceeded, writer paused",
+  "started": "2026-12-25T03:25:19.189154+00:00",
+  "samples": [
+    {
+      "bytes": 51754003,
+      "checkpoint_us": {
+        "max": 36968,
+        "n": 1,
+        "p50": 36968,
+        "p95": 36968,
+        "p99": 36968
+      },
+      "closed": 0,
+      "commands": 32,
+      "delivered": 32,
+      "event_bytes": 1079,
+      "events": 32,
+      "frames": 19104,
+      "joins": 32,
+      "keyframes": 480,
+      "lag_us": {
+        "max": 148224,
+        "n": 1800,
+        "p50": 6184,
+        "p95": 35842,
+        "p99": 120780
+      },
+      "max_pending": 2744,
+      "omitted": 0,
+      "pack_us": {
+        "max": 69158,
+        "n": 1,
+        "p50": 69158,
+        "p95": 69158,
+        "p99": 69158
+      },
+      "packed": 1800,
+      "queue_us": {
+        "max": 38259,
+        "n": 4864,
+        "p50": 10805,
+        "p95": 12882,
+        "p99": 31692
+      },
+      "rejected": 0,
+      "retries": 0,
+      "samples": 4768,
+      "sent_events": 32,
+      "sessions": 32,
+      "simulation_us": {
+        "max": 97694,
+        "n": 1800,
+        "p50": 4169,
+        "p95": 8676,
+        "p99": 19810
+      },
+      "sql_us": {
+        "max": 82380,
+        "n": 1800,
+        "p50": 492,
+        "p95": 1913,
+        "p99": 9777
+      },
+      "tick": 1800
+    },
+    {
+      "bytes": 52056138,
+      "checkpoint_us": {
+        "max": 29796,
+        "n": 1,
+        "p50": 29796,
+        "p95": 29796,
+        "p99": 29796
+      },
+      "closed": 0,
+      "commands": 0,
+      "delivered": 0,
+      "event_bytes": 0,
+      "events": 0,
+      "frames": 19200,
+      "joins": 0,
+      "keyframes": 480,
+      "lag_us": {
+        "max": 334906,
+        "n": 1800,
+        "p50": 7028,
+        "p95": 130901,
+        "p99": 259004
+      },
+      "max_pending": 2744,
+      "omitted": 0,
+      "pack_us": {
+        "max": 42800,
+        "n": 1,
+        "p50": 42800,
+        "p95": 42800,
+        "p99": 42800
+      },
+      "packed": 1800,
+      "queue_us": {
+        "max": 72870,
+        "n": 4800,
+        "p50": 10002,
+        "p95": 12201,
+        "p99": 16236
+      },
+      "rejected": 0,
+      "retries": 0,
+      "samples": 4800,
+      "sent_events": 0,
+      "sessions": 32,
+      "simulation_us": {
+        "max": 218105,
+        "n": 1800,
+        "p50": 4749,
+        "p95": 10189,
+        "p99": 26600
+      },
+      "sql_us": {
+        "max": 196876,
+        "n": 1800,
+        "p50": 610,
+        "p95": 2027,
+        "p99": 6380
+      },
+      "tick": 3600
+    },
+    {
+      "bytes": 52056120,
+      "checkpoint_us": {
+        "max": 23453,
+        "n": 1,
+        "p50": 23453,
+        "p95": 23453,
+        "p99": 23453
+      },
+      "closed": 0,
+      "commands": 0,
+      "delivered": 0,
+      "event_bytes": 0,
+      "events": 0,
+      "frames": 19200,
+      "joins": 0,
+      "keyframes": 480,
+      "lag_us": {
+        "max": 254447,
+        "n": 1800,
+        "p50": 7023,
+        "p95": 12921,
+        "p99": 188273
+      },
+      "max_pending": 2744,
+      "omitted": 0,
+      "pack_us": {
+        "max": 34265,
+        "n": 1,
+        "p50": 34265,
+        "p95": 34265,
+        "p99": 34265
+      },
+      "packed": 1800,
+      "queue_us": {
+        "max": 15027,
+        "n": 4800,
+        "p50": 9671,
+        "p95": 11498,
+        "p99": 12574
+      },
+      "rejected": 0,
+      "retries": 0,
+      "samples": 4800,
+      "sent_events": 0,
+      "sessions": 32,
+      "simulation_us": {
+        "max": 113287,
+        "n": 1800,
+        "p50": 4833,
+        "p95": 6971,
+        "p99": 10826
+      },
+      "sql_us": {
+        "max": 28957,
+        "n": 1800,
+        "p50": 588,
+        "p95": 1224,
+        "p99": 2882
+      },
+      "tick": 5400
+    },
+    {
+      "bytes": 52066776,
+      "checkpoint_us": {
+        "max": 19001,
+        "n": 1,
+        "p50": 19001,
+        "p95": 19001,
+        "p99": 19001
+      },
+      "closed": 0,
+      "commands": 0,
+      "delivered": 0,
+      "event_bytes": 0,
+      "events": 0,
+      "frames": 19200,
+      "joins": 0,
+      "keyframes": 480,
+      "lag_us": {
+        "max": 241612,
+        "n": 1800,
+        "p50": 6295,
+        "p95": 41316,
+        "p99": 168350
+      },
+      "max_pending": 2745,
+      "omitted": 0,
+      "pack_us": {
+        "max": 28920,
+        "n": 1,
+        "p50": 28920,
+        "p95": 28920,
+        "p99": 28920
+      },
+      "packed": 1800,
+      "queue_us": {
+        "max": 28639,
+        "n": 4800,
+        "p50": 10785,
+        "p95": 12279,
+        "p99": 12612
+      },
+      "rejected": 0,
+      "retries": 0,
+      "samples": 4800,
+      "sent_events": 0,
+      "sessions": 32,
+      "simulation_us": {
+        "max": 131302,
+        "n": 1800,
+        "p50": 4281,
+        "p95": 6872,
+        "p99": 15305
+      },
+      "sql_us": {
+        "max": 57073,
+        "n": 1800,
+        "p50": 474,
+        "p95": 1189,
+        "p99": 4061
+      },
+      "tick": 7200
+    }
+  ],
+  "digest": {
+    "server.ndjson": "a146cb5b06166fa27bf48fa91a8c0ac8450791d240ae1aa21d947d55735cee17",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "87e038a9e4d5495f794be838439241dea905327002d477643f2f21c1a09459ed"
+  }
+}

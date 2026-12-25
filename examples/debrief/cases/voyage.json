@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "profile": "orbital",
+  "id": "voyage",
+  "seed": "9007199254741017",
+  "observer": 1,
+  "driver": "virtual",
+  "budget": {
+    "steps": 300,
+    "wall_ms": 6000
+  },
+  "stop_tick": 120,
+  "samples": [
+    0,
+    60,
+    120
+  ],
+  "commands": [
+    {
+      "tick": 1,
+      "actor": 1,
+      "id": "pilot",
+      "action": {
+        "kind": "claim"
+      }
+    },
+    {
+      "tick": 3,
+      "actor": 1,
+      "id": "arm",
+      "grant": "pilot",
+      "action": {
+        "kind": "arm",
+        "plan": "drift",
+        "legs": [
+          {
+            "id": "push",
+            "offset_us": "500123",
+            "duration_us": "900000",
+            "reserve_mg": 900000000,
+            "power": {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "throttle_ppm": 800000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "tick": 48,
+      "actor": 1,
+      "action": {
+        "kind": "leave"
+      }
+    },
+    {
+      "tick": 60,
+      "actor": 0,
+      "action": {
+        "kind": "resume"
+      }
+    }
+  ],
+  "expect": [
+    {
+      "kind": "outcome",
+      "id": "arm",
+      "code": "SCHEDULED"
+    },
+    {
+      "kind": "event",
+      "name": "IGNITED",
+      "offset_us": "500123"
+    },
+    {
+      "kind": "event",
+      "name": "FINISHED",
+      "offset_us": "1400123"
+    },
+    {
+      "kind": "final",
+      "field": "spent_mg",
+      "min": 1620000,
+      "max": 1620000
+    },
+    {
+      "kind": "final",
+      "field": "fuel_mg",
+      "min": 958380000,
+      "max": 958380000
+    },
+    {
+      "kind": "final",
+      "field": "contact_count",
+      "min": 1,
+      "max": 1
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+[workspace]
+members = ["crates/*","apps/worker", "apps/host","apps/lab","apps/universe"]
+resolver = "3"
+
+[workspace.dependencies]
+serde = { version="1", features=["derive"] }
+serde_json = "1"
+nalgebra = { version="0.33", features=["serde-serialize"] }
+petgraph = "0.8"
+rapier3d-f64 = { version="0.26.1", features=["enhanced-determinism", "serde-serialize"] }
+bincode = "1.3"
+bevy_ecs = { version="0.17", default-features=false, features=["std"] }
+wasm-bindgen = "=0.2.105"
+gravity-runtime = { path="crates/runtime" }
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

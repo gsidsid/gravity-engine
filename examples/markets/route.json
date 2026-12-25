@@ -1,0 +1,517 @@
+{
+  "epoch_us": "9007199254740993",
+  "profile": {
+    "goods": {
+      "2": {
+        "name": "Methalox",
+        "mass_mg": 1000000,
+        "volume_ml": 1000
+      },
+      "3": {
+        "name": "Alloy",
+        "mass_mg": 5000000,
+        "volume_ml": 500
+      },
+      "4": {
+        "name": "Insulation",
+        "mass_mg": 2000000,
+        "volume_ml": 5000
+      },
+      "5": {
+        "name": "Hull plate",
+        "mass_mg": 100000000,
+        "volume_ml": 5000
+      }
+    },
+    "propellant": 2,
+    "ports": {
+      "10": {
+        "name": "Yard",
+        "operator": 4,
+        "fuel_price_micro": 100000,
+        "fuel_lots_per_second": 7
+      },
+      "20": {
+        "name": "Habitat",
+        "operator": 4,
+        "fuel_price_micro": 130000,
+        "fuel_lots_per_second": 3
+      }
+    },
+    "participants": {
+      "1": {
+        "credit_micro": 50000000,
+        "stock": {
+          "10": {
+            "4": 9
+          }
+        }
+      },
+      "2": {
+        "credit_micro": 80000000,
+        "stock": {
+          "10": {
+            "3": 10,
+            "5": 2
+          }
+        }
+      },
+      "3": {
+        "credit_micro": 25000000,
+        "stock": {
+          "10": {
+            "5": 3
+          },
+          "20": {
+            "5": 2
+          }
+        }
+      },
+      "4": {
+        "credit_micro": 5000000,
+        "stock": {
+          "10": {
+            "2": 100
+          },
+          "20": {
+            "2": 48
+          }
+        }
+      },
+      "5": {
+        "credit_micro": 12000000,
+        "stock": {}
+      }
+    },
+    "vehicles": {
+      "101": {
+        "owner": 1,
+        "at": "10",
+        "dry_mg": 900000000,
+        "max_cargo_mg": 230000000,
+        "hold_ml": 32000,
+        "tank_lots": 64,
+        "fuel_lots": 8,
+        "cargo": {}
+      },
+      "202": {
+        "owner": 3,
+        "at": "20",
+        "dry_mg": 800000000,
+        "max_cargo_mg": 230000000,
+        "hold_ml": 32000,
+        "tank_lots": 64,
+        "fuel_lots": 8,
+        "cargo": {}
+      },
+      "303": {
+        "owner": 3,
+        "at": "10",
+        "dry_mg": 850000000,
+        "max_cargo_mg": 230000000,
+        "hold_ml": 32000,
+        "tank_lots": 64,
+        "fuel_lots": 8,
+        "cargo": {}
+      }
+    },
+    "lanes": [
+      {
+        "from": "10",
+        "to": "20",
+        "duration_us": "7000000",
+        "max_wet_mg": 1050000000,
+        "base_price_micro": 1000000,
+        "price_micro_per_kg": 900,
+        "fuel_base_lots": 3,
+        "fuel_lots_per_tonne": 5
+      },
+      {
+        "from": "20",
+        "to": "10",
+        "duration_us": "8000000",
+        "max_wet_mg": 1200000000,
+        "base_price_micro": 800000,
+        "price_micro_per_kg": 700,
+        "fuel_base_lots": 3,
+        "fuel_lots_per_tonne": 4
+      }
+    ],
+    "wrecks": {
+      "70": {
+        "at": "20",
+        "contents": {
+          "4": 3
+        },
+        "claim_us": "2000000"
+      }
+    },
+    "sponsors": {
+      "90": {
+        "issuer": 5,
+        "customers": [
+          2
+        ],
+        "from": "10",
+        "to": "20",
+        "threshold": 1,
+        "budget_micro": 5000000,
+        "per_carrier_micro": 1200000,
+        "expires_us": "9007199314740993"
+      }
+    }
+  },
+  "steps": [
+    {
+      "Command": {
+        "actor": 3,
+        "id": "plate-ask",
+        "action": {
+          "Place": {
+            "site": "10",
+            "good": 5,
+            "side": "Sell",
+            "lots": 3,
+            "limit_micro": 2000000,
+            "expires_us": "9007199294740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "plate-bid",
+        "action": {
+          "Place": {
+            "site": "10",
+            "good": 5,
+            "side": "Buy",
+            "lots": 2,
+            "limit_micro": 2200000,
+            "expires_us": "9007199294740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 3,
+        "id": "cancel-remainder",
+        "action": {
+          "CancelOrder": {
+            "order": "1"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "load",
+        "action": {
+          "Load": {
+            "ship": "101",
+            "good": 5,
+            "lots": 2
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "fill",
+        "action": {
+          "Refuel": {
+            "ship": "101",
+            "lots": 24,
+            "max_price_micro": 2400000
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "safety-interlock",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 2500000,
+            "sponsor": null
+          }
+        },
+        "expect": "Busy"
+      }
+    },
+    {
+      "At": {
+        "elapsed_us": "3428572"
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "too-heavy",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 2500000,
+            "sponsor": null
+          }
+        },
+        "expect": "Capacity"
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "shed-one",
+        "action": {
+          "Unload": {
+            "ship": "101",
+            "good": 5,
+            "lots": 1
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 2,
+        "id": "ship-alloy",
+        "action": {
+          "Offer": {
+            "kind": {
+              "Freight": {
+                "origin": "10"
+              }
+            },
+            "destination": "20",
+            "good": 3,
+            "lots": 2,
+            "reward_micro": 8000000,
+            "collateral_micro": 4000000,
+            "accept_by_us": "9007199265740993",
+            "deliver_by_us": "9007199279740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "take-freight",
+        "action": {
+          "Accept": {
+            "contract": "4",
+            "ship": "101"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "not-earned",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 2500000,
+            "sponsor": "90"
+          }
+        },
+        "expect": "Ineligible"
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "outbound",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 2500000,
+            "sponsor": null
+          }
+        }
+      }
+    },
+    {
+      "At": {
+        "elapsed_us": "10428572"
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "deliver-alloy",
+        "action": {
+          "Deliver": {
+            "contract": "4"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "warehouse",
+        "action": {
+          "Unload": {
+            "ship": "101",
+            "good": 5,
+            "lots": 1
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "resell-plate",
+        "action": {
+          "Place": {
+            "site": "20",
+            "good": 5,
+            "side": "Sell",
+            "lots": 1,
+            "limit_micro": 4600000,
+            "expires_us": "9007199294740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 2,
+        "id": "builder",
+        "action": {
+          "Place": {
+            "site": "20",
+            "good": 5,
+            "side": "Buy",
+            "lots": 1,
+            "limit_micro": 5000000,
+            "expires_us": "9007199294740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "claim",
+        "action": {
+          "Claim": {
+            "wreck": "70",
+            "ship": "101"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "recover",
+        "action": {
+          "Recover": {
+            "wreck": "70",
+            "claim": "8",
+            "good": 4,
+            "lots": 3
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 2,
+        "id": "buy-insulation",
+        "action": {
+          "Offer": {
+            "kind": "Procurement",
+            "destination": "10",
+            "good": 4,
+            "lots": 3,
+            "reward_micro": 4000000,
+            "collateral_micro": 1000000,
+            "accept_by_us": "9007199274740993",
+            "deliver_by_us": "9007199284740993"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "take-order",
+        "action": {
+          "Accept": {
+            "contract": "9",
+            "ship": "101"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "inbound",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "10",
+            "max_price_micro": 2500000,
+            "sponsor": null
+          }
+        }
+      }
+    },
+    {
+      "At": {
+        "elapsed_us": "18428572"
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "deliver-insulation",
+        "action": {
+          "Deliver": {
+            "contract": "9"
+          }
+        }
+      }
+    },
+    {
+      "Command": {
+        "actor": 1,
+        "id": "earned-discount",
+        "action": {
+          "Launch": {
+            "ship": "101",
+            "to": "20",
+            "max_price_micro": 2500000,
+            "sponsor": "90"
+          }
+        }
+      }
+    },
+    {
+      "At": {
+        "elapsed_us": "25428572"
+      }
+    },
+    {
+      "At": {
+        "elapsed_us": "60000000"
+      }
+    }
+  ]
+}

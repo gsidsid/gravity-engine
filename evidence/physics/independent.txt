@@ -1,0 +1,4 @@
+24 one-hour 3D coasts vs SciPy. Max position discrepancy (m): 1.9089845784938826e-07
+Max velocity discrepancy (m/s): 2.335498109757191e-10
+Finite plan max discrepancy (m, m/s, kg): 9.519125021940096e-08 4.468805328832918e-10 0.0
+PASS

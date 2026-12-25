@@ -1,0 +1,81 @@
+{
+  "status": "paused",
+  "observation": "Opt-in hold committed at tick 1787. A second lag over 500 ms after just 14 ticks triggered the hard-stop guard before steady measurement.",
+  "source": "e2e38835c54a414b4e49011aee9b94ba6442e14b60494c2f9d6dc683cebad13d",
+  "started": "2026-12-25T03:46:35.545769+00:00",
+  "stop_reason": "safe frontier lag exceeded at tick 1801 (552635 us), writer paused",
+  "samples": [
+    {
+      "bounded": {
+        "inbound": 32,
+        "leases": 32,
+        "recent_events": 64,
+        "subscribers": 33
+      },
+      "bytes": 51493194,
+      "checkpoint_us": {
+        "max": 71320,
+        "n": 1,
+        "p50": 71320,
+        "p95": 71320,
+        "p99": 71320
+      },
+      "closed": 0,
+      "commands": 32,
+      "delivered": 32,
+      "event_bytes": 2103,
+      "events": 64,
+      "frames": 19008,
+      "joins": 32,
+      "keyframes": 480,
+      "lag_us": {
+        "max": 567522,
+        "n": 1800,
+        "p50": 11286,
+        "p95": 231434,
+        "p99": 381431
+      },
+      "max_pending": 2744,
+      "omitted": 0,
+      "pack_us": null,
+      "packed": 0,
+      "queue_us": {
+        "max": 35523,
+        "n": 4832,
+        "p50": 6033,
+        "p95": 14937,
+        "p99": 19772
+      },
+      "rejected": 0,
+      "retries": 0,
+      "samples": 4736,
+      "sent_events": 64,
+      "sessions": 32,
+      "simulation_us": {
+        "max": 252882,
+        "n": 1800,
+        "p50": 7704,
+        "p95": 15631,
+        "p99": 30760
+      },
+      "sql_us": {
+        "max": 97115,
+        "n": 1800,
+        "p50": 992,
+        "p95": 8475,
+        "p99": 25736
+      },
+      "tick": 1800
+    }
+  ],
+  "digest": {
+    "server.ndjson": "715b345f39d0868ed18a56548d1ad2f36eba45efa64986e03bfd98f0ba617aab",
+    "clients.ndjson": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "memory.ndjson": "f3541f8a23cf62aa7b02798f21745cfcfd7199c904f464ecd5dcca5ae2059a16"
+  },
+  "stop_tick": 1801,
+  "pacing": {
+    "holds": 1,
+    "held_s": 0.509283
+  }
+}

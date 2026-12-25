@@ -1,0 +1,164 @@
+import { frames, steerLock } from './chassis'
+import { belts } from './traction'
+// Vehicle-specific optical finishes share the port's existing metal draw.
+// Negative V bands clamp base diffuse/specular to unmarked cell zero. Their
+// fractional coordinates are the panel's own UVs, so wear, layers and
+// illuminated seams stay attached during turns. Positive V is the site atlas.
+export const finish = String.raw`
+#ifdef DIFFUSE
+  if(vDiffuseUV.y< -3.5 && vDiffuseUV.y> -23.08){
+    float band= -vDiffuseUV.y-4.;
+    float coatId=floor(.5*band+.025);
+    vec2 q=vec2((vDiffuseUV.x-.018)/.192,band-2.*coatId);
+    vec2 edgeDist=min(q,1.-q);
+    float seam=max(.0,min(edgeDist.x,edgeDist.y));
+    float pixel=max(.00001,length(fwidth(q)));
+    float closeSkin=1.-smoothstep(.006,.051,pixel);
+    float fine=1.-smoothstep(.0006,.014,pixel);
+    vec3 ray=reflect(-viewDirectionW,normalW);
+    float graze=pow(1.-clamp(abs(dot(normalW,viewDirectionW)),.0,1.),4.);
+    float skyMask=smoothstep(-.04,.28,ray.y);
+    vec3 ambient=mix(vec3(.094,.077,.064),vec3(.511,.643,.715),skyMask);
+    float bandLight=exp(-81.*(ray.y-.168)*(ray.y-.168));
+    // StandardMaterial's light loop supplies the solar lobe including
+    // directional occlusion and colour at the current weather/time.
+    float reflection=clamp(dot(finalSpecular,vec3(.25,.63,.12))*2.4,0.,1.);
+    float wash=siteNoise(q*vec2(17.,3.3)+coatId*.51)-.5;
+    float line=siteNoise(q*vec2(11.,223.)+coatId*.41)-.5;
+    float grit=siteHash(floor(q*vec2(573.,341.)))-.5;
+    float buff=smoothstep(.003,.011+pixel,seam);
+    float edge=(1.-buff)*closeSkin;
+    float chip=edge*smoothstep(.083,.439,.56*grit+.79*line+wash);
+    if(coatId<2.5){
+      // Baked composite, exposed alloy and dark flexible covers.
+      float steel=1.-step(.49,abs(coatId-1.));
+      float woven=step(1.5,coatId);
+      float wear=.11*wash+.119*line*closeSkin+.148*grit*fine;
+      float tooth=sin((q.x+q.y)*633.)*sin((q.x-q.y)*429.);
+      color.rgb*=1.+wear*closeSkin+tooth*.13*woven*fine;
+      color.rgb+=ambient*((.021+.07*graze)+steel*(.053+.17*graze));
+      color.rgb+=vec3(.973,.926,.798)*(reflection*(.067+.142*steel)+edge*(.04+.073*steel));
+      color.rgb=mix(color.rgb,vec3(.47,.464,.427)+ambient*.22,chip*.57);
+    }else if(coatId<3.5){
+      // Coated drop glazing, a thin buried metal film and a laminated rim.
+      float polar=.5+.5*sin(8.1*ray.y+ray.x*.88);
+      vec3 mirror=mix(vec3(.54,.729,.827),vec3(.51,.786,.739),polar);
+      vec3 glazing=vec3(.016,.042,.058)+color.rgb*.23+mirror*ambient*(.22+.47*graze);
+      glazing+=mirror*(.13*bandLight+.09*skyMask+.35*reflection);
+      // A distant horizon is reflected around the curved roof. Oblique
+      // rays catch the inboard panel and traces of the edge-heating film.
+      float cloud=siteNoise(ray.xz*8.+ray.yy*vec2(3.,22.));
+      float horizon=smoothstep(-.03,.021,ray.y-.047*cloud);
+      float rail=smoothstep(.285,.31,q.y)*(1.-smoothstep(.74,.759,q.y));
+      float defrost=step(.907,fract(q.x*127.))*fine;
+      glazing=mix(glazing*vec3(.54,.61,.63),glazing*(.81+.25*cloud),horizon);
+      glazing+=.029*defrost*rail+vec3(.32,.29,.221)*.021*(1.-skyMask);
+      glazing+=min(vec3(.738),finalSpecular*1.112)*mirror;
+      glazing*=1.+(.117*wash+.044*grit*fine)*closeSkin;
+      float seal=1.-smoothstep(.007,.015+pixel,seam);
+      color.rgb=mix(glazing,vec3(.037,.062,.068),seal*.64*closeSkin);
+    }else if(coatId>7.5 && coatId<8.5){
+      float tint=siteNoise(ray.xz*4.+ray.yy*vec2(7.,29.));
+      vec3 smoked=vec3(.028,.026,.023)+color.rgb*.117;
+      smoked+=ambient*vec3(.224,.181,.143)*(.37+.71*graze+.43*tint);
+      smoked+=vec3(.87,.814,.696)*(.12*bandLight+.264*reflection);
+      color.rgb=smoked*(1.+.131*wash+.064*grit*fine);
+    }else{
+      // Sealed marker arrays and the side-firing survey lidar. Keep the
+      // diffuser and bezel visible at close range without aliasing afar.
+      float blue=step(4.5,coatId)*(1.-step(5.5,coatId));
+      float rear=step(5.5,coatId)*(1.-step(6.5,coatId));
+      float pilot=step(6.5,coatId)*(1.-step(7.5,coatId));
+      float indicator=step(8.5,coatId);
+      vec2 response=vec2(0.);
+      #ifdef MOTOR_TRACTION
+        response=motorLights;
+      #endif
+      vec3 lamp=mix(vec3(1.116,.512,.143),vec3(.486,.814,.927),blue);
+      lamp=mix(lamp,vec3(1.079,.141,.051),rear);
+      // The amber lens is an independent circuit on each flank.
+      // Stop lamps respond to deceleration, including the braking ramp.
+      float turnOn=max(0.,sign(componentP.x)*response.x);
+      lamp*=mix(1.,.34+1.19*response.y,rear);
+      lamp*=mix(1.,.11+1.34*turnOn,indicator);
+      float sector=1.-smoothstep(.36,.49+pixel*7.,abs(fract(q.x*12.)-.5));
+      float pulse=.25+.75*exp(-91.*pow(abs(fract(portTime*.941+q.x*.534)-.5),2.));
+      float strip=.74+.24*(.5-.5*cos(6.283*q.y));
+      color.rgb=mix(color.rgb*.31+.018,lamp*strip*mix(1.,pulse,pilot),
+        (.827+.16*sector)*(.76+.24*buff));
+    }
+  }
+#endif
+`
+
+// A camera-independent displacement in ground metres drives both sides.
+const roller = belts
+  .map((role, j) => {
+    const { wheel, axles } = frames[role]
+    return `if(railIndex==${j + 1}) bogie=vec3(${wheel.toFixed(6)},${axles[0].toFixed(6)},${axles.at(-1)!.toFixed(6)});`
+  })
+  .join('\n')
+export const rotateDrive = String.raw`
+  #ifdef MOTOR_TRACTION
+    motorLights=motorDemand.zw;
+  #endif
+  #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+    if (uv.y < -84.) {
+      vec2 centre=vec2(uv.x*4.,-90.-uv.y);
+      float a=positionUpdated.x<0.?-motorDemand.x:motorDemand.y;
+      mat2 spin=mat2(cos(a),sin(a),-sin(a),cos(a));
+      positionUpdated.yz=centre+spin*(positionUpdated.yz-centre);
+      normalUpdated.yz=spin*normalUpdated.yz;
+    } else if (uv.y < -43.) {
+      // Rigid shoe at a station on the closed belt. Transport both the
+      // position and normal from the rest tangent to the rolling tangent.
+      int railIndex=int(uv.x*20.+.5);
+      vec3 bogie=vec3(.5,-1.,1.);
+      ${roller}
+      float r=bogie.x, back=bogie.y, front=bogie.z;
+      float run=front-back, bend=3.14159265*r;
+      float d=-uv.y-52.;
+      float advance=positionUpdated.x<0.?motorPhase.z:motorPhase.w;
+      for(int j=0;j<2;j++){
+        float m=mod(d+(j==0?0.:advance),2.*(run+bend));
+        vec2 center=vec2(0.);
+        float a=0.;
+        if(m<bend) {
+          a=3.14159265+m/r;
+          center=vec2(r,back)+r*vec2(cos(a),sin(a));
+        }else if(m<bend+run){
+          center=vec2(2.*r,back+m-bend);
+        }else if(m<2.*bend+run){
+          a=(m-bend-run)/r;
+          center=vec2(r,front)+r*vec2(cos(a),sin(a));
+        }else{
+          a=3.14159265;
+          center=vec2(0.,front-(m-2.*bend-run));
+        }
+        float b=j==0?-a:a;
+        mat2 rot=mat2(cos(b),sin(b),-sin(b),cos(b));
+        positionUpdated.yz=j==0?rot*(positionUpdated.yz-center):center+rot*positionUpdated.yz;
+        normalUpdated.yz=rot*normalUpdated.yz;
+      }
+    } else if (uv.y < -23.5) {
+      vec2 center=vec2(uv.x * 4., -32.-uv.y);
+      float phase=positionUpdated.x<0.?motorPhase.x:motorPhase.y;
+      mat2 spin=mat2(cos(phase),sin(phase),-sin(phase),cos(phase));
+      positionUpdated.yz=center+spin*(positionUpdated.yz-center);
+      normalUpdated.yz=spin*normalUpdated.yz;
+      // A rigid chassis following a tangent has velocity proportional
+      // to (curvature*z, 1-curvature*x) at a pivot (x,z). Spin first,
+      // then swivel the complete hub about that pivot. Rear stations
+      // countersteer naturally. Tracked chassis use differential drive.
+      if (motorDemand.x>0. && abs(motorDemand.y)>1.e-7) {
+        vec2 pivot=vec2(sign(positionUpdated.x)*motorDemand.x,center.y);
+        float bend=motorDemand.y;
+        float lockTan=${Math.tan(steerLock).toFixed(8)};
+        float t=clamp(pivot.y*bend/max(.01,1.-pivot.x*bend),-lockTan,lockTan);
+        mat2 swivel=mat2(1.,-t,t,1.)*inversesqrt(1.+t*t);
+        positionUpdated.xz=pivot+swivel*(positionUpdated.xz-pivot);
+        normalUpdated.xz=swivel*normalUpdated.xz;
+      }
+    }
+  #endif
+`

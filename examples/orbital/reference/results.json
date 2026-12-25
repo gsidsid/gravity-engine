@@ -1,0 +1,207 @@
+{
+  "windows": [
+    {
+      "receivers": 1,
+      "parkingPeriodS": 878.1018413800907,
+      "depotPeriodS": 1671.597494078255,
+      "maxWaitS": 1849.8309758916928,
+      "medianWaitUniformPhaseS": 924.9154879458464,
+      "fixedPlanMissAfter100msM": 65.21523257538684
+    },
+    {
+      "receivers": 3,
+      "parkingPeriodS": 878.1018413800907,
+      "depotPeriodS": 1671.597494078255,
+      "maxWaitS": 616.6103252972309,
+      "medianWaitUniformPhaseS": 308.30516264861546,
+      "fixedPlanMissAfter100msM": 65.21523257538684
+    },
+    {
+      "receivers": 6,
+      "parkingPeriodS": 878.1018413800907,
+      "depotPeriodS": 1671.597494078255,
+      "maxWaitS": 308.30516264861546,
+      "medianWaitUniformPhaseS": 154.15258132430773,
+      "fixedPlanMissAfter100msM": 65.21523257538684
+    }
+  ],
+  "timing": [
+    {
+      "rate": 1,
+      "serverSeconds": 626.8935082029071,
+      "correctLeadDeg": 44.99042756851526,
+      "missWithOldLeadM": 0
+    },
+    {
+      "rate": 2,
+      "serverSeconds": 313.44675410145356,
+      "correctLeadDeg": 112.49521378425761,
+      "missWithOldLeadM": 213352.3050374016
+    },
+    {
+      "rate": 10,
+      "serverSeconds": 62.68935082029071,
+      "correctLeadDeg": 166.49904275685154,
+      "missWithOldLeadM": 335052.57215350255
+    },
+    {
+      "rate": 100,
+      "serverSeconds": 6.2689350820290715,
+      "correctLeadDeg": 178.64990427568515,
+      "missWithOldLeadM": 353026.43864481454
+    }
+  ],
+  "impulse": [
+    {
+      "drums": 2,
+      "capacityMS": 274.0616820615715,
+      "marginAt261MS": 13.061682061571503,
+      "extraFuelFromCargoKg": 0
+    },
+    {
+      "drums": 3,
+      "capacityMS": 251.0998825892937,
+      "marginAt261MS": -9.900117410706287,
+      "extraFuelFromCargoKg": 5.4792021832738556
+    }
+  ],
+  "naive": {
+    "positionM": [
+      -191842.68610278534,
+      -3657.4170040671315,
+      0
+    ],
+    "velocityMS": [
+      8.82141349374174,
+      -722.1582153100999,
+      0
+    ],
+    "standOffErrorM": 3658.9910377281312,
+    "depotRangeM": 3660.798656563381,
+    "relativeSpeedMS": 8.83394545289699,
+    "propellantKg": 6.766940000000204,
+    "events": [
+      {
+        "id": "injection",
+        "at": 0,
+        "rev": 1,
+        "result": "burned"
+      },
+      {
+        "id": "capture",
+        "at": 622613857,
+        "rev": 2,
+        "result": "burned"
+      }
+    ]
+  },
+  "targeted": {
+    "positionM": [
+      -191950.00133925813,
+      0.002646307903445333,
+      0
+    ],
+    "velocityMS": [
+      -0.000011251476741767907,
+      -721.6878373719921,
+      0
+    ],
+    "standOffErrorM": 0.002965899165884259,
+    "depotRangeM": 49.99866081189999,
+    "relativeSpeedMS": 0.00001128622536437105,
+    "propellantKg": 6.752529999999979,
+    "events": [
+      {
+        "id": "injection",
+        "at": 0,
+        "rev": 1,
+        "result": "burned"
+      },
+      {
+        "id": "capture",
+        "at": 622629272,
+        "rev": 2,
+        "result": "burned"
+      }
+    ]
+  },
+  "overloaded": {
+    "positionM": [
+      -175484.13671127066,
+      -27622.480431654632,
+      0
+    ],
+    "velocityMS": [
+      128.1757771827343,
+      -744.4182983287224,
+      0
+    ],
+    "standOffErrorM": 32157.830757690535,
+    "depotRangeM": 32183.461053297862,
+    "relativeSpeedMS": 130.17566497596425,
+    "propellantKg": 6.752529999999979,
+    "events": [
+      {
+        "id": "injection",
+        "at": 0,
+        "rev": 1,
+        "result": "burned"
+      },
+      {
+        "id": "capture",
+        "at": 622629272,
+        "rev": 2,
+        "result": "burned"
+      }
+    ]
+  },
+  "damaged": {
+    "positionM": [
+      -191952.48446013316,
+      171.10819029722188,
+      0
+    ],
+    "velocityMS": [
+      -1.171261685519653,
+      -640.9857556126818,
+      0
+    ],
+    "standOffErrorM": 171.12622630369535,
+    "depotRangeM": 177.5830490661421,
+    "relativeSpeedMS": 80.71057992225154,
+    "propellantKg": 37.39489000000003,
+    "events": [
+      {
+        "id": "injection",
+        "at": 0,
+        "rev": 1,
+        "result": "burned"
+      },
+      {
+        "id": "intercept",
+        "at": 300000000,
+        "rev": 2,
+        "result": "puncture"
+      },
+      {
+        "id": "capture",
+        "at": 622629272,
+        "rev": 2,
+        "result": "rejected: propellant"
+      }
+    ]
+  },
+  "encounter": {
+    "guardM": 600000,
+    "startM": 1199820.0080998265,
+    "endIfUncheckedM": 1199820.0080998263,
+    "theoreticalDropS": 0.24999062405065411,
+    "safetyDropS": 0.24999046325683594,
+    "dropReason": "possible",
+    "nodes": 37,
+    "afterDropAt1sM": 582002.1219780573,
+    "secondsTo100kmAfterExactDrop": 20.83426658797794,
+    "exitSpeedMS": 12000,
+    "energyChange": 1.4901161193847656e-8
+  }
+}

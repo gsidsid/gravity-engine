@@ -1,0 +1,31 @@
+{
+  "schema": 2,
+  "unit": "m",
+  "basis": "RH +Y up +Z forward",
+  "workshop": "examples/workshop/shipyard.json",
+  "assets": [
+    {
+      "id": "relay-01",
+      "source": "apps/web/public/relay.glb",
+      "credit": {
+        "author": "Gravity Engine",
+        "origin": "apps/web/scripts/pack.mjs",
+        "license": "Local project fixture"
+      },
+      "sockets": [{ "node": "socket.port-a", "outward": "+X", "up": "+Y" }],
+      "fallback": "relay-blue"
+    },
+    {
+      "id": "relay-blue",
+      "source": "apps/web/public/relay.glb",
+      "credit": {
+        "author": "Gravity Engine",
+        "origin": "apps/web/scripts/pack.mjs",
+        "license": "Local project fixture"
+      },
+      "sockets": [{ "node": "socket.port-a", "outward": "+X", "up": "+Y" }],
+      "colors": [{ "material": "foil", "rgba": [0.07, 0.32, 0.73, 1] }],
+      "prune": true
+    }
+  ]
+}

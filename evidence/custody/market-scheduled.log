@@ -1,0 +1,18 @@
+   Compiling gravity-exchange v0.2.0 (./crates/exchange)
+    Finished `release` profile [optimized] target(s) in 53.40s
+     Running unittests src/lib.rs (target/release/deps/gravity_exchange-5186efc40908f8bd)
+
+running 2 tests
+test audit::tests::independent_audit_detects_wrong_receipts_aliases_and_balanced_false_postings ... ok
+test audit::tests::scheduled_only_build_refuses_piloted_state ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests ../../examples/markets/main.rs (target/release/examples/markets-ba53d6bd3a63d575)
+
+running 1 test
+test route_is_reproducible ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+{"receipt": "evidence/progress/checks/exchange-scheduled-1798170406078917000.json", "result": "passed", "elapsed_ms": 54458.54, "passed": 3, "ignored": 0}

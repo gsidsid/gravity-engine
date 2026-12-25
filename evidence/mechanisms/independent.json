@@ -1,0 +1,1620 @@
+{
+  "machine": "arm64",
+  "python": "3.11.13",
+  "numpy": "2.4.4",
+  "scipy": "1.17.1",
+  "executor_sha256": "9ec3bd208b20a1d04ec2ab6f70b88b90dc35f48069e075647bc0cecd757f9acb",
+  "piston": {
+    "1000": {
+      "position_m": 8.17561973510366e-07,
+      "velocity_m_s": 2.0426402691026303e-06,
+      "attitude_rad": 0.00016056960433200138,
+      "spin_rad_s": 0.0037519023918169436,
+      "mass_kg": 3.552713678800501e-15,
+      "work_j": 3.552713678800501e-15,
+      "impulse_ns": 1.8002443845308605e-05,
+      "pump_work_j": 3.095241751793765e-08,
+      "angular_residual_nms": 4.737819988852418e-05,
+      "energy_residual_j": 0.012400431187870709
+    },
+    "2000": {
+      "position_m": 7.367515526587044e-07,
+      "velocity_m_s": 1.8304505748505707e-06,
+      "attitude_rad": 0.0001451024055210781,
+      "spin_rad_s": 0.00339170812600208,
+      "mass_kg": 3.552713678800501e-15,
+      "work_j": 3.552713678800501e-15,
+      "impulse_ns": 1.625750816121987e-05,
+      "pump_work_j": 3.3823980949421184e-08,
+      "angular_residual_nms": 3.599896045181744e-05,
+      "energy_residual_j": 0.011213792350986296
+    },
+    "4000": {
+      "position_m": 3.6626854189507916e-07,
+      "velocity_m_s": 8.971974072813058e-07,
+      "attitude_rad": 7.250693522325744e-05,
+      "spin_rad_s": 0.0016942589380741413,
+      "mass_kg": 3.552713678800501e-15,
+      "work_j": 3.552713678800501e-15,
+      "impulse_ns": 8.126845329256106e-06,
+      "pump_work_j": 1.9535150386218447e-08,
+      "angular_residual_nms": 9.001171184101773e-06,
+      "energy_residual_j": 0.005604650288660196
+    },
+    "8000": {
+      "position_m": 1.826089614681738e-07,
+      "velocity_m_s": 4.442718296942791e-07,
+      "attitude_rad": 3.6242456968864885e-05,
+      "spin_rad_s": 0.0008467265965858736,
+      "mass_kg": 3.552713678800501e-15,
+      "work_j": 3.552713678800501e-15,
+      "impulse_ns": 4.062955863308885e-06,
+      "pump_work_j": 1.0424201946079847e-08,
+      "angular_residual_nms": 2.250461231981404e-06,
+      "energy_residual_j": 0.002801736887477091
+    },
+    "16000": {
+      "position_m": 9.117917266110793e-08,
+      "velocity_m_s": 2.210918000488995e-07,
+      "attitude_rad": 1.8119636086867915e-05,
+      "spin_rad_s": 0.0004232891411746041,
+      "mass_kg": 3.552713678800501e-15,
+      "work_j": 3.552713678800501e-15,
+      "impulse_ns": 2.031491961150606e-06,
+      "pump_work_j": 5.379028777952044e-09,
+      "angular_residual_nms": 5.627460433441831e-07,
+      "energy_residual_j": 0.0014008076682330284
+    }
+  },
+  "latch": {
+    "60": {
+      "position_m": 4.57079062166077e-06,
+      "velocity_m_s": 4.218849547852895e-14,
+      "attitude_rad": 1.7647586806638903e-15,
+      "electronics_nj": 77500000
+    },
+    "120": {
+      "position_m": 4.518581872003935e-06,
+      "velocity_m_s": 4.0412139542107266e-14,
+      "attitude_rad": 1.1185581680706416e-15,
+      "electronics_nj": 77500000
+    },
+    "240": {
+      "position_m": 4.476780623319243e-06,
+      "velocity_m_s": 3.68594044175552e-14,
+      "attitude_rad": 1.1331796704919974e-15,
+      "electronics_nj": 77500000
+    },
+    "1000": {
+      "position_m": 4.412229998806971e-06,
+      "velocity_m_s": 1.554312234475219e-14,
+      "attitude_rad": 9.191078797217363e-16,
+      "electronics_nj": 77500000
+    },
+    "5000": {
+      "position_m": 1.9375000324117764e-06,
+      "velocity_m_s": 9.459100169806334e-14,
+      "attitude_rad": 2.9421505430471277e-15,
+      "electronics_nj": 77500000
+    }
+  },
+  "overload": {
+    "60": {
+      "expected_s": 0.1015282234686316,
+      "observed_us": 101529
+    },
+    "120": {
+      "expected_s": 0.1015282234686316,
+      "observed_us": 101529
+    },
+    "240": {
+      "expected_s": 0.1015282234686316,
+      "observed_us": 101529
+    },
+    "1000": {
+      "expected_s": 0.1015282234686316,
+      "observed_us": 101529
+    },
+    "5000": {
+      "expected_s": 0.1015282234686316,
+      "observed_us": 101529
+    }
+  },
+  "exposure": {
+    "60": {
+      "failure_us": 20000,
+      "thermal_input_nj": "10000000000000",
+      "electronics_nj": 50000000,
+      "peak_error": {
+        "position_m": 8.658936658523242e-05,
+        "velocity_m_s": 2.4868995751603507e-14,
+        "attitude_rad": 2.0741366919782545e-05,
+        "spin_rad_s": 5.684341886080802e-14,
+        "mass_kg": 0.0,
+        "temperature_k": 0.0,
+        "work_j": 9.094947017729282e-13
+      }
+    },
+    "240": {
+      "failure_us": 20000,
+      "thermal_input_nj": "10000000000000",
+      "electronics_nj": 50000000,
+      "peak_error": {
+        "position_m": 8.442707616829193e-05,
+        "velocity_m_s": 3.907985046680551e-14,
+        "attitude_rad": 2.021322192146286e-05,
+        "spin_rad_s": 7.105427357601002e-15,
+        "mass_kg": 0.0,
+        "temperature_k": 0.0,
+        "work_j": 1.0231815394945443e-12
+      }
+    },
+    "1000": {
+      "failure_us": 20000,
+      "thermal_input_nj": "10000000000000",
+      "electronics_nj": 50000000,
+      "peak_error": {
+        "position_m": 8.756572808188423e-05,
+        "velocity_m_s": 4.973799150320701e-14,
+        "attitude_rad": 2.096075808316869e-05,
+        "spin_rad_s": 1.4566126083082054e-13,
+        "mass_kg": 0.0,
+        "temperature_k": 0.0,
+        "work_j": 1.1368683772161603e-13
+      }
+    },
+    "4000": {
+      "failure_us": 20000,
+      "thermal_input_nj": "10000000000000",
+      "electronics_nj": 50000000,
+      "peak_error": {
+        "position_m": 2.2083333272582273e-05,
+        "velocity_m_s": 9.841016890277388e-13,
+        "attitude_rad": 5.288461517573959e-06,
+        "spin_rad_s": 3.517186542012496e-13,
+        "mass_kg": 0.0,
+        "temperature_k": 0.0,
+        "work_j": 2.8421709430404007e-12
+      }
+    },
+    "16000": {
+      "failure_us": 20000,
+      "thermal_input_nj": "10000000000000",
+      "electronics_nj": 50000000,
+      "peak_error": {
+        "position_m": 5.521186488111063e-06,
+        "velocity_m_s": 2.6894042548519792e-12,
+        "attitude_rad": 1.3221999802593701e-06,
+        "spin_rad_s": 8.384404281969182e-13,
+        "mass_kg": 0.0,
+        "temperature_k": 0.0,
+        "work_j": 6.59383658785373e-12
+      }
+    }
+  },
+  "runs": {
+    "latch": {
+      "input_sha256": "1f9327c2e4af1fdf26c690309ba64c2e6cd19bdd1042d35a5faa73c71b67a87d",
+      "output_sha256": "65625d237ad3f971e07c156a319d0df2e5f8d6367f682b3e0114c1f130c79795",
+      "times_ms": [
+        23.73075,
+        18.9525,
+        16.505333999999998
+      ],
+      "median_ms": 18.9525,
+      "steps": 186,
+      "events": [
+        {
+          "id": 1,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "1",
+          "effect": {
+            "started": {
+              "drive": 91,
+              "level_ppm": 500000
+            }
+          }
+        },
+        {
+          "id": 2,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 1,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": true
+            }
+          }
+        },
+        {
+          "id": 3,
+          "at_us": "9007199254750993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "2",
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "release",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                0.02012642330000003,
+                0.006000000000000002,
+                -0.0010000000000000015
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 4,
+          "at_us": "9007199254750993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 3,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": false
+            }
+          }
+        },
+        {
+          "id": 5,
+          "at_us": "9007199254765993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "3",
+          "effect": {
+            "joined": {
+              "joint": 101,
+              "body": 11,
+              "speed_m_s": 0.0,
+              "spin_rad_s": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 6,
+          "at_us": "9007199254765993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 5,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": true
+            }
+          }
+        },
+        {
+          "id": 7,
+          "at_us": "9007199254778993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "4",
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "release",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                0.07703952358999533,
+                0.022799999999999827,
+                -0.003799999999999992
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 8,
+          "at_us": "9007199254778993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 7,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": false
+            }
+          }
+        },
+        {
+          "id": 9,
+          "at_us": "9007199254793993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "5",
+          "effect": {
+            "joined": {
+              "joint": 101,
+              "body": 11,
+              "speed_m_s": 0.0,
+              "spin_rad_s": 1.0531297701160785e-31,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 10,
+          "at_us": "9007199254793993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 9,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": true
+            }
+          }
+        },
+        {
+          "id": 11,
+          "at_us": "9007199254801993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "stopped": {
+              "drive": 91
+            }
+          }
+        },
+        {
+          "id": 12,
+          "at_us": "9007199254801993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 11,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": false
+            }
+          }
+        }
+      ],
+      "audit": {
+        "start": {
+          "mass_kg": 20.0,
+          "momentum_ns": [
+            40.0,
+            12.0,
+            -2.0
+          ],
+          "angular_momentum_nms": [
+            36.4,
+            2.220446049250313e-16,
+            1.3322676295501878e-15
+          ],
+          "kinetic_j": 808.1,
+          "thermal_j": 232000.0,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "current": {
+          "mass_kg": 20.0,
+          "momentum_ns": [
+            41.54999999999969,
+            12.0,
+            -2.0
+          ],
+          "angular_momentum_nms": [
+            36.40000000000003,
+            -0.00456867553999645,
+            -0.027412053239984344
+          ],
+          "kinetic_j": 811.2600625000007,
+          "thermal_j": 232000.0775,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 899922500000,
+          "chamber_nj": 0
+        },
+        "exchange": {
+          "external_work_j": 3.1600624999999867,
+          "external_heat_nj": "0",
+          "external_impulse_ns": [
+            1.550000000000001,
+            8.538152754202351e-19,
+            2.5793732381344513e-19
+          ],
+          "external_moment_nms": [
+            1.279691011212403e-20,
+            -0.004577499999999964,
+            -0.02746499999999978
+          ],
+          "boundary_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "electronics_nj": 77500000,
+          "pump_nj": 0,
+          "stroke_nj": 0,
+          "emitted_j": 0.0,
+          "contact_heat_j": 0.0,
+          "contact_sink_j": 0.0,
+          "pump_heat_j": 0.0,
+          "pump_work_j": 0.0,
+          "stroke_heat_j": 0.0,
+          "stroke_work_j": 0.0,
+          "capture_heat_j": 0.0,
+          "peak_edit_mass_error_kg": 0.0,
+          "peak_edit_momentum_error_ns": 0.0,
+          "peak_edit_angular_error_nms": 2.1365308429598658e-14,
+          "peak_edit_work_error_j": 3.410605131648481e-13
+        },
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          -3.093081346605686e-13,
+          -8.538152754202351e-19,
+          -2.5793732381344513e-19
+        ],
+        "angular_residual_nms": [
+          2.8421696633493896e-14,
+          8.82446000329256e-06,
+          5.2946760014105365e-05
+        ],
+        "heat_residual_j": 1.396983917434369e-11,
+        "energy_residual_j": 1.4646187040945335e-11,
+        "gas_residual_mg": 0,
+        "electrical_residual_nj": 0
+      }
+    },
+    "piston": {
+      "input_sha256": "46b1ed593ff14ac3dea88d5c547fc5884e5261700744866ffd06da115d0e7b52",
+      "output_sha256": "254313b58135544c7c4d4e584648d61aabadd7809e948f22247d3710558829b9",
+      "times_ms": [
+        18.707874999999998,
+        16.720375,
+        17.942792
+      ],
+      "median_ms": 17.942792,
+      "steps": 150,
+      "events": [
+        {
+          "id": 1,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "1",
+          "effect": {
+            "priming": {
+              "joint": 101
+            }
+          }
+        },
+        {
+          "id": 2,
+          "at_us": "9007199254741659",
+          "round": 0,
+          "phase": "arrive",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "transfer": {
+              "body": 11,
+              "datum_shift_m": [
+                0.006572368411578855,
+                3.5009708730066754e-07,
+                -4.429008702748464e-08
+              ],
+              "spin_work_j": 2.7383322920835753,
+              "heat_j": 0.5916677079164248
+            }
+          }
+        },
+        {
+          "id": 3,
+          "at_us": "9007199254741993",
+          "round": 0,
+          "phase": "arrive",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "charged": {
+              "joint": 101,
+              "gas_mg": 250000,
+              "stored_nj": 50000000000
+            }
+          }
+        },
+        {
+          "id": 4,
+          "at_us": "9007199254741993",
+          "round": 0,
+          "phase": "arrive",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "transfer": {
+              "body": 11,
+              "datum_shift_m": [
+                0.0032960526208904322,
+                2.633722673329898e-07,
+                -3.311108595952704e-08
+              ],
+              "spin_work_j": 1.3799700501665153,
+              "heat_j": 0.29002994983348485
+            }
+          }
+        },
+        {
+          "id": 5,
+          "at_us": "9007199254745993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "2",
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "release",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                0.019829111935597554,
+                0.10718635762833637,
+                0.04567371650320344
+              ],
+              "impulse_on_second_ns": [
+                23.19231155683664,
+                0.009242412699639995,
+                -0.0011170314188382667
+              ],
+              "work_j": 31.999999999999993,
+              "heat_j": 18.000000000000007
+            }
+          }
+        },
+        {
+          "id": 6,
+          "at_us": "9007199254745993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "3",
+          "effect": {
+            "priming": {
+              "joint": 101
+            }
+          }
+        },
+        {
+          "id": 7,
+          "at_us": "9007199254746655",
+          "round": 0,
+          "phase": "arrive",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "waiting": {
+              "joint": 101,
+              "reason": "missing_supply"
+            }
+          }
+        },
+        {
+          "id": 8,
+          "at_us": "9007199254748993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "4",
+          "effect": {
+            "refused": {
+              "reason": "misaligned"
+            }
+          }
+        }
+      ],
+      "audit": {
+        "start": {
+          "mass_kg": 38.0,
+          "momentum_ns": [
+            76.0,
+            22.8,
+            -3.8000000000000003
+          ],
+          "angular_momentum_nms": [
+            56.3895,
+            0.9486543684210524,
+            6.211017614035088
+          ],
+          "kinetic_j": 928.9603089764034,
+          "thermal_j": 232000.0,
+          "gas_mg": 1000000,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "current": {
+          "mass_kg": 38.0,
+          "momentum_ns": [
+            76.00000000000001,
+            22.8,
+            -3.7999999999999994
+          ],
+          "angular_momentum_nms": [
+            56.38949954969324,
+            0.9486973548845508,
+            6.211037530234635
+          ],
+          "kinetic_j": 965.0662108874646,
+          "thermal_j": 232018.88169765775,
+          "gas_mg": 750000,
+          "chamber_mg": 0,
+          "spent_mg": 250000,
+          "bus_nj": 845000000000,
+          "chamber_nj": 0
+        },
+        "exchange": {
+          "external_work_j": 0.0,
+          "external_heat_nj": "0",
+          "external_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "external_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "electronics_nj": 0,
+          "pump_nj": 5000000000,
+          "stroke_nj": 50000000000,
+          "emitted_j": 0.0,
+          "contact_heat_j": 0.0,
+          "contact_sink_j": 0.0,
+          "pump_heat_j": 0.8816976577499096,
+          "pump_work_j": 4.11830234225009,
+          "stroke_heat_j": 18.000000000000007,
+          "stroke_work_j": 31.999999999999993,
+          "capture_heat_j": 0.0,
+          "peak_edit_mass_error_kg": 0.0,
+          "peak_edit_momentum_error_ns": 1.4238583238573986e-14,
+          "peak_edit_angular_error_nms": 7.105427357601002e-15,
+          "peak_edit_work_error_j": 1.942890293094024e-13
+        },
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          1.4210854715202004e-14,
+          0.0,
+          8.881784197001252e-16
+        ],
+        "angular_residual_nms": [
+          -4.503067572159125e-07,
+          4.298646349831792e-05,
+          1.9916199547331814e-05
+        ],
+        "heat_residual_j": 1.0018652574217413e-12,
+        "energy_residual_j": -0.012400431187870709,
+        "gas_residual_mg": 0,
+        "electrical_residual_nj": 0
+      }
+    },
+    "overload": {
+      "input_sha256": "a4880576c492f5e1a8227f54790395b46536b3d903dc449f8bdae556d886d561",
+      "output_sha256": "475bdf2dab91284e4b43084393492ec802ca1d3ea663f7eb19b3e634d4b81aac",
+      "times_ms": [
+        14.884832999999999,
+        17.978624999999997,
+        18.972666999999998
+      ],
+      "median_ms": 17.978624999999997,
+      "steps": 226,
+      "events": [
+        {
+          "id": 1,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "1",
+          "effect": {
+            "started": {
+              "drive": 91,
+              "level_ppm": 1000000
+            }
+          }
+        },
+        {
+          "id": 2,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 1,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": true
+            }
+          }
+        },
+        {
+          "id": 3,
+          "at_us": "9007199254842522",
+          "round": 0,
+          "phase": "consequences",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "overload": {
+              "joint": 101,
+              "load": {
+                "force_n": 215.00035666583872,
+                "torque_nm": 149.99999999999997,
+                "impulse_ns": 0.0,
+                "moment_nms": 0.0
+              }
+            }
+          }
+        },
+        {
+          "id": 4,
+          "at_us": "9007199254842522",
+          "round": 0,
+          "phase": "consequences",
+          "parent": 3,
+          "order": null,
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "overload",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                1.1102230246251565e-16,
+                -1.942890293094024e-16,
+                0.0
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 5,
+          "at_us": "9007199254842522",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 4,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": false
+            }
+          }
+        },
+        {
+          "id": 6,
+          "at_us": "9007199254940993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "stopped": {
+              "drive": 91
+            }
+          }
+        }
+      ],
+      "audit": {
+        "start": {
+          "mass_kg": 20.0,
+          "momentum_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "angular_momentum_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "kinetic_j": 0.0,
+          "thermal_j": 232000.0,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "current": {
+          "mass_kg": 20.0,
+          "momentum_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "angular_momentum_nms": [
+            0.0,
+            0.0,
+            30.458699999999208
+          ],
+          "kinetic_j": 52.315737162969725,
+          "thermal_j": 232000.2538225,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 899746177500,
+          "chamber_nj": 0
+        },
+        "exchange": {
+          "external_work_j": 52.31573716296997,
+          "external_heat_nj": "0",
+          "external_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "external_moment_nms": [
+            0.0,
+            0.0,
+            30.45870000000005
+          ],
+          "boundary_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "electronics_nj": 253822500,
+          "pump_nj": 0,
+          "stroke_nj": 0,
+          "emitted_j": 0.0,
+          "contact_heat_j": 0.0,
+          "contact_sink_j": 0.0,
+          "pump_heat_j": 0.0,
+          "pump_work_j": 0.0,
+          "stroke_heat_j": 0.0,
+          "stroke_work_j": 0.0,
+          "capture_heat_j": 0.0,
+          "peak_edit_mass_error_kg": 0.0,
+          "peak_edit_momentum_error_ns": 0.0,
+          "peak_edit_angular_error_nms": 0.0,
+          "peak_edit_work_error_j": 0.0
+        },
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angular_residual_nms": [
+          0.0,
+          0.0,
+          -8.419931418757187e-13
+        ],
+        "heat_residual_j": 2.5704438577633937e-12,
+        "energy_residual_j": 2.3288593276049596e-12,
+        "gas_residual_mg": 0,
+        "electrical_residual_nj": 0
+      }
+    },
+    "impact": {
+      "input_sha256": "3cb8a7822aa6e43e0eb0c87708db386ebfd5ef7663f2c4f2f3a99e29f809d4b9",
+      "output_sha256": "25f2566031f6d143ef2423a64c2a002417d96a082d17d629228f9ca8f09eb6b9",
+      "times_ms": [
+        29.171916999999997,
+        39.936499999999995,
+        32.258790999999995
+      ],
+      "median_ms": 32.258790999999995,
+      "steps": 163,
+      "events": [
+        {
+          "id": 1,
+          "at_us": "9007199254840994",
+          "round": 0,
+          "phase": "contact",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "touch": {
+              "members": [
+                22,
+                50
+              ],
+              "point_m": [
+                0.4000006242610802,
+                -0.24999999999992312,
+                -0.2500000000000372
+              ],
+              "normal": [
+                1.0,
+                0.0,
+                -2.524354896707238e-29
+              ],
+              "closing_m_s": 5.0,
+              "impulse_ns": 50.0000030737385,
+              "heat_j": 124.99999999999807
+            }
+          }
+        },
+        {
+          "id": 2,
+          "at_us": "9007199254840994",
+          "round": 0,
+          "phase": "consequences",
+          "parent": 1,
+          "order": null,
+          "effect": {
+            "failure": {
+              "member": 22,
+              "cause": "energy_limit",
+              "damage_j": 124.99999999999807,
+              "core_k": 290.3125,
+              "effect": "fracture"
+            }
+          }
+        },
+        {
+          "id": 3,
+          "at_us": "9007199254840994",
+          "round": 0,
+          "phase": "consequences",
+          "parent": 2,
+          "order": null,
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "fracture",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                -0.29999875147769867,
+                3.39317012430367e-13,
+                9.473478002626194e-14
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 4,
+          "at_us": "9007199254842993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "1",
+          "effect": {
+            "started": {
+              "drive": 91,
+              "level_ppm": 1000000
+            }
+          }
+        },
+        {
+          "id": 5,
+          "at_us": "9007199254847993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "stopped": {
+              "drive": 91
+            }
+          }
+        },
+        {
+          "id": 6,
+          "at_us": "9007199254852993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "2",
+          "effect": {
+            "refused": {
+              "reason": "failed"
+            }
+          }
+        }
+      ],
+      "audit": {
+        "start": {
+          "mass_kg": 10.0,
+          "momentum_ns": [
+            50.0,
+            0.0,
+            0.0
+          ],
+          "angular_momentum_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "kinetic_j": 125.0,
+          "thermal_j": 232000.0,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "current": {
+          "mass_kg": 10.0,
+          "momentum_ns": [
+            -3.0737385048329458e-06,
+            4.5242159665699265e-06,
+            1.263133372835303e-06
+          ],
+          "angular_momentum_nms": [
+            3.9557877697799976e-08,
+            8.371335968353617e-07,
+            -2.482573740888117e-06
+          ],
+          "kinetic_j": 1.9275779341011663e-12,
+          "thermal_j": 232125.0,
+          "gas_mg": 0,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "exchange": {
+          "external_work_j": 0.0,
+          "external_heat_nj": "0",
+          "external_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "external_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_impulse_ns": [
+            -50.00000307373851,
+            4.5242159665699265e-06,
+            1.263133372835303e-06
+          ],
+          "boundary_moment_nms": [
+            3.9557877697799804e-08,
+            8.371335968353715e-07,
+            -2.4825737408881528e-06
+          ],
+          "electronics_nj": 0,
+          "pump_nj": 0,
+          "stroke_nj": 0,
+          "emitted_j": 0.0,
+          "contact_heat_j": 124.99999999999807,
+          "contact_sink_j": 1.0097419586828951e-28,
+          "pump_heat_j": 0.0,
+          "pump_work_j": 0.0,
+          "stroke_heat_j": 0.0,
+          "stroke_work_j": 0.0,
+          "capture_heat_j": 0.0,
+          "peak_edit_mass_error_kg": 0.0,
+          "peak_edit_momentum_error_ns": 0.0,
+          "peak_edit_angular_error_nms": 4.365507887384641e-22,
+          "peak_edit_work_error_j": 4.0389678347315804e-28
+        },
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          7.105427357601002e-15,
+          0.0,
+          0.0
+        ],
+        "angular_residual_nms": [
+          1.7205356741102976e-22,
+          -9.846758011831241e-21,
+          3.5575383784680614e-20
+        ],
+        "heat_residual_j": 1.9326762412674725e-12,
+        "energy_residual_j": 1.9326762412674725e-12,
+        "gas_residual_mg": 0,
+        "electrical_residual_nj": 0
+      }
+    },
+    "exposure": {
+      "input_sha256": "5c5d5be66d5a723f105973f2cc4066aeaf9ab41c98c25b13c0c3cc9b1d08669b",
+      "output_sha256": "a1efdaa732c91add27239b3f9b4435950a51502cad857de2dff9d6f60d99be0e",
+      "times_ms": [
+        43.583124999999995,
+        18.426292,
+        29.087415999999997
+      ],
+      "median_ms": 29.087415999999997,
+      "steps": 120,
+      "events": [
+        {
+          "id": 1,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": "1",
+          "effect": {
+            "started": {
+              "drive": 91,
+              "level_ppm": 500000
+            }
+          }
+        },
+        {
+          "id": 2,
+          "at_us": "9007199254740993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 1,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": true
+            }
+          }
+        },
+        {
+          "id": 3,
+          "at_us": "9007199254760993",
+          "round": 0,
+          "phase": "consequences",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "failure": {
+              "member": 22,
+              "cause": "core_limit",
+              "damage_j": 0.0,
+              "core_k": 300.0,
+              "effect": "fracture"
+            }
+          }
+        },
+        {
+          "id": 4,
+          "at_us": "9007199254760993",
+          "round": 0,
+          "phase": "consequences",
+          "parent": 3,
+          "order": null,
+          "effect": {
+            "split": {
+              "joint": 101,
+              "cause": "fracture",
+              "children": [
+                11,
+                22
+              ],
+              "point_m": [
+                -0.2016866506333327,
+                0.0,
+                0.0
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 5,
+          "at_us": "9007199254760993",
+          "round": 0,
+          "phase": "consequences",
+          "parent": 3,
+          "order": null,
+          "effect": {
+            "split": {
+              "joint": 102,
+              "cause": "fracture",
+              "children": [
+                22,
+                33
+              ],
+              "point_m": [
+                0.9983133493666673,
+                0.0,
+                0.0
+              ],
+              "impulse_on_second_ns": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "work_j": 0.0,
+              "heat_j": 0.0
+            }
+          }
+        },
+        {
+          "id": 6,
+          "at_us": "9007199254760993",
+          "round": 0,
+          "phase": "settlement",
+          "parent": 5,
+          "order": null,
+          "effect": {
+            "supplied": {
+              "drive": 91,
+              "on": false
+            }
+          }
+        },
+        {
+          "id": 7,
+          "at_us": "9007199254840993",
+          "round": 0,
+          "phase": "orders",
+          "parent": null,
+          "order": null,
+          "effect": {
+            "stopped": {
+              "drive": 91
+            }
+          }
+        }
+      ],
+      "audit": {
+        "start": {
+          "mass_kg": 30.0,
+          "momentum_ns": [
+            600.0,
+            0.0,
+            0.0
+          ],
+          "angular_momentum_nms": [
+            26.0,
+            0.0,
+            0.0
+          ],
+          "kinetic_j": 6260.0,
+          "thermal_j": 348000.0,
+          "gas_mg": 1000000,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 900000000000,
+          "chamber_nj": 0
+        },
+        "current": {
+          "mass_kg": 30.0,
+          "momentum_ns": [
+            585.9999999999994,
+            0.0,
+            0.0
+          ],
+          "angular_momentum_nms": [
+            26.09999999999999,
+            0.0,
+            0.0
+          ],
+          "kinetic_j": 5985.78628205127,
+          "thermal_j": 358000.05000000005,
+          "gas_mg": 1000000,
+          "chamber_mg": 0,
+          "spent_mg": 0,
+          "bus_nj": 899950000000,
+          "chamber_nj": 0
+        },
+        "exchange": {
+          "external_work_j": -274.21371794871766,
+          "external_heat_nj": "10000000000000",
+          "external_impulse_ns": [
+            -14.0,
+            0.0,
+            0.0
+          ],
+          "external_moment_nms": [
+            0.10000000000000003,
+            0.0,
+            0.0
+          ],
+          "boundary_impulse_ns": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boundary_moment_nms": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "electronics_nj": 50000000,
+          "pump_nj": 0,
+          "stroke_nj": 0,
+          "emitted_j": 0.0,
+          "contact_heat_j": 0.0,
+          "contact_sink_j": 0.0,
+          "pump_heat_j": 0.0,
+          "pump_work_j": 0.0,
+          "stroke_heat_j": 0.0,
+          "stroke_work_j": 0.0,
+          "capture_heat_j": 0.0,
+          "peak_edit_mass_error_kg": 0.0,
+          "peak_edit_momentum_error_ns": 0.0,
+          "peak_edit_angular_error_nms": 0.0,
+          "peak_edit_work_error_j": 0.0
+        },
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          -5.684341886080801e-13,
+          0.0,
+          0.0
+        ],
+        "angular_residual_nms": [
+          -9.270362255620057e-15,
+          0.0,
+          0.0
+        ],
+        "heat_residual_j": 4.729372449219227e-11,
+        "energy_residual_j": 3.5652189533941225e-11,
+        "gas_residual_mg": 0,
+        "electrical_residual_nj": 0
+      }
+    }
+  },
+  "rapid_switches": {
+    "input_sha256": "164bc59b196ba6247a7fb49ca22fbe3c00248e58a1e1e1194909f7ec49b8c4d1",
+    "output_sha256": "552acb021749eecfb8817f48bb41212cb5cdc9f288ec6079e0ddba4bbf911878",
+    "times_ms": [
+      399.046833,
+      43.409667,
+      61.310167
+    ],
+    "median_ms": 61.310167,
+    "cycles": 80,
+    "spin_rad_s": 95.0,
+    "cadence_hz": 10000,
+    "peak_position_error_m": 3.552944282653678e-15,
+    "peak_speed_error_m_s": 2.858824288409778e-15,
+    "peak_angle_error_rad": 1.3204935483455444e-14,
+    "peak_spin_error_rad_s": 8.100187192156416e-13,
+    "energy_residual_j": 0.0,
+    "audit": {
+      "external_work_j": 0.0,
+      "external_heat_nj": "0",
+      "external_impulse_ns": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "external_moment_nms": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "boundary_impulse_ns": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "boundary_moment_nms": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "electronics_nj": 0,
+      "pump_nj": 0,
+      "stroke_nj": 0,
+      "emitted_j": 0.0,
+      "contact_heat_j": 0.0,
+      "contact_sink_j": 0.0,
+      "pump_heat_j": 0.0,
+      "pump_work_j": 0.0,
+      "stroke_heat_j": 0.0,
+      "stroke_work_j": 0.0,
+      "capture_heat_j": 5.4569682106375694e-11,
+      "peak_edit_mass_error_kg": 0.0,
+      "peak_edit_momentum_error_ns": 3.552713678800501e-15,
+      "peak_edit_angular_error_nms": 1.1369457913835975e-13,
+      "peak_edit_work_error_j": 7.275957614183426e-12
+    }
+  },
+  "tree": {
+    "input_sha256": "78bf01a26909d89842f256261e8635ecdebeba4a31c6a8ca6a9443a838a34ec6",
+    "output_sha256": "2228dae3deaecb06c2d605ccfa6c39e26fad5488516fa3d51359ffe852275611",
+    "times_ms": [
+      46.005292,
+      53.022124999999996,
+      49.056916
+    ],
+    "median_ms": 49.056916,
+    "members": 64,
+    "edits": 30,
+    "body_counts": [
+      16,
+      1
+    ],
+    "peak_errors": {
+      "peak_edit_mass_error_kg": 1.1368683772161603e-13,
+      "peak_edit_momentum_error_ns": 1.5252689837551246e-12,
+      "peak_edit_angular_error_nms": 1.0394110247826645e-07,
+      "peak_edit_work_error_j": 1.582520781084895e-08
+    }
+  },
+  "active_groups": {
+    "input_sha256": "8651c6691a3d34947f3ae3cbfe423c0dd0e83be4a3567c434fe8f5e315fcfa0e",
+    "output_sha256": "8d1c5b7376de11ff0ef16551141be14010ab985599c92a100ab581857165c586",
+    "times_ms": [
+      425.661292,
+      392.671625,
+      378.129459
+    ],
+    "median_ms": 392.671625,
+    "groups": 32,
+    "peak_independent_bodies": 64,
+    "simulated_s": 1,
+    "events": 256,
+    "steps": 120,
+    "peak_position_error_m": 0.0015625000049994675,
+    "peak_speed_error_m_s": 2.220446049250313e-16,
+    "electronics_nj": 48000000000
+  },
+  "impact_iterations": {
+    "extra=0,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.096481598141551,
+      "lateral_ns": 1.9183630160627798,
+      "energy_residual_j": 1.0700773600547109e-10,
+      "heat_j": 124.2670529107734
+    },
+    "extra=4,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.0958200143940644,
+      "lateral_ns": 1.9180333765350932,
+      "energy_residual_j": 4.60858018414001e-11,
+      "heat_j": 124.26734915454406
+    },
+    "extra=8,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.0956042630574956,
+      "lateral_ns": 1.917923704412727,
+      "energy_residual_j": 4.988010005035903e-11,
+      "heat_j": 124.26744636092002
+    },
+    "extra=12,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.095494379021666,
+      "lateral_ns": 1.9178688024023527,
+      "energy_residual_j": 3.8127723200886976e-11,
+      "heat_j": 124.2674956018029
+    },
+    "extra=16,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.095397908274734,
+      "lateral_ns": 1.917834760175902,
+      "energy_residual_j": 3.75734998669941e-11,
+      "heat_j": 124.26753489028994
+    },
+    "extra=32,pgs=1": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.095311159456706,
+      "lateral_ns": 1.917777305963947,
+      "energy_residual_j": 2.007993771258043e-11,
+      "heat_j": 124.26757769051902
+    },
+    "extra=0,pgs=2": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.0964826378946952,
+      "lateral_ns": 1.9183622291584008,
+      "energy_residual_j": 9.78701564235962e-11,
+      "heat_j": 124.2670527659145
+    },
+    "extra=0,pgs=4": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 0.11091123026145766,
+      "lateral_ns": 0.2857408088497272,
+      "energy_residual_j": 1.2640678220663157e-12,
+      "heat_j": 124.99380539538232
+    },
+    "extra=0,pgs=8": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 0.012008555504735341,
+      "lateral_ns": 0.008595345824728111,
+      "energy_residual_j": 1.1795009413617663e-11,
+      "heat_j": 124.99998776452864
+    },
+    "extra=0,pgs=16": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 3.0737385117163285e-06,
+      "lateral_ns": 4.697237063395517e-06,
+      "energy_residual_j": 1.9326762412674725e-12,
+      "heat_j": 124.99999999999807
+    },
+    "extra=0,pgs=32": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 0.0,
+      "lateral_ns": 9.550374530344128e-11,
+      "energy_residual_j": 1.4210854715202004e-14,
+      "heat_j": 124.99999999999999
+    },
+    "extra=0,pgs=64": {
+      "time_error_us": 0.9999999999871223,
+      "normal_error_ns": 0.0,
+      "lateral_ns": 9.550358084865583e-11,
+      "energy_residual_j": 0.0,
+      "heat_j": 125.0
+    }
+  }
+}

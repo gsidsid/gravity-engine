@@ -1,0 +1,75 @@
+syntax = "proto3";
+package gravity.orbit.v1;
+import "flight.v1.proto";
+
+// Flight is one replaceable feature. The frozen burn contract is shared with
+// the independent flight corpus. The session supplies all admission metadata.
+message Schedule { string plan = 1; repeated gravity.flight.v1.Burn burns = 2; }
+message Donation {
+  uint64 recipient = 1;
+  uint64 recipient_epoch = 2;
+  uint64 amount_mg = 3;
+}
+message Action {
+  oneof operation {
+    Schedule arm = 1;
+    string cancel = 2;
+    bool takeover = 3;
+    bool open_feed = 4;
+    Donation donate = 5;
+  }
+}
+message Manual {
+  optional uint32 throttle_ppm = 1;
+  gravity.flight.v1.Vec3 inertial_axis = 2;
+}
+message OwnShip {
+  uint64 subject = 1;
+  uint64 owner_epoch = 2;
+  uint64 config = 3;
+  string frame = 4;
+  gravity.flight.v1.Vec3 position_m = 5;
+  gravity.flight.v1.Vec3 velocity_m_s = 6;
+  double mass_kg = 7;
+  uint64 fuel_mg = 8;
+  uint64 spent_mg = 9;
+  bool feed_open = 10;
+  bool burning = 11;
+  bool planned = 12;
+  string engine = 13;
+  uint64 trajectory_revision = 14;
+  int64 observed_us = 15;
+  int64 valid_until_us = 16;
+  bool contact_limit = 17;
+  // Version-pinned private prediction cut for the owner's Rust worker.
+  bytes prediction_v1 = 18;
+  optional int64 manual_deadline_us = 19;
+}
+message Measurement {
+  uint64 handle = 1;
+  gravity.flight.v1.Vec3 position_m = 2;
+  gravity.flight.v1.Vec3 velocity_m_s = 3;
+  double flux_w_m2 = 4;
+  int64 observed_us = 5;
+  int64 valid_until_us = 6;
+  string frame = 7;
+  double uncertainty_m = 8;
+}
+message ServiceLink {
+  uint64 subject = 1;
+  uint64 owner_epoch = 2;
+  uint64 config = 3;
+  bool open = 4;
+}
+message Engineering {
+  repeated double orientation_xyzw = 1;
+  gravity.flight.v1.Vec3 spin_rad_s = 2;
+  uint32 members = 3;
+  bool constrained = 4;
+  bool failed = 5;
+  double peak_core_k = 6;
+  uint64 spent_mj = 7;
+  optional int64 last_contact_us = 8;
+  repeated double skin_k = 9;
+  repeated double core_k = 10;
+}

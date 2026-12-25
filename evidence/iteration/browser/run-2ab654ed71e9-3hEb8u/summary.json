@@ -1,0 +1,3592 @@
+{
+  "format": 1,
+  "command": "node tools/iteration/browser.mjs",
+  "source_revision": "2ab654ed71e9a947f8c955201fd1fccfa8d947f6968045e02069925d647ff375",
+  "scope": "six browser cells",
+  "started": "2026-12-25T03:39:05.807Z",
+  "machine": {
+    "cpu": "Apple M2",
+    "logical_cores": 8,
+    "ram": 17179869184,
+    "os": "25.6.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "settings": {
+    "count_per_path_per_worker": 50,
+    "workloads": [
+      "projection",
+      "camera"
+    ],
+    "budgets": {
+      "projection": 2000,
+      "camera": 3000
+    },
+    "chromium_processes": 1,
+    "fixture": "projection/yard-lantern@1",
+    "clock_us": "9007199254740993",
+    "seed": 34439,
+    "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2",
+    "node": "v24.16.0",
+    "worktree": "private copies of the tested closure and full generated unrelated population",
+    "pressure": "one or three concurrent Vite processes, other machine activity uncontrolled",
+    "measurement": "source write to revision check and assertion, then receipt and workload checks",
+    "bytes": "Node readFile/writeFile for paths within each tree, Vite HTTP body and GPU readback separately"
+  },
+  "cells": [
+    {
+      "code": "1w-0x",
+      "width": 1,
+      "factor": 0,
+      "before": {
+        "free_bytes": 182255616,
+        "load_1_5_15_min": [
+          5.29150390625,
+          6.58056640625,
+          6.99560546875
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 20.561874999999986,
+          "volume": {
+            "format": 1,
+            "factor": 0,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 0,
+              "assets": 0,
+              "groups": 0
+            },
+            "definitions": 0,
+            "asset_references": 0,
+            "test_groups": 0,
+            "dormant_objects": 0,
+            "files": 2,
+            "bytes": 16384,
+            "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "catalog_bytes": 0,
+            "world_bytes": 8192,
+            "index_bytes": 8192,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 0,
+            "indexed_bytes": 0,
+            "index_ms": 0.62,
+            "generate_ms": 3.179,
+            "setup_ms": 4.449
+          },
+          "setup_ms": 125.82608300000004,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "b796665e-4847-4e41-abbe-1fd84b57d409",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 277.118708,
+            "server_ms": 45.452833,
+            "initial_ms": 576.3218330000001,
+            "reference_ms": 116.32841699999994,
+            "warmup_ms": 421.74641700000006,
+            "setup_ms": 1756.5661659999998,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15351712
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10070.947,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 396937,
+            "system": 133708
+          },
+          "peak_rss_kib": 365552,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15353396
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 56,
+              "JSHeapUsedSize": 17254696
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 35,
+              "JSHeapUsedSize": 13697528
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 99.162,
+                "p95": 101.267,
+                "max": 115.2
+              },
+              "total_ms": {
+                "p50": 99.423,
+                "p95": 103.177,
+                "max": 115.481
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.336,
+                "watch_ms": 96.164,
+                "transform_ms": 2.608,
+                "browser_ms": 0.5,
+                "reply_ms": 101.018
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 368459776
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 100.743,
+                "p95": 104.74,
+                "max": 107.408
+              },
+              "total_ms": {
+                "p50": 100.994,
+                "p95": 105.243,
+                "max": 107.951
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.294,
+                "watch_ms": 96.469,
+                "transform_ms": 1.976,
+                "browser_ms": 3.1,
+                "reply_ms": 104.201
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 368902144
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 1802.8676250000003,
+      "warm_wall_ms": 10071.230625,
+      "after": {
+        "free_bytes": 438353920,
+        "load_1_5_15_min": [
+          5.1591796875,
+          6.48681640625,
+          6.95458984375
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 99.162,
+            "p95": 101.267,
+            "max": 115.2
+          },
+          "total_ms": {
+            "p50": 99.423,
+            "p95": 103.177,
+            "max": 115.481
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.336,
+            "watch_ms": 96.164,
+            "transform_ms": 2.608,
+            "browser_ms": 0.5,
+            "reply_ms": 101.018
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 49480,
+          "write_bytes": 24740,
+          "http_requests": 50,
+          "http_bytes": 87336,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 368459776
+        },
+        "camera": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 100.743,
+            "p95": 104.74,
+            "max": 107.408
+          },
+          "total_ms": {
+            "p50": 100.994,
+            "p95": 105.243,
+            "max": 107.951
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.294,
+            "watch_ms": 96.469,
+            "transform_ms": 1.976,
+            "browser_ms": 3.1,
+            "reply_ms": 104.201
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 23426,
+          "write_bytes": 11713,
+          "http_requests": 50,
+          "http_bytes": 42153,
+          "gpu_readback_bytes": 19660800,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 368902144
+        }
+      }
+    },
+    {
+      "code": "3w-10x",
+      "width": 3,
+      "factor": 10,
+      "before": {
+        "free_bytes": 454131712,
+        "load_1_5_15_min": [
+          5.1591796875,
+          6.48681640625,
+          6.95458984375
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 6.007458000000042,
+          "volume": {
+            "format": 1,
+            "factor": 10,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 100000,
+              "assets": 10000,
+              "groups": 1000
+            },
+            "definitions": 100000,
+            "asset_references": 10000,
+            "test_groups": 1000,
+            "dormant_objects": 50000,
+            "files": 2102,
+            "bytes": 26328413,
+            "source_sha256": "6e9aa8133bfb91519cb865d117c4b4202c2d328b5b8c927897f059578855004a",
+            "catalog_bytes": 12799325,
+            "world_bytes": 6029312,
+            "index_bytes": 7499776,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 2100,
+            "indexed_bytes": 12799325,
+            "index_ms": 431.929,
+            "generate_ms": 807.516,
+            "setup_ms": 1243.613
+          },
+          "setup_ms": 1323.0036659999987,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "fa5e2616-0f5c-4473-a562-b63074dea217",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 350.713375,
+            "server_ms": 36.813417000000015,
+            "initial_ms": 1209.932166,
+            "reference_ms": 258.50766699999986,
+            "warmup_ms": 337.06658300000026,
+            "setup_ms": 3163.4305000000004,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15438144
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10143.683,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 389519,
+            "system": 167846
+          },
+          "peak_rss_kib": 368000,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15439828
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 57,
+              "JSHeapUsedSize": 17299904
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 36,
+              "JSHeapUsedSize": 13452080
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.472,
+                "p95": 104.267,
+                "max": 259.124
+              },
+              "total_ms": {
+                "p50": 99.043,
+                "p95": 104.904,
+                "max": 259.501
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.363,
+                "watch_ms": 95.946,
+                "transform_ms": 3.26,
+                "browser_ms": 0.5,
+                "reply_ms": 103.873
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 341786624
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.302,
+                "p95": 104.254,
+                "max": 108.818
+              },
+              "total_ms": {
+                "p50": 101.573,
+                "p95": 104.402,
+                "max": 109.672
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.471,
+                "watch_ms": 95.379,
+                "transform_ms": 2.628,
+                "browser_ms": 5,
+                "reply_ms": 103.872
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 340852736
+            }
+          }
+        },
+        {
+          "lane": 1,
+          "clone_ms": 5.362166999999317,
+          "volume": {
+            "format": 1,
+            "factor": 10,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 100000,
+              "assets": 10000,
+              "groups": 1000
+            },
+            "definitions": 100000,
+            "asset_references": 10000,
+            "test_groups": 1000,
+            "dormant_objects": 50000,
+            "files": 2102,
+            "bytes": 26328413,
+            "source_sha256": "6e9aa8133bfb91519cb865d117c4b4202c2d328b5b8c927897f059578855004a",
+            "catalog_bytes": 12799325,
+            "world_bytes": 6029312,
+            "index_bytes": 7499776,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 2100,
+            "indexed_bytes": 12799325,
+            "index_ms": 434.551,
+            "generate_ms": 835.44,
+            "setup_ms": 1274.043
+          },
+          "setup_ms": 1343.4315829999978,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "1ea38181-55f0-413d-925e-311d5a4e4138",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 363.155583,
+            "server_ms": 49.61958400000003,
+            "initial_ms": 1160.6097909999999,
+            "reference_ms": 213.79425000000037,
+            "warmup_ms": 431.11345900000015,
+            "setup_ms": 3164.8007500000003,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15493804
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10143.248,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 387437,
+            "system": 166821
+          },
+          "peak_rss_kib": 358528,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15493804
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 58,
+              "JSHeapUsedSize": 17620612
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 37,
+              "JSHeapUsedSize": 14042972
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.873,
+                "p95": 103.147,
+                "max": 105.04
+              },
+              "total_ms": {
+                "p50": 99.407,
+                "p95": 103.412,
+                "max": 105.907
+              },
+              "stages_p95_ms": {
+                "save_ms": 1.037,
+                "watch_ms": 94.66,
+                "transform_ms": 2.836,
+                "browser_ms": 0.4,
+                "reply_ms": 102.881
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 338460672
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.136,
+                "p95": 104.21,
+                "max": 262.269
+              },
+              "total_ms": {
+                "p50": 101.313,
+                "p95": 104.412,
+                "max": 262.546
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.388,
+                "watch_ms": 95.417,
+                "transform_ms": 2.931,
+                "browser_ms": 3.9,
+                "reply_ms": 103.592
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 339361792
+            }
+          }
+        },
+        {
+          "lane": 2,
+          "clone_ms": 9.941291999999521,
+          "volume": {
+            "format": 1,
+            "factor": 10,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 100000,
+              "assets": 10000,
+              "groups": 1000
+            },
+            "definitions": 100000,
+            "asset_references": 10000,
+            "test_groups": 1000,
+            "dormant_objects": 50000,
+            "files": 2102,
+            "bytes": 26328413,
+            "source_sha256": "6e9aa8133bfb91519cb865d117c4b4202c2d328b5b8c927897f059578855004a",
+            "catalog_bytes": 12799325,
+            "world_bytes": 6029312,
+            "index_bytes": 7499776,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 2100,
+            "indexed_bytes": 12799325,
+            "index_ms": 430.541,
+            "generate_ms": 780.59,
+            "setup_ms": 1215.2
+          },
+          "setup_ms": 1285.6425419999978,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "7adf7104-d566-48cd-9a37-718860a09910",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 360.204208,
+            "server_ms": 37.87533400000001,
+            "initial_ms": 1258.771583,
+            "reference_ms": 219.82045800000014,
+            "warmup_ms": 326.60804199999984,
+            "setup_ms": 3160.792833,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15387904
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10141.497,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 437716,
+            "system": 162825
+          },
+          "peak_rss_kib": 376688,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15389588
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 57,
+              "JSHeapUsedSize": 17279516
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 35,
+              "JSHeapUsedSize": 13426656
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.109,
+                "p95": 101.553,
+                "max": 104.234
+              },
+              "total_ms": {
+                "p50": 98.774,
+                "p95": 102.202,
+                "max": 104.734
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.517,
+                "watch_ms": 95.728,
+                "transform_ms": 2.74,
+                "browser_ms": 0.4,
+                "reply_ms": 101.225
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 355614720
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.186,
+                "p95": 104.628,
+                "max": 262.104
+              },
+              "total_ms": {
+                "p50": 101.522,
+                "p95": 105.012,
+                "max": 262.398
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.387,
+                "watch_ms": 94.992,
+                "transform_ms": 3.257,
+                "browser_ms": 5.1,
+                "reply_ms": 104.051
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 355123200
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 3222.29825,
+      "warm_wall_ms": 10143.922999999999,
+      "after": {
+        "free_bytes": 1114013696,
+        "load_1_5_15_min": [
+          5.56494140625,
+          6.51123046875,
+          6.95458984375
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 98.574,
+            "p95": 103.147,
+            "max": 259.124
+          },
+          "total_ms": {
+            "p50": 99.049,
+            "p95": 103.412,
+            "max": 259.501
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.517,
+            "watch_ms": 95.505,
+            "transform_ms": 2.869,
+            "browser_ms": 0.4,
+            "reply_ms": 102.667
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 148440,
+          "write_bytes": 74220,
+          "http_requests": 150,
+          "http_bytes": 262008,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 355614720
+        },
+        "camera": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 101.199,
+            "p95": 104.254,
+            "max": 262.269
+          },
+          "total_ms": {
+            "p50": 101.436,
+            "p95": 104.506,
+            "max": 262.546
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.402,
+            "watch_ms": 95.413,
+            "transform_ms": 3.018,
+            "browser_ms": 4.8,
+            "reply_ms": 103.872
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 70278,
+          "write_bytes": 35139,
+          "http_requests": 150,
+          "http_bytes": 126459,
+          "gpu_readback_bytes": 58982400,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 355123200
+        }
+      }
+    },
+    {
+      "code": "1w-1x",
+      "width": 1,
+      "factor": 1,
+      "before": {
+        "free_bytes": 1167966208,
+        "load_1_5_15_min": [
+          5.359375,
+          6.45263671875,
+          6.93115234375
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 5.643958000000566,
+          "volume": {
+            "format": 1,
+            "factor": 1,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 10000,
+              "assets": 1000,
+              "groups": 100
+            },
+            "definitions": 10000,
+            "asset_references": 1000,
+            "test_groups": 100,
+            "dormant_objects": 5000,
+            "files": 212,
+            "bytes": 2646310,
+            "source_sha256": "60a59607b13dea2994bbc6b8ba7e3bdea87022dda5bd5d971358705093bd51bd",
+            "catalog_bytes": 1278246,
+            "world_bytes": 606208,
+            "index_bytes": 761856,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 210,
+            "indexed_bytes": 1278246,
+            "index_ms": 39.241,
+            "generate_ms": 67.12,
+            "setup_ms": 107.088
+          },
+          "setup_ms": 182.26399999999558,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "21e62073-a3cc-4fda-aac1-96b121c808ef",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 248.29029100000002,
+            "server_ms": 29.55895800000002,
+            "initial_ms": 597.416708,
+            "reference_ms": 114.47949999999992,
+            "warmup_ms": 365.90591700000004,
+            "setup_ms": 1552.635166,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15277268
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10080.832,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 360125,
+            "system": 119399
+          },
+          "peak_rss_kib": 380512,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15277688
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 58,
+              "JSHeapUsedSize": 17609168
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 37,
+              "JSHeapUsedSize": 14041324
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 99.09,
+                "p95": 103.907,
+                "max": 104.879
+              },
+              "total_ms": {
+                "p50": 99.775,
+                "p95": 104.181,
+                "max": 105.144
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.585,
+                "watch_ms": 96.876,
+                "transform_ms": 2.43,
+                "browser_ms": 0.4,
+                "reply_ms": 103.397
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 389627904
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 100.774,
+                "p95": 103.228,
+                "max": 157.245
+              },
+              "total_ms": {
+                "p50": 101.388,
+                "p95": 104.078,
+                "max": 157.492
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.534,
+                "watch_ms": 96.787,
+                "transform_ms": 2.154,
+                "browser_ms": 3.4,
+                "reply_ms": 102.87
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 388694016
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 1596.4647919999989,
+      "warm_wall_ms": 10081.324458999996,
+      "after": {
+        "free_bytes": 689209344,
+        "load_1_5_15_min": [
+          5.1435546875,
+          6.37109375,
+          6.89599609375
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 99.09,
+            "p95": 103.907,
+            "max": 104.879
+          },
+          "total_ms": {
+            "p50": 99.775,
+            "p95": 104.181,
+            "max": 105.144
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.585,
+            "watch_ms": 96.876,
+            "transform_ms": 2.43,
+            "browser_ms": 0.4,
+            "reply_ms": 103.397
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 49480,
+          "write_bytes": 24740,
+          "http_requests": 50,
+          "http_bytes": 87336,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 389627904
+        },
+        "camera": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 100.774,
+            "p95": 103.228,
+            "max": 157.245
+          },
+          "total_ms": {
+            "p50": 101.388,
+            "p95": 104.078,
+            "max": 157.492
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.534,
+            "watch_ms": 96.787,
+            "transform_ms": 2.154,
+            "browser_ms": 3.4,
+            "reply_ms": 102.87
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 23426,
+          "write_bytes": 11713,
+          "http_requests": 50,
+          "http_bytes": 42153,
+          "gpu_readback_bytes": 19660800,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 388694016
+        }
+      }
+    },
+    {
+      "code": "3w-1x",
+      "width": 3,
+      "factor": 1,
+      "before": {
+        "free_bytes": 717651968,
+        "load_1_5_15_min": [
+          5.1435546875,
+          6.37109375,
+          6.89599609375
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 5.04237500000454,
+          "volume": {
+            "format": 1,
+            "factor": 1,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 10000,
+              "assets": 1000,
+              "groups": 100
+            },
+            "definitions": 10000,
+            "asset_references": 1000,
+            "test_groups": 100,
+            "dormant_objects": 5000,
+            "files": 212,
+            "bytes": 2646310,
+            "source_sha256": "60a59607b13dea2994bbc6b8ba7e3bdea87022dda5bd5d971358705093bd51bd",
+            "catalog_bytes": 1278246,
+            "world_bytes": 606208,
+            "index_bytes": 761856,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 210,
+            "indexed_bytes": 1278246,
+            "index_ms": 27.086,
+            "generate_ms": 56.125,
+            "setup_ms": 83.916
+          },
+          "setup_ms": 142.16945800000394,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "1036b852-0277-4a0b-adb8-8b9c18109a96",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 251.48095899999998,
+            "server_ms": 31.477292000000034,
+            "initial_ms": 896.5768330000001,
+            "reference_ms": 182.88908300000003,
+            "warmup_ms": 424.48783300000014,
+            "setup_ms": 2553.359917,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15515260
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10082.678,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 394972,
+            "system": 141262
+          },
+          "peak_rss_kib": 329440,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15515260
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 57,
+              "JSHeapUsedSize": 17614912
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 36,
+              "JSHeapUsedSize": 14023072
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 99.063,
+                "p95": 103.364,
+                "max": 109.902
+              },
+              "total_ms": {
+                "p50": 99.518,
+                "p95": 103.539,
+                "max": 110.134
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.437,
+                "watch_ms": 95.048,
+                "transform_ms": 2.181,
+                "browser_ms": 0.4,
+                "reply_ms": 103.084
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 335953920
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.054,
+                "p95": 103.885,
+                "max": 105.566
+              },
+              "total_ms": {
+                "p50": 101.253,
+                "p95": 104.467,
+                "max": 106.526
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.359,
+                "watch_ms": 95.698,
+                "transform_ms": 2.056,
+                "browser_ms": 4.1,
+                "reply_ms": 103.567
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 336478208
+            }
+          }
+        },
+        {
+          "lane": 1,
+          "clone_ms": 3.290500000002794,
+          "volume": {
+            "format": 1,
+            "factor": 1,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 10000,
+              "assets": 1000,
+              "groups": 100
+            },
+            "definitions": 10000,
+            "asset_references": 1000,
+            "test_groups": 100,
+            "dormant_objects": 5000,
+            "files": 212,
+            "bytes": 2646310,
+            "source_sha256": "60a59607b13dea2994bbc6b8ba7e3bdea87022dda5bd5d971358705093bd51bd",
+            "catalog_bytes": 1278246,
+            "world_bytes": 606208,
+            "index_bytes": 761856,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 210,
+            "indexed_bytes": 1278246,
+            "index_ms": 30.35,
+            "generate_ms": 55.23,
+            "setup_ms": 86.149
+          },
+          "setup_ms": 134.17166700000234,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "e694e1e8-cdf6-4545-a587-42267f59c952",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 248.726166,
+            "server_ms": 30.248084000000006,
+            "initial_ms": 911.3173750000001,
+            "reference_ms": 178.34954200000016,
+            "warmup_ms": 415.6674170000001,
+            "setup_ms": 2552.420916,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15252956
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10082.658,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 350310,
+            "system": 135274
+          },
+          "peak_rss_kib": 321872,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15254640
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 56,
+              "JSHeapUsedSize": 17015672
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 35,
+              "JSHeapUsedSize": 13447896
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 99.117,
+                "p95": 102.943,
+                "max": 109.506
+              },
+              "total_ms": {
+                "p50": 99.409,
+                "p95": 103.196,
+                "max": 109.7
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.277,
+                "watch_ms": 95.509,
+                "transform_ms": 2.215,
+                "browser_ms": 0.4,
+                "reply_ms": 102.529
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 329580544
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.316,
+                "p95": 104.227,
+                "max": 105.431
+              },
+              "total_ms": {
+                "p50": 101.541,
+                "p95": 104.568,
+                "max": 105.747
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.293,
+                "watch_ms": 95.672,
+                "transform_ms": 2.086,
+                "browser_ms": 3.7,
+                "reply_ms": 103.512
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 328007680
+            }
+          }
+        },
+        {
+          "lane": 2,
+          "clone_ms": 3.360917000005429,
+          "volume": {
+            "format": 1,
+            "factor": 1,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 10000,
+              "assets": 1000,
+              "groups": 100
+            },
+            "definitions": 10000,
+            "asset_references": 1000,
+            "test_groups": 100,
+            "dormant_objects": 5000,
+            "files": 212,
+            "bytes": 2646310,
+            "source_sha256": "60a59607b13dea2994bbc6b8ba7e3bdea87022dda5bd5d971358705093bd51bd",
+            "catalog_bytes": 1278246,
+            "world_bytes": 606208,
+            "index_bytes": 761856,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 210,
+            "indexed_bytes": 1278246,
+            "index_ms": 30.333,
+            "generate_ms": 57.395,
+            "setup_ms": 88.364
+          },
+          "setup_ms": 138.01158399999986,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "def2150b-30e6-4380-ae25-d9454db29044",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 247.428042,
+            "server_ms": 32.70949999999999,
+            "initial_ms": 901.1135409999999,
+            "reference_ms": 186.29425000000015,
+            "warmup_ms": 418.20979199999965,
+            "setup_ms": 2555.783625,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15323280
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10080.817,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 350683,
+            "system": 133231
+          },
+          "peak_rss_kib": 324032,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15324964
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 57,
+              "JSHeapUsedSize": 17253228
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 35,
+              "JSHeapUsedSize": 13448592
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.915,
+                "p95": 101.366,
+                "max": 102.4
+              },
+              "total_ms": {
+                "p50": 99.306,
+                "p95": 101.815,
+                "max": 102.572
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.331,
+                "watch_ms": 95.354,
+                "transform_ms": 2.232,
+                "browser_ms": 0.5,
+                "reply_ms": 101.043
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 320405504
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.624,
+                "p95": 104.897,
+                "max": 108.452
+              },
+              "total_ms": {
+                "p50": 101.851,
+                "p95": 105.064,
+                "max": 108.739
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.329,
+                "watch_ms": 95.683,
+                "transform_ms": 2.198,
+                "browser_ms": 4.5,
+                "reply_ms": 104.632
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 320454656
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 2599.120750000002,
+      "warm_wall_ms": 10082.891792000002,
+      "after": {
+        "free_bytes": 1408122880,
+        "load_1_5_15_min": [
+          5.11767578125,
+          6.3037109375,
+          6.8623046875
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 99.059,
+            "p95": 102.65,
+            "max": 109.902
+          },
+          "total_ms": {
+            "p50": 99.409,
+            "p95": 102.943,
+            "max": 110.134
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.342,
+            "watch_ms": 95.382,
+            "transform_ms": 2.215,
+            "browser_ms": 0.4,
+            "reply_ms": 102.35
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 148440,
+          "write_bytes": 74220,
+          "http_requests": 150,
+          "http_bytes": 262008,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 335953920
+        },
+        "camera": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 101.414,
+            "p95": 104.255,
+            "max": 108.452
+          },
+          "total_ms": {
+            "p50": 101.629,
+            "p95": 104.569,
+            "max": 108.739
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.342,
+            "watch_ms": 95.691,
+            "transform_ms": 2.176,
+            "browser_ms": 3.9,
+            "reply_ms": 103.921
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 70278,
+          "write_bytes": 35139,
+          "http_requests": 150,
+          "http_bytes": 126459,
+          "gpu_readback_bytes": 58982400,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 336478208
+        }
+      }
+    },
+    {
+      "code": "1w-10x",
+      "width": 1,
+      "factor": 10,
+      "before": {
+        "free_bytes": 1408122880,
+        "load_1_5_15_min": [
+          5.11767578125,
+          6.3037109375,
+          6.8623046875
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 5.52179199999955,
+          "volume": {
+            "format": 1,
+            "factor": 10,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 100000,
+              "assets": 10000,
+              "groups": 1000
+            },
+            "definitions": 100000,
+            "asset_references": 10000,
+            "test_groups": 1000,
+            "dormant_objects": 50000,
+            "files": 2102,
+            "bytes": 26328413,
+            "source_sha256": "6e9aa8133bfb91519cb865d117c4b4202c2d328b5b8c927897f059578855004a",
+            "catalog_bytes": 12799325,
+            "world_bytes": 6029312,
+            "index_bytes": 7499776,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 2100,
+            "indexed_bytes": 12799325,
+            "index_ms": 529.614,
+            "generate_ms": 730.409,
+            "setup_ms": 1264.493
+          },
+          "setup_ms": 1334.9129590000011,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "b3d6ab48-7cad-48f0-ba23-b3f4fd6632d6",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 240.39637499999998,
+            "server_ms": 27.821458000000007,
+            "initial_ms": 672.4443329999999,
+            "reference_ms": 128.84241600000018,
+            "warmup_ms": 323.43925000000013,
+            "setup_ms": 1743.993583,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15358076
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10142.492,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 335899,
+            "system": 187767
+          },
+          "peak_rss_kib": 372416,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15358880
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 61,
+              "JSHeapUsedSize": 17312312
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 31,
+              "JSHeapUsedSize": 11917680
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.878,
+                "p95": 107.16,
+                "max": 152.975
+              },
+              "total_ms": {
+                "p50": 99.259,
+                "p95": 107.405,
+                "max": 155.547
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.611,
+                "watch_ms": 96.786,
+                "transform_ms": 4.433,
+                "browser_ms": 0.5,
+                "reply_ms": 106.751
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 360398848
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.171,
+                "p95": 105.675,
+                "max": 121.889
+              },
+              "total_ms": {
+                "p50": 101.469,
+                "p95": 106.045,
+                "max": 122.41
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.294,
+                "watch_ms": 96.715,
+                "transform_ms": 2.569,
+                "browser_ms": 3.8,
+                "reply_ms": 104.64
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 336494592
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 1787.3985829999947,
+      "warm_wall_ms": 10142.800499999998,
+      "after": {
+        "free_bytes": 374554624,
+        "load_1_5_15_min": [
+          5.0126953125,
+          6.2431640625,
+          6.833984375
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 98.878,
+            "p95": 107.16,
+            "max": 152.975
+          },
+          "total_ms": {
+            "p50": 99.259,
+            "p95": 107.405,
+            "max": 155.547
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.611,
+            "watch_ms": 96.786,
+            "transform_ms": 4.433,
+            "browser_ms": 0.5,
+            "reply_ms": 106.751
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 49480,
+          "write_bytes": 24740,
+          "http_requests": 50,
+          "http_bytes": 87336,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 360398848
+        },
+        "camera": {
+          "trials": 50,
+          "passes": 40,
+          "deliberate_failures": 5,
+          "repairs": 5,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 101.171,
+            "p95": 105.675,
+            "max": 121.889
+          },
+          "total_ms": {
+            "p50": 101.469,
+            "p95": 106.045,
+            "max": 122.41
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.294,
+            "watch_ms": 96.715,
+            "transform_ms": 2.569,
+            "browser_ms": 3.8,
+            "reply_ms": 104.64
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 23426,
+          "write_bytes": 11713,
+          "http_requests": 50,
+          "http_bytes": 42153,
+          "gpu_readback_bytes": 19660800,
+          "vite_module_transforms": 50,
+          "max_node_rss_bytes": 336494592
+        }
+      }
+    },
+    {
+      "code": "3w-0x",
+      "width": 3,
+      "factor": 0,
+      "before": {
+        "free_bytes": 360300544,
+        "load_1_5_15_min": [
+          4.93115234375,
+          6.20556640625,
+          6.81689453125
+        ]
+      },
+      "lanes": [
+        {
+          "lane": 0,
+          "clone_ms": 5.611459000007017,
+          "volume": {
+            "format": 1,
+            "factor": 0,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 0,
+              "assets": 0,
+              "groups": 0
+            },
+            "definitions": 0,
+            "asset_references": 0,
+            "test_groups": 0,
+            "dormant_objects": 0,
+            "files": 2,
+            "bytes": 16384,
+            "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "catalog_bytes": 0,
+            "world_bytes": 8192,
+            "index_bytes": 8192,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 0,
+            "indexed_bytes": 0,
+            "index_ms": 0.489,
+            "generate_ms": 2.466,
+            "setup_ms": 3.243
+          },
+          "setup_ms": 63.42233400000259,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "a9dbc8f1-c734-4073-94b1-42ecc22e99f8",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 352.829333,
+            "server_ms": 37.77995800000002,
+            "initial_ms": 945.5686250000001,
+            "reference_ms": 175.23033299999997,
+            "warmup_ms": 368.8955000000001,
+            "setup_ms": 2609.656042,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 16028544
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10088.203,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 387696,
+            "system": 138396
+          },
+          "peak_rss_kib": 366496,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 16030228
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 62,
+              "JSHeapUsedSize": 17325460
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 32,
+              "JSHeapUsedSize": 12507952
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 99.02,
+                "p95": 101.449,
+                "max": 106.642
+              },
+              "total_ms": {
+                "p50": 99.323,
+                "p95": 101.82,
+                "max": 106.86
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.367,
+                "watch_ms": 95.477,
+                "transform_ms": 2.322,
+                "browser_ms": 0.4,
+                "reply_ms": 100.996
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 313655296
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.791,
+                "p95": 108.667,
+                "max": 135.291
+              },
+              "total_ms": {
+                "p50": 101.975,
+                "p95": 109.108,
+                "max": 135.457
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.29,
+                "watch_ms": 95.956,
+                "transform_ms": 3.534,
+                "browser_ms": 4.8,
+                "reply_ms": 107.842
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 314097664
+            }
+          }
+        },
+        {
+          "lane": 1,
+          "clone_ms": 3.889958999992814,
+          "volume": {
+            "format": 1,
+            "factor": 0,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 0,
+              "assets": 0,
+              "groups": 0
+            },
+            "definitions": 0,
+            "asset_references": 0,
+            "test_groups": 0,
+            "dormant_objects": 0,
+            "files": 2,
+            "bytes": 16384,
+            "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "catalog_bytes": 0,
+            "world_bytes": 8192,
+            "index_bytes": 8192,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 0,
+            "indexed_bytes": 0,
+            "index_ms": 0.563,
+            "generate_ms": 1.133,
+            "setup_ms": 2.049
+          },
+          "setup_ms": 56.35687499999767,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "67dc23ce-832a-4a14-85a2-c727d56a84f4",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 339.278208,
+            "server_ms": 44.434957999999995,
+            "initial_ms": 873.615875,
+            "reference_ms": 164.88929099999973,
+            "warmup_ms": 425.8941669999999,
+            "setup_ms": 2611.429958,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15526860
+            }
+          },
+          "reverse": false,
+          "elapsed_ms": 10088.157,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 389702,
+            "system": 137394
+          },
+          "peak_rss_kib": 359952,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15528544
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 57,
+              "JSHeapUsedSize": 17298752
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 36,
+              "JSHeapUsedSize": 13452564
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.983,
+                "p95": 105.366,
+                "max": 115.318
+              },
+              "total_ms": {
+                "p50": 99.315,
+                "p95": 105.835,
+                "max": 115.748
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.402,
+                "watch_ms": 95.549,
+                "transform_ms": 2.736,
+                "browser_ms": 0.5,
+                "reply_ms": 104.749
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 269058048
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.307,
+                "p95": 108.512,
+                "max": 134.984
+              },
+              "total_ms": {
+                "p50": 101.481,
+                "p95": 108.958,
+                "max": 135.26
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.482,
+                "watch_ms": 95.698,
+                "transform_ms": 4.509,
+                "browser_ms": 4.1,
+                "reply_ms": 107.519
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 268238848
+            }
+          }
+        },
+        {
+          "lane": 2,
+          "clone_ms": 3.725583999999799,
+          "volume": {
+            "format": 1,
+            "factor": 0,
+            "fixture": "generated-volume",
+            "counts": {
+              "definitions": 0,
+              "assets": 0,
+              "groups": 0
+            },
+            "definitions": 0,
+            "asset_references": 0,
+            "test_groups": 0,
+            "dormant_objects": 0,
+            "files": 2,
+            "bytes": 16384,
+            "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "catalog_bytes": 0,
+            "world_bytes": 8192,
+            "index_bytes": 8192,
+            "index": "unrelated/catalog.sqlite",
+            "world": "unrelated/dormant.sqlite",
+            "indexed_files": 0,
+            "indexed_bytes": 0,
+            "index_ms": 0.506,
+            "generate_ms": 1.118,
+            "setup_ms": 1.871
+          },
+          "setup_ms": 57.74029200000223,
+          "setup": {
+            "vite": "8.4.6",
+            "browser": "159.0.8154.113",
+            "hello": {
+              "generation": "602b6190-754a-47be-8af6-2a048f05c9c8",
+              "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+              "width": 384,
+              "height": 256,
+              "meshes": 8,
+              "residency": {
+                "bytes": 303392,
+                "nodes": 8,
+                "models": 1,
+                "consumers": 1
+              },
+              "projection": {
+                "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+                "reading": "290.500 K",
+                "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+              },
+              "camera": {
+                "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+                "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+                "readback_bytes": 393216,
+                "radius": 15,
+                "picked": "9007199254741003",
+                "landmark": [
+                  200.2427249159536,
+                  136.45384701855275
+                ]
+              },
+              "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+            },
+            "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+            "imports_ms": 337.229125,
+            "server_ms": 44.81245799999999,
+            "initial_ms": 946.038333,
+            "reference_ms": 175.90374999999995,
+            "warmup_ms": 368.8920830000002,
+            "setup_ms": 2609.877041,
+            "cold_work": {
+              "transforms": 91,
+              "requests": 95,
+              "asset_requests": 1
+            },
+            "memory": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15644636
+            }
+          },
+          "reverse": true,
+          "elapsed_ms": 10086.387,
+          "files": [
+            "camera.ts",
+            "projection.ts"
+          ],
+          "counts": {
+            "transforms": 100,
+            "requests": 100,
+            "asset_requests": 0
+          },
+          "cpu_us": {
+            "user": 388667,
+            "system": 141125
+          },
+          "peak_rss_kib": 376256,
+          "browser_heap": {
+            "start": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 46,
+              "JSHeapUsedSize": 15644636
+            },
+            "peak": {
+              "Documents": 4,
+              "JSEventListeners": 55,
+              "Nodes": 62,
+              "JSHeapUsedSize": 17125640
+            },
+            "last": {
+              "Documents": 1,
+              "JSEventListeners": 46,
+              "Nodes": 33,
+              "JSHeapUsedSize": 12533224
+            },
+            "samples": 11
+          },
+          "excluded_fault_checks": {
+            "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+            "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+            "obsolete": [
+              {
+                "kind": "projection",
+                "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+              }
+            ],
+            "changes": [
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+                "reading": "291.223 K"
+              },
+              {
+                "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+                "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+                "reading": "291.123 K"
+              }
+            ]
+          },
+          "paths": {
+            "projection": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 2000,
+              "first_verdict_ms": {
+                "p50": 98.679,
+                "p95": 105.753,
+                "max": 137.85
+              },
+              "total_ms": {
+                "p50": 99.12,
+                "p95": 106.052,
+                "max": 138.096
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.384,
+                "watch_ms": 95.661,
+                "transform_ms": 3.449,
+                "browser_ms": 0.4,
+                "reply_ms": 105.22
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 49480,
+              "write_bytes": 24740,
+              "http_requests": 50,
+              "http_bytes": 87336,
+              "gpu_readback_bytes": 0,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 308477952
+            },
+            "camera": {
+              "trials": 50,
+              "passes": 40,
+              "deliberate_failures": 5,
+              "repairs": 5,
+              "wrong_answers": 0,
+              "misses": 0,
+              "budget_ms": 3000,
+              "first_verdict_ms": {
+                "p50": 101.145,
+                "p95": 103.821,
+                "max": 112.666
+              },
+              "total_ms": {
+                "p50": 101.311,
+                "p95": 104.046,
+                "max": 112.911
+              },
+              "stages_p95_ms": {
+                "save_ms": 0.238,
+                "watch_ms": 95.587,
+                "transform_ms": 2.49,
+                "browser_ms": 4.9,
+                "reply_ms": 103.447
+              },
+              "max_unique_files_per_edit": 1,
+              "read_bytes": 23426,
+              "write_bytes": 11713,
+              "http_requests": 50,
+              "http_bytes": 42153,
+              "gpu_readback_bytes": 19660800,
+              "vite_module_transforms": 50,
+              "max_node_rss_bytes": 308887552
+            }
+          }
+        }
+      ],
+      "cold_wall_ms": 2654.9629590000113,
+      "warm_wall_ms": 10088.422999999995,
+      "after": {
+        "free_bytes": 1216528384,
+        "load_1_5_15_min": [
+          4.78759765625,
+          6.1328125,
+          6.78369140625
+        ]
+      },
+      "paths": {
+        "projection": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 2000,
+          "first_verdict_ms": {
+            "p50": 98.914,
+            "p95": 104.482,
+            "max": 137.85
+          },
+          "total_ms": {
+            "p50": 99.315,
+            "p95": 105.097,
+            "max": 138.096
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.384,
+            "watch_ms": 95.547,
+            "transform_ms": 2.736,
+            "browser_ms": 0.5,
+            "reply_ms": 103.642
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 148440,
+          "write_bytes": 74220,
+          "http_requests": 150,
+          "http_bytes": 262008,
+          "gpu_readback_bytes": 0,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 313655296
+        },
+        "camera": {
+          "trials": 150,
+          "passes": 120,
+          "deliberate_failures": 15,
+          "repairs": 15,
+          "wrong_answers": 0,
+          "misses": 0,
+          "budget_ms": 3000,
+          "first_verdict_ms": {
+            "p50": 101.373,
+            "p95": 107.335,
+            "max": 135.291
+          },
+          "total_ms": {
+            "p50": 101.591,
+            "p95": 107.697,
+            "max": 135.457
+          },
+          "stages_p95_ms": {
+            "save_ms": 0.369,
+            "watch_ms": 95.704,
+            "transform_ms": 3.419,
+            "browser_ms": 4.8,
+            "reply_ms": 107.01
+          },
+          "max_unique_files_per_edit": 1,
+          "read_bytes": 70278,
+          "write_bytes": 35139,
+          "http_requests": 150,
+          "http_bytes": 126459,
+          "gpu_readback_bytes": 58982400,
+          "vite_module_transforms": 150,
+          "max_node_rss_bytes": 314097664
+        }
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "cell": "1w-0x",
+      "kind": "projection",
+      "p95_ms": 103.177,
+      "goal_ms": 2000,
+      "growth_limit_ms": 178.97125,
+      "passed": true
+    },
+    {
+      "cell": "1w-0x",
+      "kind": "camera",
+      "p95_ms": 105.243,
+      "goal_ms": 3000,
+      "growth_limit_ms": 181.55374999999998,
+      "passed": true
+    },
+    {
+      "cell": "3w-10x",
+      "kind": "projection",
+      "p95_ms": 103.412,
+      "goal_ms": 2000,
+      "growth_limit_ms": 181.37125,
+      "passed": true
+    },
+    {
+      "cell": "3w-10x",
+      "kind": "camera",
+      "p95_ms": 104.506,
+      "goal_ms": 3000,
+      "growth_limit_ms": 184.62125,
+      "passed": true
+    },
+    {
+      "cell": "1w-1x",
+      "kind": "projection",
+      "p95_ms": 104.181,
+      "goal_ms": 2000,
+      "growth_limit_ms": 178.97125,
+      "passed": true
+    },
+    {
+      "cell": "1w-1x",
+      "kind": "camera",
+      "p95_ms": 104.078,
+      "goal_ms": 3000,
+      "growth_limit_ms": 181.55374999999998,
+      "passed": true
+    },
+    {
+      "cell": "3w-1x",
+      "kind": "projection",
+      "p95_ms": 102.943,
+      "goal_ms": 2000,
+      "growth_limit_ms": 181.37125,
+      "passed": true
+    },
+    {
+      "cell": "3w-1x",
+      "kind": "camera",
+      "p95_ms": 104.569,
+      "goal_ms": 3000,
+      "growth_limit_ms": 184.62125,
+      "passed": true
+    },
+    {
+      "cell": "1w-10x",
+      "kind": "projection",
+      "p95_ms": 107.405,
+      "goal_ms": 2000,
+      "growth_limit_ms": 178.97125,
+      "passed": true
+    },
+    {
+      "cell": "1w-10x",
+      "kind": "camera",
+      "p95_ms": 106.045,
+      "goal_ms": 3000,
+      "growth_limit_ms": 181.55374999999998,
+      "passed": true
+    },
+    {
+      "cell": "3w-0x",
+      "kind": "projection",
+      "p95_ms": 105.097,
+      "goal_ms": 2000,
+      "growth_limit_ms": 181.37125,
+      "passed": true
+    },
+    {
+      "cell": "3w-0x",
+      "kind": "camera",
+      "p95_ms": 107.697,
+      "goal_ms": 3000,
+      "growth_limit_ms": 184.62125,
+      "passed": true
+    }
+  ],
+  "catalog_revision": "bd4fabbc35988323bff1f57b3f306bc01e5520d3274d1baff64954d062f83f7d",
+  "art_build_ms": 147.0765,
+  "launch_ms": 423.100875,
+  "fixture_typecheck_ms": 2053.709875,
+  "environment": "7d5c377ca523410579cf2ed77fa7b358eba511e25ac191290d4757f7d6a9b02d",
+  "reference_hash": "da16a480a4d830106bbc2de54b29a5b6b57137ca39ce8cde7d698bfa77514368",
+  "restart_launch_ms": 430.59104100000695,
+  "restart": {
+    "code": "restart",
+    "width": 1,
+    "factor": 0,
+    "before": {
+      "free_bytes": 1197195264,
+      "load_1_5_15_min": [
+        4.78759765625,
+        6.1328125,
+        6.78369140625
+      ]
+    },
+    "lanes": [
+      {
+        "lane": 0,
+        "clone_ms": 27.58987499999057,
+        "volume": {
+          "format": 1,
+          "factor": 0,
+          "fixture": "generated-volume",
+          "counts": {
+            "definitions": 0,
+            "assets": 0,
+            "groups": 0
+          },
+          "definitions": 0,
+          "asset_references": 0,
+          "test_groups": 0,
+          "dormant_objects": 0,
+          "files": 2,
+          "bytes": 16384,
+          "source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "catalog_bytes": 0,
+          "world_bytes": 8192,
+          "index_bytes": 8192,
+          "index": "unrelated/catalog.sqlite",
+          "world": "unrelated/dormant.sqlite",
+          "indexed_files": 0,
+          "indexed_bytes": 0,
+          "index_ms": 0.476,
+          "generate_ms": 3.562,
+          "setup_ms": 4.298
+        },
+        "setup_ms": 86.12712499999907,
+        "setup": {
+          "vite": "8.4.6",
+          "browser": "159.0.8154.113",
+          "hello": {
+            "generation": "daca4c17-ce01-4f75-bf64-830b20af7273",
+            "device": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+            "width": 384,
+            "height": 256,
+            "meshes": 8,
+            "residency": {
+              "bytes": 303392,
+              "nodes": 8,
+              "models": 1,
+              "consumers": 1
+            },
+            "projection": {
+              "revision": "d5e40a0e21bcd8965fab025cb5cb6e292db3d8acba437f073772c02654529744",
+              "reading": "290.500 K",
+              "calibration": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd"
+            },
+            "camera": {
+              "revision": "11ca94b60c2aba453e75c835469ee9fcf7d39fdb2860e87b2f619ece50d0cb32",
+              "pixels": "9507dd62f89ed2a1489c4c8d8eaa4ea995e3dd6f1b57d8d6b79c3db4ec9e7c30",
+              "readback_bytes": 393216,
+              "radius": 15,
+              "picked": "9007199254741003",
+              "landmark": [
+                200.2427249159536,
+                136.45384701855275
+              ]
+            },
+            "asset": "0cab03b9f78680b3f842bfea620343bc3d4779daf19c91d3ff581f8cd9a190f2"
+          },
+          "reference_hash": "be26e3b8f7dc2396203510394439ceb01b05c5696995e7a9e7b7aa577309a4f8",
+          "imports_ms": 230.665209,
+          "server_ms": 26.98554200000001,
+          "initial_ms": 502.22675000000004,
+          "reference_ms": 27.12758299999996,
+          "warmup_ms": 398.1412499999999,
+          "setup_ms": 1440.627834,
+          "cold_work": {
+            "transforms": 91,
+            "requests": 95,
+            "asset_requests": 1
+          },
+          "memory": {
+            "Documents": 4,
+            "JSEventListeners": 55,
+            "Nodes": 46,
+            "JSHeapUsedSize": 13384608
+          }
+        },
+        "reverse": true,
+        "elapsed_ms": 1611.591,
+        "files": [
+          "camera.ts",
+          "projection.ts"
+        ],
+        "counts": {
+          "transforms": 16,
+          "requests": 16,
+          "asset_requests": 0
+        },
+        "cpu_us": {
+          "user": 43645,
+          "system": 15955
+        },
+        "peak_rss_kib": 370496,
+        "browser_heap": {
+          "start": {
+            "Documents": 4,
+            "JSEventListeners": 55,
+            "Nodes": 46,
+            "JSHeapUsedSize": 13385028
+          },
+          "peak": {
+            "Documents": 4,
+            "JSEventListeners": 55,
+            "Nodes": 51,
+            "JSHeapUsedSize": 13385028
+          },
+          "last": {
+            "Documents": 4,
+            "JSEventListeners": 55,
+            "Nodes": 51,
+            "JSHeapUsedSize": 12794824
+          },
+          "samples": 2
+        },
+        "excluded_fault_checks": {
+          "cancelled": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50",
+          "accepted": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+          "obsolete": [
+            {
+              "kind": "projection",
+              "revision": "5cec15ec508e1cc59a3fff11c1d1eed033dda5467a13f96af6eba2191eef0f50"
+            }
+          ],
+          "changes": [
+            {
+              "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+              "dependency": "25358b893a376528fbb4c9653ae8de002b0d3dc2893620d40c0b7156a1c1f2af",
+              "reading": "291.223 K"
+            },
+            {
+              "revision": "eecbcfd096b9af7300bc8398b5a99b16d2f8e30fd1cce079b18e2f736a32ac8e",
+              "dependency": "1b73714d80c32384154442587e450b33fe4e15e6fce412418a07a73b1a8602bd",
+              "reading": "291.123 K"
+            }
+          ]
+        },
+        "paths": {
+          "projection": {
+            "trials": 8,
+            "passes": 6,
+            "deliberate_failures": 1,
+            "repairs": 1,
+            "wrong_answers": 0,
+            "misses": 0,
+            "budget_ms": 2000,
+            "first_verdict_ms": {
+              "p50": 99.274,
+              "p95": 100.54,
+              "max": 100.54
+            },
+            "total_ms": {
+              "p50": 99.513,
+              "p95": 100.797,
+              "max": 100.797
+            },
+            "stages_p95_ms": {
+              "save_ms": 0.181,
+              "watch_ms": 97.089,
+              "transform_ms": 1.785,
+              "browser_ms": 0.5,
+              "reply_ms": 100.291
+            },
+            "max_unique_files_per_edit": 1,
+            "read_bytes": 7902,
+            "write_bytes": 3951,
+            "http_requests": 8,
+            "http_bytes": 13963,
+            "gpu_readback_bytes": 0,
+            "vite_module_transforms": 8,
+            "max_node_rss_bytes": 379289600
+          },
+          "camera": {
+            "trials": 8,
+            "passes": 6,
+            "deliberate_failures": 1,
+            "repairs": 1,
+            "wrong_answers": 0,
+            "misses": 0,
+            "budget_ms": 3000,
+            "first_verdict_ms": {
+              "p50": 100.785,
+              "p95": 103.381,
+              "max": 103.381
+            },
+            "total_ms": {
+              "p50": 101.02,
+              "p95": 103.616,
+              "max": 103.616
+            },
+            "stages_p95_ms": {
+              "save_ms": 0.125,
+              "watch_ms": 97.315,
+              "transform_ms": 2.064,
+              "browser_ms": 2.6,
+              "reply_ms": 103.124
+            },
+            "max_unique_files_per_edit": 1,
+            "read_bytes": 3746,
+            "write_bytes": 1873,
+            "http_requests": 8,
+            "http_bytes": 6745,
+            "gpu_readback_bytes": 3145728,
+            "vite_module_transforms": 8,
+            "max_node_rss_bytes": 378372096
+          }
+        }
+      }
+    ],
+    "cold_wall_ms": 1492.7793329999986,
+    "warm_wall_ms": 1611.8266670000012,
+    "exact_comparisons": 16,
+    "after": {
+      "free_bytes": 955727872,
+      "load_1_5_15_min": [
+        4.64404296875,
+        6.08056640625,
+        6.76123046875
+      ]
+    },
+    "paths": {
+      "projection": {
+        "trials": 8,
+        "passes": 6,
+        "deliberate_failures": 1,
+        "repairs": 1,
+        "wrong_answers": 0,
+        "misses": 0,
+        "budget_ms": 2000,
+        "first_verdict_ms": {
+          "p50": 99.274,
+          "p95": 100.54,
+          "max": 100.54
+        },
+        "total_ms": {
+          "p50": 99.513,
+          "p95": 100.797,
+          "max": 100.797
+        },
+        "stages_p95_ms": {
+          "save_ms": 0.181,
+          "watch_ms": 97.089,
+          "transform_ms": 1.785,
+          "browser_ms": 0.5,
+          "reply_ms": 100.291
+        },
+        "max_unique_files_per_edit": 1,
+        "read_bytes": 7902,
+        "write_bytes": 3951,
+        "http_requests": 8,
+        "http_bytes": 13963,
+        "gpu_readback_bytes": 0,
+        "vite_module_transforms": 8,
+        "max_node_rss_bytes": 379289600
+      },
+      "camera": {
+        "trials": 8,
+        "passes": 6,
+        "deliberate_failures": 1,
+        "repairs": 1,
+        "wrong_answers": 0,
+        "misses": 0,
+        "budget_ms": 3000,
+        "first_verdict_ms": {
+          "p50": 100.785,
+          "p95": 103.381,
+          "max": 103.381
+        },
+        "total_ms": {
+          "p50": 101.02,
+          "p95": 103.616,
+          "max": 103.616
+        },
+        "stages_p95_ms": {
+          "save_ms": 0.125,
+          "watch_ms": 97.315,
+          "transform_ms": 2.064,
+          "browser_ms": 2.6,
+          "reply_ms": 103.124
+        },
+        "max_unique_files_per_edit": 1,
+        "read_bytes": 3746,
+        "write_bytes": 1873,
+        "http_requests": 8,
+        "http_bytes": 6745,
+        "gpu_readback_bytes": 3145728,
+        "vite_module_transforms": 8,
+        "max_node_rss_bytes": 378372096
+      }
+    }
+  },
+  "passed": true,
+  "wall_ms": 91515.27291700001,
+  "trials": {
+    "name": "trials.ndjson.gz",
+    "rows": 1216,
+    "bytes": 116342,
+    "sha256": "d0bdb31dce61c3a11c564e7366d205232693e8f4518a77628fcc025d4919efb3"
+  },
+  "events": {
+    "name": "events.ndjson.gz",
+    "rows": 210,
+    "bytes": 3492,
+    "sha256": "723156bf3865fba73f4455880946d010f887c8d0b8a2ca1abc270d4b688caf47"
+  }
+}

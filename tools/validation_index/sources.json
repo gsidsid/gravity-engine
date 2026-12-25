@@ -1,0 +1,1440 @@
+{
+  "version": 1,
+  "experiments": [
+    {
+      "id": "coast",
+      "group": "trajectory",
+      "title": "One-hour coasts",
+      "packages": [
+        "G09"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program",
+      "scope": "one fixed primary, elliptic to hyperbolic, radius 180 to 340 km",
+      "report": "evidence/physics/rust-scipy.log",
+      "record": "output",
+      "samples": {
+        "pattern": "(?m)^(\\d+) one-hour coasts",
+        "at_least": 1,
+        "of": "seeded starts"
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "pattern": "coasts,.*Max errors {number} m",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/dynamics/check_scipy.py",
+            "pattern": "position_m < {number}"
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "pattern": "coasts,.*Max errors \\S+ m and {number} m/s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/dynamics/check_scipy.py",
+            "pattern": "velocity_m_s < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "two-burn",
+      "group": "trajectory",
+      "title": "Two finite burns at the live step rate",
+      "packages": [
+        "G09"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program",
+      "scope": "one plan, flown with two and with three drums at 60 Hz",
+      "report": "evidence/physics/rust-scipy.log",
+      "record": "output",
+      "samples": {
+        "pattern": "(?m)^(\\d+) drums, two burns at 60 Hz",
+        "of": "payload masses",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "pattern": "two burns at 60 Hz\\. Errors {number} m",
+            "at_least": 2
+          },
+          "limit": {
+            "source": "crates/dynamics/check_scipy.py",
+            "pattern": "position_m < {number}"
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "pattern": "two burns at 60 Hz\\. Errors \\S+ m, {number} m/s",
+            "at_least": 2
+          },
+          "limit": {
+            "source": "crates/dynamics/check_scipy.py",
+            "pattern": "velocity_m_s < {number}"
+          }
+        },
+        {
+          "quantity": "fuel",
+          "unit": "kg",
+          "select": {
+            "pattern": "two burns at 60 Hz\\. .* and {number} kg",
+            "at_least": 2
+          },
+          "limit": {
+            "source": "crates/dynamics/check_scipy.py",
+            "pattern": "fuel_kg < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "burn-cadence",
+      "group": "trajectory",
+      "title": "Two-burn adapter at 60, 120 and 240 Hz",
+      "packages": [
+        "G09"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program",
+      "scope": "one plan, flown with two and with three drums at each rate",
+      "report": "evidence/physics/rust-scipy.log",
+      "record": "output",
+      "samples": {
+        "pattern": "(?m)^(\\d+) drums, two burns at \\d+ Hz",
+        "of": "runs of two payload masses at three rates",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "pattern": "two burns at \\d+ Hz\\. Errors {number} m",
+            "at_least": 6
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "Aim for ≤(?=\\S+ m and ≤\\S+ m/s in the supplied bounded two-burn){number} m and ",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "pattern": "two burns at \\d+ Hz\\. Errors \\S+ m, {number} m/s",
+            "at_least": 6
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "Aim for ≤\\S+ m and ≤(?=\\S+ m/s in the supplied bounded two-burn){number} m/s",
+            "inclusive": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "controlled-flight",
+      "group": "trajectory",
+      "title": "Controlled flight replay",
+      "packages": [
+        "G09"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program, fed the accepted commands",
+      "scope": "one 19.5 s recording in vacuum with wheels, thrusters and a gimballed engine",
+      "report": "evidence/avionics/independent.json",
+      "record": "output",
+      "samples": {
+        "path": "smooth_replay",
+        "of": "recording",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "smooth_replay/errors/position_m",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bposition_m={number}"
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "smooth_replay/errors/velocity_m_s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bvelocity_m_s={number}"
+          }
+        },
+        {
+          "quantity": "attitude",
+          "unit": "rad",
+          "select": {
+            "path": "smooth_replay/errors/attitude_rad",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\battitude_rad={number}"
+          }
+        },
+        {
+          "quantity": "body rate",
+          "unit": "rad/s",
+          "select": {
+            "path": "smooth_replay/errors/rate_rad_s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\brate_rad_s={number}"
+          }
+        },
+        {
+          "quantity": "wheel momentum",
+          "unit": "N m s",
+          "select": {
+            "path": "smooth_replay/errors/rotor_nms",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\brotor_nms={number}"
+          }
+        },
+        {
+          "quantity": "mass",
+          "unit": "kg",
+          "select": {
+            "path": "smooth_replay/errors/mass_kg",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bmass_kg={number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "entry-trajectory",
+      "group": "trajectory",
+      "title": "Atmospheric entry path",
+      "packages": [
+        "G15"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program, with events found in continuous time",
+      "scope": "planar, no thrust, lift or spin, one thermal cell, at 60, 120 and 240 Hz",
+      "report": "evidence/surface/independent.json",
+      "record": "output",
+      "samples": {
+        "path": "entries/*/computed/*",
+        "of": "runs of three coating cases",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "entries/*/computed/*/errors/position_m",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bposition_m={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "entries/*/computed/*/errors/velocity_m_s",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bvelocity_m_s={number}",
+            "inclusive": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "flyby",
+      "group": "handoff",
+      "title": "Moon flybys across frame changes",
+      "packages": [
+        "G09",
+        "G11"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program, integrated in one inertial frame",
+      "scope": "each flyby enters and leaves a moving moon frame, two changes each",
+      "report": "evidence/cosmos/independent.txt",
+      "record": "output",
+      "samples": {
+        "pattern": "(?m)^(\\d+) flybys",
+        "at_least": 1,
+        "of": "flybys"
+      },
+      "measurements": [
+        {
+          "quantity": "end position",
+          "unit": "m",
+          "select": {
+            "pattern": "Max absolute errors {number} m",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/cosmos/check_flyby.py",
+            "pattern": "position < {number}"
+          }
+        },
+        {
+          "quantity": "end velocity",
+          "unit": "m/s",
+          "select": {
+            "pattern": "Max absolute errors \\S+ m, {number} m/s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/cosmos/check_flyby.py",
+            "pattern": "velocity < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "frame-return",
+      "group": "handoff",
+      "title": "One frame change and back",
+      "packages": [
+        "G11"
+      ],
+      "comparison": "analytic",
+      "reference": "the original state, which the return must reproduce",
+      "scope": "edge of the published range: origin 4e12 m, arm 1e10 m, spin 0.01 rad/s",
+      "report": "docs/frame-precision.md",
+      "record": "document",
+      "samples": {
+        "of": "seeded frames, count not in the document"
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "pattern": "\\| 4e12 \\| 1e10 \\| 0\\.01 \\| {number} \\|",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "Instantaneous local handoff error ≤{number} mm",
+            "scale": 0.001,
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "pattern": "\\| 4e12 \\| 1e10 \\| 0\\.01 \\| \\S+ \\| {number} \\|",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "Instantaneous local handoff error ≤\\S+ mm and ≤{number} mm/s",
+            "scale": 0.001,
+            "inclusive": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rapid-switches",
+      "group": "handoff",
+      "title": "Repeated separation and docking",
+      "packages": [
+        "G10",
+        "G11"
+      ],
+      "comparison": "analytic",
+      "reference": "unforced motion of the shared spin axis",
+      "scope": "one two-part body at 95 rad/s, coasting, two topology changes per cycle",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "rapid_switches/cycles",
+        "at_least": 1,
+        "of": "cycles of one case"
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "rapid_switches/peak_position_error_m",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "max\\(pos\\) < {number}"
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "rapid_switches/peak_speed_error_m_s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "max\\(speed\\) < {number}"
+          }
+        },
+        {
+          "quantity": "attitude",
+          "unit": "rad",
+          "select": {
+            "path": "rapid_switches/peak_angle_error_rad",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "max\\(angular\\) < {number}"
+          }
+        },
+        {
+          "quantity": "spin",
+          "unit": "rad/s",
+          "select": {
+            "path": "rapid_switches/peak_spin_error_rad_s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "max\\(spin\\) < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "breakup-motion",
+      "group": "handoff",
+      "title": "Motion through a thermal breakup",
+      "packages": [
+        "G10",
+        "G15"
+      ],
+      "comparison": "analytic",
+      "reference": "closed form for constant forces and torques, before and after the break",
+      "scope": "one three-part body that breaks after 20 ms, at five step rates from 60 to 16,000 Hz",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "exposure/*",
+        "of": "runs of one case",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "exposure/*/peak_error/position_m",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\({number} if key in \\(\"position_m\", \"attitude_rad\"\\) else "
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "exposure/*/peak_error/velocity_m_s",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\(\\S+ if key in \\(\"position_m\", \"attitude_rad\"\\) else {number}\\)"
+          }
+        },
+        {
+          "quantity": "attitude",
+          "unit": "rad",
+          "select": {
+            "path": "exposure/*/peak_error/attitude_rad",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\({number} if key in \\(\"position_m\", \"attitude_rad\"\\) else "
+          }
+        },
+        {
+          "quantity": "spin",
+          "unit": "rad/s",
+          "select": {
+            "path": "exposure/*/peak_error/spin_rad_s",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\(\\S+ if key in \\(\"position_m\", \"attitude_rad\"\\) else {number}\\)"
+          }
+        },
+        {
+          "quantity": "mass",
+          "unit": "kg",
+          "select": {
+            "path": "exposure/*/peak_error/mass_kg",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\(\\S+ if key in \\(\"position_m\", \"attitude_rad\"\\) else {number}\\)"
+          }
+        },
+        {
+          "quantity": "work",
+          "unit": "J",
+          "select": {
+            "path": "exposure/*/peak_error/work_j",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\(\\S+ if key in \\(\"position_m\", \"attitude_rad\"\\) else {number}\\)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "powered-latch",
+      "group": "handoff",
+      "title": "Powered release and redocking",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "closed form for constant force and spin",
+      "scope": "one case at five step rates from 60 to 5,000 Hz",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "latch/*",
+        "of": "runs of one case",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "latch/*/position_m",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "result\\[\"position_m\"\\] < {number}"
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "latch/*/velocity_m_s",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "result\\[\"velocity_m_s\"\\] < {number}"
+          }
+        },
+        {
+          "quantity": "attitude",
+          "unit": "rad",
+          "select": {
+            "path": "latch/*/attitude_rad",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "assert error < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "active-groups",
+      "group": "handoff",
+      "title": "32 groups separating and rejoining at once",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "closed form for constant force",
+      "scope": "one second at 120 Hz, largest error of any group",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "active_groups/groups",
+        "of": "groups in one run"
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "active_groups/peak_position_error_m",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "assert pos < {number} and vel < "
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "active_groups/peak_speed_error_m_s",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "assert pos < \\S+ and vel < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "entry",
+      "group": "thermal",
+      "title": "Atmospheric entry heating",
+      "packages": [
+        "G15"
+      ],
+      "comparison": "independent",
+      "reference": "SciPy DOP853 in a separate program, with events found in continuous time",
+      "scope": "planar, no thrust, lift or spin, one thermal cell, at 60, 120 and 240 Hz",
+      "report": "evidence/surface/independent.json",
+      "record": "output",
+      "samples": {
+        "path": "entries/*/computed/*",
+        "of": "runs of three coating cases",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "skin temperature",
+          "unit": "K",
+          "select": {
+            "path": "entries/*/computed/*/errors/skin_k",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bskin_k={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "peak skin temperature",
+          "unit": "K",
+          "select": {
+            "path": "entries/*/computed/*/errors/peak_skin_k",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bpeak_skin_k={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "core temperature",
+          "unit": "K",
+          "select": {
+            "path": "entries/*/computed/*/errors/core_k",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bcore_k={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "total heat",
+          "unit": "ratio",
+          "select": {
+            "path": "entries/*/computed/*/errors/heat_relative",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bheat_relative={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "coating left",
+          "unit": "kg",
+          "select": {
+            "path": "entries/*/computed/*/errors/remaining_kg",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bremaining_kg={number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "threshold time",
+          "unit": "us",
+          "select": {
+            "path": "entries/*/computed/*/errors/event_us",
+            "at_least": 9
+          },
+          "limit": {
+            "source": "examples/surface/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bevent_us={number}",
+            "inclusive": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "heated-breakup",
+      "group": "thermal",
+      "title": "Core heating through a thermal failure",
+      "packages": [
+        "G10",
+        "G15"
+      ],
+      "comparison": "analytic",
+      "reference": "constant-power calorimetry",
+      "scope": "one three-part body that breaks after 20 ms, at five step rates from 60 to 16,000 Hz",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "exposure/*",
+        "of": "runs of one case",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "core temperature",
+          "unit": "K",
+          "select": {
+            "path": "exposure/*/peak_error/temperature_k",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "value < \\(\\S+ if key in \\(\"position_m\", \"attitude_rad\"\\) else {number}\\)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wheel-heat",
+      "group": "thermal",
+      "title": "Reaction wheel waste heat",
+      "packages": [
+        "G15"
+      ],
+      "comparison": "independent",
+      "reference": "energy balance of the same SciPy replay",
+      "scope": "the controlled flight above",
+      "report": "evidence/avionics/independent.json",
+      "record": "output",
+      "samples": {
+        "path": "smooth_replay",
+        "of": "recording",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "stored heat",
+          "unit": "J",
+          "select": {
+            "path": "smooth_replay/errors/wheel_heat_j",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/avionics/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bwheel_heat_j={number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "native-worker",
+      "group": "trajectory",
+      "title": "Ten-minute forecast, native against browser",
+      "packages": [
+        "G09",
+        "G25"
+      ],
+      "comparison": "internal",
+      "reference": "the same forecast code built as a native program",
+      "scope": "one flight with two burns, shows that the builds agree and not that the physics is right",
+      "report": "evidence/physics/native-browser.json",
+      "record": "output",
+      "samples": {
+        "path": "tenMinutes/*",
+        "of": "runs of one flight",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "select": {
+            "path": "tenMinutes/*/error/positionM",
+            "at_least": 3
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "native and worker predictions\\. Target ≤{number} m",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "velocity",
+          "unit": "m/s",
+          "select": {
+            "path": "tenMinutes/*/error/velocityMS",
+            "at_least": 3
+          },
+          "limit": {
+            "source": "Gravity-Engine-Spec-v1.0.md",
+            "pattern": "native and worker predictions\\. Target ≤\\S+ m and ≤{number} m/s",
+            "inclusive": true
+          }
+        }
+      ],
+      "revision": "wasm"
+    },
+    {
+      "id": "surface-ledger",
+      "group": "thermal",
+      "title": "Heat ledger of launch, landing and entry",
+      "packages": [
+        "G15"
+      ],
+      "comparison": "internal",
+      "reference": "the engine's own energy balance",
+      "scope": "closing a ledger does not show that the heating model is right",
+      "report": "evidence/surface/cases.json",
+      "record": "output",
+      "samples": {
+        "path": "cases/*",
+        "of": "scenarios",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "heat residual",
+          "unit": "J",
+          "select": {
+            "path": "cases/*/balance/heat_residual_j",
+            "at_least": 7
+          },
+          "limit": null
+        }
+      ],
+      "revision": "executor_sha256"
+    },
+    {
+      "id": "piston",
+      "group": "impulse",
+      "title": "Spinning separation by a piston",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "independent",
+      "reference": "rigid-body solution in a separate program",
+      "scope": "one case at five step rates from 1,000 to 16,000 Hz",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "piston/*",
+        "of": "runs of one case",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "impulse",
+          "unit": "N s",
+          "select": {
+            "path": "piston/*/impulse_ns",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bimpulse_ns={number}"
+          }
+        },
+        {
+          "quantity": "work",
+          "unit": "J",
+          "select": {
+            "path": "piston/*/work_j",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bwork_j={number}"
+          }
+        },
+        {
+          "quantity": "velocity after",
+          "unit": "m/s",
+          "select": {
+            "path": "piston/*/velocity_m_s",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bvelocity_m_s={number}"
+          }
+        },
+        {
+          "quantity": "spin after",
+          "unit": "rad/s",
+          "select": {
+            "path": "piston/*/spin_rad_s",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bspin_rad_s={number}"
+          }
+        },
+        {
+          "quantity": "position after",
+          "unit": "m",
+          "select": {
+            "path": "piston/*/position_m",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bposition_m={number}"
+          }
+        },
+        {
+          "quantity": "attitude after",
+          "unit": "rad",
+          "select": {
+            "path": "piston/*/attitude_rad",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\battitude_rad={number}"
+          }
+        },
+        {
+          "quantity": "mass after",
+          "unit": "kg",
+          "select": {
+            "path": "piston/*/mass_kg",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bmass_kg={number}"
+          }
+        },
+        {
+          "quantity": "pump work",
+          "unit": "J",
+          "select": {
+            "path": "piston/*/pump_work_j",
+            "at_least": 5
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "(?s)limits = dict\\([^)]*?\\bpump_work_j={number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "overload",
+      "group": "impulse",
+      "title": "Joint overload under spin-up",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "closed form for the joint load",
+      "scope": "one case at five step rates from 60 to 5,000 Hz, onset rounded up to a whole microsecond",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "overload/*",
+        "of": "runs of one case",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "onset time",
+          "unit": "us",
+          "select": {
+            "path": "overload/*/observed_us",
+            "at_least": 5,
+            "exact": {
+              "path": "overload/*/expected_s",
+              "scale": 1000000.0
+            }
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "equality": "assert actual == math\\.ceil\\(expected\\*1e6\\)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "impact-default",
+      "group": "impulse",
+      "title": "Flat impact, default solver setting",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "incoming momentum of a frictionless, inelastic stop",
+      "scope": "16 internal solver iterations",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "impact_iterations/extra=0,pgs=16",
+        "of": "impact",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "normal impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/extra=0,pgs=16/normal_error_ns",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "errors\\[-2\\] < {number}"
+          }
+        },
+        {
+          "quantity": "sideways impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/extra=0,pgs=16/lateral_ns",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "errors\\[-2\\] < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "impact-fine",
+      "group": "impulse",
+      "title": "Flat impact, 32 solver iterations",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "incoming momentum of a frictionless, inelastic stop",
+      "scope": "32 internal solver iterations",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "impact_iterations/extra=0,pgs=32",
+        "of": "impact",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "normal impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/extra=0,pgs=32/normal_error_ns",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "errors\\[-1\\] < {number}"
+          }
+        },
+        {
+          "quantity": "sideways impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/extra=0,pgs=32/lateral_ns",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "errors\\[-1\\] < {number}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "impact-settings",
+      "group": "impulse",
+      "title": "Flat impact, all solver settings",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "analytic",
+      "reference": "incoming momentum of a frictionless, inelastic stop",
+      "scope": "1 to 64 internal and 0 to 32 extra iterations. Few iterations are known to be inaccurate",
+      "report": "evidence/mechanisms/independent.json",
+      "record": "output",
+      "revision": "executor_sha256",
+      "samples": {
+        "path": "impact_iterations/*",
+        "of": "settings of one impact",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "contact time",
+          "unit": "us",
+          "select": {
+            "path": "impact_iterations/*/time_error_us",
+            "at_least": 12
+          },
+          "limit": {
+            "source": "examples/mechanisms/verify.py",
+            "pattern": "row\\[\"time_error_us\"\\] <= {number}",
+            "inclusive": true
+          }
+        },
+        {
+          "quantity": "normal impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/*/normal_error_ns",
+            "at_least": 12
+          },
+          "limit": null
+        },
+        {
+          "quantity": "sideways impulse",
+          "unit": "N s",
+          "select": {
+            "path": "impact_iterations/*/lateral_ns",
+            "at_least": 12
+          },
+          "limit": null
+        }
+      ]
+    },
+    {
+      "id": "interception-momentum",
+      "group": "impulse",
+      "title": "Momentum across an intercept",
+      "packages": [
+        "G10"
+      ],
+      "comparison": "internal",
+      "reference": "the engine's own momentum balance",
+      "scope": "one contact at 86 m/s",
+      "report": "evidence/cosmos/interception.json",
+      "record": "output",
+      "samples": {
+        "path": "contact",
+        "of": "contact",
+        "each": true
+      },
+      "measurements": [
+        {
+          "quantity": "momentum residual",
+          "unit": "N s",
+          "select": {
+            "path": "contact/momentum_error_ns",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/interception/tests/engagement.rs",
+            "pattern": "momentum_error_ns < {number}"
+          }
+        },
+        {
+          "quantity": "angular momentum residual",
+          "unit": "ratio",
+          "select": {
+            "path": "contact/angular_relative",
+            "at_least": 1
+          },
+          "limit": {
+            "source": "crates/interception/tests/engagement.rs",
+            "pattern": "angular_relative < {number}"
+          }
+        }
+      ]
+    }
+  ],
+  "watch": {
+    "evidence/mechanisms/independent.json": [
+      "piston/*/*",
+      "latch/*/*",
+      "overload/*/*",
+      "impact_iterations/*/*",
+      "exposure/*/*",
+      "active_groups/electronics_nj"
+    ],
+    "evidence/cosmos/interception.json": [
+      "contact/angular_relative"
+    ]
+  },
+  "left_out": [
+    {
+      "report": "evidence/physics/native-browser.json",
+      "figures": "The short flight of the browser client check",
+      "reason": "the ten-minute flight is shown, and the script holds this one to tighter limits",
+      "paths": [
+        "cases/error/*"
+      ]
+    },
+    {
+      "report": "evidence/physics/native-browser.json",
+      "figures": "Clock estimates of the browser client",
+      "reason": "they measure time on a network, not a flight",
+      "paths": [
+        "clock/results/errorUs",
+        "clock/results/nearErrorUs"
+      ]
+    },
+    {
+      "report": "evidence/mechanisms/independent.json",
+      "figures": "Ledger residuals of each run",
+      "reason": "the engine checks its own books, with no outside truth",
+      "paths": [
+        "piston/*/angular_residual_nms",
+        "piston/*/energy_residual_j",
+        "impact_iterations/*/energy_residual_j",
+        "rapid_switches/energy_residual_j",
+        "runs/*/audit/**"
+      ]
+    },
+    {
+      "report": "evidence/mechanisms/independent.json",
+      "figures": "Bookkeeping errors while joining and splitting",
+      "reason": "the engine checks its own books, with no outside truth",
+      "paths": [
+        "rapid_switches/audit/peak_edit_*",
+        "tree/peak_errors/*"
+      ]
+    },
+    {
+      "report": "evidence/mechanisms/independent.json",
+      "figures": "Impact heat",
+      "reason": "the report holds the heat but not its error. The script checks one setting against the lost kinetic energy, within 1e-8 J",
+      "paths": [
+        "impact_iterations/*/heat_j"
+      ]
+    },
+    {
+      "report": "evidence/mechanisms/independent.json",
+      "figures": "Electricity and heat supplied, and the time of the thermal breakup",
+      "reason": "the report holds one amount and no error. The script requires an exact match",
+      "paths": [
+        "latch/*/electronics_nj",
+        "exposure/*/electronics_nj",
+        "exposure/*/failure_us",
+        "active_groups/electronics_nj",
+        "exposure/*/thermal_input_nj"
+      ]
+    },
+    {
+      "report": "evidence/avionics/independent.json",
+      "figures": "Reference energy balance",
+      "reason": "it measures the reference solution, not the engine",
+      "paths": [
+        "smooth_replay/errors/reference_energy_j"
+      ]
+    },
+    {
+      "report": "evidence/avionics/independent.json",
+      "figures": "Pointing and allocation errors of the controller",
+      "reason": "they are distances from a command, not from a true answer",
+      "paths": [
+        "nominal/final_attitude_error_rad",
+        "nominal/max_weighted_error",
+        "outage/final_attitude_error_rad",
+        "outage/max_weighted_error"
+      ]
+    },
+    {
+      "report": "evidence/surface/independent.json",
+      "figures": "Energy residual of each entry",
+      "reason": "the engine checks its own books, with no outside truth",
+      "paths": [
+        "entries/*/computed/*/errors/energy_residual_j"
+      ]
+    },
+    {
+      "report": "evidence/surface/cases.json",
+      "figures": "Mass, momentum and spin residuals",
+      "reason": "the engine checks its own books, with no outside truth",
+      "paths": [
+        "cases/*/balance/mass_residual_kg",
+        "cases/*/balance/momentum_residual_ns",
+        "cases/*/balance/spin_residual_nms"
+      ]
+    },
+    {
+      "report": "evidence/cosmos/interception.json",
+      "figures": "Angular momentum residual in N m s",
+      "reason": "the same residual is shown as a ratio",
+      "paths": [
+        "contact/angular_error_nms"
+      ]
+    },
+    {
+      "report": "docs/frame-precision.md",
+      "figures": "Other rows of the frame tables",
+      "reason": "only the edge of the published range is shown"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "repeated-promotion",
+      "group": "handoff",
+      "title": "Repeated promotion into contact and back",
+      "packages": [
+        "G11"
+      ],
+      "missing": "a recorded cumulative error against a control that never switches",
+      "related": [
+        "crates/coupling/tests/combined.rs"
+      ],
+      "measurements": [
+        {
+          "quantity": "position",
+          "unit": "m",
+          "limit": null
+        },
+        {
+          "quantity": "energy",
+          "unit": "J",
+          "limit": null
+        }
+      ]
+    },
+    {
+      "id": "spinning-entry",
+      "group": "thermal",
+      "title": "Entry with lift, spin or several thermal cells",
+      "packages": [
+        "G15"
+      ],
+      "missing": "an outside reference. The recorded one covers one cell without lift or spin",
+      "related": [
+        "examples/surface/verify.py"
+      ],
+      "measurements": [
+        {
+          "quantity": "peak skin temperature",
+          "unit": "K",
+          "limit": null
+        }
+      ]
+    },
+    {
+      "id": "landing-impulse",
+      "group": "impulse",
+      "title": "Landing on terrain with friction",
+      "packages": [
+        "G10",
+        "G15"
+      ],
+      "missing": "an outside reference. The report records an impulse and penetration, not an error",
+      "related": [
+        "evidence/surface/cases.json"
+      ],
+      "measurements": [
+        {
+          "quantity": "impulse",
+          "unit": "N s",
+          "limit": null
+        },
+        {
+          "quantity": "penetration",
+          "unit": "m",
+          "limit": null
+        }
+      ]
+    },
+    {
+      "id": "latch-reaction",
+      "group": "impulse",
+      "title": "Berthing latch reaction",
+      "packages": [
+        "G10",
+        "G11"
+      ],
+      "missing": "any recorded figure",
+      "related": [
+        "docs/berthing.md"
+      ],
+      "measurements": [
+        {
+          "quantity": "impulse",
+          "unit": "N s",
+          "limit": null
+        }
+      ]
+    }
+  ]
+}

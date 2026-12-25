@@ -1,0 +1,53 @@
+# One world server behind a TLS proxy on the same machine. See docs/deploy.md.
+[Unit]
+Description=Gravity world server
+Wants=network-online.target
+After=network-online.target postgresql.service
+StartLimitIntervalSec=10min
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=gravity
+Group=gravity
+EnvironmentFile=/etc/gravity/universe.env
+LoadCredential=runtime_password:/etc/gravity/runtime_password
+LoadCredential=pilot_keys:/etc/gravity/pilot_keys.json
+Environment=GRAVITY_PASSWORD_FILE=%d/runtime_password
+Environment=TMPDIR=%t/gravity
+RuntimeDirectory=gravity
+RuntimeDirectoryMode=0700
+ExecStart=/opt/gravity/bin/start /opt/gravity/bin/gravity-universe \
+    --world ${GRAVITY_WORLD} --profile ${GRAVITY_PROFILE} --actors ${GRAVITY_ACTORS} \
+    --port 8877 --origin ${GRAVITY_ORIGIN} --keys %d/pilot_keys --operator-port 9877
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

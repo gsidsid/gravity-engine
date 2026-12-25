@@ -1,0 +1,46 @@
+{
+  "protocol_major": 1,
+  "protocol_minor": 0,
+  "universe_id": "lab",
+  "system_id": "nacre",
+  "arm_plan": {
+    "command_id": "arm-41",
+    "ship_id": "kestrel-04",
+    "owner_epoch": "7",
+    "config_rev": "3",
+    "lease_id": "helm-5",
+    "plan_id": "kite-pass",
+    "snapshot_id": "release-prediction-01",
+    "expires_us": "9007199255640993",
+    "burns": [
+      {
+        "burn_id": "injection",
+        "start_us": "9007199255740993",
+        "duration_us": "10060511",
+        "engine_group_id": "main",
+        "thrust_axis": {
+          "x": 0.03052258540774946,
+          "y": 0.9995340773480546,
+          "z": 0
+        },
+        "frame_id": "nacre-inertial",
+        "throttle_ppm": 1000000,
+        "reserve_mg": "0"
+      },
+      {
+        "burn_id": "capture",
+        "start_us": "9007199878370265",
+        "duration_us": "4264236",
+        "engine_group_id": "main",
+        "thrust_axis": {
+          "x": 0.014509351893132457,
+          "y": -0.9998947338133356,
+          "z": 0
+        },
+        "frame_id": "nacre-inertial",
+        "throttle_ppm": 1000000,
+        "reserve_mg": "0"
+      }
+    ]
+  }
+}

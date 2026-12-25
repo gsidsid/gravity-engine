@@ -1,0 +1,159 @@
+{
+  "outcome": "defense_contact",
+  "committed_until_us": "9007199262530993",
+  "decisions": [
+    {
+      "actor": 2,
+      "sample_us": "9007199254840993",
+      "delivered_us": "9007199255040993",
+      "observed": true,
+      "outcome": "scheduled",
+      "work": 299,
+      "estimated_miss_m": 0.000056954166882026383,
+      "proposed_mg": "12343"
+    },
+    {
+      "actor": 2,
+      "sample_us": "9007199258840993",
+      "delivered_us": "9007199259040993",
+      "observed": true,
+      "outcome": "scheduled",
+      "work": 299,
+      "estimated_miss_m": 0.0005913212131985839,
+      "proposed_mg": "33668"
+    },
+    {
+      "actor": 3,
+      "sample_us": "9007199260040993",
+      "delivered_us": "9007199260240993",
+      "observed": true,
+      "outcome": "scheduled",
+      "work": 299,
+      "estimated_miss_m": 0.02620153753832411,
+      "proposed_mg": "135775"
+    }
+  ],
+  "burns": [
+    {
+      "actor": 2,
+      "at_us": "9007199255440993",
+      "state": "IGNITED"
+    },
+    {
+      "actor": 2,
+      "at_us": "9007199255940993",
+      "state": "FINISHED"
+    },
+    {
+      "actor": 1,
+      "at_us": "9007199256740993",
+      "state": "IGNITED"
+    },
+    {
+      "actor": 1,
+      "at_us": "9007199257740993",
+      "state": "FINISHED"
+    },
+    {
+      "actor": 2,
+      "at_us": "9007199259440993",
+      "state": "IGNITED"
+    },
+    {
+      "actor": 2,
+      "at_us": "9007199259940993",
+      "state": "FINISHED"
+    },
+    {
+      "actor": 3,
+      "at_us": "9007199260640993",
+      "state": "IGNITED"
+    },
+    {
+      "actor": 3,
+      "at_us": "9007199261140993",
+      "state": "FINISHED"
+    }
+  ],
+  "fuel_spent_mg": {
+    "1": "1000000",
+    "2": "46011",
+    "3": "135775"
+  },
+  "contact": {
+    "local": {
+      "source": [
+        {
+          "body": 2,
+          "version": 5
+        },
+        {
+          "body": 3,
+          "version": 3
+        }
+      ],
+      "member": 40,
+      "at_us": "9007199262532014",
+      "fractional_us": 0.7714309692385086,
+      "point_m": [
+        199925.62424715963,
+        5322.182027674035,
+        777.2603723610376
+      ],
+      "normal": [
+        -0.11704365947391963,
+        -0.9894255484379814,
+        -0.08566134411245578
+      ],
+      "impulse_ns": [
+        36.63337971694567,
+        315.22462945574136,
+        27.306758812042865
+      ],
+      "heat_j": 10997.290101746092
+    },
+    "other_heat_j": 2749.3225254365225,
+    "impact_speed_m_s": 86.31771003401768,
+    "pre_kinetic_j": 37082.32493074392,
+    "post_kinetic_j": 23335.712303561304,
+    "momentum_error_ns": 1.720041842206428e-13,
+    "angular_error_nms": 0.00004496217936852093,
+    "angular_relative": 6.541246683491614e-8,
+    "target_velocity_m_s": [
+      -23.257710856333702,
+      728.1980030125876,
+      101.24992186651538
+    ],
+    "target_spin_rad_s": [
+      -0.01727851134151106,
+      0.06492965719543091,
+      -0.7263570532015432
+    ],
+    "incident_velocity_m_s": [
+      -23.818576594282213,
+      728.2626946255617,
+      101.26904652319327
+    ],
+    "incident_spin_rad_s": [
+      -0.015510712965498188,
+      0.058286576650046606,
+      -0.6520420388067659
+    ]
+  },
+  "component": {
+    "member": 40,
+    "received_j": 10997.290101746092,
+    "impulse_ns": [
+      36.63337971694567,
+      315.22462945574136,
+      27.306758812042865
+    ],
+    "skin_k": 1018.1526734497395,
+    "failure": "Thermal"
+  },
+  "work": 2371,
+  "replayed_cuts": 780,
+  "restored_cuts": 760,
+  "sealed_steps": 779,
+  "recording_sha256": "e44b2762fbb9aa9a3a59d8498f7ad490040f5fcd8d6207decce82399e390b76a"
+}

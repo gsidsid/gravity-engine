@@ -1,0 +1,23 @@
+GRAVITY ENGINE  /  FLIGHT SANDBOX
+
+Kestrel, Meridian, orbital controls and rendering are original project assets.
+
+The images in flights/ are desktop captures of the Gravity Engine sandbox.
+Playwright captured each flight, then Sharp resized and encoded it as JPEG.
+Earth, night lights and clouds in these scenes use the NASA imagery credited below.
+
+Cockpit and thruster effects generated with OpenAI Sound, edited and mixed for Gravity Engine.
+
+Earth surface and cloud textures
+NASA Goddard Space Flight Center. Blue Marble, 2002.
+Imagery by Reto Stöckli. Enhancements by Robert Simmon.
+https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
+https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/land_ocean_ice_2048.jpg
+https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.jpg
+
+NASA Earth Observatory, Black Marble 2016. Lighting, color and atmospheric effects are stylized for this simulation. No endorsement is implied.
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+
+Third-party software, fonts, imagery and licenses are listed in /credits.txt.
+
+Extended daylight, bathymetry and night imagery credits are in /planet/credits.txt.

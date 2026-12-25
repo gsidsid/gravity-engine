@@ -1,0 +1,75 @@
+{
+  "elected": {
+    "rstar": {
+      "licence": "Apache-2.0",
+      "reason": "Offered under MIT OR Apache-2.0, but the crate ships no licence file. Apache-2.0 needs only its standard text, and MIT would need a copyright line that the crate does not state."
+    },
+    "profiling": {
+      "licence": "Apache-2.0",
+      "reason": "Offered under MIT OR Apache-2.0, but the crate ships no licence file. Apache-2.0 needs only its standard text, and MIT would need a copyright line that the crate does not state."
+    }
+  },
+  "not_linked": {
+    "addr2line": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "adler2": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "gimli": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "memchr": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "miniz-oxide": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "object": "Only for printing backtraces. The standard library has no backtrace support on wasm32-unknown-unknown, so nothing uses it there.",
+    "getopts": "Used only by Rust's test runner.",
+    "unicode-width": "Used only by Rust's test runner, through getopts.",
+    "rustc-literal-escaper": "Used only by proc_macro, which runs in the compiler."
+  },
+  "native": {
+    "release": "1.90.0",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu"
+    ],
+    "on_page": [
+      "cfg-if",
+      "gimli",
+      "hashbrown",
+      "libc",
+      "rustc-demangle"
+    ],
+    "elected": {
+      "addr2line": {
+        "version": "0.25.0",
+        "offered": "Apache-2.0 OR MIT",
+        "licence": "Apache-2.0",
+        "reason": "The Rust notice page leaves this crate out. Apache-2.0 needs only its standard text, and the crate has no NOTICE file."
+      },
+      "adler2": {
+        "version": "2.0.1",
+        "offered": "0BSD OR MIT OR Apache-2.0",
+        "licence": "Apache-2.0",
+        "reason": "The Rust notice page leaves this crate out. Apache-2.0 needs only its standard text, and the crate has no NOTICE file."
+      },
+      "memchr": {
+        "version": "2.7.5",
+        "offered": "Unlicense OR MIT",
+        "licence": "MIT",
+        "reason": "The Rust notice page leaves this crate out. The text comes from the memchr release in Cargo.lock, which has the same author and MIT text."
+      },
+      "miniz_oxide": {
+        "version": "0.8.9",
+        "offered": "MIT OR Zlib OR Apache-2.0",
+        "licence": "Apache-2.0",
+        "reason": "The Rust notice page leaves this crate out. Apache-2.0 needs only its standard text, and the crate has no NOTICE file."
+      },
+      "object": {
+        "version": "0.37.1",
+        "offered": "Apache-2.0 OR MIT",
+        "licence": "Apache-2.0",
+        "reason": "The Rust notice page leaves this crate out. Apache-2.0 needs only its standard text, and the crate has no NOTICE file."
+      }
+    },
+    "not_linked": {
+      "getopts": "Used only by Rust's test runner.",
+      "unicode-width": "Used only by Rust's test runner, through getopts.",
+      "rustc-literal-escaper": "Used only by proc_macro, which runs in the compiler.",
+      "profiler-builtins": "Used only by builds that measure coverage or record profiles."
+    }
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "gravity-travel"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gravity-dynamics = { path = "../dynamics" }
+gravity-spatial = { path = "../spatial" }
+gravity-regions = { path = "../regions" }
+gravity-runtime.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bincode.workspace = true
+serde_json.workspace = true
+gravity-authority = { path = "../authority" }
+gravity-fleet = { path = "../fleet" }
+gravity-flight = { path = "../flight" }

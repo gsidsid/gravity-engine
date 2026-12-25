@@ -1,0 +1,294 @@
+[
+  {
+    "id": "G01",
+    "gate": 0,
+    "owner": "Integration",
+    "depends": [],
+    "title": "Local baseline",
+    "evidence": "Inspect workspace, toolchain, licenses and device targets. Pin a clean minimum build, logging and a local doctor command. Record machine, cold start, edit timings, exclusions and decision log."
+  },
+  {
+    "id": "G02",
+    "gate": 0,
+    "owner": "Verification",
+    "depends": [
+      "G01"
+    ],
+    "title": "Reusable test driver",
+    "evidence": "Create a one-command probe, machine-readable evidence, typed fixture builder and a timing baseline. Feed a timer trace to minimal native and worker runners. Keep expected values separate."
+  },
+  {
+    "id": "G03",
+    "gate": 0,
+    "owner": "Integration",
+    "depends": [
+      "G01"
+    ],
+    "title": "Library evaluation",
+    "evidence": "Probe standalone ECS, Rapier f64, WASM, bindings and a Babylon GLB scene. Time real edits including native linking and a worker update. Compare a challenger only if justified by §1.4. Record what to adopt, adapt or reject."
+  },
+  {
+    "id": "G04",
+    "gate": 1,
+    "owner": "Runtime",
+    "depends": [
+      "G02",
+      "G03"
+    ],
+    "title": "Identity and modules",
+    "evidence": "Prove ordered system sets, stable IDs, composition validation, schema discovery, optional capabilities, fresh world and canonical state without rendering or spatial libraries."
+  },
+  {
+    "id": "G05",
+    "gate": 1,
+    "owner": "Chronology",
+    "depends": [
+      "G04"
+    ],
+    "title": "Time and event engine",
+    "evidence": "Run virtual and paced clocks, exact substep edges, event ties, cancellations, dirty dependencies and shuffled pure jobs. Preserve one history and expose bounded stepping to new tests."
+  },
+  {
+    "id": "G06",
+    "gate": 1,
+    "owner": "Storage",
+    "depends": [
+      "G04"
+    ],
+    "title": "Memory cuts",
+    "evidence": "Snapshot and restore typed components, pending actions, versions and links using an in-memory commit implementation. Prove branch isolation, efficient cut reuse and the first replay difference."
+  },
+  {
+    "id": "G07",
+    "gate": 1,
+    "owner": "Client",
+    "depends": [
+      "G03",
+      "G04"
+    ],
+    "title": "Observation bridge",
+    "evidence": "Render generated observations from a worker, send typed intents, interrupt a forecast and recover a stale baseline. No dependence on any particular game action."
+  },
+  {
+    "id": "G08",
+    "gate": 2,
+    "owner": "Spatial",
+    "depends": [
+      "G04"
+    ],
+    "title": "Frames and queries",
+    "evidence": "Round-trip inertial, translated and rotating states, camera rebases, geometry transforms and frame-tagged units in the same fixture."
+  },
+  {
+    "id": "G09",
+    "gate": 2,
+    "owner": "Dynamics",
+    "depends": [
+      "G05",
+      "G08"
+    ],
+    "title": "Motion providers",
+    "evidence": "Exercise conic, finite and numerical motion, provider fallback, field sampling and conservative error. Use independent truth and interchangeable examples."
+  },
+  {
+    "id": "G10",
+    "gate": 2,
+    "owner": "Contact",
+    "depends": [
+      "G05",
+      "G08"
+    ],
+    "title": "Rigid bodies and constraints",
+    "evidence": "Run a mechanism with sensors and actuators using Rapier alone. Verify CCD, joints, energy accounting and restoration with orbit support absent."
+  },
+  {
+    "id": "G11",
+    "gate": 2,
+    "owner": "Encounter",
+    "depends": [
+      "G09",
+      "G10"
+    ],
+    "title": "Motion handoff",
+    "evidence": "Quiet and active transitions, swept intervals, moving guards, multiple candidates, early stop and invalidation agree with exhaustive small cases."
+  },
+  {
+    "id": "G12",
+    "gate": 2,
+    "owner": "Verification",
+    "depends": [
+      "G06",
+      "G07",
+      "G09"
+    ],
+    "title": "Prediction and replay",
+    "evidence": "Run a passive viewer and a private control branch. Prove native/worker agreement, observation filtering, prefix invalidation and no live mutations. Support a paired batch of typed edits."
+  },
+  {
+    "id": "G13",
+    "gate": 3,
+    "owner": "Topology",
+    "depends": [
+      "G08",
+      "G10"
+    ],
+    "title": "Assemblies and ports",
+    "evidence": "Attach, split, rejoin and damage a moving compound. Preserve identity, full inertia, momentum and contact history across topology changes."
+  },
+  {
+    "id": "G14",
+    "gate": 3,
+    "owner": "Resources",
+    "depends": [
+      "G05",
+      "G06"
+    ],
+    "title": "Generic resource networks",
+    "evidence": "Prove independent typed flows, simultaneous demand, partition, saturation, residual conservation, restart and optional control coupling."
+  },
+  {
+    "id": "G15",
+    "gate": 3,
+    "owner": "Environment",
+    "depends": [
+      "G09",
+      "G10",
+      "G14"
+    ],
+    "title": "Fields and boundaries",
+    "evidence": "Implement replaceable force, heat and terrain providers. Test a moving boundary, seam, changing exposure, thermal soak and threshold timing."
+  },
+  {
+    "id": "G16",
+    "gate": 3,
+    "owner": "Content",
+    "depends": [
+      "G07",
+      "G08"
+    ],
+    "title": "Automated asset workflow",
+    "evidence": "Import, validate, inspect, modify and version a GLB and data-only assemblies without editor clicks. Prove selective refresh. Diagnose missing connectors, invalid metadata and migrations."
+  },
+  {
+    "id": "G17",
+    "gate": 3,
+    "owner": "Client",
+    "depends": [
+      "G12",
+      "G13",
+      "G15",
+      "G16"
+    ],
+    "title": "Spatial presentation",
+    "evidence": "Select local to astronomical views, precision and overlays. Verify reduced settings, stale data, context loss, tool disposal and stable input. Produce a one-command revision-matched capture."
+  },
+  {
+    "id": "G18",
+    "gate": 4,
+    "owner": "Storage",
+    "depends": [
+      "G05",
+      "G06"
+    ],
+    "title": "Durable state",
+    "evidence": "Use real local PostgreSQL, serialized commands, writer fencing, conditional journal commits, outbox, versioned cuts and recovery through a partial action."
+  },
+  {
+    "id": "G19",
+    "gate": 4,
+    "owner": "Network",
+    "depends": [
+      "G05",
+      "G07"
+    ],
+    "title": "Authority and transport",
+    "evidence": "Two distinct sessions, actor capabilities, time windows, typed controls, protocol negotiation, bounded queues, permissions and fresh resume after suspension."
+  },
+  {
+    "id": "G20",
+    "gate": 4,
+    "owner": "Integration",
+    "depends": [
+      "G11",
+      "G12",
+      "G18",
+      "G19"
+    ],
+    "title": "Persistent interaction",
+    "evidence": "Two users affect one evolving object. Test stale requests, disconnect, restart during active input and one causally consistent recorder. Repeat with a different policy module."
+  },
+  {
+    "id": "G21",
+    "gate": 5,
+    "owner": "Services",
+    "depends": [
+      "G13",
+      "G14",
+      "G18"
+    ],
+    "title": "Transfers and processes",
+    "evidence": "Conserve quantities, asset versions, work, custody and reservations. Crash contested multi-object operations, expire obligations and reconcile once."
+  },
+  {
+    "id": "G22",
+    "gate": 5,
+    "owner": "World",
+    "depends": [
+      "G11",
+      "G15",
+      "G16",
+      "G18"
+    ],
+    "title": "Procedural regions",
+    "evidence": "Versioned generation with deterministic seams, streamed residency, dormant evolution and simultaneous first access. Verify multi-body transitions and occlusion."
+  },
+  {
+    "id": "G23",
+    "gate": 5,
+    "owner": "Observation",
+    "depends": [
+      "G12",
+      "G19",
+      "G22"
+    ],
+    "title": "Signals and autonomous actors",
+    "evidence": "A sensor and an autonomous controller use the same permitted projections and actions as other actors. No hidden state leaks. Preserve replay across budget limits."
+  },
+  {
+    "id": "G24",
+    "gate": 5,
+    "owner": "Storage",
+    "depends": [
+      "G20",
+      "G21",
+      "G22"
+    ],
+    "title": "Second authority domain",
+    "evidence": "A moving assembly crosses domain custody once. Delay admission, kill each writer, duplicate the notification and exercise incompatible versions. Preserve state and time."
+  },
+  {
+    "id": "G25",
+    "gate": 6,
+    "owner": "Verification",
+    "depends": [
+      "G17",
+      "G20",
+      "G21",
+      "G22",
+      "G23",
+      "G24"
+    ],
+    "title": "Independent compositions and capacity",
+    "evidence": "Run removal checks, alternate consumers and a complete combined world. Measure hardware, overload, browser and recovery limits. Prove §14.5 latency under growth, parallel edits and stale-result rejection."
+  },
+  {
+    "id": "G26",
+    "gate": 6,
+    "owner": "Operations",
+    "depends": [
+      "G25"
+    ],
+    "title": "Local release",
+    "evidence": "Clean checkout to working local world with documented commands. Exercise migration, backup, clean restore, trace analysis, long run and rollback. Reproduce focused checks and publish edit budgets, tagged versions and measured limitations."
+  }
+]

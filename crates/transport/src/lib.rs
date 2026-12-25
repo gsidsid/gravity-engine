@@ -1,0 +1,117 @@
+//! Generated, versioned session messages. No flight or gameplay dependencies.
+pub mod wire {
+    include!(concat!(env!("OUT_DIR"), "/gravity.session.v1.rs"));
+}
+
+use anyhow::{Result, ensure};
+use gravity_authority::{Actor, Domain, Model, Slot};
+use prost::Message;
+use std::collections::BTreeMap;
+#[cfg(feature = "client")]
+pub mod client;
+pub mod replication;
+#[cfg(feature = "server")]
+pub mod server;
+
+pub const VERSION: u32 = 1;
+pub const FRAME_LIMIT: usize = 65_536;
+pub const ORIGIN: &str = "http://127.0.0.1:5173";
+pub type Sections = BTreeMap<String, wire::Payload>;
+/// All wire translation is in the application root. The host cannot serialize
+/// a world into a client stream by accident. This is the only projection API.
+pub trait Adapter: Clone + Send + Sync + 'static {
+    type Simulation: Model + Send + Sync;
+    fn features(&self) -> &[&str];
+    fn rules(&self) -> &str;
+    fn content(&self) -> &str;
+    fn action(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Action>;
+    fn control(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Control>;
+    fn project(&self, world: &Domain<Self::Simulation>, actor: Actor) -> Result<Sections>;
+    fn query(&self, _view: &Sections, _payload: &wire::Payload) -> Result<wire::Payload> {
+        anyhow::bail!("unsupported query")
+    }
+    fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
+        Ok(wire::Event {
+            seq: e.seq,
+            at_us: e.at_us,
+            subject: e.subject,
+            kind: e.kind.clone(),
+            cause: e.cause.clone(),
+            detail: e.detail.clone(),
+        })
+    }
+}
+pub fn packet(
+    universe: &str,
+    domain: &str,
+    session: &str,
+    seq: u64,
+    body: wire::packet::Body,
+) -> wire::Packet {
+    wire::Packet {
+        major: VERSION,
+        minor: 0,
+        universe: universe.into(),
+        domain: domain.into(),
+        session: session.into(),
+        sequence: seq,
+        body: Some(body),
+    }
+}
+impl From<Slot> for wire::Slot {
+    fn from(slot: Slot) -> Self {
+        Self {
+            entity: slot.entity,
+            channel: slot.channel,
+        }
+    }
+}
+impl From<wire::Slot> for Slot {
+    fn from(slot: wire::Slot) -> Self {
+        Self {
+            entity: slot.entity,
+            channel: slot.channel,
+        }
+    }
+}
+pub fn valid_id(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+}
+pub fn payload(name: &str, value: &impl Message) -> wire::Payload {
+    wire::Payload {
+        feature: name.into(),
+        data: value.encode_to_vec(),
+    }
+}
+pub fn parse_order<A: Adapter>(
+    adapter: &A,
+    c: wire::Command,
+) -> Result<gravity_authority::Order<<A::Simulation as Model>::Action>> {
+    use gravity_authority::{Op, Order};
+    ensure!(valid_id(&c.id) && c.lease.len() <= 64, "invalid identity");
+    let slot = c.slot.ok_or_else(|| anyhow::anyhow!("slot required"))?;
+    ensure!(slot.entity > 0 && slot.channel > 0, "invalid control scope");
+    let op = match c.op {
+        Some(wire::command::Op::Claim(true)) if c.lease.is_empty() => Op::Claim,
+        Some(wire::command::Op::Release(true)) => Op::Release,
+        Some(wire::command::Op::Invoke(p)) if adapter.features().contains(&p.feature.as_str()) => {
+            Op::Invoke(adapter.action(&p)?)
+        }
+        _ => anyhow::bail!("invalid operation"),
+    };
+    let (Some(epoch), Some(config), Some(expires_us)) = (c.owner_epoch, c.config, c.expires_us)
+    else {
+        anyhow::bail!("missing preconditions")
+    };
+    Ok(Order {
+        id: c.id,
+        slot: slot.into(),
+        epoch,
+        config,
+        expires_us,
+        lease: c.lease,
+        op,
+    })
+}

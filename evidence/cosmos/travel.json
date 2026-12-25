@@ -1,0 +1,68 @@
+{
+  "guard_work": 605184,
+  "headless_trials": 1024,
+  "legs": [
+    {
+      "counterplay_forced_drop_s": null,
+      "delivered_kg_per_realtime_hour_at_1x": 367.27198530912057,
+      "delivered_mg": 100000000,
+      "drive_j": 0.0,
+      "locked_controls_s": 0.0,
+      "mixing_heat_j": 0.002356363635624846,
+      "rate": 1,
+      "receiver_distance_m": 12.0000000005741,
+      "relative_speed_m_s": 0.00719999999956751,
+      "shared_to_waypoint_s": 980.0,
+      "through_receipt_s": 980.2,
+      "unretimed_receiver_miss_m": 0.0,
+      "waypoint_error_m": 3.725290298461914e-9
+    },
+    {
+      "counterplay_forced_drop_s": 139.963842,
+      "delivered_kg_per_realtime_hour_at_1x": 1240.5237767057201,
+      "delivered_mg": 100000000,
+      "drive_j": 740.0,
+      "locked_controls_s": 240.0,
+      "mixing_heat_j": 0.0023563636338971242,
+      "rate": 4,
+      "receiver_distance_m": 12.000000001669239,
+      "relative_speed_m_s": 0.007199999996060505,
+      "shared_to_waypoint_s": 260.0,
+      "through_receipt_s": 290.2,
+      "unretimed_receiver_miss_m": 8572971.914338177,
+      "waypoint_error_m": 5.890201144234053e-9
+    },
+    {
+      "counterplay_forced_drop_s": 49.99096,
+      "delivered_kg_per_realtime_hour_at_1x": 3266.7876588021777,
+      "delivered_mg": 100000000,
+      "drive_j": 920.0,
+      "locked_controls_s": 60.0,
+      "mixing_heat_j": 0.002356363634883714,
+      "rate": 16,
+      "receiver_distance_m": 12.000000002683773,
+      "relative_speed_m_s": 0.007199999997585997,
+      "shared_to_waypoint_s": 80.0,
+      "through_receipt_s": 110.2,
+      "unretimed_receiver_miss_m": 10669257.467553243,
+      "waypoint_error_m": 5.890201144234053e-9
+    },
+    {
+      "counterplay_forced_drop_s": 27.497739,
+      "delivered_kg_per_realtime_hour_at_1x": 5521.472392638037,
+      "delivered_mg": 100000000,
+      "drive_j": 965.0,
+      "locked_controls_s": 15.0,
+      "mixing_heat_j": 0.0023563636345636046,
+      "rate": 64,
+      "receiver_distance_m": 11.999999996515964,
+      "relative_speed_m_s": 0.007199999997051261,
+      "shared_to_waypoint_s": 35.0,
+      "through_receipt_s": 65.2,
+      "unretimed_receiver_miss_m": 11188705.722161764,
+      "waypoint_error_m": 5.890201144234053e-9
+    }
+  ],
+  "scenario": "100 kg fuel to a pre-phased coasting receiver. Includes cooldown and authority transfer, excludes turnaround and return",
+  "wall_ms": 195.681209
+}

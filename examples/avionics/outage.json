@@ -1,0 +1,406 @@
+{
+  "version": 1,
+  "model": {
+    "version": 1,
+    "epoch_us": "9007199254740993",
+    "cadence_hz": 60,
+    "acceleration_bound_m_s2": 1500.0,
+    "planet": {
+      "frame": "compact-inertial-v1",
+      "mu_m3_s2": 100000000000.0,
+      "radius_m": 100000.0,
+      "omega_rad_s": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "air": {
+        "layers": []
+      },
+      "radiation_sink_k": 250.0
+    },
+    "craft": {
+      "members": [
+        {
+          "id": 1,
+          "dry_kg": 850.0,
+          "half_extents_m": [
+            0.7,
+            0.7,
+            0.6
+          ],
+          "center_m": [
+            -0.4,
+            0.0,
+            0.0
+          ],
+          "sockets": {
+            "1": {
+              "kind": "test-weld",
+              "offset_m": [
+                0.7,
+                0,
+                0
+              ],
+              "outward": [
+                1,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        },
+        {
+          "id": 2,
+          "dry_kg": 350.0,
+          "half_extents_m": [
+            0.7,
+            0.4,
+            0.4
+          ],
+          "center_m": [
+            1.0,
+            0.25,
+            0.0
+          ],
+          "sockets": {
+            "1": {
+              "kind": "test-weld",
+              "offset_m": [
+                -0.7,
+                -0.25,
+                0
+              ],
+              "outward": [
+                -1,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        }
+      ],
+      "engine": {
+        "id": "main",
+        "flow_mg_s": 24000000,
+        "exhaust_m_s": 2900.0,
+        "capacity_mg": 2300000000
+      },
+      "thrust_offset_m": [
+        -1.5,
+        0.12,
+        0.03
+      ],
+      "tank_radius_m": 0.6,
+      "gimbal_limit_rad": 0.18,
+      "gimbal_rate_rad_s": 0.48,
+      "wheel": {
+        "torque_nm": 180.0,
+        "momentum_nms": 100.0,
+        "rotor_inertia_kg_m2": 4.0,
+        "power_mw": 15000000,
+        "energy_mj": 500000000,
+        "heat_cell": 1,
+        "response_rad_s": 1.5
+      },
+      "cells": [
+        {
+          "id": 1,
+          "member": 1,
+          "skin_j_k": 18000.0,
+          "core_j_k": 100000.0,
+          "conductance_w_k": 30.0,
+          "radiating_m2": 0.0,
+          "skin_limit_k": 1800.0,
+          "core_limit_k": 290.025,
+          "failure": "isolate_actuators"
+        }
+      ],
+      "impact_limit_ns": 5500.0,
+      "welds": [
+        [
+          [
+            1,
+            1
+          ],
+          [
+            2,
+            1
+          ]
+        ]
+      ],
+      "jets": [
+        {
+          "slot": 0,
+          "flow_limit_ppm": 11900,
+          "offset_m": [
+            1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "exhaust_m_s": 1330.0
+        },
+        {
+          "slot": 1,
+          "flow_limit_ppm": 14000,
+          "offset_m": [
+            -1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            -1,
+            0
+          ],
+          "exhaust_m_s": 1460.0
+        },
+        {
+          "slot": 2,
+          "flow_limit_ppm": 15800,
+          "offset_m": [
+            1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            -1,
+            0
+          ],
+          "exhaust_m_s": 1590.0
+        },
+        {
+          "slot": 3,
+          "flow_limit_ppm": 12300,
+          "offset_m": [
+            -1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "exhaust_m_s": 1720.0
+        },
+        {
+          "slot": 4,
+          "flow_limit_ppm": 13100,
+          "offset_m": [
+            1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "exhaust_m_s": 1330.0
+        },
+        {
+          "slot": 5,
+          "flow_limit_ppm": 15100,
+          "offset_m": [
+            -1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "exhaust_m_s": 1460.0
+        },
+        {
+          "slot": 6,
+          "flow_limit_ppm": 16800,
+          "offset_m": [
+            1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "exhaust_m_s": 1590.0
+        },
+        {
+          "slot": 7,
+          "flow_limit_ppm": 11900,
+          "offset_m": [
+            -1.1,
+            0,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "exhaust_m_s": 1720.0
+        },
+        {
+          "slot": 8,
+          "flow_limit_ppm": 11500,
+          "offset_m": [
+            0,
+            0.65,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "exhaust_m_s": 1330.0
+        },
+        {
+          "slot": 9,
+          "flow_limit_ppm": 11300,
+          "offset_m": [
+            0,
+            -0.65,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "exhaust_m_s": 1460.0
+        },
+        {
+          "slot": 10,
+          "flow_limit_ppm": 14000,
+          "offset_m": [
+            0,
+            0.65,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            -1
+          ],
+          "exhaust_m_s": 1590.0
+        },
+        {
+          "slot": 11,
+          "flow_limit_ppm": 17900,
+          "offset_m": [
+            0,
+            -0.65,
+            0
+          ],
+          "axis": [
+            0,
+            0,
+            1
+          ],
+          "exhaust_m_s": 1720.0
+        },
+        {
+          "slot": 12,
+          "flow_limit_ppm": 27000,
+          "offset_m": [
+            0,
+            0,
+            0
+          ],
+          "axis": [
+            -1,
+            0,
+            0
+          ],
+          "exhaust_m_s": 1330.0
+        }
+      ]
+    }
+  },
+  "initial": {
+    "position_m": [
+      180000.0,
+      0.0,
+      0.0
+    ],
+    "velocity_m_s": [
+      0.0,
+      745.3559924999298,
+      0.0
+    ],
+    "attitude_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "spin_rad_s": [
+      0.03,
+      -0.06,
+      0.65
+    ],
+    "fuel_mg": 200000000,
+    "temperature_k": 290.0
+  },
+  "tuning": {},
+  "intervals": [
+    {
+      "duration_us": "8000000",
+      "input": {
+        "body_turn": {
+          "axis_angle_rad": [
+            0.3,
+            -0.2,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "1500000",
+      "input": {
+        "track": {
+          "target": {
+            "rate": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "force_body_n": [
+            12000.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "duration_us": "10000000",
+      "input": {
+        "track": {
+          "target": {
+            "attitude": [
+              0.0,
+              0.0,
+              -0.7071067811865475,
+              0.7071067811865476
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "trace_every": 30
+}

@@ -1,0 +1,44 @@
+{
+  "setup": {
+    "format": 1,
+    "modules": {
+      "@NAME@": 1
+    },
+    "seed": "1",
+    "epoch_us": "0",
+    "entities": {
+      "1": {},
+      "2": {},
+      "3": {
+        "@NAME@.stock": {
+          "units": 10,
+          "capacity": 10,
+          "keeper": "1"
+        }
+      }
+    },
+    "commands": [
+      {
+        "at_us": "1000000",
+        "target": "3",
+        "operation": "@NAME@.take",
+        "data": {
+          "sender": "2",
+          "units": 6
+        }
+      },
+      {
+        "at_us": "2000000",
+        "target": "3",
+        "operation": "@NAME@.take",
+        "data": {
+          "sender": "2",
+          "units": 6
+        }
+      }
+    ]
+  },
+  "observer": "1",
+  "restore_us": "1500000",
+  "until_us": "3000000"
+}

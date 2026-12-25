@@ -1,0 +1,290 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { routeMapName } from '../districts/streets'
+import { routes, bins } from '../districts/routes'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Scene } from '@babylonjs/core/scene'
+import type { PlanetWeather } from '../view/planet'
+import { castShadows, grid, portSite, type LandData } from './field'
+import { refine, type LandDetail } from './detail'
+import { stands } from './stands'
+import { coverExtent } from './scatter'
+import { relief, gradients } from './relief'
+import { bedSize, woodlandSoil } from './duff'
+import { vertexSource, fragmentSource } from './slopes'
+
+export type { LandDetail } from './detail'
+export type { LandData } from './field'
+export { portHalfExtents } from './field'
+const colors = {
+  alpine: [0.63, 0.687, 0.698],
+  dune: [0.806, 0.606, 0.432],
+  ice: [0.729, 0.814, 0.865],
+  meadow: [0.71, 0.746, 0.713],
+  badlands: [0.66, 0.48, 0.365],
+  marsh: [0.511, 0.607, 0.539],
+}
+
+export function createLand(scene: Scene, data: LandData) {
+  const geometry = grid(data)
+  const root = new TransformNode('Basin • ' + data.theme, scene)
+  const surface = new Mesh('Geological surface', scene)
+  surface.parent = root
+  surface.isPickable = false
+  const patch = new Mesh('Contact surface', scene)
+  patch.parent = root
+  patch.isPickable = false
+  patch.setEnabled(false)
+  type Shape = Pick<
+    typeof geometry,
+    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'climate' | 'indices'
+  >
+  function bind(mesh: Mesh, source: Shape) {
+    mesh.setVerticesData('position', source.position)
+    mesh.setVerticesData('normal', source.normal)
+    mesh.setVerticesData('climate', source.climate, false, 4)
+    mesh.setVerticesData('pasture', source.grass, false, 4)
+    mesh.setVerticesData('arid', source.mineral, false, 4)
+    mesh.setVerticesData('uv', source.uv)
+    mesh.setIndices(source.indices)
+  }
+  bind(surface, geometry)
+  const n = data.axis.length
+  const exp = RawTexture.CreateRGBATexture(
+    geometry.illumination,
+    n,
+    n,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  exp.name = 'Basin • skylight'
+  exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
+  const size = 512
+  const veins = relief(data.seed, size)
+  const gradientsMap = RawTexture.CreateRGBATexture(
+    gradients(veins, size),
+    size,
+    size,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  gradientsMap.name = 'Basin • mineral slopes'
+  gradientsMap.wrapU = gradientsMap.wrapV = Texture.WRAP_ADDRESSMODE
+  gradientsMap.anisotropicFilteringLevel = 4
+  const tile = RawTexture.CreateRGBATexture(
+    veins,
+    size,
+    size,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  tile.name = 'Basin • mineral relief'
+  tile.wrapU = tile.wrapV = Texture.WRAP_ADDRESSMODE
+  tile.anisotropicFilteringLevel = 4
+  const volume = scene
+    .getMaterialByName('Horizon')
+    ?.getActiveTextures()
+    .find((t) => t.is3D)
+  const defines: string[] = []
+  if (volume) defines.push('#define CLOUDS')
+  if (data.theme === 'ice') defines.push('#define GLACIAL')
+  if (data.theme === 'dune' || data.theme === 'badlands') defines.push('#define DESERT')
+  if (data.theme === 'alpine' || data.theme === 'meadow') defines.push('#define WOODLAND')
+  if (data.theme === 'meadow') defines.push('#define MEADOW')
+  if (data.theme === 'badlands') defines.push('#define BADLANDS')
+  if (data.theme === 'marsh') defines.push('#define MARSH')
+  if (data.biomes) defines.push('#define ECOTONE')
+  const site = data.port ? portSite(data.theme) : undefined
+  if (site) defines.push('#define GRADED_SITE')
+  if (site?.rounded) defines.push('#define ROUNDED_APRON')
+  const forestFloor = data.theme === 'alpine' || data.theme === 'meadow'
+  const common = {
+    defines,
+    uniforms: [
+      'world',
+      'worldViewProjection',
+      'cameraPosition',
+      'sun',
+      'mist',
+      'direction',
+      'prevailing',
+      'climateAir',
+      'viewDistance',
+      ...(forestFloor ? ['crownFrame'] : []),
+    ],
+    samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
+  }
+  let guide: RawTexture | undefined
+  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
+    const { pixels, rows } = routes(data, site).packing()
+    guide = RawTexture.CreateRGBATexture(
+      pixels,
+      bins,
+      rows,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_FLOAT,
+    )
+    guide.name = routeMapName
+    guide.metadata = { districts: data.districts }
+  }
+  function substrate() {
+    const maps = woodlandSoil(data.seed)
+    const load = (name: string, pixels: Uint8Array) => {
+      const t = RawTexture.CreateRGBATexture(
+        pixels,
+        bedSize,
+        bedSize,
+        scene,
+        true,
+        false,
+        Texture.TRILINEAR_SAMPLINGMODE,
+      )
+      t.name = name
+      t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE
+      t.anisotropicFilteringLevel = 4
+      return t
+    }
+    return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
+  }
+  const duff = forestFloor ? substrate() : undefined
+  const growth = stands(root, data, geometry.climate, tile, common)
+  const aperture = new Vector4()
+  function geology(name: string) {
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
+    if (site) uniforms.push('apronBounds', 'apronCorner')
+    const slopes = new ShaderMaterial(
+      name,
+      scene,
+      { vertexSource, fragmentSource },
+      {
+        ...common,
+        defines: [
+          ...defines,
+          ...(duff ? ['#define FOREST_FLOOR'] : []),
+          ...(guide ? ['#define STREETS'] : []),
+        ],
+        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid'],
+        uniforms,
+        samplers: [
+          ...common.samplers,
+          'relief',
+          'cover',
+          'shadows',
+          'reliefNormal',
+          ...(duff ? ['litter', 'loam'] : []),
+          ...(guide ? ['guideways'] : []),
+        ],
+      },
+    )
+    if (site) {
+      const [x, z, width, depth] = site.apron
+      slopes
+        .setVector4('apronBounds', new Vector4(x, z, width, depth))
+        .setFloat('apronCorner', site.corner)
+    }
+    if (guide) slopes.setTexture('guideways', guide)
+    if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
+    slopes.backFaceCulling = false
+    slopes.setTexture('relief', tile).setTexture('cover', growth.cover).setFloat('extent', coverExtent)
+    slopes.setTexture('shadows', growth.shadows).setTexture('reliefNormal', gradientsMap)
+    return slopes
+  }
+  const slopes = geology('Mountain ecology')
+  const contact = geology('Contact ecology')
+  // Prefer the fine surface at coplanar overlap without displacing any
+  // sampled height. This keeps the outer 4m cells free of depth stripes.
+  contact.zOffsetUnits = -2
+  slopes.setVector4('aperture', aperture)
+  contact.setVector4('aperture', new Vector4())
+  surface.material = slopes
+  patch.material = contact
+  function setDetail(input?: LandDetail) {
+    if (!input) {
+      growth.place()
+      patch.setEnabled(false)
+      slopes.setVector4('aperture', aperture.setAll(0))
+      return
+    }
+    const high = refine(data, geometry, input)
+    bind(patch, high)
+    growth.place(high)
+    const { east, south } = input
+    const end = east.length - 1
+    // Retain only a narrow overlap at the shared, undisplaced edge.
+    const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
+    slopes.setVector4(
+      'aperture',
+      aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap),
+    )
+    patch.setEnabled(true)
+  }
+
+  const sky = Vector3.FromArray(colors[data.theme]),
+    air = new Vector3(),
+    wind = new Vector4(),
+    direction = new Vector2()
+  const materials = [slopes, contact, ...growth.materials]
+  for (const material of materials) {
+    material.setTexture('exposure', exp).setVector3('mist', sky)
+    if (volume) material.setTexture('bank', volume)
+    if (growth.fastLight)
+      material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
+  }
+  const last = new Vector3()
+  function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
+    if (Vector3.DistanceSquared(last, sun) > 0.00004) {
+      castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
+      exp.update(geometry.illumination)
+      growth.shade(sun.x, sun.y, sun.z)
+      last.copyFrom(sun)
+    }
+    growth.update()
+    slopes.setVector4('focus', growth.focus)
+    contact.setVector4('focus', growth.focus)
+    const [east, , south] = weather.wind_m_s
+    wind.set(
+      weather.transport_m?.[0] ?? east * weather.seconds,
+      weather.transport_m?.[2] ?? south * weather.seconds,
+      time,
+      Math.hypot(east, south),
+    )
+    direction.set(east, south).normalize()
+    air.set(weather.cloud, weather.precipitation, weather.visibility_m * 0.001)
+    for (const material of materials)
+      material
+        .setVector2('direction', direction)
+        .setVector3('sun', sun)
+        .setVector4('prevailing', wind)
+        .setVector3('climateAir', air)
+        .setFloat('viewDistance', Math.max(1, viewDistanceMetres))
+  }
+  return {
+    root,
+    update,
+    setDetail,
+    dispose() {
+      root.dispose()
+      for (const material of materials) material.dispose()
+      exp.dispose()
+      guide?.dispose()
+      tile.dispose()
+      duff?.litter.dispose()
+      duff?.loam.dispose()
+      gradientsMap.dispose()
+      growth.dispose()
+    },
+  }
+}

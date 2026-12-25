@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Gravity Engine · Coverage</title>
+    <style>
+      /* CSS */
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap header">
+        <div class="brand">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <circle cx="18" cy="18" r="12" stroke="currentColor" stroke-width="2" />
+            <path
+              d="M14 21c-4.7.3-10.8-.9-11.8-3.2C.3 13 9 10.4 18 10.4S35.8 13 33.8 17.8C32 22 21 23 14 21Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+              transform="rotate(-28 18 18)"
+            />
+            <circle cx="18" cy="18" r="4.5" fill="currentColor" />
+            <circle cx="30.2" cy="6.1" r="2.5" fill="currentColor" /></svg
+          >Gravity Engine
+        </div>
+        <nav aria-label="Dashboard">
+          <button data-tab="modules">Modules <span id="modCount"></span></button>
+          <button data-tab="packages">Work packages <span id="pkgCount"></span></button>
+          <button data-tab="verification">Checks <span id="planCount"></span></button>
+          <button data-tab="requirements">Requirements <span id="reqCount"></span></button>
+          <button data-tab="tasks">Tasks <span id="taskCount" hidden></span></button>
+        </nav>
+        <div class="clock">
+          <span id="sourceLabel"></span
+          ><button
+            class="icon refresh"
+            id="refresh"
+            title="Refresh progress"
+            aria-label="Refresh progress"
+          >
+            <svg
+              width="16"
+              height="16"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="1.8"
+            >
+              <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="progress">
+        <div class="heading">
+          <div>
+            <p id="eyebrow" class="eyebrow"></p>
+            <h1 id="mainTitle">Module coverage</h1>
+          </div>
+          <div class="tools">
+            <label class="search"
+              ><svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="6" />
+                <path d="m15 15 6 6" /></svg
+              ><input
+                type="search"
+                id="query"
+                autocomplete="off"
+                placeholder="Search modules…"
+                aria-label="Search coverage"
+            /></label>
+            <select id="checkModule" aria-label="Filter checks by module" hidden></select>
+            <button class="primary" id="newRequirement">+ New requirement</button>
+          </div>
+        </div>
+        <div id="columns">
+          <div class="left">
+            <div class="filters" id="filters" aria-label="Filter by evidence"></div>
+            <div id="matrix"></div>
+            <div class="footnote" id="definition"></div>
+          </div>
+          <aside>
+            <div class="panel" id="runs"></div>
+            <div class="panel" id="planSummary" hidden></div>
+            <div class="panel" id="detail"></div>
+          </aside>
+        </div>
+      </section>
+      <section id="requirements" hidden>
+        <div class="heading">
+          <div>
+            <p class="eyebrow" id="saving" role="status">Loading</p>
+            <h1>Requirements</h1>
+          </div>
+          <div class="tools">
+            <button id="undo">Undo</button>
+            <button id="import">Import</button
+            ><input type="file" id="upload" accept=".json,application/json" hidden />
+            <button id="export">Export JSON</button>
+            <button id="markdown">Markdown</button>
+            <button class="primary" id="addRoot">+ New requirement</button>
+          </div>
+        </div>
+        <div id="conflict" role="alert" hidden></div>
+        <div class="note" id="location"></div>
+        <div class="tree-layout">
+          <div class="panel tree-panel">
+            <div class="tools tree-tools">
+              <input
+                type="search"
+                id="findNote"
+                placeholder="Search this tree…"
+                aria-label="Search requirements"
+              /><select id="filterStatus" aria-label="Filter requirements">
+                <option value="">All statuses</option>
+                <option value="idea">Idea</option>
+                <option value="planned">Planned</option>
+                <option value="active">Active</option>
+                <option value="done">Done</option>
+              </select>
+            </div>
+            <div id="treeHeader"></div>
+            <div id="tree" aria-label="Requirements tree"></div>
+          </div>
+          <div class="panel" id="editor"></div>
+        </div>
+        <p class="footnote">
+          When a title is selected, Enter adds a sibling and ⌘ or Ctrl + Enter adds a child. Use the
+          arrow keys to navigate the tree.
+        </p>
+      </section>
+      <section id="tasks" hidden>
+        <div class="heading"><h1>Tasks</h1></div>
+        <div class="empty-row">
+          <h2>Use the live desk for assignments</h2>
+          <p>Run <code>./gravity desk --open</code> in this workspace to coordinate with agents.</p>
+          <p>Private assignments stay in the local workspace.</p>
+          <a href="http://127.0.0.1:8794/#tasks" target="_blank" rel="noopener"
+            >Open the local task board ↗</a
+          >
+        </div>
+      </section>
+      <small id="foot"></small>
+    </main>
+    <dialog id="dialog">
+      <h2 id="dialogTitle"></h2>
+      <p id="dialogText"></p>
+      <div class="tools">
+        <button id="cancel">Cancel</button><button class="primary" id="proceed"></button>
+      </div>
+    </dialog>
+    <div id="message" role="status" hidden></div>
+    <script type="application/json" id="embedded">
+      /* DATA */
+    </script>
+    <script>
+      /* APP */
+    </script>
+  </body>
+</html>

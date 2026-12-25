@@ -1,0 +1,193 @@
+{
+  "format": "gravity.debrief@1",
+  "source": {
+    "version": "gravity.experiment.orbital@1",
+    "sha256": "dd3d7d88930813419f6614f527eace13f8ff67666a63e1d7daaa85d4d4b6857d",
+    "reproduce": "./gravity sweep examples/debrief/cases/sweep.json --profile orbital --output .local/claude-germain/debrief/sweep",
+    "revision": "f92075f03574c32cc71a0506f47f67649a844aff5117edda2658c4ca1332a202",
+    "artifact": "20246f3901f850aeadfa54364e22b3fe61a7c942360aec2b3317043a8215088a"
+  },
+  "status": "ok",
+  "operation": "sweep",
+  "missions": [
+    {
+      "id": "voyage",
+      "status": "ok",
+      "epoch_us": "9007199254740993",
+      "horizon": {
+        "complete": true,
+        "stop": "target",
+        "reached_tick": 120,
+        "reached_us": "2000000",
+        "requested_tick": 120
+      },
+      "burns": [
+        {
+          "plan": "drift",
+          "burn": "push",
+          "state": "FINISHED",
+          "ignited_us": "500123",
+          "ended_us": "1400123",
+          "duration_us": "900000",
+          "spent_mg": 1620000
+        }
+      ],
+      "propellant": {
+        "spent_mg": 1620000,
+        "ended_burns_mg": 1620000,
+        "other_mg": 0,
+        "left_mg": 958380000
+      },
+      "commands": [
+        {
+          "id": "pilot",
+          "code": "CLAIMED",
+          "offset_us": "16666"
+        },
+        {
+          "id": "arm",
+          "code": "SCHEDULED",
+          "offset_us": "50000"
+        }
+      ],
+      "checks": {
+        "passed": 6,
+        "failed": []
+      },
+      "omitted": [
+        "first_difference"
+      ]
+    },
+    {
+      "id": "cut-feed",
+      "status": "ok",
+      "epoch_us": "9007199254740993",
+      "horizon": {
+        "complete": true,
+        "stop": "target",
+        "reached_tick": 120,
+        "reached_us": "2000000",
+        "requested_tick": 120
+      },
+      "burns": [
+        {
+          "plan": "drift",
+          "burn": "push",
+          "state": "INTERRUPTED",
+          "ignited_us": "500123",
+          "ended_us": "800000",
+          "duration_us": "299877",
+          "spent_mg": 539778,
+          "reason": "FEED_LOST"
+        }
+      ],
+      "propellant": {
+        "spent_mg": 539778,
+        "ended_burns_mg": 539778,
+        "other_mg": 0,
+        "left_mg": 959460222
+      },
+      "commands": [
+        {
+          "id": "pilot",
+          "code": "CLAIMED",
+          "offset_us": "16666"
+        },
+        {
+          "id": "arm",
+          "code": "SCHEDULED",
+          "offset_us": "50000"
+        },
+        {
+          "id": "off",
+          "code": "FEED_CLOSED",
+          "offset_us": "800000"
+        }
+      ],
+      "checks": {
+        "passed": 2,
+        "failed": []
+      },
+      "baseline_id": "voyage",
+      "paired_complete": true,
+      "first_difference": {
+        "reason": "input",
+        "tick": 48,
+        "left": {
+          "events": [
+            "RELEASED"
+          ],
+          "receipts": [],
+          "offset_us": "800000",
+          "spent_mg": 539778
+        },
+        "right": {
+          "events": [
+            "FEED_CLOSED",
+            "INTERRUPTED"
+          ],
+          "receipts": [
+            {
+              "id": "off",
+              "code": "FEED_CLOSED"
+            }
+          ],
+          "offset_us": "800000",
+          "spent_mg": 539778
+        },
+        "offset_us": "800000"
+      },
+      "omitted": []
+    },
+    {
+      "id": "repaint",
+      "status": "ok",
+      "epoch_us": "9007199254740993",
+      "horizon": {
+        "complete": true,
+        "stop": "target",
+        "reached_tick": 120,
+        "reached_us": "2000000",
+        "requested_tick": 120
+      },
+      "burns": [
+        {
+          "plan": "drift",
+          "burn": "push",
+          "state": "FINISHED",
+          "ignited_us": "500123",
+          "ended_us": "1400123",
+          "duration_us": "900000",
+          "spent_mg": 1620000
+        }
+      ],
+      "propellant": {
+        "spent_mg": 1620000,
+        "ended_burns_mg": 1620000,
+        "other_mg": 0,
+        "left_mg": 958380000
+      },
+      "commands": [
+        {
+          "id": "pilot",
+          "code": "CLAIMED",
+          "offset_us": "16666"
+        },
+        {
+          "id": "arm",
+          "code": "SCHEDULED",
+          "offset_us": "50000"
+        }
+      ],
+      "checks": {
+        "passed": 6,
+        "failed": []
+      },
+      "baseline_id": "voyage",
+      "paired_complete": true,
+      "first_difference": null,
+      "omitted": []
+    }
+  ],
+  "omitted": []
+}

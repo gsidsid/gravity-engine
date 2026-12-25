@@ -1,0 +1,683 @@
+{
+  "machine": "arm64",
+  "system": "Darwin",
+  "executor_sha256": "d7cfdf216fc757fdfc69ab1f9d1b64a7534aa7ad29002d24e03e2f824d7c2a50",
+  "cases": {
+    "launch": {
+      "experiment_sha256": "f88b75af0907d0076e7d742455e093b916366ca573a47c34a050dfbc6bf577da",
+      "report_sha256": "4cdbab23e441740394352eb03585e57f05875999ad0cfa454b11190aff9969cb",
+      "times_ms": [
+        38.883666999999996,
+        35.555,
+        35.695667
+      ],
+      "median_ms": 35.695667,
+      "simulated_s": 130.599953,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199385340946",
+        "altitude_m": 19000.001425689697,
+        "apoapsis_m": 19000.001904846038,
+        "periapsis_m": 18999.997756226818,
+        "mass_kg": 1705.601128,
+        "fuel_mg": 305601128,
+        "surface_speed_m_s": 892.8984851077702,
+        "connected": true,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 19000.001425689697,
+        "dynamic_pressure_pa": 7548.148665328162,
+        "aerodynamic_w": 4973.400531706207,
+        "skin_k": 296.965527345299,
+        "core_k": 298.4488721169039,
+        "spin_rad_s": 0.4047006053277197,
+        "impulse_ns": 0.0,
+        "penetration_m": 0.0,
+        "smooth_steps": 7806,
+        "contact_steps": 533,
+        "trial_steps": 8339
+      },
+      "balance": {
+        "spent_mg": 1694398872,
+        "remaining_mg": 305601128,
+        "coating_lost_kg": 0.0,
+        "latent_j": 0.0,
+        "stored_heat_change_j": 942158.0828013743,
+        "heat_residual_j": 2.1525193005800247e-07,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          -7.566995918750763e-09,
+          -4.889443516731262e-09,
+          0.0
+        ],
+        "spin_residual_nms": [
+          0.0,
+          0.0,
+          -5.329070518200751e-15
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199254740993",
+          "effect": "ignition"
+        },
+        {
+          "at_us": "9007199254740993",
+          "effect": "promote"
+        },
+        {
+          "at_us": "9007199255263659",
+          "effect": "retire"
+        },
+        {
+          "at_us": "9007199264757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199264774326",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199274757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199274774326",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199284757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199285924326",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199294757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199295907659",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199304757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199306190993",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199314757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199316624326",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199317124326",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199317790993",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199325340946",
+          "effect": "cutoff"
+        }
+      ]
+    },
+    "launch_150kg_extra": {
+      "experiment_sha256": "f28161c81ca8a3c5286ee0f92b7f9b52c377fe1461e2cafaf2439693a400eff7",
+      "report_sha256": "eade0617e3cd1090eac77d5bd7b8f514d1c99faeb5cad7d0f674560529a63005",
+      "times_ms": [
+        38.091583,
+        37.887417,
+        37.580459
+      ],
+      "median_ms": 37.887417,
+      "simulated_s": 130.599953,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199385340946",
+        "altitude_m": 13997.97608842187,
+        "apoapsis_m": 17368.9059737403,
+        "periapsis_m": -10801.699453797162,
+        "mass_kg": 1855.601128,
+        "fuel_mg": 305601128,
+        "surface_speed_m_s": 863.9776721125307,
+        "connected": true,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 17181.389745047127,
+        "dynamic_pressure_pa": 7077.811966768285,
+        "aerodynamic_w": 4768.3554631482675,
+        "skin_k": 298.6143700719981,
+        "core_k": 298.44296357220486,
+        "spin_rad_s": 0.3911223751323849,
+        "impulse_ns": 0.0,
+        "penetration_m": 0.0,
+        "smooth_steps": 7805,
+        "contact_steps": 556,
+        "trial_steps": 8361
+      },
+      "balance": {
+        "spent_mg": 1694398872,
+        "remaining_mg": 305601128,
+        "coating_lost_kg": 0.0,
+        "latent_j": 0.0,
+        "stored_heat_change_j": 996045.5846246601,
+        "heat_residual_j": 1.444714143872261e-07,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          3.4924596548080444e-09,
+          1.0244548320770264e-08,
+          0.0
+        ],
+        "spin_residual_nms": [
+          0.0,
+          0.0,
+          5.329070518200751e-15
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199254740993",
+          "effect": "ignition"
+        },
+        {
+          "at_us": "9007199254740993",
+          "effect": "promote"
+        },
+        {
+          "at_us": "9007199255286326",
+          "effect": "retire"
+        },
+        {
+          "at_us": "9007199264757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199264807659",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199274757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199274807659",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199284757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199286024326",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199294757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199296007659",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199304757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199306307659",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199314757659",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199316790993",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199317174326",
+          "effect": "wheel_limited"
+        },
+        {
+          "at_us": "9007199318340993",
+          "effect": "wheel_recovered"
+        },
+        {
+          "at_us": "9007199325340946",
+          "effect": "cutoff"
+        }
+      ]
+    },
+    "landing": {
+      "experiment_sha256": "e4198e77c4527680984efc6bbe9f7a82cd5b275526a262436cb20b4e0e43e4bb",
+      "report_sha256": "aff2bb8da00687da52e90c229222fb06a9e0f7beb379738ba3df2d2de6e16f8f",
+      "times_ms": [
+        44.878625,
+        45.205082999999995,
+        48.965041
+      ],
+      "median_ms": 45.205082999999995,
+      "simulated_s": 4.163,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199258903993",
+        "altitude_m": 1.499770381837152,
+        "apoapsis_m": 3.4997703925910173,
+        "periapsis_m": -99979.99317803718,
+        "mass_kg": 1424.8,
+        "fuel_mg": 24800000,
+        "surface_speed_m_s": 1.0576751856008289e-05,
+        "connected": true,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 61.5,
+        "dynamic_pressure_pa": 392.31259981008037,
+        "aerodynamic_w": 6.943575943302943e-09,
+        "skin_k": 290.0,
+        "core_k": 290.0,
+        "spin_rad_s": 0.02897979044733115,
+        "impulse_ns": 1133.5208408248673,
+        "penetration_m": 0.00023605341266375035,
+        "smooth_steps": 172,
+        "contact_steps": 1339,
+        "trial_steps": 1511
+      },
+      "balance": {
+        "spent_mg": 25200000,
+        "remaining_mg": 24800000,
+        "coating_lost_kg": 0.0,
+        "latent_j": 0.0,
+        "stored_heat_change_j": -1343.939403164427,
+        "heat_residual_j": -4.5159822548157535e-08,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          2.000888343900442e-10,
+          -3.6266101233195513e-10,
+          7.191648535367912e-16
+        ],
+        "spin_residual_nms": [
+          -2.059306501364655e-17,
+          1.3692456998955216e-16,
+          5.47652201365878e-15
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199255803993",
+          "effect": "ignition"
+        },
+        {
+          "at_us": "9007199257590993",
+          "effect": "promote"
+        },
+        {
+          "at_us": "9007199257903993",
+          "effect": "cutoff"
+        },
+        {
+          "at_us": "9007199257910659",
+          "effect": {
+            "touch": {
+              "surface_id": 2,
+              "point_m": [
+                100001.97990638061,
+                63.394607614262604,
+                -8.793884741724804e-10
+              ],
+              "normal": [
+                0.9999997990643557,
+                0.0006339331575400719,
+                0.0
+              ],
+              "impulse_ns": 1133.5208408248673,
+              "closing_m_s": 0.81380222312119,
+              "slip_m_s": 7.611478699147753e-06,
+              "penetration_m": 3.279313317385518e-06,
+              "points": 30
+            }
+          }
+        }
+      ]
+    },
+    "landing_10kg_fuel": {
+      "experiment_sha256": "941874d1137959ea0d3720b261ab5247181ca50c9ddcedce83a9b35ebee47d63",
+      "report_sha256": "f8d983d85dbea1be7568d07ad5daf1ee54bcff030eb8f61f1ee26c1438b9a684",
+      "times_ms": [
+        70.666167,
+        66.570917,
+        68.746417
+      ],
+      "median_ms": 68.746417,
+      "simulated_s": 4.163,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199258903993",
+        "altitude_m": 1.4996448690071702,
+        "apoapsis_m": 3.4996448737510946,
+        "periapsis_m": -99979.99318624818,
+        "mass_kg": 1400.0,
+        "fuel_mg": 0,
+        "surface_speed_m_s": 6.911350989220182e-06,
+        "connected": false,
+        "impact_limit_exceeded": true
+      },
+      "maximum": {
+        "altitude_m": 61.5,
+        "dynamic_pressure_pa": 392.31259981008037,
+        "aerodynamic_w": 3.846525953285977e-07,
+        "skin_k": 290.0,
+        "core_k": 290.0,
+        "spin_rad_s": 0.08647475160377485,
+        "impulse_ns": 34018.295574736825,
+        "penetration_m": 0.0004334879256806268,
+        "smooth_steps": 149,
+        "contact_steps": 1747,
+        "trial_steps": 1896
+      },
+      "balance": {
+        "spent_mg": 10000000,
+        "remaining_mg": 0,
+        "coating_lost_kg": 0.0,
+        "latent_j": 0.0,
+        "stored_heat_change_j": -1343.9394031375969,
+        "heat_residual_j": -6.726395440637134e-08,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          5.4569682106375694e-11,
+          8.242295734817162e-13,
+          3.382710778154774e-16
+        ],
+        "spin_residual_nms": [
+          2.9446083971759046e-16,
+          -6.136584296267955e-17,
+          1.947227101783966e-15
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199255803993",
+          "effect": "ignition"
+        },
+        {
+          "at_us": "9007199256637327",
+          "effect": "fuel_exhausted"
+        },
+        {
+          "at_us": "9007199257190993",
+          "effect": "promote"
+        },
+        {
+          "at_us": "9007199257235326",
+          "effect": {
+            "touch": {
+              "surface_id": 2,
+              "point_m": [
+                100001.9874605766,
+                49.887655616178854,
+                -2.34594245071551e-16
+              ],
+              "normal": [
+                0.9999998755660603,
+                0.0004988665793080197,
+                0.0
+              ],
+              "impulse_ns": 34018.295574736825,
+              "closing_m_s": 24.26638444090468,
+              "slip_m_s": 0.013069543509477935,
+              "penetration_m": 0.0004334879256806268,
+              "points": 29
+            }
+          }
+        },
+        {
+          "at_us": "9007199257235326",
+          "effect": {
+            "impact_limit": {
+              "impulse_ns": 34018.295574736825
+            }
+          }
+        }
+      ]
+    },
+    "entry": {
+      "experiment_sha256": "0050b518670bff740fcc23122904f3d71efad027ba4455ce330da5e6f5dc7fdf",
+      "report_sha256": "434e77758c2cfd3991413f2d2ec92f16f10cfc4d2e96be97bb016fd3e07f1edd",
+      "times_ms": [
+        34.938834,
+        34.131040999999996,
+        34.803582999999996
+      ],
+      "median_ms": 34.803582999999996,
+      "simulated_s": 160.0,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199414740993",
+        "altitude_m": 24458.20394136384,
+        "apoapsis_m": 28400.384457600303,
+        "periapsis_m": -6242944.688324376,
+        "mass_kg": 1558.387166204367,
+        "fuel_mg": 100000000,
+        "surface_speed_m_s": 1130.9940490723147,
+        "connected": true,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 115000.0,
+        "dynamic_pressure_pa": 70414.22996766279,
+        "aerodynamic_w": 5606823.221602267,
+        "skin_k": 1250.0,
+        "core_k": 322.78249658192595,
+        "spin_rad_s": 0.0,
+        "impulse_ns": 0.0,
+        "penetration_m": 0.0,
+        "smooth_steps": 9601,
+        "contact_steps": 0,
+        "trial_steps": 9615
+      },
+      "balance": {
+        "spent_mg": 0,
+        "remaining_mg": 100000000,
+        "coating_lost_kg": 21.612833795632923,
+        "latent_j": 259354005.54759508,
+        "stored_heat_change_j": 20253789.899458185,
+        "heat_residual_j": 4.336237907409668e-06,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          -1.3009412214159966e-08,
+          2.2351741790771484e-08,
+          0.0
+        ],
+        "spin_residual_nms": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199316016093",
+          "effect": {
+            "ablation_began": {
+              "cell": 1
+            }
+          }
+        }
+      ]
+    },
+    "entry_2kg_coating": {
+      "experiment_sha256": "9ad19cd3f2c8b6f0d047a01217e526b2bbb470242ceef53ad37f7feb8c8ac889",
+      "report_sha256": "cfdb5411caec745b4ffeebcda6b85dcb72d508a8dbc1b41c0a755dbbdeeafa39",
+      "times_ms": [
+        35.332,
+        37.749125,
+        43.371624999999995
+      ],
+      "median_ms": 37.749125,
+      "simulated_s": 160.0,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199414740993",
+        "altitude_m": 24618.59071979206,
+        "apoapsis_m": 28547.59688066505,
+        "periapsis_m": -6245488.000615344,
+        "mass_kg": 1500.0,
+        "fuel_mg": 100000000,
+        "surface_speed_m_s": 1116.0036511204464,
+        "connected": false,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 115000.0,
+        "dynamic_pressure_pa": 67283.25257191148,
+        "aerodynamic_w": 5470660.081536366,
+        "skin_k": 2691.9795195705155,
+        "core_k": 346.30782141429836,
+        "spin_rad_s": 0.0,
+        "impulse_ns": 0.0,
+        "penetration_m": 0.0,
+        "smooth_steps": 9603,
+        "contact_steps": 0,
+        "trial_steps": 9645
+      },
+      "balance": {
+        "spent_mg": 0,
+        "remaining_mg": 100000000,
+        "coating_lost_kg": 2.0,
+        "latent_j": 24000000.0,
+        "stored_heat_change_j": 27197143.98429013,
+        "heat_residual_j": -4.544854164123535e-07,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          -1.6152625903487206e-08,
+          1.862645149230957e-09,
+          0.0
+        ],
+        "spin_residual_nms": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199316018588",
+          "effect": {
+            "ablation_began": {
+              "cell": 1
+            }
+          }
+        },
+        {
+          "at_us": "9007199333507507",
+          "effect": {
+            "coating_exhausted": {
+              "cell": 1
+            }
+          }
+        },
+        {
+          "at_us": "9007199338565391",
+          "effect": {
+            "thermal_limit": {
+              "cell": 1,
+              "member": 1,
+              "skin_k": 1800.0000378354105,
+              "core_k": 301.7871815806431,
+              "effect": "disconnect_feed"
+            }
+          }
+        }
+      ]
+    },
+    "entry_bare": {
+      "experiment_sha256": "475a587757030c39e5ce7c428b9c1d323916d4c2f6e52c1b2642f9ae4ff0330c",
+      "report_sha256": "65440b417c36501ea0089075768786e98eb63ed7886d3f356ac702523c1176c9",
+      "times_ms": [
+        34.838083,
+        34.332792,
+        35.48825
+      ],
+      "median_ms": 34.838083,
+      "simulated_s": 160.0,
+      "cadence_hz": 60,
+      "epoch_us": "9007199254740993",
+      "final": {
+        "at_us": "9007199414740993",
+        "altitude_m": 24618.547038074583,
+        "apoapsis_m": 28547.56838461291,
+        "periapsis_m": -6245488.653921988,
+        "mass_kg": 1500.0,
+        "fuel_mg": 100000000,
+        "surface_speed_m_s": 1115.9999638879249,
+        "connected": false,
+        "impact_limit_exceeded": false
+      },
+      "maximum": {
+        "altitude_m": 115000.0,
+        "dynamic_pressure_pa": 67282.90869167726,
+        "aerodynamic_w": 5470545.199304271,
+        "skin_k": 2691.986074013065,
+        "core_k": 349.6126666328012,
+        "spin_rad_s": 0.0,
+        "impulse_ns": 0.0,
+        "penetration_m": 0.0,
+        "smooth_steps": 9601,
+        "contact_steps": 0,
+        "trial_steps": 9615
+      },
+      "balance": {
+        "spent_mg": 0,
+        "remaining_mg": 100000000,
+        "coating_lost_kg": 0.0,
+        "latent_j": 0.0,
+        "stored_heat_change_j": 27528508.859928593,
+        "heat_residual_j": -7.599592208862305e-07,
+        "mass_residual_kg": 0.0,
+        "momentum_residual_ns": [
+          1.2223608791828156e-08,
+          1.4901161193847656e-08,
+          0.0
+        ],
+        "spin_residual_nms": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "events": [
+        {
+          "at_us": "9007199328110867",
+          "effect": {
+            "thermal_limit": {
+              "cell": 1,
+              "member": 1,
+              "skin_k": 1800.0000401722118,
+              "core_k": 299.37555393815876,
+              "effect": "disconnect_feed"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

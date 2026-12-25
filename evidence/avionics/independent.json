@@ -1,0 +1,76 @@
+{
+  "machine": "arm64",
+  "python": "3.11.13",
+  "scipy": "1.17.1",
+  "numpy": "2.4.4",
+  "smooth_replay": {
+    "errors": {
+      "position_m": 9.462429238870356e-06,
+      "velocity_m_s": 9.076881840242382e-07,
+      "attitude_rad": 1.6811740214053717e-06,
+      "rate_rad_s": 2.506387360042845e-07,
+      "rotor_nms": 9.532931148469529e-14,
+      "reference_energy_j": 4.207441686721047e-12,
+      "wheel_heat_j": 2.586824120953679e-05,
+      "mass_kg": 1.4210854715202004e-13
+    },
+    "seconds": 19.5,
+    "spent_mg": 8265022,
+    "rotor_plus_body_initial_j": 188.48183072916663,
+    "rotor_plus_body_final_j": 2850.642401188308,
+    "electric_j": 292500.0000000007,
+    "motor_work_j": 2778.3507317358153,
+    "external_spin_work_j": -116.17622245144818,
+    "advected_spin_energy_j": 0.013938825229758896
+  },
+  "nominal": {
+    "pulses": 1170,
+    "solves": 1170,
+    "reduced_accuracy": 0,
+    "no_authority": 0,
+    "max_iterations": 15,
+    "max_solver_violation": 0.0,
+    "max_rate_rad_s": 0.7499926898522056,
+    "max_rotor_nms": 99.99999999962992,
+    "max_gimbal_rad": 0.09051499445768753,
+    "max_flow_ppm": 202630,
+    "max_weighted_error": 2.3343461886211068,
+    "final_attitude_error_rad": 2.8059891670089846e-05
+  },
+  "outage": {
+    "pulses": 1170,
+    "solves": 12,
+    "reduced_accuracy": 0,
+    "no_authority": 1158,
+    "max_iterations": 12,
+    "max_solver_violation": 0.0,
+    "max_rate_rad_s": 0.8676678574000348,
+    "max_rotor_nms": 34.4010577023272,
+    "max_gimbal_rad": 0.0,
+    "max_flow_ppm": 8569,
+    "max_weighted_error": 12.219315745175969,
+    "final_attitude_error_rad": 3.102622186902354
+  },
+  "failure_events": [
+    {
+      "at_us": "9007199254740993",
+      "effect": "ignition"
+    },
+    {
+      "at_us": "9007199254932110",
+      "effect": {
+        "thermal_limit": {
+          "cell": 1,
+          "member": 1,
+          "skin_k": 290.0000041262623,
+          "core_k": 290.02500001295795,
+          "effect": "isolate_actuators"
+        }
+      }
+    },
+    {
+      "at_us": "9007199254932110",
+      "effect": "cutoff"
+    }
+  ]
+}

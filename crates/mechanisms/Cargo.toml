@@ -1,0 +1,25 @@
+[package]
+name = "gravity-mechanisms"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+default = []
+radiation = ["dep:gravity-environment"]
+air = ["dep:gravity-environment"]
+
+[dependencies]
+gravity-runtime.workspace = true
+gravity-spatial = {path = "../spatial"}
+gravity-assembly = {path = "../assembly"}
+gravity-contact = {path = "../contact"}
+gravity-networks = {path = "../networks"}
+gravity-environment = {path = "../environment", optional = true}
+nalgebra.workspace = true
+rapier3d-f64.workspace = true
+petgraph.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bincode.workspace = true

@@ -1,0 +1,62 @@
+import type { Scene } from '@babylonjs/core/scene'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
+import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { Bed } from './fabrication'
+import { pressureFrame } from './frame'
+import { consoleDeck } from './deck'
+import { coatings } from './materials'
+
+// Right-handed eye coordinates. The pilot looks along -Z with a 1.08 radian
+// vertical field of view. The host controls visibility and owns the camera.
+export function createCockpit(scene: Scene, camera: Camera) {
+  const root = new TransformNode('Flight deck', scene)
+  root.parent = camera
+  const materials = coatings(scene, camera, root)
+  // Build once. The render callback retains only uploaded meshes and
+  // material handles, leaving the triangulation buffers free for collection.
+  const bed = new Bed()
+  pressureFrame(bed)
+  consoleDeck(bed)
+  const meshes = bed.upload(scene, root, materials)
+  let disposed = false
+
+  // Keep a constant 16:9 virtual eyepoint and the visible footprints
+  // of all three displays stable as a desktop window is resized.
+  function resize() {
+    const aspect = scene.getEngine().getAspectRatio(camera)
+    if (Number.isFinite(aspect) && aspect > 0) root.scaling.x = aspect / (16 / 9)
+  }
+  resize()
+
+  function update(_time: number, power: number, sun: Vector3, reveal = 1) {
+    if (disposed) return
+    resize()
+    const coverage = Number.isFinite(reveal) ? Math.min(1, Math.max(0, reveal)) : 1
+    for (const mesh of meshes) mesh.isVisible = coverage > 0
+    if (coverage > 0)
+      materials.update(
+        Number.isFinite(power) ? Math.min(1, Math.max(0, power)) : 0,
+        sun,
+        root.scaling,
+        coverage,
+      )
+  }
+  return {
+    root,
+    update,
+    dispose() {
+      if (disposed) return
+      disposed = true
+      root.dispose()
+      meshes.length = 0
+      materials.dispose()
+    },
+  }
+}
+
+export { createManeuverScreen, centerFace } from './screen'
+
+export { pilotRegions, type PilotControls } from './regions'
+
+export { createShipComputers } from './computers'

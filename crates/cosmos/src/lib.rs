@@ -1,0 +1,13 @@
+//! Optional world definitions, ephemerides, charts and physical transition laws.
+//! Keep seeds and accepted definitions on the authority. Expose scoped observations.
+pub mod jump;
+
+mod generation;
+pub use generation::{Address, Definition, Generator, Manifest, Orbit, World};
+mod motion;
+pub use motion::{Passage, Probe, Switch, System};
+mod residency;
+pub use residency::{Change, Effects, Ledger, Stream, Tile};
+#[cfg(feature = "postgres")]
+pub mod catalog;
+pub mod chart;

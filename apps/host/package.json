@@ -1,0 +1,16 @@
+{
+  "name": "gravity-host-client",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "generate": "protoc --plugin=protoc-gen-es=node_modules/.bin/protoc-gen-es --es_out=. --es_opt=target=ts relay.proto",
+    "generate:flight": "protoc --plugin=protoc-gen-es=node_modules/.bin/protoc-gen-es --es_out=tests/flight --es_opt=target=ts --proto_path=../../examples/orbital/contracts flight.v1.proto"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0"
+  }
+}
