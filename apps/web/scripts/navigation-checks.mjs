@@ -211,7 +211,7 @@ test('flight links roundtrip seeds and isolate camera settings from a subsequent
 
 test('port approaches include orthogonal flight and a recoverable vertical landing', async () => {
   const high = await reset('snowport')
-  const { body, unit, surfaceVelocity } = await import('../src/sandbox/simulation/frames.ts')
+  const { align, body, unit, surfaceVelocity } = await import('../src/sandbox/simulation/frames.ts')
   near(dot(body(high.pose).nose, unit(surfaceVelocity(high.craft.state))), 1)
   near(high.craft.altitude_m - high.air.ground_m, 1150)
   const deck = await reset('dustport')
@@ -231,7 +231,12 @@ test('port approaches include orthogonal flight and a recoverable vertical landi
       0,
       Math.min(1, ((9.8 + 3 * (down - target)) * (8900 + actual.craft.state.fuel_kg)) / 200000),
     )
-    actual = await fly(0.1, thrust)
+    // The wind pushes the broad wings, so lean against the drift.
+    const v = surfaceVelocity(actual.craft.state)
+    const up = unit(actual.craft.state.position_m)
+    const drift = v.map((x, k) => x + down * up[k])
+    const lean = up.map((x, k) => x - drift[k] * Math.min(0.08, 0.16 / Math.max(1, mag(drift))))
+    actual = await fly(0.1, thrust, align(actual.pose, lean))
   }
   assert.ok(actual.air.landed && actual.air.on_pad)
   assert.ok(actual.craft.state.fuel_kg < deck.craft.state.fuel_kg)

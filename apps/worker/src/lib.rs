@@ -61,6 +61,16 @@ pub fn hardware(input: &str) -> Result<String, String> {
     hardware::run(input)
 }
 
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+mod skin;
+
+/// Outer temperature, ice, snow and water on each patch of a ship's surface.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn skin(input: &str) -> Result<String, String> {
+    skin::run(input)
+}
+
 /// Apply the live attitude and engine controls to an atmospheric interval.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
