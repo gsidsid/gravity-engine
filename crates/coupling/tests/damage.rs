@@ -180,8 +180,10 @@ fn a_saved_world_goes_on_with_damage() {
         cursors: old.cursors.clone(),
     };
     new.validate().unwrap();
-    // Unharmed ships cost nothing: only the empty list is new.
-    assert_eq!(bincode::serialize(&new).unwrap().len(), plain.len() + 8);
+    // Unharmed ships cost nothing: only the empty lists and the four totals of
+    // what broke off are new, however many ships there are.
+    let empty = 3 * 8 + 8 + 4 * 8;
+    assert_eq!(bincode::serialize(&new).unwrap().len(), plain.len() + empty);
     // Without harm both worlds fly the same.
     for _ in 0..120 {
         old = old.propose(&[]).unwrap().0;

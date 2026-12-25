@@ -1,6 +1,6 @@
 # Damage by degrees, and ships that break all the time
 
-Ships should show wear before they fail, and a world should stay fast while ships of any size are damaged and destroyed in it all the time. This is the design for both. The first part, damage on each ship part, is built in `crates/coupling`. The second part, breaking up, is not.
+Ships should show wear before they fail, and a world should stay fast while ships of any size are damaged and destroyed in it all the time. This is the design for both. Damage on each ship part and breaking up are built in `crates/coupling`. Clients do not receive wrecks and debris yet.
 
 ## What is built
 
@@ -21,7 +21,7 @@ Each part has a level from 0 (sound) to 1 (destroyed) in 16 bits. It never heals
 
 Every pilot who can see a ship gets the section `damage.v1` with these values. A ship that was never harmed has no record, costs nothing and sends nothing.
 
-Limits today: no part leaves the ship. A design does not say which part holds the battery or the controls, so power does not weaken by degrees. Damaged ships cannot be handed to another district.
+Limits today: a design does not say which part holds the battery or the controls, so power does not weaken by degrees. Damaged ships cannot be handed to another district.
 
 ## Any kind of ship
 
@@ -32,7 +32,7 @@ The rules must fit winged craft with landing gear, large launch vehicles, and ev
 - Several engines fail one by one. A lost wing, leg or stage takes its force, heat and contact shape with it.
 - A part is known by its position in the design, by ascending part number from 0. That never changes when parts break off. A piece keeps the design and the numbers of its ship.
 
-The curves below are first guesses. Only the engine is built.
+The curves below are first guesses. The engine, the tank at 1 and the joints at 1 are built.
 
 | The part | At damage d | At 1, or when it breaks off |
 | --- | --- | --- |
@@ -46,7 +46,25 @@ The curves below are first guesses. Only the engine is built.
 
 ## Breaking up
 
-### What it costs today
+### How it works now
+
+The rules below run in every `Damaged` world, in `breakup.rs`.
+
+- **When.** The joints of a part let go when that part is destroyed, by whatever cause. Joints do not weaken by degrees yet.
+- **The ship** is the heaviest piece that is still joined together, with the lowest part number among equals. It keeps its number, pilot, battery and record. A ship with no sound part keeps one destroyed part.
+- **The tank** sits in the part nearest to the design's center of mass. When that part leaves the ship, the fuel and cargo leave as debris.
+- **Lost parts count as lost mass**, so a ship that breaks in two may be lost although most parts are sound.
+- **Wrecks** are solid pieces of at least 1% of the design's mass. They collide, wear down and fall to the planet, but do not split again. One that is half destroyed becomes debris.
+- **Speed limit.** No wreck leaves its ship faster than `LEAVE_M_S`, 20 m/s. Pieces separate only by the spin the ship already had, so a cap on their speed would break the balance of momentum. A piece that would be faster leaves as debris instead, with its true motion. The center of mass of the ship itself also moves when it loses parts. It then flies on with the speed that point of the hull already had.
+- **Debris** is read with `damage().wreckage().debris(after)`. It is one body with its parts, mass, motion, spin and a seed, and is never saved.
+- **Replacement.** `Damaged::scrap` takes a lost ship out and leaves its hull as wreckage. `install` puts the next one in.
+- **Events.** `PARTS_LOST` for each split, and `BROKEN_UP` when the split loses the ship.
+
+Rule 3 allows 8 pieces for each ship, with the ship itself. Rule 5 is 1024 parts at one instant, first come first served. Rules 6 and 7 are met in another way: boxes that share a face are joined into one for the solver, and parts in exactly the same state share one heat calculation. Neither changes a result.
+
+A tick may have several instants, for example when a burn ends inside it. A ship that is hit at two of them splits twice.
+
+### What it cost before
 
 One ship as a flat sheet in `gravity-mechanisms`, with every joint breaking in the same step. Two runs on a busy Apple M2, so read them as sizes, not limits. A step at 60 Hz has 16.67 ms.
 
@@ -57,7 +75,7 @@ One ship as a flat sheet in `gravity-mechanisms`, with every joint breaking in t
 | 256 | 2 ms | 0.2 s | 34 ms |
 | 512 | 4 to 9 ms | 1.1 to 1.3 s | 140 to 330 ms |
 
-There are three causes. Each broken joint is a separate edit that rebuilds the pieces on both sides. Every fragment becomes a full physics body next to all the others. The server encodes and hashes the whole world in every tick, at 2.65 ms per megabyte, and the temperatures of a part alone take 48 bytes.
+There were three causes. Each broken joint was a separate edit that rebuilt the pieces on both sides. (Joints that break in the same step are now one edit, which is about seven times faster at 256 parts.) Every fragment becomes a full physics body next to all the others. The server encodes and hashes the whole world in every tick, at 2.65 ms per megabyte, and the temperatures of a part alone take 48 bytes.
 
 ### Rules
 

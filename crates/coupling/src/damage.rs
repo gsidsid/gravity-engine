@@ -7,6 +7,7 @@
 //! Damage only counts up. It never rebuilds a hull and never copies a design, so
 //! an unharmed ship costs nothing and a harmed one a few bytes for each part.
 //! The rules depend on what a part does, never on the kind of ship.
+use crate::breakup::Wreckage;
 use crate::rig::{Hardware, Rig};
 use gravity_spatial::{Point, Vec3};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -110,19 +111,60 @@ pub struct Record {
     pub(crate) exhaust_m_s: f64,
     /// Thrust now in effect, in hundredths of the undamaged engine.
     pub(crate) thrust: u8,
+    /// Which parts broke off. Empty until the first does.
+    away: Vec<bool>,
 }
 impl Record {
+    pub(crate) fn new(parts: usize, exhaust_m_s: f64) -> Self {
+        Self {
+            parts: vec![Level::default(); parts],
+            marks: VecDeque::new(),
+            exhaust_m_s,
+            thrust: STEPS as u8,
+            away: vec![],
+        }
+    }
+    /// The part broke off. Its level stays as it was then.
+    pub fn is_away(&self, part: usize) -> bool {
+        self.away.get(part).is_some_and(|&gone| gone)
+    }
+    /// Whether any part broke off.
+    pub fn broken(&self) -> bool {
+        !self.away.is_empty()
+    }
+    /// How many parts the ship still has.
+    pub fn held(&self) -> usize {
+        self.parts.len() - self.away.iter().filter(|&&gone| gone).count()
+    }
+    /// The parts the ship still has, ascending.
+    pub fn attached(&self) -> Vec<u16> {
+        let all = 0..self.parts.len() as u16;
+        all.filter(|&i| !self.is_away(i as usize)).collect()
+    }
+    /// Keep only these parts. Marks stay, also those on a part that is away.
+    pub(crate) fn keep(&mut self, parts: &[u16]) {
+        self.away = vec![true; self.parts.len()];
+        parts.iter().for_each(|&i| self.away[i as usize] = false);
+    }
+    /// A destroyed part is still on the hull, with something to break off from.
+    pub(crate) fn giving_way(&self) -> bool {
+        let loose = |(i, p): (usize, &Level)| p.destroyed() && !self.is_away(i);
+        self.parts.iter().enumerate().any(loose) && self.held() > 1
+    }
     /// Share of the engine that still works. The engine is where its heat goes.
     pub fn engine(&self, def: &Hardware) -> f64 {
-        let parts = self.parts.iter().zip(&def.engine_heat_fraction);
-        parts.map(|(p, share)| share * (1. - p.damage())).sum()
+        let parts = self.parts.iter().zip(&def.engine_heat_fraction).enumerate();
+        parts
+            .filter(|(i, _)| !self.is_away(*i))
+            .map(|(_, (p, share))| share * (1. - p.damage()))
+            .sum()
     }
-    /// Share of the ship's mass that is destroyed.
+    /// Share of the ship's mass that is destroyed or broke off.
     pub fn loss(&self, def: &Hardware) -> f64 {
         let mass = def.dry.parts().values().map(|p| p.mass_kg);
         let (mut lost, mut all) = (0., 0.);
-        for (part, kg) in self.parts.iter().zip(mass) {
-            lost += part.damage() * kg;
+        for (i, (part, kg)) in self.parts.iter().zip(mass).enumerate() {
+            lost += if self.is_away(i) { 1. } else { part.damage() } * kg;
             all += kg;
         }
         lost / all
@@ -140,6 +182,7 @@ impl Record {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Damage {
     pub(crate) ships: BTreeMap<u64, Record>,
+    pub(crate) wreckage: Wreckage,
 }
 
 /// What a world keeps about damage: nothing, or [`Damage`].
@@ -185,13 +228,14 @@ impl Damage {
     pub fn ship(&self, id: u64) -> Option<&Record> {
         self.ships.get(&id)
     }
+    /// Pieces that broke off and are still solid, and what left as debris.
+    pub fn wreckage(&self) -> &Wreckage {
+        &self.wreckage
+    }
     pub(crate) fn open(&mut self, id: u64, parts: usize, exhaust_m_s: f64) -> &mut Record {
-        self.ships.entry(id).or_insert_with(|| Record {
-            parts: vec![Level::default(); parts],
-            marks: VecDeque::new(),
-            exhaust_m_s,
-            thrust: STEPS as u8,
-        })
+        self.ships
+            .entry(id)
+            .or_insert_with(|| Record::new(parts, exhaust_m_s))
     }
     pub(crate) fn validate(
         &self,
@@ -202,6 +246,8 @@ impl Damage {
             let cells = rigs.get(id).ok_or("damage without a ship")?.cells.len();
             let speed = exhaust(r.exhaust_m_s, r.thrust);
             if r.parts.len() != cells
+                || !(r.away.is_empty() || r.away.len() == cells)
+                || r.held() == 0
                 || r.marks.len() > MARKS
                 || r.marks.iter().any(|m| m.part as usize >= cells)
                 || r.parts.iter().any(|p| p.lead > p.damage)
@@ -232,9 +278,9 @@ impl Record {
         let parts = def.dry.parts();
         let total = parts.values().map(|p| p.mass_kg).sum::<f64>();
         let ids = parts.keys().copied().collect::<Vec<_>>();
-        let struck = nearest(def, &blow.point_m);
+        let struck = nearest(def, &blow.point_m, |i| !self.is_away(i));
         let first = left;
-        for index in spread(def, &ids, struck) {
+        for index in spread(def, &ids, struck, |i| !self.is_away(i)) {
             let share = parts[&ids[index]].mass_kg / total;
             left -= self.parts[index].wear(left / share, Cause::Impact) * share;
             if left * FULL < share {
@@ -291,7 +337,11 @@ pub(crate) fn heat(rig: &Rig, def: &Hardware, beats: i64) -> Option<Vec<(f64, u8
 }
 impl Record {
     pub(crate) fn cook(&mut self, list: &[(f64, u8)]) {
-        for (part, &(wear, char)) in self.parts.iter_mut().zip(list) {
+        for (i, &(wear, char)) in list.iter().enumerate() {
+            if self.is_away(i) {
+                continue;
+            }
+            let part = &mut self.parts[i];
             if wear > 0. {
                 part.wear(wear, Cause::Heat);
             }
@@ -301,9 +351,12 @@ impl Record {
 }
 
 /// Index of the part whose box is closest to a point of the hull.
-fn nearest(def: &Hardware, point: &Point) -> usize {
+pub(crate) fn nearest(def: &Hardware, point: &Point, held: impl Fn(usize) -> bool) -> usize {
     let mut best = (f64::MAX, 0);
     for (index, part) in def.dry.parts().values().enumerate() {
+        if !held(index) {
+            continue;
+        }
         let at = part.pose.inverse_transform_point(point).coords.abs();
         let away = (at - part.half_extents_m).map(|v| v.max(0.)).norm();
         // Inside two parts, or just as far from both, the lower number is hit.
@@ -313,13 +366,16 @@ fn nearest(def: &Hardware, point: &Point) -> usize {
     }
     best.1
 }
-/// All parts in the order a blow reaches them: by joints from the struck part,
+/// All parts of a hull in the order a blow reaches them: by joints from the struck part,
 /// then by part number. A hull is one connected assembly.
-fn spread(def: &Hardware, ids: &[u64], struck: usize) -> impl Iterator<Item = usize> {
+fn spread(def: &Hardware, ids: &[u64], struck: usize, held: impl Fn(usize) -> bool) -> Vec<usize> {
     let index = |id: u64| ids.binary_search(&id).ok();
     let mut next = vec![Vec::new(); ids.len()];
     for [a, b] in def.dry.links() {
-        if let (Some(a), Some(b)) = (index(a.0), index(b.0)) {
+        if let (Some(a), Some(b)) = (index(a.0), index(b.0))
+            && held(a)
+            && held(b)
+        {
             next[a].push(b);
             next[b].push(a);
         }
@@ -336,5 +392,5 @@ fn spread(def: &Hardware, ids: &[u64], struck: usize) -> impl Iterator<Item = us
         seen.extend(&outer);
         ring = outer.into_iter().collect();
     }
-    order.into_iter()
+    order
 }

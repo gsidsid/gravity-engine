@@ -28,10 +28,14 @@ The cause is 0 for none, 1 for impact, 2 for heat, 3 for air load and 4 for over
 
 ## Use it in your own world
 
-`Physical::with_damage()` turns a world into a `Damaged` one, and `damage().ship(id)` returns the record of a harmed ship. The events are the same as before, with one more: `ENGINE_LOST` when the last of the thrust is gone.
+`Physical::with_damage()` turns a world into a `Damaged` one, and `damage().ship(id)` returns the record of a harmed ship. The events are the same as before, with three more: `ENGINE_LOST` when the last of the thrust is gone, `PARTS_LOST` when parts break off, and `BROKEN_UP` when the ship is lost by that.
+
+A destroyed part lets go of its neighbours. `damage().wreckage()` holds the solid pieces and tells you what left as debris. `Damaged::scrap` removes a lost ship, so that its pilot can have a new one. Clients do not receive wreckage yet.
 
 Measure the cost with:
 
 ```sh
 cargo run --locked --release -p gravity-coupling --example damage_bench -- 100 256
+# 100 ships of 256 parts for 60 seconds, 10 destroyed and replaced each second
+cargo run --locked --release -p gravity-coupling --example wreck_bench -- 100 256 60 10
 ```
