@@ -168,6 +168,13 @@ float fitting(highp sampler2D heights,vec2 t,float y){
   }
   return best;
 }
+// How far clods may shift an edge on a hull: by the change of its slope over a
+// step, so that tight curves tear and flat plates keep or lose their snow whole.
+float raggedOn(highp sampler2D bed_,vec2 uv,float e){
+  vec2 x=textureLod(bed_,uv+vec2(e,0.),0.).ba-textureLod(bed_,uv-vec2(e,0.),0.).ba;
+  vec2 z=textureLod(bed_,uv+vec2(0.,e),0.).ba-textureLod(bed_,uv-vec2(0.,e),0.).ba;
+  return clamp(.25+1.1*max(length(x),length(z)),.3,1.5);
+}
 vec2 facePlane(vec3 p,vec3 n){vec3 w=abs(n);return w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy;}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
@@ -185,7 +192,9 @@ void main(){
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);
   vec3 n=turn*N;
-  bool ship=code>7;
+  // 1 is the ship, higher numbers are vehicles that move about on the site.
+  int body=code/8;
+  bool ship=body==1,rides=body>1;
   vec3 albedo=outBase.rgb*outBase.rgb;
   float rough=outBase.a,metal=meta.r;
 
@@ -255,7 +264,7 @@ void main(){
   if(sheet==4)slack=1.2+.6*length(g.xz)/max(g.y,.3);
   bool below=sheet>2&&!blind&&gap<-slack;
   // The ground and low plinths have a thickness of their own, also under a roof.
-  bool low=sheet>2&&site.y<1.2&&g.y>.3&&gap<.3;
+  bool low=sheet>2&&!rides&&site.y<1.2&&g.y>.3&&gap<.3;
   // One wide texel cannot tell a pipe from the ground beneath it.
   bool vague=sheet==4&&!blind&&abs(gap)>.3+.6*length(g.xz)/max(g.y,.3);
   if(below&&settled){
@@ -304,7 +313,10 @@ void main(){
     if(!ship&&kind==1){
       // Low places fill first, with a shore as uneven as the ground.
       float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
-      float fill=mix(.95,.565,smoothstep(.12,.95,wetness));
+      // Soil and grass drink, and only their hollows stand in water.
+      vec2 plot=(site.xz-plan.xy)/plan.zw;
+      bool built=all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
+      float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
       float pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness);
       if(pool>0.){
         // Wind keeps open water from being a perfect mirror.
@@ -335,23 +347,23 @@ void main(){
       float hold=smoothstep(-.1,.12,limit(at.xz)-length(form.xz)/max(form.y,.2)+.1*(grit.b-.5));
       o.cover=hold*roofed*(1.-.93*bare)*step(.25,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
       o.deep=fall.z*o.cover;o.n=form;
-    }else if(g.y>.3&&(abs(gap)<=slack||blind||low)){
+    }else if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
       const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
-      if(sheet==1)layer(shipBed,TOP,share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
-      else if(sheet==2)layer(coatBed,TOP,1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
-      else if(sheet==3){layer(nearBed,pick,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
+      if(sheet==1)layer(shipBed,TOP,raggedOn(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
+      else if(sheet==2)layer(coatBed,TOP,raggedOn(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
+      else if(sheet==3){layer(nearBed,pick,.3,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
       else{
-        layer(wideBed,pick,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+        layer(wideBed,pick,.3,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
         if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
       }
-    }else if(g.y>.3&&gap>slack){
+    }else if(g.y>.3&&(gap>slack||rides)){
       // Small parts that the sheet does not know. What drives about on the
       // site has no axes here, so its dusting carries no pattern.
-      bool rides=sheet==3;
-      vec4 grit=rides?vec4(0.,0.,.5,0.):grainAt(at.xz,px);
+      bool plain=rides||sheet==3;
+      vec4 grit=plain?vec4(0.,0.,.5,0.):grainAt(at.xz,px);
       float lie=smoothstep(-.1,.12,limit(at.xz)-length(g.xz)/max(g.y,.2)+.1*(grit.b-.5));
       o.deep=.5*most/${bankLimit.toFixed(1)}*lie*share;
-      o.cover=lie*(rides?.35:smoothstep(.2,.5,grit.b+share*.4));
+      o.cover=lie*(plain?.35:smoothstep(.2,.5,grit.b+share*.4));
       o.n=normalize(g-vec3(grit.r,0.,grit.g)*.25);
     }else if(g.y<=.3&&sheet==3){
       // The foot of a wall behind a bank.
@@ -441,7 +453,7 @@ void main(){
     N=normalize(ln*axes);
   }
   outMeta.r=metal;
-  outMeta.a=float(kind+(ship?8:0))/255.;
+  outMeta.a=float(kind+body*8)/255.;
   outBase=vec4(sqrt(clamp(albedo,0.,1.)),clamp(rough,.02,1.));
   vec2 oct=clamp(octEncode(N)*.5+.5,0.,1.)*65535.;
   vec2 hi=floor(oct/256.),lo=oct-hi*256.;

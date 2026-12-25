@@ -341,12 +341,14 @@ float clodAt(vec2 p,float px){
 // p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
 // axes. from, span: its low corner and width in metres. px: metres per pixel.
 // pick: which thickness of the sheet, on top or at ground level.
-void layer(highp sampler2D bed_,vec4 pick,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
+// ragged: how much a clod shifts the edge, in units of slope. On a broad roof the
+// slope hardly changes over metres, so there a little has to be enough.
+void layer(highp sampler2D bed_,vec4 pick,float ragged,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
   vec2 slope=g.xz/max(g.y,.25);
   // Where the ground gets too steep it tears off, and single clods stay behind
   // further down. How much more it could hold here, in units of slope:
   float spare=limit(p.xz)-length(slope);
-  if(spare<-.8)return;
+  if(spare<-.52*ragged-.04)return;
   float step_=span/float(textureSize(bed_,0).x);
   // A shift within a texel, or a rim across the grid would show its steps.
   vec2 stray=grainAt(p.xz*.23,px*.23).rg*step_*1.6;
@@ -355,7 +357,7 @@ void layer(highp sampler2D bed_,vec4 pick,float share,vec2 from,float span,vec3 
   float fine=1.-smoothstep(.014,.03,px),still=clodAt(p.xz,px);
   #define CLOD(q) (fine>0.?mix(still,clodAt(q,px),fine):still)
   #define BED(q) (share*dot(textureLod(bed_,((q)+stray-from)/span,0.),pick))
-  #define SHAPE(b) (tear(spare+1.5*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
+  #define SHAPE(b) (tear(spare+ragged*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
   #define THICK(q) (BED(q)*SHAPE(CLOD(q)))
   vec2 q=p.xz;
   float up=0.,s=THICK(q),show=1.-smoothstep(.25*most,1.2*most,px);
