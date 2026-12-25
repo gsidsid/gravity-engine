@@ -42,8 +42,8 @@ pub struct Primary {
     pub radius_m: f64,
 }
 /// One craft as far as contact is concerned. To compare craft of several regions, bring
-/// them to one time with [`Way::body`], as if they already shared a clock. A view for a
-/// pilot, such as [`Region::sees`], is not meant for this.
+/// them to one time with [`Region::craft`], as if they already shared a clock. A view for
+/// a pilot, such as [`Region::sees`], is not meant for this.
 #[derive(Clone, Copy, Debug)]
 pub struct Craft {
     pub id: u64,
@@ -128,13 +128,34 @@ impl Physical {
         }
         Ok(all)
     }
-    /// The groups of this world. Every craft is in exactly one.
-    pub fn groups(&self, ahead: Ahead) -> Result<Vec<Group>, String> {
-        let primary = Primary {
+    pub fn primary(&self) -> Primary {
+        Primary {
             mu_m3_s2: self.reference.mu,
             radius_m: self.fleet.primary_radius_m,
-        };
-        touch(&self.craft()?, primary, ahead)
+        }
+    }
+    /// The groups of this world. Every craft is in exactly one.
+    pub fn groups(&self, ahead: Ahead) -> Result<Vec<Group>, String> {
+        touch(&self.craft()?, self.primary(), ahead)
+    }
+}
+impl Region<'_> {
+    /// Its craft at this time of the universe, as if they had always shared its clock. So
+    /// craft of several regions can be compared.
+    pub fn craft(&self, universe_us: i64) -> Result<Vec<Craft>, String> {
+        let on = ((universe_us - self.universe_us) as f64 * self.rate.clamp(0., 1.)).round();
+        let guide = &self.world.reference;
+        let way = Way::along(guide, self.world.now() + on as i64, universe_us)?;
+        let mut all = self.world.craft()?;
+        for c in all.iter_mut().filter(|c| !c.grounded) {
+            let (r, v) = (c.body.r_m, c.body.v_m_s);
+            let (r, v) = coast(guide.mu, r.into(), v.into(), on / 1e6)?;
+            (c.body.r_m, c.body.v_m_s) = (r.into(), v.into());
+            if !self.sky {
+                c.body = way.body(&c.body);
+            }
+        }
+        Ok(all)
     }
 }
 

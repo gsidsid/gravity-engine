@@ -125,34 +125,41 @@ pub(super) struct Post<M> {
 }
 
 enum Order {
-    Split(Vec<u64>, oneshot::Sender<Result<String>>),
-    Merge(String, oneshot::Sender<Result<()>>),
+    Split(Vec<u64>, Option<String>, oneshot::Sender<Result<String>>),
+    Merge(String, Option<Vec<u64>>, oneshot::Sender<Result<()>>),
 }
 /// Moves entities between the regions of a running server.
 #[derive(Clone)]
 pub struct Control(mpsc::Sender<Order>);
 /// The other end of a [`Control`], for [`run_regions`].
-pub struct Orders(mpsc::Receiver<Order>);
+pub struct Orders(mpsc::Receiver<Order>, mpsc::Sender<Order>);
+impl Orders {
+    pub(super) fn control(&self) -> Control {
+        Control(self.1.clone())
+    }
+}
 pub fn control() -> (Control, Orders) {
     let (tx, rx) = mpsc::channel(16);
-    (Control(tx), Orders(rx))
+    (Control(tx.clone()), Orders(rx, tx))
 }
 impl Control {
-    /// Gives these entities of the sky a region of their own and returns its name. It
-    /// fails, and changes nothing, while one of them is in contact.
-    pub async fn split(&self, ids: Vec<u64>) -> Result<String> {
+    /// Moves these entities of the sky to an open region, or to a new one of their own,
+    /// and returns its name. It fails, and changes nothing, while one of them is in
+    /// contact.
+    pub async fn split(&self, ids: Vec<u64>, into: Option<String>) -> Result<String> {
         let (tx, rx) = oneshot::channel();
         self.0
-            .send(Order::Split(ids, tx))
+            .send(Order::Split(ids, into, tx))
             .await
             .ok()
             .context(GONE)?;
         rx.await.context(GONE)?
     }
-    /// Puts everything in this region back into the sky, at the sky's time.
-    pub async fn merge(&self, domain: &str) -> Result<()> {
+    /// Puts these entities of a region, or all, back into the sky, at the sky's time. The
+    /// region ends when it has none left.
+    pub async fn merge(&self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let (tx, rx) = oneshot::channel();
-        let order = Order::Merge(domain.into(), tx);
+        let order = Order::Merge(domain.into(), ids, tx);
         self.0.send(order).await.ok().context(GONE)?;
         rx.await.context(GONE)?
     }
@@ -271,24 +278,25 @@ impl<A: Adapter> Hub<A> {
         });
         Ok(())
     }
-    pub async fn obey(mut self, orders: Option<Orders>, mut exit: oneshot::Receiver<()>) {
-        let mut orders = orders.map(|o| o.0);
+    pub async fn obey(mut self, orders: Orders, mut exit: oneshot::Receiver<()>) {
+        let Orders(mut orders, _open) = orders;
         loop {
-            let next = async {
-                match &mut orders {
-                    Some(orders) => orders.recv().await,
-                    None => std::future::pending().await,
-                }
-            };
             let order = tokio::select! {
                 _ = &mut exit => break,
-                order = next => order,
+                order = orders.recv() => order,
             };
             match order {
-                Some(Order::Split(ids, done)) => _ = done.send(self.split(ids).await),
-                Some(Order::Merge(domain, done)) => _ = done.send(self.merge(&domain).await),
-                // Nobody can ask for anything any more.
-                None => orders = None,
+                Some(Order::Split(ids, into, done)) => {
+                    let split = self.split(ids, into).await;
+                    self.stats.moved(&self.stats.splits, split.is_ok());
+                    let _ = done.send(split);
+                }
+                Some(Order::Merge(domain, ids, done)) => {
+                    let merged = self.merge(&domain, ids).await;
+                    self.stats.moved(&self.stats.merges, merged.is_ok());
+                    let _ = done.send(merged);
+                }
+                None => break,
             }
         }
         for (_, region) in std::mem::take(&mut self.running) {
@@ -296,12 +304,22 @@ impl<A: Adapter> Hub<A> {
             let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
         }
     }
-    async fn split(&mut self, mut ids: Vec<u64>) -> Result<String> {
+    fn region(&self, domain: &str) -> Result<Arc<Region<A::Simulation>>> {
+        let open = self.open.borrow();
+        let region = open.iter().skip(1).find(|r| r.domain == domain);
+        region.cloned().context("no such region")
+    }
+    async fn split(&mut self, mut ids: Vec<u64>, into: Option<String>) -> Result<String> {
         ids.sort_unstable();
         ids.dedup();
         let sky = self.sky();
         let view = sky.view.borrow().clone();
         view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
+        if let Some(domain) = into {
+            self.region(&domain)?;
+            self.pass(&sky, Some(ids), &domain).await?;
+            return Ok(domain);
+        }
         let model = view.state.model.region(view.state.now, &ids);
         let world = Domain::new(
             view.state.now,
@@ -320,18 +338,15 @@ impl<A: Adapter> Hub<A> {
         }
         moved.map(|_| domain)
     }
-    async fn merge(&mut self, domain: &str) -> Result<()> {
+    async fn merge(&mut self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let sky = self.sky();
-        let region = self
-            .open
-            .borrow()
-            .iter()
-            .skip(1)
-            .find(|r| r.domain == domain)
-            .cloned();
-        let region = region.context("no such region")?;
-        self.pass(&region, None, &sky.domain).await?;
-        self.close(domain).await
+        let region = self.region(domain)?;
+        self.pass(&region, ids, &sky.domain).await?;
+        // The last state came before the answer that they have left.
+        if region.view.borrow().state.model.members().is_empty() {
+            self.close(domain).await?;
+        }
+        Ok(())
     }
     /// Sends entities on their way and returns when they have entered.
     async fn pass(
@@ -401,6 +416,7 @@ pub(super) async fn opening<M: Model>(journal: &Journal<M>, lag_us: i64) -> Resu
         fence: journal.fence() as u64,
         universe_us: journal.state().now + lag_us,
         rate: 1.,
+        work: Default::default(),
     })
 }
 /// Runs the writer of one region on a thread of its own.

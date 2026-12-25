@@ -1,0 +1,405 @@
+//! The server itself gives a heavy fight its own clock, and takes everybody back after it.
+#![cfg(feature = "physical")]
+use anyhow::{Context, Result, ensure};
+use gravity_assembly::Cluster;
+use gravity_authority::Domain;
+use gravity_coupling::{Physical, fixture};
+use gravity_fleet::Access;
+use gravity_flight::{Burn, Plan, Power, Vector};
+use gravity_store::{Journal, Key, Pool};
+use gravity_transport::{
+    Adapter, Move, Place, REGIONS, Seen,
+    client::Client,
+    server::{self, Listeners, Settings},
+};
+use gravity_universe::{
+    DOMAIN, EPOCH,
+    physical::{Combined, PHYSICAL_RULES},
+    pilot,
+};
+use std::{collections::BTreeSet, time::Duration};
+use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
+
+const FLEET: u64 = 8;
+const DOCKING: [u64; 2] = [17, 18];
+const BYSTANDER: u64 = 19;
+/// Near the fight, and without a beacon nobody can see it.
+const HIDDEN: u64 = 21;
+const SHIPS: u32 = 21;
+
+/// Two fleets fly at one point, meet there after `meet_s`, and burn away again. Their
+/// hulls have boxes that do not line up, which makes the fight far too heavy for a tick.
+/// They fly loosely, because the solver holds craft that are within a few metres.
+fn world(meet_s: f64) -> Result<Domain<Physical>> {
+    let base = fixture(EPOCH, SHIPS, 0, 32, Access::SharedService).map_err(anyhow::Error::msg)?;
+    let origin = base.reference.orbit;
+    let (mut fleet, mut hardware) = (base.fleet, base.definitions);
+    for h in hardware.values_mut() {
+        h.impulse_limit_ns = 1e12;
+        let mut parts: Vec<_> = h.dry.parts().values().cloned().collect();
+        for part in parts.iter_mut().skip(1).step_by(2) {
+            part.half_extents_m.y -= 0.01;
+            part.half_extents_m.z -= 0.01;
+        }
+        let links = h.dry.links().copied().collect();
+        let dry = Cluster::compile(parts, links, Vector::zeros(), Vector::zeros());
+        h.dry = dry.map_err(anyhow::Error::msg)?;
+    }
+    let mut rigs = base.rigs;
+    for (&id, ship) in &mut fleet.ships {
+        let v = &mut ship.vehicle;
+        let (at, speed) = match id {
+            1..=16 => {
+                let side = if id <= FLEET { -1. } else { 1. };
+                let k = (id - 1) % FLEET;
+                let place = Vector::new((k % 2) as f64 - 0.5, 0., (k / 2) as f64 - 1.5) * 12.;
+                rigs.get_mut(&id).unwrap().spin = Vector::new(0.1, 0.2, 0.3) * (k + 1) as f64;
+                let away = Vector::y() * side;
+                let burn = Burn {
+                    id: "away".into(),
+                    start_us: EPOCH + (meet_s * 1e6) as i64 + 500_000,
+                    duration_us: 6_000_000,
+                    reserve_mg: 0,
+                    power: Power {
+                        axis: away,
+                        throttle_ppm: 1_000_000,
+                    },
+                };
+                let plan = Plan {
+                    id: "home".into(),
+                    legs: [burn].into(),
+                };
+                v.arm(plan, EPOCH + 1).map_err(anyhow::Error::msg)?;
+                (place + away * 25. * meet_s, away * -25. - place * (0.9 / meet_s))
+            }
+            17 => (Vector::z() * 3_000., Vector::zeros()),
+            18 => (Vector::new(0., 4., 3_000.), Vector::y() * -0.5),
+            HIDDEN => (Vector::z() * -600., Vector::zeros()),
+            _ => continue,
+        };
+        v.set_motion(origin.r_m + at, origin.v_m_s + speed)
+            .map_err(anyhow::Error::msg)?;
+    }
+    fleet.ships.get_mut(&HIDDEN).unwrap().beacon_w = 0.;
+    let model = Physical::new(fleet, base.reference, hardware, rigs);
+    Domain::new(EPOCH, 60, model.map_err(anyhow::Error::msg)?).map_err(anyhow::Error::msg)
+}
+
+struct Server {
+    port: u16,
+    operator: u16,
+    run: JoinHandle<Result<()>>,
+}
+async fn open(pool: &Pool, universe: &str, meet_s: f64) -> Result<Server> {
+    let key = Key::new(universe, DOMAIN)?;
+    let journal = Journal::acquire(pool.clone(), key, PHYSICAL_RULES, world(meet_s)?).await?;
+    let listeners = Listeners {
+        pilots: TcpListener::bind("127.0.0.1:0").await?,
+        operator: Some(TcpListener::bind("127.0.0.1:0").await?),
+    };
+    let port = listeners.pilots.local_addr()?.port();
+    let operator = listeners.operator.as_ref().unwrap().local_addr()?.port();
+    let settings = Settings {
+        actors: SHIPS,
+        stall_limit: Duration::from_secs(5),
+        ..Default::default()
+    };
+    let run = tokio::spawn(server::run(
+        listeners,
+        journal,
+        Combined::Physical,
+        settings,
+    ));
+    Ok(Server {
+        port,
+        operator,
+        run,
+    })
+}
+async fn stop(server: Server) {
+    server.run.abort();
+    let _ = server.run.await;
+}
+async fn enter(port: u16, universe: &str, actor: u64) -> Result<Client> {
+    let actor = actor as u32;
+    let grant = tokio::task::spawn_blocking(move || pilot::local_grant(port, actor)).await??;
+    let mut hello = Combined::Physical.hello(grant, 0);
+    hello.features.push(REGIONS.into());
+    Client::connect(port, universe, DOMAIN, hello).await
+}
+async fn metrics(port: u16) -> Result<String> {
+    let url = format!("http://127.0.0.1:{port}/metrics");
+    let args = ["--disable", "--noproxy", "*", "--fail", "--silent", &url];
+    let out = std::process::Command::new("curl").args(args).output()?;
+    Ok(String::from_utf8(out.stdout)?)
+}
+async fn members(pool: &Pool, universe: &str, domain: &str) -> Result<BTreeSet<u64>> {
+    let key = Key::new(universe, domain)?;
+    let (world, _) = gravity_store::inspect::<Physical>(pool, &key, PHYSICAL_RULES, false).await?;
+    Ok(world.model.rigs.keys().copied().collect())
+}
+#[derive(Debug, Default)]
+struct Watched {
+    /// All craft that were in some region, and the most that were in one together.
+    left: BTreeSet<u64>,
+    together: usize,
+    /// The least speed of the sky over a second in which a region was open.
+    sky: f64,
+    /// The most that a region was behind the sky, in seconds.
+    behind_s: f64,
+    regions: BTreeSet<String>,
+}
+/// Follows the saved regions until `end` says so.
+async fn follow(
+    pool: &Pool,
+    universe: &str,
+    seen: &mut Watched,
+    end: impl Fn(&Watched, usize) -> bool,
+) -> Result<()> {
+    let sky = Key::new(universe, DOMAIN)?;
+    let limit = Instant::now() + Duration::from_secs(60);
+    let mut since = (
+        Instant::now(),
+        gravity_store::position(pool, &sky).await?,
+        0,
+    );
+    loop {
+        ensure!(Instant::now() < limit, "too late: {seen:?}");
+        let open = gravity_store::regions(pool, universe).await?;
+        let now = gravity_store::position(pool, &sky).await?;
+        let wall = since.0.elapsed().as_secs_f64();
+        if wall > 1. {
+            if since.2 > 0 && !open.is_empty() {
+                let speed = (now - since.1) as f64 / 1e6 / wall;
+                seen.sky = if seen.sky == 0. {
+                    speed
+                } else {
+                    seen.sky.min(speed)
+                };
+            }
+            since = (Instant::now(), now, open.len());
+        }
+        for domain in &open {
+            let inside = members(pool, universe, domain).await?;
+            let clock = gravity_store::position(pool, &Key::new(universe, domain)?).await?;
+            seen.behind_s = seen.behind_s.max((now - clock) as f64 / 1e6);
+            seen.together = seen.together.max(inside.len());
+            seen.left.extend(inside);
+            seen.regions.insert(domain.clone());
+        }
+        if end(seen, open.len()) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+fn check(seen: &Watched) -> Result<()> {
+    println!("{seen:#?}");
+    // Only the fleets went, and both to one place.
+    ensure!(seen.left == (1..=16).collect(), "{seen:?}");
+    ensure!(seen.together == 16, "{seen:?}");
+    ensure!(seen.sky > 0.95, "everybody else ran at {}", seen.sky);
+    Ok(())
+}
+/// Replays every region and checks that nothing was lost or doubled.
+async fn whole(pool: &Pool, universe: &str, seen: &Watched, meet_s: f64) -> Result<()> {
+    let sky = members(pool, universe, DOMAIN).await?;
+    ensure!(sky == (1..=u64::from(SHIPS)).collect(), "{sky:?}");
+    let mut passages = [0; 2];
+    for domain in [DOMAIN]
+        .into_iter()
+        .chain(seen.regions.iter().map(|d| &**d))
+    {
+        let key = Key::new(universe, domain)?;
+        let audit = gravity_store::audit::<Physical>(pool, &key, PHYSICAL_RULES).await?;
+        passages[0] += audit.passages[0];
+        passages[1] += audit.passages[1];
+    }
+    ensure!(
+        passages[0] == passages[1] && passages[0] >= 2,
+        "{passages:?}"
+    );
+    let key = Key::new(universe, DOMAIN)?;
+    let (end, _) = gravity_store::inspect::<Physical>(pool, &key, PHYSICAL_RULES, false).await?;
+    ensure!(end.model.fleet.accounted_mg() == world(meet_s)?.model.fleet.accounted_mg());
+    let dock = DOCKING.map(|id| end.model.rigs[&id].last_hit_us.is_some());
+    ensure!(dock == [true; 2], "the two never docked");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn a_heavy_fight_slows_only_itself_and_comes_back() -> Result<()> {
+    const NAME: &str = "planner";
+    let pool = gravity_store::connect().await?;
+    let server = open(&pool, NAME, 6.).await?;
+    let mut hidden = enter(server.port, NAME, HIDDEN).await?;
+    let mut bystander = enter(server.port, NAME, BYSTANDER).await?;
+    let mut fighter = enter(server.port, NAME, 1).await?;
+    let read = tokio::spawn(async move {
+        let handle = world(6.)?.model.fleet.scopes[&(BYSTANDER as u32)]
+            .iter()
+            .find(|(id, _)| id.0 == HIDDEN)
+            .context("no handle")?
+            .1
+            .0;
+        let key = format!("contact.{handle}");
+        loop {
+            tokio::select! {
+                r = hidden.update() => r?,
+                r = fighter.update() => r?,
+                r = bystander.update() => {
+                    r?;
+                    let view = &bystander.replica.visible;
+                    ensure!(view.keys().any(|k| k.starts_with("contact.")), "sees nobody");
+                    ensure!(!view.contains_key(&key), "sees the hidden craft");
+                }
+            }
+        }
+        #[allow(unreachable_code)]
+        anyhow::Ok(())
+    });
+    let mut seen = Watched::default();
+    follow(&pool, NAME, &mut seen, |s, open| {
+        open > 0 && s.together == 16
+    })
+    .await?;
+    let page = metrics(server.operator).await?;
+    ensure!(
+        page.contains("gravity_region_speed{region=\"1\"}"),
+        "{page}"
+    );
+    follow(&pool, NAME, &mut seen, |_, open| open == 0).await?;
+    ensure!(!read.is_finished(), "{:?}", read.await?);
+    read.abort();
+    // Docking goes on in the sky.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let page = metrics(server.operator).await?;
+    let counts = page.lines().filter(|l| l.starts_with("gravity_region"));
+    println!("{}", counts.collect::<Vec<_>>().join("\n"));
+    stop(server).await;
+    check(&seen)?;
+    whole(&pool, NAME, &seen, 6.).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn a_restart_in_the_fight_changes_nothing() -> Result<()> {
+    const NAME: &str = "planner-restart";
+    let pool = gravity_store::connect().await?;
+    let server = open(&pool, NAME, 6.).await?;
+    let mut seen = Watched::default();
+    // The fight is on when its clock has fallen behind.
+    let fighting = |s: &Watched, open| open > 0 && s.together == 16 && s.behind_s > 1.;
+    follow(&pool, NAME, &mut seen, fighting).await?;
+    stop(server).await;
+    let open_then = gravity_store::regions(&pool, NAME).await?;
+    ensure!(!open_then.is_empty(), "the fight was over");
+    let server = open(&pool, NAME, 6.).await?;
+    follow(&pool, NAME, &mut seen, |_, open| open == 0).await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    stop(server).await;
+    check(&seen)?;
+    whole(&pool, NAME, &seen, 6.).await
+}
+
+fn place(world: &Domain<Physical>) -> Place<'_, Physical> {
+    Place {
+        domain: DOMAIN,
+        seen: seen(world),
+        load: Duration::from_millis(3),
+    }
+}
+fn seen(world: &Domain<Physical>) -> Seen<'_, Physical> {
+    Seen {
+        state: world,
+        universe_us: world.now,
+        rate: 1.,
+        sky: true,
+        only: None,
+    }
+}
+/// No other pilot receives a different byte, and no fight is planned differently.
+#[test]
+fn a_hidden_watcher_changes_nothing_for_others() -> Result<()> {
+    let with = world(1.)?;
+    let mut without = with.clone();
+    without.model.withdraw(HIDDEN).map_err(anyhow::Error::msg)?;
+    let app = Combined::Physical;
+    for actor in (1..=SHIPS).filter(|a| u64::from(*a) != HIDDEN) {
+        for ahead in [false, true] {
+            let [a, b] = [&with, &without].map(|w| app.look(seen(w), &[], actor, ahead));
+            ensure!(a? == b?, "pilot {actor}");
+        }
+    }
+    let [a, b] = [&with, &without].map(|w| {
+        let mut planner = app.planner().context("no planner")?;
+        planner.plan(&[place(w)], Duration::from_millis(1_300))
+    });
+    let (a, b) = (a?, b?);
+    let fight = Move::Split {
+        ids: (1..=16).collect(),
+        into: None,
+    };
+    ensure!(a == b && a == [fight], "{a:?} {b:?}");
+    Ok(())
+}
+/// Craft of two regions are compared at one time, however far their clocks are apart.
+#[test]
+fn a_visitor_joins_the_fight_of_a_slow_region() -> Result<()> {
+    let start = world(1.)?;
+    let ids: Vec<_> = (1..=16).collect();
+    let msg = anyhow::Error::msg::<String>;
+    let depart = |ids: &[u64]| gravity_authority::Input::Depart {
+        passage: "p".into(),
+        target: "r".into(),
+        ids: ids.into(),
+        guide: false,
+    };
+    let near = gravity_authority::Model::region(&start.model, start.now, &ids).map_err(msg)?;
+    let near = Domain::new(start.now, 60, near).map_err(msg)?;
+    let step = start.compute(&[depart(&ids)]).map_err(msg)?;
+    let arrive = gravity_authority::Input::Arrive {
+        passage: "p".into(),
+        cargo: step.cargo[0].clone(),
+    };
+    let near = near.compute(&[arrive]).map_err(msg)?.next;
+    // The sky goes on for ten seconds, in which the region stands still.
+    let mut sky = step.next;
+    for _ in 0..600 {
+        sky = sky.compute(&[]).map_err(msg)?.next;
+    }
+    let later = sky.now;
+    let slow = || Seen {
+        universe_us: later,
+        sky: false,
+        rate: 0.01,
+        ..seen(&near)
+    };
+    let guide = &near.model.reference;
+    let way = gravity_coupling::Way::along(guide, near.now, sky.now).map_err(msg)?;
+    let plan = |sky: &Domain<Physical>| -> Result<Vec<Move>> {
+        let region = Place {
+            domain: "r",
+            seen: slow(),
+            load: Duration::from_millis(50),
+        };
+        let mut planner = Combined::Physical.planner().context("no planner")?;
+        planner.plan(&[place(sky), region], Duration::from_millis(1_300))
+    };
+    ensure!(plan(&sky)?.is_empty());
+    let craft = near.model.fleet.ships[&1].vehicle.state().map_err(msg)?;
+    let there = way.body(&craft);
+    let visitor = sky.model.fleet.ships.get_mut(&20).unwrap();
+    let place = there.r_m - Vector::x() * 30.;
+    visitor
+        .vehicle
+        .set_motion(place, there.v_m_s)
+        .map_err(msg)?;
+    let joins = Move::Split {
+        ids: vec![20],
+        into: Some("r".into()),
+    };
+    ensure!(plan(&sky)? == [joins], "{:?}", plan(&sky)?);
+    Ok(())
+}

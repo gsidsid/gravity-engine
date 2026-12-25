@@ -1,10 +1,15 @@
 //! The combined profile is an optional composition. The smaller wire and
 //! database packages compile without Rapier or this application root.
 use crate::*;
-use gravity_coupling::{Physical, Region, fixture, traffic::Survey};
+use gravity_coupling::{
+    Physical, Region, fixture,
+    touch::{self, Ahead, Load, Memory, Rules},
+    traffic::Survey,
+};
 use gravity_spatial::canonical;
-use gravity_transport::Seen;
+use gravity_transport::{Move, Place, Planner, Seen};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 pub const ENGINEERING: &str = "engineering.v1";
 pub const PHYSICAL_RULES: &str = "gravity.physical.1.5.0";
@@ -107,6 +112,61 @@ fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections 
     }
     view
 }
+fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
+    Region {
+        world: &s.state.model,
+        universe_us: s.universe_us,
+        rate: s.rate,
+        sky: s.sky,
+    }
+}
+/// How long a group has to be fit to return to the sky before it does.
+const WAIT_US: i64 = 3_000_000;
+/// Gives a fight that would not fit in a tick a region of its own.
+#[derive(Default)]
+struct Watch(Memory);
+impl Planner<Physical> for Watch {
+    fn plan(&mut self, places: &[Place<Physical>], ahead: Duration) -> Result<Vec<Move>> {
+        let (sky, regions) = places.split_first().context("no sky")?;
+        let now_us = sky.seen.universe_us;
+        let mut craft = vec![];
+        for place in places {
+            let seen = region(&place.seen);
+            craft.extend(seen.craft(now_us).map_err(anyhow::Error::msg)?);
+        }
+        let ahead = Ahead {
+            seconds: ahead.as_secs_f64(),
+            // Nothing breaks off a craft yet.
+            fragment_m_s: 0.,
+        };
+        let world = &sky.seen.state.model;
+        let groups = touch::touch(&craft, world.primary(), ahead).map_err(anyhow::Error::msg)?;
+        let load = |p: &Place<Physical>| Load {
+            ids: p.seen.state.model.rigs.keys().copied().collect(),
+            tick_us: p.load.as_secs_f64() * 1e6,
+        };
+        let regions = regions.iter().map(|p| (p.domain.to_owned(), load(p)));
+        let rules = Rules {
+            tick_us: 1e6 / f64::from(sky.seen.state.hz),
+            wait_us: WAIT_US,
+        };
+        let (memory, orders) = touch::decide(
+            &self.0,
+            now_us,
+            &load(sky),
+            &regions.collect(),
+            &groups,
+            &rules,
+        )
+        .map_err(anyhow::Error::msg)?;
+        self.0 = memory;
+        let orders = orders.into_iter().map(|order| match order {
+            touch::Order::Split { ids, into } => Move::Split { ids, into },
+            touch::Order::Merge { region, ids } => Move::Merge { region, ids },
+        });
+        Ok(orders.collect())
+    }
+}
 impl Adapter for Combined {
     type Simulation = Physical;
     fn features(&self) -> &[&str] {
@@ -154,14 +214,6 @@ impl Adapter for Combined {
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
-        fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
-            Region {
-                world: &s.state.model,
-                universe_us: s.universe_us,
-                rate: s.rate,
-                sky: s.sky,
-            }
-        }
         let (state, own) = (own.state, region(&own));
         let mut outside = std::collections::BTreeMap::new();
         for other in others {
@@ -175,6 +227,9 @@ impl Adapter for Combined {
         let fleet = &state.model.fleet;
         let view = survey_among(fleet, state.now, &state.leases, actor, cap, &outside)?;
         Ok(with_systems(view, &state.model, actor))
+    }
+    fn planner(&self) -> Option<Box<dyn Planner<Physical>>> {
+        Some(Box::new(Watch::default()))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)

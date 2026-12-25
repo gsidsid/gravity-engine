@@ -43,6 +43,7 @@ mod end;
 mod gate;
 use end::End;
 mod operator;
+mod plan;
 mod regions;
 pub use regions::{Control, Orders, control};
 use regions::{Hub, Open, Passing, Post, Region, Time};
@@ -76,6 +77,8 @@ pub struct Settings {
     pub measure: Option<(u64, u64)>,
     /// Optional, server-side per-actor credentials. Empty is local development only.
     pub keys: BTreeMap<Actor, String>,
+    /// Let the world's planner open and close regions. Off with `recover_stalls`.
+    pub regions: bool,
     /// Accept a pilot listener that other machines can reach. Needs keys, and origins
     /// that all use https.
     pub public: bool,
@@ -95,6 +98,7 @@ impl Default for Settings {
             stall_limit: STALL_LIMIT,
             measure: None,
             keys: Default::default(),
+            regions: true,
             public: false,
             operator_public: false,
         }
@@ -265,10 +269,19 @@ struct Counters {
     joins: Count,
     closed: Count,
     rejected: Count,
+    /// Orders to split and merge that were done, and those that could not be.
+    splits: Count,
+    merges: Count,
+    unmoved: Count,
     /// Grants and sockets turned away. Only the operator endpoint reports it.
     refused: Count,
     /// Why connections ended, in the order of [`End::ALL`].
     ends: [Count; End::ALL.len()],
+}
+impl Counters {
+    fn moved(&self, done: &Count, ok: bool) {
+        if ok { done } else { &self.unmoved }.add(1);
+    }
 }
 struct View<M> {
     state: Domain<M>,
@@ -279,6 +292,7 @@ struct View<M> {
     universe_us: i64,
     /// How fast the clock of this region runs, where 1 is as fast as the universe.
     rate: f64,
+    work: plan::Work,
 }
 impl<M: Model> View<M> {
     fn seen(&self, sky: bool) -> Seen<'_, M> {
@@ -526,6 +540,11 @@ async fn serve<A: Adapter>(
         failed,
     );
     hub.reopen().await?;
+    let orders = orders.unwrap_or_else(|| control().1);
+    let planner = (settings.regions && !settings.recover_stalls)
+        .then(|| adapter.planner())
+        .flatten();
+    let (plan_regions, plan_stats) = (regions.clone(), stats.clone());
     let app = Arc::new(App {
         adapter,
         settings: settings.clone(),
@@ -568,6 +587,9 @@ async fn serve<A: Adapter>(
         let _ = done_tx.send(r);
     })?;
     let (hub_exit, hub_exits) = oneshot::channel();
+    let _planning = planner
+        .map(|p| plan::spawn(p, plan_regions, orders.control(), plan_stats))
+        .transpose()?;
     let hub = tokio::spawn(hub.obey(orders, hub_exits));
     let mut done = done_rx;
     let result = tokio::select! {

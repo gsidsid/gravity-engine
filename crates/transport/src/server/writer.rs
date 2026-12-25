@@ -179,6 +179,7 @@ impl<M: Model> Crossing<M> {
     /// leaves with this step, returns who waits to hear of it.
     async fn next(
         &mut self,
+        sky: bool,
         journal: &Journal<M>,
         inputs: &mut Vec<gravity_authority::Sealed<M>>,
     ) -> Result<Option<oneshot::Sender<Result<bool>>>> {
@@ -204,15 +205,13 @@ impl<M: Model> Crossing<M> {
         };
         // Whoever holds the slow clock sets the way. The first region goes to a region
         // by that region's orbit, and a region goes anywhere by its own.
-        let (ids, guide) = match ids {
-            Some(ids) => (ids, false),
-            None => (state.model.members(), true),
-        };
+        let guide = !sky;
+        let named = ids.clone();
+        let ids = ids.unwrap_or_else(|| state.model.members());
         let asked = |i: &gravity_authority::Sealed<M>| matches!(i, Input::Command(c) if ids.contains(&c.order.slot.entity));
         if inputs.iter().any(asked) {
             // Its pilot has just asked for something. Do that here first.
-            let ids = (!guide).then_some(ids);
-            self.leaving.push_front((ids, target, done));
+            self.leaving.push_front((named, target, done));
         } else if ids.is_empty() {
             let _ = done.send(Ok(false));
         } else if let Err(error) = state.may_depart(&ids) {
@@ -265,6 +264,7 @@ pub(super) async fn run<M: Model>(
     let mut pace = Pace::new(journal.state().hz);
     let mut sudden = false;
     let mut last = None;
+    let mut work = super::plan::Work::default();
     let mut metrics = Interval::default();
     let mut timings = Timings::default();
     let mut dirty = true;
@@ -294,7 +294,11 @@ pub(super) async fn run<M: Model>(
             .boundary(next_tick)
             .map_err(anyhow::Error::msg)?;
         let mut wake = start + Duration::from_micros(u64::try_from(boundary - origin)?);
-        let early = Instant::now() < wake;
+        let ready = Instant::now();
+        let early = ready < wake;
+        if let Some((before, _)) = last {
+            work.add(ready - before);
+        }
         tokio::select! {
             _=&mut exit=>break,
             _=sleep_until(wake)=>{}
@@ -466,7 +470,7 @@ pub(super) async fn run<M: Model>(
         }
         let mut left = None;
         if !stalled {
-            left = crossing.next(&journal, &mut inputs).await?;
+            left = crossing.next(post.sky, &journal, &mut inputs).await?;
         }
         let departing = matches!(inputs.last(), Some(Input::Depart { .. }));
         let before = departing.then(|| View {
@@ -476,6 +480,7 @@ pub(super) async fn run<M: Model>(
             fence: journal.fence() as u64,
             universe_us: due_us,
             rate,
+            work: Default::default(),
         });
         let (effects, timing) = journal.commit_timed(&inputs).await?;
         due_us = universe_us;
@@ -540,6 +545,7 @@ pub(super) async fn run<M: Model>(
                 fence: journal.fence() as u64,
                 universe_us,
                 rate,
+                work: work.clone(),
             }));
             dirty = false;
         }
