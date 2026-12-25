@@ -26,6 +26,8 @@ export type Surroundings = {
   gust_m_s?: number
   density_kg_m3: number
   pressure_pa: number
+  /** Pull of the body below, 9.81 when left out. */
+  gravity_m_s2?: number
   temperature_k: number
   /** Velocity over the ground, scene axes. */
   velocity_m_s: Triple
@@ -149,11 +151,45 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     glow.light.set(flame.color[0], flame.color[1], flame.color[2])
   }
 
+  /** Without air, exhaust drives dust out along the ground as a thin, fast
+   * sheet, one to three degrees up. It never billows and stops with the burn. */
+  function sheet(s: Surroundings, below: Ground) {
+    const swept = air.presses(air.burning[0], 4)
+    if (!swept || below.wet || !(below.dust > 0)) return
+    const [ox, , oz] = s.origin_m, [cx, , cz] = swept.center
+    const reach = Math.min(swept.radius_m, 45), force = Math.min(1, Math.log10(swept.most_pa / 4) / 2.5)
+    const throwOut = () => {
+      const r = reach * Math.sqrt(0.02 + 0.6 * rand()), a = wrap(rand()), up = between(0.017, 0.055)
+      const x = ox + cx + Math.cos(a) * r, z = oz + cz + Math.sin(a) * r
+      return { x, z, y: s.heightAt(x, z), c: Math.cos(a), n: Math.sin(a), up }
+    }
+    for (let n = due('wash', 120 * force); n > 0; n--) {
+      const { x, y, z, c, n: q, up } = throwOut()
+      if (!Number.isFinite(y)) continue
+      const v = between(45, 150) * (0.5 + 0.5 * force), size = between(0.9, 2)
+      puffs.add({
+        x, y: y + 0.25, z, vx: c * v, vy: v * up, vz: q * v,
+        age: 0, life: between(0.8, 1.8), size, spread: between(0.6, 1.6),
+        matter: between(0.12, 0.4) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
+      })
+    }
+    for (let n = due('grains', 420 * force); n > 0; n--) {
+      const { x, y, z, c, n: q, up } = throwOut(), v = between(25, 170)
+      if (!Number.isFinite(y)) continue
+      grit.add({
+        x, y: y + 0.05, z, vx: c * v, vy: v * up * between(0.6, 2.2), vz: q * v,
+        age: 0, life: between(0.8, 2.6), size: below.grain_m * between(0.4, 1.5) ** 2,
+        drag: 0, tone: shaded(below.tone, 0.85), hot_k: 0, floor: y, bounce: 0.2,
+      })
+    }
+  }
+
   function blown(s: Surroundings) {
     const jet = air.burning[0]
     if (!jet || jet.ground_m < -1e5) return
     const [ox, oy, oz] = s.origin_m
     const below = s.groundAt(ox + jet.at[0], oz + jet.at[2])
+    if (air.thin) return sheet(s, below)
     const wash = air.scours(jet, below.lifts_m_s)
     if (wash && below.dust > 0) {
       const [cx, , cz] = wash.center
@@ -195,7 +231,7 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     // The exhaust is water vapour. Near cold ground it turns to white steam.
     const h = air.jets[9]
     const cold = Math.min(1, Math.max(0, (291 - s.temperature_k) / 26)) + (below.wet ? 0.5 : 0)
-    if (h < 55) {
+    if (h < 55 && !air.thin) {
       for (let n = due('steam', 15 * Math.min(1.2, cold) * s.throttle * (1 - h / 60)); n > 0; n--) {
         const a = wrap(rand()), r = between(5, 11) + h * 0.35
         const x = jet.at[0] + jet.along[0] * h + Math.cos(a) * r, z = jet.at[2] + jet.along[2] * h + Math.sin(a) * r
@@ -281,8 +317,8 @@ export function createEffects(scene: Scene, ship: TransformNode) {
         if (!s.ended) dragged(s)
       }
       if (s.failed && !s.ended) shed(s)
-      puffs.step(dt, air)
-      grit.step(dt, air)
+      puffs.step(dt, air, s.gravity_m_s2)
+      grit.step(dt, air, s.gravity_m_s2)
     }
     if (!shown) {
       puffs.hide()
