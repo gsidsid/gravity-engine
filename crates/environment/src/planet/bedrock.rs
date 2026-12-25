@@ -4,6 +4,8 @@
 //! only, so host and browser agree. `fine` is the smallest size that matters
 //! to the caller: 5 cm for contact, a pixel for a picture.
 
+use super::rubble::{Ground, Kind, Lie, Nest, Rubble};
+
 pub type P = [f64; 3];
 pub type Key = u64;
 
@@ -98,6 +100,7 @@ pub struct Cliff {
     /// Steepest slope at which debris rests, as rise over run.
     pub rest: f64,
     pub debris_m: f64,
+    pub rubble: Rubble,
 }
 /// Names the block a point belongs to, for its colour and age.
 #[derive(Clone, Copy, Default)]
@@ -114,6 +117,21 @@ fn cell(k: Key, x: f64, pitch: f64) -> (i64, f64, f64) {
     let mut i = q.floor() as i64;
     if q < edge(i) { i -= 1 } else if q >= edge(i + 1) { i += 1 }
     (i, edge(i) * pitch, edge(i + 1) * pitch)
+}
+
+thread_local! { static NEST: std::cell::RefCell<Nest> = Default::default() }
+
+impl Lie for Cliff {
+    fn height(&self, x: f64, z: f64) -> f64 { self.debris(x, z) }
+    fn ground(&self, x: f64, z: f64) -> Ground {
+        let e = 1.5;
+        let h = self.debris(x, z);
+        let (a, b, c, d) = (self.debris(x - e, z), self.debris(x + e, z), self.debris(x, z - e), self.debris(x, z + e));
+        let r = 9.;
+        let round = (self.debris(x - r, z) + self.debris(x + r, z)) * 0.5 - h;
+        let cone = rise(h, 1.5, 12.);
+        Ground { height: h, normal: unit([a - b, 2. * e, c - d]), crest: (-round / 1.2).clamp(-1., 1.), face: rise(h, self.debris_m * 0.35, self.debris_m), loose: lerp(0.3, 1., cone) }
+    }
 }
 
 impl Cliff {
@@ -142,7 +160,9 @@ impl Cliff {
         let a = 0.35 + 0.5 * draw(key, 3);
         let set = |t: f64| { let l = (1. + t * t).sqrt(); [1. / l, t / l] };
         let across = [set(a), { let q = set(a - 0.2 + 0.5 * draw(key, 4)); [-q[1], q[0]] }];
-        Cliff { key, height_m, units, dip: [0.05 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)], across, rest, debris_m }
+        let shed: Vec<Rock> = units.iter().map(|u| u.rock).collect();
+        let rubble = Rubble::new(child(key, 71), &shed, 16.);
+        Cliff { rubble, key, height_m, units, dip: [0.05 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)], across, rest, debris_m }
     }
     /// Height within the pile of beds, which are tilted and gently warped.
     fn level(&self, p: P) -> f64 {
@@ -211,8 +231,8 @@ impl Cliff {
         let slack = 0.77 * ground;
         if slack >= 14. { f.distance = f.distance.min(slack - 12.); return f }
         if slack < f.distance + 14. {
-            let mut d = Found { distance: slack.max(-1e9), kind: 1, key: 0, ..f };
-            if slack > -4. { self.stones(p, ground, fine, &mut d) }
+            let h = NEST.with(|n| self.rubble.near(&mut n.borrow_mut(), self, p, fine));
+            let d = Found { distance: h.distance, kind: if h.kind == Kind::Soil { 1 } else { 2 }, key: h.key, unit: h.rock, ..f };
             if d.distance < f.distance { f = d }
         }
         f

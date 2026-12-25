@@ -1,6 +1,8 @@
 // view OUT.ppm W H VIEW [seed]: picture of the solid rock, for judging against photos.
 #[path = "../src/planet/bedrock.rs"]
 mod bedrock;
+#[path = "../src/planet/rubble.rs"]
+mod rubble;
 use bedrock::*;
 use std::io::Write;
 fn add(a: P, b: P, t: f64) -> P { [a[0] + b[0] * t, a[1] + b[1] * t, a[2] + b[2] * t] }
@@ -56,7 +58,7 @@ fn main() {
             let broad = (e * 12.).max(0.12);
             let nb = unit([g([1., 0., 0.], broad), g([0., 1., 0.], broad), g([0., 0., 1.], broad)]);
             // Colour comes from the rock itself: its layer, its block, its grain.
-            let u = if f.kind == 0 { f.unit } else { let k = if f.key == 0 { 3 } else { f.key }; (draw(k, 200) * c.units.len() as f64) as usize };
+            let u = f.unit;
             let base = tone[kind_of(u.min(c.units.len() - 1))];
             let bed = draw(child(f.key, 1), 0);
             let layer = noise(child(c.key, 80), [p[0] / 60., p[1] / 0.9, p[2] / 60.]) + 0.7 * noise(child(c.key, 81), [p[0] / 90., p[1] / 5.5, p[2] / 90.]);
@@ -72,6 +74,17 @@ fn main() {
                 let fresh = rise(old + 0.5 * (bed - 0.5), -0.3, -0.62) * 0.4;
                 for i in 0..3 { r[i] = lerp(r[i], [0.64, 0.47, 0.33][i], fresh) }
             } else if f.kind == 1 { r = [0.33 * v, 0.255 * v, 0.185 * v] }
+            else {
+                let s = rubble::skin(f.key, &c.units[f.unit].rock, p, e);
+                for i in 0..3 {
+                    r[i] = base[i] * s.tone;
+                    r[i] = lerp(r[i], [0.60, 0.50, 0.40][i], s.fresh * 0.35);
+                    r[i] = lerp(r[i], [0.30, 0.165, 0.09][i] * s.tone, s.rust * 0.45);
+                }
+                // Dust settles on what faces up, near the ground.
+                let dust = rise(p[1] - c.debris(p[0], p[2]), 0.5, 0.) * rise(nb[1], 0.2, 0.9) * 0.45;
+                for i in 0..3 { r[i] = lerp(r[i], [0.33, 0.255, 0.185][i], dust) }
+            }
             // Crusts of lichen: sharp rims, only on old faces that see the sky.
             let l = noise(child(c.key, 85), [p[0] / 0.11, p[1] / 0.11, p[2] / 0.11]) + 0.6 * noise(child(c.key, 86), [p[0] / 0.03, p[1] / 0.03, p[2] / 0.03]);
             let place = noise(child(c.key, 87), [p[0] / 1.7, p[1] / 1.7, p[2] / 1.7]) + nb[1] * 0.5;

@@ -1,0 +1,452 @@
+//! Loose rock. Every stone is a pure function of a seed and a place, from
+//! blocks the size of a house down to grit. A stone was a block between beds
+//! and cracks, broke on the way down, and rests on the ground or on a larger
+//! stone. Heights use + - * / sqrt and floor only.
+//!
+//! One query costs at most `CLASSES` sizes x 4 cells x `HEAP` bounding
+//! spheres, and `DETAIL` stones in full. `Nest` remembers built stones and
+//! never changes a result.
+use super::bedrock::{child, cross, dot, draw, lerp, mixed, noise, rise, rough, unit, Key, Rock, P};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// What the terrain knows about a place.
+#[derive(Clone, Copy, Debug)]
+pub struct Ground {
+    pub height: f64,
+    pub normal: P,
+    /// -1 in a chute or hollow, 1 on a ridge.
+    pub crest: f64,
+    /// 1 right below or on a standing wall, 0 far from one.
+    pub face: f64,
+    /// 0 bare rock or clean soil, 1 a deep pile of debris.
+    pub loose: f64,
+}
+/// The surface that stones lie on. `height` must equal `ground().height`.
+pub trait Lie {
+    fn height(&self, x: f64, z: f64) -> f64;
+    fn ground(&self, x: f64, z: f64) -> Ground;
+}
+
+/// Each size is this much smaller than the one before.
+const RATIO: f64 = 0.56;
+pub const CLASSES: usize = 18;
+/// Most stones that one cell holds: a stone and pieces that broke off it.
+pub const HEAP: usize = 5;
+/// Most stones that get their full broken surface in one query.
+pub const DETAIL: usize = 4;
+const CUTS: usize = 14;
+const SLOTS: usize = 1 << 13;
+static STAMP: AtomicU64 = AtomicU64::new(1);
+
+/// One built stone. Its shape is `CUTS` planes at most, two notches, and the
+/// roughness that `Stone::broken` adds.
+#[derive(Clone)]
+pub struct Stone {
+    pub key: Key,
+    pub rock: usize,
+    pub centre: P,
+    pub half: f64,
+    axes: [P; 3],
+    reach: f64,
+    cuts: [[f64; 4]; CUTS],
+    count: usize,
+    notch: [[[f64; 4]; 2]; 2],
+    crack: [[f64; 4]; 2],
+    worn: f64,
+    grain: f64,
+    pits: f64,
+    sheets: f64,
+}
+
+/// A line of random heights joined by straight pieces.
+fn fold(k: Key, t: f64) -> f64 {
+    let i = t.floor();
+    let h = |i: i64| (mixed(k ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15)) >> 11) as f64 / 4503599627370496. - 1.;
+    lerp(h(i as i64), h(i as i64 + 1), t - i)
+}
+/// Flat facets that meet in sharp edges, as in a fresh break. About -1..1.
+fn facets(k: Key, turn: usize, q: P, size: f64) -> f64 {
+    const TURN: [[P; 3]; 3] = [
+        [[0.802, 0.267, 0.534], [-0.488, 0.814, 0.315], [0.182, -0.571, 0.8]],
+        [[0.36, 0.48, -0.8], [0.7, -0.7, 0.141], [0.577, 0.211, 0.789]],
+        [[-0.27, 0.95, 0.156], [0.905, 0.302, -0.301], [0.333, 0.244, 0.911]],
+    ];
+    let d = &TURN[turn % 3];
+    let at = |n: usize, s: f64| fold(k.rotate_left(17 * n as u32 + 5), dot(d[n], q) / (size * s) + 0.37 * n as f64);
+    (at(0, 1.) + at(1, 0.83) + at(2, 1.21)) * 0.55
+}
+/// Round holes, at most one in each cell of space. 0 outside, 1 at the bottom.
+fn pit(k: Key, q: P, size: f64, share: f64) -> f64 {
+    let f = [(q[0] / size).floor(), (q[1] / size).floor(), (q[2] / size).floor()];
+    let c = child(child(child(k, f[0] as i64), f[1] as i64), f[2] as i64);
+    if draw(c, 0) > share { return 0. }
+    let r = 0.18 + 0.3 * draw(c, 1);
+    let v: P = std::array::from_fn(|a| q[a] / size - f[a] - r - (1. - 2. * r) * draw(c, 2 + a as i64));
+    let l = dot(v, v) / (r * r);
+    if l >= 1. { 0. } else { (1. - l).sqrt() * r * size }
+}
+fn smax(a: f64, b: f64, r: f64) -> f64 {
+    let h = (r - (a - b).abs()).max(0.);
+    a.max(b) + h * h * 0.25 / r
+}
+fn plane(c: &[f64; 4], q: P) -> f64 { c[0] * q[0] + c[1] * q[1] + c[2] * q[2] - c[3] }
+
+impl Stone {
+    /// `flat` is the way down the thin side faces, `sunk` the share below ground.
+    pub fn new(key: Key, rock: usize, r: &Rock, foot: P, flat: P, half: f64, sunk: f64, travel: f64) -> Self {
+        // Beds limit the thickness and cracks the width of what can fall.
+        let d = |n: i64| draw(key, n);
+        let thick = (r.bed_m / (2. * half)).min(1.);
+        let long = [1., (0.24 + 0.7 * d(15) * (0.45 + 0.55 * d(16))).min(thick).max(0.1), 0.4 + 0.58 * d(17)];
+        let tip = 0.75 * d(10) * d(10);
+        let up = unit([flat[0] + tip * (d(11) - 0.5), flat[1], flat[2] + tip * (d(12) - 0.5)]);
+        let side = unit(cross(up, unit([d(13) - 0.5, 0.05, d(14) - 0.5])));
+        let axes = [side, up, cross(side, up)];
+        let mut cuts = [[0.; 4]; CUTS];
+        let mut count = 0;
+        for i in 0..6 {
+            let (axis, sign) = (i / 2, if i % 2 == 0 { 1. } else { -1. });
+            // Bed planes stay nearly parallel, other breaks run askew.
+            let skew = if axis == 1 { 0.3 } else { 0.85 };
+            let mut n: P = std::array::from_fn(|a| skew * (d(20 + i as i64 * 4 + a as i64) - 0.5));
+            n[axis] += sign;
+            let n = unit(n);
+            cuts[count] = [n[0], n[1], n[2], long[axis] * half * (0.72 + 0.28 * d(23 + i as i64 * 4))];
+            count += 1;
+        }
+        for i in 0..3 + (6. * d(18)) as i64 {
+            let n = unit(std::array::from_fn(|a| (2. * d(60 + i * 4 + a as i64) - 1.) / long[a].max(0.3)));
+            let corner = n[0].abs() * long[0] + n[1].abs() * long[1] + n[2].abs() * long[2];
+            cuts[count] = [n[0], n[1], n[2], corner * half * (0.5 + 0.34 * d(63 + i * 4))];
+            count += 1;
+        }
+        // A piece broke out between two planes and left a step.
+        let notch = std::array::from_fn(|i| {
+            let i = 100 + 20 * i as i64;
+            let a: P = std::array::from_fn(|a| (2. * d(i + a as i64) - 1.) / long[a].max(0.25));
+            let a = unit(a);
+            let b = unit(cross(a, std::array::from_fn(|c| d(i + 4 + c as i64) - 0.5)));
+            let corner = a[0].abs() * long[0] + a[1].abs() * long[1] + a[2].abs() * long[2];
+            let there = if d(i + 9) < 0.7 { corner * half * (0.36 + 0.3 * d(i + 8)) } else { 9. * half };
+            [[a[0], a[1], a[2], there], [b[0], b[1], b[2], half * 0.5 * (d(i + 10) - 0.6)]]
+        });
+        let crack = std::array::from_fn(|i| {
+            let i = 150 + 10 * i as i64;
+            let n = unit([d(i) - 0.5, 0.5 * (d(i + 1) - 0.5), d(i + 2) - 0.5]);
+            [n[0], n[1], n[2], if d(i + 4) < 0.5 { half * 0.8 * (d(i + 3) - 0.5) } else { 9. * half }]
+        });
+        let w = d(19);
+        let worn = half * (0.004 + 0.05 * w * w * w + 0.16 * travel * w + 0.12 * r.dissolves * d(9));
+        let lift = long[1] * half * (0.92 - 2. * sunk);
+        let centre = std::array::from_fn(|a| foot[a] + flat[a] * lift);
+        let reach = half * (long[0] * long[0] + long[1] * long[1] + long[2] * long[2]).sqrt().min(1.25);
+        Stone { key, rock, centre, half, axes, reach, cuts, count, notch, crack, worn, grain: r.grain_m, pits: r.dissolves, sheets: (1. - r.bed_m / 6.).clamp(0., 1.) }
+    }
+    /// The highest point straight above or below `x`, `z`, and the way it faces.
+    fn top(&self, x: f64, z: f64) -> Option<(f64, P)> {
+        let v = [x - self.centre[0], 0., z - self.centre[2]];
+        if v[0] * v[0] + v[2] * v[2] > self.reach * self.reach { return None }
+        let (q, u) = (self.local(v), [self.axes[0][1], self.axes[1][1], self.axes[2][1]]);
+        let (mut low, mut high, mut face) = (-1e9f64, 1e9f64, [0., 1., 0.]);
+        for c in &self.cuts[..self.count] {
+            let (rate, at) = (c[0] * u[0] + c[1] * u[1] + c[2] * u[2], plane(c, q));
+            if rate > 1e-9 { if -at / rate < high { high = -at / rate; face = [c[0], c[1], c[2]] } }
+            else if rate < -1e-9 { low = low.max(-at / rate) }
+            else if at > 0. { return None }
+        }
+        if low >= high { return None }
+        let a = &self.axes;
+        Some((self.centre[1] + high, std::array::from_fn(|i| a[0][i] * face[0] + a[1][i] * face[1] + a[2][i] * face[2])))
+    }
+    fn local(&self, v: P) -> P { [dot(v, self.axes[0]), dot(v, self.axes[1]), dot(v, self.axes[2])] }
+    /// Distance to the plain block, and how far the nearest edge is.
+    fn block(&self, q: P) -> (f64, f64) {
+        let (mut a, mut b) = (-1e9f64, -1e9f64);
+        for c in &self.cuts[..self.count] {
+            let d = plane(c, q);
+            if d > a { b = a; a = d } else if d > b { b = d }
+        }
+        let mut d = smax(a, b, self.worn * 3.);
+        let mut edge = a - b;
+        for n in &self.notch {
+            let out = plane(&n[0], q).min(plane(&n[1], q));
+            edge = edge.min((d - out).abs());
+            d = smax(d, out, self.worn * 2.);
+        }
+        (d, edge)
+    }
+    /// Most that `broken` moves the surface of the block.
+    fn slack(&self) -> f64 { 0.13 * self.half + self.grain }
+    /// Distance with every break, chip, pit, crack and grain down to `fine`.
+    fn broken(&self, q: P, fine: f64) -> f64 {
+        let (mut d, edge) = self.block(q);
+        let (h, k) = (self.half, self.key);
+        if d.abs() > self.slack() * 1.6 { return d - self.slack() * d.signum() }
+        // Breaks within breaks. A rough surface is steeper the closer you look.
+        let (mut size, mut high, mut n) = (0.95 * h, 0.05 * h, 0);
+        // Some faces split clean and others tore.
+        let torn = rise(noise(child(k, 18), [q[0] / (0.7 * h), q[1] / (0.7 * h), q[2] / (0.7 * h)]), -0.5, 0.45);
+        let young = 1. - 0.65 * (self.worn / (0.16 * h)).min(1.);
+        while size > fine * 2. && n < 7 {
+            let fade = (size / (fine * 2.) - 1.).min(1.);
+            let soft = if n < 2 { 1. } else { young * lerp(0.45, 1.25, torn) };
+            d += high * fade * soft * facets(k.wrapping_add(n as u64 * 0x51), n, q, size);
+            size *= 0.41;
+            high = (high * 0.56).min(self.grain * 0.9);
+            n += 1;
+        }
+        // Edges lost flakes on the way down.
+        let near = 1. - rise(edge, 0., 0.2 * h);
+        if near > 0. && 0.1 * h > fine {
+            let flake = facets(child(k, 1), 1, q, 0.21 * h) + 0.5 * facets(child(k, 2), 2, q, 0.08 * h);
+            d += 0.05 * h * near * rise(flake, 0.05, 0.4);
+        }
+        // Thin layers weather in and out on the sides that show them.
+        if self.sheets > 0. {
+            let wave = 0.012 * h * noise(child(k, 3), [q[0] / (0.6 * h), 0.5, q[2] / (0.6 * h)]);
+            let t = (0.09 * h).clamp(0.004, 0.09);
+            if t > fine { d += 0.22 * t * self.sheets * fold(child(k, 4), (q[1] + wave) / t) * (1. - fine / t) }
+        }
+        let mut s = (0.3 * h).min(0.06);
+        for i in 0..3 {
+            if self.pits > 0. && s > fine * 1.5 { d += (0.7 * self.pits + 0.12) * pit(child(k, 5 + i), q, s, 0.25 + 0.5 * self.pits) }
+            s *= 0.38;
+        }
+        // Cracks that did not go through.
+        for (i, c) in self.crack.iter().enumerate() {
+            let bend = 0.05 * h * facets(child(k, 11 + i as i64), i, q, 0.33 * h);
+            let wide = h * 0.022 * (0.4 + fold(child(k, 14 + i as i64), dot(q, [0.5, 0.3, 0.8]) / (0.5 * h)));
+            let off = (plane(c, q) + bend).abs();
+            if wide > fine * 0.3 && off < wide { d += 1.6 * (wide - off) }
+        }
+        // Grains and crystals, down to a millimetre.
+        let g = (0.12 * h).min(0.014);
+        if g > fine * 2. { d += 0.24 * g * rough(child(k, 17), q, g, fine.max(0.0008), 0.6) }
+        d
+    }
+    /// Distance from a point in the world.
+    pub fn distance(&self, p: P, fine: f64) -> f64 {
+        self.broken(self.local([p[0] - self.centre[0], p[1] - self.centre[1], p[2] - self.centre[2]]), fine) * 0.8
+    }
+}
+
+/// Built cells, kept by the caller. Fixed size, and never part of a result.
+pub struct Nest { slots: Vec<(u64, u8, i64, i64, Vec<Stone>)> }
+impl Default for Nest {
+    fn default() -> Self { Nest { slots: vec![(0, 0, 0, 0, vec![]); SLOTS] } }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind { Soil, Stone }
+#[derive(Clone, Copy, Debug)]
+pub struct Hit { pub distance: f64, pub kind: Kind, pub key: Key, pub rock: usize }
+
+/// A stone close to the point, by its plain block.
+#[derive(Clone, Copy)]
+struct Near { d: f64, key: Key, sink: f64, cell: (usize, i64, i64), n: usize }
+
+/// A field of loose rock over one `Lie`.
+pub struct Rubble { key: Key, stamp: u64, rocks: Vec<Rock>, largest_m: f64, share: [f64; CLASSES] }
+
+impl Rubble {
+    /// `rocks` are the beds that shed the stones. `largest_m` is the greatest
+    /// width of a stone. Use one `Rubble` for one `Lie`.
+    pub fn new(key: Key, rocks: &[Rock], largest_m: f64) -> Self {
+        assert!(!rocks.is_empty() && largest_m > 0.);
+        // Each size covers about as much ground as the next, down from half a
+        // metre. Larger ones are rarer, because few blocks survive the fall.
+        let mut share = [0.; CLASSES];
+        let mut width = largest_m;
+        for s in share.iter_mut() {
+            let mut w = width;
+            *s = 0.9;
+            while w > 0.45 { *s *= 0.74; w *= RATIO }
+            width *= RATIO;
+        }
+        Rubble { key, stamp: STAMP.fetch_add(1, Ordering::Relaxed), rocks: rocks.to_vec(), largest_m, share }
+    }
+    /// How much of the ground stones cover here, as a factor on `share`.
+    fn crowd(&self, g: &Ground, x: f64, z: f64, class: usize, width: f64) -> f64 {
+        // Stones come down in streaks: smear the noise along the slope.
+        let (dx, dz) = (g.normal[0], g.normal[2]);
+        let l = (dx * dx + dz * dz).sqrt();
+        let steep = (l / 0.45).min(1.);
+        let (ux, uz) = if l > 1e-6 { (dx / l * steep, dz / l * steep) } else { (0., 0.) };
+        let k = child(self.key, 2);
+        let mut streak = 0.;
+        for i in -2..=2 {
+            let q = [x + ux * 4.5 * i as f64, 0., z + uz * 4.5 * i as f64];
+            streak += noise(k, [q[0] / 11., 0., q[2] / 11.]) + 0.7 * noise(child(k, 1), [q[0] / 3.7, 0., q[2] / 3.7]);
+        }
+        let knot = noise(child(k, 2), [x / 1.3, class as f64 * 0.31, z / 1.3]);
+        let crowd = 0.62 + 0.42 * streak + 0.35 * knot - 0.45 * g.crest + 0.3 * g.face;
+        // Small pieces stay high on the pile and large ones roll to its foot.
+        let sort = if width > 0.8 { 1.25 - 0.75 * g.face } else if width > 0.12 { 0.8 + 0.35 * g.face } else { 1.5 };
+        // A deep pile is stones on stones. Thin cover is a few here and there.
+        g.loose * (0.45 + 0.55 * g.loose) * sort * lerp(crowd.max(0.) * 0.9, 0.55 + 0.6 * crowd.max(0.), rise(g.loose, 0.45, 1.))
+    }
+    /// What the ground or the stones larger than `class` offer to lie on.
+    fn support(&self, nest: &mut Nest, lie: &impl Lie, class: usize, x: f64, z: f64, g: &Ground) -> (f64, P, bool) {
+        let (mut y, mut n, mut on) = (g.height, g.normal, false);
+        let mut pitch = self.largest_m;
+        for c in 0..class {
+            for (i, j) in corners(x, z, pitch) {
+                let slot = self.fill(nest, lie, c, i, j);
+                for s in &nest.slots[slot].4 {
+                    if let Some((h, f)) = s.top(x, z) { if h > y { y = h; n = f; on = true } }
+                }
+            }
+            pitch *= RATIO;
+        }
+        (y, n, on)
+    }
+    fn pick(&self, key: Key, width: f64) -> Option<usize> {
+        // Only rock with cracks far enough apart yields a stone this wide.
+        (0..4).map(|t| (draw(key, 30 + t) * self.rocks.len() as f64) as usize).find(|&r| self.rocks[r].crack_m * 1.5 > width)
+    }
+    fn fill(&self, nest: &mut Nest, lie: &impl Lie, class: usize, i: i64, j: i64) -> usize {
+        let key = child(child(child(self.key, 100 + class as i64), i), j);
+        let slot = (key >> 20) as usize % SLOTS;
+        let s = &nest.slots[slot];
+        if (s.0, s.1, s.2, s.3) == (self.stamp, class as u8, i, j) { return slot }
+        let stones = self.build(nest, lie, class, i, j, key);
+        nest.slots[slot] = (self.stamp, class as u8, i, j, stones);
+        slot
+    }
+    fn build(&self, nest: &mut Nest, lie: &impl Lie, class: usize, i: i64, j: i64, key: Key) -> Vec<Stone> {
+        let mut out = vec![];
+        let lot = draw(key, 3);
+        // No crowd is more than twice the plain share.
+        if lot > self.share[class] * 2. { return out }
+        let mut pitch = self.largest_m;
+        for _ in 0..class { pitch *= RATIO }
+        let u = draw(key, 4);
+        let half = 0.4 * pitch / (1. + u * (1. / RATIO - 1.));
+        let (x, z) = ((i as f64 + draw(key, 1)) * pitch, (j as f64 + draw(key, 2)) * pitch);
+        let g = lie.ground(x, z);
+        if g.loose <= 0. || lot > self.share[class] * self.crowd(&g, x, z, class, 2. * half).min(2.) { return out }
+        let Some(rock) = self.pick(key, 2. * half) else { return out };
+        let (y, n, on) = self.support(nest, lie, class, x, z, &g);
+        // Nothing stays on a steep side, and little stays on a high top.
+        if on && (n[1] < 0.8 || draw(key, 5) > 0.4) { return out }
+        let d = draw(key, 6);
+        let sunk = if on { 0.02 } else { lerp(0.03, 0.62, d * d) };
+        let travel = (1. - g.face) * 0.35 * draw(key, 7);
+        out.push(Stone::new(key, rock, &self.rocks[rock], [x, y, z], n, half, sunk, travel));
+        // Pieces that broke off lie beside it, more of them below a wall.
+        if on || half < 0.02 { return out }
+        let pieces = ((HEAP as f64 - 0.01) * draw(key, 8) * (0.5 + 0.5 * g.face.max(g.loose))) as i64;
+        for t in 0..pieces.min(HEAP as i64 - 1) {
+            let k = child(key, 500 + t);
+            let small = half * (0.1 + 0.32 * draw(k, 1) * draw(k, 2));
+            let way = unit([draw(k, 3) - 0.5, 0., draw(k, 4) - 0.5]);
+            let far = half * (0.75 + 0.4 * draw(k, 5));
+            // Stay where the four cells around a point will find it.
+            let room = 0.5 * pitch - small * 1.25;
+            let px = (x + way[0] * far).clamp(i as f64 * pitch - room, (i + 1) as f64 * pitch + room);
+            let pz = (z + way[2] * far).clamp(j as f64 * pitch - room, (j + 1) as f64 * pitch + room);
+            let g = lie.ground(px, pz);
+            let (mut y, mut n) = (g.height, g.normal);
+            if let Some((h, f)) = out[0].top(px, pz) { if h > y { if f[1] < 0.75 { continue } y = h; n = f } }
+            out.push(Stone::new(k, rock, &self.rocks[rock], [px, y, pz], n, small, 0.3 * draw(k, 6), travel));
+        }
+        out
+    }
+    /// Distance to the nearest stone or soil, below zero inside. `fine` is the
+    /// smallest size that matters. Smaller stones shrink away and never pop.
+    pub fn near(&self, nest: &mut Nest, lie: &impl Lie, p: P, fine: f64) -> Hit {
+        let above = p[1] - lie.height(p[0], p[2]);
+        let mut soil = above * 0.77;
+        if soil.abs() < 0.2 {
+            let k = child(self.key, 1);
+            soil -= 0.026 * rough(k, p, 0.7, fine.max(0.004), 0.58);
+            // Grit too small to be stones of its own.
+            for (i, s) in [0.034, 0.015, 0.007].into_iter().enumerate() {
+                if s > fine * 2. { soil -= 0.8 * (1. - fine * 2. / s) * pit(child(k, 1 + i as i64), p, s, 0.75) }
+            }
+        }
+        let mut limit = 1e9f64;
+        let mut pitch = self.largest_m;
+        let mut found = [Near { d: 1e9, key: 0, sink: 0., cell: (0, 0, 0), n: 0 }; DETAIL];
+        for class in 0..CLASSES {
+            if pitch < fine * 3. || soil < -1.2 * self.largest_m { break }
+            // A stone shrinks to nothing before the caller stops asking for it.
+            let fade = (pitch / (fine * 3.) - 1.).min(1.);
+            let tall = 1.7 * pitch;
+            if above > tall { limit = limit.min((above - tall) * 0.7 + 0.1 * pitch); pitch *= RATIO; continue }
+            for (i, j) in corners(p[0], p[2], pitch) {
+                let slot = self.fill(nest, lie, class, i, j);
+                for (n, s) in nest.slots[slot].4.iter().enumerate() {
+                    let v = [p[0] - s.centre[0], p[1] - s.centre[1], p[2] - s.centre[2]];
+                    let sink = (1. - fade) * s.half;
+                    let far = dot(v, v).sqrt() - s.reach + sink;
+                    if far - s.slack() > found[DETAIL - 1].d { continue }
+                    if far > s.half { limit = limit.min(far * 0.9); continue }
+                    let d = s.block(s.local(v)).0 + sink;
+                    let mut at = DETAIL;
+                    while at > 0 && (d, s.key) < (found[at - 1].d, found[at - 1].key) { at -= 1 }
+                    if at < DETAIL {
+                        found.copy_within(at..DETAIL - 1, at + 1);
+                        found[at] = Near { d, key: s.key, sink, cell: (class, i, j), n };
+                    }
+                }
+            }
+            // The next cells over may hold a stone just past this edge.
+            limit = limit.min(0.3 * pitch + (above - tall).max(0.));
+            pitch *= RATIO;
+        }
+        let (mut one, mut two, mut best) = (1e9f64, 1e9f64, None);
+        for f in found {
+            if f.d > 1e8 { break }
+            // Asked for again, because a later cell may have taken its slot.
+            let slot = self.fill(nest, lie, f.cell.0, f.cell.1, f.cell.2);
+            let s = &nest.slots[slot].4[f.n];
+            if f.d - s.slack() > two { continue }
+            let v = [p[0] - s.centre[0], p[1] - s.centre[1], p[2] - s.centre[2]];
+            let d = s.broken(s.local(v), fine) + f.sink;
+            if d < one { two = one; one = d; best = Some((s.key, s.rock, s.half)) } else if d < two { two = d }
+        }
+        let mut hit = Hit { distance: soil, kind: Kind::Soil, key: 0, rock: 0 };
+        if let Some((key, rock, half)) = best {
+            // Stones touch at points. A dark joint stays open between them.
+            let gap = (0.03 * half).min(0.02);
+            if gap > fine { one = one.max((gap - (two - one)).min(gap)) }
+            // Soil and grit pack against the foot of a stone.
+            let bank = (0.22 * half).min(0.16);
+            let h = (bank - (soil - one).abs()).max(0.);
+            hit.distance = soil.min(one) - h * h * 0.25 / bank;
+            if one < soil { hit = Hit { distance: hit.distance, kind: Kind::Stone, key, rock } }
+        }
+        // The limits only shorten steps. They must not look like a surface.
+        hit.distance = (hit.distance * 0.8).min(limit.max(fine * 1.5));
+        hit
+    }
+}
+
+/// The four cells whose stones can reach a point: a stone is at most as wide
+/// as its cell.
+fn corners(x: f64, z: f64, pitch: f64) -> [(i64, i64); 4] {
+    let (i, j) = ((x / pitch - 0.5).floor() as i64, (z / pitch - 0.5).floor() as i64);
+    [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)]
+}
+
+/// Colour of a stone's surface, as factors for the caller's rock colour.
+#[derive(Clone, Copy, Debug)]
+pub struct Skin { pub tone: f64, pub fresh: f64, pub rust: f64 }
+pub fn skin(key: Key, rock: &Rock, p: P, fine: f64) -> Skin {
+    let k = child(key, 700);
+    let at = |s: f64| [p[0] / s, p[1] / s, p[2] / s];
+    let show = |s: f64| (1. - fine * 1.5 / s).clamp(0., 1.);
+    // Layers in the rock kept their direction when the block turned over.
+    let n = unit([draw(k, 1) - 0.5, 0.6 * draw(k, 2) + 0.1, draw(k, 3) - 0.5]);
+    let band = (rock.bed_m * 0.03).clamp(0.006, 0.08);
+    let t = dot(n, p) + 0.3 * band * noise(child(k, 4), at(0.2));
+    let layer = (fold(child(k, 5), t / band) * show(band) + fold(child(k, 6), t / (4.3 * band)) * show(4.3 * band)) * (1. - rock.bed_m / 14.).clamp(0.2, 1.);
+    let mineral = fold(child(k, 7), 7. * noise(child(k, 8), at(0.0035))) * show(0.0035) + noise(child(k, 9), at(0.011)) * show(0.011);
+    let stain = rough(child(k, 10), p, 0.5, fine.max(0.005), 0.65);
+    Skin {
+        tone: 1. + 0.5 * (draw(k, 11) - 0.5) + 0.12 * layer + 0.16 * mineral + 0.2 * stain,
+        fresh: rise(stain + draw(k, 12), 1.05, 1.2),
+        rust: rise(stain + 0.4 * layer + 0.8 * draw(k, 13), 0.55, 1.3),
+    }
+}
