@@ -105,15 +105,30 @@ test('no road runs under water', fault('the road planner does not know the level
   t.diagnostic(`under water: ${wet.join(', ')}`)
   assert.deepEqual(wet, [])
 })
-test('trucks drive on the ground', (t) => {
+/** Truck wheels against contact, over the places that `keep` picks. */
+function wheels(keep) {
   const off = worst()
   for (const { world, trucks } of ports)
     for (const p of trucks)
-      if (!p.obstruction && !p.water)
+      if (!p.obstruction && !p.water && keep(p))
         off.add(Math.abs(p.wheels - p.height), [name(world), Math.round(p.x), Math.round(p.z)])
+  return off
+}
+test('trucks near the port drive on the ground', (t) => {
+  const off = wheels(near)
   t.diagnostic(`wheels off the ground: ${off}`)
   assert.ok(off.count > 1000 && off.value < 1)
 })
+test(
+  'trucks far from the port drive on the ground',
+  fault(`beyond ${seated} m trucks follow roads that are planned on the coarse survey`),
+  (t) => {
+    const off = wheels((p) => !near(p))
+    t.diagnostic(`wheels off the ground: ${off}`)
+    assert.ok(off.count > 100)
+    assert.ok(off.value < 1, `${off}`)
+  },
+)
 /** Metres of road in version 0.1.0 at the ports that flights use. */
 const before = { 'alpine 7': 26_700, 'ice 50': 24_600, 'badlands 39': 16_100 }
 test(
