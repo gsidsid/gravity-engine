@@ -29,44 +29,74 @@ const views = {
   regolith: { ...low, at: { moist: 0, clay: 0, stone: 0.1, fresh: 0.4, tone: [0.12, 0.115, 0.105] }, no: true, space: true },
   wind: { ...low, at: { moist: 0.55 }, strain: { push: [0.62, -0.05, 0.12], load: 0 } },
   snow: { ...low, at: { moist: 0.55 }, strain: { push: [0, 0, 0], load: 0.45 }, cap: 0.004 },
+  glade: { ...low, eye: [0, 0.35, 0.55], look: [0, 0.1, -1.6], fov: 0.95, far: 220, roll: true, from: wood },
+  stand: { ...low, eye: [6, 1.65, 4], look: [2, 0.4, -8], fov: 0.95, far: 700, roll: true, from: wood },
+  air: { ...low, eye: [0, 38, 60], look: [0, 0, -30], fov: 0.8, far: 1500, roll: true, from: wood },
   dust: { ...low, at: { moist: 0.3 }, strain: { push: [0, 0, 0], load: 0.08 }, cap: 0.0004, capTone: [0.42, 0.3, 0.2] },
 }
-const name = process.argv[2], view = { ...views[name], ...JSON.parse(process.env.VIEW ?? '{}') }, width = Number(process.argv[3] ?? 960), height = Number(process.argv[4] ?? 640)
+const farOnly = process.env.FAR === '1'
+const name = process.argv[2] in views ? process.argv[2] : 'meadow', view = { ...views[name], ...JSON.parse(process.env.VIEW ?? '{}') }, width = Number(process.argv[3] ?? 960), height = Number(process.argv[4] ?? 640)
 const ground = { ...plain, ...view.at }
-const land = (x, z) => ground
+// Rolling ground whose causes follow from each other: hollows hold water,
+// trees stand in some places, shade the ground and shed on it.
+const hill = (x, z) => 0.9 * fractal(child(key, 90), x / 23, 0, z / 23, 3) + 14 * fractal(child(key, 92), x / 260, 0, z / 260, 3)
+const roll = (x, z) => {
+  const h = hill(x, z), sx = (hill(x + 0.3, z) - h) / 0.3, sz = (hill(x, z + 0.3) - h) / 0.3, slope = Math.hypot(sx, sz)
+  const wood = rise(fractal(child(key, 91), x / 31, 0, z / 31, 3) + (view.wood ?? 0), 0.02, 0.2), hollow = fractal(child(key, 90), x / 23, 0, z / 23, 3)
+  const l = Math.sqrt(1 + slope * slope), rocky = rise(fractal(child(key, 93), x / 9, 0, z / 9, 4) + 0.4 * slope, 0.22, 0.45)
+  return { ...ground, height: h, sx, sz, slope, light: clamp((0.35 + (0.65 * (0.55 * sx + 0.62 - 0.3 * sz)) / l) * 1.25) * (1 - 0.68 * wood), shed: 0.95 * wood, moist: clamp(ground.moist - 0.55 * hollow + 0.2 * wood), stone: clamp(0.03 + 0.8 * rocky), soil: 0.9 * (1 - 0.9 * rocky) }
+}
+const met = new Map()
+const near = (x, z) => { const i = Math.floor(x * 20), j = Math.floor(z * 20), k = i * 1048576 + j; let v = met.get(k); if (!v) met.set(k, (v = roll((i + 0.5) / 20, (j + 0.5) / 20))); return v }
+const land = view.roll ? (x, z) => (Math.hypot(x - view.eye[0], z - view.eye[2]) < 40 ? { ...near(x, z), height: hill(x, z) } : roll(x, z)) : () => ground
+const lie = view.roll ? hill : () => 0
 const t0 = performance.now(), lap = (what) => console.log(what.padEnd(9), ((performance.now() - t0) / 1000).toFixed(1) + 's', scene.tris, 'tris')
 const turf = S.turf(key, view.no ? [] : ['grass', 'herb', 'moss'])
 const scene = new Scene()
+view.eye = view.eye.slice(); view.look = view.look.slice()
+{ const h = lie(view.eye[0], view.eye[2]); view.eye[1] += h; view.look[1] += h }
 const [ex, ey, ez] = view.eye, tall = Math.tan(view.fov / 2), pixel = (2 * tall) / height
 const unit = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l) }
 const fw = unit(view.look.map((v, i) => v - view.eye[i])), rt = unit([-fw[2], 0, fw[0]]), up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]]
-const away = (x, z, y = 0) => Math.hypot(x - ex, y - ey, z - ez)
+const away = (x, z) => Math.hypot(x - ex, lie(x, z) - ey, z - ez)
 const fine = (x, z) => away(x, z) * pixel
 // Moss shares change slowly, so they are read off a grid of 2 cm.
 const memo = new Map()
 const mossy = (x, z) => { const i = Math.floor(x / 0.02), j = Math.floor(z / 0.02), k = i * 65536 + j; let v = memo.get(k); if (v === undefined) { const p = (i + 0.5) * 0.02, q = (j + 0.5) * 0.02; v = turf.mosses.length ? S.stand(turf, land(p, q), p, q).mossy : 0; memo.set(k, v) } return v }
-const humus = clamp(ground.shed * 0.8 + 0.35 * (view.no ? 0 : ground.moist))
-const surface = (x, z, f) => L.footing(key, land(x, z), (stony) => S.cushion(turf, mossy(x, z) * (1 - 0.6 * stony), x, z), x, z, f, humus)
+const humusAt = (s) => clamp(s.shed * 0.8 + 0.35 * (view.no ? 0 : s.moist))
+const surface = (x, z, f) => { const s = land(x, z), e = L.footing(key, s, (stony) => (f > 0.03 ? 0 : S.cushion(turf, mossy(x, z) * (1 - 0.6 * stony), x, z)), x, z, f, humusAt(s)); e.height += s.height; return e }
 // Heights for things to rest on, worked out once per 5 mm where asked.
 const heights = new Map(), N = 128
 const page = (i, j) => { const k = (i >> 7) * 65536 + (j >> 7); let p = heights.get(k); if (!p) heights.set(k, (p = new Float32Array(N * N * 2).fill(NaN))); return p }
 const spot = (i, j, n) => { const p = page(i, j), k = ((j & 127) * N + (i & 127)) * 2; if (p[k] !== p[k]) { const e = surface(i * 0.005, j * 0.005, Math.max(0.002, fine(i * 0.005, j * 0.005) * 0.7)); p[k] = e.height; p[k + 1] = e.moss } return p[k + n] }
-const read = (n) => (x, z) => { if (away(x, z) > 4) return 0.004; const u = x / 0.005, v = z / 0.005, i = Math.floor(u), j = Math.floor(v); return mix(mix(spot(i, j, n), spot(i + 1, j, n), u - i), mix(spot(i, j + 1, n), spot(i + 1, j + 1, n), u - i), v - j) }
+const read = (n) => (x, z) => { if (away(x, z) > 4) return n ? 0 : lie(x, z) + 0.004; const u = x / 0.005, v = z / 0.005, i = Math.floor(u), j = Math.floor(v); return mix(mix(spot(i, j, n), spot(i + 1, j, n), u - i), mix(spot(i, j + 1, n), spot(i + 1, j + 1, n), u - i), v - j) }
 const floor = read(0), high = read(1)
 // The ground itself: one grid as the camera sees it.
 {
   const step = 1.25, cols = Math.ceil((width * 1.16) / step), rows = Math.ceil((height * 1.16) / step), p = new Float32Array(cols * rows * 3), n = new Float32Array(cols * rows * 3), tones = [], ix = []
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+  const reached = new Float64Array(cols)
+  // From the bottom up, so that each ray starts where the one below it ended.
+  for (let r = rows - 1; r >= 0; r--) for (let c = 0; c < cols; c++) {
     const a = ((c / (cols - 1)) * 2 - 1) * 1.16 * tall * (width / height), b = (1 - (r / (rows - 1)) * 2) * 1.16 * tall
     const d = [0, 1, 2].map((k) => fw[k] + rt[k] * a + up[k] * b)
-    let t = d[1] < -1e-6 ? -ey / d[1] : 1e9
-    const flat = Math.hypot(d[0], d[2]); t = Math.min(t, view.far / flat)
+    const flat = Math.hypot(d[0], d[2]), end = view.far / flat
+    let t = d[1] < -1e-6 ? Math.min(end, -ey / d[1]) : end
+    if (view.roll) {
+      const over = (m) => ey + d[1] * m - lie(ex + d[0] * m, ez + d[2] * m)
+      let a = reached[c] * 0.97, b = Math.max(0.05, a), u = over(a), v = over(b)
+      if (v <= 0) { a = 0; u = ey - lie(ex, ez) }
+      while (v > 0 && b < end) { a = b; u = v; b *= v / b > 0.05 ? 1.25 : 1.03; v = over(b) }
+      if (b >= end) t = end
+      else { for (let q = 0; q < 4; q++) { const m = a + ((b - a) * u) / (u - v), w = over(m); if (w > 0) { a = m; u = w } else { b = m; v = w } } t = b }
+      reached[c] = t
+    }
     const x = ex + d[0] * t, z = ez + d[2] * t, f = fine(x, z)
     const e = surface(x, z, Math.max(f, 0.0003)), k = (r * cols + c) * 3
     p.set([x, e.height, z], k)
-    // Where single leaves of moss are too small to see, the ground has their colour.
-    const green = rise(e.moss, 0.0005, 0.004) * rise(f, 0.0008, 0.004)
-    tones.push([...e.tone.map((v, q) => mix(v, [0.075, 0.1, 0.018][q], green)), 0, green ? 1 : e.rough, 0])
+    // Where single blades are too small to see, the ground takes their colour.
+    const far = farOnly ? 1 : rise(f, 0.0008, 0.006), s = far > 0 && land(x, z)
+    if (far > 0) { const c = S.canopy(turf, s, L.carpet(key, s, view.from ?? [], farOnly || f > 0.004 ? L.earth(key, s, x, z, Math.max(f, 0.02), humusAt(s)).tone : e.tone, x, z), x, z); e.tone = e.tone.map((v, q) => mix(v, c.tone[q] * c.shade[q] * 0.93, far)); if (c.hides) e.rough = 1 }
+    tones[r * cols + c] = [...e.tone, 0, e.rough, 0]
     if (r && c) { const q = r * cols + c; ix.push(q, q - cols, q - 1, q - 1, q - cols, q - cols - 1) }
   }
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -83,7 +113,7 @@ function* seen(size, far) {
   for (let j = Math.floor((ez - far) / size); j <= Math.ceil((ez + far) / size); j++) for (let i = Math.floor((ex - far) / size); i <= Math.ceil((ex + far) / size); i++) {
     const x = (i + 0.5) * size, z = (j + 0.5) * size
     if (away(x, z) > far + size) continue
-    const d = [x - ex, -ey, z - ez], f = d[0] * fw[0] + d[1] * fw[1] + d[2] * fw[2] + size, s = Math.abs(d[0] * rt[0] + d[2] * rt[2]), v = Math.abs(d[0] * up[0] + d[1] * up[1] + d[2] * up[2])
+    const d = [x - ex, lie(x, z) - ey, z - ez], f = d[0] * fw[0] + d[1] * fw[1] + d[2] * fw[2] + size, s = Math.abs(d[0] * rt[0] + d[2] * rt[2]), v = Math.abs(d[0] * up[0] + d[1] * up[1] + d[2] * up[2])
     if (f < 0 || s > f * wide + size || v > f * tall * 1.1 + size * 1.5) continue
     yield [i, j]
   }
@@ -92,12 +122,13 @@ const strain = view.strain ?? S.calm
 const add = (blades, below, what) => {
   let count = 0, m = S.mesh(), kinds = [], rough = []
   const flush = () => { const t = m.tones, k = kinds; scene.add(m, (i) => [t[i * 3], t[i * 3 + 1], t[i * 3 + 2], k[i], 0.6, 0]); m = S.mesh(); kinds = [] }
-  for (const b of blades) { const f = away(b.x, b.z, b.y) * pixel; const from = m.positions.length / 3; S.strip(m, b, S.rowsFor(b, f), b.width > f * 2.2 || view.cap ? 1 : 0, strain, below, view.cap ?? 0, view.capTone); for (let q = from; q < m.positions.length / 3; q++) kinds.push(1); count++; if (m.positions.length > 3e5) flush() }
+  for (const b of blades) { const f = Math.max(0.05, away(b.x, b.z)) * pixel; const from = m.positions.length / 3; S.strip(m, b, S.rowsFor(b, f), b.width > f * 2.2 || view.cap ? 1 : 0, strain, below, view.cap ?? 0, view.capTone); for (let q = from; q < m.positions.length / 3; q++) kinds.push(1); count++; if (m.positions.length > 3e5) flush() }
   flush(); lap(what); console.log('   ', count, 'blades')
 }
 const solid = (p) => scene.add(p, (i) => [p.tones[i * 3], p.tones[i * 3 + 1], p.tones[i * 3 + 2], p.kinds[i], 0.75, 0, ...(p.kinds[i] && p.ts ? [p.ts[i], p.part[i * 4 + 3]] : [])])
 let below = floor
-{ for (const [i, j] of seen(L.clump * 4, Math.min(view.far, 12))) { const p = L.clods(key, land, floor, i * 4, j * 4, i * 4 + 4, j * 4 + 4, fine, humus); if (p.kinds.length) solid(p) } lap('clods') }
+if (!farOnly) {
+{ for (const [i, j] of seen(L.clump * 4, Math.min(view.far, 12))) { const p = L.clods(key, land, floor, i * 4, j * 4, i * 4 + 4, j * 4 + 4, fine, view.no ? 0 : 0.35); if (p.kinds.length) solid(p) } lap('clods') }
 if (view.from) {
   const beds = new Map(), size = 1.2; let count = 0
   for (const [i, j] of seen(size, Math.min(view.far, 7))) {
@@ -111,8 +142,9 @@ if (view.from) {
   lap('twigs')
   add((function* () { for (const [i, j] of seen(L.crumb * 6, Math.min(view.far, 5))) yield* L.scraps(key, land, view.from, below, i * 6, j * 6, i * 6 + 6, j * 6 + 6, fine) })(), below, 'scraps')
 }
-if (turf.grasses.length) add((function* () { for (const [i, j] of seen(S.tuft * 4, view.far)) yield* S.grass(turf, land, below, i * 4, j * 4, i * 4 + 4, j * 4 + 4, fine) })(), below, 'grass')
+if (turf.grasses.length) add((function* () { for (const [i, j] of seen(S.tuft * 4, Math.min(view.far, 0.045 / pixel))) yield* S.grass(turf, land, below, i * 4, j * 4, i * 4 + 4, j * 4 + 4, fine) })(), below, 'grass')
 if (turf.herbs.length) { for (const [i, j] of seen(S.plot * 4, Math.min(view.far, 20))) { const p = S.herbs(turf, land, below, i * 4, j * 4, i * 4 + 4, j * 4 + 4, fine); if (!p.kinds.length) continue; if (p.along.length) { p.ts = new Float32Array(p.kinds.length); for (let q = 0; q < p.along.length; q += 2) p.ts[p.along[q]] = p.along[q + 1] } solid(p) } lap('herbs') }
-if (turf.mosses.length) add((function* () { for (const [i, j] of seen(S.shoot * 12, Math.min(view.far, 3))) yield* S.mosses(turf, land, high, floor, i * 12, j * 12, i * 12 + 12, j * 12 + 12, fine) })(), () => -1, 'moss')
+if (turf.mosses.length) add((function* () { for (const [i, j] of seen(S.shoot * 12, Math.min(view.far, 4))) yield* S.mosses(turf, land, high, floor, i * 12, j * 12, i * 12 + 12, j * 12 + 12, fine) })(), () => -1e9, 'moss')
+}
 const space = view.space
-scene.write(fileURLToPath(new URL(`../../target/genesis/ground-${name}.bin`, import.meta.url)), { width, height, eye: view.eye, look: view.look, fov: view.fov, sun: view.sun ?? [-0.55, 0.62, 0.3], beam: space ? [4.4, 4.2, 4] : [3.5, 3.2, 2.75], zenith: space ? [0, 0, 0] : [0.28, 0.42, 0.68], horizon: space ? [0, 0, 0] : [0.55, 0.62, 0.7], exposure: view.exposure ?? 0.95, sunSize: 0.02, aperture: view.aperture ?? 0, focus: view.focus ?? 0.8 })
+scene.write(fileURLToPath(new URL(`../../target/genesis/ground-${process.env.OUT ?? process.argv[2]}.bin`, import.meta.url)), { width, height, eye: view.eye, look: view.look, fov: view.fov, sun: view.sun ?? [-0.55, 0.62, 0.3], beam: space ? [4.4, 4.2, 4] : [3.5, 3.2, 2.75], zenith: space ? [0, 0, 0] : [0.28, 0.42, 0.68], horizon: space ? [0, 0, 0] : [0.55, 0.62, 0.7], exposure: view.exposure ?? 0.95, sunSize: 0.02, aperture: view.aperture ?? 0, focus: view.focus ?? 0.8 })

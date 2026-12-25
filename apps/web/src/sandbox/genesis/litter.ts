@@ -199,7 +199,7 @@ export function leaves(key: Key, land: Land, from: readonly Shedder[], floor: Su
           const length = g.leaf_m * mix(0.6, 1.25, draw(q, 4))
           const seen = x >= x0 && z >= z0 && x < x0 + span && z < z0 + span
           const f0 = fine(x, z)
-          const rows = seen ? Math.max(4, Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018)))) : 10
+          const rows = seen ? Math.max(4, Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018)))) : 6
           const b = blade({ ...g, curl: 0.12, ripple: g.ripple + 0.05 }, q, 0.35 + 0.5 * old * draw(q, 5), 0.5)
           const crisp = (1 - 0.75 * old) * (1 - 0.8 * rise(s.moist, 0.35, 0.8))
           // Dry leaves roll and cup, wet ones lie flat.
@@ -547,7 +547,7 @@ export function clods(key: Key, land: Land, low: Surface, i0: number, j0: number
           }
           const bump = noise(q, p[0] * 1.6, p[1] * 1.6, p[2] * 1.6),
             grain = r > f * 4 ? fractal(q, p[0] * 4.5 + 7, p[1] * 4.5, p[2] * 4.5, 3, 0.62) : 0
-          l *= isStone ? 1 + 0.1 * bump : 1 + 0.3 * bump + 0.5 * grain
+          l *= isStone ? 1 + 0.1 * bump : 1 + 0.3 * bump + mix(0.5, 0.26, rise(r, 0.004, 0.02)) * grain
           const a = p[0] * long[0] * l * r,
             b = p[2] * long[2] * l * r
           out.positions.push(x + c * a - d * b, sunk + p[1] * long[1] * l * r, z + d * a + c * b)
@@ -574,4 +574,23 @@ function smoothNormals(out: Piece, first: number, from: number) {
     for (const v of [a, b, c]) for (let e = 0; e < 3; e++) n[v - first * 3 + e] += m[e]
   }
   for (let v = 0; v < n.length; v += 3) out.normals.push(...unit([n[v], n[v + 1], n[v + 2]]))
+}
+
+/** Mean colour of the ground with its litter, where single leaves are too
+ * small to see. */
+export function carpet(key: Key, s: Spot, from: readonly Shedder[], soil: Tone, x: number, z: number): P {
+  const out: P = [soil[0], soil[1], soil[2]]
+  if (s.shed <= 0 || !from.length) return out
+  const drift = clamp(0.45 + 1.5 * fractal(child(key, 42), x / 0.6, 0.1, z / 0.6, 3)) * (1 - 0.7 * s.worn) * (1 - rise(s.slope, 0.6, 1.4))
+  let area = 0,
+    fallen = 0
+  for (const f of from) {
+    fallen += f.share
+    if (f.genome.slim >= 0.06) area += f.share * f.genome.leaf_m * f.genome.leaf_m * 0.86 * f.genome.slim * 1.35
+  }
+  const leaves = 1 - pow(2, (-1.4427 * layers * s.shed * 3 * mix(0.12, 1.2, drift) * area) / (patch * patch) / Math.max(1e-6, fallen))
+  const scraps = 1 - pow(2, -0.6 * s.shed)
+  const wet = 1 - 0.5 * rise(s.moist, 0.3, 0.85)
+  for (let k = 0; k < 3; k++) out[k] = mix(mix(out[k], [0.15, 0.09, 0.05][k], scraps), [0.215, 0.132, 0.081][k] * wet, leaves)
+  return out
 }
