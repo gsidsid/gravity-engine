@@ -5,7 +5,7 @@
 name: Tour
 on:
   push:
-    branches: [work/graphics-next]
+    branches: [work/graphics-next, work/graphics-try]
   workflow_dispatch:
     inputs:
       only:
@@ -64,6 +64,7 @@ jobs:
 
   # The same views in main, to compare with. Taken again only when they change.
   before:
+    if: github.ref_name != 'work/graphics-try'
     runs-on: macos-15
     timeout-minutes: 45
     env:

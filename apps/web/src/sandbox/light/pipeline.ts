@@ -95,6 +95,8 @@ export class Pipeline {
   view = 0
   exposure = 1
   tracing = true
+  /** Plants and stones darken what they stand on. */
+  grounded = true
   /** Trace bounce light less often where it has settled. */
   sparing = true
   /** Read sunlight from the map where it is certain. */
@@ -205,7 +207,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -757,6 +759,7 @@ export class Pipeline {
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
     effect.setFloat('sparing', flag(this.sparing && !this.reset))
+    effect.setFloat('grounded', flag(this.grounded))
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
     effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
