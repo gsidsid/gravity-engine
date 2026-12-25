@@ -305,6 +305,8 @@ export const snowRead =
 uniform highp sampler2D wideHeights,nearHeights,shipHeights,coatHeights;
 uniform highp sampler2D nearBed,wideBed,shipBed,coatBed;
 uniform sampler2D snowGrain,frostFern;
+// A round lip: 0 where it lets go, 1 where it holds in full.
+float tear(float x){float u=clamp(x/.13+.25,0.,1.);return sqrt(u*(2.-u));}
 struct Snow{float cover;float deep;float crust;vec3 n;float sun;float ao;vec2 at;};
 vec4 grainAt(vec2 p,float px){
   // The sampler cannot know the size of a pixel here.
@@ -315,20 +317,30 @@ vec4 grainAt(vec2 p,float px){
   vec2 g=(two.rg*2.-1.);
   return vec4((one.rg*2.-1.)*.62+vec2(.819*g.x-.574*g.y,.574*g.x+.819*g.y),one.b*.45+two.b*.55,one.a);
 }
+// Clods from a fist to a boulder, without the finest grain, so that an edge
+// breaks in lumps and not in flakes.
+float clodAt(vec2 p,float px){
+  vec2 q=vec2(.819*p.x+.574*p.y,.819*p.y-.574*p.x);
+  return textureLod(snowGrain,p/3.81,max(2.6,log2(max(1.,px*134.)))).b*.45+textureLod(snowGrain,q/14.2+.37,max(1.2,log2(max(1.,px*36.)))).b*.55;
+}
 // p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
 // axes. from, span: its low corner and width in metres. px: metres per pixel.
 void layer(highp sampler2D bed_,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
   vec2 slope=g.xz/max(g.y,.25);
-  // It ends in a round lip where the ground gets too steep.
-  // It tears off in clods, and single ones stay behind further down.
-  vec4 clod=grainAt(p.xz*.16,px*.16);
-  float lip=clamp((limit(p.xz)+1.5*(clod.b-.5)-length(slope))/.13+.25,0.,1.);
-  if(lip<=0.)return;
-  share*=sqrt(lip*(2.-lip));
+  // Where the ground gets too steep it tears off, and single clods stay behind
+  // further down. How much more it could hold here, in units of slope:
+  float spare=limit(p.xz)-length(slope);
+  if(spare<-.8)return;
   float step_=span/float(textureSize(bed_,0).x);
   // A shift within a texel, or a rim across the grid would show its steps.
   vec2 stray=grainAt(p.xz*.23,px*.23).rg*step_*1.6;
-  #define THICK(q) (share*textureLod(bed_,((q)+stray-from)/span,0.).r)
+  // Close by the tear is part of the relief: it has a wall, a shadow and hides
+  // what is behind it. From afar one value per pixel does.
+  float fine=1.-smoothstep(.014,.03,px),still=clodAt(p.xz,px);
+  #define CLOD(q) (fine>0.?mix(still,clodAt(q,px),fine):still)
+  #define BED(q) (share*textureLod(bed_,((q)+stray-from)/span,0.).r)
+  #define SHAPE(b) (tear(spare+1.5*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
+  #define THICK(q) (BED(q)*SHAPE(CLOD(q)))
   vec2 q=p.xz;
   float up=0.,s=THICK(q),show=1.-smoothstep(.25*most,1.2*most,px);
   if(show>0.){
@@ -344,22 +356,28 @@ void layer(highp sampler2D bed_,float share,vec2 from,float span,vec3 p,vec3 g,v
       q=p.xz+v.xz*hit;up=rise*hit;s=max(up,THICK(q));
     }
   }
-  float e=max(step_*.75,px*.6);
-  float sx=THICK(q+vec2(e,0.)),sX=THICK(q-vec2(e,0.)),sz=THICK(q+vec2(0.,e)),sZ=THICK(q-vec2(0.,e));
-  vec2 dip=vec2(sx-sX,sz-sZ)/(2.*e);
+  // The sheet gives the broad shape, the clods the lip and the lumps.
+  float e=max(step_*.75,px*.6),here=CLOD(q),deep=BED(q);
+  float sx=BED(q+vec2(e,0.)),sX=BED(q-vec2(e,0.)),sz=BED(q+vec2(0.,e)),sZ=BED(q-vec2(0.,e));
+  float k=SHAPE(here);
+  vec2 dip=vec2(sx-sX,sz-sZ)/(2.*e)*k;
+  float f=max(.012,px*1.2);
+  float kx=SHAPE(clodAt(q+vec2(f,0.),px)),kX=SHAPE(clodAt(q-vec2(f,0.),px)),kz=SHAPE(clodAt(q+vec2(0.,f),px)),kZ=SHAPE(clodAt(q-vec2(0.,f),px));
+  float lumps=1.-smoothstep(.03,.25,px);
+  vec2 lump=vec2(kx-kX,kz-kZ)/(2.*f)*deep*lumps;
+  lump*=1./max(1.,length(lump)/1.8);
   vec4 grit=grainAt(q,px);
   o.crust=textureLod(bed_,(q-from)/span,0.).g;
   // Grain eats into thin snow first, so an edge ends in crumbs, not a blur.
-  if(px<.12)clod=grainAt(q*.16,px*.16);
-  float lumps=1.-smoothstep(.03,.25,px);
-  s*=max(.15,1.+1.5*(clod.b-.5));
-  float thin=s-.011*(1.-grit.b)-.03*(1.-smoothstep(.02,.08,s))*(1.-clod.b)-.0015,soft=.0016+.10*min(px,.05)+.006*o.crust;
+  float thin=s-.009*(1.-grit.b)-.0015,soft=.0016+.10*min(px,.05)+.006*o.crust;
   o.cover=smoothstep(-soft,soft,thin);
   o.deep=s;o.at=q;
   float rough=(1.-smoothstep(.012,.09,px))*deposit[2].z;
-  o.n=normalize(vec3(slope-dip*(.35+.65*show)-clod.rg*.3*lumps*min(1.,s/.05)-grit.rg*rough,1.).xzy);
-  // Hollows see less sky.
-  o.ao=(1.-.55*clamp((.25*(sx+sX+sz+sZ)-THICK(q))/(e*1.2),0.,1.)*show)*mix(1.,clamp(.55+.9*clod.b,.6,1.),lumps);
+  o.n=normalize(vec3(slope-dip*(.35+.65*show)-lump-grit.rg*rough,1.).xzy);
+  // Hollows and the foot of a torn edge see less sky.
+  float dent=clamp((.25*(sx+sX+sz+sZ)-deep)/(e*1.2),0.,1.)*show;
+  float foot=clamp((.25*(kx+kX+kz+kZ)-k)*deep/(f*1.1),0.,1.)*lumps;
+  o.ao=(1.-.55*dent)*(1.-.5*foot)*mix(1.,clamp(.55+.9*here,.6,1.),lumps*o.cover);
   // Its own shadow, also on the bare surface beside it.
   if(show>0.&&l.y>.02){
     float rise=max(.03,l.y+dot(slope,l.xz)),far=min((most-up)/rise,1.6),dark=0.;
