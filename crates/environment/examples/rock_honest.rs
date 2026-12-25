@@ -3,6 +3,9 @@
 #[path = "../src/planet/bedrock.rs"]
 #[allow(dead_code)]
 mod bedrock;
+#[path = "../src/planet/rubble.rs"]
+#[allow(dead_code)]
+mod rubble;
 use bedrock::*;
 fn main() {
     let n: i64 = std::env::args()

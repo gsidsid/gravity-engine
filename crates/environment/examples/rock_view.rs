@@ -2,6 +2,9 @@
 #[path = "../src/planet/bedrock.rs"]
 #[allow(dead_code)]
 mod bedrock;
+#[path = "../src/planet/rubble.rs"]
+#[allow(dead_code)]
+mod rubble;
 use bedrock::*;
 use std::io::Write;
 fn add(a: P, b: P, t: f64) -> P {
@@ -134,7 +137,7 @@ fn main() {
                 ]
             };
             let mut col = sky(d);
-            if let Some((t, f)) = march(&c, eye, d, 0.02, 6000., px, 420) {
+            if let Some((t, f)) = march(&c, eye, d, 0.02, 6000., px, 1200) {
                 let p = add(eye, d, t);
                 let e = (px * t).max(0.0015);
                 let g = |v: P, e: f64| {
@@ -148,12 +151,7 @@ fn main() {
                     g([0., 0., 1.], broad),
                 ]);
                 // Colour comes from the rock itself: its layer, its block, its grain.
-                let u = if f.kind == 0 {
-                    f.unit
-                } else {
-                    let k = if f.key == 0 { 3 } else { f.key };
-                    (draw(k, 200) * c.units.len() as f64) as usize
-                };
+                let u = f.unit;
                 // Layers grade into each other over a few beds.
                 let shift = 5. * noise(child(c.key, 90), [p[0] / 25., p[1] / 3., p[2] / 25.])
                     + 2.5 * noise(child(c.key, 91), [p[0] / 5., p[1] / 0.7, p[2] / 5.]);
@@ -200,7 +198,17 @@ fn main() {
                         r[i] = lerp(r[i], [0.64, 0.47, 0.33][i], fresh)
                     }
                 } else if f.kind == 1 {
+                    v *= c.rubble.hidden(&c, p[0], p[2], e).1;
                     r = [0.33 * v, 0.255 * v, 0.185 * v]
+                } else {
+                    let s = rubble::skin(f.key, &c.units[f.unit].rock, p, e);
+                    let dust =
+                        rise(p[1] - c.debris(p[0], p[2]), 0.5, 0.) * rise(nb[1], 0.2, 0.9) * 0.45;
+                    for i in 0..3 {
+                        let fresh = lerp(base[i] * s.tone, [0.60, 0.50, 0.40][i], s.fresh * 0.35);
+                        let rust = lerp(fresh, [0.30, 0.165, 0.09][i] * s.tone, s.rust * 0.45);
+                        r[i] = lerp(rust, [0.33, 0.255, 0.185][i], dust);
+                    }
                 }
                 // Crusts of lichen: sharp rims, only on old faces that see the sky.
                 let l = noise(child(c.key, 85), [p[0] / 0.11, p[1] / 0.11, p[2] / 0.11])
@@ -217,7 +225,9 @@ fn main() {
                 let mut open = 0.;
                 for (i, r) in [0.12, 0.5, 2., 8.].iter().enumerate() {
                     let r = r * (1f64).max(e * 6.);
-                    open += (c.solid(add(p, nb, r), e.max(r * 0.05)).distance / r).clamp(0., 1.)
+                    open += (c.solid(add(p, nb, r), e.max(r * 0.05)).distance
+                        / (r * if f.kind == 0 { 1. } else { 0.55 }))
+                    .clamp(0., 1.)
                         * [0.2, 0.25, 0.3, 0.25][i];
                 }
                 let nl = dot(n, sun);
