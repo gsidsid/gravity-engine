@@ -53,6 +53,7 @@ NATIVE = {
     "berthing": "G20,G21",
     "custody": "G24",
     "transport": "G19",
+    "foresight": "G19",
     "host": "G19",
     "worker": "G02,G12",
 }
