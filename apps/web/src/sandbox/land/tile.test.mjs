@@ -7,7 +7,7 @@ const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 20 * n),
+  const bytes = new Uint8Array(12 + 24 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -16,6 +16,7 @@ function packed(rise = 1) {
     view.setFloat32(12 + 4 * k, 100 + rise * (k % side), true)
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
+    bytes[12 + 20 * n + 4 * k + 2] = k % 251
   }
   return bytes
 }
@@ -47,6 +48,7 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   for (let k = side * side; k < corners; k++) assert.ok(d.position[3 * k + 1] >= d.low - 1e-3)
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
+  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
   assert.throws(() => decode(new Uint8Array(12 + 20 * side * side), key, () => 0))
 })
