@@ -11,7 +11,7 @@ export function Pace({ speed }: { speed: number }) {
         {slow && 'Time runs slowly here'}
       </span>
       {slow && (
-        <span className="pace" title="This fight is too large for real time, so time runs slowly here">
+        <span className="pace" title="The server needs more than real time for what happens here">
           <Hourglass aria-hidden />
           <span>
             <b>{speed}%</b> speed

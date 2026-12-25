@@ -51,9 +51,10 @@ A heavy fight runs in [a region with its own, slower clock](../../../docs/design
 - `frame.atUs` can step, also backward, so a wait for a later time can take longer.
 - `worldTime()` is undefined until the new clock is measured, usually within a second. `measureTime` does that by itself.
 - A forecast from before is no longer `current`. Ask for a new one.
+- A command that was on its way during the crossing can come back with the outcome `MOVED`. It was not recorded, so you can send it again.
 - On the way out, your ship and everything near it are carried along the orbit to the time of the universe. Draw the others relative to your ship, in the frame of its orbit (up, along and across), and nothing jumps.
 
-`frame.speed` is the speed of the region in percent of real time, in steps of 5, and 0 is normal. To draw between frames, move things on by the time since the frame arrived times this speed.
+`frame.speed` is the speed of the region in percent of real time, rounded to steps of 5, and 0 is normal. To draw between frames, move things on by the time since the frame arrived times this speed. Because it is rounded, don't use it for anything that adds up.
 
 ```ts
 const speed = (link.cut.frame.speed || 100) / 100
