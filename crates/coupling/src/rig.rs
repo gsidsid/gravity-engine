@@ -238,8 +238,27 @@ impl Rig {
         us: i64,
         thrust_n: f64,
     ) -> Result<Option<&'static str>, String> {
+        let mut burnt = vec![];
+        let power = self.advance_parts(def, us, thrust_n, |_| false, &mut burnt)?;
+        // Heat is the later of the two, and one hot part loses a plain ship.
+        Ok(if burnt.is_empty() {
+            power
+        } else {
+            Some("OVERHEAT")
+        })
+    }
+    /// The same interval for a ship whose parts fail one by one. `spent` parts
+    /// have no temperature limit left. `burnt` lists parts that reach theirs now.
+    pub(crate) fn advance_parts(
+        &mut self,
+        def: &Hardware,
+        us: i64,
+        thrust_n: f64,
+        spent: impl Fn(usize) -> bool,
+        burnt: &mut Vec<usize>,
+    ) -> Result<Option<&'static str>, String> {
         let mut next = self.clone();
-        let failure = next.apply_interval(def, us, thrust_n)?;
+        let failure = next.apply_interval(def, us, thrust_n, spent, burnt)?;
         *self = next;
         Ok(failure)
     }
@@ -248,6 +267,8 @@ impl Rig {
         def: &Hardware,
         us: i64,
         thrust_n: f64,
+        spent: impl Fn(usize) -> bool,
+        burnt: &mut Vec<usize>,
     ) -> Result<Option<&'static str>, String> {
         if !(1..=1_000_000).contains(&us)
             || !thrust_n.is_finite()
@@ -301,15 +322,14 @@ impl Rig {
         for (index, cell) in self.cells.iter_mut().enumerate() {
             let power = each + def.engine_heat_fraction[index] * def.engine_heat_w_per_n * thrust_n;
             let mut left = us;
-            if !self.failed
-                && let Some(dt) = cell.advance(us, power, def.failure_k)?
-            {
+            let limited = !self.failed && !spent(index);
+            if limited && let Some(dt) = cell.advance(us, power, def.failure_k)? {
                 if dt < us && dt > 0 {
                     return Err("unresolved interior heat crossing".into());
                 }
-                failure = Some("OVERHEAT");
+                burnt.push(index);
                 left -= dt;
-            } else if !self.failed {
+            } else if limited {
                 left = 0
             }
             if left > 0 && cell.advance(left, power, 1e9)?.is_some() {

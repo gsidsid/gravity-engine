@@ -1,14 +1,16 @@
 //! Optional physical composition. Timers, free flight and isolated mechanisms
 //! have no dependency on this integration. Only contact cohorts use Rapier.
+pub mod damage;
 mod manifest;
 pub mod rig;
 pub mod traffic;
+use damage::{BEAT_US, Blow, Damage, Wear};
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
 use gravity_contact::{Island, Placed};
 use gravity_dynamics::{Body, Field, PointMass, coast};
 use gravity_fleet::{Action, Fleet, Manual};
 use gravity_runtime::Phase;
-use gravity_spatial::{Motion, Vec3, rotation};
+use gravity_spatial::{Motion, Point, Vec3, rotation};
 use rig::{Compiled, Hardware, Rig};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,8 +51,15 @@ impl Reference {
         })
     }
 }
+/// A world where one hard hit or one hot part loses the whole ship.
+pub type Physical = Space<()>;
+/// A world where hits and heat wear down the parts they reach.
+pub type Damaged = Space<Damage>;
+
+/// Use it through [`Physical`] or [`Damaged`].
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Physical {
+#[serde(bound(deserialize = "W: Wear"))]
+pub struct Space<W> {
     pub fleet: Fleet,
     pub reference: Reference,
     pub definitions: BTreeMap<u64, Hardware>,
@@ -65,6 +74,8 @@ pub struct Physical {
     compiled: BTreeMap<u64, Compiled>,
     incident: BTreeSet<[u64; 2]>,
     failures: BTreeMap<u64, String>,
+    /// Last, so that a plain world keeps the bytes it had before damage existed.
+    wear: W,
 }
 impl Physical {
     pub fn new(
@@ -87,6 +98,7 @@ impl Physical {
             compiled: Default::default(),
             incident: Default::default(),
             failures: Default::default(),
+            wear: (),
         };
         world.compile()?;
         world.validate(reference.epoch)?;
@@ -97,6 +109,38 @@ impl Physical {
             }
         }
         Ok(world)
+    }
+    /// The same world from now on with damage by degrees. No earlier hit was
+    /// recorded, so every part starts sound. Lost ships stay lost.
+    pub fn with_damage(self) -> Damaged {
+        Space {
+            fleet: self.fleet,
+            reference: self.reference,
+            definitions: self.definitions,
+            rigs: self.rigs,
+            survey: self.survey,
+            contacts: self.contacts,
+            promotions: self.promotions,
+            retirements: self.retirements,
+            limit: self.limit,
+            island: self.island,
+            compiled: self.compiled,
+            incident: self.incident,
+            failures: self.failures,
+            wear: Damage::default(),
+        }
+    }
+}
+impl Damaged {
+    /// The harmed ships of this world.
+    pub fn damage(&self) -> &Damage {
+        &self.wear
+    }
+}
+impl<W: Wear> Space<W> {
+    /// What this world keeps about damage.
+    pub fn wear(&self) -> &W {
+        &self.wear
     }
     pub fn active_count(&self) -> usize {
         self.island.ids().count()
@@ -323,11 +367,31 @@ impl Physical {
             let v = &self.fleet.ships[&id].vehicle;
             let load = v.delivery(to)?;
             let r = self.rigs.get_mut(&id).unwrap();
-            if let Some(reason) = r.advance(
-                &self.definitions[&r.hardware],
-                to - from,
-                load.force_n.norm(),
-            )? && !r.failed
+            let def = &self.definitions[&r.hardware];
+            let thrust_n = load.force_n.norm();
+            let failure = match self.wear.damage_mut() {
+                None => r.advance(def, to - from, thrust_n)?,
+                Some(all) => {
+                    let mut burnt = vec![];
+                    let spent = |part: usize| {
+                        let levels = all.ship(id).map(|s| &s.parts);
+                        levels.is_some_and(|p| p[part].destroyed())
+                    };
+                    let power = r.advance_parts(def, to - from, thrust_n, spent, &mut burnt)?;
+                    let beats = to.div_euclid(BEAT_US) - from.div_euclid(BEAT_US);
+                    let hot = (beats > 0).then(|| damage::heat(r, def, beats)).flatten();
+                    if hot.is_some() || !burnt.is_empty() {
+                        let record = all.open(id, r.cells.len(), v.engine.exhaust_m_s);
+                        record.cook(&hot.unwrap_or_default());
+                        burnt.iter().for_each(|&part| record.burn_through(part));
+                        power.or(record.lost(def).then_some("OVERHEAT"))
+                    } else {
+                        power
+                    }
+                }
+            };
+            if let Some(reason) = failure
+                && !r.failed
             {
                 self.failures.insert(id, reason.to_owned());
             }
@@ -336,6 +400,9 @@ impl Physical {
                     r.spin = Vec3::zeros();
                     r.last_hit_us = Some(to);
                     self.failures.insert(id, "SURFACE_IMPACT".into());
+                    if let Some(all) = self.wear.damage_mut() {
+                        all.open(id, r.cells.len(), v.engine.exhaust_m_s).crush();
+                    }
                 }
                 let rest = Body {
                     r_m,
@@ -379,6 +446,10 @@ impl Physical {
             if !self.incident.contains(&hit.ids) {
                 self.contacts += 1
             }
+            if self.wear.damage().is_some() {
+                self.strike(hit.ids, hit.impulse_ns, to)?;
+                continue;
+            }
             for id in hit.ids {
                 let rig = self.rigs.get_mut(&id).unwrap();
                 rig.last_hit_us = Some(to);
@@ -408,8 +479,111 @@ impl Physical {
         }
         Ok(solved)
     }
+    /// Both ships take the blow where they touch. The hull shapes joined for the
+    /// solver do not name parts, so the part is found from the point.
+    fn strike(&mut self, ids: [u64; 2], impulse_ns: f64, at_us: i64) -> Result<(), String> {
+        let mut touch = None;
+        for (side, id) in ids.into_iter().enumerate() {
+            let rig = self.rigs.get_mut(&id).unwrap();
+            rig.last_hit_us = Some(at_us);
+            let def = &self.definitions[&rig.hardware];
+            if Blow::severity(impulse_ns, def) <= 0. {
+                continue;
+            }
+            let (point, normal) = match touch {
+                Some(t) => t,
+                None => *touch.insert(self.touch(ids)?),
+            };
+            let seen = self.island.observe(id)?;
+            let turn = rotation(seen.orientation_xyzw)?;
+            let center = self.compiled[&self.rigs[&id].hardware].dry.local_com;
+            // The normal points from the first ship to the second.
+            let out = if side == 0 { normal } else { -normal };
+            let blow = Blow {
+                point_m: center + turn.inverse() * (point - seen.motion.position_m),
+                normal: turn.inverse() * out,
+                impulse_ns,
+                at_us,
+            };
+            let rig = &self.rigs[&id];
+            let def = &self.definitions[&rig.hardware];
+            let speed = self.fleet.ships[&id].vehicle.engine.exhaust_m_s;
+            let all = self.wear.damage_mut().ok_or("no damage record")?;
+            let record = all.open(id, rig.cells.len(), speed);
+            record.strike(def, &blow);
+            if !rig.failed && record.lost(def) {
+                self.failures.insert(id, "IMPACT".into());
+            }
+        }
+        Ok(())
+    }
+    /// The hardest pressed point between two ships. Ships that met and parted
+    /// within the step have none, so take the middle between them.
+    fn touch(&self, ids: [u64; 2]) -> Result<(Point, Vec3), String> {
+        let points = self.island.manifolds().unwrap_or_default();
+        let hardest = points
+            .into_iter()
+            .filter(|p| p.ids == ids)
+            .reduce(|a, b| if b.impulse_ns > a.impulse_ns { b } else { a });
+        if let Some(p) = hardest {
+            return Ok((p.point_m, p.normal));
+        }
+        let [a, b] = [ids[0], ids[1]].map(|id| self.island.observe(id));
+        let (a, b) = (a?.motion.position_m, b?.motion.position_m);
+        let along = (b - a).try_normalize(1e-9).unwrap_or_else(Vec3::x);
+        Ok((nalgebra::center(&a, &b), along))
+    }
+    /// Bring each engine in line with its damage once the interval is over.
+    fn throttle_worn(&mut self, out: &mut Emit) -> Result<(), String> {
+        let Some(all) = self.wear.damage_mut() else {
+            return Ok(());
+        };
+        for (&id, record) in &mut all.ships {
+            let due = record.thrust_due(&self.definitions[&self.rigs[&id].hardware]);
+            if due == record.thrust {
+                continue;
+            }
+            record.thrust = due;
+            let ship = self.fleet.ships.get_mut(&id).unwrap();
+            let v = &mut ship.vehicle;
+            v.engine.exhaust_m_s = damage::exhaust(record.exhaust_m_s, due);
+            v.revision = v
+                .revision
+                .checked_add(1)
+                .ok_or("trajectory revision exhausted")?;
+            if due == 0 {
+                let mut records = vec![];
+                v.set_feed(false, &mut records)?;
+                out.to(ship.owner, id, "ENGINE_LOST", "", b"")?;
+                tell(out, ship.owner, id, records)?;
+            }
+        }
+        Ok(())
+    }
+    /// An engine worn down to nothing cannot be opened again.
+    fn dead_engine(&self, id: u64) -> bool {
+        let record = self.wear.damage().and_then(|d| d.ship(id));
+        record.is_some_and(|r| r.thrust == 0)
+    }
 }
-impl Model for Physical {
+fn tell(
+    out: &mut Emit,
+    owner: Actor,
+    id: u64,
+    records: Vec<gravity_flight::Record>,
+) -> Result<(), String> {
+    for r in records {
+        out.to(
+            owner,
+            id,
+            &r.state,
+            &r.plan,
+            &bincode::serialize(&r).map_err(|e| e.to_string())?,
+        )?;
+    }
+    Ok(())
+}
+impl<W: Wear> Model for Space<W> {
     type Action = Action;
     type Control = Manual;
     fn validate(&self, at: i64) -> Result<(), String> {
@@ -426,6 +600,12 @@ impl Model for Physical {
             || self.definitions.len() > 128
         {
             return Err("invalid physical cohort".into());
+        }
+        if let Some(all) = self.wear.damage() {
+            all.validate(&self.rigs, |id| {
+                let ship = self.fleet.ships.get(&id);
+                ship.map_or(f64::NAN, |s| s.vehicle.engine.exhaust_m_s)
+            })?;
         }
         let origin = self.reference.at(at)?;
         for (&id, rig) in &self.rigs {
@@ -482,7 +662,11 @@ impl Model for Physical {
                 let amount = ((rig.remainder + h.standby_mw * (t - from) as u64) / 1_000_000)
                     .min(rig.bus.ports[&h.source].units);
                 let each = amount as f64 * 1000. / (t - from) as f64 / rig.cells.len() as f64;
+                let worn = self.wear.damage().and_then(|d| d.ship(id));
                 for (index, cell) in rig.cells.iter().enumerate() {
+                    if worn.is_some_and(|r| r.parts[index].destroyed()) {
+                        continue;
+                    }
                     let heat = each
                         + h.engine_heat_fraction[index]
                             * h.engine_heat_w_per_n
@@ -529,7 +713,9 @@ impl Model for Physical {
         out: &mut Emit,
     ) -> Result<&'static str, String> {
         let id = call.order.slot.entity;
-        if matches!(action, Action::Valve { open: true }) && self.rigs[&id].failed {
+        if matches!(action, Action::Valve { open: true })
+            && (self.rigs[&id].failed || self.dead_engine(id))
+        {
             return Ok("REPAIR_REQUIRED");
         }
         if let Action::Donate { to, .. } = action
@@ -570,16 +756,9 @@ impl Model for Physical {
                 let mut records = vec![];
                 ship.vehicle.set_feed(false, &mut records)?;
                 self.rigs.get_mut(&id).unwrap().failed = true;
-                for r in records {
-                    out.to(
-                        ship.owner,
-                        id,
-                        &r.state,
-                        &r.plan,
-                        &bincode::serialize(&r).map_err(|e| e.to_string())?,
-                    )?;
-                }
+                tell(out, ship.owner, id, records)?;
             }
+            self.throttle_worn(out)?;
         }
         self.fleet.resolve(phase, out)
     }
