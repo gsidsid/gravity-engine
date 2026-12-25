@@ -346,6 +346,8 @@ void main(){
   float crest=saturate(.28*level+.5*w0.z*.3+w1.z*.9+.5*wave.x/max(.1,surf.y));
   vec3 glow=exp(-absorbs*7.)*(scatters/(scatters.r+scatters.g+scatters.b))*crest*toward_*(.35+2.*max(0.,dot(n.xz,v.xz)))*.13*max(0.,sun.y+.15);
 
+  float facing=(body.w-1.)/(body.w+1.);
+  facing*=facing;
   float rough=pow(2.*(hidden+.00012+.0004*ruffle),.25);
   // Grains of foam shade each other and round off the waves below them.
   if(cover>.02&&pixel<.05){
@@ -360,6 +362,6 @@ void main(){
   // The last centimetres dissolve, so the real ground shows through.
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
   if(shelfBox.w>0.&&max(film2,veil*step(.0,depth))<=dither)discard;
-  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),0.,1.,mix(1.,.8+.2*thick,cover),veil>.5?1.:2.,0.);
+  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),veil>.5?0.:facing,1.,mix(1.,.8+.2*thick,cover),veil>.5?1.:4.,0.);
   gl_FragColor=vec4(pow(glow*(1.-veil),vec3(1./2.2)),0.);
 }`
