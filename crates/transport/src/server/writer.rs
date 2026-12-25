@@ -157,6 +157,9 @@ struct Crossing<M: Model> {
     gone: BTreeSet<u64>,
     /// Sessions that ended while their leases were on the way.
     orphans: Vec<gravity_authority::Sealed<M>>,
+    /// Sessions of leases that came here without their pilot, and how long to wait. A
+    /// connection that ended on the way never tells this region.
+    unclaimed: Vec<(Session, Instant)>,
 }
 impl<M: Model> Default for Crossing<M> {
     fn default() -> Self {
@@ -167,6 +170,7 @@ impl<M: Model> Default for Crossing<M> {
             expected: vec![],
             gone: BTreeSet::new(),
             orphans: vec![],
+            unclaimed: vec![],
         }
     }
 }
@@ -239,7 +243,7 @@ pub(super) async fn run<M: Model>(
     mut rx: mpsc::Receiver<Queued<M>>,
     publish: watch::Sender<Arc<View<M>>>,
     mut exit: oneshot::Receiver<()>,
-    post: Post,
+    post: Post<M>,
 ) -> Result<()> {
     let mut sessions = BTreeMap::<Actor, String>::new();
     let mut crossing = Crossing::<M>::default();
@@ -255,6 +259,8 @@ pub(super) async fn run<M: Model>(
     if post.sky {
         post.time.set(start, origin);
     }
+    // The time of the universe when the current state was due.
+    let mut due_us = origin + post.lag_us;
     let mut last_hold = None;
     let mut pace = Pace::new(journal.state().hz);
     let mut sudden = false;
@@ -357,7 +363,20 @@ pub(super) async fn run<M: Model>(
                 audience: sessions.keys().copied().collect(),
             });
         }
-        inputs.append(&mut crossing.orphans);
+        if !stalled {
+            // A hold has to be the only input of its step.
+            inputs.append(&mut crossing.orphans);
+            let due = Instant::now();
+            crossing.unclaimed.retain(|(session, until)| {
+                if sessions.get(&session.actor) == Some(&session.id) {
+                    return false;
+                }
+                if *until <= due {
+                    inputs.push(Input::Leave(session.clone()));
+                }
+                *until > due
+            });
+        }
         // One message can add a few inputs, and a passage comes last.
         let room = if stalled { 0 } else { MAX_INPUTS - 16 };
         while inputs.len() < room {
@@ -449,7 +468,21 @@ pub(super) async fn run<M: Model>(
         if !stalled {
             left = crossing.next(&journal, &mut inputs).await?;
         }
+        let departing = matches!(inputs.last(), Some(Input::Depart { .. }));
+        let before = departing.then(|| View {
+            state: journal.state().clone(),
+            history: Default::default(),
+            sessions: Default::default(),
+            fence: journal.fence() as u64,
+            universe_us: due_us,
+            rate,
+        });
         let (effects, timing) = journal.commit_timed(&inputs).await?;
+        due_us = universe_us;
+        if let (Some(view), Some(Input::Depart { passage, ids, .. })) = (before, inputs.last()) {
+            post.passing
+                .left(passage.clone(), ids.clone(), Arc::new(view));
+        }
         let step = Duration::from_micros(timing.simulation_us);
         committed = true;
         let now = journal.state();
@@ -516,7 +549,8 @@ pub(super) async fn run<M: Model>(
         if let Some(Input::Depart { ids, .. }) = inputs.last() {
             crossing.gone.extend(ids);
         }
-        if entered {
+        if let Some(Input::Arrive { passage, .. }) = inputs.last() {
+            post.passing.entered(passage);
             crossing.entered();
             let here = now.model.members();
             crossing.gone.retain(|id| !here.contains(id));
@@ -526,6 +560,12 @@ pub(super) async fn run<M: Model>(
                 current.is_some_and(|id| *id != s.id)
             });
             crossing.orphans = replaced.cloned().map(Input::Leave).collect();
+            // First the pilot looks for the region for up to one timeout, then joins it.
+            let until = Instant::now() + TIMEOUT * 2;
+            let leases = now.leases.values().map(|l| &l.session);
+            let absent = leases.filter(|s| !sessions.contains_key(&s.actor));
+            let absent = absent.map(|s| (s.clone(), until));
+            crossing.unclaimed.extend(absent);
             post.entered.send_modify(|n| *n += 1);
         }
         for (waiter, reply) in waiters.into_iter().zip(effects.receipts) {

@@ -27,6 +27,8 @@ use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 const RULES: &str = "gravity.tests.heavy.1";
 /// A replay should not wait like the server did.
 static WAIT: AtomicBool = AtomicBool::new(true);
+/// The tests share that switch.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Three ticks of real time, for one tick of a region.
 const WORK: Duration = Duration::from_millis(50);
 
@@ -127,12 +129,13 @@ impl Adapter for Wrapped {
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
-        fn other<'a>(s: &Seen<Heavy>, state: &'a Domain<Physical>) -> Seen<'a, Physical> {
+        fn other<'a>(s: &Seen<'a, Heavy>, state: &'a Domain<Physical>) -> Seen<'a, Physical> {
             Seen {
                 state,
                 universe_us: s.universe_us,
                 rate: s.rate,
                 sky: s.sky,
+                only: s.only,
             }
         }
         let states: Vec<_> = all.iter().map(|s| plain(s.state)).collect();
@@ -251,6 +254,8 @@ fn nearest(
 #[ignore = "private postgres"]
 async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     const NAME: &str = "regions";
+    let _one = ONE.lock().await;
+    WAIT.store(true, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
     let mut old = enter(server.port, NAME, 2, false).await?;
@@ -348,5 +353,76 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     ensure!(end.fleet.ships.keys().eq(start.fleet.ships.keys()));
     ensure!(end.fleet.accounted_mg() == start.fleet.accounted_mg());
     ensure!(end.fleet.fuel_endowment_mg == start.fleet.fuel_endowment_mg);
+    Ok(())
+}
+
+/// The server ended after a craft had left one region and before it entered the other.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn a_restart_finishes_every_crossing() -> Result<()> {
+    const NAME: &str = "crossing";
+    let _one = ONE.lock().await;
+    WAIT.store(false, Relaxed);
+    let pool = gravity_store::connect().await?;
+    let sky = Key::new(NAME, DOMAIN)?;
+    let depart = |passage: &str, target: &str, ids: &[u64], guide| Input::Depart {
+        passage: passage.into(),
+        target: target.into(),
+        ids: ids.into(),
+        guide,
+    };
+    let mut journal = Journal::acquire(pool.clone(), sky.clone(), RULES, world()?).await?;
+    let near = journal.state().model.region(EPOCH, &[1, 2, 3]);
+    let near = near.map_err(anyhow::Error::msg)?;
+    // Two on the way out, one on the way back from a region that is empty now.
+    let mut regions = vec![];
+    for domain in ["region.out", "region.back"] {
+        let world = Domain::new(EPOCH, 60, near.clone()).map_err(anyhow::Error::msg)?;
+        let key = Key::new(NAME, domain)?;
+        regions.push(Journal::region(pool.clone(), key, RULES, world).await?);
+    }
+    journal
+        .commit(&[
+            depart("out", "region.out", &[1, 2], false),
+            depart("there", "region.back", &[3], false),
+        ])
+        .await?;
+    let back = &mut regions[1];
+    let (passage, cargo) = back.waiting().await?.remove(0);
+    back.commit(&[Input::Arrive { passage, cargo }]).await?;
+    back.commit(&[depart("back", DOMAIN, &[3], true)]).await?;
+    drop((journal, regions));
+
+    let server = open(NAME).await?;
+    for actor in [1, 2, 3, 4] {
+        let mut pilot = enter(server.port, NAME, actor, true).await?;
+        // A pilot who joined while the craft was on its way follows it.
+        let end = Instant::now() + Duration::from_secs(5);
+        while pilot::own(&pilot).is_err() {
+            ensure!(Instant::now() < end, "pilot {actor} never found the craft");
+            pilot.update().await?;
+        }
+        ensure!(pilot::own(&pilot)?.subject == u64::from(actor));
+    }
+    ensure!(gravity_store::regions(&pool, NAME).await? == ["region.out"]);
+    server.control.merge("region.out").await?;
+    drop(server.control);
+    server.run.abort();
+    let _ = server.run.await;
+    ensure!(gravity_store::regions(&pool, NAME).await?.is_empty());
+    let audit = async |domain: &str| {
+        let key = Key::new(NAME, domain)?;
+        anyhow::Ok(
+            gravity_store::audit::<Heavy>(&pool, &key, RULES)
+                .await?
+                .passages,
+        )
+    };
+    ensure!(audit(DOMAIN).await? == [2, 2]);
+    ensure!(audit("region.out").await? == [1, 1] && audit("region.back").await? == [1, 1]);
+    let journal = Journal::<Heavy>::resume(pool.clone(), sky, RULES).await?;
+    let (end, start) = (&journal.state().model.world, world()?.model.world);
+    ensure!(end.fleet.ships.keys().eq(start.fleet.ships.keys()));
+    ensure!(end.fleet.accounted_mg() == start.fleet.accounted_mg());
     Ok(())
 }
