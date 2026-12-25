@@ -79,6 +79,48 @@ At Mach 4 it gives 0.08, 0.27, 0.55 and 0.89 against 0.10, 0.28, 0.57 and 0.91, 
 
 Below about Mach 2 there is no such formula. There the Mach functions are fitted to the measured cones and cylinders of JPL TR 32-677.
 
+## 3b. Step 1 as built
+
+[crates/aero/src/hull](../../crates/aero/src/hull/mod.rs), checked by `cargo test --release -p gravity-aero --test hull`. `cargo run --release -p gravity-aero --example polars` writes all curves as CSV.
+
+**What differs from the plan above**
+- *Table entries are filled when first needed.* One direction for all sections takes 0.1 to 0.3 ms and a whole table 60 to 220 ms on a cloud machine, so nothing waits for a build. An entry depends on the design alone, so a replay reads the same numbers. The build queue of section 2 may not be needed.
+- *Directions* are nodes of a subdivided octahedron, 578 in all, with linear interpolation on its triangles. It has no poles and treats left and right alike.
+- *Seven sums.* A tilted blunt face keeps more pressure at low speed than the square law gives. That needs a second blunt sum. It was added after the first comparison with the capsule, so the capsule is no longer a fully independent check.
+- *The linear pointed sum acts along the flow.* Along the normal it gave a long booster twice its measured side force near Mach 1.
+- *Lifting parts* came forward from step 3, without hinges. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
+- *Not built yet:* hinges, heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
+
+**Against published data**
+
+| Craft | Range | Lift | Drag |
+| --- | --- | --- | --- |
+| Capsule, Apollo flight tables (NASA 19740072778) | Mach 3 to 6 | 7 to 8% low | 2 to 4% low |
+| same | Mach 0.4 to 2 | 13 to 34% low | 1 to 6% low |
+| Glider, entry fit for the Shuttle, 20 to 40 degrees | Mach 20 | 12 to 23% low | 3 to 10% low |
+| Glider, Enterprise flight (NASA TP-2002-209032) | Mach 0.4 | slope 22% high | least drag 23% high, best lift/drag 3.8 for 4.7 |
+| Lifting body, HL-20 (NASA TM-107580), 10 to 20 degrees | Mach 0.3 | 24% low to 6% high | 37 to 15% low |
+| Booster, similar vehicle (NASA TP-3704), side force slope | Mach 0.7 to 4 | 4.3 to 6.9 per radian for 4.3 to 5.2 | no data |
+| Single stage | | no data found | no data found |
+
+The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
+
+**Numerical error**
+
+| Craft | Patches | Table, rms and worst | Patches, rms and worst | Memory | One read |
+| --- | --- | --- | --- | --- | --- |
+| Capsule | 6,000 | 0.6%, 1.9% | 0.0%, 0.0% | 0.9 MB | 1.5 to 2 µs |
+| Glider | 4,916 | 1.2%, 6.4% | 0.3%, 1.0% | 1.6 MB | 3 µs |
+| Booster | 4,320 | 0.9%, 6.0% | 0.2%, 0.2% | 1.2 MB | 2 µs |
+| Lifting body | 5,782 | 1.0%, 6.1% | 0.2%, 0.8% | 0.4 MB | 1.5 µs |
+| Single stage | 7,056 | 0.7%, 3.4% | 0.3%, 0.7% | 1.7 MB | 3 µs |
+
+Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. A 260-part craft compiles in about 20 to 30 ms.
+
+**After a loss,** the quick answer is within 0.1 to 3% of a new table on average, over every part of three craft. The worst direction is 28% off, when the main body of the single-stage craft goes and shading changes most.
+
+**Upper limit of the force.** `Hull::most_force_n` takes density and speed. In 5 craft, 4 densities, 8 speeds and 150 directions the model reached at most 43% of it.
+
 ## 4. Ship format: new optional part fields
 
 All are optional. A design without them compiles to the same bytes as today.
@@ -160,4 +202,4 @@ These are engineering estimates, not a flow simulation. Shocks from one part hit
 
 ## 10. Still open
 
-Native build time, the error after losing a part, 16-bit tables, the spread of a jet in vacuum, hull pressure during braking on exhaust, and whether regions can be formed with the reach of section 6.
+16-bit tables, the spread of a jet in vacuum, hull pressure during braking on exhaust, and whether regions can be formed with the reach of section 6.

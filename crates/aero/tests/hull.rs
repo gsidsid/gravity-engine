@@ -1,0 +1,449 @@
+//! Air on craft of any shape, built from their parts alone.
+mod ships;
+use gravity_aero::hull::{Block, Hull, PATCHES};
+use gravity_assembly::Pose;
+use gravity_environment::Air;
+use gravity_spatial::{Rotation, Vec3};
+use ships::*;
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+fn compile(ship: &Ship) -> Hull {
+    Hull::compile(ship.blocks.clone()).unwrap()
+}
+fn directions(n: usize) -> impl Iterator<Item = Vec3> {
+    (0..n).map(move |i| {
+        let z = 1. - (2. * i as f64 + 1.) / n as f64;
+        let (s, c) = (i as f64 * 2.399963).sin_cos();
+        Vec3::new(c, s, 0.) * (1. - z * z).sqrt() + Vec3::z() * z
+    })
+}
+/// Force and moment over dynamic pressure about the design origin.
+fn read(hull: &Hull, d: Vec3, mach: f64) -> [Vec3; 2] {
+    let r = at(hull, d, mach, Vec3::zeros());
+    [
+        r.load.force_n / r.dynamic_pressure_pa,
+        r.load.torque_nm / r.dynamic_pressure_pa,
+    ]
+}
+
+/// Published coefficients that the model must stay near. Share of the lift
+/// and of the drag that it may miss, with the reason in the design.
+#[test]
+fn capsule_matches_the_flight_tables() {
+    let ship = capsule();
+    let hull = compile(&ship);
+    // Mach, tilt from heat shield first, lift, drag. NASA 19740072778, table 2.
+    let table = [
+        (0.4, 12.12, 0.229, 0.856),
+        (0.9, 17.09, 0.303, 1.074),
+        (1.2, 23.32, 0.454, 1.175),
+        (2., 25.2, 0.516, 1.302),
+        (3., 24.14, 0.461, 1.252),
+        (4., 22.41, 0.424, 1.241),
+        (6., 18.55, 0.368, 1.316),
+    ];
+    for (mach, tilt, lift, drag) in table {
+        let [l, d, _] = polar(&ship, &hull, 180. - tilt, mach, Vec3::zeros());
+        println!(
+            "Mach {mach}: lift {:.3} of {lift}, drag {d:.3} of {drag}",
+            l.abs()
+        );
+        let near = if mach >= 3. { 0.1 } else { 0.35 };
+        assert!((l.abs() / lift - 1.).abs() < near);
+        assert!((d / drag - 1.).abs() < 0.08);
+    }
+}
+
+#[test]
+fn glider_matches_flight_and_entry_data() {
+    let ship = glider();
+    let hull = compile(&ship);
+    // Enterprise, Mach 0.4: 0.0446 per degree, least drag 0.061, best ratio 4.7.
+    let slow = |a: f64| polar(&ship, &hull, a, 0.4, Vec3::zeros());
+    let slope = (slow(8.)[0] - slow(2.)[0]) / 6.;
+    let best = (0..40)
+        .map(|i| slow(i as f64 * 0.5))
+        .map(|p| p[0] / p[1])
+        .fold(0., f64::max);
+    let least = (0..40).map(|i| slow(i as f64 * 0.5)[1]).fold(9., f64::min);
+    println!("slope {slope:.4}, least drag {least:.4}, best ratio {best:.2}");
+    assert!((slope / 0.0446 - 1.).abs() < 0.25);
+    assert!((least / 0.061 - 1.).abs() < 0.3 && (best / 4.7 - 1.).abs() < 0.3);
+    // Entry fit used by the Dymos reentry example, 20 to 40 degrees.
+    for (a, lift, drag) in [
+        (20., 0.378, 0.204),
+        (30., 0.670, 0.453),
+        (40., 0.963, 0.826),
+    ] {
+        let [l, d, _] = polar(&ship, &hull, a, 20., Vec3::zeros());
+        println!("{a} degrees: lift {l:.3} of {lift}, drag {d:.3} of {drag}");
+        assert!((l / lift - 1.).abs() < 0.25 && (d / drag - 1.).abs() < 0.15);
+    }
+}
+
+#[test]
+fn booster_and_lifting_body_are_near_their_wind_tunnel_values() {
+    let ship = booster();
+    let hull = compile(&ship);
+    // Normal force per radian of a similar vehicle, NASA TP-3704 table 6:
+    // 4.3 to 5.2 from Mach 0.8 to 5. The shapes differ, so the band is wide.
+    for mach in [0.7, 0.9, 1.2, 2., 3., 4.] {
+        let r = read(&hull, flow(4.), mach)[0];
+        let slope = r.y / ship.area_m2 / 4_f64.to_radians();
+        println!("booster Mach {mach}: {slope:.2} per radian");
+        assert!((3.2..7.2).contains(&slope));
+    }
+    let ship = lifter();
+    let hull = compile(&ship);
+    // HL-20 without control deflection, NASA TM-107580.
+    for (a, lift, drag) in [
+        (10.01, 0.311, 0.105),
+        (15.67, 0.528, 0.170),
+        (20.51, 0.686, 0.252),
+    ] {
+        let [l, d, _] = polar(&ship, &hull, a, 0.3, Vec3::zeros());
+        println!("lifting body {a}: lift {l:.3} of {lift}, drag {d:.3} of {drag}");
+        assert!((l / lift - 1.).abs() < 0.3 && (d / drag - 1.).abs() < 0.4);
+    }
+}
+
+#[test]
+fn symmetric_craft_fly_straight_and_attitude_has_no_favourite_side() {
+    for ship in all() {
+        let hull = compile(&ship);
+        for mach in [0.4, 1.1, 8.] {
+            for d in directions(60) {
+                let a = read(&hull, d, mach);
+                let b = read(&hull, Vec3::new(d.x, d.y, -d.z), mach);
+                let scale = ship.area_m2;
+                let mirror = Vec3::new(b[0].x, b[0].y, -b[0].z);
+                assert!(
+                    (a[0] - mirror).norm() < 0.02 * scale,
+                    "{} {mach}",
+                    ship.name
+                );
+                // Air only slows a craft down.
+                assert!(a[0].dot(&d) < 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_table_and_the_patches_agree() {
+    for ship in all() {
+        let hull = compile(&ship);
+        let fine = Hull::compile_with(ship.blocks.clone(), 8. * PATCHES).unwrap();
+        let mut worst = [0_f64; 2];
+        let mut square = [0.; 4];
+        let list: Vec<Vec3> = directions(150).collect();
+        for &d in &list {
+            let (table, exact, fine) = (read(&hull, d, 4.), hull.exact(d, 4.), fine.exact(d, 4.));
+            let size = fine[0].norm();
+            for (i, v) in [table[0] - exact[0], exact[0] - fine[0]].iter().enumerate() {
+                worst[i] = worst[i].max(v.norm() / size);
+                square[i] += (v.norm() / size).powi(2);
+            }
+            let arm = size * 0.5 * ship.length_m;
+            square[2] += ((table[1] - exact[1]).norm() / arm).powi(2);
+            square[3] += ((exact[1] - fine[1]).norm() / arm).powi(2);
+        }
+        let rms = square.map(|v| 100. * (v / list.len() as f64).sqrt());
+        println!(
+            "{}: {} patches, {} sections; table {:.1}% rms {:.1}% worst, moment {:.1}%; patches {:.1}% rms {:.1}% worst, moment {:.1}%",
+            ship.name,
+            hull.patches().len(),
+            hull.sections().len(),
+            rms[0],
+            100. * worst[0],
+            rms[2],
+            rms[1],
+            100. * worst[1],
+            rms[3]
+        );
+        assert!(rms[0] < 3. && rms[1] < 3. && rms[2] < 2. && rms[3] < 2.);
+        assert!(worst[0] < 0.12 && worst[1] < 0.12);
+    }
+}
+
+#[test]
+fn cutting_a_part_in_two_changes_nothing() {
+    let whole = Hull::compile(vec![tube(1, -10., 10., 1.5)]).unwrap();
+    let halves = Hull::compile(vec![tube(1, -10., 3., 1.5), tube(2, 3., 10., 1.5)]).unwrap();
+    for d in directions(80) {
+        for mach in [0.5, 1.2, 6.] {
+            let (a, b) = (read(&whole, d, mach), read(&halves, d, mach));
+            assert!((a[0] - b[0]).norm() < 0.02 * a[0].norm());
+            assert!((a[1] - b[1]).norm() < 0.02 * a[0].norm() * 10.);
+        }
+    }
+}
+
+#[test]
+fn a_lost_part_bares_the_face_behind_it() {
+    let ship = booster();
+    let hull = compile(&ship);
+    let nose = BTreeSet::from([3, 4, 5, 6, 7]);
+    let loss = hull.lose(&nose);
+    let air = air(0.5);
+    let drag = |h: &Hull, loss| {
+        let r = h
+            .read(
+                [&air; 3],
+                Vec3::x() * 900.,
+                Vec3::zeros(),
+                Vec3::zeros(),
+                loss,
+            )
+            .unwrap();
+        -r.load.force_n.x / r.dynamic_pressure_pa / ship.area_m2
+    };
+    let (before, now) = (drag(&hull, None), drag(&hull, Some(&loss)));
+    assert!(
+        !loss.bared.is_empty() && now > 3. * before,
+        "{before} {now}"
+    );
+    // The craft that is left, built from nothing, has the same drag.
+    let left = Hull::compile(ship.blocks[..2].to_vec()).unwrap();
+    assert!((now / drag(&left, None) - 1.).abs() < 0.03);
+    let sections: Vec<u32> = hull.sections().iter().map(|s| s.first).collect();
+    let rebuilt = hull.rebuilt(&loss);
+    assert!((drag(&rebuilt, None) / drag(&left, None) - 1.).abs() < 0.01);
+    assert_eq!(
+        sections,
+        rebuilt
+            .sections()
+            .iter()
+            .map(|s| s.first)
+            .collect::<Vec<_>>()
+    );
+
+    // Error of the quick answer after the loss of any one part.
+    for ship in [glider(), booster(), stage()] {
+        let mut worst = (0_f64, 0);
+        let mut mean = (0., 0.);
+        for block in &ship.blocks {
+            let hull = compile(&ship);
+            let loss = hull.lose(&BTreeSet::from([block.id]));
+            let quick: Vec<Vec3> = directions(40)
+                .map(|d| {
+                    hull.read(
+                        [&air; 3],
+                        d * 1500.,
+                        Vec3::zeros(),
+                        Vec3::zeros(),
+                        Some(&loss),
+                    )
+                    .unwrap()
+                })
+                .map(|r| r.load.force_n)
+                .collect();
+            let hull = hull.rebuilt(&loss);
+            for (d, quick) in directions(40).zip(quick) {
+                let exact = hull
+                    .read([&air; 3], d * 1500., Vec3::zeros(), Vec3::zeros(), None)
+                    .unwrap();
+                let miss = (quick - exact.load.force_n).norm() / exact.load.force_n.norm();
+                if miss > worst.0 {
+                    worst = (miss, block.id);
+                }
+                mean = (mean.0 + miss, mean.1 + 1.);
+            }
+        }
+        println!(
+            "{} after a loss: mean {:.1}%, worst {:.0}% without part {}",
+            ship.name,
+            100. * mean.0 / mean.1,
+            100. * worst.0,
+            worst.1
+        );
+        assert!(mean.0 / mean.1 < 0.1);
+    }
+}
+
+#[test]
+fn spin_is_damped_and_wind_and_vacuum_are_felt() {
+    let air_ = air(0.5);
+    for ship in [booster(), glider(), stage()] {
+        let hull = compile(&ship);
+        let center = Vec3::x() * hull.sections()[0].at_m.x;
+        let torque = |spin: Vec3| {
+            hull.read([&air_; 3], Vec3::x() * 600., spin, center, None)
+                .unwrap()
+                .load
+                .torque_nm
+        };
+        for axis in [Vec3::y(), Vec3::z()] {
+            let push = torque(axis * 0.2) - torque(axis * -0.2);
+            assert!(push.dot(&axis) < 0., "{} {axis}", ship.name);
+        }
+    }
+    let hull = compile(&stage());
+    let wind = Air {
+        velocity_m_s: Vec3::y() * 40.,
+        ..air_
+    };
+    let read = |air: &Air, v| {
+        hull.read([air; 3], v, Vec3::zeros(), Vec3::zeros(), None)
+            .unwrap()
+    };
+    let (gust, moving) = (read(&wind, Vec3::zeros()), read(&air_, Vec3::y() * -40.));
+    assert_eq!(gust.load.force_n, moving.load.force_n);
+    assert!(gust.load.force_n.y > 0.);
+    let none = read(&air(0.), Vec3::x() * 7000.);
+    assert_eq!(
+        (none.load.force_n, none.load.torque_nm),
+        (Vec3::zeros(), Vec3::zeros())
+    );
+    // In very thin gas only the shadow counts.
+    let thin = read(&air(1e-10), Vec3::x() * 7800.);
+    let round = std::f64::consts::PI * 2.05_f64.powi(2) + 4. * 0.05;
+    let drag = -thin.load.force_n.x / thin.dynamic_pressure_pa;
+    assert!((drag / (2.1 * round) - 1.).abs() < 0.12, "{drag}");
+}
+
+#[test]
+fn the_force_never_exceeds_its_bound() {
+    let mut closest = 0_f64;
+    for ship in all() {
+        let hull = compile(&ship);
+        let first = BTreeSet::from([ship.blocks[ship.blocks.len() / 2].id]);
+        let loss = hull.lose(&first);
+        for density in [1e-9, 1e-5, 1.2, 60.] {
+            let air = air(density);
+            for speed in [5., 150., 290., 330., 420., 900., 3000., 20_000.] {
+                for d in directions(150) {
+                    for (spin, loss) in [(0., None), (0.5, None), (0., Some(&loss))] {
+                        let spin = Vec3::new(0.3, 0.8, 0.52).normalize() * spin;
+                        let most = speed + spin.norm() * hull.length_m();
+                        let r = hull
+                            .read([&air; 3], d * speed, spin, Vec3::zeros(), loss)
+                            .unwrap();
+                        let share = r.load.force_n.norm() / hull.most_force_n(density, most);
+                        assert!(share <= 1., "{} {density} {speed}", ship.name);
+                        closest = closest.max(share);
+                    }
+                }
+            }
+        }
+    }
+    println!("largest share of the bound: {closest:.2}");
+    assert!(closest > 0.05);
+}
+
+#[test]
+fn large_craft_keep_at_most_sixteen_sections() {
+    let mut blocks = vec![];
+    for i in 0..256 {
+        let at = [(i % 16) as f64, (i / 64) as f64, (i / 16 % 4) as f64];
+        blocks.push(slab(256 - i, at, [0.5, 0.5, 0.5], false));
+    }
+    for i in 0..4 {
+        blocks.push(slab(
+            300 + i,
+            [i as f64 * 4., 4.5, 1.5],
+            [1., 1., 0.05],
+            true,
+        ));
+    }
+    let start = Instant::now();
+    let hull = Hull::compile(blocks).unwrap();
+    let compiled = start.elapsed();
+    let start = Instant::now();
+    let bytes = hull.fill();
+    println!(
+        "260 parts: {} patches, compiled in {compiled:.0?}, all of the table in {:.0?}, {} kB",
+        hull.patches().len(),
+        start.elapsed(),
+        bytes / 1000
+    );
+    assert!(hull.sections().len() <= 16);
+    assert!(hull.sections().windows(2).all(|w| w[0].first < w[1].first));
+    assert!(hull.sections().iter().filter(|s| s.lifting).count() >= 1);
+    // A solid block of 16 by 4 by 4 with four thin fins.
+    let area: f64 = hull
+        .patches()
+        .iter()
+        .filter(|p| p.covers.is_empty())
+        .map(|p| p.area_m2)
+        .sum();
+    assert!(
+        (area - (2. * (16. * 4. * 2. + 16.) + 4. * 8.4)).abs() < 1.,
+        "{area}"
+    );
+}
+
+#[test]
+fn bad_parts_are_refused() {
+    assert!(Hull::compile(vec![]).is_err());
+    let part = slab(1, [0.; 3], [1.; 3], false);
+    assert!(Hull::compile(vec![part.clone(), part.clone()]).is_err());
+    let round = Block {
+        lifting: true,
+        ..tube(2, 0., 1., 1.)
+    };
+    assert!(Hull::compile(vec![round]).is_err());
+    let across = slab(3, [0.; 3], [0.1, 1., 1.], true);
+    assert!(Hull::compile(vec![across]).is_err());
+    let flat = Block {
+        half_extents_m: Vec3::new(1., 0., 1.),
+        ..part
+    };
+    assert!(Hull::compile(vec![flat]).is_err());
+}
+
+#[test]
+fn turning_the_whole_design_turns_the_force() {
+    let turn = Rotation::from_scaled_axis(Vec3::new(0.4, -0.7, 0.9));
+    let ship = stage();
+    let turned: Vec<Block> = ship
+        .blocks
+        .iter()
+        .map(|b| Block {
+            pose: Pose::from_parts(Vec3::zeros().into(), turn) * b.pose,
+            ..b.clone()
+        })
+        .collect();
+    let (a, b) = (compile(&ship), Hull::compile(turned).unwrap());
+    for d in directions(60) {
+        let (x, y) = (read(&a, d, 3.), read(&b, turn * d, 3.));
+        assert!((turn * x[0] - y[0]).norm() < 0.06 * x[0].norm());
+    }
+}
+
+/// Run by hand in release: `cargo test --release --test hull -- --ignored`.
+#[test]
+#[ignore = "times depend on the machine"]
+fn timing() {
+    for ship in all() {
+        let start = Instant::now();
+        let hull = compile(&ship);
+        let compiled = start.elapsed();
+        let start = Instant::now();
+        let bytes = hull.fill();
+        let filled = start.elapsed();
+        let air = air(0.5);
+        let list: Vec<Vec3> = directions(1000).collect();
+        let start = Instant::now();
+        let mut sum = 0.;
+        for _ in 0..20 {
+            for d in &list {
+                sum += hull
+                    .read([&air; 3], d * 700., Vec3::x() * 0.1, Vec3::zeros(), None)
+                    .unwrap()
+                    .load
+                    .force_n
+                    .x;
+            }
+        }
+        println!(
+            "{}: compile {compiled:.1?}, table {filled:.1?} ({:.2} ms a node), {} kB, read {:.2} us {}",
+            ship.name,
+            filled.as_secs_f64() * 1e3 / 578.,
+            bytes / 1000,
+            start.elapsed().as_secs_f64() * 1e6 / 20_000.,
+            sum < 0.
+        );
+    }
+}
