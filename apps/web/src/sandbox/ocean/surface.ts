@@ -147,7 +147,7 @@ void main(){
   vec2 e=vec2(gap,0.);
   if(away>0.){
     y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
-    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*(1.-smoothstep(.8,2.6,gap));
+    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
   }
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
@@ -240,7 +240,7 @@ void main(){
 
   vec2 slope;float crowd,before;
   float level=swell(p,slope,crowd,before);
-  float a0=smoothstep(8.,60.,longest),a1=1.15*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
+  float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
   vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
   if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py)*vec4(a0,a0,a0,1.);
   if(pixel<6.)w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy,px,py)*vec4(a1,a1,a1,1.);
@@ -292,10 +292,13 @@ void main(){
   float force=smoothstep(4.,16.,wind);
   float ridge=max(smoothstep(.2,.42,crowd+.5*w0.z*.1),.75*smoothstep(.2,.42,before));
   float torn=.7*w0.a+1.05*w1.a+.35*w2.a*smoothstep(.02,.3,w1.a+.6*w0.a);
+  // Only a tall crest makes foam without holes.
+  torn=min(torn,.19+.13*ridge+.6*w0.a);
   float foam=torn*mix(.62,1.4,ridge)*smoothstep(4.,40.,longest)+.45*ridge*force*(.3+w1.a+.3*gust);
   // In a gale the wind draws old foam out into rows.
   float rows=value(vec2(row.x*.017+bent,row.y*.23+bent*7.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
   foam=1.35*foam+.36*smoothstep(13.,24.,wind)*smoothstep(.52,.8,rows)*(.5+gust);
+  foam=min(foam,.44+.22*ridge);
   foam=max(foam,wave.z*1.1);
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
@@ -327,14 +330,14 @@ void main(){
     float grain=value(b*.9)*.45+value(b*3.7)*.33+value(b*17.)*.22*(1.-plain);
     // Ripple marks lie across the way the waves come in.
     vec2 toward=s.toward/max(1e-4,length(s.toward));
-    float ridges=.5+.5*sin(dot(b,toward)*31.+7.*value(b*.6)+4.*value(b*1.9));
-    vec3 ground=bed*(.62+.6*grain)*mix(1.,.82+.3*ridges,(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
+    float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
+    vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
     ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3));
     // Ripples gather sunlight into a moving net, sharpest near its focus.
     float blurred=log2(1.+abs(below-1.1)*1.6);
-    vec2 cp=b*.31+sun.xz*below*.25;
-    float net=min(texture2D(pattern,cp+t*vec2(.021,.013),blurred).b,texture2D(pattern,cp.yx*1.27-t*vec2(.017,.024),blurred).b);
-    float light=mix(1.,.62+2.9*net,smoothstep(.04,.5,below)*(1.-.75*plain));
+    vec2 cp=b*.52+.05*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
+    float one=texture2D(pattern,cp+t*vec2(.036,.022),blurred).b,two=texture2D(pattern,cp.yx*1.27-t*vec2(.029,.041),blurred).b;
+    float light=mix(1.,.55+1.15*(one+two)*.5+1.5*sqrt(one*two),smoothstep(.04,.5,below)*(1.-.75*plain));
     vec3 through=exp(-min(vec3(60.),fade*below*(1./down2+1.15)));
     column=deep*(1.-through)+ground*light*through;
   }

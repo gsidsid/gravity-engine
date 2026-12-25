@@ -125,7 +125,14 @@ function spectrumPair(scene: Scene, water: ShaderMaterial) {
 function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
   const image = (pixels: Uint8Array, edge: number, name: string) => {
     const texture = new RawTexture(
-      pixels, edge, edge, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE,
+      pixels,
+      edge,
+      edge,
+      Constants.TEXTUREFORMAT_RGBA,
+      scene,
+      true,
+      false,
+      Texture.TRILINEAR_SAMPLINGMODE,
     )
     texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
     texture.anisotropicFilteringLevel = 4
@@ -162,7 +169,16 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
 
 // How the land bends and shelters the waves, once per survey and wind.
 function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
-  const blank = RawTexture.CreateRGBATexture(new Float32Array(4), 1, 1, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  const blank = RawTexture.CreateRGBATexture(
+    new Float32Array(4),
+    1,
+    1,
+    scene,
+    false,
+    false,
+    Texture.NEAREST_SAMPLINGMODE,
+    Constants.TEXTURETYPE_FLOAT,
+  )
   let land: Elevations | undefined, texture: RawTexture | undefined
   let mean = 0,
     from = NaN
@@ -180,7 +196,16 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
       from = angle
       const { rows, cells } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]])
       texture?.dispose()
-      texture = RawTexture.CreateRGBATexture(cells, rows, rows, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+      texture = RawTexture.CreateRGBATexture(
+        cells,
+        rows,
+        rows,
+        scene,
+        false,
+        false,
+        Texture.NEAREST_SAMPLINGMODE,
+        Constants.TEXTURETYPE_FLOAT,
+      )
       water.setTexture('coast', texture)
     },
     dispose() {
@@ -264,7 +289,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const water = new ShaderMaterial(
     'Swell and whitecaps',
     scene,
-    rays ? { vertexSource: traced.vertexSource, fragmentSource: traced.fragmentSource } : { vertexSource, fragmentSource },
+    rays
+      ? { vertexSource: traced.vertexSource, fragmentSource: traced.fragmentSource }
+      : { vertexSource, fragmentSource },
     {
       attributes: ['position'],
       uniforms: [
@@ -327,7 +354,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   function update(state: OceanFrame) {
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
-      const trial = (window as { __sea?: { wind?: OceanFrame['wind']; swell?: number } }).__sea
+      const trial = (
+        window as { __sea?: { wind?: OceanFrame['wind']; swell?: number; look?: keyof typeof seas } }
+      ).__sea
+      if (trial?.look) tint(seas[trial.look])
       if (trial)
         state = {
           ...state,

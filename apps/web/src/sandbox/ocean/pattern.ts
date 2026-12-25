@@ -45,7 +45,12 @@ export function createPattern() {
   // Bend the cells so that their walls curve and stretch.
   const waves = Array.from({ length: 10 }, (_, i) => {
     const f = 1 + (i % 5)
-    return [Math.round((random() - 0.5) * 2 * f), Math.round((random() - 0.5) * 2 * f), random() * 6.283, 5 / (1 + f)]
+    return [
+      Math.round((random() - 0.5) * 2 * f),
+      Math.round((random() - 0.5) * 2 * f),
+      random() * 6.283,
+      5 / (1 + f),
+    ]
   })
   const bend = (x: number, y: number, from: number) => {
     let s = 0
@@ -66,7 +71,10 @@ export function createPattern() {
         b = read(medium, 0.8),
         c = read(small, 0.5)
       // Foam stays longest on the walls between cells.
-      const need = Math.min(1, 0.58 * Math.min(1, a * 1.7) + 0.3 * Math.min(1, b * 1.6) + 0.14 * Math.min(1, c * 1.5))
+      const need = Math.min(
+        1,
+        0.58 * Math.min(1, a * 1.7) + 0.3 * Math.min(1, b * 1.6) + 0.14 * Math.min(1, c * 1.5),
+      )
       const k = 4 * (y * N + x)
       out[k] = 255 * need
       out[k + 1] = 255 * Math.min(1, c * 1.4)
@@ -89,7 +97,7 @@ function gather(random: () => number) {
         y = j < n / 2 ? j : j - n,
         k = Math.hypot(x, y)
       if (k < 2 || k > 15) continue
-      const a = Math.sqrt(-2 * Math.log(random())) * Math.exp(-(((k - 5) / 5) ** 2)) / k,
+      const a = (Math.sqrt(-2 * Math.log(random())) * Math.exp(-(((k - 5) / 5) ** 2))) / k,
         p = random() * 6.283
       re[j * n + i] = a * Math.cos(p)
       im[j * n + i] = a * Math.sin(p)
@@ -101,7 +109,10 @@ function gather(random: () => number) {
       f = x - i,
       g = y - j,
       q = (a: number, b: number) => re[(b & (n - 1)) * n + (a & (n - 1))]
-    return (q(i, j) * (1 - f) + q(i + 1, j) * f) * (1 - g) + (q(i, j + 1) * (1 - f) + q(i + 1, j + 1) * f) * g
+    return (
+      (q(i, j) * (1 - f) + q(i + 1, j) * f) * (1 - g) +
+      (q(i, j + 1) * (1 - f) + q(i + 1, j + 1) * f) * g
+    )
   }
   const out = new Float32Array(N * N),
     per = 3,

@@ -110,7 +110,7 @@ export function createCascade(sea: Sea, index: number): Cascade {
     for (let i = 0; i < size; i++) {
       const crowd = im[i]
       // Crests draw the surface together, troughs spread it.
-      const pinch = 1 / Math.max(0.45, 1 - 1.15 * crowd)
+      const pinch = 1 / Math.max(0.4, 1 - 1.9 * crowd)
       foam[i] = Math.min(1, Math.max(foam[i] * keep, ((crowd - breaks) / sigma) * 5))
       target[4 * i] = 128 + (sr[i] * pinch * 127) / slopeRange
       target[4 * i + 1] = 128 + (si[i] * pinch * 127) / slopeRange
@@ -132,9 +132,9 @@ export function createCascade(sea: Sea, index: number): Cascade {
       } else {
         // After a jump, lay down the foam of the last seconds again.
         foam.fill(0)
-        const age = index === 2 ? 0 : 10
-        for (let i = age; i > 0; i--) advance(now, (tick - index / 3) / hz - i * 0.4, u, v, 0.4)
-        advance(now, (tick - index / 3) / hz, u, v, 0.4)
+        const age = index === 2 ? 0 : 14
+        for (let i = age; i > 0; i--) advance(now, (tick - index / 3) / hz - i * 0.25, u, v, 0.25)
+        advance(now, (tick - index / 3) / hz, u, v, 0.25)
         advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz)
       }
       last = tick

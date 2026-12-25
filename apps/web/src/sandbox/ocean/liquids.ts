@@ -27,22 +27,39 @@ const earth = { gravity: 9.81, density: 1025, air: 1.22, tension: 0.074, index: 
 export const seas = {
   ocean: {
     ...earth,
-    absorbs: [0.36, 0.068, 0.033], scatters: [0.0016, 0.0042, 0.0062], bed: [0.3, 0.25, 0.17], foams: 4.5,
+    absorbs: [0.36, 0.068, 0.033],
+    scatters: [0.0016, 0.0042, 0.0062],
+    bed: [0.3, 0.25, 0.17],
+    foams: 4.5,
   },
   /** River water with peat and fine silt. */
   estuary: {
-    ...earth, density: 1005, freezes: 273.1,
-    absorbs: [0.62, 0.42, 0.72], scatters: [0.034, 0.031, 0.017], bed: [0.092, 0.068, 0.04], foams: 3,
+    ...earth,
+    density: 1005,
+    freezes: 273.1,
+    absorbs: [0.62, 0.42, 0.72],
+    scatters: [0.034, 0.031, 0.017],
+    bed: [0.092, 0.068, 0.04],
+    foams: 3,
   },
   /** Titan: dark, thin and light liquid under thick air and weak gravity. */
   methane: {
-    gravity: 1.352, density: 540, air: 5.4, tension: 0.018, index: 1.27, freezes: 90.7,
-    absorbs: [0.09, 0.16, 0.34], scatters: [0.0011, 0.0008, 0.0004], bed: [0.05, 0.032, 0.016], foams: 0.8,
+    gravity: 1.352,
+    density: 540,
+    air: 5.4,
+    tension: 0.018,
+    index: 1.27,
+    freezes: 90.7,
+    absorbs: [0.09, 0.16, 0.34],
+    scatters: [0.0011, 0.0008, 0.0004],
+    bed: [0.05, 0.032, 0.016],
+    foams: 0.8,
   },
 } satisfies Record<string, Sea>
 
 /** Angular frequency of a deep wave of wave number k, capillary range included. */
-export const frequency = (s: Sea, k: number) => Math.sqrt(s.gravity * k + (s.tension / s.density) * k ** 3)
+export const frequency = (s: Sea, k: number) =>
+  Math.sqrt(s.gravity * k + (s.tension / s.density) * k ** 3)
 
 /** Wind that would raise the same sea on Earth. The push of the air grows with
  * its density, the resistance with the weight of the liquid. */

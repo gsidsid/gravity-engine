@@ -35,26 +35,29 @@ export function surveyCoast(
         time[k] = 0
         continue
       }
+      // Over an even slope the last stretch takes twice as long as at the speed
+      // of its deep end.
       const reach = (q: number, h: number) => {
-        if (depth[q] <= 0) time[k] = Math.min(time[k], (h * d) / (d - depth[q]) / speed(d * 0.5))
+        if (depth[q] <= 0) time[k] = Math.min(time[k], (h * d) / (d - depth[q]) / speed(d * 0.25))
       }
       if (i) reach(k - 1, gap(east, i - 1))
       if (i < n - 1) reach(k + 1, gap(east, i))
       if (j) reach(k - n, gap(south, j - 1))
       if (j < n - 1) reach(k + n, gap(south, j))
     }
+  const landing = time.map((t) => (t < 1e6 ? 1 : 0))
   // Travel time by fast sweeping (Zhao 2005) on the uneven grid.
   const relax = (i: number, j: number) => {
     const k = j * n + i
-    if (depth[k] <= 0) return
+    if (landing[k]) return
     let a = 1e6,
       ha = 1,
       b = 1e6,
       hb = 1
-    if (i && time[k - 1] < a) (a = time[k - 1]), (ha = gap(east, i - 1))
-    if (i < n - 1 && time[k + 1] < a) (a = time[k + 1]), (ha = gap(east, i))
-    if (j && time[k - n] < b) (b = time[k - n]), (hb = gap(south, j - 1))
-    if (j < n - 1 && time[k + n] < b) (b = time[k + n]), (hb = gap(south, j))
+    if (i && time[k - 1] < a) ((a = time[k - 1]), (ha = gap(east, i - 1)))
+    if (i < n - 1 && time[k + 1] < a) ((a = time[k + 1]), (ha = gap(east, i)))
+    if (j && time[k - n] < b) ((b = time[k - n]), (hb = gap(south, j - 1)))
+    if (j < n - 1 && time[k + n] < b) ((b = time[k + n]), (hb = gap(south, j)))
     const s = 1 / speed(depth[k])
     let t = Math.min(a + ha * s, b + hb * s)
     const p = 1 / (ha * ha),
@@ -68,7 +71,12 @@ export function surveyCoast(
     if (t < time[k]) time[k] = t
   }
   for (let pass = 0; pass < 2; pass++)
-    for (const [x, z] of [[1, 1], [-1, 1], [-1, -1], [1, -1]])
+    for (const [x, z] of [
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+      [1, -1],
+    ])
       for (let j = z > 0 ? 0 : n - 1; j >= 0 && j < n; j += z)
         for (let i = x > 0 ? 0 : n - 1; i >= 0 && i < n; i += x) relax(i, j)
   // Diffraction rounds the creases where two fronts meet.
@@ -93,7 +101,8 @@ export function surveyCoast(
       while (k < n - 2 && axis[k + 1] < x) k++
       out[i] = k
     }
-    return (x: number) => (x <= axis[0] || x >= axis[n - 1] ? -1 : out[Math.floor(((x - axis[0]) / width) * m)])
+    return (x: number) =>
+      x <= axis[0] || x >= axis[n - 1] ? -1 : out[Math.floor(((x - axis[0]) / width) * m)]
   }
   const column = table(east),
     row = table(south)
@@ -140,8 +149,7 @@ export function surveyCoast(
       let f = 0,
         c = 0
       for (let y = t; y <= b; y++)
-        for (let x = w; x <= e; x++)
-          if (depth[y * n + x] > 0) (f += fetch[y * n + x]), c++
+        for (let x = w; x <= e; x++) if (depth[y * n + x] > 0) ((f += fetch[y * n + x]), c++)
       cells[4 * k + 3] = c ? f / c : 0
     }
   return { rows: n, cells }
