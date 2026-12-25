@@ -13,15 +13,24 @@ use gravity_transport::{
     server::{self, Listeners, Settings},
 };
 use gravity_universe::{
-    DOMAIN, EPOCH,
+    DOMAIN, EPOCH, orbit,
     physical::{Combined, PHYSICAL_RULES},
     pilot,
 };
-use std::{collections::BTreeSet, time::Duration};
+use prost::Message;
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 
 const FLEET: u64 = 8;
 const DOCKING: [u64; 2] = [17, 18];
+/// A pilot sees the ten nearest craft. Craft 1 and the hidden one are always among them.
 const BYSTANDER: u64 = 19;
 /// Near the fight, and without a beacon nobody can see it.
 const HIDDEN: u64 = 21;
@@ -29,8 +38,12 @@ const SHIPS: u32 = 21;
 
 /// Two fleets fly at one point, meet there after `meet_s`, and burn away again. Their
 /// hulls have boxes that do not line up, which makes the fight far too heavy for a tick.
-/// They fly loosely, because the solver holds craft that are within a few metres.
 fn world(meet_s: f64) -> Result<Domain<Physical>> {
+    build(meet_s, false)
+}
+/// If the first fleet is `pressed`, its craft wait in a row and touch from the start, because
+/// the outer two push inward. That alone fits in a tick.
+fn build(meet_s: f64, pressed: bool) -> Result<Domain<Physical>> {
     let base = fixture(EPOCH, SHIPS, 0, 32, Access::SharedService).map_err(anyhow::Error::msg)?;
     let origin = base.reference.orbit;
     let (mut fleet, mut hardware) = (base.fleet, base.definitions);
@@ -53,28 +66,52 @@ fn world(meet_s: f64) -> Result<Domain<Physical>> {
                 let side = if id <= FLEET { -1. } else { 1. };
                 let k = (id - 1) % FLEET;
                 let place = Vector::new((k % 2) as f64 - 0.5, 0., (k / 2) as f64 - 1.5) * 12.;
-                rigs.get_mut(&id).unwrap().spin = Vector::new(0.1, 0.2, 0.3) * (k + 1) as f64;
                 let away = Vector::y() * side;
-                let burn = Burn {
-                    id: "away".into(),
-                    start_us: EPOCH + (meet_s * 1e6) as i64 + 500_000,
-                    duration_us: 6_000_000,
+                let part = EPOCH + (meet_s * 1e6) as i64 + 500_000;
+                let burn = |id: &str, axis, throttle_ppm, start_us, until_us| Burn {
+                    id: id.into(),
+                    start_us,
+                    duration_us: until_us - start_us,
                     reserve_mg: 0,
-                    power: Power {
-                        axis: away,
-                        throttle_ppm: 1_000_000,
-                    },
+                    power: Power { axis, throttle_ppm },
                 };
+                let mut legs = vec![];
+                let row = k as f64 - 3.5;
+                let waits = pressed && side < 0.;
+                if waits && row.abs() > 3. {
+                    let inward = Vector::y() * -row.signum();
+                    legs.push(burn(
+                        "press",
+                        inward,
+                        100_000,
+                        EPOCH + 100_000,
+                        part - 100_000,
+                    ));
+                }
+                legs.push(burn("away", away, 1_000_000, part, part + 6_000_000));
                 let plan = Plan {
                     id: "home".into(),
-                    legs: [burn].into(),
+                    legs: legs.into(),
                 };
                 v.arm(plan, EPOCH + 1).map_err(anyhow::Error::msg)?;
-                (place + away * 25. * meet_s, away * -25. - place * (0.9 / meet_s))
+                if waits {
+                    (Vector::y() * (row * 0.505), Vector::zeros())
+                } else if pressed {
+                    // One after the other, in formation.
+                    let place = Vector::new((k % 3) as f64 * 0.4, k as f64 * 3., 0.1);
+                    (place + away * 50. * meet_s, away * -50.)
+                } else {
+                    rigs.get_mut(&id).unwrap().spin = Vector::new(0.1, 0.2, 0.3) * (k + 1) as f64;
+                    (
+                        place + away * 25. * meet_s,
+                        away * -25. - place * (0.9 / meet_s),
+                    )
+                }
             }
             17 => (Vector::z() * 3_000., Vector::zeros()),
             18 => (Vector::new(0., 4., 3_000.), Vector::y() * -0.5),
-            HIDDEN => (Vector::z() * -600., Vector::zeros()),
+            BYSTANDER => (Vector::y() * -1_500., Vector::zeros()),
+            HIDDEN => (Vector::new(400., -800., 0.), Vector::zeros()),
             _ => continue,
         };
         v.set_motion(origin.r_m + at, origin.v_m_s + speed)
@@ -90,9 +127,9 @@ struct Server {
     operator: u16,
     run: JoinHandle<Result<()>>,
 }
-async fn open(pool: &Pool, universe: &str, meet_s: f64) -> Result<Server> {
+async fn open(pool: &Pool, universe: &str, start: Domain<Physical>) -> Result<Server> {
     let key = Key::new(universe, DOMAIN)?;
-    let journal = Journal::acquire(pool.clone(), key, PHYSICAL_RULES, world(meet_s)?).await?;
+    let journal = Journal::acquire(pool.clone(), key, PHYSICAL_RULES, start).await?;
     let listeners = Listeners {
         pilots: TcpListener::bind("127.0.0.1:0").await?,
         operator: Some(TcpListener::bind("127.0.0.1:0").await?),
@@ -232,7 +269,7 @@ async fn whole(pool: &Pool, universe: &str, seen: &Watched, meet_s: f64) -> Resu
 async fn a_heavy_fight_slows_only_itself_and_comes_back() -> Result<()> {
     const NAME: &str = "planner";
     let pool = gravity_store::connect().await?;
-    let server = open(&pool, NAME, 6.).await?;
+    let server = open(&pool, NAME, world(6.)?).await?;
     let mut hidden = enter(server.port, NAME, HIDDEN).await?;
     let mut bystander = enter(server.port, NAME, BYSTANDER).await?;
     let mut fighter = enter(server.port, NAME, 1).await?;
@@ -287,7 +324,7 @@ async fn a_heavy_fight_slows_only_itself_and_comes_back() -> Result<()> {
 async fn a_restart_in_the_fight_changes_nothing() -> Result<()> {
     const NAME: &str = "planner-restart";
     let pool = gravity_store::connect().await?;
-    let server = open(&pool, NAME, 6.).await?;
+    let server = open(&pool, NAME, world(6.)?).await?;
     let mut seen = Watched::default();
     // The fight is on when its clock has fallen behind.
     let fighting = |s: &Watched, open| open > 0 && s.together == 16 && s.behind_s > 1.;
@@ -295,10 +332,92 @@ async fn a_restart_in_the_fight_changes_nothing() -> Result<()> {
     stop(server).await;
     let open_then = gravity_store::regions(&pool, NAME).await?;
     ensure!(!open_then.is_empty(), "the fight was over");
-    let server = open(&pool, NAME, 6.).await?;
+    let server = open(&pool, NAME, world(6.)?).await?;
     follow(&pool, NAME, &mut seen, |_, open| open == 0).await?;
     tokio::time::sleep(Duration::from_secs(3)).await;
     stop(server).await;
+    check(&seen)?;
+    whole(&pool, NAME, &seen, 6.).await
+}
+
+/// Follows one craft in the updates of a pilot until `stop`. Returns the largest step that
+/// its own speeds don't explain, in metres, before the others arrive and in all, and the
+/// number of steps.
+async fn jumps(mut c: Client, key: String, stop: Arc<AtomicBool>) -> Result<([f64; 2], usize)> {
+    let point = |v: Option<gravity_universe::flight::v1::Vec3>| {
+        let v = v.context("no vector")?;
+        anyhow::Ok(Vector::new(
+            v.x.context("no x")?,
+            v.y.context("no y")?,
+            v.z.context("no z")?,
+        ))
+    };
+    let mut last: Option<(i64, Vector, Vector)> = None;
+    let (mut worst, mut steps) = ([0f64; 2], 0);
+    while !stop.load(Relaxed) {
+        c.update().await?;
+        let Some(p) = c.replica.visible.get(&key) else {
+            ensure!(last.is_none(), "{key} vanished");
+            continue;
+        };
+        let data = p.data.as_slice();
+        let (at, r, v) = if key == "ship" {
+            let own = orbit::v1::OwnShip::decode(data)?;
+            (own.observed_us, own.position_m, own.velocity_m_s)
+        } else {
+            let seen = orbit::v1::Measurement::decode(data)?;
+            (seen.observed_us, seen.position_m, seen.velocity_m_s)
+        };
+        let now = (at, point(r)?, point(v)?);
+        if last.is_some_and(|l| l.0 == at) {
+            continue;
+        }
+        if let Some((at, r, v)) = last.replace(now) {
+            let dt = (now.0 - at) as f64 / 1e6;
+            let step = (now.1 - r - (v + now.2) * 0.5 * dt).norm();
+            worst[1] = worst[1].max(step);
+            if now.0 < EPOCH + 5_500_000 {
+                worst[0] = worst[0].max(step);
+            }
+            steps += 1;
+        }
+    }
+    Ok((worst, steps))
+}
+/// Its first ships touch in the sky from the start. Only the others make it expensive.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn a_fight_leaves_while_it_goes_on_and_nobody_jumps() -> Result<()> {
+    const NAME: &str = "planner-contact";
+    let pool = gravity_store::connect().await?;
+    let start = build(6., true)?;
+    let handle = start.model.fleet.scopes[&(BYSTANDER as u32)].iter();
+    let mut handle = handle.filter(|(id, _)| id.0 == 1);
+    let contact = format!("contact.{}", handle.next().context("no handle")?.1.0);
+    let server = open(&pool, NAME, start).await?;
+    let fighter = enter(server.port, NAME, 1).await?;
+    let watcher = enter(server.port, NAME, BYSTANDER).await?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let own = tokio::spawn(jumps(fighter, "ship".into(), stop.clone()));
+    let seen_by = tokio::spawn(jumps(watcher, contact, stop.clone()));
+    let mut seen = Watched::default();
+    follow(&pool, NAME, &mut seen, |s, _| s.together > 0).await?;
+    // The solver went with them. A new one would have had to take them in.
+    let region = seen.regions.first().context("no region")?;
+    let key = Key::new(NAME, region)?;
+    let (near, _) = gravity_store::inspect::<Physical>(&pool, &key, PHYSICAL_RULES, false).await?;
+    let solver = (near.model.active_count(), near.model.promotions);
+    ensure!(solver == (16, 0), "{solver:?} at tick {}", near.tick);
+    follow(&pool, NAME, &mut seen, |s, _| s.behind_s > 1.).await?;
+    stop.store(true, Relaxed);
+    let (own, other) = (own.await??, seen_by.await??);
+    println!("largest unexplained step: own {own:?}, seen {other:?}");
+    ensure!(own.1 > 10 && other.1 > 10, "too few steps");
+    let calm = own.0[0] < 0.05 && other.0[0] < 0.05;
+    ensure!(calm && own.0[1] < 5. && other.0[1] < 5., "a craft jumped");
+    follow(&pool, NAME, &mut seen, |_, open| open == 0).await?;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    self::stop(server).await;
     check(&seen)?;
     whole(&pool, NAME, &seen, 6.).await
 }

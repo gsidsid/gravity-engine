@@ -228,7 +228,6 @@ fn stone(id: u64, r_m: Vec3, v_m_s: Vec3) -> Craft {
         thrust_m_s2: 0.,
         rim_m_s: 0.,
         held: false,
-        awake: false,
         grounded: false,
         parts: 8,
         shapes: 8,
@@ -481,6 +480,10 @@ fn a_group_leaves_the_sky_only_if_it_would_not_fit() {
     // It also leaves while it touches, as a whole.
     let begun = pack(&[3, 4, 5], &[4, 5], 20_000., 40_000.);
     let slow = load(1..=6, 25_000.);
+    // Some touch gently while others come fast, which the measured time doesn't show yet.
+    let calm = pack(&[3, 4, 5], &[3, 4, 5], 40_000., 40_000.);
+    let early = first(&load(1..=6, 3_000.), &[], &[calm]);
+    assert_eq!(early, [split(&[3, 4, 5], None)]);
     let both = [docking, begun];
     assert_eq!(first(&slow, &[], &both), [split(&[3, 4, 5], None)]);
 }

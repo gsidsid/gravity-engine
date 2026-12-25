@@ -58,8 +58,6 @@ pub struct Craft {
     pub rim_m_s: f64,
     /// It touches another, so it can only leave with all that touch, for a new region.
     pub held: bool,
-    /// The contact solver computes it, which takes time also when nobody touches.
-    pub awake: bool,
     /// It rests on the primary, out of reach of any contact.
     pub grounded: bool,
     pub parts: usize,
@@ -121,7 +119,6 @@ impl Physical {
                 thrust_m_s2,
                 rim_m_s: rig.spin.norm() * radius_m,
                 held: held.contains(&id),
-                awake: self.is_active(id),
                 grounded: self.is_grounded(id),
                 parts: rig.cells.len(),
                 shapes,
@@ -478,8 +475,8 @@ fn group(craft: &[Craft], cluster: &Cluster) -> Group {
     ids.sort_unstable();
     held.sort_unstable();
     let base = craft.iter().map(idle).sum::<f64>();
-    let awake = || craft.iter().filter(|c| c.awake);
-    let now_us = base + awake().map(meets).sum::<f64>() + pile(awake().count());
+    let some = craft.iter().filter(|c| c.held).map(meets).sum::<f64>();
+    let now_us = base + some + pile(held.len());
     let touching_us = if craft.len() > 1 {
         base + craft.iter().map(meets).sum::<f64>() + pile(craft.len())
     } else {
@@ -635,8 +632,13 @@ pub fn decide(
         }
     }
     let cost = |g: &Group| g.touching_us * next.scale;
-    let more = |g: &&Group| (g.touching_us - g.now_us).max(0.) * next.scale;
-    let mut sum = sky.tick_us + above.iter().map(more).sum::<f64>();
+    // What the measured time already has of it. It can't have more than there is, also when
+    // a contact that is cheap so far is about to become a fast one.
+    let had = above
+        .iter()
+        .map(|g| g.now_us.min(g.touching_us) * next.scale);
+    let had = had.sum::<f64>().min(sky.tick_us);
+    let mut sum = sky.tick_us - had + above.iter().map(|g| cost(g)).sum::<f64>();
     above.retain(|g| g.ids.len() > 1);
     above.sort_by(|a, b| b.touching_us.total_cmp(&a.touching_us));
     let mut fresh = Vec::<(f64, Vec<u64>)>::new();
