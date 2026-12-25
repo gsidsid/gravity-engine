@@ -92,6 +92,21 @@ fn join(a: &(Pose, Vec3), b: &(Pose, Vec3)) -> Option<(Pose, Vec3)> {
     let center = a.0 * Point::from(shift);
     Some((Pose::from_parts(center.coords.into(), a.0.rotation), half))
 }
+/// Equal in every bit.
+fn same(a: &Thermal, b: &Thermal) -> bool {
+    let bits = |t: &Thermal| {
+        [
+            t.skin_k,
+            t.core_k,
+            t.skin_j_k,
+            t.core_j_k,
+            t.conductance_w_k,
+            t.radiating_m2,
+        ]
+        .map(f64::to_bits)
+    };
+    bits(a) == bits(b)
+}
 impl Hardware {
     pub fn install(&self, hardware: u64, hold: bool) -> Result<Rig, String> {
         self.validate()?;
@@ -319,15 +334,32 @@ impl Rig {
             failure = Some("POWER_LOST");
         }
         let each = dissipated / self.cells.len() as f64;
+        // Most parts of a cool ship are in exactly the same state and get the same
+        // heat, so the result of one is the result of the next.
+        let mut last: Option<(Thermal, f64, bool, Thermal, i64)> = None;
         for (index, cell) in self.cells.iter_mut().enumerate() {
             let power = each + def.engine_heat_fraction[index] * def.engine_heat_w_per_n * thrust_n;
-            let mut left = us;
             let limited = !self.failed && !spent(index);
+            if let Some((before, heat, limit, after, dt)) = last
+                && limit == limited
+                && heat.to_bits() == power.to_bits()
+                && same(&before, cell)
+            {
+                *cell = after;
+                if dt >= 0 {
+                    burnt.push(index);
+                }
+                continue;
+            }
+            let before = *cell;
+            let mut crossed = -1;
+            let mut left = us;
             if limited && let Some(dt) = cell.advance(us, power, def.failure_k)? {
                 if dt < us && dt > 0 {
                     return Err("unresolved interior heat crossing".into());
                 }
                 burnt.push(index);
+                crossed = dt;
                 left -= dt;
             } else if limited {
                 left = 0
@@ -335,6 +367,7 @@ impl Rig {
             if left > 0 && cell.advance(left, power, 1e9)?.is_some() {
                 return Err("heat domain".into());
             }
+            last = Some((before, power, limited, *cell, crossed));
         }
         Ok(failure)
     }
