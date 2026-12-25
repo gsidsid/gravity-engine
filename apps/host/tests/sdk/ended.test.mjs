@@ -10,6 +10,8 @@ const sdk = new URL('../../sdk/', import.meta.url)
 const ts = createRequire(new URL('channel.ts', sdk))('typescript')
 const receiver = `export default async () => {}
 export class Receiver {
+  static foresees() { return ['stub.1'] }
+  welcome() {}
   receive(bytes) { this.bytes = bytes; return new Uint8Array() }
   take() { return this.bytes }
   invalidate() {}
