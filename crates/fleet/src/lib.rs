@@ -145,6 +145,15 @@ impl Fleet {
             .find_map(|(id, s)| (s.owner == actor).then_some(*id))
     }
     pub fn observe(&self, actor: Actor, subject: u64) -> Result<Observation, String> {
+        self.observe_up_to(actor, subject, 10)
+    }
+    /// The nearest `cap` contacts, at most 1024.
+    pub fn observe_up_to(
+        &self,
+        actor: Actor,
+        subject: u64,
+        cap: usize,
+    ) -> Result<Observation, String> {
         let s = self
             .ships
             .get(&subject)
@@ -188,7 +197,7 @@ impl Fleet {
                 center_m: Vector::zeros(),
                 radius_m: self.primary_radius_m,
             }],
-            10,
+            cap,
         )?;
         let contacts = view
             .hits

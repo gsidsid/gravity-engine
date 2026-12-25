@@ -65,13 +65,12 @@ Start with the [README](README.md) or the [module map](docs/README.md).
 ### Not tested
 
 - **Long running.** The long soak test and the test with players joining and leaving were deferred. The longest complete runs are two of 30 minutes with 32 scripted pilots, and both replayed in full. Eight other attempts stopped early, often while the computer was busy. Seven exceeded the server's 500 ms lag limit and one lost a connection. The cause was not confirmed. Both 30-minute runs used an earlier version of the server. On the same busy Mac, later multiplayer tests also stopped at this limit or lost their connection.
-- **Containers and upgrades on a host.** The server package has not been run in a container yet. The development Mac could not run one, so a GitHub check will be the first try. Nobody has run the upgrade commands for Docker Compose or systemd in the [deployment guide](docs/deploy.md).
+- **Upgrades on a host.** Nobody has run the upgrade commands for Docker Compose or systemd in the [deployment guide](docs/deploy.md). The container package itself passed its GitHub check on Linux: serve, restart, back up and restore a small world.
 - **Hosted databases.** No PostgreSQL provider has been tried. TLS and restricted roles were tested with PostgreSQL 16 on one Mac.
-- **GitHub.** No workflow has run there yet, including the weekly dependency check and the engine checks.
 - **Other browsers.** The sandbox has only been tested in Chrome on one Mac. Screen readers and Windows high contrast have not been tried.
-- **Sandbox on GitHub.** The browser flight check needs a graphics card, so it is a separate Mac workflow and no check that runs on pull requests covers it yet. It has only run on the development Mac.
-- **Other computers.** Recorded results come from one Apple silicon Mac. Linux is an intended target, but no recorded run covers it.
-- **Public servers.** No test has run the server on a public address or behind a real TLS proxy.
+- **Sandbox on GitHub.** The browser flight check needs a graphics card, so it is a separate Mac workflow. It passed there on 0.1.0, but it does not run on pull requests.
+- **Other computers.** The results recorded in this repository come from one Apple silicon Mac. The engine, client, server and database checks also passed on GitHub's Ubuntu 24.04 machines. Windows has not been tried.
+- **Public servers.** No test has run the server on a public address or with a certificate from a public authority.
 - **Capacity.** Nothing here shows how many players a server can hold or how it behaves over the internet.
 - **Drawing speed.** Frame rate, graphics memory and load time have not been measured on a quiet computer. Only the size of the web files is checked: 9.2 MiB compressed for the whole client. The orbital lab can draw with WebGPU (`?graphics=webgpu`), checked against WebGL 2 in one browser on one Mac. WebGL 2 is the default, and the sandbox uses only that.
 - **Edit speed.** Data, Rust and server changes have not been timed in a large project.
