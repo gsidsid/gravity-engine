@@ -306,16 +306,21 @@ uniform float fogDensity,view;
 // Light lost and gained between the lens and a surface. Haze thins with
 // height, so a summit stays clearer than the valley floor below it. Blue is
 // scattered out first, and haze near the sun glows.
+// Share of light lost per km near the ground. In rain, snow and fog a dark
+// object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
+// air keeps the thinner haze that the views were drawn with.
+float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
   float top=max(0.,(eye.y-airMass.w)*.00074),foot=max(0.,(P.y-airMass.w)*.00074);
   float dh=foot-top;
   float thin=abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh;
-  float depth=km*(.022+(.05+1.35/airMass.z+.09*airMass.y)*thin)*airMass.x;
+  float depth=km*(.022+(.05+murk()+.09*airMass.y)*thin)*airMass.x;
   vec3 left=exp(-depth*vec3(.72,.96,1.38));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
-  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+.05*pow(toward,6.)+.07*pow(toward,40.));
+  // Clouds that rain or snow hide the sun and with it the bright air around it.
+  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
   return light*left+glow*(1.-left);
 }
 vec3 lobe(vec3 f0,float rough,float nv){
@@ -337,7 +342,7 @@ void main(){
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
-    float thick=1.35/airMass.z-.25;
+    float thick=murk()-.25;
     if(kind==0&&far>=.999999&&airMass.x>0.&&thick>0.){
       float lost=1.35*thick*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y);
       light=pack(mix(unpack(adopt(fogTint))*.82+sunLight*.012,unpack(light),exp(-lost)));
@@ -489,12 +494,18 @@ export const shrinkShader =
   `layout(location=0) out vec4 outColor;` +
   response +
   String.raw`
-uniform sampler2D source;
+uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
 vec3 at(vec2 d){
-  vec3 c=textureLod(source,vUV+d*pitch,0.).rgb;
-  if(first>.5){c=unpack(c);c/=1.+.12*luminance(c);}
+  vec2 p=vUV+d*pitch;
+  vec3 c=textureLod(source,p,0.).rgb;
+  if(first>.5){
+    // Glints are held back so that they do not sparkle. A lamp keeps all of
+    // its light, or a floodlight would glare no more than a white wall.
+    c=unpack(c);c/=1.+.12*luminance(c);
+    if(first>1.5){vec3 l=textureLod(lamps,p,0.).rgb;float k=.12*luminance(l);c+=l*k/(1.+k);}
+  }
   return c;
 }
 void main(){
