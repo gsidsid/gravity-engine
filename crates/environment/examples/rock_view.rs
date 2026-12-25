@@ -93,7 +93,7 @@ fn main() {
             let mut open = 0.;
             for (i, r) in [0.12, 0.5, 2., 8.].iter().enumerate() {
                 let r = r * (1f64).max(e * 6.);
-                open += (c.solid(add(p, nb, r), e.max(r * 0.05)).distance / r).clamp(0., 1.) * [0.2, 0.25, 0.3, 0.25][i];
+                open += (c.solid(add(p, nb, r), e.max(r * 0.05)).distance / (r * if f.kind == 0 { 1. } else { 0.55 })).clamp(0., 1.) * [0.2, 0.25, 0.3, 0.25][i];
             }
             let nl = dot(n, sun);
             if nl > 0. && march(&c, add(p, nb, e * 3. + 0.004), sun, e * 2., 400., px * 0.25, 90).is_none() { v = nl }

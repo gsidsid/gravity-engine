@@ -35,8 +35,8 @@ impl Lie for Slope {
 /// Grit of mixed rock: each grain has its own colour.
 fn fold_mix(key: Key, p: P, e: f64) -> f64 {
     let mut sum = 0.;
-    for (i, s) in [0.034, 0.015, 0.007].into_iter().enumerate() {
-        let c = (0..3).fold(child(key, 90 + i as i64), |k, a| child(k, (p[a] / s).floor() as i64));
+    for (i, &s) in [0.034, 0.015, 0.007].iter().enumerate() {
+        let c = (0..3).fold(child(key, 90 + i as i64), |k, a| child(k, ((p[a] + 0.4 * p[(a + 1) % 3] - 0.3 * p[(a + 2) % 3]) / s).floor() as i64));
         sum += 0.35 * (draw(c, 9) - 0.5) * (1. - 2. * e / s).clamp(0., 1.);
     }
     sum
@@ -54,7 +54,7 @@ fn main() {
         Rock { bed_m: 0.35, crack_m: 0.6, hard: 0.15, grain_m: 0.02, dissolves: 0. },
         Rock { bed_m: 3.2, crack_m: 3.6, hard: 0.95, grain_m: 0.04, dissolves: 0.2 },
     ];
-    let tone = [[0.42, 0.33, 0.25], [0.40, 0.375, 0.33], [0.23, 0.215, 0.20], [0.46, 0.37, 0.28]];
+    let tone = [[0.42, 0.33, 0.25], [0.355, 0.335, 0.30], [0.23, 0.215, 0.20], [0.46, 0.37, 0.28]];
     let view = a[4].as_str();
     let kinds = view == "kinds";
     let lie = Slope { key, bare: kinds };
@@ -110,7 +110,7 @@ fn main() {
             let broad = slope((e * 6.).max(0.02), e * 4.);
             let height = p[1] - lie.height(p[0], p[2]);
             let earth = { let g = rough(child(key, 82), p, 0.6, e, 0.7); let m = noise(child(key, 83), [p[0] / 5., 0., p[2] / 5.]); let c = fold_mix(key, p, e); [0.255 * (1. + 0.3 * g + 0.1 * m + c), 0.21 * (1. + 0.3 * g + 0.08 * m + c), 0.165 * (1. + 0.28 * g + c)] };
-            let r = if f.kind == Kind::Soil { earth } else {
+            let r: P = if f.kind == Kind::Soil { let c = field.hidden(&lie, p[0], p[2], e); std::array::from_fn(|i| lerp(earth[i], [0.33, 0.275, 0.215][i], c)) } else {
                 let base = tone[f.rock];
                 let s = skin(f.key, &rocks[f.rock], p, e);
                 let dust = rise(height, 0.4, 0.) * rise(broad[1], 0.1, 0.95) * 0.4;

@@ -41,6 +41,13 @@ fn smin(a: f64, b: f64, r: f64) -> f64 {
     a.min(b) - h * h * 0.25 / r
 }
 
+/// The whole number at or below `x`. Many targets call a function for `floor`.
+#[inline(always)]
+pub fn down(x: f64) -> i64 {
+    let i = x as i64;
+    i - (x < i as f64) as i64
+}
+#[inline(always)]
 fn slope(k: Key, i: i64, j: i64, l: i64, x: f64, y: f64, z: f64) -> f64 {
     let h = mixed(
         k ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15)
@@ -52,9 +59,8 @@ fn slope(k: Key, i: i64, j: i64, l: i64, x: f64, y: f64, z: f64) -> f64 {
 }
 /// Gradient noise in about -1..1, never periodic.
 pub fn noise(k: Key, p: P) -> f64 {
-    let f = [p[0].floor(), p[1].floor(), p[2].floor()];
-    let (i, j, l) = (f[0] as i64, f[1] as i64, f[2] as i64);
-    let (x, y, z) = (p[0] - f[0], p[1] - f[1], p[2] - f[2]);
+    let (i, j, l) = (down(p[0]), down(p[1]), down(p[2]));
+    let (x, y, z) = (p[0] - i as f64, p[1] - j as f64, p[2] - l as f64);
     let e = |t: f64| t * t * t * (t * (t * 6. - 15.) + 10.);
     let (u, v, w) = (e(x), e(y), e(z));
     let g = |a: i64, b: i64, c: i64| slope(k, i + a, j + b, l + c, x - a as f64, y - b as f64, z - c as f64);
