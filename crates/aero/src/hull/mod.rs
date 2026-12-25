@@ -7,6 +7,7 @@
 //!
 //! Table entries are filled when they are first needed. They depend on the
 //! design alone, so a restored or repeated flight reads the same numbers.
+mod hinge;
 mod law;
 mod planform;
 mod solid;
@@ -16,6 +17,7 @@ use gravity_assembly::{Form, Pose};
 use gravity_contact::Wrench;
 use gravity_environment::{Air, Atmosphere, wing::Wing};
 use gravity_spatial::{Motion, Rotation, Vec3};
+pub use hinge::{HINGES, Hinge};
 pub use law::{stagnation, weights};
 use serde::{Deserialize, Serialize};
 use solid::{Solid, Spot, Tile};
@@ -40,6 +42,8 @@ pub struct Block {
     pub form: Option<Form>,
     /// Thin part that carries lift below the speed of sound, as a wing or fin.
     pub lifting: bool,
+    #[serde(default)]
+    pub hinge: Option<Hinge>,
 }
 
 #[derive(Clone, Debug)]
@@ -58,7 +62,9 @@ pub struct Patch {
 struct Piece {
     id: u32,
     solid: Solid,
+    lifting: bool,
     lift: Option<planform::Panel>,
+    hinge: Option<Hinge>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -70,6 +76,9 @@ pub struct Section {
     pub at_m: Vec3,
     pub area_m2: f64,
     pub lifting: bool,
+    /// Place among the hinged parts, when this is one. It has the section
+    /// to itself.
+    pub hinge: Option<usize>,
 }
 
 type Sums = [[f64; 6]; SUMS];
@@ -81,6 +90,8 @@ pub struct Hull {
     sections: Vec<Section>,
     lost: BTreeSet<usize>,
     nodes: Vec<OnceLock<Node>>,
+    /// Tables of the hinged parts, each in the frame that turns with it.
+    turned: Vec<hinge::Table>,
     /// Ends of the box around the craft along its longest axis.
     span: [Vec3; 2],
     /// Force over dynamic pressure that no direction or Mach number exceeds.
@@ -94,6 +105,14 @@ pub struct Loss {
     pub share: [f64; SECTIONS],
     pub bared: Vec<usize>,
     lost: BTreeSet<usize>,
+}
+
+/// What changed on a craft since it was compiled.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Condition<'a> {
+    pub loss: Option<&'a Loss>,
+    /// Angle of each hinged part by ascending part ID. Missing ones are zero.
+    pub turns_rad: &'a [f64],
 }
 
 /// Force and torque of the air in design axes, about the point asked for.
@@ -179,6 +198,11 @@ fn around(flow: Vec3) -> [(usize, f64); 3] {
     }
 }
 
+const NODES: usize = ((2 * STEPS + 1) * (2 * STEPS + 1)) as usize;
+fn empty<T>() -> Vec<OnceLock<T>> {
+    std::iter::repeat_with(OnceLock::new).take(NODES).collect()
+}
+
 fn direction(node: usize) -> Vec3 {
     let n = STEPS;
     let (u, v) = (node as i32 / (2 * n + 1) - n, node as i32 % (2 * n + 1) - n);
@@ -210,7 +234,9 @@ impl Hull {
             pieces.push(Piece {
                 id: p.id,
                 solid,
+                lifting: p.lifting,
                 lift: None,
+                hinge: p.hinge,
             });
         }
         for i in 0..pieces.len() {
@@ -229,6 +255,8 @@ impl Hull {
                 );
             }
         }
+        hinge::check(&pieces)?;
+        planform::join(&mut pieces)?;
         let mut patches = vec![];
         let total: f64 = pieces.iter().map(|p| p.solid.area()).sum();
         // A flat tile is about half a square.
@@ -256,7 +284,7 @@ impl Hull {
             span = [span[0].inf(&p.at_m), span[1].sup(&p.at_m)];
         }
         let sections = divide(&pieces, &mut patches);
-        let width = (2 * STEPS + 1) as usize;
+        let turned = hinge::tables(&pieces, &sections);
         let axis = (span[1] - span[0]).imax();
         let middle = 0.5 * (span[0] + span[1]);
         let ends = [0, 1].map(|i| {
@@ -280,9 +308,8 @@ impl Hull {
             patches,
             sections,
             lost: BTreeSet::new(),
-            nodes: std::iter::repeat_with(OnceLock::new)
-                .take(width * width)
-                .collect(),
+            nodes: empty(),
+            turned,
             span: ends,
         })
     }
@@ -333,6 +360,42 @@ impl Hull {
         }
         out
     }
+    /// Place of a part among the hinged ones.
+    fn place(&self, part: usize) -> Option<usize> {
+        self.pieces[part].hinge?;
+        Some(
+            self.pieces[..part]
+                .iter()
+                .filter(|p| p.hinge.is_some())
+                .count(),
+        )
+    }
+    /// Table entry of a hinged part at one of its stored angles. Fixed parts
+    /// and the other hinged ones shade it from where they rest.
+    fn turned_node(&self, hinge: usize, place: usize, i: usize) -> &[[f32; 6]; SUMS] {
+        let table = &self.turned[hinge];
+        table.nodes[place][i].get_or_init(|| {
+            let h = &table.hinge;
+            let (angle, turn) = (table.angles[place], h.rotation(table.angles[place]));
+            let flow = direction(i);
+            let from = self.sections[table.section].at_m;
+            let mut out = [[0.; 6]; SUMS];
+            for p in &self.patches {
+                if p.part == table.part && self.outside(p, &self.lost) {
+                    let seen = Patch {
+                        at_m: h.moved(p.at_m, angle),
+                        normal: turn * p.normal,
+                        covers: vec![],
+                        ..*p
+                    };
+                    sums_of(p, flow, from, &mut out, || {
+                        self.clear(&seen, turn * flow, &self.lost)
+                    });
+                }
+            }
+            out.map(|row| row.map(|v| v as f32))
+        })
+    }
     fn node(&self, i: usize) -> &Node {
         self.nodes[i].get_or_init(|| {
             let sums = self.direct(direction(i));
@@ -344,7 +407,13 @@ impl Hull {
     /// Fill every table entry now. Returns the number of bytes that it holds.
     pub fn fill(&self) -> usize {
         (0..self.nodes.len())
-            .map(|i| std::mem::size_of_val(&**self.node(i)))
+            .map(|i| {
+                let turned = (0..self.turned.len()).flat_map(|h| (0..3).map(move |k| (h, k)));
+                let more: usize = turned
+                    .map(|(h, k)| std::mem::size_of_val(self.turned_node(h, k, i)))
+                    .sum();
+                std::mem::size_of_val(&**self.node(i)) + more
+            })
             .sum()
     }
 
@@ -377,10 +446,8 @@ impl Hull {
             nodes: vec![],
             ..self
         };
-        let width = (2 * STEPS + 1) as usize;
-        hull.nodes = std::iter::repeat_with(OnceLock::new)
-            .take(width * width)
-            .collect();
+        hull.nodes = empty();
+        hull.turned = hinge::tables(&hull.pieces, &hull.sections);
         let areas = hull.measure();
         for (s, a) in hull.sections.iter_mut().zip(areas) {
             s.area_m2 = a;
@@ -403,13 +470,21 @@ impl Hull {
         velocity: Vec3,
         air: &Air,
         about: Vec3,
-        loss: Option<&Loss>,
+        now: Condition,
     ) -> Reading {
+        let loss = now.loss;
         let speed = velocity.norm();
         if air.density_kg_m3 <= 0. || speed < 1e-9 {
             return Reading::default();
         }
-        let flow = velocity / speed;
+        // Everything below is in the frame that turns with a hinged part.
+        let part = self.sections[section].parts[0];
+        let hinge = self.sections[section]
+            .hinge
+            .and_then(|i| Some((i, self.pieces[part].hinge?)));
+        let angle = hinge.map_or(0., |(i, _)| now.turns_rad.get(i).copied().unwrap_or(0.));
+        let turn = hinge.map_or(Rotation::identity(), |(_, h)| h.rotation(angle));
+        let flow = turn.inverse_transform_vector(&(velocity / speed));
         let mach = speed / air.sound_m_s;
         let q = 0.5 * air.density_kg_m3 * speed * speed;
         let weights = weights(mach, law::knudsen(air.density_kg_m3, self.length_m()));
@@ -420,10 +495,22 @@ impl Hull {
             if part <= 0. || share <= 0. {
                 continue;
             }
-            for (row, w) in self.node(node)[section].iter().zip(weights) {
-                for (a, b) in sum.iter_mut().zip(row) {
-                    *a += part * w * *b as f64;
+            let mut take = |sums: &[[f32; 6]; SUMS], part: f64| {
+                for (row, w) in sums.iter().zip(weights) {
+                    for (a, b) in sum.iter_mut().zip(row) {
+                        *a += part * w * *b as f64;
+                    }
                 }
+            };
+            match hinge {
+                Some((i, _)) => {
+                    for (k, x) in self.turned[i].places(angle) {
+                        if x > 0. {
+                            take(self.turned_node(i, k, node), part * x);
+                        }
+                    }
+                }
+                None => take(&self.node(node)[section], part),
             }
         }
         // A lifting part is a wing at low speed and a set of faces at high speed.
@@ -438,10 +525,11 @@ impl Hull {
             ..Default::default()
         };
         let mut add = |sum: &[f64; 6], scale: f64, at: Vec3| {
-            let force = Vec3::new(sum[0], sum[1], sum[2]) * scale;
+            let force = turn * Vec3::new(sum[0], sum[1], sum[2]) * scale;
+            let at = hinge.map_or(at, |(_, h)| h.moved(at, angle));
             out.load.force_n += force;
             out.load.torque_nm +=
-                Vec3::new(sum[3], sum[4], sum[5]) * scale + (at - about).cross(&force);
+                turn * Vec3::new(sum[3], sum[4], sum[5]) * scale + (at - about).cross(&force);
         };
         add(&sum, q * faces * share, s.at_m);
         for &i in loss.iter().flat_map(|l| &l.bared) {
@@ -488,8 +576,9 @@ impl Hull {
         velocity: Vec3,
         spin: Vec3,
         center: Vec3,
-        loss: Option<&Loss>,
+        now: Condition,
     ) -> Result<Reading, String> {
+        let loss = now.loss;
         let mut out = Reading::default();
         let along = self.span[1] - self.span[0];
         let length = along.norm_squared().max(1e-300);
@@ -519,20 +608,38 @@ impl Hull {
         for (i, s) in self.sections.iter().enumerate() {
             if s.area_m2 > 0. || loss.is_some() {
                 let air = local(s.at_m);
-                take(self.section(i, moving(s.at_m, &air), &air, center, loss));
+                take(self.section(i, moving(s.at_m, &air), &air, center, now));
             }
         }
         for (i, p) in self.pieces.iter().enumerate() {
-            let gone = loss.map_or(&self.lost, |l| &l.lost).contains(&i);
-            let Some(panel) = p.lift.as_ref().filter(|_| !gone) else {
+            let lost = loss.map_or(&self.lost, |l| &l.lost);
+            let Some(panel) = p.lift.as_ref().filter(|_| !lost.contains(&i)) else {
                 continue;
             };
-            let at = panel.wing.offset_m;
+            let angle = |part: usize| {
+                let place = self.place(part);
+                place
+                    .and_then(|i| now.turns_rad.get(i))
+                    .copied()
+                    .unwrap_or(0.)
+            };
+            // A flap turns the flow for the wing ahead of it. Any other hinged
+            // wing turns as a whole.
+            let flap = panel.flap.filter(|f| !lost.contains(f)).map_or(0., &angle);
+            let whole = p.hinge.map(|h| (h, angle(i)));
+            let place = |at: Vec3| whole.map_or(at, |(h, a)| h.moved(at, a));
+            let turn = whole.map_or(Rotation::identity(), |(h, a)| h.rotation(a));
+            let at = place(panel.wing.offset_m);
             let air = local(at);
-            let v = moving(at, &air);
+            let v = turn.inverse_transform_vector(&moving(at, &air));
             let share = law::winged(v.norm() / air.sound_m_s);
             if share > 0. && air.density_kg_m3 > 0. {
-                take(panel.read(&air, v, center, share)?);
+                let (mut r, back) = panel.read(&air, v, flap, share)?;
+                r.load.force_n = turn * r.load.force_n;
+                let back = turn * back;
+                r.load.torque_nm =
+                    (at - center).cross(&r.load.force_n) + (turn * panel.aft_m).cross(&back);
+                take(r);
             }
         }
         Ok(out)
@@ -546,6 +653,7 @@ impl Hull {
         rotation: Rotation,
         spin: Vec3,
         center: Vec3,
+        now: Condition,
     ) -> Result<Reading, String> {
         let at = |p: Vec3| {
             field.sample(
@@ -576,7 +684,7 @@ impl Hull {
             turn(motion.velocity_m_s),
             turn(spin),
             center,
-            None,
+            now,
         )?;
         out.load.force_n = rotation * out.load.force_n;
         out.load.torque_nm = rotation * out.load.torque_nm;
@@ -642,15 +750,18 @@ fn divide(pieces: &[Piece], patches: &mut [Patch]) -> Vec<Section> {
         groups[p.part].area += p.area_m2;
         groups[p.part].at += p.at_m * p.area_m2;
     }
-    let lifts = |g: &Group| pieces[g.parts[0]].lift.is_some();
+    let lifts = |g: &Group| pieces[g.parts[0]].lifting;
+    let hinged = |g: &Group| pieces[g.parts[0]].hinge.is_some();
     // Too many: join the smallest to its nearest neighbour of the same sort.
     while groups.len() > SECTIONS {
         let center = |g: &Group| g.at / g.area.max(1e-300);
-        let mut order: Vec<usize> = (0..groups.len()).collect();
+        let mut order: Vec<usize> = (0..groups.len()).filter(|&i| !hinged(&groups[i])).collect();
         order.sort_by(|&a, &b| groups[a].area.total_cmp(&groups[b].area).then(a.cmp(&b)));
         let pair = order.iter().find_map(|&a| {
             let near = (0..groups.len())
-                .filter(|&b| b != a && lifts(&groups[a]) == lifts(&groups[b]))
+                .filter(|&b| {
+                    b != a && !hinged(&groups[b]) && lifts(&groups[a]) == lifts(&groups[b])
+                })
                 .min_by(|&b, &c| {
                     let far = |i: usize| (center(&groups[i]) - center(&groups[a])).norm_squared();
                     far(b).total_cmp(&far(c)).then(b.cmp(&c))
@@ -667,7 +778,7 @@ fn divide(pieces: &[Piece], patches: &mut [Patch]) -> Vec<Section> {
     // Room left: cut long parts, so that each piece feels its own flow.
     let long = |g: &Group| {
         let b = pieces[g.parts[0]].solid.bounds;
-        if g.parts.len() > 1 || lifts(g) {
+        if g.parts.len() > 1 || lifts(g) || hinged(g) {
             0.
         } else {
             (b[1] - b[0]).amax()
@@ -702,7 +813,11 @@ fn divide(pieces: &[Piece], patches: &mut [Patch]) -> Vec<Section> {
             sections.push(Section {
                 first: pieces[g.parts[0]].id,
                 parts: g.parts.clone(),
-                lifting: pieces[g.parts[0]].lift.is_some(),
+                lifting: pieces[g.parts[0]].lifting,
+                hinge: pieces[g.parts[0]].hinge.map(|_| {
+                    let before = &pieces[..g.parts[0]];
+                    before.iter().filter(|p| p.hinge.is_some()).count()
+                }),
                 ..Default::default()
             });
         }

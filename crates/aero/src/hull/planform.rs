@@ -2,7 +2,10 @@
 //! thickness come from the shape of the part, and the body that it is mounted
 //! on from the parts around it.
 use super::{Piece, Reading, law};
-use gravity_environment::{Air, wing::Wing};
+use gravity_environment::{
+    Air,
+    wing::{Flap, Wing},
+};
 use gravity_spatial::{Motion, Rotation, Vec3};
 use std::f64::consts::PI;
 
@@ -16,6 +19,13 @@ pub(super) struct Panel {
     carry: f64,
     /// Share of the vortices that roll up over the edges of a short wing.
     vortex: f64,
+    /// Hinged part behind this wing that works as its flap.
+    pub flap: Option<usize>,
+    /// From the centre of the wing to that of the lift its flap adds.
+    pub aft_m: Vec3,
+    chord_m: f64,
+    /// Turns the angle about the hinge into the deflection of the wing.
+    sign: f64,
 }
 
 pub(super) fn panel(part: usize, pieces: &[Piece]) -> Result<Panel, String> {
@@ -113,7 +123,71 @@ pub(super) fn panel(part: usize, pieces: &[Piece]) -> Result<Panel, String> {
         wing,
         carry,
         vortex: law::fade(2. - aspect_ratio),
+        flap: None,
+        aft_m: Vec3::zeros(),
+        chord_m: area / span,
+        sign: 1.,
     })
+}
+
+/// Give each hinged lifting part to the wing ahead of it. The strip of that
+/// wing and the part behind it become one wing with a flap, by thin aerofoil
+/// theory. Lift then comes from the whole strip, not only from the flap.
+pub(super) fn join(pieces: &mut [Piece]) -> Result<(), String> {
+    for i in 0..pieces.len() {
+        let (Some(rear), Some(hinge)) = (pieces[i].lift.clone(), pieces[i].hinge) else {
+            continue;
+        };
+        let w = rear.wing;
+        let lead = w.offset_m + w.forward * (0.25 * rear.chord_m);
+        let ahead = [0.02, 0.1].map(|x| lead + w.forward * (x * rear.chord_m + 0.002));
+        let host = (0..pieces.len()).find(|&j| {
+            let p = &pieces[j];
+            p.lift.is_some() && p.hinge.is_none() && ahead.iter().any(|&a| p.solid.contains(a))
+        });
+        let Some(host) = host else { continue };
+        let limit = hinge.travel_rad[0].abs().max(hinge.travel_rad[1]);
+        let Some(front) = &mut pieces[host].lift else {
+            continue;
+        };
+        let along = hinge.axis.dot(&w.forward.cross(&w.normal));
+        if front.flap.is_some() || along.abs() < 0.7 || limit > 1.2 {
+            return Err(format!(
+                "part {} needs a wing of its own ahead of it, a hinge along its span and at most 1.2 rad of travel",
+                pieces[i].id
+            ));
+        }
+        let part = w.area_m2 / (w.area_m2 + front.wing.area_m2);
+        // Angle of the hinge line on the circle of thin aerofoil theory.
+        let turn = (2. * part - 1.).acos();
+        let effectiveness = 1. - (turn - turn.sin()) / PI;
+        let shift = 0.5 * turn.sin() * (1. - turn.cos()) / (2. * PI * effectiveness);
+        let area_m2 = w.area_m2 + front.wing.area_m2;
+        let aspect_ratio = front.wing.aspect_ratio * front.wing.area_m2 / area_m2;
+        let chord_m = area_m2 / (front.wing.area_m2 / front.chord_m);
+        // Aerodynamic centre of the longer chord: a quarter from its front.
+        let back = 0.25 * (chord_m - front.chord_m);
+        front.wing = Wing {
+            offset_m: front.wing.offset_m - front.wing.forward * back,
+            area_m2,
+            aspect_ratio: aspect_ratio.clamp(0.1, 50.),
+            flap: Some(Flap {
+                effectiveness,
+                limit_rad: limit,
+                rate_rad_s: hinge.rate_rad_s,
+                mix: None,
+            }),
+            ..front.wing
+        };
+        // Positive deflection of a wing lifts along its normal.
+        front.sign = along.signum() * front.wing.normal.dot(&w.normal).signum();
+        front.aft_m = -front.wing.forward * (shift * chord_m);
+        front.chord_m = chord_m;
+        front.flap = Some(i);
+        front.wing.validate()?;
+        pieces[i].lift = None;
+    }
+    Ok(())
 }
 
 impl Panel {
@@ -122,24 +196,27 @@ impl Panel {
         let mut most = 0_f64;
         for i in 0..=100 {
             for j in 0..=360 {
-                let (lift, drag, _) =
-                    self.wing
-                        .coefficients((j as f64 * 0.5).to_radians(), 0., i as f64 * 0.03);
-                most = most.max(lift.hypot(drag));
+                let limit = self.wing.flap.map_or(0., |f| f.limit_rad);
+                for flap in [-limit, 0., limit] {
+                    let angle = (j as f64 * 0.5).to_radians();
+                    let (lift, drag, _) = self.wing.coefficients(angle, flap, i as f64 * 0.03);
+                    most = most.max(lift.hypot(drag));
+                }
             }
         }
         // The margin covers what lies between the angles tried.
         (1.05 * most * self.carry + PI * self.vortex) * self.wing.area_m2
     }
 
-    /// Load for a velocity of the wing itself through the air, design axes.
+    /// Load for a velocity of the wing itself through the air, in its axes,
+    /// and the part of the force that its flap adds.
     pub fn read(
         &self,
         air: &Air,
         velocity: Vec3,
-        center: Vec3,
+        flap: f64,
         share: f64,
-    ) -> Result<Reading, String> {
+    ) -> Result<(Reading, Vec3), String> {
         let motion = Motion {
             position_m: Vec3::zeros().into(),
             velocity_m_s: velocity,
@@ -151,25 +228,36 @@ impl Panel {
             until_us: 0,
             ..*air
         };
-        let lift = self
-            .wing
-            .sample_air(still, &motion, Rotation::identity(), Vec3::zeros(), 0.)?;
-        let force = lift.exchange.load.force_n;
-        // The body carries lift only. Drag along the chord stays that of the wing.
-        let up = self.wing.normal * force.dot(&self.wing.normal);
-        // Vortex lift by the suction analogy of Polhamus, square to the wing.
-        let sine = lift.angle_rad.sin();
-        let pressure = lift.exchange.dynamic_pressure_pa * self.wing.area_m2;
-        let rolled = PI * self.vortex * (1. - lift.stall) * sine * sine.abs();
-        let force = force + self.wing.normal * (rolled * pressure);
-        let force = (force + up * ((self.carry - 1.) * (1. - lift.stall))) * share;
+        let force = |deflection: f64| -> Result<_, String> {
+            let turn = Rotation::identity();
+            let lift = self
+                .wing
+                .sample_air(still, &motion, turn, Vec3::zeros(), deflection)?;
+            let force = lift.exchange.load.force_n;
+            // Vortex lift by the suction analogy of Polhamus, square to the wing.
+            let sine = lift.angle_rad.sin();
+            let pressure = lift.exchange.dynamic_pressure_pa * self.wing.area_m2;
+            let rolled = PI * self.vortex * (1. - lift.stall) * sine * sine.abs();
+            let force = force + self.wing.normal * (rolled * pressure);
+            // The body carries lift only. Drag along the chord stays that of the wing.
+            let up = self.wing.normal * force.dot(&self.wing.normal);
+            Ok((
+                lift,
+                (force + up * ((self.carry - 1.) * (1. - lift.stall))) * share,
+            ))
+        };
+        let (lift, total) = force(self.sign * flap)?;
+        let added = if flap == 0. {
+            Vec3::zeros()
+        } else {
+            total - force(0.)?.1
+        };
         let mut out = Reading {
             mach: lift.mach,
             dynamic_pressure_pa: lift.exchange.dynamic_pressure_pa,
             ..Default::default()
         };
-        out.load.force_n = force;
-        out.load.torque_nm = (self.wing.offset_m - center).cross(&force);
-        Ok(out)
+        out.load.force_n = total;
+        Ok((out, added))
     }
 }
