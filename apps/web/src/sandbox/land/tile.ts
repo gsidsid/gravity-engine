@@ -19,6 +19,9 @@ export type TileData = {
   /** 127 on a spur or crater rim, -127 in the bed of a gully. One value per
    * vertex of the grid, for whatever is placed on the ground. */
   crest: Int8Array
+  /** Per vertex: share of the range's full height, how much this is a cliff,
+   * share of the ground under fallen rock, and one unused byte. */
+  shape: Uint8Array
   /** Meadow, forest, riparian, steppe. */
   pasture: Uint8Array
   /** Scrub, desert, snow, stone. */
@@ -84,7 +87,7 @@ export function tileIndices() {
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes.byteLength !== 12 + 20 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
+  if (bytes.byteLength !== 12 + 24 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
   const low = view.getFloat32(4, true),
     high = view.getFloat32(8, true)
   const position = new Float32Array(3 * corners),
@@ -97,6 +100,8 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
     airs = covers + 8 * n
+  // Share of the range's height, scarp face, fallen rock at rest, unused.
+  const shape = bytes.slice(airs + 4 * n, airs + 8 * n)
   for (let j = 0; j < side; j++)
     for (let i = 0; i < side; i++) {
       const k = j * side + i
@@ -136,5 +141,5 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     position[3 * b + 1] -= drop
     for (const channel of [normal, pasture, arid, climate]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return { position, normal, crest, pasture, arid, climate, low: low - drop, high }
+  return { position, normal, crest, shape, pasture, arid, climate, low: low - drop, high }
 }

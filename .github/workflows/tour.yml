@@ -2,7 +2,7 @@
 # views every time. Unpack web-engine into apps/web/src/pkg to try a branch
 # without a Rust toolchain.
 # Never quote the frame times of these machines.
-name: Views
+name: Tour
 on:
   push:
     branches: [work/graphics-next]
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  views:
+  tour:
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -52,12 +52,12 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 14
       - name: Take the views
-        run: cd apps/web && node scripts/views.mjs artifacts/views ${ONLY:+--only "$ONLY"}
+        run: cd apps/web && node scripts/tour.mjs artifacts/tour ${ONLY:+--only "$ONLY"}
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: views
-          path: apps/web/artifacts/views
+          name: tour
+          path: apps/web/artifacts/tour
           if-no-files-found: ignore
           retention-days: 14

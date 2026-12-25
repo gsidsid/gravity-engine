@@ -7,7 +7,7 @@ const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 20 * n),
+  const bytes = new Uint8Array(12 + 24 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -16,6 +16,7 @@ function packed(rise = 1) {
     view.setFloat32(12 + 4 * k, 100 + rise * (k % side), true)
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
+    bytes[12 + 20 * n + 4 * k + 2] = k % 251
   }
   return bytes
 }
@@ -47,6 +48,7 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   for (let k = side * side; k < corners; k++) assert.ok(d.position[3 * k + 1] >= d.low - 1e-3)
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
+  assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
   assert.throws(() => decode(new Uint8Array(12 + 20 * side * side), key, () => 0))
 })
@@ -73,4 +75,30 @@ test('plants stand on the even grid and on the survey beyond it', () => {
   assert.equal(elevation(data, 0, 0), 12)
   assert.equal(elevation(data, 8, 5), 12.5)
   assert.equal(elevation(data, 60, 0), 50)
+})
+
+test('a port world with districts keeps trees off its roads', () => {
+  const axis = Float64Array.of(-20544, 0, 20544)
+  const vertices = Float32Array.from({ length: 36 }, (_, k) => (k % 4 ? 0 : 300))
+  const district = {
+    x: 5000,
+    z: 1500,
+    halfX: 200,
+    halfZ: 200,
+    base: 300,
+    kind: 'cargo',
+    seed: 1,
+    blocks: [],
+  }
+  const site = { theme: 'alpine', seed: 7, port: true, axis, vertices }
+  const count = (districts) => {
+    const woods = woodland({ ...site, districts })
+    let wooded = 0
+    for (let x = 1900; x < 4700; x += 20)
+      for (let z = -2000; z < 3000; z += 20) wooded += woods(x, z, 300, 1, 0.8, 0, 1) > 0
+    return wooded
+  }
+  const free = count([]),
+    served = count([district])
+  assert.ok(served > 0 && served < free)
 })

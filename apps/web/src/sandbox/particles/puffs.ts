@@ -117,7 +117,9 @@ void main(){
   float d=bodyAt(vAt,seed,age,true);
   if(d<=.002)discard;
   float edge=softEdge(vDeep,max(.6,vSize*1.1));
-  float cover=(1.-exp(-d*vState.z*2.6))*smoothstep(0.,1.,edge);
+  // Water is not in the surface guide, so also fade toward the height it rose from.
+  float stands=smoothstep(-.02,.5,vState.w/vSize+vRise);
+  float cover=(1.-exp(-d*vState.z*2.6))*smoothstep(0.,1.,edge)*stands;
   if(cover<.003)discard;
   // Light that reaches this spot has crossed the part of the body toward the
   // sun, and the cloud around it.
@@ -165,7 +167,7 @@ export function createPuffs(scene: Scene) {
   const sky = new Vector3(), tint = new Vector3()
   let turn = 0
 
-  function step(dt: number, air: Airflow) {
+  function step(dt: number, air: Airflow, gravity = 9.81) {
     const [ox, oy, oz] = air.origin
     turn++
     for (let i = live.length - 1; i >= 0; i--) {
@@ -174,6 +176,16 @@ export function createPuffs(scene: Scene) {
       if (p.age >= p.life) {
         live[i] = live[live.length - 1]
         live.pop()
+        continue
+      }
+      if (air.thin) {
+        // Nothing holds dust up in vacuum. Every grain flies its own arc.
+        p.vy -= gravity * dt
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z += p.vz * dt
+        p.size += dt * p.spread
+        if (p.y < p.floor && p.vy < 0) p.life = Math.min(p.life, p.age)
         continue
       }
       // The field changes slowly along a parcel's way, so ask it in turns.
