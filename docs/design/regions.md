@@ -1,0 +1,120 @@
+# Regions with their own clocks
+
+One world has one writer and one clock today, so one slow tick slows everybody. A tick has
+to finish in 16.7 ms. A fight of 16 ships with 32 parts each needed up to 240 ms.
+
+This design splits a world into **regions**. A heavy fight slows only itself, at full
+fidelity. When it ends, its ships return without a jump and without fast-forwarding.
+
+Status: the ideas below were tried on the engine crates. The code on this branch is a first
+version. Read the checks in its commit message before you rely on it.
+
+## Rules
+
+1. A region is one `Domain` with its own thread, clock, hash and saved history. The first
+   region is the **sky**. Its clock is the time of the universe, and every ship that needs
+   no slower clock is in it.
+2. Every region computes the same ticks of 1/60 s. Speed only decides *when* a tick runs. It
+   is never an input of the physics.
+3. Speed follows the measured time of a tick, its commit included. There is no limit by
+   count of ships, parts or players, and no slowest speed. A region whose ticks fit in real
+   time never slows.
+4. Lost time is not given back. A returning ship is carried along its orbit to the time of
+   the universe. Its fuel, heat, power and cooldowns continue where they were.
+5. Regions follow interaction, not place. Watching a fight does not join it.
+6. Nothing enters or leaves a contact in progress. The contact solver restarts at a
+   crossing, which changed the later course by 1.3 to 4.3 m in a test. Apart from contacts
+   the difference was 3e-11 m after a loss of 60 s.
+7. What a region tells outsiders must not reveal hidden ships. Its speed is shown in steps
+   of 5 percent.
+
+## Crossings
+
+A ship moves by a **passage**, in two steps that need no common transaction. A common one
+would make the sky wait for a slow tick.
+
+1. The region it leaves takes it out with `Input::Depart` and, in the same commit, writes a
+   row in `passages` with everything about it.
+2. The region it enters puts it in with `Input::Arrive` and marks the row in the same commit.
+
+So a ship is always in exactly one place, also when the server ends in between. A restart
+finds the open rows and goes on. `audit` checks the rows against both histories.
+
+- `Way` in `crates/coupling` carries positions and directions along an orbit from one time
+  to another. The slower region sets the orbit: `guide: true` means that of the region left.
+- Every time in a ship moves by the difference of the clocks. With no difference, every bit
+  stays the same.
+- Leases go along with the next generation. Controls stamped with the old clock are dropped,
+  and the last one stays in force for the rest of its time.
+- Two regions exchange ships through the sky.
+- A pilot with ships in two regions can get two events with the same number. This is a
+  known limit.
+
+## The server
+
+`crates/transport/src/server/regions.rs` starts and ends regions, one order at a time.
+`Control::{split, merge}` is the way to give such orders. The table `regions` holds the open
+ones, and a restart opens them again at their own times.
+
+A pilot follows their own ship. A client that names the feature `regions.1` gets a second
+`Welcome` on the same connection and starts again from the next frames. Any other client is
+closed with `moved` and joins again.
+
+`Adapter::look` builds the view of a pilot from their own region and the latest states of the
+others. Each of those is continued to the present by its speed, for at most 200 ms, carried
+to the time of the universe along its orbit, and from there to the time of the viewer.
+
+## Speed
+
+`Pace` measures whole passes of the writer. The mean of the last eight, without the longest,
+is the load. The clock goes down to the load quickly and returns slowly, and works lateness
+off over eight ticks. One pause of the host costs no speed. A slow database slows a region
+and no longer stops it.
+
+A new arrival waits only while a tick of the region takes more than half of the 2 s after
+which connections are dropped.
+
+## Links between regions
+
+- **Touch.** Ships that can come into contact share a region, a solver and a clock.
+- **Follow.** An effect that acts one way, such as engine exhaust, does not join regions. The
+  region that is hit may not run ahead of the one with the engine. Its tick N reads the
+  engine's record of tick N-1, so both can compute at once. A record is kept until the
+  slowest follower has passed it. The follower saves the records it used, so its history can
+  be replayed alone.
+
+A launch beside a busy port therefore slows only the ships its jet hits, and only if the
+rocket itself is slow.
+
+## Splitting and merging
+
+A group is a set of ships that can touch each other within the time looked ahead, with
+their speeds, the thrust they have and the fastest piece that can break off. Contact is
+certain only when it is too late to leave, so a group has to leave while it approaches.
+
+- Split a group off when the measured load of its region, plus the estimated cost of the
+  contact, no longer fits in a tick. Scale the estimate by measured over estimated cost so
+  far. A docking that fits stays in the sky.
+- Merge a region back when nothing in it is in contact or about to be.
+- Wait between the two, so that a group on the edge does not go back and forth.
+- To test: a group that is already in contact might leave by copying the whole region, solver
+  included, and removing everybody else from the copy. If the course then stays the same as
+  without the split, rule 6 is needed only for merging.
+
+## Several machines
+
+Passages and the fence of a journal already work between processes that share a database.
+What is missing:
+
+- which machine runs a region, as a row with a deadline that is renewed. When it runs out,
+  another machine takes the region over from its last commit,
+- the published states of regions on other machines, for the views of pilots,
+- the way of a pilot to the machine with their ship.
+
+## Known limits
+
+- One very long tick is a visible freeze at any speed. Damage work has to keep single ticks
+  near 50 ms.
+- The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
+  the middle of the region, the error in orbital energy equals about 65 mm/s.
+- Reinforcements arrive sooner, as a slow fight sees it.
