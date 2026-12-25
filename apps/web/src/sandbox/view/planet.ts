@@ -20,6 +20,44 @@ export type PlanetWeather = {
   map?: BaseTexture
 }
 
+// Skylight on level ground by the height of the sun in degrees, as a share of
+// a clear morning. From measured clear-sky illuminance, down to nautical dusk.
+const skyShare: readonly (readonly [number, number])[] = [
+  [-12, 2e-6],
+  [-6, 5e-4],
+  [-3, 6e-3],
+  [0, 0.11],
+  [2, 0.26],
+  [5, 0.51],
+  [10, 0.85],
+  [12.6, 1],
+]
+/** What the air leaves of daylight, each as a share of a clear day with the
+ * sun well up: `sun` for the direct beam at the ground, `sky` for the light of
+ * the open sky, `beam` for the share of the sun that comes through the clouds. */
+export function daylight(sunUp: number, cloud: number, precipitation: number, sightKm: number) {
+  const turbidity = Math.min(0.48, Math.max(0.004, 3.912 / Math.max(0.3, sightKm) - 0.012))
+  // The path through a curved layer of air, in kilometres of ground density.
+  const path = (e: number, layer: number) => layer / Math.sqrt(e * e + layer / 6371)
+  const loss = (e: number, c: number) => c * path(e, 8) + turbidity * path(e, 1.24)
+  // The disc sinks behind the horizon over half a degree.
+  const seen = Math.min(1, Math.max(0, (sunUp + 0.012) / 0.012))
+  const e = Math.max(0, sunUp)
+  const sun = [0.005802, 0.013558, 0.0331].map((c) => seen * Math.min(1, Math.exp(loss(0.3, c) - loss(e, c)))) as [
+    number,
+    number,
+    number,
+  ]
+  const degrees = (Math.asin(Math.max(-1, Math.min(1, sunUp))) * 180) / Math.PI
+  let i = 1
+  while (i < skyShare.length - 1 && degrees > skyShare[i][0]) i++
+  const [a, u] = skyShare[i - 1],
+    [b, v] = skyShare[i]
+  const t = Math.min(1, Math.max(0, (degrees - a) / (b - a)))
+  const sky = Math.exp(Math.log(u) * (1 - t) + Math.log(v) * t)
+  return { sun, sky, beam: Math.max(0.03, 1 - 0.55 * cloud * cloud - 0.42 * precipitation) }
+}
+
 // Ray / sphere intersection stays in Earth radii, while the ship and port
 // keep metre coordinates. Only the camera-relative sky dome enters the depth buffer.
 const vertexSource = `
@@ -39,7 +77,8 @@ uniform vec3 center, sun, cameraAxis;
 uniform float meridian, phase, mode, grain, height, site;
 uniform vec2 latitude;
 uniform float generated, theme;
-uniform vec3 climate, advection;
+uniform vec3 climate, advection, sunShare;
+uniform float skyShare, tick;
 uniform sampler2D terrain, lights, clouds, noiseMap;
 // Single scattering in exponential molecular and aerosol layers (kilometres).
 // The curvature term bounds the optical column along a near-horizontal ray.
@@ -291,7 +330,7 @@ vec3 surface(vec3 d,float t){
   return mix(mix(soil,sea,water),airHorizon,1.-exp(-t*465.));
 }
 #ifdef WEBGL2
-uniform highp sampler3D cloudVolume;
+uniform highp sampler3D cloudVolume,cloudDetail;
 vec3 weatherFrame(vec3 v){
   vec3 g=geographicFrame(v);
   float a=6.2831853*(meridian+phase-.487);
@@ -364,8 +403,52 @@ vec3 storm(vec3 beneath,vec3 d,float b,float disc,float angle,float orbit){
   return mix(beneath,bank+beneath*trans,orbit*smoothstep(-.009,.025,disc));
 }
 #endif
+// Scene light and the display values that the film stage turns back into it.
+vec3 reveal(vec3 shown){
+  vec3 y=pow(clamp(shown,0.,.97),vec3(2.2));
+  vec3 a=2.51-2.43*y,b=.03-.59*y,c=-.14*y;
+  vec3 x=(-b+sqrt(max(vec3(0.),b*b-4.*a*c)))/(2.*a);
+  return pow(pow(max(x,vec3(0.)),vec3(1./2.2))+3.4*max(shown-.97,vec3(0.)),vec3(2.2));
+}
+vec3 display(vec3 x){
+  x=max(x,vec3(0.));
+  const float top=2.42;    // the light that shows as .97
+  vec3 y=min(x,vec3(top));
+  y=pow(clamp(y*(2.51*y+.03)/(y*(2.43*y+.59)+.14),0.,1.),vec3(1./2.2));
+  return y+max(pow(x,vec3(1./2.2))-1.4945,vec3(0.))/3.4;
+}
+// Sunlight that reaches a height, in the units of the shading stage. From a
+// height the sun sets later, and the last light has crossed the lower air twice.
+vec3 sunAt(float z,float turbidity){
+  float dip=sqrt(max(0.,z)*.000314),e=sun.y+dip;
+  float twice=1.+sat(-sun.y/max(.001,dip));
+  vec3 lost=(rayleigh*column(z,max(0.,sun.y),8.)+turbidity*column(z,max(0.,sun.y),1.24))*twice;
+  // Ozone takes the yellow out of long paths, which leaves dusk pink and blue.
+  lost+=vec3(.00065,.00188,.00009)*15./sqrt(sun.y*sun.y+.0075);
+  // The eye takes the light of a high sun for white.
+  vec3 beam=exp(-lost)*vec3(1.05,1.14,1.3);
+  beam=mix(vec3(dot(beam,vec3(.3,.5,.2))),beam,.8);
+  return 5.6*beam*smoothstep(-.004,.012,e);
+}
+float lobe(float c,float g){return (1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);}
 // The lower edge coincides with the scene fog. Both decks advect in the same
 // east/up/south frame as the aircraft, using simulation time (including pause).
+#ifdef WEBGL2
+// Where a cloud stands. Ground shadows read the same volume, along the sun's
+// ray to 570 m above the base, so the plan of a cloud stays that of its shadow.
+const vec3 deckScale=vec3(.026,.062,.027);
+float standing(vec3 q,float bottom,float cloud,float sheet){
+  float y=bottom+.57+(q.y-bottom-.57)*.35;
+  float bulk=body(vec3(q.x,y,q.z)*deckScale+vec3(.06,.413,.87));
+  float c=sat((bulk+.36*cloud-.29)*1.786);
+  // A broken layer keeps to the neighbourhood of the larger clouds.
+  sheet*=mix(smoothstep(.02,.34,bulk),1.,smoothstep(.72,.95,cloud));
+  return max(c*smoothstep(0.,.2,cloud),sheet);
+}
+float carve(vec3 q,float period,float grain_){
+  return textureLod(cloudDetail,q/period,max(0.,log2(grain_*64./period))).r;
+}
+#endif
 vec3 approach(vec3 d,float angle){
   bool desert=theme>1.5&&theme<2.5;
   bool ice=theme>2.5&&theme<3.5;
@@ -378,11 +461,19 @@ vec3 approach(vec3 d,float angle){
   if(meadow)fog=vec3(.71,.746,.713);
   if(badlands)fog=vec3(.66,.48,.365);
   if(marsh)fog=vec3(.511,.607,.539);
-  if(d.y<=0.)return fog;
   float cloud=sat(climate.x);
   float rain=sat(climate.y);
   float range=max(.3,climate.z);
   float airborne=height*.001;
+  float cosine=dot(d,sun);
+  float turbidity=clamp(3.912/range-.012,.004,.48);
+  float wet=sat(.54*cloud*cloud+.69*rain);
+  // Low sun: the sky keeps its own colours, the haze below it takes the sun's.
+  float low=1.-smoothstep(.06,.2,sun.y);
+  float beside=.5+.5*cosine;
+  vec3 dusk=mix(vec3(.88,.94,1.12),vec3(1.5,.9,.52)*(1.+1.6*pow(beside,6.)),pow(beside,2.)*(1.-wet));
+  vec3 veil=reveal(fog)*skyShare*mix(vec3(1.),dusk,low);
+  if(d.y<=0.)return display(veil*pow(skyShare,-.72*low));
   float e=d.y;
   vec3 zenith=marine?vec3(.067,.275,.476):ice?vec3(.112,.298,.472):
     desert?vec3(.239,.299,.349):vec3(.079,.236,.402);
@@ -393,80 +484,149 @@ vec3 approach(vec3 d,float angle){
   vec3 stormSky=mix(vec3(.425,.48,.509),vec3(.129,.181,.23),rain);
   if(badlands)stormSky*=vec3(1.02,.81,.68);
   if(marsh)stormSky*=vec3(.96,1.,.87);
-  float wet=sat(.54*cloud*cloud+.69*rain);
   float haze=smoothstep(1.,22.,range);
-  vec3 scatter=daylightSky(airborne,e,range,dot(d,sun),sunlight);
-  vec3 sky=mix(mix(zenith,scatter,.41),stormSky,wet);
+  vec3 scatter=daylightSky(airborne,e,range,cosine,sunlight);
+  vec3 sky=mix(mix(zenith,scatter,.41*(1.-low)),stormSky,wet);
   float sunward=exp(-angle*2.);
-  sky+=sunlight*(.42*sunward+.66*exp(-angle*9.))*(1.-wet);
+  vec3 open=reveal(sky)*skyShare;
+  if(low>0.){
+    // Air high above the ground still stands in a whiter sun, so the light
+    // runs from red at the horizon over yellow to blue overhead.
+    vec3 lit=sunAt(airborne+mix(.6,14.,smoothstep(0.,.42,e)),turbidity)*.178;
+    float mass=1.-exp(-(.35+1.9*exp(-e*7.)));
+    vec3 clear=mix(reveal(zenith)*vec3(1.1,1.05,.86)*1.5*skyShare,lit*skyShare*2.1*(.35+1.5*pow(beside,3.)),mass*exp(-e*3.2)*(.15+.85*beside));
+    open=mix(open,mix(clear,open,wet),low);
+  }
+  vec3 disc=sunShare*(1.-wet);
+  vec3 airlight=open;
+  open=reveal(display(open)+sunlight*(.42*sunward+.66*exp(-angle*9.))*disc);
   vec3 origin=vec3(-6371.*center.x,airborne,-6371.*center.z);
   // Thin feathered cloud sheet above the main deck.
   vec2 upper=origin.xz+d.xz*max(0.,9.4-airborne)/max(.049,e)-advection.xz*1.37;
   vec2 iceUV=upper*vec2(.092,.292);
   float strands=fbm(iceUV+1.36*fbm(iceUV*2.8));
-  float cirrus=smoothstep(.492,.798,strands)*(.175+.5*cloud)*(1.-rain);
-  sky=mix(sky,vec3(.868,.9,.921),cirrus*smoothstep(.05,.163,e));
-  sky+=sunlight*(1.-smoothstep(.005,.007,angle))*(1.-wet);
+  float cirrus=smoothstep(.492,.82,strands)*(.13+.3*cloud)*(1.-rain)*(1.-rain);
+  vec3 skylight=reveal(mix(zenith,fog,.6))*skyShare*1.55;
+  vec3 feather=sunAt(9.4,turbidity*.02)*pow(skyShare,.32*low)*(.18+.05*min(3.,lobe(cosine,.6)))+skylight*.7;
+  open=mix(open,feather,cirrus*smoothstep(.05,.163,e));
+  open+=sunlight*4.*(1.-smoothstep(.005,.007,angle))*disc;
+  // Horizon gets broader in marine haze, blowing sand and low visibility.
+  float gradient=1.-exp(-pow(e,1.03)*mix(2.2,6.51,haze));
+  vec3 result=mix(veil,open,gradient);
 #ifdef WEBGL2
-  if(cloud>.01&&e>.025){
+  if(cloud>.01&&e>.02){
     float bottom=(marine?2.38:marsh?1.46:badlands?1.93:3.24)+.85*(1.-cloud)-.48*rain;
     float roof=bottom+1.25+1.95*cloud;
-    float start=max(.0,(bottom-airborne)/max(.025,e));
-    float finish=min(min(64.,start+11.6),(roof-airborne)/e);
-    float stride=max(.0,finish-start)/24.;
-    float t=start+stride*(.37+.26*hash(gl_FragCoord.xy));
-    vec3 path=vec3(.026,.062,.027);
-    vec3 p=(origin-advection+t*d)*path+vec3(.06,.413,.87);
-    vec3 stepP=d*stride*path;
-    vec3 lightDir=sun*path;
+    float deep=roof-bottom;
+    float sheet=smoothstep(.528,.994,cloud)*(.42+.3*rain);
+    float start=max(0.,(bottom-airborne)/e);
+    float finish=min(min(110.,start+46.),(roof-airborne)/e);
+    float stroll=clamp((finish-start)/20.,.22,1.5);
+    // The offset changes every frame, and the frames are averaged.
+    float speck=52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)));
+    float shift=fract(speck+tick*.75487767),second=fract(speck+.41+tick*.56984029);
+    float t=start+stroll*shift;
+    float pixel=max(length(dFdx(d)),length(dFdy(d)));
+    vec3 from=origin-advection;
+    // Direct light once scattered, and two rounds of light that has been
+    // scattered more often: it goes deeper and has lost its direction.
+    vec3 lobes=vec3(min(2.8,.7*lobe(cosine,.76)+.3*lobe(cosine,-.18)),lobe(cosine,.36),1.);
+    lobes*=vec3(.46,.36,.2);
+    vec3 beam=sunAt(bottom+.5*deep,turbidity*.4)*.3183*1.55*pow(skyShare,.32*low);
+    vec3 ahead=normalize(vec3(sun.x,max(sun.y,.05),sun.z));
     float trans=1.;
     vec3 total=vec3(0.);
-    for(int i=0;i<24;i++){
-      float h=sat((airborne+e*t-bottom)/(roof-bottom));
-      float layer=smoothstep(.0,.16,h)*(1.-smoothstep(.49,1.,h));
-      float bank=body(p);
-      if(bank>.005)bank=sat(bank-.18+.23*body(p*3.9)+.16*body(p*10.6))*smoothstep(.0,.23,bank);
-      float stratus=smoothstep(.528,.994,cloud)*(.46+.28*rain+.54*body(p*.47));
-      float density=max(.0,bank+stratus+.68*layer-1.46+.913*cloud)*smoothstep(0.,.18,cloud);
-      if(density>.001){
-        float shade=body(p+lightDir*.43)+.66*body(p+lightDir*1.2)+.65*rain;
-        float beam=exp(-shade*1.6)*(1.-.72*rain);
-        vec3 indirect=mix(vec3(.333,.39,.469),vec3(.194,.234,.282),rain);
-        if(marsh)indirect*=vec3(.87,.96,.81);
-        if(badlands)indirect*=vec3(1.,.78,.58);
-        vec3 light=indirect*(.97+.56*h)+sunlight*(.806+.42*sunward)*(.061+beam);
-        float alpha=1.-exp(-density*min(3.1,stride*2.76));
-        float distanceFog=1.-exp(-t*(.018+.48/range));
-        total+=trans*alpha*mix(light,fog,distanceFog);
-        trans*=1.-alpha;
+    float reach=0.,block=0.;int blank=9;
+    for(int i=0;i<32;i++){
+      if(t>finish||trans<.05)break;
+      vec3 q=from+d*t;
+      q.y=airborne+e*t;
+      float h=sat((q.y-bottom)/deep);
+      float c=standing(q,bottom,cloud,sheet);
+      float walk=(.115+.006*t)*(1.+2.6*(1.-trans));
+      float crown=pow(h,1.5);
+      if(c*1.4-crown<=0.){
+        if(blank<3){blank++;t+=max(walk,stroll*.25);}else{blank=9;t+=stroll;}
+        continue;
       }
-      if(trans<.018)break;
-      p+=stepP;
-      t+=stride;
+      // Step back to where the cloud may begin, then walk it finely.
+      if(blank>8){t=max(start,t-stroll*.85)+walk*second;blank=0;continue;}
+      float grain_=pixel*t;
+      vec3 r=vec3(q.x*.83+q.z*.55,q.y,q.z*.83-q.x*.55);
+      float broad=smoothstep(.38,.84,carve(r,6.9,grain_));
+      float knobs=smoothstep(.3,.88,carve(r+vec3(.3,.7,.1),2.35,grain_));
+      // Billows above, torn shreds along an uneven base.
+      float torn=smoothstep(.2,.03,h);
+      float carved=mix(1.-knobs,knobs*.8,torn);
+      float shape=c*(.42+1.02*broad)-crown-(.46*carved+.2*(1.-broad))*(1.-.5*sheet);
+      float fine=.5;
+      if(shape>-.09&&shape<.3&&trans>.3){
+        fine=carve(r.zxy+.4,.61,grain_);
+        shape+=.26*(mix(fine,1.-fine,torn)-.72);
+      }
+      float hem=.15*(1.-broad)+.035*(1.-knobs);
+      float density=sat(shape*4.2)*smoothstep(hem-.03,hem+.05,h);
+      float alpha=1.-exp(-density*walk*mix(12.,16.,rain));
+      if(alpha>.004){
+        blank=0;
+        // How much cloud lies toward the sun: near relief first, then bulk.
+        // What lies deeper keeps the answer of the part in front of it.
+        if(trans>.35){
+          vec3 a=q+ahead*.17;
+          vec3 ra=vec3(a.x*.83+a.z*.55,a.y,a.z*.83-a.x*.55);
+          float up=ahead.y*.17/deep;
+          float relief=shape+.52*(smoothstep(.3,.88,carve(ra+vec3(.3,.7,.1),2.35,grain_))-knobs)*(1.-2.*torn)-1.5*sqrt(h)*up;
+          block=.26*sat(relief*4.2+.08);
+          float far=.6;
+          for(int j=0;j<2;j++){
+            vec3 s=q+ahead*far;
+            float k=max(0.,(s.y-bottom)/deep);
+            if(k<1.)block+=sat((standing(s,bottom,cloud,sheet)*.95-k*sqrt(k)-.2)*2.8)*far*(j==0?1.:1.5);
+            far*=3.;
+          }
+        }
+        vec3 deepness=exp(-block*8.*vec3(1.,.4,.13));
+        // Light reaches the hollows between the knobs from fewer sides.
+        float hollow=mix(.5,1.,smoothstep(.1,.85,mix(knobs,fine,.3))*(.6+.4*broad));
+        float direct=dot(deepness*lobes,vec3(1.))*mix(hollow,1.,.35)*(1.-.62*rain);
+        // The sky lights a cloud through what lies above the point.
+        float over=max(0.,c*1.2-crown)*(1.-h);
+        float above=hollow*mix(1.,.3+.75*broad,rain)/(1.+over*mix(1.6,3.4,rain));
+        vec3 lum=beam*direct+skylight*above+veil*.14*(1.-h);
+        total+=trans*alpha*lum;
+        reach+=trans*alpha*t;
+        trans*=1.-alpha;
+      }else blank=min(blank+1,8);
+      t+=walk*(blank>2?1.8:1.);
     }
-    sky=mix(sky,total+sky*trans,smoothstep(.036,.19,e));
-    float dusty=badlands?.78:marsh?.87:meadow?.42:.0;
-    sky+=sunlight*dusty*(.36*sunward+.44*exp(-angle*7.))*trans;
+    if(trans<.995){
+      trans=sat((trans-.05)/.95);
+      // Haze lies low, so a ray that climbs soon leaves it behind.
+      float at=reach/max(.01,1.-trans);
+      float path=(turbidity+.012)*(exp(-airborne)-exp(-(airborne+e*at)))/e
+        +.0116*8.*(exp(-airborne/8.)-exp(-(airborne+e*at)/8.))/e;
+      float seen=exp(-path)*smoothstep(.02,.065,e);
+      vec3 between=mix(veil,airlight,.35*gradient);
+      result=result*trans+total*seen+between*(1.-trans)*(1.-seen);
+    }
     // Short haze integration through the shadows below the cloud base.
     // Each segment projects back to the deck along the current solar ray.
     if(start>0.&&sun.y>.035){
-      float span=min(14.,start)/6.;
+      float span=min(14.,start)/4.;
       float shafts=0.;
-      for(int i=0;i<6;i++){
-        float at=(float(i)+.5)*span;
-        vec3 fogPoint=origin+d*at;
+      for(int i=0;i<4;i++){
+        float s=(float(i)+shift)*span;
+        vec3 fogPoint=origin+d*s;
         float castLength=(bottom+.61-fogPoint.y)/sun.y;
-        vec3 samplePoint=(fogPoint+sun*castLength-advection)*path+vec3(.06,.413,.87);
-        float extinction=exp(-fogPoint.y/1.24-at*3.912/range);
-        shafts+=extinction*(.37-body(samplePoint))*span;
+        vec3 samplePoint=(fogPoint+sun*castLength-advection)*deckScale+vec3(.06,.413,.87);
+        shafts+=exp(-fogPoint.y/1.24-s*3.912/range)*(.37-body(samplePoint))*span;
       }
-      sky+=sunlight*shafts*(.055+.16*sunward)*cloud*(1.-rain)*smoothstep(.025,.15,e);
+      result=reveal(display(result)+sunlight*sunShare*shafts*(.055+.16*sunward)*cloud*(1.-rain)*smoothstep(.025,.15,e)*gradient);
     }
   }
 #endif
-  // Horizon gets broader in marine haze, blowing sand and low visibility.
-  float gradient=1.-exp(-pow(e,1.03)*mix(2.2,6.51,haze));
-  return mix(fog,sky,gradient);
+  // The eye opens as the day goes, though not enough to make up for it.
+  return display(result*pow(skyShare,-.72*low));
 }
 void main(){
   vec3 d=normalize(sight);
@@ -607,6 +767,56 @@ function cumulus(scene: Scene) {
   return volume
 }
 
+// Rounded lobes of two sizes, high at their middles, periodic. The clouds are
+// carved with it at several scales. Coarser levels keep far clouds calm.
+function billows(scene: Scene) {
+  const size = 64
+  const field = new Float32Array(size ** 3)
+  let state = 40693
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647
+  for (const [cells, share] of [
+    [8, 0.68],
+    [16, 0.32],
+  ]) {
+    const width = size / cells,
+      reach = Math.ceil(width)
+    const near = new Float32Array(size ** 3).fill(1)
+    for (let c = 0; c < cells ** 3; c++) {
+      const x = ((c % cells) + random()) * width,
+        y = ((Math.floor(c / cells) % cells) + random()) * width,
+        z = (Math.floor(c / cells ** 2) + random()) * width
+      const i0 = Math.round(x),
+        j0 = Math.round(y),
+        k0 = Math.round(z)
+      for (let k = k0 - reach; k <= k0 + reach; k++)
+        for (let j = j0 - reach; j <= j0 + reach; j++) {
+          const row = (((k + size) % size) * size + ((j + size) % size)) * size
+          const flat = (j - y) ** 2 + (k - z) ** 2
+          for (let i = i0 - reach; i <= i0 + reach; i++) {
+            const at = row + ((i + size) % size),
+              d = (flat + (i - x) ** 2) / (width * width)
+            if (d < near[at]) near[at] = d
+          }
+        }
+    }
+    for (let i = 0; i < field.length; i++) field[i] += share * (1 - near[i])
+  }
+  const volume = new RawTexture3D(
+    Uint8Array.from(field, (v) => Math.min(255, Math.max(0, v * 255))),
+    size,
+    size,
+    size,
+    Constants.TEXTUREFORMAT_R,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  volume.name = 'Cloud billows'
+  volume.wrapU = volume.wrapV = volume.wrapR = Texture.WRAP_ADDRESSMODE
+  return volume
+}
+
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -633,8 +843,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'theme',
         'climate',
         'advection',
+        'sunShare',
+        'skyShare',
+        'tick',
       ],
-      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume'],
+      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', 'cloudDetail'],
     },
   )
   shader.backFaceCulling = false
@@ -691,7 +904,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
-  if (engine.version > 1) shader.setTexture('cloudVolume', cumulus(scene))
+  if (engine.version > 1) {
+    // Ground shadows and valley mist take the first volume of this material.
+    shader.setTexture('cloudVolume', cumulus(scene))
+    shader.setTexture('cloudDetail', billows(scene))
+  }
   shader.setFloat('grain', 0.006)
   sky.material = shader
   const themes = { alpine: 1, dune: 2, ice: 3, ocean: 4, meadow: 5, badlands: 6, marsh: 7 }
@@ -699,6 +916,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const originalTerrain = maps.terrain
   const climate = new Vector3()
   const advection = new Vector3()
+  const sunShare = new Vector3()
+  let tick = 0
   return (
     eye: Vector3,
     center: Vector3,
@@ -721,6 +940,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     if (weather) {
       const { wind_m_s: wind, seconds, cloud, precipitation, visibility_m } = weather
       shader.setVector3('climate', climate.set(cloud, precipitation, visibility_m * 0.001))
+      const { sun: beam, sky: open } = daylight(sun.y, cloud, precipitation, visibility_m * 0.001)
+      tick = (tick + 1) % 64
+      shader.setVector3('sunShare', sunShare.set(...beam)).setFloat('skyShare', open).setFloat('tick', tick)
       const travel = weather.transport_m
       shader.setVector3('advection', travel ? advection.set(...travel).scaleInPlace(0.001) : advection.set(...wind).scaleInPlace(seconds*0.001))
     }

@@ -20,6 +20,7 @@ import {lay,paved} from '../particles/ground'
 import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
+import {adaptation} from '../light/haze'
 import {guide} from '../simulation/guidance'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
@@ -427,6 +428,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
     frame.air={sight_m:frame.haze[2]*1000,cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
       sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
+    // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
+    const hour=frame.haze[0]?adaptation(frame.air):undefined
+    frame.shown=hour?.shown??1
+    if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])
     const h=flight?sample.hardware:undefined
     const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
     const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))

@@ -1,5 +1,6 @@
-# Pictures of lamps and windows in fog, rain and snow from fixed cameras, each
-# without and with their light in the air. They say nothing about speed.
+# Pictures of lamps and windows in fog, rain and snow from fixed cameras, from
+# this version and from the last one without their light in the air. They say
+# nothing about speed.
 name: Lamp pictures
 on:
   push:
@@ -47,7 +48,7 @@ jobs:
           retention-days: 3
 
   views:
-    name: ${{ matrix.group }}
+    name: ${{ matrix.group }} ${{ matrix.version }}
     needs: engine
     runs-on: macos-15
     timeout-minutes: 25
@@ -55,8 +56,10 @@ jobs:
       fail-fast: false
       matrix:
         group: [range, frost]
+        version: [before, after]
     env:
       GRAVITY_BROWSER: chromium
+      BEFORE: 3a97c29cce8e21a17d307b64163d946a07f412fd
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,11 +77,16 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
+      - if: matrix.version == 'before'
+        run: |
+          git fetch --depth 1 origin "$BEFORE"
+          rm -rf apps/web/src/sandbox
+          git checkout FETCH_HEAD -- apps/web/src/sandbox
       - run: node apps/web/scripts/views.mjs apps/web/scripts/views/lamps.json ${{ matrix.group }}
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lamps-${{ matrix.group }}
+          name: lamps-${{ matrix.group }}-${{ matrix.version }}
           path: apps/web/artifacts/views
           if-no-files-found: ignore
           retention-days: 7
