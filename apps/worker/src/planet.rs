@@ -473,7 +473,8 @@ const TOP: u8 = 6;
 /// from the same vertices and one ring around them. Little endian: vertex
 /// count, lowest and highest ground, then per channel for all vertices height
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
-/// (8 x u8), and moisture, bare rock, temperature above 200 K, site (4 x u8).
+/// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), and
+/// share of the range's height, scarp face, fallen rock, zero (4 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
         return Err("invalid ground tile".into());
@@ -499,7 +500,7 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
         }
     }
     let count = ((TILE + 1) * (TILE + 1)) as usize;
-    let mut out = Vec::with_capacity(12 + count * 20);
+    let mut out = Vec::with_capacity(12 + count * 24);
     let inner =
         || (1..=TILE as usize + 1).flat_map(|j| (1..=TILE as usize + 1).map(move |i| j * row + i));
     let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
@@ -539,6 +540,10 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
             unit((s.temperature_k - 200.) / 127.5),
             u8::from(s.site.is_some()) * 255,
         ]);
+    }
+    for k in inner() {
+        let s = &samples[k];
+        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), 0]);
     }
     Ok(out)
 }

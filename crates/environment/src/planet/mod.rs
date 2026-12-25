@@ -96,6 +96,11 @@ pub struct Surface {
     pub crest: f64,
     /// Share of a mountain range's full height, 0 to 1, before anything cut it.
     pub uplift: f64,
+    /// How much this is the face of a scarp, 0 to 1.
+    pub face: f64,
+    /// Share of the ground under fallen rock at rest, 0 to 1. The smooth
+    /// grain of the contact surface makes room for solid stones by this much.
+    pub loose: f64,
     pub biome: Biome,
     pub cover: Cover,
     pub site: Option<u32>,
@@ -152,6 +157,8 @@ struct Terrain {
     /// Shares of the ground under ice and under the rubble it dropped.
     ice: f64,
     till: f64,
+    face: f64,
+    loose: f64,
 }
 
 #[derive(Clone)]
@@ -243,7 +250,7 @@ impl Planet {
         spacing_m: f64,
         memo: &mut Memo,
     ) -> Result<Surface, String> {
-        if !(spacing_m >= 0.) {
+        if spacing_m.is_nan() || spacing_m < 0. {
             return Err("invalid terrain sample spacing".into());
         }
         let up = Chart::new(direction, self.spec.radius_m)?.up;
@@ -293,6 +300,8 @@ impl Planet {
             uplift: 0.,
             ice: 0.,
             till: 0.,
+            face: 0.,
+            loose: 0.,
         }
     }
 
@@ -348,6 +357,7 @@ impl Planet {
         } else {
             bed * (1. - fade(slope / 0.5)) * (1. - fade(relief / 0.55))
         };
+        let (ice, till) = (fade(g.ice / 4.), g.till.clamp(0., 1.));
         Terrain {
             relief,
             bank,
@@ -355,8 +365,15 @@ impl Planet {
             height,
             crest: g.crest,
             uplift: g.uplift.clamp(0., 1.),
-            ice: fade(g.ice / 4.),
-            till: g.till.clamp(0., 1.),
+            ice,
+            till,
+            face: g.face,
+            // Ice hides fallen rock and carries its own.
+            loose: if height > 0. {
+                (g.loose * (1. - ice)).max(till)
+            } else {
+                0.
+            },
         }
     }
 
@@ -393,6 +410,8 @@ impl Planet {
             uplift,
             mut ice,
             mut till,
+            mut face,
+            mut loose,
         } = if let Some(shape) = d.landform {
             self.eroded(n, base, shelf, shape, spacing, memo)
         } else {
@@ -413,6 +432,8 @@ impl Planet {
                 crest *= blend;
                 ice *= blend;
                 till *= blend;
+                face *= blend;
+                loose *= blend;
                 if distance == 0. {
                     site = Some(g.id);
                 }
@@ -479,6 +500,8 @@ impl Planet {
             rock: outcrop,
             crest,
             uplift,
+            face,
+            loose,
             cover,
             site,
             biome,

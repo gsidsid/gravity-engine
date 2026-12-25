@@ -213,6 +213,10 @@ pub struct Ground {
     pub ice: f64,
     /// Share of loose rubble that ice has dropped, 0 to 1.
     pub till: f64,
+    /// How much this is the face of a scarp, 0 to 1.
+    pub face: f64,
+    /// Share of the ground under fallen rock, 0 to 1.
+    pub loose: f64,
 }
 
 /// Crest lines per range length.
@@ -622,10 +626,17 @@ impl Land {
             }
         }
         height = height.plus(ice.by);
+        // Rock breaks off steep slopes, runs down the gullies and rests where
+        // the ground is less steep than 38 degrees.
+        let above = ramp(up.slope() * self.relief_m, 0.3, 0.75).max(ramp(base.face, 0., 0.3));
+        let rests = 1. - ramp(height.slope(), 0.55, 0.82);
+        let gathers = 0.2 + 0.8 * (1. - ramp(crest, -0.45, 0.25));
         Ground {
             ice: ice.depth,
             till: ice.till,
             uplift: up.v,
+            face: base.face,
+            loose: above * rests * gathers,
             height,
             crest: crest.clamp(-1., 1.),
         }
