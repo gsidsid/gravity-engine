@@ -75,14 +75,14 @@ fn main() {
         900.,
         320.,
         0.68,
-        70.,
+        95.,
     );
     let kind_of = |n: usize| {
-        let k = c.units[n].key;
-        [0, 3, 0, 1, 2, 3][(draw(k, 0) * 6.) as usize % 6]
+        let bed = c.units[n].rock.bed_m;
+        rocks.iter().position(|r| r.bed_m == bed).unwrap_or(0)
     };
     let (eye, look, fov): (P, P, f64) = match a[4].as_str() {
-        "far" => ([-260., 90., 760.], [20., 150., 0.], 0.75),
+        "far" => ([-470., 60., 560.], [40., 135., -20.], 0.72),
         "mid" => ([-20., 128., 235.], [15., 150., 0.], 0.6),
         "foot" => {
             let z = 215.;
@@ -112,7 +112,7 @@ fn main() {
     } else {
         eye
     };
-    let sun = unit([-0.62, 0.62, 0.55]);
+    let sun = unit([0.78, 0.5, 0.42]);
     let s = (fov * 0.5).tan();
     let px = 2. * s / h as f64;
     let row = |y: usize| {
@@ -198,6 +198,7 @@ fn main() {
                         r[i] = lerp(r[i], [0.64, 0.47, 0.33][i], fresh)
                     }
                 } else if f.kind == 1 {
+                    let mut v = v * (1. + 0.5 * rough(child(c.key, 95), p, 9., e, 0.8)).max(0.4);
                     v *= c.rubble.hidden(&c, p[0], p[2], e).1;
                     r = [0.33 * v, 0.255 * v, 0.185 * v]
                 } else {
@@ -246,7 +247,7 @@ fn main() {
                     v = nl
                 }
                 let amb = open * (0.62 + 0.38 * n[1]) * 0.95;
-                let warm = open * (0.5 - 0.5 * n[1]) * 0.28 + 0.03;
+                let warm = open * (0.5 - 0.5 * n[1]) * 0.34 + 0.06;
                 let haze = 1. - 1. / (1. + t / 5200.);
                 for (i, x) in col.iter_mut().enumerate() {
                     *x = lerp(

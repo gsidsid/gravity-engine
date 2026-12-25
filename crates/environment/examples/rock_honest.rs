@@ -46,6 +46,7 @@ fn main() {
         0.68,
         70.,
     );
+    let mut large = 0;
     let (mut over, mut worst, mut near, mut kinds) = (0, 0f64, 0, [0; 3]);
     let t = std::time::Instant::now();
     let mut calls = 0u64;
@@ -88,17 +89,36 @@ fn main() {
             let g = c.solid([p[0] + q[0] * s, p[1] + q[1] * s, p[2] + q[2] * s], 0.05);
             calls += 1;
             if g.distance < -0.002 {
-                bad = bad.max(-g.distance);
+                // How far off is the claim? Walk back to where rock begins.
+                let (mut lo, mut hi) = (0., s);
+                for _ in 0..12 {
+                    let m = 0.5 * (lo + hi);
+                    let at = [p[0] + q[0] * m, p[1] + q[1] * m, p[2] + q[2] * m];
+                    if c.solid(at, 0.05).distance < 0. {
+                        hi = m
+                    } else {
+                        lo = m
+                    }
+                }
+                bad = bad.max(f.distance - hi);
             }
         }
         if bad > 0. {
             over += 1;
+            if bad > 0.05 {
+                large += 1
+            }
             kinds[f.kind as usize] += 1;
-            worst = worst.max(bad)
+            if bad > worst {
+                worst = bad;
+                if std::env::args().nth(2).is_some() {
+                    println!("{bad:.3} {p:?} {f:?}")
+                }
+            }
         }
     }
     println!(
-        "{near} places near rock, {over} claim too much ({:.2} %), worst goes {worst:.3} m into rock, by kind {kinds:?}, {:.1} us a query",
+        "{near} places near rock, {over} claim too much ({:.2} %), {large} by more than 5 cm, worst by {worst:.3} m, by kind {kinds:?}, {:.1} us a query",
         100. * over as f64 / near.max(1) as f64,
         t.elapsed().as_secs_f64() * 1e6 / calls as f64
     );
