@@ -536,13 +536,13 @@ fn a_formation_returns_when_the_sky_has_room() {
     let formation = |held: &[u64], cost| [pack(&[1, 2, 3], held, 10., cost)];
     let run = |groups: &dyn Fn(i64) -> [Group; 1], sky_us| {
         let mut memory = Memory::default();
-        (0..20).find_map(|k| {
+        (0..20).find(|&k| {
             let (sky, now_us) = (load([], sky_us), k * 1_000_000);
             let (next, orders) =
                 decide(&memory, now_us, &sky, &regions, &groups(k), &RULES).unwrap();
             memory = next;
             assert!(orders.is_empty() || orders == [merge("a", &[1, 2, 3])]);
-            (!orders.is_empty()).then_some(k)
+            !orders.is_empty()
         })
     };
     // Three quiet seconds, counted from the end of the last contact.
