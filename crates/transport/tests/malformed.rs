@@ -6,7 +6,9 @@
 //! and add a named test for the cause. Server admission (`server::stream`) needs a
 //! database and is covered by the host's online tests, not here.
 use gravity_transport::{
-    FRAME_LIMIT, Sections, packet,
+    FRAME_LIMIT, Sections,
+    foresight::{Forward, Still},
+    packet,
     replication::{Publisher, Replica},
     valid_id, wire,
     wire::packet::Body,
@@ -745,6 +747,63 @@ mod client {
                 .block_on(serve(opening(), Some(Ws::Binary(bytes.into()))))
                 .map_err(|e| TestCaseError::fail(e.to_string()))?;
             prop_assert!(ok || before == after);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(config(1500))]
+    /// A client that predicts lies about what it received, on a connection of any width.
+    /// It can only cost itself more bytes: the next frame that has room is right again.
+    #[test]
+    fn forged_answers_cannot_break_a_predicted_stream(
+        steps in vec((sections(), near(), any::<bool>(), 0usize..40_000), 1..12),
+        last in sections(),
+    ) {
+        let mut p = Forward::default();
+        let mut r = Replica::foreseeing(0, &Still);
+        let mut send = |p: &mut Forward, now: &Sections, room| -> Result<bool, TestCaseError> {
+            let (list, full) = p.prepare(Default::default(), now.clone(), &Still, room).unwrap();
+            for f in list {
+                let ack = deliver(&mut r, f)?;
+                prop_assert!(ack.is_none_or(|a| !a.missing_base));
+            }
+            prop_assert!(r.visible.keys().eq(now.keys()));
+            prop_assert!(full || &r.visible == now);
+            Ok(full)
+        };
+        for (now, frame, missing_base, room) in steps {
+            send(&mut p, &now, room)?;
+            p.ack(&wire::Ack { frame, missing_base, ..Default::default() });
+        }
+        prop_assert!(!send(&mut p, &last, usize::MAX)?);
+    }
+    /// Bent frames never leave a half-applied view, and a new start always installs.
+    #[test]
+    fn bent_frames_never_half_apply_to_a_prediction(
+        steps in vec((sections(), vec(twist(), 1..4), any::<bool>()), 1..8),
+        last in sections(),
+    ) {
+        let (mut p, mut r) = (Forward::default(), Replica::foreseeing(0, &Still));
+        for (now, twists, first) in steps {
+            for f in p.prepare(Default::default(), now, &Still, usize::MAX).unwrap().0 {
+                let bad = bend(f.clone(), &twists);
+                let order = if first { [bad, Some(f)] } else { [Some(f), bad] };
+                for f in order.into_iter().flatten() {
+                    if let Some(ack) = deliver(&mut r, f)? {
+                        p.ack(&ack);
+                    }
+                }
+            }
+        }
+        if r.latest < u64::MAX {
+            let head = wire::Frame { tick: r.tick, last_event: r.last_event, ..Default::default() };
+            let list = Forward::default().prepare(head, last.clone(), &Still, 0).unwrap().0;
+            for mut f in list {
+                f.id = r.latest + 1;
+                deliver(&mut r, f)?;
+            }
+            prop_assert_eq!(&r.visible, &last);
         }
     }
 }

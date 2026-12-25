@@ -18,3 +18,7 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Field and orbit integration is far too slow unoptimized. Results are the same.
+[profile.dev.package.gravity-dynamics]
+opt-level = 2

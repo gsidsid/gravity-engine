@@ -87,6 +87,25 @@ pub fn report(d: &Domain<Physical>) -> Result<Value> {
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
 }
+fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections {
+    if let Some(id) = world.fleet.subject(actor) {
+        let r = &world.rigs[&id];
+        let reading = api::Engineering {
+            orientation_xyzw: canonical(&r.orientation).into(),
+            spin_rad_s: Some(vector(r.spin)),
+            members: r.cells.len() as u32,
+            constrained: world.is_active(id),
+            failed: r.failed,
+            peak_core_k: r.core_peak(),
+            spent_mj: r.consumed_mj,
+            last_contact_us: r.last_hit_us,
+            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
+            core_k: r.cells.iter().map(|t| t.core_k).collect(),
+        };
+        view.insert("systems".into(), payload(ENGINEERING, &reading));
+    }
+    view
+}
 impl Adapter for Combined {
     type Simulation = Physical;
     fn features(&self) -> &[&str] {
@@ -113,24 +132,16 @@ impl Adapter for Combined {
     }
     fn project(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
         let fleet = &world.model.fleet;
-        let mut view = project_fleet(fleet, world.now, &world.leases, actor)?;
-        if let Some(id) = fleet.subject(actor) {
-            let r = &world.model.rigs[&id];
-            let reading = api::Engineering {
-                orientation_xyzw: canonical(&r.orientation).into(),
-                spin_rad_s: Some(vector(r.spin)),
-                members: r.cells.len() as u32,
-                constrained: world.model.is_active(id),
-                failed: r.failed,
-                peak_core_k: r.core_peak(),
-                spent_mj: r.consumed_mj,
-                last_contact_us: r.last_hit_us,
-                skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
-                core_k: r.cells.iter().map(|t| t.core_k).collect(),
-            };
-            view.insert("systems".into(), payload(ENGINEERING, &reading));
-        }
-        Ok(view)
+        let view = project_fleet(fleet, world.now, &world.leases, actor)?;
+        Ok(with_systems(view, &world.model, actor))
+    }
+    fn foresight(&self) -> &'static dyn Foresight {
+        &gravity_foresight::Orbit
+    }
+    fn survey(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
+        let fleet = &world.model.fleet;
+        let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
+        Ok(with_systems(view, &world.model, actor))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)
