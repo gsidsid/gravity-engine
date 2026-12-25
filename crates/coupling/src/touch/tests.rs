@@ -395,7 +395,7 @@ fn a_group_in_contact_leaves_only_as_a_whole_and_joins_nobody() {
         let groups = d.model.groups(ahead).unwrap();
         assert!(groups.iter().all(|g| !g.in_contact()));
         near += usize::from(d.model.is_active(1));
-        d.may_join(&[1]).unwrap();
+        d.may_depart(&[1], true).unwrap();
         d = d.propose(&[]).unwrap().0;
     }
     assert!(near > 0);
@@ -403,9 +403,9 @@ fn a_group_in_contact_leaves_only_as_a_whole_and_joins_nobody() {
     let ids: Vec<_> = groups.iter().map(|g| g.ids.clone()).collect();
     assert_eq!(ids, [vec![1, 2], vec![3], vec![4]]);
     for g in &groups {
-        d.may_depart(&g.ids).unwrap();
-        assert_eq!(g.in_contact(), d.may_join(&g.ids).is_err());
-        assert_eq!(g.in_contact(), d.may_depart(&g.ids[..1]).is_err());
+        d.may_depart(&g.ids, false).unwrap();
+        assert_eq!(g.in_contact(), d.may_depart(&g.ids, true).is_err());
+        assert_eq!(g.in_contact(), d.may_depart(&g.ids[..1], false).is_err());
     }
     // A world that was just loaded gives the same answer.
     let saved = bincode::serialize(&d.model).unwrap();
@@ -478,12 +478,11 @@ fn a_group_leaves_the_sky_only_if_it_would_not_fit() {
     assert_eq!(first(&sky, &[], std::slice::from_ref(&docking)), []);
     let both = [docking.clone(), fight.clone()];
     assert_eq!(first(&sky, &[], &both), [split(&[3, 4, 5], None)]);
-    // It also leaves while it touches, as a whole. But somebody has to stay.
+    // It also leaves while it touches, as a whole.
     let begun = pack(&[3, 4, 5], &[4, 5], 20_000., 40_000.);
     let slow = load(1..=6, 25_000.);
-    let both = [docking, begun.clone()];
+    let both = [docking, begun];
     assert_eq!(first(&slow, &[], &both), [split(&[3, 4, 5], None)]);
-    assert_eq!(first(&load(3..=5, 25_000.), &[], &[begun]), []);
 }
 #[test]
 fn small_groups_share_a_region() {

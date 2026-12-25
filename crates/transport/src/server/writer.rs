@@ -214,20 +214,15 @@ impl<M: Model> Crossing<M> {
         let guide = !sky;
         let ids = next.ids.clone();
         let ids = ids.unwrap_or_else(|| state.model.members());
-        let free = || {
-            if next.fresh {
-                state.may_depart(&ids)
-            } else {
-                state.may_join(&ids)
-            }
-        };
+        // Only a new region goes on with the solver of a contact, so nothing else gets one.
+        let alone = guide || !next.fresh;
         let asked = |i: &gravity_authority::Sealed<M>| matches!(i, Input::Command(c) if ids.contains(&c.order.slot.entity));
         if inputs.iter().any(asked) {
             // Its pilot has just asked for something. Do that here first.
             self.leaving.push_front(next);
         } else if ids.is_empty() {
             let _ = next.done.send(Ok(None));
-        } else if let Err(error) = free() {
+        } else if let Err(error) = state.may_depart(&ids, alone) {
             let _ = next.done.send(Err(anyhow::Error::msg(error)));
         } else {
             inputs.push(Input::Depart {

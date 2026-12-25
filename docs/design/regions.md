@@ -22,10 +22,9 @@ version. Read the checks in its commit message before you rely on it.
 4. Lost time is not given back. A returning ship is carried along its orbit to the time of
    the universe. Its fuel, heat, power and cooldowns continue where they were.
 5. Regions follow interaction, not place. Watching a fight does not join it.
-6. A contact is never cut and never enters a region with a history. All craft that touch
-   leave together, only into a new region, and their solver goes with them. So a fight that
-   surprises the server can still leave. Nobody returns or changes regions during a contact,
-   because two solvers can't be joined.
+6. A contact is never cut. All craft that touch leave together, into a new region, and their
+   solver goes with them. So a fight that surprises the server can still leave. Nobody
+   returns or changes regions during a contact, because two solvers can't be joined.
 7. What a region tells outsiders must not reveal hidden ships. Its speed is shown in steps
    of 5 percent.
 
@@ -115,12 +114,11 @@ divides the tick. In tests of ten seconds beside other contacts the two were up 
 Neither is more right: a change of 1e-12 m/s grew to 0.2 m in one of these fights. What holds
 is that nothing jumps, momentum and stocks balance, and replay and restart are exact.
 
-A contact has to enter at the tick it left. So a new region stands still until its cargo comes,
-and then runs its empty ticks up to that moment. If a server ends in between, the next one lets
-the ships in late, and their solver begins anew from the same motion.
-
-`may_depart` refuses a contact when all craft of a world would leave, because that is how a
-region returns. So a fight that holds every ship of the sky stays there.
+For this the contact has to enter a new region at the tick it left. So a new region stands
+still until its first cargo comes, and then runs its empty ticks up to that moment. An arrival
+is never refused because of a contact: at another tick, or in a region that has held craft
+before, the solver of the group begins anew from the same motion. That happens only if a server
+ends while a contact is on its way.
 
 ## Several machines
 

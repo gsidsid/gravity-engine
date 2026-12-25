@@ -142,10 +142,9 @@ impl Physical {
         if incident.is_empty() {
             return Ok(None);
         }
-        // Two solvers can't be joined, so a contact enters only a new region. When all
-        // leave, they are on their way back to the others.
-        let back = guide || self.rigs.keys().all(inside);
-        if back || !incident.iter().flatten().all(inside) {
+        // With their own orbit as guide they go back to the others, where a solver already
+        // runs. Two can't be joined.
+        if guide || !incident.iter().flatten().all(inside) {
             return Err("CONTACT_CUSTODY".into());
         }
         let mut island = self.island.clone();
@@ -187,9 +186,7 @@ impl Physical {
         now: i64,
     ) -> Result<(), String> {
         // A region that ever held a craft still has its definition.
-        if touching.is_some() && !self.definitions.is_empty() {
-            return Err("a contact enters only a new region".into());
-        }
+        let new = self.definitions.is_empty();
         let bytes = |h: &Hardware| bincode::serialize(h).map_err(|e| e.to_string());
         for (id, hardware) in load.definitions {
             match self.definitions.get(&id) {
@@ -208,9 +205,11 @@ impl Physical {
             way.take(&mut ship.vehicle, &mut rig)?;
             self.place(id, ship, rig)?;
         }
-        // At another time the axes are turned, which a solver can't follow. It then begins
-        // anew from the same motion, so nobody is lost between two regions.
+        // At another time the axes are turned, which a solver can't follow, and a region
+        // with a history has its own. Then the contact begins anew from the same motion,
+        // so nobody is ever lost between two regions.
         if let Some(touching) = touching
+            && new
             && left == now
         {
             let (from, to) = (touching.reference.at(now)?, self.reference.at(now)?);

@@ -67,7 +67,7 @@ DB = {
     "host": ("online,worlds", "G19"),
     "transport": ("operator,slow_step,stall", "G19"),
     "hosted": ("online", "G18,G19"),
-    "universe": ("multiplayer,operator,two_domains,regions,crowded_tick,upgrade_drill,reopen", "G18,G19,G20"),
+    "universe": ("multiplayer,operator,two_domains,regions,planner,crowded_tick,upgrade_drill,reopen", "G18,G19,G20"),
 }
 
 # Tests that take minutes without optimization. They need no database.

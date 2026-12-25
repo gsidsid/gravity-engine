@@ -637,8 +637,7 @@ pub fn decide(
     let cost = |g: &Group| g.touching_us * next.scale;
     let more = |g: &&Group| (g.touching_us - g.now_us).max(0.) * next.scale;
     let mut sum = sky.tick_us + above.iter().map(more).sum::<f64>();
-    // A world can't let go of a contact that holds all of its craft.
-    above.retain(|g| g.ids.len() > 1 && (!g.in_contact() || g.ids.len() < sky.ids.len()));
+    above.retain(|g| g.ids.len() > 1);
     above.sort_by(|a, b| b.touching_us.total_cmp(&a.touching_us));
     let mut fresh = Vec::<(f64, Vec<u64>)>::new();
     for g in above {

@@ -306,13 +306,8 @@ impl<M: Model> Domain<M> {
     }
     /// Whether these entities could leave now. A refused departure in a step would
     /// stop the world, so ask first.
-    pub fn may_depart(&self, ids: &[u64]) -> Result<(), String> {
-        self.clone().depart(ids, false).map(|_| ())
-    }
-    /// Whether these entities could go where others have been before. A new region may take
-    /// more, such as entities that touch each other.
-    pub fn may_join(&self, ids: &[u64]) -> Result<(), String> {
-        self.clone().depart(ids, true).map(|_| ())
+    pub fn may_depart(&self, ids: &[u64], guide: bool) -> Result<(), String> {
+        self.clone().depart(ids, guide).map(|_| ())
     }
     /// Whether this cargo could enter now. The same rule applies.
     pub fn may_arrive(&self, cargo: &[u8]) -> Result<(), String> {

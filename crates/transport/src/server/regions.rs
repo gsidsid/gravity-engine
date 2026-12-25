@@ -149,8 +149,8 @@ pub fn control() -> (Control, Orders) {
 }
 impl Control {
     /// Moves these entities of the sky to an open region, or to a new one of their own,
-    /// and returns its name. It fails, and changes nothing, while one of them is in
-    /// contact.
+    /// and returns its name. It fails, and changes nothing, while one of them touches a
+    /// craft that would stay, or any craft if the region is not new.
     pub async fn split(&self, ids: Vec<u64>, into: Option<String>) -> Result<String> {
         let (tx, rx) = oneshot::channel();
         self.0
@@ -348,7 +348,7 @@ impl<A: Adapter> Hub<A> {
             return Ok(domain);
         }
         let mut view = sky.view.clone();
-        let may_depart = view.borrow().state.may_depart(&ids);
+        let may_depart = view.borrow().state.may_depart(&ids, false);
         may_depart.map_err(anyhow::Error::msg)?;
         // Its ticks end at the same microseconds as those of the sky only if it begins at
         // one that is not rounded.
