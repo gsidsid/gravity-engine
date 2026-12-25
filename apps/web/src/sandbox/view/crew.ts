@@ -29,10 +29,12 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      if(h.busy)return
      // One worker keeps the ground around the ship, so that a new window near
      // the last one is quick.
+     // Another prefers the seats, or tiles would hold up the plants for long.
+     const rank=(q:SurveyRequest)=>i===1&&q.kind==='seat'?1.5:urgency[q.kind]
      let best=-1
      queue.forEach((q,k)=>{
        if(i&&(q.kind==='detail'||q.kind==='atlas'))return
-       if(best<0||urgency[q.kind]<urgency[queue[best].kind])best=k
+       if(best<0||rank(q)<rank(queue[best]))best=k
      })
      if(best<0)return
      h.busy=true

@@ -13,8 +13,7 @@ await runBrowser(
     const click = (name) => button(name).click()
     const key = (k) => page.keyboard.press(k)
     // The ground shows first. Pictures wait for its plants and port as well.
-    const ready = () =>
-      page.waitForSelector('#space[data-state=ready]:not([data-scenery=loading])')
+    const ready = () => page.waitForSelector('#space[data-state=ready]:not([data-scenery=loading])')
     const field = (name) => root.getAttribute('data-' + name)
     const number = async (name) => Number(await field(name))
     const wait = (key, value) =>
