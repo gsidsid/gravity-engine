@@ -22,7 +22,7 @@ export const moon: World = {
   light: { flux_w_m2: 1361, star_k: 5772, sun: [0.86, 0.22, -0.2], sky: [0, 0, 0] },
   climate: { mean_k: 250, lapse_k_m: 0, swing_k: 270, wind_m_s: 0, wind_from: 0 },
   volatiles: [], crust: [{ rock: r.anorthosite, thick_m: 1e5 }],
-  dip: 0, uplift_m_my: 0, faults_m_my: 0, relief_m: 700, age_my: 3900, impacts: 30, sand_m: 0, sand_size_m: 7e-5, life: null,
+  dip: 0, uplift_m_my: 0, faults_m_my: 0, relief_m: 1900, age_my: 4080, impacts: 1, sand_m: 0, sand_size_m: 7e-5, life: null,
 }
 export const asteroid: World = {
   name: 'asteroid', seed: 162173, gravity_m_s2: 1.4e-4, radius_m: 250, air: still,
@@ -38,7 +38,7 @@ export const mars: World = {
   climate: { mean_k: 212, lapse_k_m: 0.0025, swing_k: 85, wind_m_s: 20, wind_from: 0.9 },
   volatiles: [{ ...water, boils_k: 273.6, falls_m_y: 1e-5 }, { name: 'carbon dioxide', freezes_k: 148, boils_k: 148, liquid_kg_m3: 1100, solid_kg_m3: 1500, viscosity_pa_s: 1e-4, falls_m_y: 0.5, liquid_tone: [0.1, 0.1, 0.1], solid_tone: [0.85, 0.86, 0.88] }],
   crust: [{ rock: { ...r.sandstone, tone: [0.33, 0.15, 0.07], skin: [0.38, 0.16, 0.065] }, thick_m: 700 }, { rock: { ...r.basalt, skin: [0.3, 0.13, 0.06] }, thick_m: 1e5 }],
-  dip: 0.02, uplift_m_my: 0, faults_m_my: 0.35, relief_m: 1500, age_my: 3000, impacts: 1.3, sand_m: 26, sand_size_m: 1.1e-4, sand_tone: [0.2, 0.1, 0.055], life: null,
+  dip: 0.02, uplift_m_my: 0, faults_m_my: 0.16, relief_m: 1500, age_my: 3000, impacts: 1.3, sand_m: 9, sand_size_m: 1.1e-4, sand_tone: [0.2, 0.1, 0.055], life: null,
 }
 export const titan: World = {
   name: 'titan', seed: 2005, gravity_m_s2: 1.352, radius_m: 2.575e6,
