@@ -11,7 +11,7 @@ mod storm;
 pub mod water;
 mod weather;
 
-use crate::column::Column;
+use crate::{column::Column, medium::Medium};
 pub use ecology::Cover;
 use gravity_spatial::Vec3;
 use noise::{NoiseFn, Perlin};
@@ -60,6 +60,10 @@ pub struct Definition {
     /// clouds and showers.
     #[serde(default)]
     pub weather: Option<Systems>,
+    /// The gas, and what rains and freezes. Without this it is Earth's air
+    /// and water. The ground does not depend on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub medium: Option<Medium>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -153,6 +157,10 @@ fn rotate(v: Vec3, theta: f64) -> Vec3 {
 }
 
 impl Definition {
+    pub fn medium(&self) -> Medium {
+        self.medium.unwrap_or_default()
+    }
+
     /// Resolve once when accepting a recipe. Duplicate authored identities,
     /// unsupported revisions and unbounded work are rejected before use.
     pub fn build(mut self) -> Result<Planet, String> {
@@ -171,6 +179,7 @@ impl Definition {
         if let Some(w) = &self.weather {
             w.validate(self.radius_m)?;
         }
+        self.medium().validate()?;
         let mut ids = std::collections::BTreeSet::new();
         self.grades.sort_by_key(|g| (g.priority, g.id));
         let mut charts = Vec::with_capacity(self.grades.len());

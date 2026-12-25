@@ -87,6 +87,7 @@ impl WorldKey {
                 vec![settlement::hub(self.theme)]
             },
             weather: Some(Systems::temperate(40_000.)),
+            medium: None,
         }
     }
 

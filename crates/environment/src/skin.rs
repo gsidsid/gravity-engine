@@ -12,25 +12,19 @@
 //! catch of drops and the rates of shedding are round engineering values. No
 //! wake, shock interaction, turbulence transition or run-back ice is modelled.
 
-use crate::{Air, planet::Weather};
+use crate::{
+    Air,
+    medium::{Medium, Substance},
+    planet::Weather,
+};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
 const SIGMA: f64 = 5.670_374_419e-8;
-/// Heat capacity of air, J/(kg K).
-const CP: f64 = 1005.;
-/// Sutton-Graves for air: W/m² from kg/m³, m and m/s.
-const GRAVES: f64 = 1.7415e-4;
-const MELT_K: f64 = 273.15;
-const FUSION: f64 = 334_000.;
-const SUBLIMATION: f64 = 2_834_000.;
-const EVAPORATION: f64 = 2_500_000.;
-const ICE: f64 = 900.;
-const SNOW: f64 = 100.;
-/// Water on a surface that counts as fully wet, and what still clings to it
-/// when the rest has run off, kg/m².
-const FILM: f64 = 0.3;
-const CLING: f64 = 0.12;
+/// Millimetres of liquid that count as fully wet, and what still clings when
+/// the rest has run off.
+const FILM_MM: f64 = 0.3;
+const CLING_MM: f64 = 0.12;
 const MOST_ICE_M: f64 = 0.05;
 const MOST_SNOW_M: f64 = 0.3;
 /// A limit stored as f32 and read back can be this much larger.
@@ -59,6 +53,13 @@ pub struct Flow {
     /// skin. It does not appear in [`Load`], which holds only heat from air.
     #[serde(default)]
     pub sun_w_m2: Vec3,
+    /// The gas and what rains and freezes. Without it, Earth's.
+    #[serde(default, skip_serializing_if = "is_earth")]
+    pub medium: Medium,
+}
+
+fn is_earth(m: &Medium) -> bool {
+    *m == Medium::EARTH
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -110,17 +111,6 @@ pub fn share(facing: f64) -> f64 {
     }
 }
 
-/// Density of water vapour at saturation over water or ice, kg/m³ (Magnus).
-fn saturated(k: f64) -> f64 {
-    let c = (k - MELT_K).clamp(-100., 60.);
-    let pressure = if c < 0. {
-        611.2 * (22.46 * c / (272.62 + c)).exp()
-    } else {
-        611.2 * (17.62 * c / (243.12 + c)).exp()
-    };
-    pressure / (461.5 * k.max(173.15))
-}
-
 impl Flow {
     /// `velocity_m_s` is relative to the air and, as `up`, in the ship's axes.
     pub fn new(air: &Air, velocity_m_s: Vec3, up: Vec3) -> Self {
@@ -136,6 +126,11 @@ impl Flow {
             up,
             ..Self::default()
         }
+    }
+
+    /// For a planet that states its own [`Medium`].
+    pub fn in_medium(self, medium: Medium) -> Self {
+        Self { medium, ..self }
     }
 
     /// Adds what is in the air. `sun_w_m2` is clear sunlight in the ship's
@@ -163,13 +158,14 @@ impl Flow {
         {
             return Err("air flow outside the surface model".into());
         }
-        Ok(())
+        self.medium.validate()
     }
 
     /// Temperature of air brought to rest on the skin. Above about 2500 K it
     /// measures enthalpy, since real air then breaks up instead of warming.
     pub fn recovery_k(&self) -> f64 {
-        self.temperature_k + 0.9 * self.velocity_m_s.norm_squared() / (2. * CP)
+        self.temperature_k
+            + 0.9 * self.velocity_m_s.norm_squared() / (2. * self.medium.gas.heat_j_kg_k)
     }
 
     /// Film coefficient, W/(m² K), of a surface that takes this share of the
@@ -177,14 +173,18 @@ impl Flow {
     pub fn film(&self, radius_m: f64, share: f64) -> f64 {
         // Natural convection remains when the ship stands still.
         let still = 5. * (self.density_kg_m3 / 1.2).min(1.).sqrt();
-        let moving =
-            2. * CP * GRAVES * (self.density_kg_m3 / radius_m).sqrt() * self.velocity_m_s.norm();
+        let gas = self.medium.gas;
+        let moving = 2.
+            * gas.heat_j_kg_k
+            * gas.entry_heating
+            * (self.density_kg_m3 / radius_m).sqrt()
+            * self.velocity_m_s.norm();
         still.max(moving * share)
     }
 
     /// Heat flux into a cold nose of 1 m radius, W/m².
     pub fn stagnation_w_m2(&self) -> f64 {
-        GRAVES * self.density_kg_m3.sqrt() * self.velocity_m_s.norm().powi(3)
+        self.medium.gas.entry_heating * self.density_kg_m3.sqrt() * self.velocity_m_s.norm().powi(3)
     }
 }
 
@@ -238,15 +238,30 @@ impl Patch {
     /// only keeps the temperature of the structure.
     /// `backing_w_m2_k` is the conductance to the structure at `inner_k`.
     pub fn surface_k(&self, load: Option<&Load>, inner_k: f64, backing_w_m2_k: f64) -> f64 {
+        self.surface_in(load, inner_k, backing_w_m2_k, Medium::EARTH.around_k)
+    }
+
+    /// The same where the sky and the ground glow at other temperatures, as in
+    /// [`Medium::around_k`].
+    pub fn surface_in(
+        &self,
+        load: Option<&Load>,
+        inner_k: f64,
+        backing_w_m2_k: f64,
+        [sky, ground]: [f64; 2],
+    ) -> f64 {
         let (film, air_k) =
             load.map_or((0., inner_k), |l| (l.film_w_k / self.area_m2, l.recovery_k));
         // The balance rises with t, so bisection finds its only root.
-        let (mut low, mut high) = (inner_k.min(air_k).min(200.), inner_k.max(air_k).max(300.));
+        let (mut low, mut high) = (
+            inner_k.min(air_k).min(200.).min(sky).min(ground),
+            inner_k.max(air_k).max(300.).max(sky).max(ground),
+        );
         for _ in 0..60 {
             let t = 0.5 * (low + high);
             let gain = film * (air_k - t) + backing_w_m2_k * (inner_k - t);
-            // Half of the view is sky at 230 K, half is ground or haze at 280 K.
-            let glow = 0.85 * SIGMA * (t.powi(4) - 0.5 * (230_f64.powi(4) + 280_f64.powi(4)));
+            // Half of the view is sky, half is ground or haze.
+            let glow = 0.85 * SIGMA * (t.powi(4) - 0.5 * (sky.powi(4) + ground.powi(4)));
             if gain > glow { low = t } else { high = t }
         }
         0.5 * (low + high)
@@ -290,31 +305,41 @@ impl Frost {
         if seconds == 0. {
             return Ok((*self, 0.));
         }
+        // On a planet where nothing condenses, ice from elsewhere is water.
+        let medium = flow.medium;
+        let rain = medium.condensate.unwrap_or(Substance::WATER);
+        let (fusion, evaporation) = (rain.fusion_j_kg, rain.evaporation_j_kg);
+        let (sublimation, scale) = (fusion + evaporation, rain.scale());
+        let (solid, loose) = (rain.solid_kg_m3, rain.solid_kg_m3 / 9.);
+        let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
+        let (full, cling) = (FILM_MM * heavy, CLING_MM * heavy);
         let (facing, speed) = patch.facing(flow, spin);
         let pressure = 0.5 * flow.density_kg_m3 * speed * speed;
         let film = flow.film(patch.radius_m, share(facing));
-        // 1 below freezing, 0 above, over two kelvins.
-        let cold = 1. - ((skin_k - MELT_K + 1.) / 2.).clamp(0., 1.);
+        // 1 below freezing, 0 above, over two kelvins for water.
+        let cold = 1. - ((skin_k - rain.melt_k + scale) / (2. * scale)).clamp(0., 1.);
         // Mass follows heat through the same film (Lewis number of one). In
         // vacuum water boils off within seconds and ice stays for hours.
         let settle = if flow.density_kg_m3 > 0. {
-            let vapour = flow.humidity * saturated(flow.temperature_k);
-            film / (flow.density_kg_m3 * CP) * (vapour - saturated(skin_k.min(330.)))
+            let vapour = flow.humidity * rain.saturated(flow.temperature_k);
+            film / (flow.density_kg_m3 * medium.gas.heat_j_kg_k)
+                * (vapour - rain.saturated(skin_k.min(330. * scale)))
         } else {
             -0.1 * (1. - cold)
         };
         let above = patch.normal.dot(&flow.up).max(0.);
         let sweep = speed * facing.max(0.);
-        // Rain falls at about 6 m/s and snow at 1 m/s. Most snow bounces off.
-        let water = flow.water_kg_m3 * (0.6 * sweep + 6. * above);
-        let snowing = flow.snow_kg_m3 * (0.1 * sweep + above);
-        let melt = 400. * (skin_k - MELT_K).max(0.) / FUSION;
+        // Most snow bounces off.
+        let water = flow.water_kg_m3 * (0.6 * sweep + medium.rain_m_s * above);
+        let snowing = flow.snow_kg_m3 * (0.1 * sweep + medium.snow_m_s * above);
+        let melt = 400. * (skin_k - rain.melt_k).max(0.) / fusion;
         // The film takes half of the sunlight and turns it into vapour.
-        let sun = 0.5 * patch.normal.dot(&flow.sun_w_m2).max(0.) / EVAPORATION;
+        let sun = 0.5 * patch.normal.dot(&flow.sun_w_m2).max(0.) / evaporation;
 
         let count = (seconds / 0.25).ceil();
         let dt = seconds / count;
-        let (mut ice, mut snow, mut wet) = (self.ice_m * ICE, self.snow_m * SNOW, self.wet * FILM);
+        let (mut ice, mut snow, mut wet) =
+            (self.ice_m * solid, self.snow_m * loose, self.wet * full);
         let mut heat = 0.;
         for _ in 0..count as usize {
             // Drops freeze on a cold skin and wet a warm one. So does vapour.
@@ -322,8 +347,8 @@ impl Frost {
             let freeze = wet * cold * -(-dt / 5.).exp_m1();
             ice += (water * dt + gained) * cold + freeze;
             wet += (water * dt + gained) * (1. - cold) - freeze;
-            heat += (water * dt * cold + freeze) * FUSION
-                + gained * (cold * SUBLIMATION + (1. - cold) * EVAPORATION);
+            heat += (water * dt * cold + freeze) * fusion
+                + gained * (cold * sublimation + (1. - cold) * evaporation);
             // Snow lies on a cold skin and melts as it lands on a warm one.
             let thaw = snowing * (1. - cold) * dt;
             snow += snowing * cold * dt;
@@ -332,30 +357,30 @@ impl Frost {
             snow -= from_snow;
             ice -= from_ice;
             wet += from_snow + from_ice + thaw;
-            heat -= (from_snow + from_ice + thaw) * FUSION;
+            heat -= (from_snow + from_ice + thaw) * fusion;
             // Sun, then dry or warm air, take water back, and air takes ice.
             wet -= (sun * dt).min(wet);
             let dried = ((-settle).max(0.) * dt).min(wet);
             wet -= dried;
             let lost = ((-settle).max(0.) * dt - dried).min(ice);
             ice -= lost;
-            heat -= dried * EVAPORATION + lost * SUBLIMATION;
+            heat -= dried * evaporation + lost * sublimation;
             // A thick film runs off. Wind takes loose snow, then water, and ice
             // once its base melts.
-            wet = wet.min(CLING) + (wet - CLING).max(0.) * (-dt / 30.).exp();
+            wet = wet.min(cling) + (wet - cling).max(0.) * (-dt / 30.).exp();
             wet *= (-dt * pressure / 20_000.).exp();
             snow *= (-dt * pressure / 3000.).exp();
             ice *= (-dt * (1. - cold) * pressure / 20_000.).exp();
-            wet = wet.min(FILM);
-            ice = ice.min(MOST_ICE_M * ICE);
-            snow = snow.min(MOST_SNOW_M * SNOW);
+            wet = wet.min(full);
+            ice = ice.min(MOST_ICE_M * solid);
+            snow = snow.min(MOST_SNOW_M * loose);
         }
         // Traces too thin to see end, so that a clean ship is clean again.
         let trim = |v: f64, least: f64, most: f64| if v < least { 0. } else { v.min(most) };
         let next = Self {
-            ice_m: trim(ice / ICE, 1e-9, MOST_ICE_M),
-            snow_m: trim(snow / SNOW, 1e-7, MOST_SNOW_M),
-            wet: trim(wet / FILM, 1e-5, 1.),
+            ice_m: trim(ice / solid, 1e-9, MOST_ICE_M),
+            snow_m: trim(snow / loose, 1e-7, MOST_SNOW_M),
+            wet: trim(wet / full, 1e-5, 1.),
         };
         Ok((next, heat * patch.area_m2 / seconds))
     }
