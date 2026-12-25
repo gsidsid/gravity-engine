@@ -56,8 +56,10 @@ pub struct Craft {
     pub thrust_m_s2: f64,
     /// How fast its rim turns.
     pub rim_m_s: f64,
-    /// The contact solver holds it, so it can't change regions now.
+    /// It touches another, so it can only leave with all that touch, for a new region.
     pub held: bool,
+    /// The contact solver computes it, which takes time also when nobody touches.
+    pub awake: bool,
     /// It rests on the primary, out of reach of any contact.
     pub grounded: bool,
     pub parts: usize,
@@ -70,14 +72,14 @@ pub struct Craft {
 pub struct Group {
     /// In ascending order.
     pub ids: Vec<u64>,
-    /// Those of them that the contact solver holds.
+    /// Those of them that touch another now.
     pub held: Vec<u64>,
     /// Estimated time that these craft take in one tick now, and when all of them touch.
     pub now_us: f64,
     pub touching_us: f64,
 }
 impl Group {
-    /// Nothing may enter or leave a contact in progress.
+    /// A contact in progress is never cut, and nothing with a history lets it in.
     pub fn in_contact(&self) -> bool {
         !self.held.is_empty()
     }
@@ -99,8 +101,7 @@ impl Physical {
                 .fold(f64::MAX, f64::min);
             hulls.insert(id, (compiled.bound_m, shapes, thin_m));
         }
-        let mut held: BTreeSet<u64> = self.island.ids().collect();
-        held.extend(self.incident.iter().flatten().chain(self.failures.keys()));
+        let held: BTreeSet<u64> = self.incident.iter().flatten().copied().collect();
         let mut all = Vec::with_capacity(self.rigs.len());
         for (&id, rig) in &self.rigs {
             let v = &self.fleet.ships.get(&id).ok_or("missing hull")?.vehicle;
@@ -120,6 +121,7 @@ impl Physical {
                 thrust_m_s2,
                 rim_m_s: rig.spin.norm() * radius_m,
                 held: held.contains(&id),
+                awake: self.is_active(id),
                 grounded: self.is_grounded(id),
                 parts: rig.cells.len(),
                 shapes,
@@ -476,8 +478,8 @@ fn group(craft: &[Craft], cluster: &Cluster) -> Group {
     ids.sort_unstable();
     held.sort_unstable();
     let base = craft.iter().map(idle).sum::<f64>();
-    let some = craft.iter().filter(|c| c.held).map(meets).sum::<f64>();
-    let now_us = base + some + pile(held.len());
+    let awake = || craft.iter().filter(|c| c.awake);
+    let now_us = base + awake().map(meets).sum::<f64>() + pile(awake().count());
     let touching_us = if craft.len() > 1 {
         base + craft.iter().map(meets).sum::<f64>() + pile(craft.len())
     } else {
@@ -539,7 +541,8 @@ pub enum Order {
 ///   that the sky has left, even if all of it touched. A craft alone always is. It returns
 ///   after it has been fit for a while. So a group on the edge moves at most once in that
 ///   time, and one that flies on in formation gets back to the time of the universe.
-/// - A craft in contact never moves. One in none of the regions is on its way, and its
+/// - A group in contact leaves the sky only as a whole and only for a new region. Apart from
+///   that a craft in contact never moves. One in none of the regions is on its way, and its
 ///   group waits for it.
 ///
 /// `now_us` is any clock that all calls share.
@@ -634,7 +637,8 @@ pub fn decide(
     let cost = |g: &Group| g.touching_us * next.scale;
     let more = |g: &&Group| (g.touching_us - g.now_us).max(0.) * next.scale;
     let mut sum = sky.tick_us + above.iter().map(more).sum::<f64>();
-    above.retain(|g| g.ids.len() > 1 && !g.in_contact());
+    // A world can't let go of a contact that holds all of its craft.
+    above.retain(|g| g.ids.len() > 1 && (!g.in_contact() || g.ids.len() < sky.ids.len()));
     above.sort_by(|a, b| b.touching_us.total_cmp(&a.touching_us));
     let mut fresh = Vec::<(f64, Vec<u64>)>::new();
     for g in above {

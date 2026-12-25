@@ -312,11 +312,14 @@ enum Ingress<M: Model> {
     Action(Request<M::Action>, oneshot::Sender<Receipt>),
     Sample(Sample<M::Control>),
     Lookup(Session, String, oneshot::Sender<Option<Receipt>>),
-    /// Send these entities, or all, to another region. Answers whether there were any.
+    /// Send these entities, or all, to another region. Answers when they left, on the clock
+    /// of this one, or nothing if there were none.
     Depart {
         ids: Option<Vec<u64>>,
         target: String,
-        done: oneshot::Sender<Result<bool>>,
+        /// Nobody has been in the target yet.
+        fresh: bool,
+        done: oneshot::Sender<Result<Option<i64>>>,
     },
     /// Something is on its way here. Answers when all of it has entered.
     Expect(oneshot::Sender<()>),
@@ -580,6 +583,7 @@ async fn serve<A: Adapter>(
         sky: true,
         time,
         passing,
+        first: None,
         lag_us: 0,
         entered: entered_tx,
     };

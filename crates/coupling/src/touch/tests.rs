@@ -228,6 +228,7 @@ fn stone(id: u64, r_m: Vec3, v_m_s: Vec3) -> Craft {
         thrust_m_s2: 0.,
         rim_m_s: 0.,
         held: false,
+        awake: false,
         grounded: false,
         parts: 8,
         shapes: 8,
@@ -373,18 +374,38 @@ fn groups_depend_only_on_the_world() {
     assert!(mixed > 10, "{mixed}");
 }
 #[test]
-fn a_group_in_contact_is_one_that_may_not_leave() {
-    let start = fixture(E, 4, 2, 4, Access::SharedService).unwrap();
+fn a_group_in_contact_leaves_only_as_a_whole_and_joins_nobody() {
+    let mut start = fixture(E, 4, 0, 4, Access::SharedService).unwrap();
+    let orbit = start.reference.orbit;
+    for (id, side) in [(1, -1.), (2, 1.)] {
+        let ship = start.fleet.ships.get_mut(&id).unwrap();
+        let (at, speed) = (Vec3::y() * (2. * side), Vec3::y() * -side);
+        let to = (orbit.r_m + at, orbit.v_m_s + speed);
+        ship.vehicle.set_motion(to.0, to.1).unwrap();
+    }
     let ahead = Ahead {
         seconds: 2.,
         fragment_m_s: 0.,
     };
-    let d = Domain::new(E, 60, start).unwrap();
+    let mut d = Domain::new(E, 60, start).unwrap();
+    // The solver computes them some time before they touch. Until then they are free.
+    let mut near = 0;
+    while d.model.incident.is_empty() {
+        assert!(d.tick < 300, "they never touch");
+        let groups = d.model.groups(ahead).unwrap();
+        assert!(groups.iter().all(|g| !g.in_contact()));
+        near += usize::from(d.model.is_active(1));
+        d.may_join(&[1]).unwrap();
+        d = d.propose(&[]).unwrap().0;
+    }
+    assert!(near > 0);
     let groups = d.model.groups(ahead).unwrap();
     let ids: Vec<_> = groups.iter().map(|g| g.ids.clone()).collect();
     assert_eq!(ids, [vec![1, 2], vec![3], vec![4]]);
     for g in &groups {
-        assert_eq!(g.in_contact(), d.may_depart(&g.ids).is_err());
+        d.may_depart(&g.ids).unwrap();
+        assert_eq!(g.in_contact(), d.may_join(&g.ids).is_err());
+        assert_eq!(g.in_contact(), d.may_depart(&g.ids[..1]).is_err());
     }
     // A world that was just loaded gives the same answer.
     let saved = bincode::serialize(&d.model).unwrap();
@@ -457,10 +478,12 @@ fn a_group_leaves_the_sky_only_if_it_would_not_fit() {
     assert_eq!(first(&sky, &[], std::slice::from_ref(&docking)), []);
     let both = [docking.clone(), fight.clone()];
     assert_eq!(first(&sky, &[], &both), [split(&[3, 4, 5], None)]);
-    // Too late to leave. The sky slows, and the others go where they are not slowed.
+    // It also leaves while it touches, as a whole. But somebody has to stay.
     let begun = pack(&[3, 4, 5], &[4, 5], 20_000., 40_000.);
     let slow = load(1..=6, 25_000.);
-    assert_eq!(first(&slow, &[], &[docking, begun]), [split(&[1, 2], None)]);
+    let both = [docking, begun.clone()];
+    assert_eq!(first(&slow, &[], &both), [split(&[3, 4, 5], None)]);
+    assert_eq!(first(&load(3..=5, 25_000.), &[], &[begun]), []);
 }
 #[test]
 fn small_groups_share_a_region() {
@@ -634,8 +657,8 @@ fn estimates_are_near_the_measured_crowds() {
 }
 /// Random groups, places and loads.
 #[test]
-fn orders_never_touch_a_contact_or_name_a_craft_twice() {
-    let mut given = 0;
+fn orders_never_cut_a_contact_or_name_a_craft_twice() {
+    let (mut given, mut touching) = (0, 0);
     for seed in 0..5_000 {
         let mut draw = Draw(seed);
         let mut places = [(); 4].map(|()| load([], draw.unit() * 30_000.));
@@ -670,65 +693,27 @@ fn orders_never_touch_a_contact_or_name_a_craft_twice() {
         assert_eq!(orders, look().1);
         let mut moved = BTreeSet::new();
         for order in &orders {
-            let (from, ids) = match order {
-                Order::Split { ids, .. } => (&sky, ids),
-                Order::Merge { region, ids } => (&regions[region], ids),
+            let (from, ids, fresh) = match order {
+                Order::Split { ids, into } => (&sky, ids, into.is_none()),
+                Order::Merge { region, ids } => (&regions[region], ids, false),
             };
+            for g in groups.iter().filter(|g| g.in_contact()) {
+                let inside = g.ids.iter().filter(|id| ids.contains(id)).count();
+                let whole = fresh && inside == g.ids.len();
+                if whole {
+                    touching += 1;
+                }
+                let safe = whole || g.held.iter().all(|id| !ids.contains(id));
+                assert!(safe, "seed {seed}");
+            }
             for id in ids {
                 assert!(from.ids.contains(id) && moved.insert(*id), "seed {seed}");
-                assert!(groups.iter().all(|g| !g.held.contains(id)), "seed {seed}");
             }
             assert!(!ids.is_empty());
             given += 1;
         }
     }
-    assert!(given > 5_000, "{given}");
+    assert!(given > 5_000 && touching > 200, "{given} {touching}");
     let twice = [("a".to_string(), load([1], 1.))].into();
     decide(&Memory::default(), 0, &load([1], 1.), &twice, &[], &RULES).unwrap_err();
-}
-
-/// `cargo test --release -p gravity-coupling --lib touch -- --ignored --nocapture`
-#[test]
-#[ignore = "a measurement"]
-fn time() {
-    for n in [10, 100, 1_000] {
-        // Around the whole orbit, in fleets of ten, in one dense fight, and in a row in
-        // which every collision reaches the next craft.
-        for case in ["spread", "fleets", "fight", "row"] {
-            let mut draw = Draw(n);
-            let craft: Vec<_> = (1..=n)
-                .map(|id| {
-                    let turn = id as f64 / n as f64 * std::f64::consts::TAU;
-                    let ring = Vec3::new(turn.cos() - 1., turn.sin(), 0.) * 200_000.;
-                    let fleet = id / 10;
-                    let base = Vec3::y() * 5_000. * fleet as f64;
-                    let (r, v) = match case {
-                        "spread" => (ring * 100., 5.),
-                        "fleets" => (base + draw.within(500.), 30.),
-                        "fight" => (draw.within(1_000.), 100.),
-                        _ => (Vec3::y() * 60. * id as f64, 5.),
-                    };
-                    Craft {
-                        thrust_m_s2: 3.,
-                        ..stone(id, r, draw.within(v))
-                    }
-                })
-                .collect();
-            let ahead = Ahead {
-                seconds: 5.,
-                fragment_m_s: 20.,
-            };
-            let mut groups = 0;
-            let mut times: Vec<_> = (0..if n > 100 { 41 } else { 401 })
-                .map(|_| {
-                    let start = std::time::Instant::now();
-                    groups = touch(&craft, PRIMARY, ahead).unwrap().len();
-                    start.elapsed().as_secs_f64() * 1e6
-                })
-                .collect();
-            times.sort_by(f64::total_cmp);
-            let (mid, high) = (times[times.len() / 2], times[times.len() - 1]);
-            println!("{n:5} {case:7} {groups:5} groups {mid:9.1} us, slowest {high:9.1} us");
-        }
-    }
 }

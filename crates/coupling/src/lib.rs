@@ -413,6 +413,8 @@ impl Physical {
         Ok(solved)
     }
 }
+/// The most craft in one world.
+const MOST: usize = 128;
 impl Model for Physical {
     type Action = Action;
     type Control = Manual;
@@ -422,7 +424,7 @@ impl Model for Physical {
             pop.validate(at)?
         }
         if self.rigs.len() != self.fleet.ships.len()
-            || self.rigs.len() > 128
+            || self.rigs.len() > MOST
             || self.active_count() > self.limit
             || self.island.at_us() != at
             || self.island.frame() != FRAME
@@ -570,21 +572,32 @@ impl Model for Physical {
     fn members(&self) -> Vec<u64> {
         self.rigs.keys().copied().collect()
     }
+    fn room(&self) -> usize {
+        MOST.saturating_sub(self.rigs.len())
+    }
     fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
         self.along(now, self.centre(ids)?)
     }
     fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        let touching = self.touching(ids, guide)?;
         let load = self.load(ids, guide)?;
-        let owners = load.owners();
-        Ok((
-            bincode::serialize(&load).map_err(|e| e.to_string())?,
-            owners,
-        ))
+        let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
+        if let Some(touching) = touching {
+            self.incident
+                .retain(|pair| !pair.iter().any(|id| ids.contains(id)));
+            bincode::serialize_into(&mut body, &touching).map_err(|e| e.to_string())?;
+        }
+        Ok((body, load.owners()))
     }
-    fn admit(&mut self, body: &[u8], left: i64, now: i64) -> Result<(), String> {
+    fn admit(&mut self, mut body: &[u8], left: i64, now: i64) -> Result<(), String> {
         self.compile()?;
-        let load = bincode::deserialize(body).map_err(|e| e.to_string())?;
-        self.unload(load, left, now)
+        let load = bincode::deserialize_from(&mut body).map_err(|e| e.to_string())?;
+        let touching = if body.is_empty() {
+            None
+        } else {
+            Some(bincode::deserialize(body).map_err(|e| e.to_string())?)
+        };
+        self.unload(load, touching, left, now)
     }
     fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Result<(), String> {
         if phase == Phase::Invalidate {

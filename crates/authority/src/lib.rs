@@ -224,6 +224,10 @@ pub trait Model: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn members(&self) -> Vec<u64> {
         vec![]
     }
+    /// How many more entities fit in.
+    fn room(&self) -> usize {
+        usize::MAX
+    }
     /// A world of the same kind without entities, where these can enter at `now`.
     fn region(&self, _now: i64, _ids: &[u64]) -> Result<Self, String> {
         Err("this world has only one domain".into())
@@ -304,6 +308,11 @@ impl<M: Model> Domain<M> {
     /// stop the world, so ask first.
     pub fn may_depart(&self, ids: &[u64]) -> Result<(), String> {
         self.clone().depart(ids, false).map(|_| ())
+    }
+    /// Whether these entities could go where others have been before. A new region may take
+    /// more, such as entities that touch each other.
+    pub fn may_join(&self, ids: &[u64]) -> Result<(), String> {
+        self.clone().depart(ids, true).map(|_| ())
     }
     /// Whether this cargo could enter now. The same rule applies.
     pub fn may_arrive(&self, cargo: &[u8]) -> Result<(), String> {

@@ -121,6 +121,8 @@ pub(super) struct Post<M> {
     pub sky: bool,
     pub time: Arc<Time>,
     pub passing: Arc<Passing<M>>,
+    /// In a new region, tells when its first cargo left where it comes from.
+    pub first: Option<oneshot::Receiver<i64>>,
     /// How far the clock of this region is behind that of the universe.
     pub lag_us: i64,
     /// Counts entities that have entered a region, so that their pilots follow them.
@@ -241,16 +243,22 @@ impl<A: Adapter> Hub<A> {
                 journal.commit(&[Input::Resume]).await?;
             }
             let lag = sky_us - journal.state().now;
-            self.start(journal, lag.max(0)).await?;
+            self.start(journal, lag.max(0), None).await?;
         }
         Ok(())
     }
-    async fn start(&mut self, journal: Journal<A::Simulation>, lag_us: i64) -> Result<()> {
+    async fn start(
+        &mut self,
+        journal: Journal<A::Simulation>,
+        lag_us: i64,
+        first: Option<oneshot::Receiver<i64>>,
+    ) -> Result<()> {
         let domain = journal.key().domain.clone();
         let post = Post {
             sky: false,
             time: self.time.clone(),
             passing: self.passing.clone(),
+            first,
             lag_us,
             entered: self.entered.clone(),
         };
@@ -283,6 +291,11 @@ impl<A: Adapter> Hub<A> {
     }
     pub async fn obey(mut self, orders: Orders, mut exit: oneshot::Receiver<()>) {
         let Orders(mut orders, _open) = orders;
+        // What the last server left on its way takes room too.
+        tokio::select! {
+            _ = &mut exit => return self.stop().await,
+            _ = self.settled() => {}
+        }
         loop {
             let order = tokio::select! {
                 _ = &mut exit => break,
@@ -302,7 +315,20 @@ impl<A: Adapter> Hub<A> {
                 None => break,
             }
         }
-        for (_, region) in std::mem::take(&mut self.running) {
+        self.stop().await
+    }
+    /// Returns when nothing is on its way.
+    async fn settled(&self) {
+        let regions = self.open.borrow().clone();
+        for region in regions.iter() {
+            let (tx, entered) = oneshot::channel();
+            if region.order(Ingress::Expect(tx)).await.is_ok() {
+                let _ = entered.await;
+            }
+        }
+    }
+    async fn stop(self) {
+        for (_, region) in self.running {
             let _ = region.exit.send(());
             let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
         }
@@ -316,13 +342,18 @@ impl<A: Adapter> Hub<A> {
         ids.sort_unstable();
         ids.dedup();
         let sky = self.sky();
-        let view = sky.view.borrow().clone();
-        view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
         if let Some(domain) = into {
-            self.region(&domain)?;
-            self.pass(&sky, Some(ids), &domain).await?;
+            let region = self.region(&domain)?;
+            self.pass(&sky, Some(ids), &region, None).await?;
             return Ok(domain);
         }
+        let mut view = sky.view.clone();
+        let may_depart = view.borrow().state.may_depart(&ids);
+        may_depart.map_err(anyhow::Error::msg)?;
+        // Its ticks end at the same microseconds as those of the sky only if it begins at
+        // one that is not rounded.
+        let whole = |s: &Domain<A::Simulation>| (s.tick * 1_000_000).is_multiple_of(s.hz.into());
+        let view = view.wait_for(|v| whole(&v.state)).await?.clone();
         let model = view.state.model.region(view.state.now, &ids);
         let world = Domain::new(
             view.state.now,
@@ -334,8 +365,10 @@ impl<A: Adapter> Hub<A> {
         let key = Key::new(&self.universe, &domain)?;
         let rules = self.adapter.rules().to_owned();
         let journal = Journal::region(self.pool.clone(), key, &rules, world).await?;
-        self.start(journal, 0).await?;
-        let moved = self.pass(&sky, Some(ids), &domain).await;
+        let (first, begins) = oneshot::channel();
+        self.start(journal, 0, Some(begins)).await?;
+        let region = self.region(&domain)?;
+        let moved = self.pass(&sky, Some(ids), &region, Some(first)).await;
         if moved.is_err() {
             self.close(&domain).await?;
         }
@@ -344,35 +377,42 @@ impl<A: Adapter> Hub<A> {
     async fn merge(&mut self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let sky = self.sky();
         let region = self.region(domain)?;
-        self.pass(&region, ids, &sky.domain).await?;
+        self.pass(&region, ids, &sky, None).await?;
         // The last state came before the answer that they have left.
         if region.view.borrow().state.model.members().is_empty() {
             self.close(domain).await?;
         }
         Ok(())
     }
-    /// Sends entities on their way and returns when they have entered.
+    /// Sends entities on their way and returns when they have entered. `first` starts a new
+    /// region.
+    ///
+    /// Only this puts entities into a region, one group at a time, so the room that it sees
+    /// is still there when they come. Whoever adds ships to the sky in another way has to
+    /// leave room for all that are away.
     async fn pass(
         &self,
         from: &Region<A::Simulation>,
         ids: Option<Vec<u64>>,
-        target: &str,
+        to: &Region<A::Simulation>,
+        first: Option<oneshot::Sender<i64>>,
     ) -> Result<()> {
-        let to = self
-            .open
-            .borrow()
-            .iter()
-            .find(|r| r.domain == target)
-            .cloned();
-        let to = to.context("no such region")?;
+        let count = |ids: &Vec<u64>| ids.len();
+        let all = || from.view.borrow().state.model.members().len();
+        let room = to.view.borrow().state.model.room();
+        ensure!(ids.as_ref().map_or_else(all, count) <= room, "no room");
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
-            target: target.into(),
+            target: to.domain.clone(),
+            fresh: first.is_some(),
             done: left_tx,
         };
         from.order(depart).await?;
-        if left.await.context(GONE)?? {
+        if let Some(left_us) = left.await.context(GONE)?? {
+            if let Some(first) = first {
+                let _ = first.send(left_us);
+            }
             let (tx, entered) = oneshot::channel();
             to.order(Ingress::Expect(tx)).await?;
             entered.await.context(GONE)?;
