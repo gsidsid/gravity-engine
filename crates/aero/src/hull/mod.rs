@@ -1,7 +1,7 @@
 //! Air on a craft of any shape, worked out from its parts.
 //!
 //! The outer faces of the parts are cut into patches and grouped into at most
-//! [`SECTIONS`] sections. For each section and flow direction a table holds seven
+//! [`SECTIONS`] sections. For each section and flow direction a table holds nine
 //! sums over the patches, and [`weights`] turns them into a force for a Mach
 //! number and a gas density. Nothing here asks what kind of craft it is.
 //!
@@ -17,9 +17,10 @@ use gravity_contact::Wrench;
 use gravity_environment::{Air, Atmosphere, wing::Wing};
 use gravity_spatial::{Motion, Rotation, Vec3};
 pub use law::{stagnation, weights};
+use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 use solid::{Solid, Spot, Tile};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 pub const SECTIONS: usize = 16;
@@ -53,6 +54,20 @@ pub struct Patch {
     /// Parts that hide this face. It is outside once all of them are gone.
     pub covers: Vec<usize>,
     round: bool,
+    rim: Option<Rim>,
+    /// Place on its own face, away from the middle, in standard deviations.
+    lead: Vec3,
+}
+
+/// A narrow rounded edge between two larger faces, as the shoulder of a capsule.
+/// Flow that comes over the edge of a blunt face speeds up there, so the edge
+/// feels less pressure than its slope alone would give.
+#[derive(Clone, Copy, Debug)]
+struct Rim {
+    /// Mean normals of the faces on both sides.
+    beside: [Vec3; 2],
+    /// From 0, as wide as the part, to 1, narrow.
+    narrow: f64,
 }
 
 struct Piece {
@@ -122,12 +137,21 @@ fn sums_of(patch: &Patch, flow: Vec3, from: Vec3, out: &mut Sums, clear: impl Fn
         if !clear() {
             return;
         }
+        let mut area = area;
+        add(law::SHADOW, -flow * (area * sine));
+        if let Some(rim) = &patch.rim {
+            let before = flow.dot(&rim.beside[0]).max(flow.dot(&rim.beside[1]));
+            let over = rim.narrow * law::blunt(before) * law::fade((before - sine) / 0.15);
+            add(law::RIM, -patch.normal * (area * sine * over));
+            area *= 1. - over;
+        }
         let blunt = law::blunt(sine);
         let edge = if patch.round { law::ROUND } else { 1. };
         let push = -patch.normal * (area * sine);
         if blunt > 0. {
             add(law::BLUNT, push * (sine * blunt * edge));
             add(law::BROAD, push * (blunt * edge));
+            add(law::LEAD, push * (blunt * edge * patch.lead.dot(&flow)));
         }
         if blunt < 1. {
             add(law::POINTED, push * (sine * (1. - blunt)));
@@ -135,7 +159,6 @@ fn sums_of(patch: &Patch, flow: Vec3, from: Vec3, out: &mut Sums, clear: impl Fn
             // craft would get far more side force than cones and hulls have.
             add(law::SLIGHT, -flow * (area * sine * sine * (1. - blunt)));
         }
-        add(law::SHADOW, -flow * (area * sine));
     }
     add(
         law::FRICTION,
@@ -234,10 +257,15 @@ impl Hull {
         // A flat tile is about half a square.
         let size = (1.6 * total / patches_wanted).sqrt();
         for part in 0..pieces.len() {
+            let first = patches.len();
             for tile in pieces[part].solid.tiles(size) {
                 lay(&pieces, part, tile, size, 0, &mut patches);
             }
+            if matches!(parts[part].form, Some(Form::Convex { .. })) {
+                find_rims(&pieces[part].solid, &mut patches[first..]);
+            }
         }
+        find_leads(&mut patches);
         // Suction behind blunt rear faces, which a wing profile leaves out.
         for (i, piece) in pieces.iter_mut().enumerate() {
             let Some(l) = &mut piece.lift else { continue };
@@ -602,7 +630,8 @@ fn lay(pieces: &[Piece], part: usize, tile: Tile, size: f64, depth: usize, out: 
         return;
     }
     let hidden = covers(&spot);
-    if depth < 2 {
+    // Tiles of small round parts start out finer than the rest needs.
+    if depth < 2 && spot.area_m2 > 0.1 * size * size {
         let quarters = tile.split();
         if quarters.iter().any(|q| covers(&q.spot()) != hidden) {
             for q in quarters {
@@ -619,7 +648,97 @@ fn lay(pieces: &[Piece], part: usize, tile: Tile, size: f64, depth: usize, out: 
         area_m2: spot.area_m2,
         covers: hidden,
         round: tile.round(),
+        rim: None,
+        lead: Vec3::zeros(),
     });
+}
+
+/// Find where each patch lies on the face around it. A face is everything on
+/// the craft that turns away from the patch by less than 35 degrees, so cutting
+/// a part in two changes nothing and every patch of a ball is in the middle.
+fn find_leads(patches: &mut [Patch]) {
+    let key = |n: Vec3| [n.x, n.y, n.z].map(|v| (v * 1e6).round() as i64);
+    // Area, first and second moment of all patches that share a normal.
+    let mut sides: BTreeMap<_, (Vec3, f64, Vec3, Matrix3<f64>)> = BTreeMap::new();
+    for p in patches
+        .iter()
+        .filter(|p| p.covers.is_empty() && p.rim.is_none())
+    {
+        let zero = (p.normal, 0., Vec3::zeros(), Matrix3::zeros());
+        let s = sides.entry(key(p.normal)).or_insert(zero);
+        s.1 += p.area_m2;
+        s.2 += p.at_m * p.area_m2;
+        s.3 += p.at_m * p.at_m.transpose() * p.area_m2;
+    }
+    let mut found = BTreeMap::new();
+    for p in patches.iter_mut().filter(|p| p.rim.is_none()) {
+        let (middle, scale) = *found.entry(key(p.normal)).or_insert_with(|| {
+            let face = || sides.values().filter(|s| s.0.dot(&p.normal) > 0.82);
+            let area: f64 = face().map(|s| s.1).sum();
+            if area <= 0. {
+                return (Vec3::zeros(), Matrix3::zeros());
+            }
+            let middle = face().map(|s| s.2).sum::<Vec3>() / area;
+            let square = face().fold(Matrix3::zeros(), |m, s| m + s.3 / area);
+            let out = face().map(|s| s.0 * s.1).sum::<Vec3>().normalize();
+            let along = Matrix3::identity() - out * out.transpose();
+            let spread = along * (square - middle * middle.transpose()) * along;
+            let axes = spread.symmetric_eigen();
+            let most = axes.eigenvalues.max();
+            let mut scale = Matrix3::zeros();
+            for i in (0..3).filter(|&i| axes.eigenvalues[i] > 1e-6 * most) {
+                let v = axes.eigenvectors.column(i);
+                scale += v * v.transpose() / axes.eigenvalues[i].sqrt();
+            }
+            (middle, scale * along)
+        });
+        p.lead = scale * (p.at_m - middle);
+    }
+}
+
+/// Mark the patches of a part that lie on a narrow rounded edge.
+fn find_rims(solid: &Solid, patches: &mut [Patch]) {
+    let reach = 0.15 * (solid.bounds[1] - solid.bounds[0]).amin();
+    let mut order: Vec<usize> = (0..patches.len()).collect();
+    order.sort_by(|&a, &b| patches[a].at_m.x.total_cmp(&patches[b].at_m.x));
+    let mut rims = vec![None; patches.len()];
+    for (rim, p) in rims.iter_mut().zip(&*patches) {
+        let (mut own, mut other) = (0., [Vec3::zeros(); 2]);
+        let mut across = Vec3::zeros();
+        let from = order.partition_point(|&i| patches[i].at_m.x < p.at_m.x - reach);
+        let near = order[from..].iter().map(|&i| &patches[i]);
+        for q in near.take_while(|q| q.at_m.x <= p.at_m.x + reach) {
+            if (q.at_m - p.at_m).norm_squared() > reach * reach {
+                continue;
+            }
+            // Turned by less than 15 degrees.
+            if q.normal.dot(&p.normal) > 0.9659 {
+                own += q.area_m2;
+                continue;
+            }
+            let lean = q.normal - p.normal * q.normal.dot(&p.normal);
+            if across == Vec3::zeros() {
+                across = lean;
+            }
+            other[usize::from(lean.dot(&across) < 0.)] += q.normal * q.area_m2;
+        }
+        let sides = other.map(|n| n.norm());
+        // A sharp edge has a face on one side only.
+        if sides[0].min(sides[1]) <= 0.1 * own {
+            continue;
+        }
+        let narrow = law::fade((0.65 - own / (own + sides[0] + sides[1])) / 0.25);
+        if narrow > 0. {
+            let beside = [other[0] / sides[0], other[1] / sides[1]];
+            *rim = Some(Rim { beside, narrow });
+        }
+    }
+    // The faces beside a rim keep the pressure that a sharp edge would lose.
+    let beside: Vec<Vec3> = rims.iter().flatten().flat_map(|r| r.beside).collect();
+    for (p, rim) in patches.iter_mut().zip(rims) {
+        p.rim = rim;
+        p.round |= rim.is_none() && beside.iter().any(|n| n.dot(&p.normal) > 0.94);
+    }
 }
 
 /// Group parts into sections and give the patches their numbers.

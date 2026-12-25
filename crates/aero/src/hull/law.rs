@@ -7,7 +7,7 @@
 //! sound and 0.25 / M above. Sources are listed in docs/design/aerodynamics.md.
 
 /// Sums that a table holds for each section and direction.
-pub(super) const SUMS: usize = 7;
+pub(super) const SUMS: usize = 9;
 pub(super) const BLUNT: usize = 0;
 pub(super) const POINTED: usize = 1;
 pub(super) const SLIGHT: usize = 2;
@@ -15,6 +15,8 @@ pub(super) const LEE: usize = 3;
 pub(super) const FRICTION: usize = 4;
 pub(super) const SHADOW: usize = 5;
 pub(super) const BROAD: usize = 6;
+pub(super) const LEAD: usize = 7;
+pub(super) const RIM: usize = 8;
 
 /// A curved face keeps the full pressure that a flat face loses at its edge.
 pub(super) const ROUND: f64 = 1. / 0.91;
@@ -104,9 +106,15 @@ pub fn weights(mach: f64, knudsen: f64) -> [f64; SUMS] {
     let mut out = [0.; SUMS];
     out[BLUNT] = stagnation(mach) * line(&[(0.8, 0.8), (1.5, 0.89), (1.8, 0.91)], mach);
     // Below the speed of sound a tilted blunt face keeps more of its pressure.
-    let broad = 1. - fade((mach - 1.) / 4.);
+    let broad = 1. - fade((mach - 1.) / 2.);
+    // A tilted face has more pressure near its leading edge. The amount is set
+    // by the trim angles of the capsule. Rayleigh's flat plate, with its centre
+    // of pressure 0.21 of a half chord ahead for a small tilt, would give 0.37.
+    let lead = [(0.4, 0.8), (0.9, 0.62), (1.2, 0.5), (2., 0.2), (3., 0.07)];
+    out[LEAD] = out[BLUNT] * line(&lead, mach);
     out[BROAD] = out[BLUNT] * broad;
     out[BLUNT] -= out[BROAD];
+    out[RIM] = stagnation(mach) * line(&[(1., 0.), (2., 0.7), (3., 0.77)], mach);
     out[POINTED] = line(&square, mach);
     out[SLIGHT] = line(&plain, mach);
     out[LEE] = base;
