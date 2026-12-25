@@ -1,4 +1,6 @@
+import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, before } from '../light/splice.ts'
+import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, levels, sides, tallest, widest } from './far.ts'
 import { natives } from './natives.ts'
 
@@ -20,6 +22,48 @@ const kept = { from: 62, power: 0.75 } as const
 /** The second spray of a branch, which fills it out, is given up sooner. */
 const doubled = { from: 60, power: 1.9 } as const
 export const share = (d: number, second = false) => Math.min(1, ((second ? doubled : kept).from / Math.max(1, d)) ** (second ? doubled : kept).power)
+
+/** Lean of a tree in exhaust and wakes, as a share of its height at the top.
+ * One value for the whole tree, so that every form of it leans alike. The
+ * steady wind is already in the shaders. */
+const pushed =
+  airflowGLSL +
+  String.raw`
+vec2 airPush(vec3 foot,float tall,float seed){
+  if(airJets[0].w<=0.&&airWake[0].w<=0.)return vec2(0.);
+  // The wash of a landing runs along the ground, below the middle.
+  vec3 p=foot+vec3(0.,.25*tall,0.);
+  vec3 lean=airBend(airAt(p).xyz-airWind.xyz-airPlace.w*airGust(p),10.+.5*tall);
+  // It whips at its own pace, faster when it is small.
+  float beat=airWind.w*(26./sqrt(tall))+seed*40.;
+  return lean.xz*.24*(1.+.3*sin(beat)+.14*sin(beat*2.3+1.));
+}
+`
+
+/** Grown trees that lean in exhaust and carry snow or dust. Goes around the
+ * shader of the near trees, and so also reaches those made of branches. */
+export function burden({ vertexSource, fragmentSource }: Source): Source {
+  return {
+    vertexSource: splice(vertexSource, [
+      before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
+      ['h*h*direction*bend;', 'h*h*(direction*bend+airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
+      ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
+    ]),
+    fragmentSource: splice(fragmentSource, [
+      before('\nvarying vec4 organ;', '\n' + canopyGLSL + plantSnowGLSL + 'varying vec3 ladenAt,ladenEye;'),
+      [
+        'gSun=illumination.r*bough.x;',
+        `{
+  bool leafy=scale.x>.5;
+  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)+vec3(0.,.35,0.)):n;
+  float hold=leafy?(scale.y<2.5?.8:.45):.3;
+  if(snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
+ }
+ gSun=illumination.r*bough.x;`,
+      ],
+    ]),
+  }
+}
 
 const table = String.raw`
 uniform highp usampler2D limbs;
@@ -161,9 +205,12 @@ export function limbs({ vertexSource, fragmentSource }: Source): Source {
   }
 }
 
-const crown = String.raw`
+const crown =
+  canopyGLSL +
+  plantSnowGLSL +
+  String.raw`
 uniform sampler2D bodies,habits;
-varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk;
+varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 ladenAt;
 vec2 axisAt(float h){return 2.*h*(1.-h)*crownAxis.xy+h*h*(crownAxis.zw+crownOwn.zw);}
 // Smooth noise from integers, -1 to 1.
 float seedAt(ivec2 p,uint k){
@@ -252,11 +299,12 @@ void pose(){
   // Shelves: the upper side of a branch faces the sky, and between two it is dark.
   float shelf=clamp(found.z,-1.,1.),deep=clamp(1.-r/max(.01,found.x),0.,1.);
   gN=stem?lookAt:normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
-  float tone=(.62+.36*out_)*(.98+.2*shelf)*(.72+.42*h)*.9;
+  float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
   gTone=stem?natural(wood*(.72+.42*h)*1.6):natural(hue*1.22*tone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=crownLightAt(here/vec3(1.),sun,reachOf(crownForm.y)*crownForm.x,conifer?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
+  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf,bulge.z)),stem?0.:.7,stem?.3:conifer?.8:.45,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.7*min(0.,shelf));gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*min(0.,shelf));
 }
 `
@@ -268,8 +316,8 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', 'attribute vec2 plot;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk;\n'),
-      ['void main(){', 'void main(){\n  crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=0.;'],
+      before('void main(){', pushed + 'varying vec3 ladenAt;attribute vec2 plot;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
+      ['void main(){', 'void main(){\n  crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);'],
       ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?${handover.far[0].toFixed(1)}:32.)?origin.w:0.;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
@@ -277,10 +325,10 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
     // The same bend as the near trees have at this moment.
     float rhythm=gustPhase(p.xz,prevailing.xy)-.32,h_=.6;
     float wind_=sin(rhythm)+.31*sin(1.26*prevailing.z+h_*9.+seed*13.);
-    vec2 bend_=direction*sat(prevailing.w*.091)*(.01+.012*wind_);
+    vec2 bend_=direction*sat(prevailing.w*.091)*(.01+.012*wind_)+airPush((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
     float tall=.5*length(d.xz)+reach*abs(d.y)+(kind<2.5?.03:.11),broad_=reach+length(bend_);
     middle.y=landPoint(origin.xyz).y+.478*origin.w;
-    crownOwn=vec4(plot,bend_);
+    crownOwn=vec4(plot,bend_);ladenAt=(world*vec4(landPoint(origin.xyz),1.)).xyz;crownTall=origin.w;
     if(plot.x>.5){
       int slot_=int(plot.x)-1;
       ivec2 row_=ivec2((slot_%${tile.across})*${tile.wide},(slot_/${tile.across})*${tile.high}+${levels});

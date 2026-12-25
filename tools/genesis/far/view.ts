@@ -11,7 +11,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import '@babylonjs/core/Materials/Textures/Loaders'
 import { Airflow, airUniforms } from '../../../apps/web/src/sandbox/particles/airflow'
 import { child, draw, fractal, root } from '../../../apps/web/src/sandbox/genesis/exact'
-import { crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
+import { burden, crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
 import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesis/grove'
 import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
@@ -171,7 +171,7 @@ function material(name: string, source: Source, attributes: string[]) {
   materials.push(m)
   return m
 }
-const growing = sprays(boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))
+const growing = burden(sprays(boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
 const canopy = new Mesh('Canopy', scene)
 canopy.setVerticesData('position', [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0])
 canopy.setIndices([0, 1, 2, 0, 2, 3])
