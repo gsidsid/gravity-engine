@@ -11,6 +11,7 @@ import {createCopper} from '../copper'
 import {createArctic} from '../port/arctic'
 import {createPort} from '../port'
 import {createOcean} from '../ocean'
+import {seas,type Sea} from '../ocean/liquids'
 import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import type {Region,SurveyRequest,SurveyResult} from '../simulation/survey'
@@ -32,6 +33,8 @@ export const morning:Record<Theme,Triple>={
  alpine:[-.29,.34,-.91],meadow:[.56,.51,.665],badlands:[-.72,.225,-.63],
  ice:[.31,.27,-.89],dune:[.68,.26,.63],marsh:[.905,.24,-.34],ocean:[.307,.247,-.91],
 }
+/** What fills the seas of a world. Worlds without an entry have salt water. */
+const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -85,7 +88,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         if(d.flights?.length)flights=airTraffic(scene,port.root,world.theme,d.flights,d.site.base)
       }
    }
-   if(d.waves.length){ocean=createOcean(scene);ocean.setSeabed(d,d.sea)}
+   if(d.waves.length){ocean=createOcean(scene,liquid[world.theme]);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
  }

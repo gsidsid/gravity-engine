@@ -424,8 +424,6 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       coast.set(base, mean, detail)
       if (detail) return
       shore?.set(base, mean)
-      // Until worlds name their own liquid, water between land carries silt.
-      if (base?.east.length && sea === seas.ocean) tint(seas.estuary)
     },
     dispose() {
       coast.dispose()
