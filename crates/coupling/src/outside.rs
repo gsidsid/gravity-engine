@@ -4,6 +4,8 @@ use gravity_fleet::Outside;
 
 /// The longest time that a published state is continued, for want of a newer one.
 const AHEAD_US: f64 = 200_000.;
+/// The same for craft between two regions, where no newer state can come.
+const BETWEEN_US: f64 = 2_000_000.;
 
 /// One region at its latest published state.
 #[derive(Clone, Copy)]
@@ -15,14 +17,19 @@ pub struct Region<'a> {
     pub rate: f64,
     /// Its clock is the time of the universe.
     pub sky: bool,
+    /// Its craft have left it since, and are on their way to another region.
+    pub left: bool,
 }
 impl Region<'_> {
     /// The craft of `other` as this region sees them. Its orbit carries them to the time
-    /// of the universe, and the orbit of this region from there to its own time.
+    /// of the universe, and the orbit of this region from there to its own time. Their
+    /// speeds are those of the places shown, on the clock of this region. A client that
+    /// draws or predicts with them is right until the next state comes.
     pub fn sees(&self, other: &Region) -> Result<BTreeMap<u64, Outside>, String> {
         let since = (self.universe_us - other.universe_us) as f64;
         // The two were not published at the same moment. Its clock went on since.
-        let on = (since.clamp(-AHEAD_US, AHEAD_US) * other.rate.clamp(0., 1.)).round();
+        let most = if other.left { BETWEEN_US } else { AHEAD_US };
+        let on = (since.clamp(-most, most) * other.rate.clamp(0., 1.)).round();
         let theirs = other.world.now() + on as i64;
         let there = if other.sky {
             None
@@ -44,8 +51,11 @@ impl Region<'_> {
                 let (r, v) = coast(mu, body.r_m.into(), body.v_m_s.into(), on / 1e6)?;
                 (body.r_m, body.v_m_s) = (r.into(), v.into());
             }
-            for way in [&there, &here].into_iter().flatten() {
-                body = way.body(&body);
+            if let Some(there) = &there {
+                body = there.seen(&body, other.rate);
+            }
+            if let Some(here) = &here {
+                body = here.seen(&body, 1. / self.rate);
             }
             let craft = Outside {
                 body,

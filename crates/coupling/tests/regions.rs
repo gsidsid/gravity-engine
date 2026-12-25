@@ -331,6 +331,7 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
         universe_us,
         rate: 1.,
         sky: true,
+        left: false,
     };
     // It has done 60 ticks in the time of 240, evenly.
     let (slow, far) = (run(near.clone(), 60), run(far, 240));
@@ -342,6 +343,7 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
             universe_us: due,
             rate: 0.25,
             sky: false,
+            left: false,
         };
         view.sees(&other).unwrap()
     };
@@ -362,9 +364,78 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
         universe_us: far.now,
         rate: 0.25,
         sky: false,
+        left: false,
     };
     let out = inside.sees(&view).unwrap();
     let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
     let back = (state(&far, 4).r_m - now[&1].body.r_m).norm();
     assert!((there - back).abs() < 1e-6, "{there} {back}");
+}
+
+/// The speed shown is that of the place shown. Otherwise every prediction would be wrong.
+#[test]
+fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
+    use gravity_coupling::Region;
+    const RATE: f64 = 0.25;
+    let start = run(sky(), 30);
+    let near = region(&start, &[1, 2, 3]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    let near = step(&near, &[arrive(&cargo[0])]).0;
+    // One tick of the region takes four of the sky.
+    let near = [run(near.clone(), 60), run(near, 61)];
+    let far = [run(far.clone(), 240), run(far, 244)];
+    let seconds = |w: &[World; 2]| (w[1].now - w[0].now) as f64 / 1e6;
+    let view = |n: usize| {
+        let universe_us = far[n].now;
+        let sky = Region {
+            world: &far[n].model,
+            universe_us,
+            rate: 1.,
+            sky: true,
+            left: false,
+        };
+        let slow = Region {
+            world: &near[n].model,
+            universe_us,
+            rate: RATE,
+            sky: false,
+            left: false,
+        };
+        (sky.sees(&slow).unwrap(), slow.sees(&sky).unwrap())
+    };
+    let (before, after) = (view(0), view(1));
+    let check = |a: Body, b: Body, dt: f64| {
+        let moved = (b.r_m - a.r_m) / dt;
+        let said = (a.v_m_s + b.v_m_s) * 0.5;
+        assert!((moved - said).norm() < 0.02, "{}", (moved - said).norm());
+    };
+    for id in 1..=3 {
+        check(before.0[&id].body, after.0[&id].body, seconds(&far));
+    }
+    for (id, craft) in &before.1 {
+        check(craft.body, after.1[id].body, seconds(&near));
+    }
+}
+
+/// Nobody computes a craft during its passage. A slow region can take long to let it in.
+#[test]
+fn a_craft_between_two_regions_flies_on() {
+    use gravity_coupling::Region;
+    let start = run(sky(), 30);
+    let now = run(start.clone(), 60);
+    let seen = |left| {
+        let sky = |world, universe_us, left| Region {
+            world,
+            universe_us,
+            rate: 1.,
+            sky: true,
+            left,
+        };
+        let view = sky(&now.model, now.now, false);
+        let craft = view.sees(&sky(&start.model, start.now, left)).unwrap();
+        let miss = |id: &u64| (craft[id].body.r_m - state(&now, *id).r_m).norm();
+        craft.keys().map(miss).fold(0., f64::max)
+    };
+    assert!(seen(true) < 1e-3, "{}", seen(true));
+    assert!(seen(false) > 100.);
 }

@@ -73,6 +73,8 @@ pub(super) struct Passed<M> {
     pub ids: Vec<u64>,
     /// The last state with them, in the region they left.
     pub view: Arc<View<M>>,
+    /// They left the sky.
+    pub sky: bool,
     entered: OnceLock<Instant>,
 }
 impl<M> Passed<M> {
@@ -89,13 +91,14 @@ impl<M> Default for Passing<M> {
 }
 impl<M> Passing<M> {
     /// Call it before the first state without them is published.
-    pub fn left(&self, passage: String, ids: Vec<u64>, view: Arc<View<M>>) {
+    pub fn left(&self, passage: String, ids: Vec<u64>, view: Arc<View<M>>, sky: bool) {
         let mut all = self.0.write().unwrap();
         all.retain(|p| !p.over());
         all.push(Arc::new(Passed {
             passage,
             ids,
             view,
+            sky,
             entered: OnceLock::new(),
         }));
     }

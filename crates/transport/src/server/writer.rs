@@ -481,7 +481,7 @@ pub(super) async fn run<M: Model>(
         due_us = universe_us;
         if let (Some(view), Some(Input::Depart { passage, ids, .. })) = (before, inputs.last()) {
             post.passing
-                .left(passage.clone(), ids.clone(), Arc::new(view));
+                .left(passage.clone(), ids.clone(), Arc::new(view), post.sky);
         }
         let step = Duration::from_micros(timing.simulation_us);
         committed = true;
