@@ -34,9 +34,14 @@ export interface Cut {
   readonly session: string
   readonly welcome: Welcome
   readonly frame: Frame
+  /** How often your ship has entered a region with another clock. When this changes, times and
+   * positions can step, also backward. */
+  readonly moves: number
 }
 type Pending = { accept: (r: Receipt) => void; fail: (reason: Error) => void }
 let moduleReady: ReturnType<typeof init> | undefined
+/** Follow the ship into regions with their own clock. The server then sends another Welcome. */
+const REGIONS = 'regions.1'
 const checked = (v: unknown) => (v instanceof Error ? v : new Error(String(v)))
 
 export async function localGrant(port: number, actor: number) {
@@ -75,6 +80,10 @@ export class Channel {
   /** Wall time less local time, to notice a computer that slept. */
   private skew?: number
   private sampler?: ReturnType<typeof setTimeout>
+  private resample?: () => void
+  private moves = 0
+  /** What this kit does by itself, whatever the app asks for. */
+  private readonly kit = [REGIONS, ...Receiver.foresees()]
   private constructor(
     private readonly endpoint: Endpoint,
     grant: string,
@@ -87,7 +96,7 @@ export class Channel {
         grant,
         minMajor: 1,
         maxMajor: 1,
-        features: [...endpoint.features, ...Receiver.foresees()],
+        features: [...new Set([...endpoint.features, ...this.kit])],
         rules: endpoint.rules,
         content: endpoint.content,
         lastEvent: endpoint.lastEvent,
@@ -161,8 +170,7 @@ export class Channel {
   measureTime(everyMs = 2000) {
     if (!(everyMs >= 100 && everyMs <= 10_000)) throw Error('invalid sample interval')
     if (this.failure) throw this.failure
-    clearTimeout(this.sampler)
-    let quick = 5
+    let quick = 0
     const sample = () => {
       // A wide bound means a slow world, which needs newer answers.
       const usual = (this.worldTime()?.errorUs ?? 0) > 200_000 ? Math.min(everyMs, 500) : everyMs
@@ -172,8 +180,18 @@ export class Channel {
       const nonce = this.clock.ask(this.now())
       if (nonce) this.send({ case: 'sync', value: create(SyncSchema, { nonce }) })
     }
-    sample()
-    return () => clearTimeout(this.sampler)
+    const start = () => {
+      clearTimeout(this.sampler)
+      quick = 5
+      sample()
+    }
+    this.resample = start
+    start()
+    return () => {
+      if (this.resample !== start) return
+      this.resample = undefined
+      clearTimeout(this.sampler)
+    }
   }
   private send(body: Packet['body']) {
     if (this.failure) throw this.failure
@@ -211,21 +229,24 @@ export class Channel {
     if (p.body.case === 'error') throw announced(p.body.value)
     if (!this.welcome) {
       if (!p.session || p.body.case !== 'welcome') throw Error('welcome expected')
-      const info = p.body.value
-      if (
-        info.content !== this.endpoint.content ||
-        info.rules !== this.endpoint.rules ||
-        !info.features.every((f) => this.endpoint.features.includes(f) || Receiver.foresees().includes(f))
-      )
-        throw Error('negotiation failed')
-      this.receiver.welcome(info.features)
-      this.clock = new WorldClock(info.hz)
-      this.welcome = info
+      this.negotiated(p.body.value)
+      this.receiver.welcome(p.body.value.features)
+      this.clock = new WorldClock(p.body.value.hz)
+      this.welcome = p.body.value
       this.session = p.session
       return
     }
     if (p.session !== this.session) throw Error('wrong session')
     switch (p.body.case) {
+      case 'welcome':
+        // The ship is in another region now. Its frames start anew, on that region's clock.
+        this.negotiated(p.body.value)
+        this.receiver.restart()
+        this.clock?.restart()
+        this.welcome = p.body.value
+        this.moves++
+        this.resample?.()
+        return
       case 'frame': {
         this.clock?.frame(p.body.value.atUs, now)
         const ack = this.receiver.receive(toBinary(FrameSchema, p.body.value))
@@ -236,7 +257,7 @@ export class Channel {
           this.send({ case: 'ack', value: fromBinary(AckSchema, ack) })
         if (!data) return
         const frame = fromBinary(FrameSchema, data)
-        this.latest = { frame, session: this.session, welcome: this.welcome }
+        this.latest = { frame, session: this.session, welcome: this.welcome, moves: this.moves }
         for (const fn of [...this.change]) fn(this.latest)
         return
       }
@@ -251,6 +272,15 @@ export class Channel {
       default:
         throw Error('unexpected reply')
     }
+  }
+  private negotiated({ content, rules, features, hz }: Welcome) {
+    if (
+      content !== this.endpoint.content ||
+      rules !== this.endpoint.rules ||
+      (this.welcome && hz !== this.welcome.hz) ||
+      !features.every((f) => this.endpoint.features.includes(f) || this.kit.includes(f))
+    )
+      throw Error('negotiation failed')
   }
   until(test: (cut: Cut) => boolean, timeoutMs = 4000): Promise<Cut> {
     return new Promise((resolve, reject) => {
