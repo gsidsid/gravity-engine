@@ -90,8 +90,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function raise(d:Region){
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
-       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,seat}
-      if(world.port)for(const digger of diggers)digger.postMessage({world,kind:'roads',bed:{axis:d.east,vertices:d.vertices,seat}} satisfies SurveyRequest)
+       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads,seat}
       land=createLand(scene,data,tile=>diggers[turn++%diggers.length].postMessage({world,kind:'tile',tile} satisfies SurveyRequest))
       if(world.port){
         if(!d.site)throw Error('Settlement survey missing')
