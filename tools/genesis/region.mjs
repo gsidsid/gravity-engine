@@ -162,7 +162,7 @@ const lay = (q, x, z, size, lies, tone, m) => {
       const l = litter(g, p, x, z, detail), D = d / (l.largest / 1.6)
       if (luck > l.share * 0.16 * Math.exp(-q_(l.share) * D)) return
       const own = 1 + 0.35 * (draw(q, 8) - 0.5), m = size / Math.max(far, above) > 0.12 ? 14 : size / Math.max(far, above) > 0.035 ? 7 : 3
-      const rock = [0, 1, 2].map((c) => mix(l.rock.tone[c], l.rock.skin[c], clamp(r.skin * (1 - 0.6 * p.fresh) + 0.25 * draw(q, 9) + (w.air.pressure_pa < 100 ? 0.45 * (1 - p.fresh) : 0))) * own)
+      const rock = [0, 1, 2].map((c) => mix(l.rock.tone[c], l.rock.skin[c], clamp(r.skin * (1 - 0.6 * p.fresh) + 0.25 * draw(q, 9) + (w.air.pressure_pa < 100 ? 0.8 * (1 - p.fresh) : 0))) * own)
       lay(q, x, z, size, l, { rock, dust: mineral(g, p, x, z, detail), dusty: w.air.pressure_pa < 100 ? 0.7 : 0.35 + r.haze }, m)
     })
   }

@@ -232,7 +232,7 @@ export function litter(g: Ground, at: Place, x: number, z: number, detail: Key) 
       : 0
   const slow = 1 / (1 + r.weathers / 4)
   const steep = rise(at.slope, 0.3, 0.62)
-  const patch = 0.15 + 2.6 * rise(fractal(detail, x / 31, 2.2, z / 31, 6, 0.62), -0.15, 0.6)
+  const patch = 0.07 + 3.6 * rise(fractal(detail, x / 31, 2.2, z / 31, 6, 0.72), 0, 0.65)
   // Streams wash the sand away and leave what is too heavy.
   const buried = 1 - 0.97 * rise(at.sand * at.soil, 0.3, 1.6) * (1 - wet)
   const share =
