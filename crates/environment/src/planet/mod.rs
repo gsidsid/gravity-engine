@@ -5,8 +5,12 @@
 //! function of the same epoch used by the flight model. No renderer, clock,
 //! mutable random stream, global tile cache or graphics detail setting enters
 //! an authoritative query.
+pub mod bedrock;
 mod ecology;
+pub mod mesh;
 mod patch;
+pub mod rubble;
+pub mod skin;
 pub mod water;
 mod weather;
 
