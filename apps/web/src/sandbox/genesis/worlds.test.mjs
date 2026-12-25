@@ -60,11 +60,12 @@ test('snow, forest and dry ground follow from heat and rain, and change graduall
   assert.ok(wood(warm.slice(0, eighth)) < 0.35 && wood(warm.slice(-eighth)) > 0.8, 'forest grows where rain falls, and thins out where it does not')
   const some = (f) => at.filter((a) => f(a) > 0.1 && f(a) < 0.9).length / at.length
   assert.ok(some((a) => a.wood) > 0.1, 'the edge of the forest is wide')
-  // Nothing jumps over a metre.
+  // Nothing jumps where one cell meets the next: 5 cm apart, on both sides of the line.
   for (let t = 0; t < 4000; t++) {
-    const x = 5000 + t * 9.7, z = 6000 + t * 8.3, a = place(g, x, z), b = place(g, x + 1, z)
-    for (const k of ['wood', 'grass']) assert.ok(Math.abs(plants(g, a, x, z, detail)[k] - plants(g, b, x + 1, z, detail)[k]) < 0.15, `${k} at ${x}`)
-    assert.ok(Math.abs(a.frozen - b.frozen) < 0.15)
+    const x = (8 + (t % 140)) * g.cell - 0.025, z = 6000 + t * 16.3, a = place(g, x, z), b = place(g, x + 0.05, z)
+    const here = plants(g, a, x, z, detail), there = plants(g, b, x + 0.05, z, detail)
+    for (const k of ['wood', 'grass']) assert.ok(Math.abs(here[k] - there[k]) < 0.03, `${k} at ${x}, ${z}`)
+    assert.ok(Math.abs(a.frozen - b.frozen) < 0.03, `snow at ${x}, ${z}`)
   }
 })
 test('ground without air or liquid has no streams, dunes, shore, frost or plants', () => {
