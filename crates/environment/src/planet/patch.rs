@@ -1,9 +1,11 @@
 //! Addressable spherical tiles for distant surfaces, and fixed physical
 //! triangles for a high-interest area. Render streams do not replace contact.
-use super::{Chart, Planet, Surface};
+use super::{Chart, FINE_M, Memo, Planet, Surface};
 mod detail;
+mod lattice;
 pub use detail::{Detail, Relief};
 use gravity_spatial::Vec3;
+use lattice::Lattice;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Hash)]
@@ -93,10 +95,25 @@ pub struct Contact {
     pub site: Option<u32>,
 }
 
+enum Mesh {
+    /// Every vertex is stored. The spacing may vary.
+    Stored {
+        axis: Vec<f64>,
+        vertices: Vec<Surface>,
+    },
+    Even(Box<Lattice>),
+}
+
+/// One cell of the contact mesh: its low corner, size and corners in rows.
+struct Cell {
+    low: [f64; 2],
+    size: [f64; 2],
+    corners: [Surface; 4],
+}
+
 pub struct Patch {
     chart: Chart,
-    axis: Vec<f64>,
-    vertices: Vec<Surface>,
+    mesh: Mesh,
     bounds: [f64; 2],
     slope_bound: f64,
     grain: noise::Perlin,
@@ -108,9 +125,10 @@ impl Planet {
         key.direction([0, 0], segments)?;
         let mut samples = Vec::with_capacity((segments as usize + 1).pow(2));
         let mut heights_m = [f64::INFINITY, 0.0_f64];
+        let mut memo = Memo::default();
         for j in 0..=segments {
             for i in 0..=segments {
-                let s = self.sample(key.direction([i, j], segments)?);
+                let s = self.sample(key.direction([i, j], segments)?, FINE_M, &mut memo);
                 heights_m[0] = heights_m[0].min(s.height_m);
                 heights_m[1] = heights_m[1].max(s.height_m);
                 samples.push(s)
@@ -139,9 +157,10 @@ impl Planet {
         let mut vertices = Vec::<Surface>::with_capacity(n * n);
         let mut bounds = [f64::INFINITY, 0.0_f64];
         let mut steep = [0.0_f64; 2];
+        let mut memo = Memo::default();
         for (j, &z) in axis_m.iter().enumerate() {
             for (i, &x) in axis_m.iter().enumerate() {
-                let s = self.sample(chart.direction(x, z));
+                let s = self.sample(chart.direction(x, z), FINE_M, &mut memo);
                 let k = vertices.len();
                 if i > 0 {
                     steep[0] = steep[0]
@@ -160,26 +179,87 @@ impl Planet {
             chart,
             grain: noise::Perlin::new(self.spec.seed ^ 0xb9f3_4cdb),
             max_m: self.spec.relief_m,
-            axis: axis_m.to_vec(),
-            vertices,
+            mesh: Mesh::Stored {
+                axis: axis_m.to_vec(),
+                vertices,
+            },
             bounds,
             slope_bound: steep[0].hypot(steep[1]),
+        })
+    }
+
+    /// A contact mesh with square cells of one size, `half_cells` to each
+    /// side of the centre. Cells are sampled when a query first needs them.
+    pub fn lattice(&self, center: Vec3, cell_m: f64, half_cells: u32) -> Result<Patch, String> {
+        let chart = Chart::new(center, self.spec.radius_m)?;
+        if !(0.5..=1000.).contains(&cell_m)
+            || !(1..=1 << 20).contains(&half_cells)
+            || f64::from(half_cells) * cell_m > chart.radius * 0.25
+        {
+            return Err("invalid terrain lattice spacing or extent".into());
+        }
+        Ok(Patch {
+            chart,
+            grain: noise::Perlin::new(self.spec.seed ^ 0xb9f3_4cdb),
+            max_m: self.spec.relief_m,
+            mesh: Mesh::Even(Box::new(Lattice::new(
+                self.clone(),
+                chart,
+                cell_m,
+                half_cells as i32,
+            ))),
+            bounds: [0., self.spec.relief_m],
+            slope_bound: f64::INFINITY,
         })
     }
 }
 
 impl Patch {
+    /// The stored axis. An even lattice has none.
     pub fn axis_m(&self) -> &[f64] {
-        &self.axis
+        match &self.mesh {
+            Mesh::Stored { axis, .. } => axis,
+            Mesh::Even(_) => &[],
+        }
     }
+    /// The stored vertices. An even lattice has none.
     pub fn vertices(&self) -> &[Surface] {
-        &self.vertices
+        match &self.mesh {
+            Mesh::Stored { vertices, .. } => vertices,
+            Mesh::Even(_) => &[],
+        }
     }
+    /// Lowest and highest ground. For an even lattice this is the range that
+    /// the definition allows.
     pub fn height_bounds_m(&self) -> [f64; 2] {
         self.bounds
     }
+    /// Steepest facet. An even lattice only knows it near a place, see
+    /// `slope_near`.
     pub fn slope_bound(&self) -> f64 {
         self.slope_bound
+    }
+    /// Steepest facet of all cells that meet a rectangle, from above. `None`
+    /// if it leaves the mesh or is too wide for an even lattice to answer.
+    pub fn slope_near(&self, low: [f64; 2], high: [f64; 2]) -> Option<f64> {
+        match &self.mesh {
+            Mesh::Stored { .. } => Some(self.slope_bound),
+            Mesh::Even(l) => {
+                let [a, b] =
+                    [low, high].map(|p| Some([self.index(p[0]).ok()?, self.index(p[1]).ok()?]));
+                Some(l.extremes(a?, b?)?[1])
+            }
+        }
+    }
+    /// One vertex of an even lattice by its integer address, also outside the
+    /// part with contact. For drawing: a coarser tile takes every second,
+    /// fourth or later vertex. `stride` is that number. What such a tile can
+    /// not show is left out; the rest lies on the same ground.
+    pub fn vertex(&self, memo: &mut Memo, i: i32, j: i32, stride: u32) -> Option<Surface> {
+        match &self.mesh {
+            Mesh::Stored { .. } => None,
+            Mesh::Even(l) => Some(l.sample(memo, i, j, stride)),
+        }
     }
     pub fn offset(&self, direction: Vec3) -> Option<[f64; 2]> {
         self.chart.offset(direction)
@@ -189,12 +269,50 @@ impl Patch {
         self.index(z)?;
         Ok(self.chart.direction(x, z))
     }
-    fn index(&self, x: f64) -> Result<usize, String> {
-        let n = self.axis.len();
-        if !(self.axis[0] - 1e-7..=self.axis[n - 1] + 1e-7).contains(&x) {
-            return Err("physical patch does not cover this coordinate".into());
+    /// The cell that holds a coordinate, counted from the first stored vertex
+    /// or from the centre of an even lattice.
+    fn index(&self, x: f64) -> Result<i32, String> {
+        let outside = || "physical patch does not cover this coordinate".to_string();
+        match &self.mesh {
+            Mesh::Stored { axis, .. } => {
+                let n = axis.len();
+                if !(axis[0] - 1e-7..=axis[n - 1] + 1e-7).contains(&x) {
+                    return Err(outside());
+                }
+                Ok(axis.partition_point(|u| *u <= x).clamp(1, n - 1) as i32 - 1)
+            }
+            Mesh::Even(l) => {
+                let edge = f64::from(l.half) * l.cell + 1e-7;
+                if !(-edge..=edge).contains(&x) {
+                    return Err(outside());
+                }
+                Ok(((x / l.cell).floor() as i32).clamp(-l.half, l.half - 1))
+            }
         }
-        Ok(self.axis.partition_point(|u| *u <= x).clamp(1, n - 1) - 1)
+    }
+    fn cell(&self, x: f64, z: f64) -> Result<Cell, String> {
+        let (i, j) = (self.index(x)?, self.index(z)?);
+        Ok(match &self.mesh {
+            Mesh::Stored { axis, vertices } => {
+                let (n, i, j) = (axis.len(), i as usize, j as usize);
+                let k = i + j * n;
+                Cell {
+                    low: [axis[i], axis[j]],
+                    size: [axis[i + 1] - axis[i], axis[j + 1] - axis[j]],
+                    corners: [
+                        vertices[k],
+                        vertices[k + 1],
+                        vertices[k + n],
+                        vertices[k + n + 1],
+                    ],
+                }
+            }
+            Mesh::Even(l) => Cell {
+                low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
+                size: [l.cell; 2],
+                corners: l.quad(i, j),
+            },
+        })
     }
     /// Conservative bound over all triangles meeting the axis-aligned
     /// corridor. Never extrapolate beyond the accepted patch.
@@ -202,13 +320,20 @@ impl Patch {
         let cells = |p: [f64; 2]| Ok::<_, String>([self.index(p[0])?, self.index(p[1])?]);
         let x = cells(a)?;
         let y = cells(b)?;
-        let mut result = 0.0_f64;
-        for j in x[1].min(y[1])..=x[1].max(y[1]) + 1 {
-            for i in x[0].min(y[0])..=x[0].max(y[0]) + 1 {
-                result = result.max(self.vertices[j * self.axis.len() + i].height_m)
+        let low = [x[0].min(y[0]), x[1].min(y[1])];
+        let high = [x[0].max(y[0]), x[1].max(y[1])];
+        match &self.mesh {
+            Mesh::Stored { axis, vertices } => {
+                let mut result = 0.0_f64;
+                for j in low[1]..=high[1] + 1 {
+                    for i in low[0]..=high[0] + 1 {
+                        result = result.max(vertices[j as usize * axis.len() + i as usize].height_m)
+                    }
+                }
+                Ok(result)
             }
+            Mesh::Even(l) => Ok(l.extremes(low, high).map_or(self.max_m, |[top, _]| top)),
         }
-        Ok(result)
     }
     /// Height and analytic surface normal on the exact indexed triangles.
     /// Each quad is split from (i+1,j) to (i,j+1), like the renderer.
@@ -217,19 +342,8 @@ impl Patch {
             .chart
             .offset(point)
             .ok_or("point behind terrain chart")?;
-        let i = self.index(x)?;
-        let j = self.index(z)?;
-        let (x0, z0) = (self.axis[i], self.axis[j]);
-        let (dx, dz) = (self.axis[i + 1] - x0, self.axis[j + 1] - z0);
-        let n = self.axis.len();
-        let k = i + j * n;
-        let (a, b, c, d) = (
-            self.vertices[k],
-            self.vertices[k + 1],
-            self.vertices[k + n],
-            self.vertices[k + n + 1],
-        );
-        Ok(self.on_triangle([x, z], [x0, z0], [dx, dz], [a, b, c, d]))
+        let cell = self.cell(x, z)?;
+        Ok(self.on_triangle([x, z], cell.low, cell.size, cell.corners))
     }
     fn on_triangle(
         &self,
