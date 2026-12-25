@@ -605,7 +605,11 @@ A flight plan is one extension. Its accepted instructions survive disconnection.
 
 Evaluate simulation interactions independently of who receives data. Project only authorized facts and measurements, with source time, coordinate basis and uncertainty. Never leak hidden state through global sequence gaps, raw indexes, forecast errors or differential permission checks. Feature-specific visibility policies can expire or anonymize stale contacts.
 
-Start with near-field updates at 20 Hz, every third outer step. Send distant estimates on change with sparse refresh. Encode replaceable updates relative to an acknowledged keyframe, including all differences and removals from that base. A missing base requires a new keyframe. Correct locally predicted controls against the last applied sequence. Reevaluate pending inputs in order. Interpolate remote motion behind the newest observation and mark uncertain estimates stale at their configured limit.
+Start with near-field updates at 20 Hz, every third outer step. Send distant estimates on change with sparse refresh. Encode replaceable updates relative to an acknowledged keyframe, including all differences and removals from that base. A missing base requires a new keyframe.
+
+A client that names the same prediction rules as the server in Join gets less. Both run the same code to advance what the client holds, and the server sends a section only when that prediction would look wrong from where the recipient is. This decision may read only sections of that recipient. Each frame then changes the one before it. How many bytes may be on their way follows the measured round trip, and the most visible errors go first. Clients that do not name the rules keep the keyframes above.
+
+Correct locally predicted controls against the last applied sequence. Reevaluate pending inputs in order. Interpolate remote motion behind the newest observation and mark uncertain estimates stale at their configured limit.
 
 Bound queues before writes. Start at 64 KiB per inbound message and chunk larger outbound snapshots. Above 256 KiB unsent, coalesce replaceable state and reduce distant refresh. At 1 MiB queued or two seconds without progress, end the stream and require resynchronization. Recover reliable events from storage. Measure application and socket backlog. Keep bulk assets and recordings off the interactive stream.
 

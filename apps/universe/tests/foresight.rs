@@ -1,0 +1,255 @@
+//! A client that predicts must show what the server would have sent, within what can be
+//! seen, for far fewer bytes, and must learn nothing from when a section arrives.
+#![cfg(feature = "physical")]
+use gravity_authority::{Domain, Model};
+use gravity_fleet::{Access, Ship};
+use gravity_flight::{Burn, Plan, Power, Vector};
+use gravity_transport::{
+    Adapter, Sections,
+    foresight::{Foresight, Forward, Held, Kept},
+    replication::{Publisher, Replica},
+    wire,
+};
+use gravity_universe::{
+    EPOCH, FEATURE, Orbital, build_world, flight::v1::Vec3, orbit::v1 as api, physical::Combined,
+};
+use proptest::prelude::*;
+use prost::Message;
+
+const ROOM: usize = 1 << 20;
+fn point(v: &Option<Vec3>) -> Vector {
+    let v = v.as_ref().unwrap();
+    Vector::new(v.x.unwrap(), v.y.unwrap(), v.z.unwrap())
+}
+fn own(s: &Sections) -> api::OwnShip {
+    api::OwnShip::decode(&s["ship"].data[..]).unwrap()
+}
+/// Compare a client's view with the server's, with limits written out here and not taken
+/// from the code under test.
+fn check(shown: &Sections, truth: &Sections) {
+    assert!(shown.keys().eq(truth.keys()));
+    let (a, b) = (own(shown), own(truth));
+    let eye = point(&b.position_m);
+    assert!((point(&a.position_m) - eye).norm() <= 0.0011);
+    assert!((point(&a.velocity_m_s) - point(&b.velocity_m_s)).norm() <= 0.011);
+    let exact = |s: &api::OwnShip| {
+        let state = (s.owner_epoch, s.config, s.fuel_mg, s.spent_mg, s.feed_open);
+        let plan = (s.burning, s.planned, s.trajectory_revision, s.contact_limit);
+        (
+            state,
+            plan,
+            s.observed_us,
+            s.valid_until_us,
+            s.manual_deadline_us,
+        )
+    };
+    assert_eq!(exact(&a), exact(&b));
+    for (key, new) in truth.iter().filter(|(k, _)| k.starts_with("contact.")) {
+        let read = |p: &wire::Payload| api::Measurement::decode(&p.data[..]).unwrap();
+        let (a, b) = (read(&shown[key]), read(new));
+        let far = (point(&b.position_m) - eye).norm().max(2.);
+        let error = (point(&a.position_m) - point(&b.position_m)).norm();
+        assert!(error <= far * 0.00051, "{key}: {error} m at {far} m");
+        assert_eq!(
+            (a.observed_us, a.valid_until_us),
+            (b.observed_us, b.valid_until_us)
+        );
+    }
+    if let Some(new) = truth.get("systems") {
+        let read = |p: &wire::Payload| api::Engineering::decode(&p.data[..]).unwrap();
+        let (a, b) = (read(&shown["systems"]), read(new));
+        let heat = a.skin_k.iter().zip(&b.skin_k).map(|(a, b)| (a - b).abs());
+        assert!(heat.fold(0., f64::max) <= 0.51);
+        let q = |e: &api::Engineering| e.orientation_xyzw.clone();
+        let same: f64 = q(&a).iter().zip(q(&b)).map(|(a, b)| a * b).sum();
+        assert!(2. * same.abs().min(1.).acos() <= 0.0011);
+        assert_eq!((a.failed, a.constrained), (b.failed, b.constrained));
+    }
+}
+#[derive(Default)]
+struct Seen {
+    bytes: usize,
+    before: usize,
+    stream: Vec<u8>,
+    sent: usize,
+}
+/// Run `seconds` of a world for one pilot, with `act` before each tick.
+fn watch<A: Adapter>(
+    app: &A,
+    mut w: Domain<A::Simulation>,
+    actor: u32,
+    seconds: u64,
+    mut act: impl FnMut(u64, &mut Domain<A::Simulation>),
+) -> Seen
+where
+    A::Simulation: Model,
+{
+    let (mut p, mut r) = (Forward::default(), Replica::foreseeing(0, app.foresight()));
+    let (mut old, mut older) = (Publisher::default(), Replica::default());
+    let mut seen = Seen::default();
+    for tick in 0..seconds * 60 {
+        act(tick, &mut w);
+        w = w.propose(&[]).unwrap().0;
+        if tick % 3 != 2 {
+            continue;
+        }
+        let truth = app.survey(&w, actor).unwrap();
+        let frame = wire::Frame {
+            tick: w.tick,
+            at_us: w.now,
+            ..Default::default()
+        };
+        let (list, _) = p
+            .prepare(frame.clone(), truth.clone(), app.foresight(), ROOM)
+            .unwrap();
+        for f in list {
+            seen.bytes += f.encoded_len();
+            seen.sent += f.changed.len();
+            seen.stream.extend(f.encode_to_vec());
+            r.receive(f).unwrap();
+        }
+        check(&r.visible, &truth);
+        for f in old.prepare(frame, app.project(&w, actor).unwrap()).unwrap() {
+            seen.before += f.encoded_len();
+            if let Some(d) = older.receive(f).unwrap() {
+                old.ack(&d.ack);
+            }
+        }
+    }
+    seen
+}
+fn burn(id: &str, start_us: i64, duration_us: i64) -> Plan {
+    Plan {
+        id: id.into(),
+        legs: [Burn {
+            id: "one".into(),
+            start_us,
+            duration_us,
+            reserve_mg: 0,
+            power: push(0.3),
+        }]
+        .into(),
+    }
+}
+fn push(turn: f64) -> Power {
+    Power {
+        axis: Vector::new(turn.cos(), turn.sin(), 0.),
+        throttle_ppm: 1_000_000,
+    }
+}
+
+#[test]
+fn a_quiet_crowd_costs_almost_nothing() {
+    let crowd = Combined::Physical.model(32, Access::SharedService).unwrap();
+    let seen = watch(&Combined::Physical, crowd, 3, 6, |_, _| ());
+    // The first view is a third of it, so a longer run gains more.
+    assert!(
+        seen.bytes * 15 < seen.before,
+        "{} of {}",
+        seen.bytes,
+        seen.before
+    );
+}
+#[test]
+fn planned_and_cancelled_burns_are_foreseen_and_steering_is_followed() {
+    let world = build_world(4, Access::SharedService).unwrap();
+    let mut sent = vec![];
+    for actor in [1, 2] {
+        let seen = watch(&Orbital, world.clone(), actor, 6, |tick, w| {
+            let now = w.now;
+            // Ship 1 plans a burn, and cancels a second one before it starts.
+            let first = &mut w.model.ships.get_mut(&1).unwrap().vehicle;
+            match tick {
+                30 => first.arm(burn("a", now + 500_000, 1_000_000), now).unwrap(),
+                150 => first.arm(burn("b", now + 900_000, 1_000_000), now).unwrap(),
+                170 => _ = first.cancel(Some("b"), "CANCELLED", &mut vec![]).unwrap(),
+                // Then it is flown by hand, in a new direction each half second.
+                200..=290 if tick % 30 == 20 => {
+                    assert!(first.set_manual(Some(push(tick as f64))).unwrap())
+                }
+                300 => assert!(first.set_manual(None).unwrap()),
+                _ => (),
+            }
+        });
+        sent.push(seen.sent);
+    }
+    // Its own pilot is sent each change and not each frame. A watcher 8 m away can only
+    // extrapolate the orbit, so it needs more, but not all 120 frames of 4 sections.
+    assert!(sent[0] < 40 && sent[1] < 200, "{sent:?}");
+}
+#[test]
+fn a_ship_that_is_not_seen_changes_no_byte() {
+    let world = |hidden: bool| {
+        let mut w = build_world(6, Access::SharedService).unwrap();
+        let near = w.model.ships[&1].vehicle.state().unwrap();
+        let quiet: &mut Ship = w.model.ships.get_mut(&5).unwrap();
+        let at = near.r_m + Vector::x() * 300.;
+        quiet.vehicle.set_motion(at, near.v_m_s).unwrap();
+        quiet.beacon_w = if hidden { 0. } else { 2_000. };
+        w
+    };
+    let run = |hidden: bool, burns: bool| {
+        watch(&Orbital, world(hidden), 1, 4, |tick, w| {
+            if burns && tick % 40 == 10 {
+                let ship = &mut w.model.ships.get_mut(&5).unwrap().vehicle;
+                assert!(ship.set_manual(Some(push(tick as f64))).unwrap());
+            }
+        })
+        .stream
+    };
+    assert_eq!(run(true, false), run(true, true));
+    // The comparison can fail: the same burns of a visible ship do change the stream.
+    assert_ne!(run(false, false), run(false, true));
+}
+#[test]
+fn a_pilot_who_predicts_sees_more_than_ten_contacts() {
+    let w = Combined::Physical.model(24, Access::SharedService).unwrap();
+    let app = Combined::Physical;
+    let count = |s: Sections| s.keys().filter(|k| k.starts_with("contact.")).count();
+    assert_eq!(count(app.project(&w, 1).unwrap()), 10);
+    assert_eq!(count(app.survey(&w, 1).unwrap()), 23);
+}
+#[test]
+fn a_broken_or_strange_section_stays_as_it_is() {
+    let rules = &gravity_foresight::Orbit;
+    let w = build_world(3, Access::SharedService).unwrap();
+    let good = Orbital.project(&w, 1).unwrap();
+    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let input = (
+        any::<proptest::sample::Index>(),
+        any::<u8>(),
+        any::<i64>(),
+        0usize..3,
+    );
+    runner
+        .run(&input, |(place, byte, later, which)| {
+            let keep = |(k, v): (&String, &wire::Payload)| {
+                let (at_us, value) = (w.now, v.clone());
+                (k.clone(), Kept { at_us, value })
+            };
+            let mut held: Held = good.iter().map(keep).collect();
+            let key = good.keys().nth(which % good.len()).unwrap();
+            let data = &mut held.get_mut(key).unwrap().value.data;
+            let i = place.index(data.len());
+            data[i] = byte;
+            // Any change, at any time, gives a view with the same keys.
+            for now in [w.now, w.now + 50_000, later] {
+                let shown = rules.foresee(&held, now);
+                prop_assert!(shown.keys().eq(held.keys()));
+                for (k, new) in &good {
+                    let error = rules.error(k, shown.get(k), new, &good);
+                    prop_assert!(error >= 0. || error.is_nan());
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    // A feature that these rules do not know is sent whenever it changes.
+    let other = |n| wire::Payload {
+        feature: "other.v1".into(),
+        data: vec![n],
+    };
+    assert_eq!(rules.error("x", Some(&other(1)), &other(1), &good), 0.);
+    assert!(rules.error("x", Some(&other(1)), &other(2), &good) > 1.);
+    assert!(good["ship"].feature == FEATURE && w.now == EPOCH);
+}
