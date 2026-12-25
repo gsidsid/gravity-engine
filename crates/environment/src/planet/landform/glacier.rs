@@ -20,6 +20,7 @@ use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
+use std::sync::Arc;
 
 /// A solid that snows and flows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +90,8 @@ pub(super) const COARSE: f64 = 0.02;
 const FAR_M: f64 = 1e6;
 /// Points of a path. The first is the bowl under a crest.
 const STEPS: usize = 11;
+/// Straight pieces for each step of a path.
+const PARTS: usize = 3;
 /// Cells for starts per range length.
 const CELL: f64 = 0.24;
 /// Reach of a small glacier in halves of its floor, before noise frays it.
@@ -96,7 +99,7 @@ const WIDE: f64 = 2.9;
 /// Glaciers that one place looks at.
 const MANY: usize = 8;
 /// Blocks and paths to remember before starting afresh.
-const REMEMBER: usize = 1 << 14;
+const REMEMBER: usize = 1 << 13;
 
 /// A point on a path: the bed there and half the width of its floor.
 #[derive(Clone, Copy, Debug, Default)]
@@ -106,8 +109,10 @@ struct Stop {
     half: f64,
     /// Depth of the ice when it is full.
     thick: f64,
+    /// Slope of the bed there, along the path.
+    fall: V,
 }
-type Path = [Stop; STEPS];
+type Path = Arc<[Stop]>;
 
 /// Paths worked out so far. A memo only saves time.
 #[derive(Debug, Default)]
@@ -307,94 +312,100 @@ impl Blend {
     }
 }
 
-/// A piece of a path: a parabola between the middles of two steps, so that
-/// pieces meet without a corner.
-struct Bow([Stop; 3]);
-impl Bow {
-    fn of(path: &Path, i: usize) -> Self {
-        let middle = |a: &Stop, b: &Stop| Stop {
-            at: mul(add(a.at, b.at), 0.5),
-            floor: 0.5 * (a.floor + b.floor),
-            half: 0.5 * (a.half + b.half),
-            thick: 0.5 * (a.thick + b.thick),
-        };
-        let last = i + 1 == STEPS || path[i + 1].at == path[i].at;
-        Self([
-            if i == 1 {
-                path[0]
-            } else {
-                middle(&path[i - 1], &path[i])
-            },
-            path[i],
-            if last {
-                path[i]
-            } else {
-                middle(&path[i], &path[i + 1])
-            },
-        ])
+/// Points on a smooth line through the steps of a path: parabolas between the
+/// middles of the steps, so that they meet without a corner.
+fn smooth(stops: &[Stop]) -> Vec<Stop> {
+    let mean = |a: &Stop, b: &Stop, k: f64| Stop {
+        at: add(mul(a.at, 1. - k), mul(b.at, k)),
+        floor: a.floor + (b.floor - a.floor) * k,
+        half: a.half + (b.half - a.half) * k,
+        thick: a.thick + (b.thick - a.thick) * k,
+        fall: [0.; 3],
+    };
+    let last = stops.len() - 1;
+    let mut out = vec![stops[0]];
+    if last == 1 {
+        out.push(stops[1]);
     }
-    fn nearest(&self, n: V, field: V, reach: f64) -> Option<Trough> {
-        let [a, b, c] = &self.0;
-        let from = add(field, mul(b.at, -1.));
-        let size = add(c.at, mul(a.at, -1.));
-        if dot(from, from).sqrt() > reach + dot(size, size).sqrt() {
-            return None;
-        }
-        // Place, speed and turn at `t` from 0 to 1.
-        let first = mul(add(b.at, mul(a.at, -1.)), 2.);
-        let turn = mul(add(add(a.at, c.at), mul(b.at, -2.)), 2.);
-        let place = |t: f64| add(a.at, add(mul(first, t), mul(turn, 0.5 * t * t)));
-        let gap = |t: f64| tangent(n, add(field, mul(place(t), -1.)));
-        let mut best = (f64::MAX, 0.);
-        for i in 0..=4 {
-            let t = f64::from(i) * 0.25;
-            let d = gap(t);
-            if dot(d, d) < best.0 {
-                best = (dot(d, d), t);
-            }
-        }
-        let mut t = best.1;
-        let mut bend = 0.;
-        for _ in 0..4 {
-            let d = gap(t);
-            let v = add(first, mul(turn, t));
-            bend = (dot(v, v) - dot(d, turn)).max(0.3 * dot(v, v));
-            t = (t + dot(d, v) / bend).clamp(0., 1.);
-        }
-        let d = gap(t);
-        let far = dot(d, d).sqrt();
-        if far > reach {
-            return None;
-        }
-        let slip = if t > 0. && t < 1. {
-            mul(add(first, mul(turn, t)), 1. / bend)
+    for i in 1..last {
+        let a = if i == 1 {
+            stops[0]
         } else {
-            [0.; 3]
+            mean(&stops[i - 1], &stops[i], 0.5)
         };
-        let along = |x: f64, y: f64, z: f64| {
-            let (p, q) = (2. * (y - x), x + z - 2. * y);
-            Grad {
-                v: x + t * (p + q * t),
-                g: mul(slip, p + 2. * q * t),
-            }
+        let c = if i + 1 == last {
+            stops[last]
+        } else {
+            mean(&stops[i], &stops[i + 1], 0.5)
         };
-        let half = along(a.half, b.half, c.half);
-        Some(Trough {
-            // Distances count from the edge of the floor.
-            off: Grad {
-                v: far,
-                g: mul(d, 1. / far.max(1e-6)),
-            }
-            .plus(half.scale(-1.))
-            .shift(half.v),
-            floor: along(a.floor, b.floor, c.floor),
-            half: half.v,
-            thick: along(a.thick, b.thick, c.thick),
-            share: 1.,
-            side: 0.,
-            sunk: Grad::default(),
-        })
+        for part in 1..=PARTS {
+            let k = part as f64 / PARTS as f64;
+            out.push(mean(&mean(&a, &stops[i], k), &mean(&stops[i], &c, k), k));
+        }
     }
+    for i in 0..out.len() {
+        let (a, b) = (out[i.max(1) - 1], out[(i + 1).min(out.len() - 1)]);
+        let along = add(b.at, mul(a.at, -1.));
+        out[i].fall = mul(along, (b.floor - a.floor) / dot(along, along));
+    }
+    out
+}
+
+/// One straight piece of a path, seen from a place beside it. The nearest
+/// point of a straight piece never jumps.
+fn beside(a: &Stop, b: &Stop, first: bool, n: V, field: V, reach: f64) -> Option<Trough> {
+    let along = add(b.at, mul(a.at, -1.));
+    let from = add(field, mul(a.at, -1.));
+    let long = dot(along, along);
+    let t = dot(from, along) / long;
+    let part = t.clamp(0., 1.);
+    let d = tangent(n, add(from, mul(along, -part)));
+    let far = dot(d, d).sqrt();
+    if far > reach {
+        return None;
+    }
+    let slip = if t == part {
+        mul(along, 1. / long)
+    } else {
+        [0.; 3]
+    };
+    let mix = |a: f64, b: f64| Grad {
+        v: a + (b - a) * part,
+        g: mul(slip, b - a),
+    };
+    let half = mix(a.half, b.half);
+    // On the outside of a bend many places share one point of the path. The
+    // slope there is the mean of both pieces, so it does not jump either.
+    let mut floor = Grad {
+        v: mix(a.floor, b.floor).v,
+        g: add(mul(a.fall, 1. - part), mul(b.fall, part)),
+    };
+    if first && t < 0. {
+        // Behind its first point the bed rises into the wall of the bowl.
+        let long = long.sqrt();
+        let u = -t * long;
+        let steep = (a.floor - b.floor) / long;
+        let k = a.half / (a.half + u);
+        floor = Grad {
+            v: floor.v + steep * u * k,
+            g: mul(floor.g, k * k),
+        };
+    }
+    Some(Trough {
+        // Distances count from the edge of the floor.
+        off: Grad {
+            v: far,
+            g: mul(d, 1. / far.max(1e-6)),
+        }
+        .plus(half.scale(-1.))
+        .shift(half.v),
+        floor,
+        half: half.v,
+        thick: mix(a.thick, b.thick),
+        share: 1.,
+        side: 0.,
+        sunk: Grad::default(),
+    })
 }
 
 impl Glaciers {
@@ -552,18 +563,18 @@ impl Glaciers {
         let step = 0.055 * land.range_m;
         let size = 0.75 + 0.35 * b;
         let mut way = mul(g, -1. / slope);
-        let mut out = [Stop::default(); STEPS];
+        let mut out = Vec::with_capacity(STEPS);
         // The floor of the bowl is level and lies deep in the slope.
         let mut floor = high - 0.5 * deep * size;
         let mut last = high;
-        for (i, stop) in out.iter_mut().enumerate() {
+        for i in 0..STEPS {
             let grown = i as f64 / (STEPS - 1) as f64;
-            *stop = Stop {
+            out.push(Stop {
                 at,
                 floor,
                 half: deep * size * if i == 0 { 1.15 } else { 0.5 + 0.6 * grown },
-                thick: 0.,
-            };
+                ..Stop::default()
+            });
             // Ice keeps its way over small steps in the ground.
             let next = lift(add(at, mul(way, step)));
             let (main, g, high, _) = ground(next);
@@ -577,26 +588,32 @@ impl Glaciers {
             let done = free == 0. && main.off.v < 0.3 * main.half;
             // It ends in a basin, for ice hardly flows up.
             if done || bed < low || high > last + 0.15 * deep {
-                // The rest of the path stays where it ends.
-                continue;
+                break;
             }
-            let pull = add(way, mul(g, -2.2 / dot(g, g).sqrt().max(0.12)));
+            // A pull weaker than the way so far cannot turn it round.
+            let pull = add(way, mul(g, -0.93 / dot(g, g).sqrt().max(0.05)));
             let n = mul(next, 1. / land.radius_m);
             let pull = tangent(n, pull);
             way = mul(pull, 1. / dot(pull, pull).sqrt().max(1e-9));
             (at, floor, last) = (next, bed, high);
         }
         // Ice lies thin where it runs steeply.
-        let fall: [f64; STEPS] = std::array::from_fn(|i| {
-            let (a, b) = (i.max(1) - 1, (i + 1).min(STEPS - 1));
-            (out[a].floor - out[b].floor) / ((b - a) as f64 * step)
-        });
+        let end = out.len() - 1;
+        if end == 0 {
+            return None;
+        }
+        let fall: Vec<_> = (0..=end)
+            .map(|i| {
+                let (a, b) = (i.max(1) - 1, (i + 1).min(end));
+                (out[a].floor - out[b].floor) / ((b - a) as f64 * step)
+            })
+            .collect();
         for (i, stop) in out.iter_mut().enumerate() {
-            let near = &fall[i.max(1) - 1..(i + 2).min(STEPS)];
+            let near = &fall[i.max(1) - 1..(i + 2).min(end + 1)];
             let mean = near.iter().sum::<f64>() / near.len() as f64;
             stop.thick = (self.flow_m / mean.max(GRADE)).min(0.55 * stop.half);
         }
-        Some(out)
+        Some(smooth(&out).into())
     }
 
     /// Farthest that a small glacier shapes the ground beside its line.
@@ -642,9 +659,10 @@ impl Glaciers {
                         if (dot(c, c).sqrt() - land.radius_m).abs() > 1.4 * size {
                             continue;
                         }
-                        let path = *from
+                        let path = from
                             .entry(cell)
-                            .or_insert_with(|| self.path(land, cell, &mut form));
+                            .or_insert_with(|| self.path(land, cell, &mut form))
+                            .clone();
                         let Some(path) = path else { continue };
                         if path.iter().any(|s| {
                             let d = add(s.at, mul(middle, -1.));
@@ -664,11 +682,8 @@ impl Glaciers {
             // The pieces of a path blend, the nearest one most of all. Where
             // a bend folds over itself there is then no step.
             let mut all = Blend::default();
-            for i in 1..STEPS {
-                if path[i].at == path[i - 1].at {
-                    break;
-                }
-                let Some(t) = Bow::of(path, i).nearest(n, field, reach) else {
+            for (i, ends) in path.windows(2).enumerate() {
+                let Some(t) = beside(&ends[0], &ends[1], i == 0, n, field, reach) else {
                     continue;
                 };
                 let edge = t.off.plus(ragged.scale(t.half));
@@ -784,8 +799,19 @@ impl Glaciers {
             ONE
         };
         let thick = t.thick.scale(full).times(rise);
+        // Where the valley gives way to other ground the ice is gone.
+        let gone = if t.side == 0. {
+            t.sunk.scale(-1.).shift(0.9).soft_floor(0.05)
+        } else {
+            ONE.scale((1. - 2. * t.share).max(0.))
+        };
+        let gone = gone.times(gone);
+        let drop = gone
+            .scale(2.4 * self.deep(land))
+            .plus(gone.times(gone).scale(land.relief_m));
+        let bed = less(t.floor, drop);
         if thick.v < 0. {
-            return t.floor.plus(thick);
+            return bed.plus(thick);
         }
         // Melting lowers the edges of a tongue. Above the snow line the drift
         // from the walls raises them.
@@ -795,7 +821,7 @@ impl Glaciers {
         let arch = ONE
             .plus(square.times(snow.scale(0.9).shift(-0.4)))
             .plus(square.times(square).scale(-0.6));
-        t.floor.plus(thick.times(arch))
+        bed.plus(thick.times(arch))
     }
 
     /// Lay ice and rubble on the finished rock.
@@ -822,9 +848,13 @@ impl Glaciers {
                 })
                 .unwrap_or_default()
         };
-        let slope = rock.slope();
-        let holds = 1. - ramp(slope, 0.5, 0.9);
         let mut out = Cover::default();
+        // Rubble stays on the floor and at the foot of the wall.
+        let holds = troughs.iter().fold(0.0_f64, |s, t| {
+            let near = 1. - ramp(t.off.v, 1.1 * t.half, 1.7 * t.half);
+            let sunk = if t.side == 0. { t.sunk.v } else { t.share };
+            s.max(near * sunk)
+        });
         // Each time the ice stood still it left a ridge around itself.
         for (stand, full, size) in [(0.1, 1.2, 1.), (0.3, 1.1, 0.8), (0.6, 1., 0.7)] {
             let salt = mix(0x3b9 ^ (stand * 10.) as u32);
@@ -859,11 +889,13 @@ impl Glaciers {
         let mut dark = 0.;
         if main.side != 0. {
             let low = 1. - ramp(main.floor.v, ends[0] + 0.3 * deep, c.snow + 0.5 * deep);
-            let sway = 0.3 * wave(land, 0x71f3, field, 2.1).v;
             let fray = 0.04 * wave(land, 0x71f4, field, 31.).v;
             for (i, at) in [-0.62, -0.1, 0.44].into_iter().enumerate() {
-                let own = wave(land, 0x7200 + i as u32, field, 0.7).v;
-                let width = 0.075 * (0.6 + 0.8 * own).clamp(0., 1.3);
+                let salt = mix(0x7200 + i as u32);
+                let own = wave(land, salt, field, 0.7).v;
+                let sway = 0.35 * wave(land, salt ^ 0x77, field, 1.3).v;
+                let width =
+                    0.15 * (-0.1 + 2.2 * wave(land, salt ^ 0x78, field, 0.9).v).clamp(0., 1.);
                 let x = (main.side + sway + fray - at - 0.3 * own) / width.max(0.01);
                 if x.abs() < 1. && width > 0. {
                     let hump = 1. - x * x;
