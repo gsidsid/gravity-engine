@@ -14,7 +14,7 @@ mod weather;
 use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
-pub use landform::{Impacts, Memo, Nature, Scarps, Shape};
+pub use landform::{Cold, Glaciers, Ice, Impacts, Memo, Nature, Scarps, Shape};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
@@ -149,6 +149,9 @@ struct Terrain {
     height: f64,
     crest: f64,
     uplift: f64,
+    /// Shares of the ground under ice and under the rubble it dropped.
+    ice: f64,
+    till: f64,
 }
 
 #[derive(Clone)]
@@ -288,6 +291,8 @@ impl Planet {
             height,
             crest: 0.,
             uplift: 0.,
+            ice: 0.,
+            till: 0.,
         }
     }
 
@@ -350,6 +355,8 @@ impl Planet {
             height,
             crest: g.crest,
             uplift: g.uplift.clamp(0., 1.),
+            ice: fade(g.ice / 4.),
+            till: g.till.clamp(0., 1.),
         }
     }
 
@@ -384,6 +391,8 @@ impl Planet {
             mut height,
             mut crest,
             uplift,
+            mut ice,
+            mut till,
         } = if let Some(shape) = d.landform {
             self.eroded(n, base, shelf, shape, spacing, memo)
         } else {
@@ -402,6 +411,8 @@ impl Planet {
                 let blend = fade(distance / g.shoulder_m);
                 height = g.elevation_m + (height - g.elevation_m) * blend;
                 crest *= blend;
+                ice *= blend;
+                till *= blend;
                 if distance == 0. {
                     site = Some(g.id);
                 }
@@ -431,7 +442,7 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
-        } else if temperature <= 265. {
+        } else if temperature <= 265. || ice > 0.5 {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
             Biome::Alpine
@@ -456,6 +467,11 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
+        let cover = if ice > 0. || till > 0. {
+            cover.under(ice, till)
+        } else {
+            cover
+        };
         Surface {
             height_m: height,
             temperature_k: temperature,

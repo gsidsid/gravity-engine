@@ -85,7 +85,7 @@ const GRADE: f64 = 0.045;
 /// Steepest wall that a trough keeps.
 const WALL: f64 = 1.75;
 /// Sample spacing of the land that paths follow, per range length.
-pub(super) const COARSE: f64 = 0.02;
+pub(super) const COARSE: f64 = 0.05;
 /// Heights beyond any world, for snow that lies nowhere or everywhere.
 const FAR_M: f64 = 1e6;
 /// Points of a path. The first is the bowl under a crest.
@@ -131,8 +131,9 @@ struct Trough {
     /// Depth of the ice when it is full.
     thick: Grad,
     share: f64,
-    /// Side of the line and distance in halves, for a main valley. Zero for a
-    /// small one.
+    /// A main valley, or a small glacier.
+    main: bool,
+    /// Signed distance from the line of a main valley, in halves.
     side: f64,
     /// How much a small glacier has sunk the ground here, 0 to 1.
     sunk: Grad,
@@ -306,6 +307,7 @@ impl Blend {
             half: self.half / self.fourth.v,
             thick: over(self.thick, self.fourth),
             share: 1.,
+            main: false,
             side: 0.,
             sunk: over(self.fourth, self.third),
         }
@@ -325,7 +327,15 @@ fn smooth(stops: &[Stop]) -> Vec<Stop> {
     let last = stops.len() - 1;
     let mut out = vec![stops[0]];
     if last == 1 {
-        out.push(stops[1]);
+        // One step alone eases from the bowl into the basin.
+        for part in 1..=2 * PARTS {
+            let k = part as f64 / (2 * PARTS) as f64;
+            let eased = mean(&stops[0], &stops[1], k * k * (3. - 2. * k));
+            out.push(Stop {
+                at: mean(&stops[0], &stops[1], k).at,
+                ..eased
+            });
+        }
     }
     for i in 1..last {
         let a = if i == 1 {
@@ -343,8 +353,9 @@ fn smooth(stops: &[Stop]) -> Vec<Stop> {
             out.push(mean(&mean(&a, &stops[i], k), &mean(&stops[i], &c, k), k));
         }
     }
-    for i in 0..out.len() {
-        let (a, b) = (out[i.max(1) - 1], out[(i + 1).min(out.len() - 1)]);
+    // The bowl at one end and the basin at the other are level.
+    for i in 1..out.len() - 1 {
+        let (a, b) = (out[i - 1], out[i + 1]);
         let along = add(b.at, mul(a.at, -1.));
         out[i].fall = mul(along, (b.floor - a.floor) / dot(along, along));
     }
@@ -353,17 +364,18 @@ fn smooth(stops: &[Stop]) -> Vec<Stop> {
 
 /// One straight piece of a path, seen from a place beside it. The nearest
 /// point of a straight piece never jumps.
-fn beside(a: &Stop, b: &Stop, first: bool, n: V, field: V, reach: f64) -> Option<Trough> {
+fn beside(a: &Stop, b: &Stop, n: V, field: V, reach: f64) -> Option<Trough> {
     let along = add(b.at, mul(a.at, -1.));
     let from = add(field, mul(a.at, -1.));
     let long = dot(along, along);
     let t = dot(from, along) / long;
     let part = t.clamp(0., 1.);
-    let d = tangent(n, add(from, mul(along, -part)));
-    let far = dot(d, d).sqrt();
-    if far > reach {
+    let d = add(from, mul(along, -part));
+    if dot(d, d) > reach * reach {
         return None;
     }
+    let d = tangent(n, d);
+    let far = dot(d, d).sqrt();
     let slip = if t == part {
         mul(along, 1. / long)
     } else {
@@ -376,21 +388,15 @@ fn beside(a: &Stop, b: &Stop, first: bool, n: V, field: V, reach: f64) -> Option
     let half = mix(a.half, b.half);
     // On the outside of a bend many places share one point of the path. The
     // slope there is the mean of both pieces, so it does not jump either.
-    let mut floor = Grad {
-        v: mix(a.floor, b.floor).v,
+    let (down, up) = (dot(a.fall, along), dot(b.fall, along));
+    let drop = b.floor - a.floor;
+    // A cubic that keeps those slopes at both ends.
+    let bed = a.floor
+        + part * (down + part * (3. * drop - 2. * down - up + part * (down + up - 2. * drop)));
+    let floor = Grad {
+        v: bed,
         g: add(mul(a.fall, 1. - part), mul(b.fall, part)),
     };
-    if first && t < 0. {
-        // Behind its first point the bed rises into the wall of the bowl.
-        let long = long.sqrt();
-        let u = -t * long;
-        let steep = (a.floor - b.floor) / long;
-        let k = a.half / (a.half + u);
-        floor = Grad {
-            v: floor.v + steep * u * k,
-            g: mul(floor.g, k * k),
-        };
-    }
     Some(Trough {
         // Distances count from the edge of the floor.
         off: Grad {
@@ -403,6 +409,7 @@ fn beside(a: &Stop, b: &Stop, first: bool, n: V, field: V, reach: f64) -> Option
         half: half.v,
         thick: mix(a.thick, b.thick),
         share: 1.,
+        main: false,
         side: 0.,
         sunk: Grad::default(),
     })
@@ -499,7 +506,8 @@ impl Glaciers {
         // Harder rock narrows the valley.
         let wide = wave(land, 0x77d1, field, 1.3)
             .scale(0.75)
-            .plus(wave(land, 0x77d2, field, 7.).scale(0.25));
+            .plus(wave(land, 0x77d2, field, 7.).scale(0.25))
+            .plus(wave(land, 0x77d3, field, 21.).scale(0.1));
         let half = 1.6 * deep;
         let t = Trough {
             off: line.soft_abs(0.1 * half).plus(wide.scale(-deep)),
@@ -507,6 +515,7 @@ impl Glaciers {
             half,
             thick: ONE.scale(0.85 * deep),
             share,
+            main: true,
             side: line.v / half,
             sunk: Grad::default(),
         };
@@ -561,7 +570,7 @@ impl Glaciers {
         }
         let low = Self::reach(land, past);
         let step = 0.055 * land.range_m;
-        let size = 0.75 + 0.35 * b;
+        let size = 0.8 + 0.45 * b;
         let mut way = mul(g, -1. / slope);
         let mut out = Vec::with_capacity(STEPS);
         // The floor of the bowl is level and lies deep in the slope.
@@ -572,7 +581,13 @@ impl Glaciers {
             out.push(Stop {
                 at,
                 floor,
-                half: deep * size * if i == 0 { 1.15 } else { 0.5 + 0.6 * grown },
+                half: deep
+                    * size
+                    * match i {
+                        0 => 1.35,
+                        1 => 0.85,
+                        _ => 0.5 + 0.5 * grown,
+                    },
                 ..Stop::default()
             });
             // Ice keeps its way over small steps in the ground.
@@ -618,7 +633,7 @@ impl Glaciers {
 
     /// Farthest that a small glacier shapes the ground beside its line.
     fn wide(&self, land: &Land) -> f64 {
-        1.9 * WIDE * self.deep(land)
+        2.3 * WIDE * self.deep(land)
     }
 
     /// The small glaciers around a place, the nearest part of each.
@@ -656,7 +671,10 @@ impl Glaciers {
                         let cell = [i, j, k];
                         // Only cells that the surface crosses hold a start.
                         let c: V = std::array::from_fn(|a| (cell[a] as f64 + 0.5) * size);
-                        if (dot(c, c).sqrt() - land.radius_m).abs() > 1.4 * size {
+                        let away = add(c, mul(middle, -1.));
+                        if (dot(c, c).sqrt() - land.radius_m).abs() > 1.4 * size
+                            || dot(away, away).sqrt() > far + 0.87 * size
+                        {
                             continue;
                         }
                         let path = from
@@ -675,6 +693,9 @@ impl Glaciers {
             }
             all
         });
+        if near.is_empty() {
+            return;
+        }
         let ragged = wave(land, 0x4d1c, field, 11.)
             .scale(0.5)
             .plus(wave(land, 0x4d1d, field, 29.).scale(0.2));
@@ -682,8 +703,8 @@ impl Glaciers {
             // The pieces of a path blend, the nearest one most of all. Where
             // a bend folds over itself there is then no step.
             let mut all = Blend::default();
-            for (i, ends) in path.windows(2).enumerate() {
-                let Some(t) = beside(&ends[0], &ends[1], i == 0, n, field, reach) else {
+            for ends in path.windows(2) {
+                let Some(t) = beside(&ends[0], &ends[1], n, field, reach) else {
                     continue;
                 };
                 let edge = t.off.plus(ragged.scale(t.half));
@@ -727,7 +748,7 @@ impl Glaciers {
         field: V,
         up: Grad,
         spacing: f64,
-        mut form: impl FnMut(V) -> Grad,
+        form: impl FnMut(V) -> Grad,
     ) -> Carved {
         let n = mul(field, 1. / dot(field, field).sqrt());
         let deep = self.deep(land);
@@ -765,7 +786,7 @@ impl Glaciers {
         };
         let mut rest = ONE;
         let (mut sum, mut total) = (Grad::default(), Grad::default());
-        for t in out.troughs[..out.count].iter().filter(|t| t.side == 0.) {
+        for t in out.troughs[..out.count].iter().filter(|t| !t.main) {
             let w = t.sunk.times(free);
             rest = rest.times(less(ONE, w));
             sum = sum.plus(w.times(t.floor));
@@ -786,7 +807,7 @@ impl Glaciers {
     /// The surface of the ice in one valley, for ice that ends at the height
     /// `low`. Below its end it lies under the ground.
     fn body(&self, land: &Land, t: &Trough, snow: f64, low: f64, full: f64) -> Grad {
-        let wide = if t.side == 0. { 2.1 } else { 1.9 } * t.half;
+        let wide = if t.main { 1.9 } else { 2.1 } * t.half;
         // A steep snout and then a nearly constant depth.
         let front = 0.5 * self.deep(land);
         let q = t.floor.shift(-low).scale(1. / front);
@@ -800,7 +821,7 @@ impl Glaciers {
         };
         let thick = t.thick.scale(full).times(rise);
         // Where the valley gives way to other ground the ice is gone.
-        let gone = if t.side == 0. {
+        let gone = if !t.main {
             t.sunk.scale(-1.).shift(0.9).soft_floor(0.05)
         } else {
             ONE.scale((1. - 2. * t.share).max(0.))
@@ -833,40 +854,50 @@ impl Glaciers {
         }
         let deep = self.deep(land);
         let ends = [Self::reach(land, c.snow), Self::reach(land, c.past)];
-        let end = |part: f64| ends[0] + (ends[1] - ends[0]) * part;
         let surface = |low: f64, full: f64| {
             troughs
                 .iter()
                 // Small glaciers end higher than the great ones they feed.
                 .map(|t| {
-                    let low = if t.side == 0. { low + 0.3 * deep } else { low };
+                    let low = if t.main { low } else { low + 0.3 * deep };
                     self.body(land, t, c.snow, low, full)
                 })
                 .reduce(|a, b| {
-                    let k = 0.1 * deep;
+                    let k = 0.2 * deep;
                     lower(a.scale(-1.), b.scale(-1.), k).scale(-1.)
                 })
                 .unwrap_or_default()
         };
         let mut out = Cover::default();
+        let mut ice = surface(ends[0], 1.);
+        // Nothing on the rock shows through deep ice.
+        let bare = ice.v < rock.v + 0.3 * deep;
         // Rubble stays on the floor and at the foot of the wall.
         let holds = troughs.iter().fold(0.0_f64, |s, t| {
             let near = 1. - ramp(t.off.v, 1.1 * t.half, 1.7 * t.half);
-            let sunk = if t.side == 0. { t.sunk.v } else { t.share };
+            let sunk = if t.main { t.share } else { t.sunk.v };
             s.max(near * sunk)
         });
         // Each time the ice stood still it left a ridge around itself.
-        for (stand, full, size) in [(0.1, 1.2, 1.), (0.3, 1.1, 0.8), (0.6, 1., 0.7)] {
-            let salt = mix(0x3b9 ^ (stand * 10.) as u32);
-            let worn = 0.6
-                + 0.9 * wave(land, salt, field, 6.).v
-                + 0.5 * wave(land, salt ^ 0x40, field, 23.).v;
+        let stands = [(0.12, 1.2, 1.), (0.4, 1.1, 0.7), (0.95, 1.05, 0.85)];
+        for (i, (back, full, size)) in stands.into_iter().enumerate() {
+            if holds == 0. || !bare {
+                break;
+            }
+            let salt = mix(0x3b9 ^ i as u32);
+            let worn = 0.5
+                + 1.1 * wave(land, salt, field, 6.).v
+                + 0.8 * wave(land, salt ^ 0x40, field, 23.).v;
             let tall = 0.07 * deep * size * worn.clamp(0., 1.3);
             let seen = shown(4. * tall, spacing) * holds * c.seen;
             if seen == 0. {
                 continue;
             }
-            let gap = less(rock, surface(end(stand), full));
+            let stood = surface((ends[0] - back * deep).max(ends[1]), full);
+            // It lay on uneven ground, so the ridge winds and splits.
+            let gap = less(rock, stood)
+                .plus(wave(land, salt ^ 0x41, field, 13.).scale(0.07 * deep))
+                .plus(wave(land, salt ^ 0x42, field, 37.).scale(0.025 * deep));
             let steep = gap.slope().max(0.12);
             let x = gap.scale(1. / (steep * 2.6 * tall));
             if x.v.abs() < 1. {
@@ -875,20 +906,61 @@ impl Glaciers {
                 out.by = out.by.plus(hump.scale(tall * seen));
                 out.till = out.till.max(hump.v * seen);
             }
-            if stand < 0.2 {
+            if i == 0 {
                 // Ground that the ice has only just left is still bare.
                 out.till = out
                     .till
                     .max(0.75 * holds * ramp(-gap.v, -0.03 * deep, 0.12 * deep));
             }
         }
-        let mut ice = surface(ends[0], 1.);
+        // The floor is no table. Bars of hard rock stand in it, and rubble
+        // lies in mounds, many in one place and none in the next.
+        for (k, tall, bar) in [
+            (1.3, 0.14, true),
+            (0.36, 0.035, false),
+            (0.15, 0.016, false),
+        ] {
+            let size = k * deep;
+            let seen = shown(size, spacing) * holds * c.seen;
+            if seen == 0. || !bare {
+                break;
+            }
+            let q = wave(land, 0x3e50, field, land.range_m / size);
+            let q = if bar {
+                q.shift(-0.28).soft_floor(0.12)
+            } else {
+                let some = wave(land, 0x3e60, field, 4.3).shift(0.05).soft_floor(0.1);
+                q.times(some.scale(2.))
+            };
+            out.by = out.by.plus(q.scale(tall * deep * seen));
+        }
+        let first = &troughs[0];
+        if first.main && bare {
+            // One river winds down the valley and has cut into its floor.
+            let bed = 0.07 * deep;
+            let sign = if first.side > 0. { 1. } else { -1. };
+            let x = first
+                .off
+                .scale(sign)
+                .plus(wave(land, 0x3e71, field, 4.7).scale(0.75 * first.half))
+                .plus(wave(land, 0x3e72, field, 17.).scale(0.16 * first.half));
+            let x = Grad {
+                v: x.v + first.side * first.half - sign * first.off.v,
+                g: x.g,
+            };
+            let seen = shown(2. * bed, spacing) * holds * c.seen;
+            let bank = less(x.soft_abs(0.4 * bed).fade(0.3 * bed, 2.6 * bed), ONE);
+            out.by = out.by.plus(bank.scale(0.018 * deep * seen));
+        }
+        if ice.v < rock.v - 0.25 * deep {
+            return out;
+        }
+        let laid = ramp(ice.v - rock.v, 0.02 * deep, 0.2 * deep);
         // Rubble from two joining glaciers runs down the middle as a dark
         // stripe. It shields the ice, which then stands a little higher.
-        let main = &troughs[0];
         let mut dark = 0.;
-        if main.side != 0. {
-            let low = 1. - ramp(main.floor.v, ends[0] + 0.3 * deep, c.snow + 0.5 * deep);
+        if first.main && laid > 0. {
+            let low = 1. - ramp(first.floor.v, ends[0] + 0.3 * deep, c.snow + 0.5 * deep);
             let fray = 0.04 * wave(land, 0x71f4, field, 31.).v;
             for (i, at) in [-0.62, -0.1, 0.44].into_iter().enumerate() {
                 let salt = mix(0x7200 + i as u32);
@@ -896,15 +968,15 @@ impl Glaciers {
                 let sway = 0.35 * wave(land, salt ^ 0x77, field, 1.3).v;
                 let width =
                     0.15 * (-0.1 + 2.2 * wave(land, salt ^ 0x78, field, 0.9).v).clamp(0., 1.);
-                let x = (main.side + sway + fray - at - 0.3 * own) / width.max(0.01);
+                let x = (first.side + sway + fray - at - 0.3 * own) / width.max(0.01);
                 if x.abs() < 1. && width > 0. {
                     let hump = 1. - x * x;
-                    let tall = 0.04 * deep * low;
-                    let sign = if main.side > 0. { 1. } else { -1. };
-                    let lean = -4. * hump * x * tall * sign / (width * main.half);
+                    let tall = 0.04 * deep * low * laid;
+                    let sign = if first.side > 0. { 1. } else { -1. };
+                    let lean = -4. * hump * x * tall * sign / (width * first.half);
                     ice = ice.plus(Grad {
                         v: hump * hump * tall,
-                        g: mul(main.off.g, lean),
+                        g: mul(first.off.g, lean),
                     });
                     dark += hump * hump * low;
                 }
@@ -923,8 +995,18 @@ impl Glaciers {
             size *= 0.5;
         }
         let ground = rock.plus(out.by);
-        let over = less(ice, ground);
         let k = 0.02 * deep;
+        // On an open side, where no wall holds it, ice drapes the slope and
+        // thins out.
+        let most = troughs.iter().fold(Grad::default(), |sum, t| {
+            let near = if t.main {
+                less(ONE, t.off.fade(1.7 * t.half, 2.6 * t.half))
+            } else {
+                t.sunk
+            };
+            sum.plus(t.thick.times(near).scale(1.3 * t.share))
+        });
+        let over = lower(less(ice, ground), most, 2. * k);
         if over.v > -k {
             let laid = if over.v < k {
                 over.shift(k).times(over.shift(k)).scale(0.25 / k)

@@ -32,6 +32,21 @@ impl Cover {
         ]
     }
 
+    /// The same ground with a share of it under ice and under loose stone.
+    pub(super) fn under(self, ice: f64, rubble: f64) -> Self {
+        let open = (1. - ice) * (1. - rubble);
+        Self {
+            meadow: self.meadow * open,
+            forest: self.forest * open,
+            riparian: self.riparian * open,
+            steppe: self.steppe * open,
+            scrub: self.scrub * open,
+            desert: self.desert * open,
+            snow: self.snow * open + ice * (1. - rubble),
+            stone: self.stone * open + rubble,
+        }
+    }
+
     pub(super) fn resolve(
         k: f64,
         rain: f64,
