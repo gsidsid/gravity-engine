@@ -1,13 +1,13 @@
 //! Pilots receive the damage of their own ship and of the ships they can see.
 #![cfg(feature = "physical")]
-use gravity_authority::{Actor, Domain};
+use gravity_authority::{Actor, Domain, Input, Model};
 use gravity_coupling::{Damaged, Physical, damage::Cause};
 use gravity_fleet::Access;
 use gravity_flight::Vector;
-use gravity_transport::{Adapter, Sections};
+use gravity_transport::{Adapter, Sections, Seen};
 use gravity_universe::{
-    EPOCH,
-    orbit::v1::ShipDamage,
+    EPOCH, FEATURE,
+    orbit::v1::{Measurement, ShipDamage},
     physical::{Combined, DAMAGE, DAMAGE_RULES, PHYSICAL_RULES, Worn},
 };
 use prost::Message;
@@ -103,40 +103,104 @@ fn an_authored_world_keeps_its_identity() {
 fn damage_of_others_waits_for_room() {
     let app = Worn::new(Combined::new(false));
     let world = collision(&app, 3.);
-    let view = app.survey(&world, 3).unwrap();
+    let mut view = app.survey(&world, 3).unwrap();
     let rules = app.foresight();
     let (key, now) = view.iter().find(|(k, _)| k.starts_with("damage.")).unwrap();
-    let contact = key.replace("damage", "contact");
-    let error = |shown: Option<&_>, new: &_| rules.error(key, shown, new, &view);
+    let (key, now) = (key.clone(), now.clone());
+    let near = key.replace("damage", "contact");
 
-    // First the ship, then its damage, both without going past the room.
-    let first = error(None, now);
-    assert!(first < rules.error(&contact, None, &view[&contact], &view));
-    assert!(first > 1e6 && first.is_finite());
+    // A ship at the edge of sight, one that is off by a little more than can be noticed,
+    // and none of the damage of the near one goes before them.
+    let mut m = Measurement::decode(view[&near].data.as_slice()).unwrap();
+    let at = m.position_m.as_mut().unwrap();
+    at.x = at.x.map(|x| x + 249_000.);
+    let far = gravity_transport::payload(FEATURE, &m);
+    let at = m.position_m.as_mut().unwrap();
+    at.x = at.x.map(|x| x + 130.);
+    let moved = gravity_transport::payload(FEATURE, &m);
+    view.insert("contact.far".into(), far.clone());
+    let new = rules.error("contact.far", None, &far, &view);
+    let off = rules.error("contact.far", Some(&moved), &far, &view);
+    assert!(new > off && off > 1. && off < 1.1, "{off}");
+    let last = |shown: Option<&_>, new: &_| {
+        let error = rules.error(&key, shown, new, &view);
+        assert!(error < off, "{error} before {off}");
+        error
+    };
 
-    let mut old = ShipDamage::decode(now.data.as_slice()).unwrap();
+    let first = last(None, &now);
+    assert!(first > 1.);
+    let old = ShipDamage::decode(now.data.as_slice()).unwrap();
     let hit = 4 * old.marks[0].part as usize;
     let level = u16::from_le_bytes([old.levels[hit], old.levels[hit + 1]]);
-    let send = |d: &ShipDamage| gravity_transport::payload(DAMAGE, d);
-    let with = |level: u16| {
+    let change = |edit: &dyn Fn(&mut ShipDamage)| {
         let mut d = old.clone();
-        d.levels[hit..hit + 2].copy_from_slice(&level.to_le_bytes());
-        send(&d)
+        edit(&mut d);
+        last(Some(&gravity_transport::payload(DAMAGE, &d)), &now)
     };
-    let (same, close, far) = (with(level), with(level - 300), with(level - 3000));
-    assert_eq!(error(Some(&same), now), 0.);
-    assert!(error(Some(&close), now) < 1., "nobody sees this");
-    assert!(error(Some(&far), now) > 1.);
-    old.marks.clear();
-    let unmarked = send(&old);
-    assert!(error(Some(&unmarked), now) > 1.);
-    old.lost = true;
-    let lost = send(&old);
-    assert!(error(Some(&lost), now) >= 1e6);
+    let wear =
+        |by: u16| change(&|d| d.levels[hit..hit + 2].copy_from_slice(&(level - by).to_le_bytes()));
+    assert_eq!(wear(0), 0.);
+    assert!(wear(300) < 1., "nobody sees this");
+    assert!(wear(3000) > 1. && wear(6000) > wear(3000));
+    assert!(change(&|d| d.levels[hit + 3] ^= 128) > 1., "scorched");
+    assert!(change(&|d| d.marks.clear()) > wear(6000));
+    assert_eq!(change(&|d| d.marks[0].at_us = 0), 0., "the same mark");
+    assert!(change(&|d| d.lost = true) > first);
 
     let own = app.survey(&world, 1).unwrap();
     assert_eq!(
         rules.error("damage", None, &own["damage"], &own),
         f64::INFINITY
     );
+}
+
+/// The fight has its own region with a slower clock, and pilot 3 watches from outside.
+#[test]
+fn old_damage_in_a_slow_region_is_not_new_again() {
+    let app = Worn::new(Combined::new(false));
+    let mut sky = collision(&app, 3.);
+    sky.model.rigs.values_mut().for_each(|r| r.hold = false);
+    let ids = vec![1, 2];
+    let model = sky.model.region(sky.now, &ids).unwrap();
+    let slow = Domain::new(sky.now, 60, model).unwrap();
+    let leave = Input::Depart {
+        passage: "p".into(),
+        target: "t".into(),
+        ids,
+        guide: false,
+    };
+    let left = sky.compute(&[leave]).unwrap();
+    let enter = Input::Arrive {
+        passage: "p".into(),
+        cargo: left.cargo[0].clone(),
+    };
+    let (mut sky, mut slow) = (left.next, slow.compute(&[enter]).unwrap().next);
+    let mut before = None;
+    for tick in 0..40 {
+        sky = sky.propose(&[]).unwrap().0;
+        if tick % 2 == 0 {
+            slow = slow.propose(&[]).unwrap().0;
+        }
+        let seen = |state, rate, sky_here| Seen {
+            state,
+            universe_us: sky.now,
+            rate,
+            sky: sky_here,
+            only: None,
+        };
+        let (own, other) = (seen(&sky, 1., true), seen(&slow, 0.5, false));
+        let shown = damages(&app.look(own, &[other], 3, true).unwrap());
+        assert_eq!(shown.len(), 2);
+        for (key, d) in &shown {
+            assert!(
+                !d.marks.is_empty() && d.marks.iter().all(|m| m.at_us == 0),
+                "{key}"
+            );
+        }
+        // Their contact may go on for a moment and harm them more.
+        if tick >= 20 {
+            assert_eq!(*before.get_or_insert(shown.clone()), shown, "tick {tick}");
+        }
+    }
 }

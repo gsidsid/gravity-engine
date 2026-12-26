@@ -15,14 +15,16 @@ The choice is made when the world is created. It gives the world the rules `grav
 
 ## Read damage in a client
 
-A client must offer the feature `damage.v1`, or a world with damage refuses it. It then receives the section `damage` for the own ship and `damage.HANDLE` next to `contact.HANDLE` for each ship in sight. A ship that was never harmed has no such section. A client that predicts motion may be shown a part of another ship up to 1% too whole or too worn for a while, and on a slow connection damage waits until the ship's position is sent. The message is `ShipDamage` in [operations.proto](../apps/universe/proto/operations.proto).
+A client must offer the feature `damage.v1`, or a world with damage refuses it. It then receives the section `damage` for the own ship and `damage.HANDLE` next to `contact.HANDLE` for each ship in sight. A ship that was never harmed has no such section. A client that predicts motion may be shown a part of another ship up to 1% too whole or too worn for a while, and on a slow connection damage waits until all ships are where they should be. The message is `ShipDamage` in [operations.proto](../apps/universe/proto/operations.proto).
 
 | Field | Meaning |
 | --- | --- |
 | `parts` | Number of parts of the design |
 | `levels` | Four bytes for each part, by ascending part number: damage as two bytes, low byte first, then cause and char |
-| `marks` | Up to 16 recent hits, oldest first. Point and normal are in the frame of the part, in metres |
+| `marks` | Up to 16 recent hits, oldest first. Point and normal are in the frame of the part, in metres. `at_us` is 0 for a ship in another region, because its clock may run at another rate |
 | `lost` | The ship no longer works |
+
+Show a flash for a mark that was not there before. In the first message about a ship all marks are old.
 
 The cause is 0 for none, 1 for impact, 2 for heat, 3 for air load and 4 for overload. Nothing raises the last two yet.
 

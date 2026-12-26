@@ -407,6 +407,8 @@ export type HitMark = Message<"gravity.orbit.v1.HitMark"> & {
   cause: number;
 
   /**
+   * Zero for a ship in another region, whose clock may run at another rate.
+   *
    * @generated from field: int64 at_us = 3;
    */
   atUs: bigint;

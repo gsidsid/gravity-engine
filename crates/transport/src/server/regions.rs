@@ -142,7 +142,7 @@ pub fn control() -> (Control, Orders) {
 }
 impl Control {
     /// Gives these entities of the sky a region of their own and returns its name. It
-    /// fails, and changes nothing, while one of them is in contact.
+    /// fails, and changes nothing, while one of them touches a craft that would stay.
     pub async fn split(&self, ids: Vec<u64>) -> Result<String> {
         let (tx, rx) = oneshot::channel();
         self.0
@@ -304,7 +304,9 @@ impl<A: Adapter> Hub<A> {
         ids.dedup();
         let sky = self.sky();
         let view = sky.view.borrow().clone();
-        view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
+        view.state
+            .may_depart(&ids, false)
+            .map_err(anyhow::Error::msg)?;
         let model = view.state.model.region(view.state.now, &ids);
         let world = Domain::new(
             view.state.now,
