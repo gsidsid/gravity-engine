@@ -13,6 +13,7 @@ import type { Fronts, Outlet } from '../districts'
 import type { District } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
 import { Shell, Y, type V } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { projectionVertex, projectionFragment, model } from './projection'
 import { venues, rosterFor, type Attendant, type Spot } from './placement'
 import { roadbed } from '../districts/roadbed'
@@ -105,7 +106,7 @@ function batch(
       // visibility baker's 30 m raster without creating another texture.
       const close = sites.length > 0 && 'role' in sites[0] && label !== 'Boot contacts'
       if (close) for (let i = 0; i < body.pos.length; i++) body.pos[i] *= 6
-      mesh = body.upload('Street • ' + label, root, root.getScene(), material())
+      mesh = uploadShell(body, 'Street • ' + label, root, root.getScene(), material())
       if (close) {
         const vertices = new Float32Array(body.pos.length)
         for (let i = 0; i < body.pos.length; i++) vertices[i] = body.pos[i] / 6

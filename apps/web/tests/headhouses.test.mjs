@@ -28,6 +28,7 @@ const hooks = registerHooks({
   },
 })
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { install, headhouses } = await import('../src/sandbox/headhouses/index.ts')
 const { survey, place } = await import('../src/sandbox/headhouses/plan.ts')
@@ -234,16 +235,16 @@ for(const [theme,mission,count] of ports){
       const cost=orders.reduce((sum,{g,poses})=>sum+g.g.idx.length*poses.length/3,0)
       assert.ok(cost<160000,'Approach triangles '+cost)
       assert.ok(orders.some(({poses})=>poses.length>=count/2))
-      yard.build(root,{material:null,apron:null,street:null})
+      const standing=raiseAtOnce(yard,root,{material:null,apron:null,street:null})
       eye.setTarget(Vector3.Zero())
       eye.getViewMatrix(true)
-      yard.update(0)
+      standing.update(0)
       const coarse=scene.meshes.length
       const {x,z,dx,dz}=pierGates(theme)[0]
       eye.position.set(x+dx*4,1.74,z+dz*4)
       eye.setTarget(new Vector3(x,2,z))
       eye.getViewMatrix(true)
-      yard.update(11)
+      standing.update(11)
       assert.ok(scene.meshes.length>coarse)
       const close=scene.meshes.filter(mesh=>mesh.name.includes(' • close')&&mesh.thinInstanceCount>0)
       assert.ok(close.length>=3)
