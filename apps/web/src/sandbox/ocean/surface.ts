@@ -105,7 +105,7 @@ vec3 rings_(vec2 p){
   vec3 sum=vec3(0.);
   for(int i=0;i<3;i++){
     float k=i==0?.95:i==1?1.73:3.1;
-    float a=near*exp(-max(0.,out_-stir.z)*(.028+.021*k))*smoothstep(.22,.75,value(c*(.13+.09*float(i))+float(i)*19.-d/max(r,.1)*t*.35))*.3/k;
+    float a=near*exp(-max(0.,out_-stir.z)*(.016+.013*k))*smoothstep(.12,.55,value(c*(.13+.09*float(i))+float(i)*19.-d/max(r,.1)*t*.35))*.42/k;
     float w=k*out_-mod(sqrt(surf.z*k)*t,6.2831853)+2.2*float(i);
     sum+=a*vec3(sin(w),k*cos(w)*d/max(r,.1));
   }
