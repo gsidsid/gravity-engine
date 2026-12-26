@@ -359,11 +359,13 @@ void main(){
   float ledge=mix(grade,1.-stepped.y,.6*bare);
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
-  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
-  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade));
-  float scree=smoothstep(.075,.16,grade+.07*jitter)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
+  // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
+  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y);
+  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
+  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
+  float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
-  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
+  scree=max(scree,smoothstep(.12,.17,grade*loosened+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
