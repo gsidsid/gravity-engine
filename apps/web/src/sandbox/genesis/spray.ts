@@ -87,6 +87,8 @@ vec4 twigAt(vec2 uv,float species){
     if(a>0.&&a<L&&abs(c)<max(.3*foot,.004*(1.-a/L)+.0012))best=vec4(.4,.2,0.,1.);
     leavesOn(a,c,L,key+uint(int(i)*2+s+1)*7919u,N,broad,foot,best);
   }
+  // The caller divides by the cover, as with a picture of leaves.
+  best.rgb*=best.a;
   return best;
 }
 `
