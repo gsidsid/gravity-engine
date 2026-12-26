@@ -338,12 +338,15 @@ export function habitat(
     const read = (l: number) => triangle(climate, n, k, u, v, l)
     const share = (l: number) => (biomes ? triangle(biomes, n, k, u, v, l, 8) : 0)
     const wet = triangle(vertices, n, k, u, v, 1),
-      rock = c(read(1)),
       wood = c(read(3))
     const snow = share(6),
       dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
-    const room = clearance(data, x, z)
-    const worn = c(1 - room / 9)
+    const room = clearance(data, x, z, true)
+    // The survey calls all graded ground paved. Beside the pavement it is soil,
+    // where grass comes back little by little.
+    const verge = room > 0 && clearance(data, x, z) <= 0
+    const rock = verge ? 0 : c(read(1))
+    const worn = c(1 - room / (verge ? 25 : 9))
     // Bark, twigs and leaves pile up at a trunk, in shade and among roots.
     const near = room <= 0 ? 0 : foot(x, z)
     out.set(
@@ -351,7 +354,9 @@ export function habitat(
         height(x, z),
         c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry)),
         (1 - 0.55 * wood) * (1 - 0.45 * near),
-        room <= 0 ? 0 : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near),
+        room <= 0
+          ? 0
+          : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
         room <= 0 ? 0 : Math.max(0.85 * wood, 0.95 * near),
         worn,
