@@ -79,12 +79,14 @@ type Seated={mission:string,seed?:number,place?:Place}
 export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,clearance_m=Infinity):S{
  if(!worldFor(setup))return setup
  const away=(place?:Place)=>Math.hypot(...offsetOn(place,state))
- if(clearance_m<40&&away(setup.place)<edge)return setup
  const port=approaches[setup.mission as keyof typeof approaches].port
  const home=port?harbour:reach
  const near=away(setup.place)<(altitude_m>lofty?300000:setup.place?reach:home)
  // A port only stands on the chart that every flight to it begins on.
  const back=!!setup.place&&away()<home*.8
+ // Its buildings are solid on that chart only, so a ship that comes in low
+ // changes too, unless it is about to touch the ground.
+ if(clearance_m<(port&&back?6:40)&&away(setup.place)<edge)return setup
  if(near&&!(port&&back))return setup
  const {place:_,...rest}=setup
  if(back)return rest as S
