@@ -45,6 +45,8 @@ pub struct History {
     /// Share of the places for a lake of lava that have one. Such a world is
     /// covered in sulfur.
     pub vents: f64,
+    /// Sine of the latitude where ice around the poles begins, 1 for none.
+    pub cap: f64,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
 }
@@ -60,6 +62,7 @@ impl History {
                 self.iron,
                 self.patchy,
                 self.vents,
+                self.cap,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
@@ -585,6 +588,7 @@ mod tests {
             iron: 0.1,
             patchy: 0.4,
             vents: 0.,
+            cap: 1.,
             faults: [None; 3],
         };
         let impacts = Impacts {

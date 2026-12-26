@@ -27,6 +27,7 @@ mod shore;
 mod vent;
 mod volcano;
 use super::globe::Globe;
+use super::place::Places;
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
@@ -447,6 +448,8 @@ pub struct Land<'a> {
     pub radius_m: f64,
     /// Belts of mountains and plains, for a land with more than one kind.
     pub globe: Option<Globe>,
+    /// Where people decided how high the mountains are.
+    pub places: &'a Places,
     /// Height of the plain that the land stands on, for a place in metres.
     /// Rivers follow it to the sea.
     pub plain: &'a dyn Fn(V) -> f64,
@@ -500,6 +503,19 @@ struct Rough {
     lava: f64,
     tint: Option<[f64; 3]>,
     carved: Option<glacier::Carved>,
+}
+
+/// Ice at a pole.
+#[derive(Default)]
+struct Cap {
+    by: Grad,
+    ice: f64,
+    /// 0 at the edge to 1 where it is thickest.
+    full: f64,
+    /// How far a trough lays its layers of dust open.
+    dust: f64,
+    /// Dark sand that the wind took out of the ice.
+    sand: f64,
 }
 
 /// See [`Land::age`].
@@ -588,6 +604,7 @@ impl Land<'_> {
         let full = up.v;
         if let Some(globe) = self.globe {
             let gain = globe.gain(self.seed, self.radius_m, field);
+            let gain = self.places.gain(field, self.radius_m, gain);
             up = up.times(gain);
             wide = wide.times(gain);
             flank *= gain.v;
@@ -1068,8 +1085,19 @@ impl Land<'_> {
         mut height: Grad,
         spacing: f64,
     ) -> Aged {
+        let cap = if history.cap < 1. {
+            self.cap(history.cap, field, n, spacing)
+        } else {
+            Cap::default()
+        };
         let known = &mut memo.scars;
-        let marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        let mut marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        if cap.full > 0. {
+            // Deep ice has buried most craters. It thins out over so long a way
+            // that its own slope does not matter here.
+            let bare = 1. - 0.92 * cap.full;
+            (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
+        }
         height = height.scale(history.swell);
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
@@ -1132,6 +1160,8 @@ impl Land<'_> {
         }
         let mut iron = history.iron;
         let mut tone = 0.;
+        // Ice flows and closes over old cracks.
+        let under = 1. - cap.full;
         for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
             let (by, floor) = faults.cut(
                 self.seed ^ mix(salt),
@@ -1140,6 +1170,7 @@ impl Land<'_> {
                 spacing,
                 &mut memo.lines,
             );
+            let (by, floor) = (by.scale(under), floor * under);
             height.v += by.v;
             height.g = add(height.g, tangent(n, by.g));
             tone += (faults.dark - tone) * floor;
@@ -1152,7 +1183,7 @@ impl Land<'_> {
                 height = height.plus(by.scale(mare));
             }
         }
-        let crest = marks.rims[0] * (1. - mare) + marks.rims[1];
+        let mut crest = marks.rims[0] * (1. - mare) + marks.rims[1];
         // Regions that differ in rock and dust.
         let region = ramp(
             own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
@@ -1177,15 +1208,134 @@ impl Land<'_> {
             ground += (0.95 - ground) * 0.8 * of.frost;
             ground += (0.02 - ground) * of.lake;
         }
-        let tint = [
-            ground + (0.95 - ground) * marks.ray,
-            iron * (1. - marks.ray),
-            sulfur,
-        ];
+        ground += (0.95 - ground) * marks.ray;
+        iron *= 1. - marks.ray;
+        if cap.full.max(cap.ice).max(cap.sand) > 0. {
+            height = height.plus(cap.by);
+            height.g = tangent(n, height.g);
+            ground += (0.12 - ground) * 0.75 * cap.sand;
+            iron *= 1. - 0.3 * cap.sand;
+            let clean = cap.ice * (1. - 0.93 * cap.dust);
+            // Its walls show beds of clean and of dusty ice.
+            let bed = 0.17 + 0.16 * turn(4.5 * cap.dust)[1] * shown(0.012 * self.radius_m, spacing);
+            ground += (bed - ground) * 0.92 * cap.ice * cap.dust;
+            ground += (0.93 - ground) * clean;
+            iron *= 1. - 0.96 * clean;
+            crest *= 1. - cap.ice;
+        }
+        let tint = [ground, iron, sulfur];
         Aged {
             height,
             crest,
             tint,
+        }
+    }
+
+    /// Ice around the poles, from the latitude with sine `edge` on. Wind cut
+    /// troughs into it that wind around the pole and show dusty layers.
+    fn cap(&self, edge: f64, field: V, n: V, spacing: f64) -> Cap {
+        let wide = (2. - 2. * edge).sqrt();
+        let size = wide * self.radius_m;
+        let pole = n[2].signum();
+        let own = self.seed ^ if pole > 0. { 0x1ce0 } else { 0x2ce0 };
+        // The ice does not lie quite around the pole.
+        let lot = |k: u32| (mix(own ^ k) >> 16) as f64 / 65_536. - 0.5;
+        let own_pole = {
+            let [x, y] = [0.24 * wide * lot(1), 0.24 * wide * lot(2)];
+            let k = 1. / (1. + x * x + y * y).sqrt();
+            [k * x, k * y, k * pole]
+        };
+        let [x, y] = [n[0] - own_pole[0], n[1] - own_pole[1]];
+        // Distance from its middle, 1 at the edge, straight through the ground.
+        let q = (2. - 2. * dot(n, own_pole)).max(1e-18).sqrt();
+        let far = Grad {
+            v: q / wide,
+            g: mul(own_pole, -1. / (q * size)),
+        };
+        // Neither a very wide cap nor its sand crosses the equator.
+        let north = ramp(pole * n[2], 0.03, 0.2);
+        if far.v > 2.6 || north <= 0. {
+            return Cap::default();
+        }
+        let part = |salt: u32, long: f64, high: f64| {
+            let k = 1. / (long * size);
+            let w = noise(own ^ mix(salt), mul(field, k));
+            Grad {
+                v: high * w.v,
+                g: mul(w.g, high * k),
+            }
+        };
+        // Its body has a soft outline, the bright ice on it frays.
+        let body = far.plus(part(1, 0.9, 0.62)).plus(part(2, 0.31, 0.2));
+        let fray: f64 = [(0.13, 0.13), (0.055, 0.075), (0.024, 0.045), (0.01, 0.025)]
+            .iter()
+            .zip(3..)
+            .map(|(&(long, high), salt)| {
+                part(salt, long, high).v * shown(0.5 * long * size, spacing)
+            })
+            .sum();
+
+        // An angle in turns, by a short series instead of the arc tangent.
+        let (big, low) = (x.abs().max(y.abs()).max(1e-9), x.abs().min(y.abs()));
+        let z = low / big;
+        let a = z * (0.125 + 0.0434 * (1. - z));
+        let a = if y.abs() > x.abs() { 0.25 - a } else { a };
+        let a = if x < 0. { 0.5 - a } else { a };
+        let a = pole * if y < 0. { 1. - a } else { a };
+
+        // Winds that fall from the middle and turn with the planet cut narrow
+        // troughs. They wind about it, and each breaks off and begins anew.
+        const ARMS: f64 = 9.;
+        let sway = 1.5 * part(11, 0.5, 1.).v + 0.5 * part(12, 0.15, 1.).v + 2.2 * fray;
+        let phase = ARMS * a + 5. * far.v + 2.5 * body.v + sway;
+        let [_, wave] = turn(phase);
+        let broken = part(13, 0.2, 1.).v + 0.5 * part(14, 0.08, 1.).v;
+        let least = 0.38 - 0.2 * ramp(far.v, 0.5, 0.95) + 0.42 * broken;
+        let seen = shown(0.1 * size, spacing);
+        let trough = ramp(wave, least, least + 0.13)
+            * ramp(far.v, 0.1, 0.24)
+            * (1. - ramp(body.v, 0.88, 1.02))
+            * seen;
+
+        // One great canyon opens to the side and bends as the troughs do.
+        let bend = a - lot(3) + 0.3 * far.v + 0.04 * part(15, 0.3, 1.).v;
+        let off = (bend - (bend + 0.5).floor()).abs() * std::f64::consts::TAU * far.v;
+        let mouth = 0.025 + 0.13 * ramp(far.v, 0.4, 1.1) + 0.3 * fray;
+        let canyon = (1. - ramp(off, mouth, mouth + 0.05)) * ramp(far.v, 0.38, 0.5);
+
+        let thick = (0.008 * size).min(0.12 * self.relief_m);
+        let dome = body.fade(0.5, 1.12).scale(-1.).shift(1.);
+        let left = north * (1. - 0.9 * canyon) * (1. - 0.4 * trough);
+        // Frost also lies in patches on the plain before the edge.
+        // Most of it lies on one side, in rags that the finest noise tears.
+        let tear: f64 = [
+            (0.15, 0.4),
+            (0.067, 0.34),
+            (0.03, 0.27),
+            (0.0134, 0.2),
+            (0.006, 0.14),
+        ]
+        .iter()
+        .zip(20..)
+        .map(|(&(long, high), salt)| part(salt, long, high).v * shown(0.5 * long * size, spacing))
+        .sum();
+        let patch = 0.9 * part(16, 0.95, 1.).v + 0.45 * part(17, 0.3, 1.).v + tear;
+        let out = ramp(patch, 0.3, 0.42) * (1. - ramp(body.v + 0.5 * tear, 1.35, 1.6));
+        let main = 1. - ramp(body.v + 1.6 * fray, 0.9, 0.94);
+        let ice = main * (1. - canyon) * north;
+        Cap {
+            by: Grad {
+                v: thick * dome.v * left,
+                g: mul(dome.g, thick * left),
+            },
+            ice: ice.max(north * out * (1. - canyon) * ramp(body.v, 1., 1.12)),
+            full: dome.v * left,
+            dust: trough,
+            // Old dusty ice shows at the foot, then a belt of dark sand.
+            sand: north
+                * (ramp(body.v + 0.8 * fray, 1.0, 1.1)
+                    * (1. - ramp(body.v + 2.5 * fray, 1.25, 1.75)))
+                .max(canyon * main),
         }
     }
 

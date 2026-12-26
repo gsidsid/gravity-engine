@@ -281,7 +281,7 @@ impl Faults {
         }
         // Hard beds stand out as ledges.
         const LEDGES: f64 = 4.;
-        let hard = 0.9 * self.ragged * ramp(self.width_m / spacing.max(1e-3), 25., 60.);
+        let hard = 1.7 * self.ragged * ramp(self.width_m / spacing.max(1e-3), 25., 60.);
         if hard > 0. {
             let [cos, sin] = turn(LEDGES * wall.v);
             let turns = std::f64::consts::TAU * LEDGES;
