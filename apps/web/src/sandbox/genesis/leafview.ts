@@ -86,19 +86,25 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     float ca=dot(way,toEye),sa=sqrt(max(0.,1.-ca*ca)),pad=l*1.1;
     float u=c>1?L*sa+pad:-pad,v=side*pad;
     position=foot+way*L*.5+up*(u-.5*L*sa)+across*v;
+    // The free end of a shoot trembles.
+    position+=across*t*L*.16*kindForm[kind].z*leafShake(key);
     leafUv=vec2(u,v)/l;leafForm=vec4(2.,L/l,sa,ca);
     leafAcross=across;treeNormal=toEye;
     return;
   }
   vec4 cut=kindBlade[kind];
   float l=long_*larger*open*(leafOwn.z>0.?1.14:1.),half_=leafOwn.z>0.?.62:1.22*cut.x;
+  // Leaves stream to lee and flutter on their stalks.
+  float shake=kindForm[kind].z*leafShake(key);
+  vec2 lee=airWay(airWind.xz)*.55*kindForm[kind].z*airPress(airWind.xz,300.);
+  way=normalize(way+vec3(lee.x,-.1*length(lee),lee.y));
   vec3 first=normalize(cross(way,abs(way.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.))),second=cross(way,first);
   float a=(turned-.5)*6.283185307;
   vec3 face=cos(a)*first+sin(a)*second,across=cross(way,face);
   // The tip hangs and the plate is twisted a little, each leaf its own way.
-  float own_=fract(key*.6180339),bend=(.15+.5*own_)*t,twist=(fract(key*.7548777)-.5)*.9*(t-.4);
+  float own_=fract(key*.6180339),bend=(.15+.5*own_)*t,twist=(fract(key*.7548777)-.5)*.9*(t-.4)+.5*shake;
   vec3 across2=across*cos(twist)+face*sin(twist);
-  position=foot+l*(way*t-face*bend*.55+across2*side*half_);
+  position=foot+l*(way*t-face*(bend*.55-.3*shake*t)+across2*side*half_);
   treeNormal=normalize(face+way*bend*1.2-across*sin(twist));
   leafUv=vec2(t,side*half_);leafForm=vec4(1.,part(w.w,28,4,0.,1.),0.,0.);
   leafAcross=across2;

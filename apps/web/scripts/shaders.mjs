@@ -23,6 +23,14 @@ const low = []
     if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
     low.push([name, made])
   }
+  // The trees in all their forms. An edit that no longer fits is only logged.
+  const [far, spray, leaf] = await Promise.all(['farview', 'spray', 'leafview'].map((n) => server.ssrLoadModule(`/src/sandbox/genesis/${n}.ts`)))
+  const say = console.error
+  console.error = (fault) => { throw fault }
+  const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
+  low.push(['near wood', wood], ['near leaves', leaf.leaves(8192)(wood)], ['branches', far.limbs(wood)])
+  low.push(['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource }))])
+  console.error = say
 }
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
 // What the renderer does to a material before it compiles it.
@@ -57,8 +65,11 @@ const found = await page.evaluate((jobs) => {
     const lines = source.split('\n')
     return [name, ok, log, [...log.matchAll(/ERROR: 0:(\d+)/g)].slice(0, 5).map((m) => m[1] + ': ' + lines[m[1] - 1])]
   })
-  const p = gl.createProgram(); gl.attachShader(p, made['drifts vertex']); gl.attachShader(p, made['drifts fragment']); gl.linkProgram(p)
-  r.push(['drifts link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  for (const name of Object.keys(made).filter((n) => n.endsWith(' vertex')).map((n) => n.slice(0, -7))) {
+    if (!made[name + ' fragment']) continue
+    const p = gl.createProgram(); gl.attachShader(p, made[name + ' vertex']); gl.attachShader(p, made[name + ' fragment']); gl.linkProgram(p)
+    r.push([name + ' link', gl.getProgramParameter(p, gl.LINK_STATUS), gl.getProgramInfoLog(p), []])
+  }
   return r
 }, jobs)
 for (const [name, ok, log, lines] of found) console.log(ok ? 'ok   ' + name : 'FAIL ' + name + '\n' + log + '\n' + lines.join('\n'))

@@ -1,6 +1,6 @@
 import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
-import { airflowGLSL } from '../particles/airflow.ts'
+import { swayGLSL } from './sway.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
 import { bunches, lighted } from './leafview.ts'
@@ -34,30 +34,15 @@ export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
  * because its grown form is not there yet. */
 export const standIn = 32768
 
-/** Lean of a tree in exhaust and wakes, as a share of its height at the top.
- * One value for the whole tree, so that every form of it leans alike. The
- * steady wind is already in the shaders. */
-const pushed =
-  airflowGLSL +
-  String.raw`
-vec2 airPush(vec3 foot,float tall,float seed){
-  if(airJets[0].w<=0.&&airWake[0].w<=0.)return vec2(0.);
-  // The wash of a landing runs along the ground, below the middle.
-  vec3 p=foot+vec3(0.,.25*tall,0.);
-  vec3 lean=airBend(airAt(p).xyz-airWind.xyz-airPlace.w*airGust(p),10.+.5*tall);
-  // It whips at its own pace, faster when it is small.
-  float beat=airWind.w*(26./sqrt(tall))+seed*40.;
-  return lean.xz*.24*(1.+.3*sin(beat)+.14*sin(beat*2.3+1.));
-}
-`
-
-/** Grown trees that lean in exhaust and carry snow or dust. Goes around the
+/** Grown trees that sway in the airflow and carry snow or dust. Goes around the
  * shader of the near trees, and so also reaches those made of branches. */
 export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
-      ['h*h*direction*bend;', 'h*h*(direction*bend+habit.z*airPush((world*vec4(p,1.)).xyz,origin.w,seed));'],
+      before('void main(){', swayGLSL + 'varying vec3 ladenAt,ladenEye;\n'),
+      // A felled tree lies still.
+      ['q.xz+=h*h*direction*bend;', 'if(form.w<=0.)sway(q,(world*vec4(p,1.)).xyz,origin.w,seed,habit.z);'],
+      ['q.y+=leafy*.008*bend*17.*sin(h*39.+prevailing.z*3.+seed);', ''],
       ['  pLocal=p;', '  pLocal=p;ladenAt=(world*vec4(p,1.)).xyz;ladenEye=eye;'],
     ]),
     fragmentSource: splice(fragmentSource, [
@@ -66,9 +51,10 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
         'gSun=illumination.r*bough.x;',
         `{
   bool leafy=scale.x>.5;
-  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,.7,1.)+vec3(0.,.12,0.)):n;
-  float hold=leafy?(scale.y<2.5?.62:.4):.3;
-  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
+  // gN is the side of this leaf or needle that is seen.
+  vec3 up=leafy?normalize(gN*vec3(1.,.8,1.)+vec3(0.,.3,0.)):n;
+  float hold=leafy?.8:.3;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.85*(1.-smoothstep(.06,.42,bough.y)),gTone,gRough,gN)>.6)gKind=1.;
  }
  gSun=illumination.r*bough.x;`,
       ],
@@ -484,7 +470,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
+      before('void main(){', kindsGLSL + swayGLSL + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
@@ -513,9 +499,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     // Half the width of the card at the foot and at the top.
     vec2 wide_=crownKind.y>.5?vec2(reach,.4*reach):vec2(reach);
     // The same bend as the near trees have at this moment.
-    float rhythm=gustPhase(p.xz,prevailing.xy)-.32,h_=.6;
-    float wind_=sin(rhythm)+.31*sin(1.26*prevailing.z+h_*9.+seed*13.);
-    vec2 bend_=(genes?habit.z:1.)*(direction*sat(prevailing.w*.091)*(.01+.012*wind_)+airPush((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed));
+    vec2 bend_=(genes?habit.z:1.)*stemLean((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
     float top_=texelFetch(habits,ivec2(kindAt(kind),0),0).a;
     if(plot.x>.5){int slot_=int(plot.x)-1;top_=texelFetch(bodies,ivec2((slot_%${tile.across})*${tile.wide}+2,(slot_/${tile.across})*${tile.high}+${levels}),0).g;}
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);

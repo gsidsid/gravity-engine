@@ -1,0 +1,73 @@
+import { airflowGLSL } from '../particles/airflow.ts'
+
+// How a plant with branches moves in the air. Three parts, each at its own
+// pace: the stem leans and swings slowly, the boughs bounce on it and stream to
+// lee, and the leaves flutter. All follow the airflow that also carries snow,
+// dust and rain, so a gust reaches a tree together with what it carries.
+//
+// The first two depend only on the place in the tree. Wood, leaves and every
+// distant form of the same tree call the same lines and stay together.
+
+/** Lean of the top as a share of the height when a crown is blown flat, and the
+ * push of the air, kg/m3 (m/s)^2, that gives half of it. */
+export const stem = { most: 0.19, half: 700 } as const
+/** The same for a bough, as a share of its distance from the stem. */
+export const bough = { most: 0.24, half: 300 } as const
+/** Push that gives half of the flutter of a leaf. */
+export const leafHalf = 35
+
+/** Share of the full effect at a speed in air of a density. */
+export const pushed = (speed_m_s: number, density_kg_m3: number, half: number) => {
+  const push = density_kg_m3 * speed_m_s * speed_m_s
+  return push / (push + half)
+}
+/** Radians per second at which a stem of this height swings. Tall ones are slow. */
+export const pace = (height_m: number) => 7.6 / Math.sqrt(Math.max(0.4, height_m))
+
+const f = (v: number) => v.toFixed(4)
+/** `vec2 stemLean(foot, tall, seed)`: east and south at the top, in heights.
+ * `void sway(q, foot, tall, seed, give)`: moves a point of the tree, given in
+ * heights from its foot. `leafShake(key)`: -1 to 1. */
+export const swayGLSL =
+  airflowGLSL +
+  String.raw`
+uniform vec4 laden;
+float airPress(vec2 v,float half_){float s=airBody.x*dot(v,v);return s/(s+half_);}
+vec2 airWay(vec2 v){return v/max(.01,length(v));}
+vec2 gustAt(vec3 foot,float tall){return airWind.xz+airPlace.w*airGust(foot+vec3(0.,.6*tall,0.)).xz;}
+// Exhaust and wakes, on top of the wind. One value for the whole tree.
+vec2 airPush(vec3 foot,float tall,float seed){
+  if(airJets[0].w<=0.&&airWake[0].w<=0.)return vec2(0.);
+  // The wash of a landing runs along the ground, below the middle.
+  vec3 p=foot+vec3(0.,.25*tall,0.);
+  vec3 lean=airBend(airAt(p).xyz-airWind.xyz-airPlace.w*airGust(p),10.+.5*tall);
+  // It whips at its own pace, faster when it is small.
+  float beat=airWind.w*(26./sqrt(tall))+seed*40.;
+  return lean.xz*.24*(1.+.3*sin(beat)+.14*sin(beat*2.3+1.));
+}
+vec2 stemLean(vec3 foot,float tall,float seed){
+  vec2 v=gustAt(foot,tall),lean=airWay(v)*${f(stem.most)}*airPress(v,${f(stem.half)});
+  // It swings past where the wind holds it and back, and a little sideways.
+  float beat=airWind.w*7.6/sqrt(max(.4,tall))*(.85+.3*fract(seed*7.13))+seed*40.;
+  return lean*(1.+.34*sin(beat)+.12*sin(2.7*beat+1.3))+vec2(-lean.y,lean.x)*.24*sin(.91*beat+2.)+airPush(foot,tall,seed);
+}
+void sway(inout vec3 q,vec3 foot,float tall,float seed,float give){
+  float h=q.y,off=length(q.xz),r=max(0.,off-.015)*smoothstep(.02,.16,h);
+  if(give>0.){
+    vec2 v=gustAt(foot,tall),way=airWay(v);
+    float hold=give*r*airPress(v,${f(bough.half)});
+    // Boughs on another side or at another height are out of step.
+    float beat=airWind.w*22./sqrt(max(.4,tall)),own=seed*61.+dot(q.xz/max(off,.001),vec2(2.1,-1.7))+13.*h;
+    float swing=sin(beat+own)+.5*sin(1.73*beat+2.1*own+1.);
+    q.xz+=way*hold*(${f(bough.most)}+.15*swing);
+    q.y+=hold*.13*sin(.87*beat+1.3*own)+.04*hold*swing;
+    // Snow weighs a bough down, the long ones most.
+    q.y-=give*.7*r*r*laden.x;
+  }
+  q.xz+=h*h*give*stemLean(foot,tall,seed);
+}
+float leafShake(float key){
+  float a=fract(key*.6180339);
+  return airPress(airWind.xz,${f(leafHalf)})*sin(airWind.w*(8.+9.*a)+key)*(.7+.3*sin(airWind.w*(1.3+a)+2.*key));
+}
+`
