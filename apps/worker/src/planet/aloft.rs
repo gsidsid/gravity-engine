@@ -173,8 +173,16 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // the darkest.
     let warm = ease(k, 284., 299.);
     let wood = mix([0.028, 0.045, 0.024], [0.026, 0.056, 0.016], warm);
-    let lush = ease(m, 0.35, 0.75);
-    let grass = mix([0.21, 0.175, 0.075], [0.065, 0.098, 0.03], lush);
+    let grass = if key.globe {
+        // Straw where water is short, as in land/sere.ts.
+        let need = (0.45 + 0.0115 * (k - 287.)).clamp(0.3, 0.68);
+        let lack = need - m + 0.35 * (0.6 - s.soil.depth);
+        let sere = ease(lack, -0.08, 0.24) * ease(k, 279., 289.);
+        mix([0.075, 0.1, 0.032], [0.27, 0.205, 0.092], sere)
+    } else {
+        let lush = ease(m, 0.35, 0.75);
+        mix([0.21, 0.175, 0.075], [0.065, 0.098, 0.03], lush)
+    };
     let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
     let reed = [0.045, 0.062, 0.026];
     let shrub = mix(soil, [0.082, 0.082, 0.035], 0.55);

@@ -12,8 +12,8 @@ import * as sward from './sward.ts'
 export const span = 4
 export const steps = 4
 /** height, moist, light, soil, stone, shed, worn, frozen, kelvin, sand, clay,
- * and the colour of the bare ground. */
-export const channels = 14
+ * the colour of the bare ground, and how much of the grass is straw. */
+export const channels = 15
 
 /** Blades there are, blades that are drawn, and how far they reach. The
  * shader holds the same rule, so a plot can be drawn at any distance beyond
@@ -138,6 +138,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
       pool: 0,
       fresh: 0.35 * v[6],
       tone: [v[11], v[12], v[13]],
+      sere: v[14],
     }
   }
   return { land }

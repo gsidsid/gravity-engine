@@ -52,6 +52,8 @@ export type Spot = Pick<
   worn: number
   /** Colour of the bare ground when dry. */
   tone: Tone
+  /** Grass that a dry season turned to straw: 0 none, 1 all. See `land/sere.ts`. */
+  sere?: number
 }
 export type Land = (x: number, z: number) => Spot
 
@@ -370,7 +372,10 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
   const season = summer(s)
   // A warm summer with little water leaves grass standing as straw. It shot up on
   // the rain of spring before, except where even that is missing.
-  const parched = rise(s.kelvin, 285, 297) * (1 - rise(s.moist, 0.5, 0.82))
+  const sere = s.sere ?? 0
+  const parched = clamp(
+    sere - 0.6 * wet + 1.6 * sere * (1 - sere) * fractal(child(t.key, 14), x / 9.3, 0, z / 9.3, 3),
+  )
   return {
     parched,
     vigour:
