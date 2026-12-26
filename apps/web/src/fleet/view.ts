@@ -9,6 +9,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
+import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Projection } from '../../../host/sdk/flight.js'
 import type { Debris } from '../../../host/sdk/generated/operations_pb.js'
@@ -121,7 +122,8 @@ class Kind {
     this.mesh.thinInstanceBufferUpdated('matrix')
     const texture = this.texture.getInternalTexture()
     const used = this.rows.subarray(0, 4 * this.across * this.count)
-    if (texture) this.mesh.getEngine().updateTextureData(texture, used, 0, 0, this.across, this.count)
+    const engine = this.mesh.getEngine() as Engine
+    if (texture) engine.updateTextureData(texture, used, 0, 0, this.across, this.count)
   }
 }
 

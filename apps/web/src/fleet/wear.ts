@@ -172,7 +172,7 @@ export class Wear extends MaterialPluginBase {
   override bindForSubMesh(_: UniformBuffer, _scene: Scene, _engine: AbstractEngine, sub: SubMesh) {
     if (this.rows) sub.effect?.setTexture('wearRows', this.rows)
   }
-  override getCustomCode(stage: string) {
+  override getCustomCode(stage: string): Record<string, string> {
     if (stage === 'vertex')
       return { CUSTOM_VERTEX_DEFINITIONS: vertex, CUSTOM_VERTEX_UPDATE_POSITION: place }
     return {
