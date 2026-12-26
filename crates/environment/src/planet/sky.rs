@@ -12,7 +12,7 @@ use crate::medium::Substance;
 use gravity_spatial::Vec3;
 
 /// Size of highs and lows in radii of the planet. On an Earth it is 1,100 km.
-const FRONT: f64 = 0.1727;
+pub(super) const FRONT: f64 = 0.1727;
 /// Winds of a deep low, m/s.
 const LOW_M_S: f64 = 11.;
 /// One low becomes another in the time in which its wind crosses it this often.
@@ -38,6 +38,10 @@ pub(super) struct Regime {
     /// Liquid that falls from layers of cloud, mm/h as a liquid.
     pub falls_mm_h: f64,
     pub fog: f64,
+    /// How deep lows get at this latitude, 0 to 1.
+    pub track: f64,
+    /// From cold ground at 0 to tropical warmth at 1.
+    pub warm: f64,
 }
 
 /// Properties of a cloud that a drawing needs.
@@ -54,18 +58,19 @@ impl Regime {
     pub fn body(&self, humidity: f64, cloud: f64, storm: f64, storm_top_m: f64) -> Body {
         let base_m = 150. + 3125. * (1. - humidity);
         // A sheet is thin. Towers stand taller the warmer and wetter the air is.
-        let tall = 350. + 900. * cloud + 5200. * self.convection.powi(2) * cloud.sqrt();
+        let own = self.cloud;
+        let tall = 350. + 900. * own + 5200. * self.convection.powi(2) * own.sqrt();
         let deep = 1100. * fade(self.falls_mm_h / 3.);
         let own = base_m + tall + deep;
+        // Groups are small where air rises, and one wide sheet where it lies still.
+        let sheet = (1. - self.convection).powi(2) * fade((self.cloud - 0.3) / 0.6);
+        let cell_m = 1500. + 3500. * self.convection + 34_000. * sheet;
         Body {
             base_m,
             top_m: own + (storm_top_m - own).max(0.) * storm,
             water_kg_m3: (0.06e-3 + 0.3e-3 * cloud + 0.7e-3 * self.convection * cloud)
                 * (1. + 1.4 * storm + 0.5 * fade(self.falls_mm_h / 4.)),
-            cell_m: 1500.
-                + 3500. * self.convection
-                + 34_000. * (1. - self.convection).powi(2) * fade((cloud - 0.3) / 0.6)
-                + 9000. * storm,
+            cell_m: cell_m + (8000. - cell_m) * storm * fade(2. * self.convection),
         }
     }
 }
@@ -81,7 +86,7 @@ impl Planet {
 
     /// Pressure as a number from -1 in a high to 1 in a low. `air` drifts with
     /// the current that carries clouds and storms.
-    fn low(&self, air: Vec3, t: i64) -> f64 {
+    pub(super) fn low(&self, air: Vec3, t: i64) -> f64 {
         let p = air / FRONT;
         let shift = t as f64 * 1e-6 * LOW_M_S / (CROSSINGS * FRONT * self.spec.radius_m);
         let field = &self.weather;
@@ -91,7 +96,7 @@ impl Planet {
     }
 
     /// The same air for a place and any time. Clouds are drawn with it.
-    fn air(&self, body: Vec3, t: i64) -> Vec3 {
+    pub(super) fn air(&self, body: Vec3, t: i64) -> Vec3 {
         let (c, r) = (&self.spec.climate, self.spec.radius_m);
         let s = t as f64 * 1e-6;
         rotate_x(
@@ -168,6 +173,8 @@ impl Planet {
             cirrus,
             falls_mm_h,
             fog,
+            track,
+            warm,
         })
     }
 
@@ -302,7 +309,7 @@ mod tests {
 
     #[test]
     fn highs_and_lows_grow_with_the_planet() {
-        for radius_m in [6_371_000., 2_000_000., 700_000.] {
+        for radius_m in [6_371_000., 1_000_000., 700_000.] {
             let p = sized(radius_m);
             // Count how often the pressure turns along a circle.
             let at = |k: i32| p.low(place(50., 0.05 * f64::from(k)), 0);
@@ -318,6 +325,76 @@ mod tests {
             let mean = windy.sum::<f64>() / 200.;
             assert!((3. ..8.).contains(&mean), "{radius_m} {mean}");
         }
+    }
+
+    #[test]
+    fn a_shower_comes_nearer_and_does_not_switch_the_sky() {
+        let p = globe();
+        const MINUTE: i64 = 60_000_000;
+        let mut showers = 0;
+        for lon in [-139.4487, -20., 60.] {
+            let up = place(42.2281, lon);
+            let all: Vec<_> = (0..1440)
+                .map(|k| over(&p, up, 3000., k * 5 * MINUTE))
+                .collect();
+            for w in all.windows(3) {
+                let near = |x: f64, y: f64, most: f64, name: &str| {
+                    assert!((x - y).abs() < most, "{name}: {x} {y}");
+                };
+                near(w[0].cloud, w[2].cloud, 0.5, "cover");
+                near(w[0].cloud_top_m, w[2].cloud_top_m, 2800., "top");
+                near(w[0].cloud_cell_m, w[2].cloud_cell_m, 9000., "cell");
+            }
+            showers += all
+                .windows(2)
+                .filter(|w| w[0].rain_mm_h < 1. && w[1].rain_mm_h >= 1.)
+                .count();
+            assert!(all.iter().all(|w| w.rain_mm_h < 1. || w.cloud > 0.3));
+        }
+        assert!(showers > 3, "{showers}");
+    }
+
+    #[test]
+    fn several_clouds_stand_over_each_other() {
+        let p = globe();
+        let look = |up: Vec3, k: i64| over(&p, up, 3000., k * DAY / 8);
+        // Ahead of a low the veil comes first and the low cloud last.
+        let cold = place(-52.186, 39.852);
+        let all: Vec<_> = (0..1000).map(|k| look(cold, k)).collect();
+        let after = |lag: usize| {
+            let pairs = (0..980).map(|i| all[i].layers.veil * all[i + lag].cloud);
+            pairs.sum::<f64>()
+        };
+        assert!(after(5) > 1.05 * after(0) && after(5) > 1.1 * after(14));
+        // Skies differ, and some hold three layers at the same time.
+        let count = |of: fn(&Weather) -> bool| all.iter().filter(|w| of(w)).count();
+        assert!(count(|w| w.cloud > 0.4 && w.layers.middle.cover > 0.4 && w.cirrus > 0.4) > 50);
+        assert!(count(|w| w.cloud < 0.2 && w.layers.middle.cover < 0.2) > 5);
+        let heaps = |w: &Weather| w.layers.middle.cover > 0.4 && w.layers.middle.convection > 0.7;
+        let sheet = |w: &Weather| w.layers.middle.cover > 0.4 && w.layers.middle.convection < 0.2;
+        assert!(all.iter().any(heaps) && all.iter().any(sheet));
+        // A desert has streets of small clouds and no grey sheets of rain.
+        let pan = place(25.8649, -104.7515);
+        let mean = |up: Vec3, of: fn(&Weather) -> f64| {
+            (0..200).map(|k| of(&look(up, 5 * k))).sum::<f64>() / 200.
+        };
+        assert!(mean(pan, |w| w.layers.rolls) > 0.2);
+        assert!(mean(pan, |w| w.layers.veil) < 0.5 * mean(cold, |w| w.layers.veil));
+        // Lenses stand behind mountains only.
+        let waves: Vec<_> = (0..2000)
+            .map(|i| {
+                let z = 1. - (2. * f64::from(i) + 1.) / 2000.;
+                let (s, c) = (f64::from(i) * 2.399963).sin_cos();
+                let r = (1. - z * z).sqrt();
+                let up = Vec3::new(r * c, r * s, z);
+                let zone = p.climate_at(up).unwrap();
+                let regime = p.regime(up, &zone, 5 * DAY).unwrap();
+                p.layers(up, &zone, &regime, 0., 5 * DAY).unwrap().wave
+            })
+            .collect();
+        let many = |least: f64| waves.iter().filter(|w| **w > least).count();
+        assert!((20..300).contains(&many(0.5)), "{}", many(0.5));
+        assert!(many(0.05) < 1000, "{}", many(0.05));
     }
 
     #[test]
@@ -356,7 +433,7 @@ mod tests {
 
     #[test]
     fn weather_has_no_step_from_one_climate_to_the_next() {
-        for radius_m in [6_371_000., 2_000_000.] {
+        for radius_m in [6_371_000., 1_000_000.] {
             let p = sized(radius_m);
             let step = (500. / radius_m).to_degrees();
             // From the pole over every belt to the other pole, 500 m at a time in
@@ -379,6 +456,16 @@ mod tests {
                     near(a.cirrus, b.cirrus, 0.05, "cirrus");
                     near(a.temperature_k, b.temperature_k, 1.5, "warmth");
                     near(a.fog, b.fog, 0.1, "fog");
+                    let (a, b) = (&a.layers, &b.layers);
+                    near(a.rolls, b.rolls, 0.1, "rolls");
+                    near(a.anvil, b.anvil, 0.15, "anvil");
+                    near(a.veil, b.veil, 0.05, "veil");
+                    near(a.wave, b.wave, 0.1, "wave");
+                    let (a, b) = (&a.middle, &b.middle);
+                    near(a.cover, b.cover, 0.05, "middle");
+                    near(a.convection, b.convection, 0.05, "heaps");
+                    near(a.base_m, b.base_m, 20., "middle base");
+                    near(a.top_m, b.top_m, 40., "middle top");
                 }
             }
         }
