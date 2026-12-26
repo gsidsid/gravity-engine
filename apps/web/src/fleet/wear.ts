@@ -87,10 +87,12 @@ wearGlow=vec3(0.);
     soot=max(soot,1.-smoothstep(.5,2.7,r+(rays-.5)*1.5+(mid-.5)*.6));
     hot=max(hot,how.w*(1.-smoothstep(.2,1.5,r+(fine-.5)*.7)));
   }
-  float tornFront=mod(vWear.w-1.,2.),tornBack=step(1.5,vWear.w-1.);
+  float torn=floor(vWear.w-.5);
+  float tornFront=mod(torn,2.),tornBack=step(1.5,torn);
   float edge=max(tornFront*smoothstep(-.1,1.,vWearPart.z),tornBack*smoothstep(-.1,1.,-vWearPart.z));
   float cover=smoothstep(.45,1.,worn)*.62+hit*smoothstep(.12,.75,worn)*.95;
-  cover=max(cover,edge*edge*1.02);
+  bool wall=kind>4.5&&!frame;
+  cover=max(cover,wall?edge*.42:edge*edge*1.02);
   float rim=0.;
   if(!frame){
     if(grain<cover)discard;
@@ -101,20 +103,21 @@ wearGlow=vec3(0.);
   if(kind>1.5)paint=vec3(.085,.095,.11);
   if(kind>2.5)paint=vec3(.012,.02,.03);
   if(kind>3.5)paint=vec3(.07,.2,.34);
+  if(wall)paint=vec3(.16,.17,.12)*(.8+.4*step(.5,fract((p.x+p.y+p.z)*1.7)));
   if(frame){
     vec2 rib=abs(fract(vec2(p.x*2.2,(p.y+p.z)*2.2))-.5);
-    paint=mix(vec3(.2,.17,.12),vec3(.035),step(.36,max(rib.x,rib.y)));
+    paint=mix(vec3(.03),vec3(.12,.115,.1),step(.38,max(rib.x,rib.y)));
   }
   // Plates and their joints.
   vec2 plate=vec2((vWearPart.y-kind)*18.,vWearPart.z*.5+.5);
-  if(!frame){
+  if(!frame&&!wall){
     float shade=wearHash(floor(vec3(plate.x,vWearPart.x,kind)));
     vec2 f=fract(plate);
     vec2 w=max(fwidth(plate),1e-5);
     vec2 joint=min(f,1.-f)/w;
     float line=1.-smoothstep(.4,1.4,min(joint.x*step(w.x,.2)+9.*step(.2,w.x),joint.y));
     paint*=.92+.14*shade;
-    paint*=1.-.5*line;
+    paint*=1.-.38*line;
     paint*=.93+.1*fine;
   }
   float lift=0.;
@@ -131,7 +134,8 @@ wearGlow=vec3(0.);
   }
   float burn=smoothstep(1.02-black*1.2,1.3-black*1.2,mid*.45+broad*.4+fine*.15+.2)*step(.01,black);
   float dirt=max(max(burn*.95,soot*.86),smoothstep(.55,1.,worn)*(.35+.5*mid));
-  dirt=max(dirt,rim*.55);
+  dirt=max(dirt,max(rim*.55,edge*(.45+.75*mid)*(.6+.6*broad)));
+  dirt=min(dirt,1.);
   paint=mix(paint,vec3(.014,.012,.011)*(.7+.7*grit),dirt);
   surfaceAlbedo=paint;
   vec3 px=dFdx(vPositionW),py=dFdy(vPositionW);
@@ -141,9 +145,10 @@ wearGlow=vec3(0.);
   vec3 tilt=sign(area)*(hx*a+hy*b);
   vec3 bent=abs(area)*normalW-tilt;
   if(worn>.005&&dot(bent,bent)>1e-20)normalW=normalize(bent);
-  float heat=max(hot*(.35+.65*rim+.4*hit),vWear.z*(.5+.5*mid));
-  heat=max(heat,rim*vWear.z);
-  wearGlow=(vec3(1.,.2,.03)*heat*2.4+vec3(1.,.62,.25)*heat*heat*heat*7.)*(.55+.7*fine);
+  // A torn piece is hot along its edge, a ship near its limit all over.
+  float warm=torn>.5?edge*edge*edge*(.25+.75*rim):.5+.5*mid;
+  float heat=max(hot*(.25+.75*rim+.3*hit),vWear.z*warm);
+  wearGlow=(vec3(1.,.2,.03)*heat*heat*1.7+vec3(1.,.5,.16)*pow(heat,5.)*2.6)*(.55+.7*fine);
 }
 `
 

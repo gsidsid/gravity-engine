@@ -263,6 +263,11 @@ export class FleetView {
     this.bursts.clear()
     this.current = []
   }
+  /** Draw these in place of what the last frame told. */
+  pose(current: Body[]) {
+    this.forget()
+    this.current = current
+  }
   places(atUs: bigint) {
     return this.current.map((b) => ({ key: b.key, design: b.design, ...moved(b.motion, atUs) }))
   }
@@ -300,7 +305,7 @@ export class FleetView {
           matrix,
         )
         matrix.copyToArray(this.shardAt, 16 * shards)
-        const tone = f.shade < 0.45 ? 0.5 : f.shade < 0.55 ? 0.22 : 0.05
+        const tone = f.shade < 0.35 ? 0.3 : f.shade < 0.6 ? 0.13 : 0.03
         this.shardColor.set([tone, tone * 0.97, tone * 0.93, 1], 4 * shards++)
       }
       for (const f of lights) {
@@ -319,7 +324,7 @@ export class FleetView {
           matrix,
         )
         matrix.copyToArray(this.sparkAt, 16 * sparks)
-        this.sparkColor.set([6 * left + 0.4, 3.2 * left * left, 1.1 * left ** 4, 1], 4 * sparks++)
+        this.sparkColor.set([3 * left + 0.3, 1.15 * left * left, 0.24 * left ** 4, 1], 4 * sparks++)
       }
     }
     for (const [mesh, count] of [

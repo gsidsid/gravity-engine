@@ -19,6 +19,7 @@ import { project } from '../../../host/sdk/flight.js'
 import type { Cut } from '../../../host/sdk/channel.js'
 import { FleetView } from '../../src/fleet/view'
 import type { Triple } from '../../src/fleet/design'
+import type { Body } from '../../src/fleet/bodies'
 
 const canvas = document.querySelector('canvas')!
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true })
@@ -29,7 +30,7 @@ const camera = new FreeCamera('Watch', Vector3.Zero(), scene)
 camera.minZ = 0.1
 camera.maxZ = 4000
 const sun = new DirectionalLight('Sun', new Vector3(-0.55, -0.62, -0.56), scene)
-sun.intensity = 5.2
+sun.intensity = 4.1
 sun.diffuse = new Color3(1, 0.96, 0.9)
 const shine = new HemisphericLight('Planet', new Vector3(0.1, -1, 0.25), scene)
 shine.intensity = 0.55
@@ -54,8 +55,8 @@ void main(){vec3 d=normalize(way);vec3 c=vec3(0.);
  vec3 light=normalize(vec3(.55,.62,.56));
  if(a<R){float k=sin(a)/sin(R);vec3 side=normalize(d-down*dot(d,down));
   vec3 m=normalize(side*k-down*sqrt(max(0.,1.-k*k)));
-  float t=n(m*7.)*.5+n(m*17.)*.3+n(m*45.)*.2;
-  float cloud=smoothstep(.48,.7,n(m*5.+t*2.)*.6+n(m*23.)*.4);
+  float t=n(m*7.)*.45+n(m*17.)*.27+n(m*45.)*.16+n(m*120.)*.12;
+  float cloud=smoothstep(.48,.7,n(m*5.+t*2.)*.5+n(m*23.+t*4.)*.28+n(m*70.)*.14+n(m*190.)*.08);
   vec3 land=mix(vec3(.02,.05,.1),mix(vec3(.12,.1,.06),vec3(.2,.17,.12),t),smoothstep(.46,.54,t));
   vec3 q=mix(land,vec3(.62),cloud*.8);float lit=max(0.,dot(m,light));
   c=q*lit*.7+vec3(.1,.25,.55)*pow(k,6.)*(.04+lit)*.55;}
@@ -76,9 +77,9 @@ sky.renderingGroupId = 0
 const film = new DefaultRenderingPipeline('film', true, scene, [camera])
 film.samples = 4
 film.bloomEnabled = true
-film.bloomThreshold = 0.95
-film.bloomWeight = 0.45
-film.bloomKernel = 72
+film.bloomThreshold = 1
+film.bloomWeight = 0.3
+film.bloomKernel = 56
 film.imageProcessing.toneMappingEnabled = true
 film.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES
 film.imageProcessing.exposure = 1.15
@@ -133,6 +134,34 @@ async function show(seconds: number, from: Triple, at: Triple, fov = 0.7) {
   await scene.whenReadyAsync()
   for (let i = 0; i < 3; i++) scene.render()
 }
+/** The same ship in a row, worn from 0 to 1. Not from the record: it shows what each level looks like. */
+async function grades(design: number, char: boolean, from: Triple, at: Triple, gap: number) {
+  const count = designs[design].parts.length
+  const row = [0, 0.25, 0.5, 0.75, 1].map((level, i): Body => {
+    const levels = new Uint8Array(4 * count)
+    const damage = Math.round((char ? 0 : level) * 65535)
+    for (let k = 0; k < count; k++)
+      levels.set([damage & 255, damage >> 8, 1, char ? Math.round(level * 255) : 0], 4 * k)
+    const place: Triple = [0, 0, (i - 2) * gap]
+    const motion = {
+      atUs: 0n,
+      place,
+      velocity: [0, 0, 0] as Triple,
+      turn: [0, 0, 0, 1],
+      spin: [0, 0, 0] as Triple,
+    }
+    return { key: `grade.${i}`, design, motion, levels, packed: false, marks: [] }
+  })
+  shown = -1
+  fleet.pose(row)
+  fleet.draw(0n, [0, 0, 0])
+  camera.position.set(...from)
+  camera.fov = 0.7
+  camera.setTarget(new Vector3(...at))
+  await scene.whenReadyAsync()
+  for (let i = 0; i < 3; i++) scene.render()
+  fleet.forget()
+}
 function places(seconds: number) {
   const atUs = seek(seconds)
   const zero = origin(atUs)
@@ -147,6 +176,6 @@ function cost(seconds: number, times = 60) {
 }
 addEventListener('resize', () => engine.resize())
 Object.assign(window, {
-  fleet: { show, places, cost, seconds: Number(cuts.at(-1)!.atUs - first) / 1e6 },
+  fleet: { show, grades, places, cost, seconds: Number(cuts.at(-1)!.atUs - first) / 1e6 },
 })
 canvas.dataset.status = 'ready'

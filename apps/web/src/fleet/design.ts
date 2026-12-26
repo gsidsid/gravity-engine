@@ -41,7 +41,8 @@ export function neighbours(design: Design): [number, number][] {
   })
 }
 
-const FRAME = 9
+const FRAME = 9,
+  WALL = 5
 /** One mesh for every ship and piece of the design. `wearPart` holds the part, the material plus
  * the way around the hull from 0 to 1, the place along the part from -1 to 1, and how deep a
  * dent can get. */
@@ -51,6 +52,7 @@ export function geometry(design: Design) {
     wearPart: number[] = [],
     indices: number[] = []
   const { skin, parts } = design
+  const next = neighbours(design)
   for (const panel of skin.panels) {
     const part = parts[panel.part]
     const known = new Map<number, number>()
@@ -69,6 +71,32 @@ export function geometry(design: Design) {
       }
       indices.push(id)
     }
+    // A wall closes each end of a part. It shows once the neighbour is gone.
+    for (const sign of [1, -1]) {
+      const ring = [...known.values()]
+        .filter((id) => wearPart[4 * id + 2] * sign > 0.999)
+        .map((id) => positions.slice(3 * id, 3 * id + 3))
+        .map((at) => ({ at, p: within(part, at) }))
+      if (ring.length < 3) continue
+      const mid = [1, 2].map((k) => ring.reduce((sum, r) => sum + r.p[k], 0) / ring.length)
+      const angle = (p: number[]) => Math.atan2(p[2] - mid[1], p[1] - mid[0])
+      ring.sort((a, b) => angle(a.p) - angle(b.p))
+      const joined = next[panel.part][sign > 0 ? 0 : 1] >= 0
+      const kind = (joined ? WALL : panel.material) + 0.5
+      const normal = turned(part.turn, [sign, 0, 0])
+      const first = positions.length / 3
+      const add = (at: number[]) => {
+        positions.push(...at)
+        normals.push(...normal)
+        wearPart.push(panel.part, kind, sign, Math.min(...part.half))
+      }
+      add(placed(part, [ring[0].p[0], mid[0], mid[1]]))
+      ring.forEach((r) => add(r.at))
+      ring.forEach((_, i) => {
+        const [a, b] = [first + 1 + i, first + 1 + ((i + 1) % ring.length)]
+        indices.push(first, ...(sign > 0 ? [a, b] : [b, a]))
+      })
+    }
   }
   // Under the skin each part has a frame, which shows through the holes.
   const sides = [
@@ -77,7 +105,7 @@ export function geometry(design: Design) {
     [2, 0, 1],
   ]
   parts.forEach((part, number) => {
-    const half = part.half.map((h, i) => h * (i ? 0.62 : 0.97))
+    const half = part.half.map((h, i) => h * (i ? 0.6 : 0.9))
     for (const [a, b, c] of sides)
       for (const sign of [1, -1]) {
         const first = positions.length / 3
