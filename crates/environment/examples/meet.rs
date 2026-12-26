@@ -106,10 +106,12 @@ fn main() {
             let (seed, line, x0) = (a[2].parse::<u32>().unwrap(), a[3].parse::<u32>().unwrap(), a[4].parse::<f64>().unwrap());
             let up = spot(line * 37 + 11, 997);
             let east = up.cross(&Vec3::new(0.1, 0.2, 1.)).normalize();
-            for keep in ["vgdi", "gdi", "vdi", "vgi", "vgd", "vi", "gi", "di", "i", "vg", "g", "v", "-"] {
+            for keep in ["vgdi", "gdi", "vdi", "vgi", "vgd", "vi", "gi", "di", "i", "vg", "g", "v", "-", "d", "gd", "vd"] {
                 let p = w.build(seed, only(full, keep));
                 let mut memo = Memo::default();
                 let mut at = |x: f64| { let t = x / w.n.radius_m; p.view(up * t.cos() + east * t.sin(), 8., &mut memo).unwrap() };
+                let prof: Vec<String> = (-10..=10).map(|i| format!("{:.1}", at(x0 + 50. * f64::from(i)).height_m)).collect();
+                println!("  every 50 m: {}", prof.join(" "));
                 let mut most = (0., 0.);
                 for i in -2000..2000 {
                     let x = x0 + f64::from(i) * 0.001;

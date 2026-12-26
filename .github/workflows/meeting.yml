@@ -43,25 +43,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: out, path: out }
-      - run: chmod +x out/*; out/meet why coast 23757 5 56793.967
-  look:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        world: [coast, earth, titan, tiny, moon, mars, lowmars]
-        rain: ["0.7", "0.2"]
-    env:
-      RAIN: ${{ matrix.rain }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: out, path: out }
       - run: |
-          chmod +x out/*; M=out/meet; W=${{ matrix.world }}
-          (timeout 2400 $M stats $W 12000 > stats.txt 2>&1) &
-          timeout 3000 $M walk $W vgdi 12 12 60 5 > walk.txt 2>&1 &
-          timeout 3000 $M walk $W vgdi 9 6 60 5 V > near.txt 2>&1 &
-          timeout 3000 $M walk $W i 12 12 60 5 > craters.txt 2>&1 &
-          wait; tail -n +2 stats.txt; tail -n 1 walk.txt; tail -n 1 near.txt; tail -n 1 craters.txt
+          chmod +x out/*
+          export RAIN=0.2
+          for x in "lowmars 71271 10 3879.395" "lowmars 71271 10 24079.166" "mars 71271 10 3879.395" "earth 79190 9 23036.230" "earth 71271 4 40526.002" "earth 71271 4 44664.707" "earth 95028 0 41625.632" "coast 7919 10 48364.426"; do echo "== $x"; out/meet why $x; done
+          for w in lowmars mars titan earth coast; do for k in d di gd; do echo "== $w"; timeout 900 out/meet walk $w $k 12 12 60 5 | tail -1; done; done
