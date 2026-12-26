@@ -358,11 +358,11 @@ mod tests {
     fn colours_change_without_a_line() {
         let all = giant();
         all.validate().unwrap();
+        let apart = |a: V, b: V| (0..3).map(|c| (a[c] - b[c]).abs()).fold(0., f64::max);
         for i in 0..40 {
             for (from, to) in [((0., -1.5), (0., 1.5)), ((3.0, 0.), (3.3, 0.))] {
                 let shift = f64::from(i) * 0.037 - 0.7;
-                let at = |k: u32| {
-                    let t = f64::from(k) / 6_000_000.;
+                let at = |t: f64| {
                     let (lon, lat): (f64, f64) = if from.0 == to.0 {
                         (3. * shift, from.1 + (to.1 - from.1) * t)
                     } else {
@@ -370,16 +370,22 @@ mod tests {
                     };
                     all.colour([lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()])
                 };
-                let mut last = at(0);
-                for k in 1..3000 {
-                    let next = at(k * 2000);
-                    let near = at(k * 2000 - 1);
-                    // Two places 3 m apart on a planet like the Earth.
-                    let step = (0..3).map(|c| (next[c] - near[c]).abs()).fold(0., f64::max);
-                    assert!(step < 0.001, "{step} at {i} {k}");
-                    last = next;
+                for k in 0..200 {
+                    let (mut a, mut b) = (f64::from(k) / 200., f64::from(k + 1) / 200.);
+                    assert!(at(a).iter().all(|v| (0. ..=1.).contains(v)));
+                    // Close in on the steepest place. A slope gets flat in the
+                    // end, a line does not.
+                    for _ in 0..24 {
+                        let mid = 0.5 * (a + b);
+                        if apart(at(a), at(mid)) > apart(at(mid), at(b)) {
+                            b = mid;
+                        } else {
+                            a = mid;
+                        }
+                    }
+                    let step = apart(at(a), at(b));
+                    assert!(step < 1e-4, "{step} at {i} {k}");
                 }
-                assert!(last.iter().all(|v| (0. ..=1.).contains(v)));
             }
         }
     }
