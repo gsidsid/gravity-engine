@@ -32,14 +32,16 @@ pub(crate) struct WorldKey {
     pub seed: u32,
     #[serde(default)]
     pub port: bool,
-    /// Latitude and longitude of the landing site in millionths of a degree.
-    /// Without it the site is where the prime meridian crosses the equator.
+    /// Latitude and longitude of the station in millionths of a degree. Ground
+    /// is known on a square chart around it. A flight changes to another
+    /// station on its way, and its own position does not change with that.
+    /// Without it the station is where the prime meridian crosses the equator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<[i32; 2]>,
 }
 
-/// Turns the axes of a flight, which has its site at +X, into those of the
-/// planet, so that a flight can go to any place on it.
+/// Turns the axes of a chart, up, east and north at its station, into those of
+/// the planet.
 #[derive(Clone, Copy)]
 struct Seat {
     up: Vec3,
@@ -63,7 +65,7 @@ impl Seat {
     fn planet(self, v: Vec3) -> Vec3 {
         self.up * v.x + self.east * v.y + self.north * v.z
     }
-    fn flight(self, v: Vec3) -> Vec3 {
+    fn chart(self, v: Vec3) -> Vec3 {
         Vec3::new(v.dot(&self.up), v.dot(&self.east), v.dot(&self.north))
     }
 }
@@ -82,7 +84,9 @@ pub(crate) struct World {
 }
 
 thread_local! {
-    static LAST: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
+    /// The latest first. Two, because a flight that changes to another station
+    /// asks for both for a while.
+    static LAST: RefCell<Vec<Rc<World>>> = const { RefCell::new(Vec::new()) };
     /// Roads that another thread planned for the next world to resolve.
     static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
@@ -189,8 +193,11 @@ impl WorldKey {
 
     pub fn resolve(self) -> Result<Rc<World>, String> {
         LAST.with(|slot| {
-            if let Some(w) = slot.borrow().as_ref().filter(|w| w.key == self) {
-                return Ok(w.clone());
+            let known = slot.borrow().iter().position(|w| w.key == self);
+            if let Some(k) = known {
+                let mut worlds = slot.borrow_mut();
+                worlds[..=k].rotate_right(1);
+                return Ok(worlds[0].clone());
             }
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
@@ -269,7 +276,9 @@ impl WorldKey {
                 land,
                 sea,
             });
-            slot.replace(Some(result.clone()));
+            let mut worlds = slot.borrow_mut();
+            worlds.insert(0, result.clone());
+            worlds.truncate(2);
             Ok(result)
         })
     }
@@ -335,26 +344,17 @@ fn rotate(v: Vec3, a: f64) -> Vec3 {
 }
 
 impl World {
-    /// A direction or place in the axes of the planet, from those of a flight
-    /// that turn with it.
-    fn on_planet(&self, v: Vec3) -> Vec3 {
+    /// A direction or place in the axes of the planet, from those of the chart.
+    pub fn on_planet(&self, v: Vec3) -> Vec3 {
         self.seat.map_or(v, |s| s.planet(v))
     }
-    fn in_flight(&self, v: Vec3) -> Vec3 {
-        self.seat.map_or(v, |s| s.flight(v))
+    /// The same the other way round.
+    fn in_chart(&self, v: Vec3) -> Vec3 {
+        self.seat.map_or(v, |s| s.chart(v))
     }
-    /// Air and weather at a place in the inertial axes of a flight.
+    /// Air and weather at an inertial place.
     pub fn observe(&self, r: Vec3, at_us: i64) -> Result<(Air, Weather), String> {
-        if self.seat.is_none() {
-            return self.planet.observe(r, at_us);
-        }
-        let spin = Vec3::z() * self.planet.definition().spin_rad_s;
-        let turned = spin.z * at_us as f64 * 1e-6;
-        let there = rotate(self.on_planet(rotate(r, -turned)), turned);
-        let (mut air, weather) = self.planet.observe(there, at_us)?;
-        let wind = rotate(air.velocity_m_s - spin.cross(&there), -turned);
-        air.velocity_m_s = spin.cross(&r) + rotate(self.in_flight(wind), turned);
-        Ok((air, weather))
+        self.planet.observe(r, at_us)
     }
     pub fn limits(&self) -> Result<(f64, f64, f64), String> {
         let mut peak = 0.0_f64;
@@ -386,7 +386,7 @@ impl World {
     pub fn clear_segment(&self, start: Vec3, epoch: f64, dt: f64, reach: f64) -> bool {
         let Some(mesh) = &self.land else { return false };
         let d = self.planet.definition();
-        let p = rotate(start, -d.spin_rad_s * epoch);
+        let p = self.in_chart(rotate(start, -d.spin_rad_s * epoch));
         let guard = reach + start.norm() * d.spin_rad_s.abs() * dt;
         if p.x <= guard {
             return false;
@@ -415,19 +415,20 @@ impl World {
     pub fn support(&self, r: Vec3, seconds: f64) -> Result<Ground, String> {
         let d = self.planet.definition();
         let rot = d.spin_rad_s * seconds;
-        let local = rotate(r, -rot);
+        let body = rotate(r, -rot);
+        let local = self.in_chart(body);
         let unit = local.normalize();
         let scale = d.radius_m / local.x.max(1.);
         let offset = [local.y * scale, -local.z * scale];
         let [east, south] = offset;
-        // Approaches use the fixed site at +X. A low-altitude trajectory
-        // cannot be silently extrapolated over missing terrain triangles.
+        // A low trajectory cannot be silently extrapolated over missing
+        // terrain triangles. It has to change to a closer station before.
         if local.x <= 0. || east.abs().max(south.abs()) > CELL_M * f64::from(HALF) {
             if r.norm() < d.radius_m + d.relief_m + 25. {
                 return Err("exit from active landing patch below safe handoff altitude".into());
             }
             return Ok(Ground {
-                height: self.planet.surface(self.on_planet(unit))?.height_m,
+                height: self.planet.surface(body.normalize())?.height_m,
                 normal: r.normalize(),
                 offset,
                 water: false,
@@ -444,11 +445,9 @@ impl World {
             speed: 0.,
         };
         if let Some(land) = &self.land {
-            let hit = land
-                .relief(SPACING_M, RELIEF_M)?
-                .contact(self.on_planet(local))?;
+            let hit = land.relief(SPACING_M, RELIEF_M)?.contact(body)?;
             g.height = hit.height_m;
-            g.normal = rotate(self.in_flight(hit.normal), rot);
+            g.normal = rotate(hit.normal, rot);
             // Solid service structures have vertical sides. Classify them
             // separately so a slow collision cannot become a safe landing.
             if self.key.port {
@@ -466,7 +465,7 @@ impl World {
                 let z = hit.normal.z / hit.normal.y;
                 let tangent = Vec3::new(-(x * east + z * south) / d.radius_m, x, -z);
                 let slope = d.radius_m / ((d.radius_m + hit.height_m) * unit.x);
-                g.normal = rotate((unit + tangent * slope).normalize(), rot);
+                g.normal = rotate(self.on_planet((unit + tangent * slope).normalize()), rot);
                 g.height = hit.height_m;
                 g.speed = hit.vertical_m_s;
                 g.water = true;
@@ -886,12 +885,10 @@ pub fn outlook(input: &str) -> Result<String, String> {
     let d = w.planet.definition();
     let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
         .try_normalize(1.)
-        .map(|v| w.on_planet(v))
         .ok_or("invalid outlook position")?;
     let t = (q.time_s * 1e6).round() as i64;
-    // The landing chart touches the sphere at +X, with east along +Y.
     let center_m = |v: [f64; 3]| {
-        let v = w.in_flight(v.into());
+        let v = w.in_chart(v.into());
         [v.y, -v.z].map(|n| n * d.radius_m / v.x.max(1e-3))
     };
     let storms: Vec<_> = w
@@ -995,7 +992,7 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         for &(s, c) in &lon {
             let p = w
                 .planet
-                .view(w.on_planet(Vec3::new(r * c, r * s, z)), pixel, &mut memo)?;
+                .view(Vec3::new(r * c, r * s, z), pixel, &mut memo)?;
             let submerged = p.height_m <= water;
             let mut color = [0.; 3];
             let deep = p.moisture * 0.4 + p.rock * 0.2;
@@ -1028,12 +1025,12 @@ mod tests {
         let plan = planned_roads(&key).unwrap();
         // A plan for another world is not used.
         for other in [&key, &key.replace("50", "51")] {
-            LAST.set(None);
+            LAST.take();
             lay_roads(other, &plan).unwrap();
             assert!(own == see());
         }
         // Without the last road the site differs, so the plan is what counts.
-        LAST.set(None);
+        LAST.take();
         lay_roads(&key, &plan[..plan.len() - roads::Section::NUMBERS]).unwrap();
         assert!(own.0 != site_plan(&key).unwrap());
         assert!(lay_roads(&key, &plan[1..]).is_err());
@@ -1053,7 +1050,7 @@ mod tests {
             let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
             let there = w.planet.view(up, CELL_M, &mut Memo::default()).unwrap();
             // The ship stands on that ground, within the finest relief.
-            let ground = w.support(Vec3::x() * (r + 100.), 0.).unwrap();
+            let ground = w.support(up * (r + 100.), 0.).unwrap();
             assert!((ground.height - there.height_m).abs() < 1.);
 
             // Two surveys see the same ground where they overlap.
@@ -1071,6 +1068,40 @@ mod tests {
         }
         assert!(read(&key([90_000_001, 0])).is_err());
         assert!(read(&key([0, 0]).replace("false", "true")).is_err());
+    }
+
+    #[test]
+    fn two_stations_agree_on_the_ground_between_them() {
+        let world = |place| WorldKey {
+            theme: Theme::Alpine,
+            seed: 7,
+            port: false,
+            place,
+        };
+        let [a, b] = [None, Some([90_000, 0])].map(|p| world(p).resolve().unwrap());
+        let r = 6_371_000.;
+        for i in 0..200 {
+            let east = f64::from(i) * 13.7 - 900.;
+            let n = Vec3::new(r, east, 5003. + f64::from(i) * 3.1).normalize();
+            let time = f64::from(i);
+            let at = rotate(n * (r + 3000.), time * a.planet.definition().spin_rad_s);
+            let [g, h] = [&a, &b].map(|w| w.support(at, time).unwrap());
+            // Their triangles differ, the land under them does not.
+            assert!(
+                (g.height - h.height).abs() < 2.5,
+                "{} {}",
+                g.height,
+                h.height
+            );
+            assert!(
+                (g.offset[1] - h.offset[1] + 10_007.5).abs() < 10.,
+                "{:?} {:?}",
+                g.offset,
+                h.offset
+            );
+            let [p, q] = [&a, &b].map(|w| w.sensors(at, Vec3::zeros(), time).unwrap());
+            assert_eq!(p.relative_air_m_s, q.relative_air_m_s);
+        }
     }
 
     #[test]

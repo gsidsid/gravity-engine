@@ -32,21 +32,27 @@ function nameOf(q:SurveyRequest){
  }
 }
 const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as ArrayBuffer]:v&&typeof v==='object'?Object.values(v).flatMap(arrays):[]
-// Where trees grow depends on the parcels and roads of the site plan.
-let wood:ReturnType<typeof woodland>|undefined
-let clear:ReturnType<typeof offSite>
-function plan(key:string,world:SurveyRequest['world']){
- const site=world.port?decodeSite(site_plan(key)):undefined
- return {theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
-   districts:site?.districts,roads:site?.roads}
+// Where trees and stones lie depends on the parcels and roads of the site plan,
+// and trees on the chart. A flight uses two charts for a while.
+type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
+const sites=new Map<string,Site>()
+function siteOf(key:string,world:SurveyRequest['world']){
+ let site=sites.get(key)
+ if(!site){
+  const plan=world.port?decodeSite(site_plan(key)):undefined
+  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,
+   districts:plan?.districts,roads:plan?.roads}
+  if(sites.size>3)sites.clear()
+  sites.set(key,site={wood:woodland(data),clear:world.port?offSite(data):undefined})
+ }
+ return site
 }
-const woods=(key:string,world:SurveyRequest['world'])=>wood??=woodland(plan(key,world))
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
-      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel')known.to='to' in q?q.to:undefined
+      if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
@@ -83,16 +89,15 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       await send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer],name)
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
-      if(q.world.port)clear??=offSite(plan(key,q.world))
-      const data=unpackRubble(ground_stones(key,level,x,z),clear)
+      const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
-      const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
+      const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer),name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
-      await send({kind:q.kind,data:unpack(packed)},[packed.buffer],name)
+      await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)
     }
  }catch(error){send({kind:'failure',message:String(error)})}
 }

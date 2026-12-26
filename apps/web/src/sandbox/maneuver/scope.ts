@@ -4,6 +4,7 @@ import { pretty, type Forecast, type Knot, type Tick, type Triple } from '../sim
 import type { Sounding } from '../simulation/relief'
 import { add, clamp, local, mag, scale, sub, zero } from '../simulation/frames'
 import { relativeFrame } from '../simulation/neighborhood'
+import { sameChart } from '../simulation/stations'
 import { legible } from '../view/reader'
 import { contours } from '../view/contours'
 import type { scanner } from '../view/scan'
@@ -69,8 +70,10 @@ export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette
     left: number,
     top: number,
   ) {
-    const frame = relativeFrame(t, plot?.path.anchor),
-      kind = frame.kind
+    const frame = relativeFrame(t, plot?.path.anchor)
+    // Heights on another chart would lie in the wrong place.
+    if (map && !sameChart(map.place, frame.place)) map = undefined
+    const kind = frame.kind
     const key = [t.setup.mission, t.setup.seed, kind, !!plot, !plot && !!forecast?.track].join('-')
     if (prior !== key) {
       prior = key

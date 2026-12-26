@@ -14,8 +14,10 @@ const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
 /** Several landscape workers behind the face of one. It asks for the survey by
  * itself, shares it out in bands, and sends each result on when it is whole.
  * The bands meet at the contact vertices, so who made which never shows. */
-export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
- const land=world.theme!=='ocean'
+export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
+ const land=first.theme!=='ocean'
+ // The chart of the survey. Another one comes with `move`.
+ let world=first,newest=0
  const size=land?Math.max(3,Math.min(6,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
@@ -35,7 +37,9 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      // the last one is quick.
      // Another prefers the seats, or tiles would hold up the plants for long.
      // Once all the ground is there, coarse, both others do.
-     const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]
+     // A ground that is to take over must catch up with the one on screen, so
+     // its tiles come before more detail of the old one.
+     const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]-(q.kind==='tile'&&q.to===newest?.2:0)
      let best=-1
      queue.forEach((q,k)=>{
        if(i&&(q.kind==='detail'||q.kind==='atlas'))return
@@ -100,7 +104,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
  }
  const leaving=new Set<Worker>()
- const roads=world.port?roadsOf(world):undefined
+ const roads=first.port?roadsOf(first):undefined
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    const h={worker,busy:false}
@@ -125,16 +129,19 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  if(land){prepare();queue.push({world,kind:'paint'})}
  hand()
  return {
-  /** Another survey, around a new place. Only once the one before is whole. */
-  move(at:Spot){
+  /** Another survey, around a new place, maybe on another chart of the same
+   * world. Only once the one before is whole. */
+  move(at:Spot,chart=world){
     if(closed||missing||unseated)throw Error('A survey is still under way')
+    world=chart
     moved=true;region=undefined;missing=bands
-    heights=new Float32Array(seating.rows**2);unseated=heights.length
+    heights=new Float32Array(land?seating.rows**2:0);unseated=heights.length
     survey(at);hand()
   },
   ask(q:SurveyRequest){
     if(closed)return
-    if(q.kind==='tile'){
+    if(q.kind==='tile')newest=Math.max(newest,q.to??0)
+    if(q.kind==='tile'&&q.world===first){
       const name=nameOf(q.tile),known=early.get(name)
       if(known){
         early.delete(name)
