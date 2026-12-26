@@ -249,7 +249,8 @@ impl Ridges {
             let t = 1. - dist * slope / high;
             // From the crest to the foot of the lee side, and a little further.
             let closed = 1. - ramp(dist - lee * high / slope, 0., 0.32);
-            let some = ramp(full, 0., 0.25);
+            // The slope turns on the lowest crest too, so none carries others.
+            let some = ramp(full, 0., 0.05);
             let closed = closed * whole;
             // A small ridge bends too sharply to carry others.
             let sharp = ramp((1. - lee) * slope * slope / high, 0.9, 4.)
@@ -258,7 +259,7 @@ impl Ridges {
             let edge = ramp((BEHIND - past).min(past + BEFORE), 0., 0.25);
             out.open = out
                 .open
-                .min(1. - ramp(spare, 0., 0.3) * some * edge * closed.max(sharp));
+                .min(1. - ramp(spare, 0., 0.05) * some * edge * closed.max(sharp));
             if t <= 0. && lee == 0. {
                 continue;
             }
@@ -337,7 +338,9 @@ impl Dunes {
     /// Sand on the ground at a place on the sphere. `under` is the slope of
     /// that ground, and `supply` is 1 where sand may lie and 0 where water,
     /// plants or rock keep it out. Returns the height it adds and how much of
-    /// the place is sand, 0 to 1.
+    /// the place is sand, 0 to 1. The slope that comes with the height is good
+    /// enough for materials, but some places in a hundred are off by more than
+    /// 0.05. `under` must be smooth, as an edge in it shows as a step in the sand.
     pub(super) fn pile(
         &self,
         seed: u32,
@@ -627,6 +630,25 @@ mod tests {
         turning: 0.3,
     };
 
+    const MARS: Sand = Sand {
+        gravity_m_s2: 3.71,
+        air_kg_m3: 0.02,
+        grain_m: 0.1e-3,
+        grain_kg_m3: 3000.,
+        wind_m_s: 40.,
+        stirred_m: 3000.,
+        ..EARTH
+    };
+    const TITAN: Sand = Sand {
+        gravity_m_s2: 1.35,
+        air_kg_m3: 5.4,
+        grain_m: 0.25e-3,
+        grain_kg_m3: 950.,
+        wind_m_s: 1.6,
+        stirred_m: 3000.,
+        ..EARTH
+    };
+
     /// A place on the sphere, metres east and south of one that has sand.
     fn place(radius_m: f64, x: f64, y: f64) -> V {
         let up = [0.8, 0.36, 0.48];
@@ -662,7 +684,7 @@ mod tests {
             .fold(0xcbf2_9ce4_8422_2325_u64, |a, b| {
                 (a ^ b).wrapping_mul(0x0100_0000_01b3)
             });
-        assert_eq!(digest, 6_472_117_100_406_322_882);
+        assert_eq!(digest, 15_482_025_672_813_133_744);
     }
 
     #[test]
@@ -702,6 +724,63 @@ mod tests {
     }
 
     #[test]
+    fn sand_has_no_steps_on_any_world() {
+        // The sizes stand in other ratios on each world. Halve every steep
+        // stretch down to a millimetre, where only a step still rises.
+        for (sand, radius_m, spacing) in [
+            (EARTH, EARTH_M, 2.),
+            (EARTH, EARTH_M, 8.),
+            (MARS, 3.39e6, 8.),
+            (TITAN, 2.575e6, 2.),
+            (TITAN, 2.575e6, 8.),
+        ] {
+            for line in 0..16 {
+                let turning = [0., 0.35, 0.5, 1.][line as usize % 4];
+                let d = Dunes {
+                    turning,
+                    ..Dunes::of(sand, radius_m).unwrap()
+                };
+                let y = 7919. * f64::from(line);
+                let h = |x: f64| bare(&d, line, radius_m, x, y, spacing).0.v;
+                let mut last = h(0.);
+                for i in 0..2000 {
+                    let (mut a, mut b) = (3. * f64::from(i), 3. * f64::from(i + 1));
+                    let (mut low, mut high) = (last, h(b));
+                    last = high;
+                    if (high - low).abs() < 0.4 * (b - a) {
+                        continue;
+                    }
+                    while b - a > 1e-3 {
+                        let x = 0.5 * (a + b);
+                        let v = h(x);
+                        if (v - low).abs() > (high - v).abs() {
+                            (b, high) = (x, v);
+                        } else {
+                            (a, low) = (x, v);
+                        }
+                    }
+                    assert!(
+                        (high - low).abs() < 0.02,
+                        "{} m at {a} {y}, seed {line}, spacing {spacing}, {d:?}",
+                        high - low
+                    );
+                }
+            }
+        }
+        // A low ridge once left a step of a metre here.
+        let d = Dunes {
+            turning: 0.5,
+            ..Dunes::of(TITAN, 2.575e6).unwrap()
+        };
+        let h = |i: i32| {
+            bare(&d, 2, 2.575e6, 7800. + 1e-3 * f64::from(i), 15838., 2.)
+                .0
+                .v
+        };
+        assert!((0..200).all(|i| (h(i + 1) - h(i)).abs() < 0.02));
+    }
+
+    #[test]
     fn dunes_on_a_slope_still_rest() {
         let d = Dunes::of(EARTH, EARTH_M).unwrap();
         let mut sand = 0;
@@ -734,27 +813,9 @@ mod tests {
         let of = |s: Sand, radius_m: f64| Dunes::of(s, radius_m);
         let earth = of(EARTH, EARTH_M).unwrap();
         assert!((15. ..30.).contains(&earth.smallest_m) && (0.05..0.2).contains(&earth.ripple_m));
-        let mars = Sand {
-            gravity_m_s2: 3.71,
-            air_kg_m3: 0.02,
-            grain_m: 0.1e-3,
-            grain_kg_m3: 3000.,
-            wind_m_s: 40.,
-            stirred_m: 3000.,
-            ..EARTH
-        };
-        let there = of(mars, 3.39e6).unwrap();
+        let there = of(MARS, 3.39e6).unwrap();
         assert!((400. ..1000.).contains(&there.smallest_m) && (1. ..6.).contains(&there.ripple_m));
-        let titan = Sand {
-            gravity_m_s2: 1.35,
-            air_kg_m3: 5.4,
-            grain_m: 0.25e-3,
-            grain_kg_m3: 950.,
-            wind_m_s: 1.6,
-            stirred_m: 3000.,
-            ..EARTH
-        };
-        assert!((1. ..4.).contains(&of(titan, 2.575e6).unwrap().smallest_m));
+        assert!((1. ..4.).contains(&of(TITAN, 2.575e6).unwrap().smallest_m));
         let venus = Sand {
             gravity_m_s2: 8.87,
             air_kg_m3: 65.,
@@ -779,7 +840,7 @@ mod tests {
             of(
                 Sand {
                     wind_m_s: 12.,
-                    ..mars
+                    ..MARS
                 },
                 3.39e6
             ),
@@ -796,7 +857,7 @@ mod tests {
             None
         );
         // A body smaller than the first dune that could grow.
-        assert_eq!(of(mars, 5000.), None);
+        assert_eq!(of(MARS, 5000.), None);
     }
 
     #[test]
