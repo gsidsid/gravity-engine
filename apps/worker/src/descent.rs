@@ -1422,11 +1422,12 @@ mod tests {
     #[test]
     fn lands_on_the_turning_globe() {
         let globe = Pull::GLOBE;
-        let (lat, lon) = (23.5386f64.to_radians(), -115.881f64.to_radians());
+        // A clay pan, which is level.
+        let (lat, lon) = (-11.0014f64.to_radians(), -42.2670f64.to_radians());
         let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
         let mut q = request(0., [0.; 3], 500., 0., up.into());
         q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true,
-            "place":[23_538_600, -115_881_000]});
+            "place":[-11_001_400, -42_267_000]});
         let mut set = |height: f64| {
             let r = up * (globe.r + height);
             q["state"]["position_m"] = json!(<[f64; 3]>::from(r));
@@ -1442,7 +1443,8 @@ mod tests {
         // Only the short fall is left of its speed over the ground.
         let over = v - globe.turn().cross(&r);
         let fall = over.dot(&r.normalize());
-        assert!((over - r.normalize() * fall).norm() < 0.01);
+        let along = (over - r.normalize() * fall).norm();
+        assert!(along < 0.01, "{along}");
         assert!((fall + (2. * 9.81 * 0.2f64).sqrt()).abs() < 0.05);
     }
 }
