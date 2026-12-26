@@ -145,8 +145,11 @@ float bare(uint key, vec3 n) {
 Form form(uint k, Make m, Weather w, Place at) {
   vec3 p = at.p; ivec3 o = at.o; float fine = at.fine, up = at.n.y; vec3 far = p + vec3(o);
   float bend = noise(sub(k, 1u), p * 2., o * 2), fold = noise(sub(k, 6u), far * 0.7);
-  float bed = at.bed + m.folded * (0.34 * fold + 0.1 * bend + 0.012 * noise(sub(k, 2u), p * 7., o * 7));
-  float ragged = noise(sub(k, 3u), p * 33., o * 33);
+  float bed = at.bed + m.folded * (0.34 * fold + 0.1 * bend), v;
+  // Test the size before the noise: what is under a pixel costs nothing.
+  if ((v = seen(0.14, fine)) > 0.) bed += m.folded * 0.012 * noise(sub(k, 2u), p * 7., o * 7) * v;
+  // This one stays at any size: it shapes outlines, which would jump if it faded.
+  float ragged = noise(sub(k, 3u), p * 33., o * 33), show = seen(0.06, fine);
   vec3 f = p + vec3(1, 0.6, -0.8) * (0.012 * ragged);
   float share = w.flakes * mix(0.35, 1., at.edge), few = seen(0.05, fine);
   Ball big = ball(sub(k, 4u), f * 3., o * 3, share, 0.16), small = Ball(0u, 0., 1.);
@@ -213,12 +216,12 @@ Form form(uint k, Make m, Weather w, Place at) {
     h -= 0.62 * s * b.r * sqrt(low * (2. - low)) * v;
     pit = max(pit, rise(b.deep, 0., 0.35) * v);
   }
-  if (w.lime > 0.) {
+  if (w.lime > 0. && (v = seen(0.03, fine)) > 0.) {
     Ball b = ball(sub(k, 44u), (p + 0.006 * ragged) * 31., o * 31, 0.75 * w.lime * sat(0.6 + 1.6 * bend), 0.15);
-    h -= 0.012 * b.r * rise(b.deep, 0., 0.8) * old;
-    pit = max(pit, 0.7 * rise(b.deep, 0.1, 0.6) * old);
+    h -= 0.012 * b.r * rise(b.deep, 0., 0.8) * old * v;
+    pit = max(pit, 0.7 * rise(b.deep, 0.1, 0.6) * old * v);
     float run = noise(sub(k, 45u), vec3(p.x * 24., far.y * 1.6, p.z * 24.), ivec3(o.x, 0, o.z) * 24);
-    h -= 0.012 * w.lime * old * (1. - rise(abs(run), 0., 0.28)) * rise(up, -0.1, 0.5) * seen(0.03, fine);
+    h -= 0.012 * w.lime * old * (1. - rise(abs(run), 0., 0.28)) * rise(up, -0.1, 0.5) * v;
   }
   if (w.space > 0.) for (int n = 0; n < 2; n++) {
     int c = n == 0 ? 41 : 190; float per_m = float(c);
@@ -229,13 +232,14 @@ Form form(uint k, Make m, Weather w, Place at) {
     pit = max(pit, 0.5 * rise(b.deep, 0.1, 0.5) * s);
   }
   float vein = 0.;
-  if (m.veins > 0.) {
+  if (m.veins > 0. && show > 0.) {
     for (int n = 0; n < 2; n++) {
       Layer v = layer(sub(k, uint(51 + n)), (dot(far, n == 0 ? vec3(0.83, 0.42, 0.37) : vec3(-0.31, 0.55, 0.78)) + 0.012 * bend + 0.0025 * ragged) * 3.);
       if (draw(v.id, 2u) >= m.veins) continue;
       float u = draw(v.id, 1u), wide = 0.0006 + 0.011 * u * u * u;
       vein = max(vein, (1. - rise(v.rim * 0.33, 0.6 * wide, wide + fine)) * sat(2. * wide / fine));
     }
+    vein *= show;
     h += 0.0022 * vein * old * w.rind;
   }
   float torn = rise(bend, -0.05, 0.3) * seen(0.004, fine);
