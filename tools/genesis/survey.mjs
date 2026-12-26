@@ -3,7 +3,7 @@ const G = new URL('../../apps/web/src/sandbox/genesis/', import.meta.url).href
 const { worlds } = await import(G + 'testworlds.ts')
 const { settle } = await import(G + 'processes.ts')
 const { place } = await import(G + 'matter.ts')
-const cells = { temperate: 60, moon: 70, asteroid: 1, mars: 70, titan: 70, cliffs: 60, rockrain: 50 }
+const cells = { temperate: 60, lee: 250, moon: 70, asteroid: 1, mars: 70, titan: 70, cliffs: 60, rockrain: 50 }
 const name = process.argv[2], n = Number(process.argv[3] ?? 192), cell = cells[name] * 1.5
 const t = performance.now(), { ground: g, active, times } = settle(worlds[name], n, cell, 12), r = g.regime
 console.log(`== ${name} ${((performance.now() - t) / 1000).toFixed(1)}s`, active.map((a) => `${a.name} ${a.rate.toPrecision(2)}`).join(', '))

@@ -10,12 +10,13 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-/// Cells along one side of a block.
-const SIDE: i32 = 32;
-/// Blocks kept, about 17 MB.
-const KEEP: usize = 128;
+/// Cells along one side of a block. A flight step that enters a new block waits
+/// for all of it, so it is small: about 1.5 ms.
+const SIDE: i32 = 16;
+/// Blocks kept, about 18 MB.
+const KEEP: usize = 512;
 /// A query over more blocks than this has no exact answer.
-const SPAN: i32 = 3;
+const SPAN: i32 = 5;
 
 pub(super) struct Block {
     samples: Vec<Surface>,

@@ -1,0 +1,26 @@
+name: Rock pictures
+on:
+  push:
+    branches: [work/cliffs]
+permissions:
+  contents: read
+concurrency:
+  group: rock-pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for seed in 7; do for view in far mid foot near stones; do
+            tools/genesis/draw.sh rock $view 960 540 $seed && mv target/genesis/$view.png target/genesis/$view-$seed.png
+          done; done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rock
+          path: target/genesis/*.png
+          retention-days: 5
