@@ -115,11 +115,13 @@ test('the shape of the hull decides its wings', () => {
 })
 
 // Look for the first time that this world has such a storm over the site.
+// Which storms form follows the biomes, so new land has other storms. The
+// strongest gales cross one place only every few weeks: search 230 days.
 async function stormAt(mission, kinds, least) {
   const t = await start(mission)
   const world = worldFor(t.setup)
   const p = t.craft.state.position_m
-  for (let time = 0; time < 2e6; time += 900) {
+  for (let time = 0; time < 2e7; time += 900) {
     const a = 7.292115e-5 * time,
       [c, s] = [Math.cos(a), Math.sin(a)]
     const position_m = [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]
