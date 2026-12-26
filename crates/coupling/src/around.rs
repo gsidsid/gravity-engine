@@ -44,6 +44,9 @@ impl<W: Wear> Space<W> {
         if self.wear.body().is_some() || self.survey.is_some() {
             return Err("this world cannot move to another body".into());
         }
+        if self.rigs.keys().any(|&id| self.is_grounded(id)) {
+            return Err("a lost craft still rests on the round planet".into());
+        }
         let now = self.now();
         let orbit = self.reference.at(now)?;
         let radius = body.shape().inner_radius_m().max(1.);

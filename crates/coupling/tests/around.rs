@@ -235,6 +235,14 @@ fn only_a_world_that_fits_the_body_goes_around_it() {
     let mut surveyed = fixture(E, 2, 0, 4, Isolated).unwrap();
     surveyed.survey = Some(Survey::new(E, 64, 8, surveyed.reference.mu, 7e6).unwrap());
     assert!(surveyed.around(body.clone()).is_err());
+    // The round planet of these ships has a radius of 500 m.
+    let low = (Vector::x() * 505., -Vector::x() * 4.);
+    let mut lost = Domain::new(E, 60, ships(&[low])).unwrap();
+    for _ in 0..120 {
+        lost = lost.propose(&[]).unwrap().0;
+    }
+    assert!(lost.model.is_grounded(1));
+    assert!(lost.model.around(body.clone()).is_err());
     let world = ships(&[far]).around(body.clone()).unwrap();
     assert!(world.around(body.clone()).is_err());
 }
