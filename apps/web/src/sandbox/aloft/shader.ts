@@ -311,6 +311,8 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       vec3 g=fixedOn(n)*planetKm;
       float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
       if(!met)veil*=.5;
+      // Its edge is thinner than a pixel, so it comes in softly.
+      veil*=smoothstep(0.,.003+3.*(c-kh)/(b+sqrt(dh))*pixel,.5*dh);
       light=mix(light,(sunAt(9.5,up)*smoothstep(-.08,.06,up)*sat(up*.8+.2)*.75+vec3(.05,.07,.1)*smoothstep(-.2,.3,up))*.27,veil);
       behind*=1.-veil;
     }
