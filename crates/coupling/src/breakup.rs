@@ -215,7 +215,7 @@ impl Wreckage {
         self.next..end
     }
     /// Unused numbers for a group that leaves. The first region has a block for each. Any
-    /// other one gives half of its own, or all if no ship stays.
+    /// other one gives a small part of its own, or all if no ship stays.
     fn give(&mut self, all: bool) -> (u64, u64) {
         if self.is_first() {
             let Some(end) = self.limit.checked_add(BLOCK) else {
@@ -230,7 +230,8 @@ impl Wreckage {
                 std::mem::take(&mut self.limit),
             );
         }
-        self.limit = self.next + (end - self.next) / 2;
+        // Small, so that a region that sends away many groups never runs out.
+        self.limit = end - (end - self.next) / 64;
         (self.limit, end)
     }
     /// What comes along with an arrival besides the wrecks.
