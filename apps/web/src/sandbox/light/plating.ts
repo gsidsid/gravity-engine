@@ -193,8 +193,9 @@ Plate platingAt(vec3 p,vec3 n,vec2 q,vec3 along,vec3 down,vec3 size,bool ceramic
     chips*=ceramic?.4:1.;
     chips*=1.-smoothstep(.006,.03,px)*.75;
   }
-  // Grit and rain eat the edges that lead, down to bare metal in the end.
-  float lead=smoothstep(.45,.95,n.x),pits=wearNoise(p*vec3(23.,31.,31.)+3.)*.6+fine*.4;
+  // Grit and rain eat the edges that lead, down to bare metal in the end. A flat
+  // face straight ahead holds air in front of it, and fittings are made harder.
+  float lead=smoothstep(.45,.95,n.x)*(1.-smoothstep(.96,.99,n.x))*(sheet?1.:.2),pits=wearNoise(p*vec3(23.,31.,31.)+3.)*.6+fine*.4;
   float eaten=lead*smoothstep(.66-.2*lead,.78-.2*lead,pits*.7+broad*.42);
   // Stones and wash from the ground drag scratches along the lowest skin.
   float low=smoothstep(.72,.97,-n.y);

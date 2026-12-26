@@ -85,8 +85,9 @@ export function createScars(material: ShaderMaterial) {
       const { parts = [], marks: hits = [] } = wounds?.hardware ?? {}
       heat = hits.length ? (struck ? heat : 1) * Math.exp(-dt / 5) : 0
       struck = hits.length > 0
-      material.setFloat('scarCount', parts.length).setFloat('scarHot', heat)
-      if (!parts.length) return
+      const harmed = hits.length > 0 || parts.some((p) => p.damage > 0 || p.soot > 0)
+      material.setFloat('scarCount', harmed ? parts.length : 0).setFloat('scarHot', heat)
+      if (!harmed) return
       parts.forEach((p, i) => {
         low[4 * i + 3] = p.damage
         high[4 * i + 3] = p.soot
