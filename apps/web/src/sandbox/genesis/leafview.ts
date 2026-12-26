@@ -112,6 +112,21 @@ export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafL
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
+/** How far a point lies inside a leaf like an open hand, as inside() has it,
+ * for the one lobe that the point is nearest to. off is the way to its rib. */
+float handOf(vec2 p,vec4 r,out float off){
+  p.y-=.2;
+  float A=abs(atan(p.x,p.y));
+  bool mid=A<.42,low=A>1.3;
+  float a=mid?0.:low?1.75+.2*(r.z-.5):.84+.14*(r.y-.5),long_=mid?.8:low?.42:.7;
+  vec2 d=vec2(sin(a),cos(a));p.x=abs(p.x);
+  float t=dot(p,d)/long_;off=abs(p.x*d.y-p.y*d.x);
+  // Lobes stay broad for half their length and end in a point, with a large
+  // tooth on each side and small ones between.
+  float w=long_*.36*pow(max(0.,1.-t),.6)*min(1.,.6+1.5*t),s=t*3.3+.3*r.x;
+  w*=.74+.5*(1.-fract(s))*smoothstep(.15,.4,t);
+  return max(.15-length(p),t<=0.||t>=1.?-.1:(w-off)*.85);
+}
 /** Several leaves or shoots around a point, each with a place, a way and a
  * tilt of its own. They stand in the cells of a grid, so any number of them
  * costs the same. leafForm: 3, radius of the bunch, half width of a leaf,
@@ -171,15 +186,20 @@ vec4 bunch(vec3 n){
     if(away>edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z))+.12)continue;
     float a=6.283185*h.x;
     vec2 d=vec2(sin(a),cos(a)),q=p-at;
-    float t=dot(q,d)+.5,off=q.x*d.y-q.y*d.x;
+    // Each leaf has its size and leans its own way, so most are seen aslant.
+    float size=.66+.42*fract(h.w*29.3),b=6.283185*fract(h.z*17.9),flat_=mix(.36,1.,sqrt(fract(h.y*41.3)));
+    // From far off only what they cover counts, and that stays.
+    float dim=smoothstep(.05,.2,foot);flat_=mix(flat_,1.,dim);size=mix(size,1.02,dim);
+    vec2 way=vec2(cos(b),sin(b));
+    q=(q+way*dot(q,way)*(1./flat_-1.))/size;
+    float t=dot(q,d)+.5,off=q.x*d.y-q.y*d.x,foot=foot/(size*mix(1.,flat_,.5));
     if(t<-.1||t>1.1)continue;
     float w=abs(half_)*3.6*t*(1.-t)*(1.25-.5*t);
     // The leaves of a maple have five points around the middle of the blade.
     float lobes=leafForm.z<-.5?1.:0.;
     if(lobes>.5){
-      vec2 m=vec2(off,t-.42);float R=length(m),A=atan(m.x,m.y),f=abs(fract(A*.7957747+.5)-.5)*2.;
-      float rim=mix(.2,.52-.05*abs(A),pow(1.-f,1.4))*step(abs(A),2.75)*(1.+.12*sin(A*17.));
-      w=abs(off)+(rim-R)*.8;
+      float rib;w=handOf(vec2(off,t),h,rib);off=rib;w+=rib;
+      if(t<.2&&abs(q.x*d.y-q.y*d.x)<.5*foot+.012&&t>-.05){off=0.;w=max(w,.5*foot+.012);}
     }
     if(lobes<.5&&organCut.y>1.)w*=1.-organCut.z*pow(.5+.5*cos(6.283185*(t*organCut.y+.3*(h.z-.5))),1.4)*smoothstep(0.,.15,t)*(1.-smoothstep(.8,1.,t));
     if(w<=0.)continue;
@@ -188,7 +208,7 @@ vec4 bunch(vec3 n){
     if(in_>.3&&h.w>top){
       top=h.w;own_=fract(h.w*13.7);
       tone=.5+.16*h.z+.1*(1.-smoothstep(0.,.03+foot,abs(off)));
-      lean=n+1.5*((h.y-.5)*across+(h.z-.5)*along)-.25*across*off/w;
+      lean=n+(way.x*across+way.y*along)*sqrt(1.-flat_*flat_)/flat_*(fract(h.x*23.7)<.5?-.8:.8)-.25*across*off/w;
     }
   }
   // The share of the bunch that such small leaves cover.
@@ -348,7 +368,7 @@ export const leaves = (room: number) =>
         ['void main(){', needles + hands + table + 'flat varying vec4 leafNeedle;void main(){'],
         // Light through the crown, as its own leaves let it.
         before('bulge=normalize(', lighted),
-        ['*trait.y*1.604*(.72+.42*h);', '*trait.y*1.604;'],
+        ['*(genes&&habit.w<.5?1.05:1.604)*(.72+.42*h);', '*1.604;'],
       ]),
       fragmentSource: splice(fragmentSource.slice(0, from) + '\n' + drawn + fragmentSource.slice(to), [
         [skinned, ''],
