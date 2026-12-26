@@ -24,42 +24,54 @@ export function turbulence(size = 48, seed = 7) {
     }
     return (x: number, y: number, z: number) => {
       const a = part[x], b = part[y], c = part[z]
-      const row = (yy: number, zz: number) => {
-        const o = (zz * n + yy) * n
-        return grid[o + low[x]] * (1 - a) + grid[o + high[x]] * a
-      }
-      const plane = (zz: number) => row(low[y], zz) * (1 - b) + row(high[y], zz) * b
-      return plane(low[z]) * (1 - c) + plane(high[z]) * c
+      const x0 = low[x], x1 = high[x], u = 1 - a
+      const r = (low[z] * n + low[y]) * n, s = (low[z] * n + high[y]) * n
+      const t = (high[z] * n + low[y]) * n, v = (high[z] * n + high[y]) * n
+      const front = (grid[r + x0] * u + grid[r + x1] * a) * (1 - b) + (grid[s + x0] * u + grid[s + x1] * a) * b
+      const back = (grid[t + x0] * u + grid[t + x1] * a) * (1 - b) + (grid[v + x0] * u + grid[v + x1] * a) * b
+      return front * (1 - c) + back * c
     }
   }
-  /** Distance to the nearest of one point per cell, in cells. */
+  /** We only need distances below one cell. Visit the voxels within a
+   * cell of each point, including its periodic copies across the seam.
+   * This avoids 27 wrapped lookups per voxel on the first frame. */
   const cells = (n: number, k: number) => {
-    const point = new Float32Array(n * n * n * 3)
-    for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
-      for (let j = 0; j < 3; j++) point[i++] = hash(x, y, z, k + j)
-    return (px: number, py: number, pz: number) => {
-      const x = (px / size) * n, y = (py / size) * n, z = (pz / size) * n
-      const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z)
-      let near = 9
-      for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const o = ((wrap(cz + k, n) * n + wrap(cy + j, n)) * n + wrap(cx + i, n)) * 3
-        const dx = cx + i + point[o] - x, dy = cy + j + point[o + 1] - y, dz = cz + k + point[o + 2] - z
-        near = Math.min(near, dx * dx + dy * dy + dz * dz)
+    const distance = new Float64Array(size ** 3).fill(1)
+    const at = Float64Array.from({ length: size }, (_, i) => (i / size) * n)
+    const start = (x: number) => Math.max(0, Math.floor((x - 1) * size / n))
+    const end = (x: number) => Math.min(size, Math.ceil((x + 1) * size / n))
+    for (let z = -1; z <= n; z++) for (let y = -1; y <= n; y++) for (let x = -1; x <= n; x++) {
+      const a = wrap(x, n), b = wrap(y, n), c = wrap(z, n)
+      const px = x + Math.fround(hash(a, b, c, k))
+      const py = y + Math.fround(hash(a, b, c, k + 1))
+      const pz = z + Math.fround(hash(a, b, c, k + 2))
+      const x0 = start(px), x1 = end(px), y0 = start(py), y1 = end(py), z1 = end(pz)
+      for (let iz = start(pz); iz < z1; iz++) {
+        const dz = pz - at[iz]
+        for (let iy = y0; iy < y1; iy++) {
+          const dy = py - at[iy]
+          if (dy * dy + dz * dz >= 1) continue
+          let i = (iz * size + iy) * size + x0
+          for (let ix = x0; ix < x1; ix++, i++) {
+            const dx = px - at[ix]
+            distance[i] = Math.min(distance[i], dx * dx + dy * dy + dz * dz)
+          }
+        }
       }
-      return Math.min(1, Math.sqrt(near))
     }
+    return distance
   }
   const a = [layer(4, 1), layer(8, 2), layer(16, 3)], b = [layer(4, 4), layer(8, 5), layer(16, 6)]
   const fine = [layer(12, 7), layer(24, 8)], lumps = [cells(4, 20), cells(8, 30)]
   const data = new Uint8Array(size ** 3 * 4)
+  const mix = (l: typeof a, x: number, y: number, z: number) => l[0](x, y, z) * 0.55 + l[1](x, y, z) * 0.29 + l[2](x, y, z) * 0.16
   const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)))
   for (let z = 0, i = 0; z < size; z++) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++, i += 4) {
-    const mix = (l: ((x: number, y: number, z: number) => number)[]) => l[0](x, y, z) * 0.55 + l[1](x, y, z) * 0.29 + l[2](x, y, z) * 0.16
     // Averages crowd around one half, so stretch them over the whole range.
-    data[i] = byte((mix(a) - 0.5) * 1.7 + 0.5)
-    data[i + 1] = byte(1.08 - (lumps[0](x, y, z) * 0.68 + lumps[1](x, y, z) * 0.32) * 1.15)
+    data[i] = byte((mix(a, x, y, z) - 0.5) * 1.7 + 0.5)
+    data[i + 1] = byte(1.08 - (Math.sqrt(lumps[0][i >> 2]) * 0.68 + Math.sqrt(lumps[1][i >> 2]) * 0.32) * 1.15)
     data[i + 2] = byte((fine[0](x, y, z) * 0.62 + fine[1](x, y, z) * 0.38 - 0.5) * 1.5 + 0.5)
-    data[i + 3] = byte((mix(b) - 0.5) * 1.7 + 0.5)
+    data[i + 3] = byte((mix(b, x, y, z) - 0.5) * 1.7 + 0.5)
   }
   return { size, data }
 }

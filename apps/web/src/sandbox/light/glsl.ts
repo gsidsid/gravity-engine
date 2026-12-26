@@ -22,18 +22,10 @@ vec3 adopt(vec3 shown){
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 `
 
-/** An eye opens under thick cloud and in deep shade, but by less than the light
- * fell, so a dull day still looks dull. Bright views stay as they are. `glare`
- * is the smallest glow picture, `open` how far the eye may open, 0 to 1. */
+// The meter and the display share the same frame of glare.
 export const opening = String.raw`
-uniform sampler2D glare;
-uniform float open;
-float opened(){
-  float sum=0.;
-  for(int y=0;y<4;y++)for(int x=0;x<4;x++)
-    sum+=log(dot(textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb,vec3(.2126,.7152,.0722))+.004);
-  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
-}
+uniform highp sampler2D meter;
+float opened(){return texelFetch(meter,ivec2(0),0).r;}
 `
 
 /** Outputs a surface adds when the light stage shades it. */
@@ -86,49 +78,5 @@ vec3 normalOf(vec4 g){
 vec2 octEncode(vec3 n){
   n/=max(1e-8,abs(n.x)+abs(n.y)+abs(n.z));
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
-}
-`
-
-/** Low-discrepancy sampling, decorrelated between pixels and frames. */
-export const sampling = String.raw`
-uniform float frame;
-uint lumenSeed;
-void seed(ivec2 p){
-  uvec2 v=uvec2(p);
-  lumenSeed=(v.x*1973u+v.y*9277u+uint(frame)*26699u)|1u;
-  lumenSeed^=lumenSeed>>15;lumenSeed*=0x85ebca6bu;lumenSeed^=lumenSeed>>13;
-}
-float chance(){
-  lumenSeed=lumenSeed*747796405u+2891336453u;
-  uint w=((lumenSeed>>((lumenSeed>>28u)+4u))^lumenSeed)*277803737u;
-  return float((w>>22u)^w)*(1./4294967296.);
-}
-float gradientNoise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
-vec2 stratum(vec2 p,float k){
-  // Each pixel walks the R2 sequence from its own offset.
-  vec2 start=vec2(gradientNoise(p+k*vec2(37.,17.)),gradientNoise(p.yx+k*vec2(59.,83.)+11.));
-  return fract(start+mod(frame,1024.)*vec2(.7548776662,.5698402910));
-}
-mat3 basis(vec3 n){
-  float s=n.z>=0.?1.:-1.,a=-1./(s+n.z),b=n.x*n.y*a;
-  return mat3(1.+s*n.x*n.x*a,s*b,-s*n.x,b,s+n.y*n.y*a,-n.y,n);
-}
-vec3 cosineLobe(vec3 n,vec2 u){
-  float r=sqrt(u.x),t=6.2831853*u.y;
-  return normalize(basis(n)*vec3(r*cos(t),r*sin(t),sqrt(max(0.,1.-u.x))));
-}
-// Visible normals of the GGX distribution (Heitz 2018).
-vec3 glossLobe(vec3 v,vec3 n,float rough,vec2 u){
-  float a=max(.0015,rough*rough);
-  mat3 frameN=basis(n);
-  vec3 ve=v*frameN;
-  vec3 vh=normalize(vec3(a*ve.xy,max(ve.z,.001)));
-  float l=dot(vh.xy,vh.xy);
-  vec3 t1=l>0.?vec3(-vh.y,vh.x,0.)*inversesqrt(l):vec3(1.,0.,0.),t2=cross(vh,t1);
-  float r=sqrt(u.x)*.97,phi=6.2831853*u.y,p1=r*cos(phi),p2=r*sin(phi),s=.5*(1.+vh.z);
-  p2=(1.-s)*sqrt(1.-p1*p1)+s*p2;
-  vec3 h=p1*t1+p2*t2+sqrt(max(0.,1.-p1*p1-p2*p2))*vh;
-  h=normalize(frameN*normalize(vec3(a*h.xy,max(0.,h.z))));
-  return reflect(-v,h);
 }
 `

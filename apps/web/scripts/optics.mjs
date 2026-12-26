@@ -14,13 +14,12 @@ import { build, preview } from 'vite'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const string={type:'string'},bool={type:'boolean'}
 const {values:opt,positionals}=parseArgs({allowPositionals:true,options:{
-  width:string,height:string,dpr:string,quality:string,out:string,dist:string,compare:string,
+  width:string,height:string,dpr:string,out:string,dist:string,compare:string,
   rounds:string,warm:string,duration:string,floor:string,gallery:bool,check:bool,land:bool,service:bool,photos:bool,
 }})
 const viewport={width:Number(opt.width??1920),height:Number(opt.height??1080)}
-const dpr=Number(opt.dpr??1),quality=opt.quality??'auto'
+const dpr=Number(opt.dpr??1)
 const rounds=Number(opt.rounds??1),warm=Number(opt.warm??2400),duration=Number(opt.duration??5000)
-assert.ok(['auto','performance','native'].includes(quality))
 if(opt.floor!==undefined)assert.ok(Number.isFinite(+opt.floor)&&+opt.floor>0)
 for (const n of [rounds,warm,duration,...Object.values(viewport)])
   assert.ok(Number.isSafeInteger(n)&&n>0)
@@ -37,7 +36,7 @@ if(!opt.dist){
   await build({root,logLevel:'error',build:{outDir:dist}})
 }
 const flights=positionals.length?positionals:['spaceport','snowport&stand=F1','dustport&stand=C4']
-const report={viewport,dpr,quality,rounds,warm,duration,builds:{},runs:[],checks:[]}
+const report={viewport,dpr,rounds,warm,duration,builds:{},runs:[],checks:[]}
 const save=()=>writeFileSync(join(out,'flights.json'),JSON.stringify(report,null,2)+'\n')
 const servers=[]
 async function serve(label,directory){
@@ -125,7 +124,7 @@ async function run(build,flight,round,mode='flight'){
       }
     })
     const t0=performance.now()
-    await page.goto(build.url+flight+'&quality='+quality)
+    await page.goto(build.url+flight)
     const ready=await Promise.race([page.waitForSelector('#space[data-state=ready]'),failure])
     if(ready instanceof Error)throw ready
     data.readyMs=Math.round(performance.now()-t0)
@@ -154,10 +153,11 @@ async function run(build,flight,round,mode='flight'){
         stand:state.stand,seed:state.seed,status:state.status}
     })
     if(build.label==='current'){
-      assert.equal(data.start.quality,quality)
+      assert.equal(data.start.lighting,fallback?'compatibility':'hybrid')
+      assert.equal(data.start.quality,undefined)
       if(fallback)assert.equal(data.start.optics,'direct')
       if(/^(spaceport|snowport|dustport)/.test(flight)&&!fallback)assert.equal(data.start.optics,'temporal')
-      if(quality==='native'||fallback)assert.equal(data.start.renderSize,data.start.output.join('x'))
+      if(fallback)assert.equal(data.start.renderSize,data.start.output.join('x'))
     }
     if(opt.photos&&mode==='still'){
       await page.keyboard.press('KeyH')
@@ -166,8 +166,7 @@ async function run(build,flight,round,mode='flight'){
     if(round===1)await capture('')
     if(mode==='switch'){
       // Travel through the actual optical stops with the pointer over
-      // the world. Repeated orbit transitions release and recreate the
-      // history textures and must not detach the preceding steam pass.
+      // the world. The renderer must survive repeated descents and orbits.
       await page.mouse.move(.43*viewport.width,.46*viewport.height)
       data.switches=[]
       async function move(direction,band,path){
@@ -184,10 +183,10 @@ async function run(build,flight,round,mode='flight'){
           return {band:document.querySelector('main').dataset.band,optics:c.dataset.optics,size:c.dataset.renderSize}
         }))
       }
-      await move(1,'orbit','direct')
+      await move(1,'orbit','temporal')
       await capture('-orbit')
       await move(-1,'ship','temporal')
-      await move(1,'orbit','direct')
+      await move(1,'orbit','temporal')
       await move(-1,'ship','temporal')
       await capture('-surface')
     }

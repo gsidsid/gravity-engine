@@ -59,6 +59,36 @@ test('a stone that is refused takes its triangles and its shade with it', () => 
   assert.throws(() => unpackRubble(bytes.slice(0, -4)))
 })
 
+test('standalone stone packets transfer once, filters and borrowed packets stay isolated', () => {
+  const bytes = packed(
+    [
+      [1, 1, 3],
+      [2, 2, 2],
+    ],
+    1,
+  )
+  const data = unpackRubble(bytes)
+  assert.equal(data.stones.buffer, bytes.buffer)
+  assert.equal(data.vertices.buffer, bytes.buffer)
+  assert.equal(data.indices.buffer, bytes.buffer)
+  const some = unpackRubble(bytes, (x) => x !== 1001)
+  assert.notEqual(some.stones.buffer, bytes.buffer)
+  assert.deepEqual([...some.indices], [4, 5, 6, 4, 6, 7])
+  assert.deepEqual([...data.indices], [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
+  const borrowed = new Uint8Array(bytes.length + 9)
+  borrowed.set(bytes, 3)
+  const copy = unpackRubble(borrowed.subarray(3, 3 + bytes.length))
+  assert.notEqual(copy.stones.buffer, borrowed.buffer)
+  assert.deepEqual(copy, data)
+  const transfer = [
+    ...new Set([data.stones.buffer, data.vertices.buffer, data.indices.buffer, data.ranges.buffer]),
+  ]
+  assert.equal(transfer.length, 2)
+  const sent = structuredClone(data, { transfer })
+  assert.equal(bytes.byteLength, 0)
+  assert.deepEqual(sent, copy)
+})
+
 test('a stone has sunk away before a coarser tile leaves it out', () => {
   for (const detail of split)
     for (let level = 0; level < top; level++) {
@@ -80,7 +110,9 @@ test('stones and their shade bend down with far ground', () => {
   // The ground is drawn lower the farther it is from the ship, 5 m at 8 km.
   for (const { vertexSource } of [rubbleShader, shadeShader]) {
     assert.match(vertexSource, /s\.sunk=vec3\(0\.,fall\(\(world\*vec4\(s\.foot,1\.\)\)\.xyz\),0\.\)/)
-    const drawn = [...vertexSource.matchAll(/worldViewProjection\*vec4\(([^)]*),1\.\)/g)].map((m) => m[1])
+    const drawn = [...vertexSource.matchAll(/worldViewProjection\*vec4\(([^)]*),1\.\)/g)].map(
+      (m) => m[1],
+    )
     assert.deepEqual(drawn, ['p-s.sunk'])
   }
 })

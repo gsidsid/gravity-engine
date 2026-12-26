@@ -36,7 +36,7 @@ function observe(){
   let last = 0
   function update(now) {
     const canvas = document.querySelector('#space')
-    if (last) spans.push(+(now-last).toFixed(2))
+    if (last && !times.whole) spans.push(+(now-last).toFixed(2))
     last = now
     if (canvas) {
       const d = canvas.dataset
@@ -44,9 +44,11 @@ function observe(){
       if (d.state === 'ready') times.ready ??= Math.round(now)
       if (d.scenery === 'whole') times.whole ??= Math.round(now)
       if (d.detail === 'true') times.detail ??= Math.round(now)
+      if (d.terrain === 'focused' || d.terrain === 'settled') times.focused ??= Math.round(now)
       if (d.terrain === 'settled') times.terrain ??= Math.round(now)
       if (d.shadows === 'ready') times.shadows ??= Math.round(now)
-      if (times.ready && (!d.scenery || times.whole)) return
+      if (times.ready && (!d.scenery || times.whole) &&
+          (!d.terrain || d.terrain === 'inactive' || times.terrain) && (!d.shadows || times.shadows)) return
     }
     requestAnimationFrame(update)
   }
@@ -141,6 +143,7 @@ async function run(build, flight, round) {
       result.reload=await page.evaluate(()=>window.loading.times)
     }
     await page.waitForTimeout(warm)
+    result.steady=await page.evaluate(()=>window.loading.times)
     result.start=await page.evaluate(()=>{
       const c=document.querySelector('#space'),gl=c.getContext('webgl2')
       const ext=gl?.getExtension('WEBGL_debug_renderer_info')

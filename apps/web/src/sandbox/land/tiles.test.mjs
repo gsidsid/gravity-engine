@@ -3,24 +3,126 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { soilBytes } from '../simulation/survey.ts'
 import { bed } from '../berths/foundations.ts'
+import { row, side, stride } from './rubble.ts'
 import { cell, corners, decode, detail, quads, top } from './tile.ts'
 
-// Only this browser module uses extensionless Vite imports.
 const hooks = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL?.endsWith('/land/tiles.ts')) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (name.startsWith('.') && !name.endsWith('.ts')) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
 })
 const { createTiles } = await import('./tiles.ts')
+const { createBoulders } = await import('./boulders.ts')
 hooks.deregister()
+
+test('stones refill between frames and a high pan preserves the previous close meshes', (t) => {
+  const engine = new NullEngine()
+  const scene = new Scene(engine)
+  const root = new TransformNode('Ground', scene)
+  const allocated = new Set()
+  const create = engine.createVertexBuffer.bind(engine)
+  engine.createVertexBuffer = (...args) => {
+    const buffer = create(...args)
+    allocated.add(buffer)
+    return buffer
+  }
+  const release = engine._releaseBuffer.bind(engine)
+  engine._releaseBuffer = (buffer) => {
+    if (allocated.has(buffer) && --buffer.references === 0) {
+      allocated.delete(buffer)
+      return true
+    }
+    return release(buffer)
+  }
+  const pending = []
+  let fine = false
+  const rocks = createBoulders(
+    root,
+    { defines: [], uniforms: [], samplers: [] },
+    new Vector4(),
+    [() => 0, () => 0],
+    () => fine,
+    (key) => {
+      const size = side * 2 ** key.level
+      for (const i of [key.x, key.z]) assert.ok(i * size >= -20_000 && i * size < 19_900)
+      assert.ok(pending.length < 3)
+      pending.push(key)
+    },
+  )
+  t.after(() => {
+    rocks.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  const receive = (key) =>
+    rocks.receive(key, {
+      low: 120,
+      high: 121,
+      origin: [0, 120, 0],
+      stones: new Float32Array(row),
+      vertices: new Uint8Array(3 * stride),
+      indices: Uint32Array.of(0, 1, 2),
+      ranges: Uint32Array.of(0, 3),
+      casting: 3,
+    })
+  const eye = new Vector3(4, 123, -4)
+  const update = () => rocks.update(eye, 0.001)
+  const fill = () => {
+    update()
+    for (let i = 0; !rocks.complete && i < 120; i++) {
+      for (const key of pending.splice(0).reverse()) receive(key)
+      update()
+    }
+    assert.ok(rocks.complete)
+  }
+  const active = () => scene.meshes.filter((m) => m.isEnabled())
+  update()
+  const first = pending.shift()
+  receive(first)
+  receive(first)
+  assert.equal(pending.length, 3)
+  assert.equal(rocks.stats.waiting, 3)
+  fill()
+  assert.equal(active().length, 0)
+  fine = true
+  update()
+  const close = active()
+  assert.ok(close.length > 0)
+  assert.ok(allocated.size > 0)
+  eye.set(8004, 1512, -7804)
+  fill()
+  eye.set(4, 123, -4)
+  update()
+  assert.equal(pending.length, 0)
+  assert.deepEqual(active(), close)
+
+  // The westernmost 8 m cell has an unsupported parent. Keep its valid stones.
+  eye.set(-19996, 123, 19896)
+  fill()
+  assert.ok(active().some((m) => m.metadata.node.level === 0 && m.metadata.node.x * side === -20_000))
+  for (let i = 0; i < 50; i++) {
+    eye.set(((i * 4171) % 35800) - 17000, 123, ((i * 3123) % 36500) - 17200)
+    update()
+  }
+  assert.ok(rocks.stats.kept < 620, 'abandoned placeholders must not accumulate')
+  assert.equal(pending.length, 3)
+  rocks.dispose()
+  assert.equal(allocated.size, 0, 'all interleaved stone buffers must be released')
+  pending.forEach(receive)
+  update()
+  assert.equal(rocks.stats.waiting, 0)
+  assert.equal(rocks.stats.kept, 0)
+  assert.equal(allocated.size, 0)
+})
 
 const id = (k) => [k.level, k.x, k.z].join(':')
 const parent = (k) => id({ level: k.level + 1, x: k.x >> 1, z: k.z >> 1 })
@@ -28,7 +130,7 @@ const parent = (k) => id({ level: k.level + 1, x: k.x >> 1, z: k.z >> 1 })
 // Give each level a distinct elevation to expose any premature change of surface.
 const packed = Array.from({ length: top + 1 }, (_, level) => {
   const n = (quads + 1) ** 2
-  const bytes = new Uint8Array(12 + 32 * n)
+  const bytes = new Uint8Array(12 + (24 + soilBytes) * n)
   const view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   for (let i = 1; i < 3 + n; i++) view.setFloat32(4 * i, 180 + 8 * level, true)
@@ -115,6 +217,50 @@ test('wait for all quadrants, keep each parent until its fourth child and ignore
   tiles.update(eye)
   assert.equal(tiles.stats.shown, 7)
   coverage()
+})
+
+test('new siblings begin with their parent covers and ease together at a shared corner', (t) => {
+  const { eye, tiles, queue, answer, scene } = replay(t)
+  let clock = 1000
+  t.mock.method(performance, 'now', () => clock)
+  tiles.update(eye)
+  queue.filter((k) => k.level === top).forEach(answer)
+  tiles.update(eye)
+  const group = queue.filter((k) => parent(k) === parent(queue[0]))
+  assert.equal(group.length, 4)
+  group.forEach(answer)
+  tiles.update(eye)
+  const meshes = group.map((k) => scene.getMeshByName('Ground ' + id(k)))
+  const material = meshes[0].material
+  let corner
+  const effect = {
+    setFloat3: () => {},
+    setFloat4(name, ...weights) {
+      assert.equal(name, 'eased')
+      corner = weights
+    },
+  }
+  t.mock.method(material, 'getEffect', () => effect)
+  const values = () =>
+    meshes.map((mesh) => {
+      material.onBindObservable.notifyObservers(mesh)
+      return corner
+    })
+  assert.ok(
+    values()
+      .flat()
+      .every((weight) => weight === 1),
+  )
+  const center = () => values().map((v, i) => v[3 - ((group[i].x & 1) + 2 * (group[i].z & 1))])
+  for (let step = 0; step < 8; step++) {
+    clock += 100
+    tiles.update(eye)
+    const shared = center()
+    assert.ok(shared.every((v) => v === shared[0]))
+    if (!step) assert.ok(shared[0] > 0 && shared[0] < 1)
+  }
+  assert.deepEqual(center(), [0, 0, 0, 0])
+  assert.ok(values().flat().includes(1), 'corners adjacent to coarse terrain stay coupled')
 })
 
 test('slow workers and repeated changes of course cannot grow a trail of empty nodes', (t) => {
@@ -255,9 +401,9 @@ test('late parent replaces the fade buffers and disposal explicitly releases eve
   tiles.update(eye)
   const child = queue.find((k) => k.level === top - 1)
   answer(child)
-  assert.equal(allocated.size, 12)
+  assert.equal(allocated.size, 13)
   answer(queue.find((k) => id(k) === parent(child)))
-  assert.equal(allocated.size, 24, 'the four temporary parent attributes must be released')
+  assert.equal(allocated.size, 26, 'the four temporary parent attributes must be released')
   tiles.dispose()
   assert.equal(allocated.size, 0)
 })

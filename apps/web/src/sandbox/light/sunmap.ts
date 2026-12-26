@@ -1,14 +1,12 @@
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { traversal } from './trace'
 
-// The sun and the port stand still, so where sunlight ends is worked out once
-// and kept as a map seen from the sun. Every texel holds the nearest and the
-// farthest of sixteen rays. Where those agree no ray is needed any more. Only
-// the edges of shadows, and whatever moves, are still traced each frame.
-
+// Cache the height along one ray per texel. Nine neighbouring rays
+// must agree before the cache can replace a visibility test. Nearby
+// details and ambiguous edges still get the full geometry test.
 export const sunMapSize = [4096, 2048] as const
 /** The map is filled in this many pieces, one per frame. */
-export const sunMapTiles = [16, 8] as const
+export const sunMapTiles = [8, 4] as const
 
 export type SunPlane = {
   across: [number, number, number]
@@ -53,20 +51,12 @@ layout(location=0) out vec4 outColor;` +
   plane +
   String.raw`
 void main(){
-  vec2 texel=sunBox.zw/vec2(textureSize_);
-  vec2 low=sunBox.xy+floor(gl_FragCoord.xy)*texel;
-  float near=-4000.,far=1e5;
-  for(int i=0;i<16;i++){
-    vec2 a=low+(vec2(i&3,i>>2)+.5)*.25*texel;
-    // Heights along the sun direction count from the port's ground.
-    float ground=-a.y*sunUp.y/sunToward.y,start=ground+2600.;
-    vec3 o=sunAcross*a.x+sunUp*a.y+sunToward*start;
-    Hit h=castRay(o,-sunToward,2700.);
-    float s=h.solid<0?-4000.:2600.-h.t;
-    near=max(near,s);far=min(far,s);
-  }
-  outColor=vec4(near,far,0.,1.);
-}`.replace('textureSize_', `ivec2(${sunMapSize.join(',')})`)
+  vec2 a=sunBox.xy+vUV*sunBox.zw;
+  float ground=-a.y*sunUp.y/sunToward.y,start=ground+2600.;
+  vec3 o=sunAcross*a.x+sunUp*a.y+sunToward*start;
+  Hit h=castRay(o,-sunToward,2700.);
+  outColor=vec4(h.solid<0?-4000.:2600.-h.t,0.,0.,1.);
+}`
 
 /** 1 in sunlight, 0 in shadow, and below 0 where a ray has to decide. */
 export const sunLookup =
@@ -89,16 +79,16 @@ float sunFromMap(vec3 p,vec3 n,bool guess){
   float slack=.14+.5*(abs(slope.x)+abs(slope.y));
   ivec2 c=ivec2(at);
   if(guess){
-    vec2 h=texelFetch(sunMap,c,0).rg;
-    return h.r<=s+slack+.5?1.:h.g>s+slack+.5?0.:.5;
+    float h=texelFetch(sunMap,c,0).r;
+    return h<=s+slack+.5?1.:0.;
   }
   bool lit=true,dark=true;
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=c+ivec2(x,y);
     float here=s+dot(slope,vec2(t)+.5-at);
-    vec2 h=texelFetch(sunMap,t,0).rg;
-    lit=lit&&h.r<=here+slack;
-    dark=dark&&h.g>here+slack+.3;
+    float h=texelFetch(sunMap,t,0).r;
+    lit=lit&&h<=here+slack;
+    dark=dark&&h>here+slack+.3;
     if(!lit&&!dark)return -1.;
   }
   return lit?1.:0.;

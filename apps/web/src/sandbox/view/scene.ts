@@ -1,8 +1,8 @@
 import {nativeGlass} from '../presentation/glass'
-import {chartPresentation} from '../presentation'
+import {propulsionFor} from '../optics/propulsion'
+import {chartPresentation,supportsLighting} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
-import {liftN} from '../flightdeck/regulation'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
 import {access, dockTime, selectedStand} from '../berths/operations'
@@ -61,7 +61,7 @@ import {equipment} from './hardware'
 import {prevailing} from '../simulation/weather'
 import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
-import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
+import {RADIUS,dryOf,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
 const plainAir=new Color3()
 
@@ -147,9 +147,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const bay=new TransformNode('bay',scene)
  // One flight renderer. Only devices that cannot allocate its attachments
  // need the existing direct presentation fallback.
- const caps=engine.getCaps()
- const lumen=engine.version>=2&&caps.depthTextureExtension&&caps.textureHalfFloatRender&&
-   caps.textureHalfFloatLinearFiltering&&caps.drawBuffersExtension?new Pipeline(scene,bay):undefined
+ const lumen=supportsLighting(engine.version,engine.getCaps())?new Pipeline(scene,bay):undefined
  canvas.dataset.lighting=lumen?'hybrid':'compatibility'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
@@ -446,7 +444,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   floor.setEnabled(hangar)
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
-  const env=air?.environment,column=airColumn(altitude),[toEast,toSouth]=seat??[0,0]
+  const env=air?.environment,column=airColumn(altitude,sample.skin?.flow),[toEast,toSouth]=seat??[0,0]
   const relief=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
   const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
   // The wind of a picture test moves the air as well, not only the flakes.
@@ -463,27 +461,30 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   flown=t
   if(effects){
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet,{bare,tone}=lumen!.frame.dust
+    const engineSet=engines(sample.setup)
+    const mass=dryOf(sample.setup,sample.hardware)+(air?.thermal.coating_kg??sample.setup.shield??0)+craft.state.fuel_kg
     const soil=bare===undefined?undefined:{bare,tone}
     effects.feed({
       time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
-      wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
+      wind_m_s:around.wind_m_s,steady_m_s:breeze??env?.steady_m_s,gust_m_s:breeze?0:env?.turbulence_m_s,
+      ...column,temperature_k:env?.temperature_k??288,delivery:gas,engines:engineSet,
       velocity_m_s:around.velocity_m_s,
-      throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
-      lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
+      throttle:flight?power:0,thrust_n:power*engineSet.mainN,weight_n:mass*around.gravity_m_s2,
+      lift:gas?.lift?{thrust_n:gas.lift*engineSet.liftN,speed_m_s:engineSet.liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
       heightAt:around.heightAt,heatAt:site?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
-        // Bared ground has no more snow to give. It is never quite 0, because the
-        // ground under a jet also decides if the ring around it is looked at.
-        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-.999*lumen!.bared(e,s))}:ground
+        // Scour each footprint separately so the bare centre can have a snowy rim.
+        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen!.bared(e,s))}:ground
       },
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
   if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
+  if(flight)propulsionFor(scene)?.observe(sample,power)
   heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
   if(lab){
    capsule??=createCapsule(scene)
@@ -526,11 +527,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
+    const stats=planetScene?.terrain
+    const stage=stats?(stats.settled?'settled':stats.focused?'focused':stats.covered?'covered':'loading'):'inactive'
+    if(canvas.dataset.terrain!==stage)canvas.dataset.terrain=stage
     const local=world.globe?planetScene?.weather?.colours:undefined
     if(local)sun.diffuse.set(...local.sun)
     else if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     else if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
-  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail}
+  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.terrain}
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0

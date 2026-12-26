@@ -10,7 +10,7 @@ import type { Slices } from '../view/slices'
 import { buildTree, growTree, linkTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
-// The first rows are rewritten every frame. Vehicles, cranes, shuttles and
+// The first rows change with the actors. Vehicles, cranes, shuttles and
 // the ship live there, each with one node and one placement record.
 const MOVERS = 2048
 const LIVE_ROWS = (MOVERS * 8) / WIDTH
@@ -29,6 +29,7 @@ export type Paint = {
 }
 export type Painter = (triangle: number, index: ArrayLike<number>, out: Paint) => void
 type Shape = {
+  id: number
   tree: Tree
   low: [number, number, number]
   high: [number, number, number]
@@ -41,19 +42,21 @@ type Shape = {
 }
 /** Triangles that a ray meets in place of those of a mesh. */
 export type Solid = { position: ArrayLike<number>; index: ArrayLike<number> }
-type Placement = { shape: number; matrices: ArrayLike<number>; count: () => number; mesh?: AbstractMesh }
+type Placement = { shape: Shape; matrices: Float32Array; count: () => number; mesh?: AbstractMesh }
+type Job = { work: Slices<() => void>; enter?: () => void }
 
 /** All solid geometry a ray can meet, in the site's own metres. */
 export class Web {
   private readonly scene: Scene
-  private readonly shapes: Shape[] = []
-  private readonly still: Placement[] = []
+  // IDs identify coats across repacks. Only live shapes own triangle buffers.
+  private nextId = 0
+  private readonly shapes = new Set<Shape>()
+  private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
-  private readonly waiting: Slices<() => void>[] = []
-  private readonly late: Slices<() => void>[] = []
-  private readonly arrived: (() => void)[] = []
-  /** What waits under each hidden node: trees to build, and built ones to let in. */
-  private readonly hidden = new Map<TransformNode, { builds: (() => Slices<() => void>)[]; entrances: (() => void)[] }>()
+  private readonly waiting = new Set<Job>()
+  private readonly late = new Set<Job>()
+  private readonly arrived = new Set<Job>()
+  private readonly hidden = new Map<TransformNode, Set<Job>>()
   private data = new Float32Array(0)
   private stale = false
   private stillRoot = 0
@@ -64,30 +67,52 @@ export class Web {
     this.scene = scene
   }
   get ready() {
-    return !!this.texture && !this.waiting.length && !this.stale
+    return !!this.texture && !this.waiting.size && !this.stale
   }
   get root() {
     return this.stillRoot
   }
 
+  /** A moving ship alone casts no permanent rooftop or sun map. */
+  get hasStatic() {
+    return this.still.size > 0
+  }
+
   /** Rays miss what is built under this node until `show`. */
   hide(node: TransformNode) {
-    this.hidden.set(node, { builds: [], entrances: [] })
+    if (this.hidden.has(node)) return
+    const jobs = new Set<Job>()
+    this.hidden.set(node, jobs)
+    // A flight can leave before the port has finished preparing.
+    node.onDisposeObservable.addOnce(() => {
+      jobs.clear()
+      if (this.hidden.get(node) === jobs) this.hidden.delete(node)
+    })
   }
   /** Build the trees of what is hidden under it, a few milliseconds at a time. */
   *prepare(node: TransformNode): Slices<void> {
-    const stage = this.hidden.get(node)
-    for (let build = stage?.builds.shift(); build; build = stage!.builds.shift()) {
-      stage!.entrances.push(yield* build())
-      yield
+    const jobs = this.hidden.get(node)
+    if (!jobs) return
+    for (const job of jobs) {
+      while (jobs.has(job) && !job.enter) {
+        const piece = job.work.next()
+        if (piece.done) job.enter = piece.value
+        yield
+      }
     }
   }
-  /** Let rays meet all that was hidden under it, in one step. */
+  /** Let rays meet the prepared shapes. Transfer unfinished jobs without restarting them. */
   show(node: TransformNode) {
-    const stage = this.hidden.get(node)
+    const jobs = this.hidden.get(node)
+    if (!jobs) return
     this.hidden.delete(node)
-    for (const build of stage?.builds ?? []) this.waiting.push(build())
-    for (const enter of stage?.entrances ?? []) enter()
+    for (const job of jobs) {
+      if (job.enter) {
+        job.enter()
+        job.enter = undefined
+      } else this.waiting.add(job)
+    }
+    jobs.clear()
   }
   /** Where a mesh waits if it is hidden. One hidden node can lie in another. */
   private stageOf(mesh: AbstractMesh) {
@@ -98,10 +123,17 @@ export class Web {
       }
   }
 
-  private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void, solid?: Solid) {
+  private shape(
+    mesh: AbstractMesh,
+    paint: Painter,
+    placement: Omit<Placement, 'shape'>,
+    solid?: Solid,
+  ) {
     const position = solid?.position ?? mesh.getVerticesData('position'),
       index = solid?.index ?? mesh.getIndices()
-    if (!position || !index?.length) return
+    if (!position || !index?.length) return () => {}
+    const entries = placement.mesh ? this.movers : this.still
+    let entry: Placement | undefined
     const build = function* (this: Web): Slices<() => void> {
       const boxes = triangleBounds(position, index)
       const tree = yield* growTree(boxes, 4)
@@ -137,114 +169,130 @@ export class Web {
       }
       const embers = kindling.take()
       return () => {
+        const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers }
+        entry = { shape, ...placement }
+        entries.add(entry)
+        this.shapes.add(shape)
         this.triangles += n
-        this.shapes.push({ tree, low, high, triangles, root: 0, embers })
-        done(this.shapes.length - 1)
         this.stale = true
       }
     }.bind(this)
     const stage = solid ? undefined : this.stageOf(mesh)
-    if (solid) this.late.push(build())
-    else if (stage) stage.builds.push(build)
-    else this.waiting.push(build())
+    const job: Job = { work: build() }
+    const queue = solid ? this.late : (stage ?? this.waiting)
+    queue.add(job)
+    // A mesh can retire while queued, prepared, awaiting its batch, or already live.
+    return () => {
+      if (!entry) {
+        queue.delete(job)
+        this.waiting.delete(job)
+        this.arrived.delete(job)
+        job.enter = undefined
+        return
+      }
+      if (!entries.delete(entry)) return
+      this.shapes.delete(entry.shape)
+      this.triangles -= entry.shape.triangles.length / 12
+      entry = undefined
+      this.stale = true
+    }
   }
 
   /** Fixed shapes that give light, with their places on the site. */
   *glowing() {
     for (const { shape, matrices, count } of this.still)
-      if (this.shapes[shape].embers.length) yield { embers: this.shapes[shape].embers, matrices, count: count() }
+      if (shape.embers.length) yield { embers: shape.embers, matrices, count: count() }
   }
 
   /** Fixed copies of a mesh. Matrices are site-local and column-major. */
   fix(mesh: AbstractMesh, matrices: Float32Array, paint: Painter) {
+    if (!matrices.length) return
     const copy = matrices.slice()
-    let entry: Placement | undefined,
-      gone = false
-    // A place that is left behind must not throw shadows into the next one.
-    mesh.onDisposeObservable.addOnce(() => {
-      gone = true
-      const at = entry ? this.still.indexOf(entry) : -1
-      if (at < 0) return
-      this.still.splice(at, 1)
-      this.stale = true
-    })
-    this.shape(mesh, paint, (shape) => {
-      if (gone) return
-      entry = { shape, matrices: copy, count: () => copy.length / 16 }
-      this.still.push(entry)
-    })
+    const retire = this.shape(mesh, paint, { matrices: copy, count: () => copy.length / 16 })
+    mesh.onDisposeObservable.addOnce(retire)
   }
   /** Copies that move. The caller keeps `matrices` current. A `solid` of its own is
    * built over the next frames, and rays go on without it until then. */
-  follow(mesh: AbstractMesh, matrices: Float32Array, count: () => number, paint: Painter, solid?: Solid) {
-    let entry: Placement | undefined,
-      gone = false
-    this.shape(mesh, paint, (shape) => {
-      if (gone) return
-      entry = { shape, matrices, count, mesh }
-      this.movers.add(entry)
-    }, solid)
-    return () => {
-      gone = true
-      if (entry) this.movers.delete(entry)
-    }
+  follow(
+    mesh: AbstractMesh,
+    matrices: Float32Array,
+    count: () => number,
+    paint: Painter,
+    solid?: Solid,
+  ) {
+    return this.shape(mesh, paint, { matrices, count, mesh }, solid)
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
   thin(mesh: AbstractMesh, gone?: (triangle: number) => boolean) {
-    for (const { mesh: own, shape } of this.movers) {
+    for (const { mesh: own, shape: s } of this.movers) {
       if (own !== mesh) continue
-      const s = this.shapes[shape]
       s.gone = gone
       if (!this.texture || this.stale || !s.root) continue
       const at = s.root + s.tree.count * 4
-      Web.fill(s, this.data, at)
-      this.send(at, s.triangles.length / 4)
+      // A caller can reuse a predicate after mutating the set of missing parts.
+      // Only write triangles whose edges actually changed.
+      const [first, end] = Web.edges(s, this.data, at)
+      if (end > first) this.send(at + first * 3, (end - first) * 3)
     }
   }
-  private static fill({ triangles, tree, gone }: Shape, data: Float32Array, at: number) {
-    data.set(triangles, at * 4)
-    if (gone)
-      for (let i = 0; i < tree.order.length; i++) {
-        if (!gone(tree.order[i])) continue
-        const k = at * 4 + i * 12
-        data.fill(0, k + 4, k + 7)
-        data.fill(0, k + 8, k + 11)
-      }
+  private static edges({ triangles, tree, gone }: Shape, data: Float32Array, at: number) {
+    let first = tree.order.length,
+      end = 0
+    for (let i = 0; i < tree.order.length; i++) {
+      const clear = gone?.(tree.order[i])
+      for (let edge = 4; edge <= 8; edge += 4)
+        for (let j = 0; j < 3; j++) {
+          const src = i * 12 + edge + j,
+            dst = at * 4 + src
+          const value = clear ? 0 : triangles[src]
+          if (data[dst] === value) continue
+          data[dst] = value
+          first = Math.min(first, i)
+          end = i + 1
+        }
+    }
+    return [first, end]
   }
   private send(from: number, texels: number) {
     const first = Math.floor(from / WIDTH),
       rows = Math.ceil((from + texels) / WIDTH) - first
+    // Small mover sets usually touch a few texels on each of two rows.
+    const start = rows === 1 ? from : first * WIDTH
+    const width = rows === 1 ? texels : WIDTH
     ;(this.scene.getEngine() as Engine).updateTextureData(
       this.texture!.getInternalTexture()!,
-      this.data.subarray(first * WIDTH * 4, (first + rows) * WIDTH * 4),
-      0,
+      this.data.subarray(start * 4, (start + rows * width) * 4),
+      start - first * WIDTH,
       first,
-      WIDTH,
+      width,
       rows,
     )
   }
 
   /** Trees of the solids that belong to a node, for rays in its own axes. */
   rootsOf(node: TransformNode): [number, number] | undefined {
-    const roots: number[] = []
-    for (const p of this.movers)
-      if (p.mesh?.isDescendantOf(node) && p.count()) roots.push(this.shapes[p.shape].root)
-    return roots.length ? [roots[0], roots[1] ?? 0] : undefined
+    let first = 0
+    for (const p of this.movers) {
+      if (!p.mesh?.isDescendantOf(node) || !p.count()) continue
+      if (first) return [first, p.shape.root]
+      first = p.shape.root
+    }
+    return first ? [first, 0] : undefined
   }
   /** Copy of a moving solid with at least `radius`, nearest to a site point. */
   nearestMover(x: number, y: number, z: number, radius: number, reach: number) {
     let best = reach,
       pick: { p: Placement; at: number } | undefined
     for (const p of this.movers) {
-      const { low, high } = this.shapes[p.shape]
+      const { low, high } = p.shape
       const size = Math.hypot(high[0] - low[0], high[2] - low[2]) / 2
-      if (size < radius || size > 90) continue
-      for (let i = 0; i < p.count(); i++) {
+      // The ship is a mover too, but it has a sheet of its own.
+      if (size < radius || size > 90 || p.mesh?.name.startsWith('Kestrel')) continue
+      const count = p.count()
+      for (let i = 0; i < count; i++) {
         const m = p.matrices,
           o = i * 16
-        // The ship is a mover too, but it has a sheet of its own.
-        if (p.mesh?.name.startsWith('Kestrel')) continue
         const d = Math.hypot(m[o + 12] - x, m[o + 13] - y, m[o + 14] - z) - size
         if (d < best) {
           best = d
@@ -253,11 +301,11 @@ export class Web {
       }
     }
     if (!pick) return
-    const s = this.shapes[pick.p.shape]
+    const s = pick.p.shape
     const span = Math.max(s.high[0] - s.low[0], s.high[2] - s.low[2]) + 0.5
     const low: [number, number] = [(s.low[0] + s.high[0] - span) / 2, (s.low[2] + s.high[2] - span) / 2]
     return {
-      id: 'solid ' + pick.p.shape,
+      id: 'solid ' + pick.p.shape.id,
       matrix: Array.from({ length: 16 }, (_, k) => pick!.p.matrices[pick!.at + k]),
       coat: { roots: [s.root, 0] as [number, number], low, span },
     }
@@ -266,7 +314,7 @@ export class Web {
   private record(p: Placement, i: number, out: Float32Array, at: number, box: Float32Array, b: number) {
     const m = p.matrices,
       o = i * 16,
-      s = this.shapes[p.shape]
+      s = p.shape
     // Rows of the inverse affine transform, then the shape's root.
     const a = m[o],
       c = m[o + 4],
@@ -282,7 +330,17 @@ export class Web {
       C = f * l - g * k
     const det = a * A + c * B + e * C
     const v = Math.abs(det) > 1e-12 ? 1 / det : 0
-    const rows = [A * v, (e * l - c * n) * v, (c * h - e * g) * v, B * v, (a * n - e * k) * v, (e * f - a * h) * v, C * v, (c * k - a * l) * v, (a * g - c * f) * v]
+    const rows = [
+      A * v,
+      (e * l - c * n) * v,
+      (c * h - e * g) * v,
+      B * v,
+      (a * n - e * k) * v,
+      (e * f - a * h) * v,
+      C * v,
+      (c * k - a * l) * v,
+      (a * g - c * f) * v,
+    ]
     const x = m[o + 12],
       y = m[o + 13],
       z = m[o + 14]
@@ -293,22 +351,21 @@ export class Web {
       out[at + r * 4 + 3] = -(rows[r * 3] * x + rows[r * 3 + 1] * y + rows[r * 3 + 2] * z)
     }
     out[at + 12] = s.root
-    out[at + 13] = p.shape
+    out[at + 13] = p.shape.id
     if (v) transformBounds(s.low, s.high, m, o, box, b)
     else for (let q = 0; q < 6; q++) box[b + q] = m[o + 12 + (q % 3)]
   }
 
   private pack() {
     let texels = LIVE_ROWS * WIDTH
-    const total = this.still.reduce((n, p) => n + p.count(), 0)
+    let total = 0
+    for (const p of this.still) total += p.count()
     const box = new Float32Array(total * 6),
       raw = new Float32Array(total * 16)
-    const shapeAt = this.shapes.map((s) => {
-      const at = texels
+    for (const s of this.shapes) {
+      s.root = texels
       texels += s.tree.count * 4 + s.triangles.length / 4
-      s.root = at
-      return at
-    })
+    }
     let k = 0
     for (const p of this.still)
       for (let i = 0; i < p.count(); i++, k++) this.record(p, i, raw, k * 16, box, k * 6)
@@ -319,16 +376,19 @@ export class Web {
     texels += top.count * 4
     const rows = Math.ceil(texels / WIDTH)
     const data = new Float32Array(rows * WIDTH * 4)
-    this.shapes.forEach((s, i) => {
-      const at = shapeAt[i],
-        tri = at + s.tree.count * 4
-      linkTree(s.tree, data, at, tri, 3)
-      Web.fill(s, data, tri)
-    })
+    for (const s of this.shapes) {
+      const tri = s.root + s.tree.count * 4
+      linkTree(s.tree, data, s.root, tri, 3)
+      data.set(s.triangles, tri * 4)
+      if (s.gone) Web.edges(s, data, tri)
+    }
     top.order.forEach((id, i) => data.set(raw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4))
     linkTree(top, data, this.stillRoot, items, 4)
     this.texture?.dispose()
     this.data = data
+    // Upload a complete first image once. Babylon also uses this exact buffer
+    // to rebuild a RawTexture after context loss, including subsequent edits.
+    this.refreshMovers(true)
     this.texture = new RawTexture(
       data,
       WIDTH,
@@ -346,51 +406,104 @@ export class Web {
 
   private readonly liveBox = new Float32Array(MOVERS * 6)
   private readonly liveRaw = new Float32Array(MOVERS * 16)
-  /** Advance construction by a few milliseconds, then refresh the movers. */
-  update(budget = 6) {
-    const start = performance.now()
-    while (this.waiting.length && performance.now() - start < budget) {
-      const piece = this.waiting[0].next()
-      if (!piece.done) continue
-      this.waiting.shift()
-      piece.value()
-    }
-    if (this.waiting.length || !this.shapes.length) return false
-    // They enter together, so that the texture is made anew only once.
-    while (this.late.length && performance.now() - start < 4) {
-      const step = this.late[0].next()
-      if (!step.done) continue
-      this.arrived.push(step.value)
-      this.late.shift()
-    }
-    if (!this.late.length) for (const enter of this.arrived.splice(0)) enter()
-    if (this.stale) this.pack()
-    let n = 0
+  private readonly poses = new Float32Array(MOVERS * 16)
+  private refreshMovers(packing: boolean) {
+    let n = 0,
+      changed = packing
     for (const p of this.movers) {
-      const count = p.count()
-      for (let i = 0; i < count && n < MOVERS; i++, n++)
-        this.record(p, i, this.liveRaw, n * 16, this.liveBox, n * 6)
+      if (n === MOVERS) break
+      const count = Math.min(p.count(), MOVERS - n)
+      for (let i = 0; i < count; i++, n++) {
+        // Matrices are mutated in place. Compare the twelve affine elements
+        // and the shape, even if the total actor count stayed the same.
+        const at = n * 16,
+          src = i * 16
+        let dirty = packing || n >= this.moving || this.liveRaw[at + 12] !== p.shape.root
+        for (let k = 0; k < 16; k++) {
+          if ((k & 3) === 3) continue
+          const value = p.matrices[src + k]
+          if (value !== this.poses[at + k]) {
+            this.poses[at + k] = value
+            dirty = true
+          }
+        }
+        if (!dirty) continue
+        this.record(p, i, this.liveRaw, at, this.liveBox, n * 6)
+        changed = true
+      }
     }
+    if (!changed && n === this.moving) return
     this.moving = n
-    if (n && this.texture) {
-      const top = buildTree(this.liveBox.subarray(0, n * 6), 1)
-      const items = MOVERS * 4
-      top.order.forEach((id, i) =>
-        this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
-      )
-      linkTree(top, this.data, 0, items, 4)
+    if (!n) return
+    const top = buildTree(this.liveBox.subarray(0, n * 6), 1)
+    const items = MOVERS * 4
+    top.order.forEach((id, i) =>
+      this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
+    )
+    linkTree(top, this.data, 0, items, 4)
+    if (!packing) {
       this.send(0, top.count * 4)
       this.send(items, n * 4)
     }
+  }
+  private advance(queue: Set<Job>, end: number) {
+    for (const job of queue) {
+      while (queue.has(job)) {
+        if (performance.now() >= end) return
+        const piece = job.work.next()
+        if (!piece.done) continue
+        if (!queue.delete(job)) break
+        if (queue === this.waiting) piece.value()
+        else {
+          job.enter = piece.value
+          this.arrived.add(job)
+        }
+      }
+    }
+  }
+  /** Advance construction by a few milliseconds, then refresh the movers. */
+  update(budget = 6) {
+    if (this.waiting.size || this.late.size) {
+      const start = performance.now()
+      this.advance(this.waiting, start + budget)
+      if (this.waiting.size) return false
+      // They enter together, so that the texture is made anew only once.
+      this.advance(this.late, start + 4)
+    }
+    if (!this.late.size && this.arrived.size) {
+      for (const job of this.arrived) {
+        job.enter!()
+        job.enter = undefined
+      }
+      this.arrived.clear()
+    }
+    if (!this.shapes.size) {
+      if (this.stale || this.texture) this.release()
+      return false
+    }
+    if (this.stale) this.pack()
+    else this.refreshMovers(false)
     return true
   }
-  dispose() {
+  private release() {
     this.texture?.dispose()
-    this.late.length = this.arrived.length = this.waiting.length = 0
+    this.texture = undefined
+    this.data = new Float32Array(0)
+    this.stillRoot = this.moving = 0
+    this.stale = false
+  }
+  dispose() {
+    this.release()
+    this.late.clear()
+    this.arrived.clear()
+    this.waiting.clear()
+    for (const jobs of this.hidden.values()) jobs.clear()
     this.hidden.clear()
     this.movers.clear()
-    this.still.length = 0
-    this.shapes.length = 0
+    this.still.clear()
+    this.shapes.clear()
+    this.triangles = 0
+    if (webs.get(this.scene) === this) webs.delete(this.scene)
   }
 }
 

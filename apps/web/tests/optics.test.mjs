@@ -13,24 +13,22 @@ import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { fixedPlacements } from '../src/sandbox/optics/placements.ts'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
-import { frameBudget, readQuality } from '../src/sandbox/optics/budget.ts'
+import { frameBudget } from '../src/sandbox/optics/budget.ts'
 import { temporalHistory } from '../src/sandbox/optics/history.ts'
 import { frameTargets } from '../src/sandbox/optics/targets.ts'
 
-test('only explicit supported quality settings bypass the automatic budget', () => {
-  for(const option of ['native','performance','auto'])
-    assert.equal(readQuality('?flight=forest&quality='+option),option)
-  for(const query of ['','?quality=','?quality=Infinity','?quality=99999','?quality=constructor'])
-    assert.equal(readQuality(query),'auto')
-  for (const mode of ['auto','performance','native']) {
-    const budget=frameBudget(mode)
-    for(let i=0;i<500;i++)budget.update(1920,1080,70,mode==='native')
-    assert.deepEqual(budget.size,{width:1920,height:1080})
-  }
+test('slow loading and warmup frames never decrease the starting detail', () => {
+  const budget=frameBudget()
+  budget.update(1920,1080,17,true,false)
+  const initial={...budget.size}
+  for(let i=0;i<500;i++)budget.update(1920,1080,70,true,false)
+  assert.deepEqual(budget.size,initial)
+  budget.update(1920,1080,70,false)
+  assert.deepEqual(budget.size,{width:1920,height:1080})
 })
 
 test('responds to sustained missed presents, ignores load spikes and recovers slowly',()=>{
-  const budget=frameBudget('auto')
+  const budget=frameBudget()
   const tick=(t=16.667)=>budget.update(1920,1080,t,true)
   tick()
   const initial=budget.size.width
@@ -51,7 +49,7 @@ test('responds to sustained missed presents, ignores load spikes and recovers sl
 })
 
 test('a burst that has recovered before the decision keeps the current detail',()=>{
-  const budget=frameBudget('auto')
+  const budget=frameBudget()
   const tick=(ms)=>budget.update(1920,1080,ms,true)
   tick(0)
   const initial=budget.size.width
@@ -65,7 +63,7 @@ test('a burst that has recovered before the decision keeps the current detail',(
 
 test('stable viewports use a bounded pool and do not change the presentation dimensions',()=>{
   for(const [width,height] of [[1,1],[390,844],[1440,900],[2560,1304],[2819,1187]]){
-    const b=frameBudget('auto')
+    const b=frameBudget()
     const sizes=new Set()
     const {size,light,half,quarter,eighth}=b
     for(let i=0;i<950;i++){

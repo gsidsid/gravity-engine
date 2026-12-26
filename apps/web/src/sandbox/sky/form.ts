@@ -7,20 +7,10 @@ export type CloudStyle = {
   /** Strength of the sun in it and at its rims. */ glow: number
   /** How dark it is where the sun does not reach, 0 to 1. */ shade: number
 }
-const styles = {
-  soft: { bite: 0.9, water: 6, firm: 0, shear: 0.35, glow: 0.8, shade: 0.5 },
-  billowing: { bite: 0.5, water: 30, firm: 0.75, shear: 0, glow: 1.9, shade: 0.35 },
-  windswept: { bite: 1.7, water: 9, firm: 0.15, shear: 3, glow: 1.05, shade: 0.6 },
-  dramatic: { bite: 0.55, water: 34, firm: 0.6, shear: 0.2, glow: 2.7, shade: 1 },
-} satisfies Record<string, CloudStyle>
+export const cloudStyle: CloudStyle = { bite: 0.5, water: 30, firm: 0.75, shear: 0, glow: 1.9, shade: 0.35 }
 /** Height of the tallest as a share of the layer, and width of a group, 1 is
  * about eight kilometres. */
 export const cloudSize = { tall: 1.1, span: 0.85 }
-export function readClouds(query: string): CloudStyle {
-  const name = new URLSearchParams(query).get('clouds')
-  return styles[name && Object.hasOwn(styles, name) ? (name as keyof typeof styles) : 'billowing']
-}
-export const cloudStyle: CloudStyle = { ...styles.billowing }
 
 /** What the weather says about the clouds of a place, beside their amount and
  * height. A field that is missing leaves that part to the style. */

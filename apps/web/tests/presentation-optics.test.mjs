@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chartPresentation, traced } from '../src/sandbox/presentation/index.ts'
+import { chartPresentation, supportsLighting } from '../src/sandbox/presentation/index.ts'
 
-test('flight keeps the traced renderer unless forward lighting is asked for', () => {
-  for (const query of ['?light=classic', '?light=forward&stand=F1', '?light=classic&quality=high', '?light=classic&buffer=1'])
-    assert.equal(traced(new URLSearchParams(query)), false)
-  for (const query of ['', '?flight=snowport&stand=F1', '?quality=native', '?light=traced', '?buffer=7', '?quality=high'])
-    assert.equal(traced(new URLSearchParams(query)), true)
+test('lighting needs WebGL 2, HDR attachments and filterable half floats', () => {
+  const caps = { depthTextureExtension: true, textureHalfFloatRender: true,
+    textureHalfFloatLinearFiltering: true, drawBuffersExtension: true }
+  assert.equal(supportsLighting(2, caps), true)
+  assert.equal(supportsLighting(1, caps), false)
+  for (const capability of Object.keys(caps))
+    assert.equal(supportsLighting(2, { ...caps, [capability]: false }), false)
 })
 
 test('the full-size chart requires a fresh, unobscured instrument and restores the 3D camera', () => {

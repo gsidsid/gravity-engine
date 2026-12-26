@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cloudForm, cloudSize, readClouds } from './form.ts'
+import { cloudForm, cloudSize, cloudStyle as style } from './form.ts'
 
-const style = readClouds('?clouds=billowing')
 
 test('a world without climate fields keeps the clouds of the style', () => {
   assert.deepEqual(cloudForm({}, 0, 2, style), {

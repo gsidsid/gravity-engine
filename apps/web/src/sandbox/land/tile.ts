@@ -116,20 +116,30 @@ float coarser(float level,float away){
  * "level:x:z", counted in tiles of that level. While tiles load this happens far
  * closer than the distance at which they fade. */
 export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
-  const drawn = new Set<string>(),
-    seen = new Map<string, boolean>()
-  for (const t of others) drawn.add(`${t.level}:${t.x}:${t.z}`)
+  // Rasterize the non-overlapping tiles onto the 128×128 contact tile grid.
+  // One empty cell on every edge makes all four neighbours addressable.
+  // Each corner then takes four byte reads instead of searching every level.
+  const half = (1 << top) + 1,
+    width = 2 * half,
+    levels = new Uint8Array(width * width)
+  const at = (x: number, z: number, level: number) =>
+    (half + (z << level)) * width + half + (x << level)
+  for (const t of others) {
+    if (!t.level) continue
+    const size = 1 << t.level
+    let i = at(t.x, t.z, t.level)
+    for (let j = 0; j < size; j++, i += width) levels.fill(t.level, i, i + size)
+  }
+  const seen = new Map<string, boolean>()
   for (const t of tiles)
     for (let k = 0; k < 4; k++) {
       const x = t.x + (k & 1),
         z = t.z + (k >> 1),
         name = `${t.level}:${x}:${z}`
       if (seen.has(name)) continue
-      let coarse = false
-      for (let q = 0; q < 4 && !coarse; q++)
-        for (let up = 1; t.level + up <= top && !coarse; up++)
-          coarse = drawn.has(`${t.level + up}:${(x - (q & 1)) >> up}:${(z - (q >> 1)) >> up}`)
-      seen.set(name, coarse)
+      const i = at(x, z, t.level)
+      const coarse = Math.max(levels[i], levels[i - 1], levels[i - width], levels[i - width - 1])
+      seen.set(name, coarse > t.level)
     }
   return seen
 }
@@ -201,7 +211,20 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     for (const channel of [normal, pasture, arid, climate, earth, state, burnt])
       channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low: low - drop, high }
+  return {
+    position,
+    normal,
+    crest,
+    shape,
+    pasture,
+    arid,
+    climate,
+    earth,
+    state,
+    burnt,
+    low: low - drop,
+    high,
+  }
 }
 
 export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>

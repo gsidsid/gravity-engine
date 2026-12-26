@@ -3,7 +3,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, tileUV, woodland } from './tile.ts'
+import {
+  besideCoarser,
+  coarsened,
+  corners,
+  decode,
+  quads,
+  skirt,
+  tileIndices,
+  tileUV,
+  top,
+  woodland,
+} from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -55,6 +66,8 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
   assert.deepEqual([...d.earth.slice(4 * 9, 4 * 10)], [2, 12, 22, 32])
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
+  assert.deepEqual([...d.burnt.slice(4 * 9, 4 * 10)], [82, 92, 102, 112])
+  assert.deepEqual(d.burnt.slice(4 * side * side, 4 * (side * side + 1)), d.burnt.slice(0, 4))
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
   assert.throws(() => decode(new Uint8Array(12 + 24 * side * side), key, () => 0))
 })
@@ -279,7 +292,48 @@ test('corners know whether a coarser tile touches them', () => {
   for (const z of [0, 1, 2]) assert.equal(seen.get(`0:2:${z}`), true)
   assert.equal(seen.get('1:1:0'), false)
   // West of zero the same holds, and over more than one level.
-  assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
+  assert.equal(
+    besideCoarser([
+      { level: 0, x: 0, z: 0 },
+      { level: 2, x: -1, z: -1 },
+    ]).get('0:0:0'),
+    true,
+  )
   // New ground starts as the coarse tile that it replaces.
   assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
+})
+
+test('corner fades match touching rectangles at every level, including the four chart edges', () => {
+  const draw = (q) => {
+    const out = []
+    function split(level, x, z) {
+      if (level === 0 || (level < top && ((x * 79 + z * 47 + level + q) & 7) < 5)) {
+        out.push({ level, x, z })
+        return
+      }
+      for (let k = 0; k < 4; k++) split(level - 1, x * 2 + (k & 1), z * 2 + (k >> 1))
+    }
+    for (const x of [-1, 0]) for (const z of [-1, 0]) split(top, x, z)
+    return out
+  }
+  const shown = draw(1)
+  for (const others of [shown, draw(5)]) {
+    const seen = besideCoarser(shown, others)
+    for (const t of shown)
+      for (let k = 0; k < 4; k++) {
+        const x = t.x + (k & 1),
+          z = t.z + (k >> 1)
+        const east = x << t.level,
+          south = z << t.level
+        const touched = others.some(
+          (c) =>
+            c.level > t.level &&
+            c.x << c.level <= east &&
+            (c.x + 1) << c.level >= east &&
+            c.z << c.level <= south &&
+            (c.z + 1) << c.level >= south,
+        )
+        assert.equal(seen.get(`${t.level}:${x}:${z}`), touched)
+      }
+  }
 })

@@ -1,6 +1,6 @@
 // Take the same set of views in any version of the sandbox, to compare looks.
 //
-//   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
+//   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query watch=night] [--port 5410]
 //
 // The views are in tour.json, and those of every biome in biomes.json. `land` is
 // a kind of land and which of its places to use, as in "Swamp 2". The places are in

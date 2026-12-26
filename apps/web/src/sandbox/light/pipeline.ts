@@ -25,6 +25,7 @@ import {
   cloudsOverShader,
   filmShader,
   growShader,
+  meterShader,
   resolveShader,
   shadeShader,
   shrinkShader,
@@ -128,7 +129,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -136,6 +137,7 @@ export class Pipeline {
   /** Roof heights of the current site, renewed when its solids change. */
   private roof?: RenderTargetWrapper
   private roofed = -1
+  private roofSource?: RawTexture
   /** Sunlight on the fixed solids, filled piece by piece. */
   private sunMap?: RenderTargetWrapper
   private sunPlane?: SunPlane
@@ -152,6 +154,7 @@ export class Pipeline {
   private hull?: ReturnType<typeof shapeOf>
   private readonly toShip = Matrix.Identity()
   private reset = true
+  private historyAge = 0
   private drawing = false
   private wide = false
   private lit = false
@@ -250,16 +253,17 @@ export class Pipeline {
       resolve: stage(
         'supersampling',
         resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
         ['lit', 'past', 'surfaceMeta', 'depthMap'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
+      meter: stage('exposure', meterShader, ['open'], ['glare']),
       film: stage(
         'film',
         filmShader,
-        ['pitch', 'bloom', 'frame', 'exposure', 'open', 'raw'],
-        ['source', 'glow', 'glare'],
+        ['pitch', 'bloom', 'frame', 'exposure', 'raw'],
+        ['source', 'glow', 'meter'],
       ),
     }
     this.hook()
@@ -478,6 +482,7 @@ export class Pipeline {
       depth,
       soak: undefined as RenderTargetWrapper | undefined,
       air: undefined as RenderTargetWrapper | undefined,
+      meter: single('exposure', { width: 1, height: 1 }),
       lit: single('lit', size),
       hazy: single('hazy', size),
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
@@ -494,7 +499,7 @@ export class Pipeline {
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.image, ...t.glow, ...t.wide])
+    for (const x of [t.main, t.meter, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.image, ...t.glow, ...t.wide])
       x.dispose()
     this.targets = undefined
     this.reset = true
@@ -641,7 +646,7 @@ export class Pipeline {
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
-    effect._bindTexture('roof', this.roof!.texture!)
+    effect._bindTexture('roof', this.roof?.texture ?? this.engine.emptyTexture)
   }
   private rain() {
     const { engine, web } = this
@@ -649,8 +654,16 @@ export class Pipeline {
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
+    if (!this.frame.site || !web.hasStatic) {
+      // A moving ship in the wilderness needs weather and its own frost,
+      // but no site-sized shelter or solar cache from a previous port.
+      this.roof?.dispose()
+      this.roof = this.roofSource = undefined
+      this.sunMap?.dispose()
+      this.sunMap = this.sunPlane = undefined
+    }
     if (!web.ready) return
-    if (!this.roof || this.roofed !== web.root) {
+    if (this.frame.site && web.hasStatic && (!this.roof || this.roofed !== web.root || this.roofSource !== web.texture)) {
       this.roof ??= engine.createRenderTargetTexture(
         { width: 2048, height: 2048 },
         {
@@ -663,6 +676,7 @@ export class Pipeline {
         },
       )
       this.roofed = web.root
+      this.roofSource = web.texture
       this.sunPlane = undefined
       const effect = this.bind('roof', this.roof)
       // Movers do not shelter anything for long.
@@ -733,6 +747,11 @@ export class Pipeline {
       { creep: map, at, lift, run, wind } = c,
       on = stirs(c) && eye.y - lift - map.base < highest_m
     effect.setFloat4('creepAt', 0, 0, 0, 0)
+    if (!on) {
+      effect._bindTexture('creepGrain', this.engine.emptyTexture)
+      effect._bindTexture('creepMap', this.engine.emptyTexture)
+      return
+    }
     if (!this.creepGrain) {
       this.creepGrain = new RawTexture(grainTile(), grainSize, grainSize, Constants.TEXTUREFORMAT_RGBA, this.scene, true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
       this.creepGrain.wrapU = this.creepGrain.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
@@ -740,7 +759,6 @@ export class Pipeline {
     this.creepMap ??= new RawTexture(map.map, cells, cells, Constants.TEXTUREFORMAT_RGBA, this.scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     effect.setTexture('creepGrain', this.creepGrain)
     effect.setTexture('creepMap', this.creepMap)
-    if (!on) return
     if (this.creepLaid !== map.version) {
       this.creepMap.update(map.map)
       this.creepLaid = map.version
@@ -824,7 +842,7 @@ export class Pipeline {
 
   /** Continue the map of sunlight, or start again when the sun has moved. */
   private charts() {
-    if (!this.web.ready || !this.frame.site) return
+    if (!this.web.ready || !this.frame.site || !this.web.hasStatic) return
     const sun = Vector3.TransformNormal(this.frame.sunward, this.toSite).normalize()
     const [x, y, z] = this.sunPlane?.toward ?? [0, 0, 0]
     if (sun.y < 0.05) this.sunPlane = undefined
@@ -840,7 +858,7 @@ export class Pipeline {
       {
         label: 'sun map',
         type: HALF,
-        format: Constants.TEXTUREFORMAT_RG,
+        format: Constants.TEXTUREFORMAT_R,
         samplingMode: 1,
         generateDepthBuffer: false,
         generateMipMaps: false,
@@ -882,6 +900,11 @@ export class Pipeline {
     const enabled = this.web.ready
     this.rain()
     this.charts()
+    const canvas = engine.getRenderingCanvas()
+    if (canvas) {
+      const status = !enabled || this.sunPlane && !this.mapped ? 'loading' : 'ready'
+      if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
+    }
     let effect = this.bind('trace', t.paths)
     this.towardSun(effect)
     effect.setFloat('sunMapped', flag(this.mapped))
@@ -891,7 +914,7 @@ export class Pipeline {
     this.surfaces(effect)
     this.see(effect)
     effect.setFloat2('phase', this.phase[0], this.phase[1])
-    effect.setFloat('hasSite', flag(!!frame.site && enabled))
+    effect.setFloat('hasSite', flag(!!frame.site && this.web.hasStatic && enabled))
     effect.setFloat('shown', frame.shown)
     effect.setFloat4('roots', this.web.root, 0, this.web.moving, flag(enabled))
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
@@ -1035,7 +1058,9 @@ export class Pipeline {
     effect.setFloat2('full', t.w, t.h)
     effect.setFloat2('target', t.width, t.height)
     effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
-    effect.setFloat('reset', this.reset ? 1 : 0)
+    if (this.reset) this.historyAge = 0
+    effect.setFloat('age', this.historyAge)
+    this.historyAge = Math.min(this.historyAge + 1, 24)
     effect.setFloat('moving', this.moving ? 1 : 0)
     effect.setFloat('shipDepth', frame.cabin)
     effect.setFloat('gale', Math.hypot(...frame.weather.wind))
@@ -1063,15 +1088,18 @@ export class Pipeline {
       this.draw()
       source = t.wide[i]
     }
-    effect = this.bind('film', null)
-    effect._bindTexture('source', t.image[now].texture!)
-    effect._bindTexture('glow', source.texture!)
+    effect = this.bind('meter', t.meter)
     // The hour is already in the light, and a cabin is dark beside its windows.
     // So only daylight outside is judged by the view itself.
     const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
     this.open = this.reset ? day : this.open + (day - this.open) * 0.06
     effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
     effect.setFloat('open', this.open)
+    this.draw()
+    effect = this.bind('film', null)
+    effect._bindTexture('source', t.image[now].texture!)
+    effect._bindTexture('glow', source.texture!)
+    effect._bindTexture('meter', t.meter.texture!)
     effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
     effect.setFloat('frame', this.count)
@@ -1109,7 +1137,6 @@ export class Pipeline {
       effect.setFloat('period', period)
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
-      effect.setFloat('open', this.open)
       effect.setFloat('cabin', frame.cabin)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
@@ -1120,8 +1147,7 @@ export class Pipeline {
       airflowOf(scene).bind(effect)
       effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
-      const { glow } = this.targets!
-      effect._bindTexture('glare', glow[glow.length - 1].texture!)
+      effect._bindTexture('meter', this.targets!.meter.texture!)
     })
   }
 

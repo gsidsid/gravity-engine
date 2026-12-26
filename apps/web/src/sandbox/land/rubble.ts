@@ -43,7 +43,7 @@ export type RubbleData = {
 /** Unpack a tile and leave out the stones that `clear` refuses. */
 export function unpackRubble(
   bytes: Uint8Array,
-  clear: (x: number, z: number, width: number) => boolean = () => true,
+  clear?: (x: number, z: number, width: number) => boolean,
 ): RubbleData {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const n = view.getUint32(0, true),
@@ -56,10 +56,12 @@ export function unpackRubble(
   const origin: [number, number, number] = [0, 1, 2].map((i) =>
     view.getFloat64(24 + 8 * i, true),
   ) as never
-  const copy = bytes.slice(at)
-  const stones = new Float32Array(copy.buffer, 0, count * row),
-    vertices = new Uint8Array(copy.buffer, count * row * 4, n * stride),
-    all = new Uint32Array(copy.buffer, list - at, faces)
+  // ground_stones has already copied the packet out of WASM. Only a filter
+  // compacts the indices, and a subview must not transfer any adjacent data.
+  const packet = !clear && bytes.byteLength === bytes.buffer.byteLength ? bytes : new Uint8Array(bytes)
+  const stones = new Float32Array(packet.buffer, at, count * row),
+    vertices = new Uint8Array(packet.buffer, shape, n * stride),
+    all = new Uint32Array(packet.buffer, list, faces)
   const ranges = new Uint32Array(2 * count)
   const cast = view.getUint32(20, true)
   let kept = 0,
@@ -68,9 +70,10 @@ export function unpackRubble(
     const s = k * row,
       first = stones[s + 18],
       size = stones[s + 19]
-    if (!clear(origin[0] + stones[s], origin[2] + stones[s + 2], stones[s + 11])) continue
-    all.copyWithin(kept, first, first + size)
-    ranges.set([kept, size], 2 * k)
+    if (clear && !clear(origin[0] + stones[s], origin[2] + stones[s + 2], stones[s + 11])) continue
+    if (kept !== first) all.copyWithin(kept, first, first + size)
+    ranges[2 * k] = kept
+    ranges[2 * k + 1] = size
     kept += size
     if (first < cast) casting = kept
   }

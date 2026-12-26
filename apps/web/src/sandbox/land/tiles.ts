@@ -38,6 +38,10 @@ const flying = 8,
   batch = 16
 /** Seconds in which new ground goes over from the coarser tile that it replaces. */
 const settle = 0.7
+type Corner = { now: number; aim: number }
+function weight({ now }: Corner) {
+  return now * now * (3 - 2 * now)
+}
 
 type Node = TileKey & {
   name: string
@@ -46,6 +50,7 @@ type Node = TileKey & {
   high: number
   mesh?: Mesh
   bytes?: number
+  border?: [Corner, Corner, Corner, Corner]
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
   /** For the four finer tiles, which fade into it. */
@@ -90,7 +95,7 @@ export function createTiles(
     lastGaze = new Vector3()
   // How much of the coarser tile each corner in view still shows, and where that
   // is to end. Tiles that share a corner share its value, so no border shows.
-  const eases = new Map<string, { now: number; aim: number }>()
+  const eases = new Map<string, Corner>()
   let easing = false,
     clock = 0
   function ease() {
@@ -115,6 +120,14 @@ export function createTiles(
       if (c) c.aim = aim
       else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
     }
+    // Hold the shared corners only while visible. Avoid string keys and
+    // map lookups in the draw call for every visible tile on every frame.
+    for (const n of before) if (!shown.has(n)) n.border = undefined
+    for (const n of shown) {
+      if (n.border) continue
+      const at = (x: number, z: number) => eases.get(nameOf(n.level, n.x + x, n.z + z))!
+      n.border = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+    }
     easing = true
   }
   const byMesh = new Map<unknown, Node>()
@@ -122,13 +135,10 @@ export function createTiles(
     const effect = material.getEffect(),
       n = byMesh.get(mesh)
     if (!effect) return
-    if (!n) return void effect.setFloat4('eased', 0, 0, 0, 0)
-    const at = (x: number, z: number) => {
-      const u = eases.get(nameOf(n.level, n.x + x, n.z + z))?.now ?? 0
-      return u * u * (3 - 2 * u)
-    }
+    if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
+    const [a, b, c, d] = n.border
     effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
-    effect.setFloat4('eased', at(0, 0), at(1, 0), at(0, 1), at(1, 1))
+    effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
   })
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`

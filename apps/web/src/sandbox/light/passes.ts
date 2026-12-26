@@ -36,6 +36,7 @@ const radiance = String.raw`
 vec3 skyward(vec3 d,float level){
   if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
   vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
+  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
   float m=max(seen.r,max(seen.g,seen.b));
   return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
 }
@@ -124,7 +125,8 @@ void main(){
     if(contact)sun=0.;
     else if(roots.w>.5&&local){
       if(site){
-        sun=sunFromMap(from,kind==3?sunToward:N*turn,false);
+        // Cables and rails close to the eye deserve an exact test.
+        sun=depth<85.?-1.:sunFromMap(from,kind==3?sunToward:N*turn,false);
         if(sun<0.)sun=blocked(from,sunward*turn,5400.)?0.:1.;
         else if(sun>0.&&blockedByMovers(from,sunward*turn,1500.))sun=0.;
       }else if(blockedByMovers(from,sunward*turn,520.))sun=0.;
@@ -144,61 +146,6 @@ void main(){
   }
   mirror=vec4(seen,shade);
   guide=vec4(octEncode(N),(ship?-1.:1.)*min(depth,65000.),sun);
-}`
-
-/** Edge-stopping wavelet. Bounce light spreads widely, the sun's penumbra and
- * reflections only as far as their own blur allows. */
-export const smoothShader =
-  head +
-  `layout(location=0) out vec4 bounce;
-layout(location=1) out vec4 mirror;` +
-  camera +
-  String.raw`
-uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
-uniform vec2 full;
-uniform float stride,level;
-float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
-void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(guideMap,0);
-  vec4 g=texelFetch(guideMap,p,0),b=texelFetch(bounceMap,p,0),m=texelFetch(mirrorMap,p,0);
-  // The first level moves the sun's visibility into the bounce alpha.
-  if(level<.5)b.a=g.w;
-  bounce=b;mirror=m;
-  if(g.z==0.)return;
-  float count=texelFetch(countMap,p,0).a;
-  vec3 N=octDecode(g.xy);
-  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2,ivec2(full)-1),0).a;
-  float pixel=depth*lens.y*4./full.y;
-  float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));
-  vec4 sb=b*.14,sm=m*.14;float wb=.14,ws=.14,wm=.14,sun=b.a*.14;
-  vec3 P=vec3(viewRay((vec2(p)+.5)/vec2(size)).xy*depth,-depth);
-  float glossy=smoothstep(.03,.45,rough)*min(1.,.25+m.a*.08);
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    if(x==0&&y==0)continue;
-    ivec2 t=p+ivec2(x,y)*int(stride);
-    if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,size)))continue;
-    vec4 h=texelFetch(guideMap,t,0);
-    if(h.z==0.||(h.z<0.)!=(g.z<0.))continue;
-    vec3 M=octDecode(h.xy);
-    float near=max(0.,dot(N,M));
-    float plane=abs(h.z)-depth;
-    // Depth slope expected from the surface's own tilt.
-    vec3 ray=viewRay((vec2(t)+.5)/vec2(size));
-    vec3 Q=ray*abs(h.z);
-    float offPlane=abs(dot(Q-P,N*mat3(observer)));
-    float e=pow(near,24.)*exp(-offPlane/(pixel*1.5+.0025*depth));
-    float k=(x==0||y==0)?.12:.075;
-    vec4 c=texelFetch(bounceMap,t,0);
-    float s=level<.5?h.w:c.a;
-    float w=k*e*exp(-abs(lum(c.rgb)-l)/(loose*(.06+l)));
-    sb+=vec4(c.rgb,0.)*w;wb+=w;
-    if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
-    vec4 r=texelFetch(mirrorMap,t,0);
-    float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
-    sm+=r*v;wm+=v;
-  }
-  bounce=vec4(sb.rgb/wb,sun/ws);
-  mirror=sm/wm;
 }`
 
 /** Shade the frame. Older materials pass through with their drawn colour. */
@@ -540,7 +487,7 @@ export const resolveShader =
 uniform sampler2D lit,past,surfaceMeta;
 uniform highp sampler2D depthMap;
 uniform vec2 full,target,jitter;
-uniform float reset,moving,shipDepth,gale,bodies;
+uniform float age,moving,shipDepth,gale,bodies;
 uniform mat4 bodyBefore[${bodyLimit}];
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
@@ -563,11 +510,17 @@ void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
-  float w=0.,nearest=1.,close=0.,blown=0.;ivec2 front=clamp(centre,ivec2(0),top);
+  float w=0.,nearest=1.,close=0.,blown=0.,samples=0.;
+  ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
     vec4 there=texelFetch(lit,t,0);
-    vec3 c=toY(calm(there.rgb));blown=max(blown,1.-there.a);
+    // A single invalid sample must not poison the neighbourhood, the
+    // glare pyramid and every subsequent frame. Keep the other taps.
+    if(any(isnan(there))||any(isinf(there)))continue;
+    samples+=1.;
+    vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
+    blown=max(blown,1.-there.a);
     vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
@@ -575,23 +528,36 @@ void main(){
     float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
   }
+  if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
-  mean/=9.;square=sqrt(max(vec3(0.),square/9.-mean*mean));
-  float depth=metres(min(nearest,.9999999));
+  mean/=samples;square=sqrt(max(vec3(0.),square/samples-mean*mean));
+  float depth=metres(nearest);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
-  bool ship=code/8==1||depth<shipDepth;
+  bool sky=nearest>=1.,ship=!sky&&(code/8==1||depth<shipDepth);
   int body=code/8-2;
-  vec2 uv=vUV;
-  vec3 P=worldAt((vec2(front)+.5)/full,depth);
-  vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
-  // Displacement of the nearest surface, applied to this output pixel.
-  vec2 shift=c.xy/c.w*.5+.5-(vec2(front)+.5-jitter)/full;
-  uv+=shift;
-  bool lost=reset>.5||c.w<=0.||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)));
-  vec4 old=pastAt(uv);
+  // History alpha records camera-space metres. Its sign separates the
+  // hull from the ground, zero represents the sky. Never filter depth.
+  float tag=sky?0.:(ship?-1.:1.)*min(depth,65000.);
+  outColor=vec4(max(wake(fromY(now)),vec3(0.)),tag);
+  if(age<.5)return;
+  vec2 centreUV=(vec2(front)+.5)/full;
+  vec3 P=worldAt(centreUV,depth);
+  vec4 c=sky?siteBefore*vec4(mat3(observer)*viewRay(centreUV),0.):
+          body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
+  if(!(c.w>0.)||any(isnan(c))||any(isinf(c)))return;
+  vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
+  vec2 uv=vUV+shift;
+  if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
+  float prior=texelFetch(past,ivec2(uv*target),0).a;
+  if(isnan(prior)||isinf(prior)||sign(prior)!=sign(tag))return;
+  // Reject newly visible surfaces before reading the colour footprint.
+  float error=sky?0.:abs(abs(prior)-min(c.w,65000.))/(.025+.018*c.w);
+  if(error>=2.)return;
+  vec3 old=pastAt(uv).rgb;
+  if(any(isnan(old))||any(isinf(old)))return;
   float speed=length(shift*target);
-  vec3 history=toY(calm(old.rgb));
-  float hold=old.a;
+  vec3 history=toY(calm(min(old,vec3(64.))));
+  float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
   // Leaves and blades sway without telling how far, so in wind they keep only
   // what the present picture still agrees with.
   float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
@@ -599,24 +565,24 @@ void main(){
   swaying=max(swaying,smoothstep(.02,.3,blown));
   if(moving>.5||nearest>=.9999995||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
-    vec3 lo=mean-square*reach,hi=mean+square*reach;
-    lo=min(lo,now);hi=max(hi,now);
-    vec3 v=history-mean,u=abs(v/max(square*reach,vec3(1e-4)));
+    vec3 v=history-mean,u=abs(v/max(square*reach,vec3(.0018)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+    hold=min(hold,mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)));
+    hold*=1.-.8*smoothstep(1.5,5.,m);
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or
     // light has arrived since, those frames show something that is gone.
     // Drop them at once, as beside leaves, or an outline of the new shows there.
     vec3 v=history-mean,u=abs(v)/(3.*square+.002+.03*mean.x);
     float m=max(u.x,max(u.y,u.z));
-    if(m>1.){history=mean+v/m;hold=min(hold,8.);}
+    if(m>1.){history=mean+v/m;hold=min(hold,3./m);}
   }
+  // Newly lit plumes and lockout beacons must survive their first frame.
+  hold*=1.-.92*smoothstep(.08,.27,abs(now.x-history.x)-square.x);
   float weight=close/(close+hold);
-  if(lost){weight=1.;hold=0.;}
   vec3 result=wake(fromY(mix(history,now,weight)));
-  outColor=vec4(max(result,vec3(0.)),min(hold+close,240.));
+  outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
 export const shrinkShader =
@@ -634,7 +600,10 @@ vec3 at(vec2 d){
     // Glints are held back so that they do not sparkle. A lamp keeps all of
     // its light, or a floodlight would glare no more than a white wall.
     c=unpack(c);c/=1.+.12*luminance(c);
-    if(first>1.5){vec3 l=textureLod(lamps,p,0.).rgb;float k=.12*luminance(l);c+=l*k/(1.+k);}
+    if(first>1.5){
+      vec3 l=textureLod(lamps,p,0.).rgb;
+      if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
+    }
   }
   return c;
 }
@@ -654,9 +623,27 @@ uniform vec2 pitch;
 uniform float spread;
 vec3 at(vec2 d){return textureLod(below,vUV+d*pitch,0.).rgb;}
 void main(){
-  vec3 s=at(vec2(0.))*4.+(at(vec2(1.,0.))+at(vec2(-1.,0.))+at(vec2(0.,1.))+at(vec2(0.,-1.)))*2.
-    +at(vec2(1.,1.))+at(vec2(-1.,1.))+at(vec2(1.,-1.))+at(vec2(-1.,-1.));
-  outColor=vec4(mix(textureLod(source,vUV,0.).rgb,s/16.,spread),1.);
+  // Bilinear tents approximate the 3x3 binomial footprint in four reads.
+  vec3 s=at(vec2(-.5,-.5))+at(vec2(.5,-.5))+at(vec2(-.5,.5))+at(vec2(.5,.5));
+  outColor=vec4(mix(textureLod(source,vUV,0.).rgb,s*.25,spread),1.);
+}`
+
+// The 16 metering samples are identical for every display pixel, flake
+// and raindrop. Keep the result on the GPU and evaluate it once per frame.
+export const meterShader = head + String.raw`
+layout(location=0) out vec4 outColor;
+uniform sampler2D glare;
+uniform float open;
+void main(){
+  float sum=0.;
+  if(open>.001){
+    for(int y=0;y<4;y++)for(int x=0;x<4;x++){
+      vec3 c=textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb;
+      sum+=log(max(.004,dot(c,vec3(.2126,.7152,.0722))+.004));
+    }
+  }
+  float gain=mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
+  outColor=vec4(isnan(gain)||isinf(gain)?1.:gain,0.,0.,1.);
 }`
 
 export const filmShader =

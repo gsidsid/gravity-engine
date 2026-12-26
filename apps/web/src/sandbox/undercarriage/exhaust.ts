@@ -71,6 +71,7 @@ const fragmentSource = `
   varying vec3 sampleAt,ray;
   varying float phase,face,reach;
   uniform float time,power,hullReveal,ground;
+  uniform vec2 vanes;
   uniform mat4 world;
   uniform vec3 cameraPosition;
   void main(){
@@ -94,10 +95,10 @@ const fragmentSource = `
     }
     // Integrate one camera ray through the short bell volume. Only the
     // entry face carries the integral unless the observer is inside it.
-    vec3 d=normalize(ray),eye=sampleAt-ray;
+    vec3 d=ray/max(1.e-6,length(ray)),eye=sampleAt-ray;
     vec3 bounds=vec3(1.16,0.,1.16);
     vec3 lo=vec3(-bounds.x,-reach,-bounds.z),hi=vec3(bounds.x,.234,bounds.z);
-    vec3 inv=sign(d+vec3(1e-7))/max(abs(d),vec3(1e-6));
+    vec3 inv=mix(vec3(-1.),vec3(1.),step(vec3(0.),d))/max(abs(d),vec3(1e-6));
     vec3 a=(lo-eye)*inv,b=(hi-eye)*inv;
     vec3 nearHit=min(a,b),farHit=max(a,b);
     float begin=max(nearHit.x,max(nearHit.y,nearHit.z));
@@ -106,7 +107,11 @@ const fragmentSource = `
     begin=max(0.,begin);
     // Stop at the apron even when the proxy's visible face is several
     // metres closer to the camera than the floor below the ship.
-    float slope=(world*vec4(d,0.)).y;
+    // The eye/ray above are in the unsheared bell. Apply the same deflection
+    // as the vertex shader before intersecting the receiving plane.
+    vec3 path=d;
+    path.xz+=d.y*vanes;
+    float slope=(world*vec4(path,0.)).y;
     float altitude=ground+cameraPosition.y-world[3].y;
     if(slope<-.00001)end=min(end,-altitude/slope);
     if(slope>.00001)begin=max(begin,-altitude/slope);
@@ -200,6 +205,8 @@ export function outflow(scene: Scene, root: TransformNode) {
   mesh.parent = root
   mesh.material = mat
   mesh.isPickable = false
+  // Drawn with the dust, some of which lies behind the gas and some before it.
+  mesh.alphaIndex = Infinity
   mesh.setVerticesData('position', new Float32Array(shell.pos))
   mesh.setVerticesData('normal', new Float32Array(shell.norm))
   mesh.setVerticesData('color', new Float32Array(emitters))

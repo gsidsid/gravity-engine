@@ -20,6 +20,10 @@ export type Jet = {
   radius_m: number
   /** Height of the solid or water surface below it. */
   ground_m: number
+  /** Upward normal of the ground there. Level when left out. */
+  normal?: Triple
+  /** Delivered fraction, for steam and the light scattered by loose matter. */
+  power?: number
 }
 /** A craft that drags air along and presses it down to stay up. */
 export type Mover = {
@@ -42,7 +46,10 @@ export type AirState = {
   density_kg_m3: number
   /** Pressure of the still air. Left out, it follows from the density at 250 K. */
   pressure_pa?: number
+  /** Up to four representative streams for the shared vertex field. */
   jets: readonly Jet[]
+  /** Exact nozzles when close to a surface. These do not increase the vertex loop. */
+  outlets?: readonly Jet[]
   movers: readonly Mover[]
 }
 export const jetLimit = 4
@@ -58,7 +65,7 @@ type Bindable = {
 export const airflowGLSL = String.raw`
 uniform vec4 airWind;      // mean wind, seconds
 uniform vec4 airPlace;     // scene origin in the drifting air, gust strength
-uniform vec4 airJets[${jetLimit * 3}];   // exit, root of kinematic thrust | direction, exit speed | ground, distance to it, exit radius, spare
+uniform vec4 airJets[${jetLimit * 3}];   // exit, root of kinematic thrust | direction, exit speed | slope east, distance to the ground, exit radius, slope south
 uniform vec4 airWake[${wakeLimit}];    // centre, radius
 uniform vec4 airWakeFlow[${wakeLimit}]; // velocity in the core, distance to the next one
 vec3 airGust(vec3 p){
@@ -68,6 +75,8 @@ vec3 airGust(vec3 p){
   vec3 b=sin(q.yzx*vec3(3.1,2.7,3.7)+a*1.3+vec3(1.3,0.,2.6));
   return (a*.8+b*.45)*vec3(1.,.45,1.);
 }
+// Upward normal of the ground that a jet strikes.
+vec3 airLie(vec4 g){return vec3(g.x,sqrt(max(.01,1.-g.x*g.x-g.w*g.w)),g.w);}
 // Where a jet meets the ground: distance along its axis, or a far miss.
 vec4 airJet(int i,vec3 p){
   vec4 e=airJets[i*3],d=airJets[i*3+1],g=airJets[i*3+2];
@@ -85,14 +94,17 @@ vec4 airJet(int i,vec3 p){
   }
   vec3 v=d.xyz*u;
   if(h<1e5){
-    // Radial wall jet after it strikes (Poreh, Tsuei and Cermak 1967).
-    vec3 s=p-(e.xyz+d.xyz*h);
-    float r=max(length(s.xz),.001),k=max(r/h,.3),z=max(0.,p.y-g.x);
+    // Radial wall jet after it strikes (Poreh, Tsuei and Cermak 1967). It runs
+    // along the ground, so on a slope most of it goes downhill.
+    vec3 n=airLie(g),s=p-(e.xyz+d.xyz*h);
+    float over=dot(s,n),z=max(0.,over);
+    s-=n*over;
+    float r=max(length(s),.001),k=max(r/h,.3);
     float peak=1.32*e.w/h*pow(k,-1.1)*smoothstep(0.,.3,r/h);
     float thick=.098*h*pow(k,.9);
-    vec2 out2=s.xz/r;
-    peak*=max(.15,1.+1.3*dot(out2,d.xz));
-    v.xz+=out2*min(d.w,peak)*exp(-.693*z*z/(thick*thick));
+    s/=r;
+    peak*=max(.15,1.+1.3*dot(s,d.xyz));
+    v+=s*min(d.w,peak)*exp(-.693*z*z/(thick*thick));
   }
   return vec4(v,length(v));
 }
@@ -134,12 +146,14 @@ vec3 airAside(vec3 p){
     float r=max(length(s),.001);
     p+=s/r*(sqrt(r*r+R*R)-r);
     if(g.y<1e5){
-      vec3 c=p-(e.xyz+d.xyz*g.y);
-      float rr=max(length(c.xz),.001);
+      vec3 n=airLie(g),c=p-(e.xyz+d.xyz*g.y);
+      float over=dot(c,n);
+      c-=n*over;
+      float rr=max(length(c),.001);
       float W=g.y*pow(max(0.,1.32*e.w/(12.*g.y)),.909);
-      float z=max(0.,p.y-g.x),t=.25*g.y*pow(max(rr/g.y,.3),.9);
+      float z=max(0.,over),t=.25*g.y*pow(max(rr/g.y,.3),.9);
       W*=exp(-z*z/(t*t));
-      p.xz+=c.xz/rr*(sqrt(rr*rr+W*W)-rr);
+      p+=c/rr*(sqrt(rr*rr+W*W)-rr);
     }
   }
   return p;
@@ -170,7 +184,7 @@ export class Airflow {
   readonly jets = new Array<number>(jetLimit * 12).fill(0)
   readonly wake = new Array<number>(wakeLimit * 4).fill(0)
   readonly wakeFlow = new Array<number>(wakeLimit * 4).fill(0)
-  /** Jets that burn now, strongest first, in scene axes. Read only. */
+  /** Active outlets in scene axes. Near a surface each gets its own impact. */
   burning: readonly Jet[] = []
   density_kg_m3 = 0
   pressure_pa = 0
@@ -186,34 +200,37 @@ export class Airflow {
       jump = !(step >= 0 && step < 1)
     // The ground was laid out again around another point, so old marks are elsewhere.
     const moved = Math.hypot(s.origin_m[0] - this.origin[0], s.origin_m[2] - this.origin[2]) > 2000
-    if (jump || moved) this.marks.clear()
+    this.density_kg_m3 = s.density_kg_m3
+    this.pressure_pa = s.pressure_pa ?? s.density_kg_m3 * 287 * 250
+    if (jump || moved || this.thin) this.marks.clear()
     for (let i = 0; i < 3; i++)
       this.drift[i] = jump ? s.wind_m_s[i] * s.time_s : this.drift[i] + s.wind_m_s[i] * step
     this.last = s.time_s
     this.origin = s.origin_m
-    Object.assign(this.wind, { x: s.wind_m_s[0], y: s.wind_m_s[1], z: s.wind_m_s[2], w: s.time_s })
+    this.wind.x = this.thin ? 0 : s.wind_m_s[0]
+    this.wind.y = this.thin ? 0 : s.wind_m_s[1]
+    this.wind.z = this.thin ? 0 : s.wind_m_s[2]
+    this.wind.w = s.time_s
     Object.assign(this.place, {
       x: s.origin_m[0] - this.drift[0],
       y: s.origin_m[1] - this.drift[1],
       z: s.origin_m[2] - this.drift[2],
-      w: s.gust_m_s,
+      w: this.thin ? 0 : s.gust_m_s,
     })
     this.jets.fill(0)
-    const strong = [...s.jets].filter((j) => j.thrust_n > 0)
-    strong.sort((a, b) => b.thrust_n - a.thrust_n)
-    this.density_kg_m3 = s.density_kg_m3
-    this.pressure_pa = s.pressure_pa ?? s.density_kg_m3 * 287 * 250
-    this.burning = strong.slice(0, jetLimit)
+    const strong = s.jets.filter(j => j.thrust_n > 0).sort((a, b) => b.thrust_n - a.thrust_n)
+    if (strong.length > jetLimit) strong.length = jetLimit
+    this.burning = s.outlets ?? strong
     // Without air nothing carries the gas along, so the field stays at rest.
     // `burning` and `presses` still tell what the exhaust does to the ground.
-    if (!this.thin) this.burning.forEach((j, i) => {
+    if (!this.thin) strong.forEach((j, i) => {
       const down = -j.along[1]
       const hit = down > 0.17 ? Math.max(0.5, (j.at[1] - j.ground_m) / down) : 1e6
       this.jets.splice(
         i * 12, 12,
         ...j.at, Math.sqrt(j.thrust_n / s.density_kg_m3),
         ...j.along, j.speed_m_s,
-        j.ground_m, hit, j.radius_m, 0,
+        j.normal?.[0] ?? 0, hit, j.radius_m, j.normal?.[2] ?? 0,
       )
     })
     this.trail(s)
@@ -252,6 +269,7 @@ export class Airflow {
   private trail(s: AirState) {
     this.wake.fill(0)
     this.wakeFlow.fill(0)
+    if (this.thin || !s.movers.length) return
     const spots: { near: number; at: number[]; radius: number; flow: number[]; gap: number }[] = []
     for (const m of s.movers) {
       const speed = Math.hypot(...m.velocity_m_s)
@@ -325,16 +343,19 @@ export class Airflow {
     const { wind, place, jets, wake, wakeFlow } = this
     const { sin, exp, sqrt, max, min } = Math
     const px = p[0], py = p[1], pz = p[2]
-    const qx = (px + place.x) * 0.021, qy = (py + place.y) * 0.021, qz = (pz + place.z) * 0.021
-    const ax = sin(qz + 1.9 * sin(qy * 0.61)),
-      ay = sin(qx * 1.7 + 2.1 + 1.9 * sin(qz * 0.61)),
-      az = sin(qy * 1.3 + 4.2 + 1.9 * sin(qx * 0.61))
-    let vx = wind.x + place.w * (ax * 0.8 + sin(qy * 3.1 + ax * 1.3 + 1.3) * 0.45),
-      vy = wind.y + place.w * (ay * 0.8 + sin(qz * 2.7 + ay * 1.3) * 0.45) * 0.45,
-      vz = wind.z + place.w * (az * 0.8 + sin(qx * 3.7 + az * 1.3 + 2.6) * 0.45)
+    let vx = wind.x, vy = wind.y, vz = wind.z
+    if (place.w > 0.01) {
+      const qx = (px + place.x) * 0.021, qy = (py + place.y) * 0.021, qz = (pz + place.z) * 0.021
+      const ax = sin(qz + 1.9 * sin(qy * 0.61)),
+        ay = sin(qx * 1.7 + 2.1 + 1.9 * sin(qz * 0.61)),
+        az = sin(qy * 1.3 + 4.2 + 1.9 * sin(qx * 0.61))
+      vx += place.w * (ax * 0.8 + sin(qy * 3.1 + ax * 1.3 + 1.3) * 0.45)
+      vy += place.w * (ay * 0.8 + sin(qz * 2.7 + ay * 1.3) * 0.45) * 0.45
+      vz += place.w * (az * 0.8 + sin(qx * 3.7 + az * 1.3 + 2.6) * 0.45)
+    }
     for (let i = 0; i < wakeLimit * 4; i += 4) {
       const r = wake[i + 3]
-      if (r <= 0) continue
+      if (r <= 0) break
       const x = px - wake[i], y = py - wake[i + 1], z = pz - wake[i + 2]
       const fx = wakeFlow[i], fy = wakeFlow[i + 1], fz = wakeFlow[i + 2]
       const along = (x * fx + y * fy + z * fz) / max(0.001, sqrt(fx * fx + fy * fy + fz * fz)),
@@ -350,7 +371,7 @@ export class Airflow {
     let rule = 0
     for (let i = 0; i < jetLimit * 12; i += 12) {
       const force = jets[i + 3]
-      if (force <= 0) continue
+      if (force <= 0) break
       const dx = jets[i + 4], dy = jets[i + 5], dz = jets[i + 6], top = jets[i + 7], h = jets[i + 9]
       const x = px - jets[i], y = py - jets[i + 1], z = pz - jets[i + 2],
         run = x * dx + y * dy + z * dz
@@ -360,17 +381,22 @@ export class Airflow {
         const xi = (max(0, x * x + y * y + z * z - run * run) / (wide * wide)) * 0.4142
         u = (min(top, (7.41 * force) / max(run, 0.01)) / ((1 + xi) * (1 + xi))) * (1 - smooth(0.72 * h, 1.02 * h, run))
       }
-      let jx = dx * u, jz = dz * u
-      const jy = dy * u
+      let jx = dx * u, jy = dy * u, jz = dz * u
       if (h < 1e5) {
-        const sx = x - dx * h, sz = z - dz * h
-        const r = max(sqrt(sx * sx + sz * sz), 0.001), k = max(r / h, 0.3), up = max(0, py - jets[i + 8])
+        const nx = jets[i + 8], nz = jets[i + 11], ny = sqrt(max(0.01, 1 - nx * nx - nz * nz))
+        let sx = x - dx * h, sy = y - dy * h, sz = z - dz * h
+        const over = sx * nx + sy * ny + sz * nz
+        sx -= nx * over
+        sy -= ny * over
+        sz -= nz * over
+        const r = max(sqrt(sx * sx + sy * sy + sz * sz), 0.001), k = max(r / h, 0.3), up = max(0, over)
         const thick = 0.098 * h * k ** 0.9
         const e = (0.693 * up * up) / (thick * thick)
         if (e < 12) {
-          const peak = ((1.32 * force) / h) * k ** -1.1 * smooth(0, 0.3, r / h) * max(0.15, 1 + (1.3 * (sx * dx + sz * dz)) / r)
+          const peak = ((1.32 * force) / h) * k ** -1.1 * smooth(0, 0.3, r / h) * max(0.15, 1 + (1.3 * (sx * dx + sy * dy + sz * dz)) / r)
           const f = (min(top, peak) * exp(-e)) / r
           jx += sx * f
+          jy += sy * f
           jz += sz * f
         }
       }
@@ -397,12 +423,21 @@ export function airflowOf(scene: Scene) {
 /** Density and pressure with height, the column the flight model uses. */
 const column = [1.22, 0.414, 0.09, 0.0184, 0.004, 0.00103, 0.00031, 8.3e-5, 1.8e-5, 3.4e-6, 6e-7, 1e-7]
 const warmth = [288, 224, 218, 227, 248, 268, 247, 216, 198, 190, 196, 209, 230]
-export function airColumn(height_m: number) {
+export function airColumn(height_m: number, flow?: {density_kg_m3: number; temperature_k: number}) {
+  // Solver telemetry wins inside the column, including an airless surface.
+  // Above its top even a previously cached skin sample cannot supply air.
+  if (height_m >= 120000) return { density_kg_m3: 0, pressure_pa: 0 }
+  if (flow && Number.isFinite(flow.density_kg_m3) && flow.density_kg_m3 >= 0) {
+    const { density_kg_m3, temperature_k } = flow
+    if (!density_kg_m3) return { density_kg_m3, pressure_pa: 0 }
+    if (Number.isFinite(temperature_k) && temperature_k > 0)
+      return { density_kg_m3, pressure_pa: density_kg_m3 * 287 * temperature_k }
+  }
   const k = clamp(height_m, 0, 120000) / 10000,
     i = Math.min(11, Math.floor(k)),
     f = k - i
   const low = column[i],
     high = column[i + 1] ?? 1e-9
-  const density = height_m >= 120000 ? 0 : Math.exp(Math.log(low) * (1 - f) + Math.log(high) * f)
+  const density = Math.exp(Math.log(low) * (1 - f) + Math.log(high) * f)
   return { density_kg_m3: density, pressure_pa: density * 287 * (warmth[i] * (1 - f) + warmth[i + 1] * f) }
 }

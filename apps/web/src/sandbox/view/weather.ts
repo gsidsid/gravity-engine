@@ -169,10 +169,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        basin??=scene.getTransformNodeByName('Basin • '+theme)
      }
      tick??=observedAt(weather.wind_m_s,weather.seconds)
-     if(tick){
-       if(active||basin?.isEnabled())propulsionFor(scene)?.observe(tick,power)
-       dust?.update(tick,power,weather.seconds)
-     }
+     if(tick)dust?.update(tick,power,weather.seconds)
      field.followsJets=!!(tick && jets)
      // The lighting pass already handles wind-driven dust and fallout.
      field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))

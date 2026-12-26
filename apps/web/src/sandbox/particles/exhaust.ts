@@ -58,7 +58,11 @@ void main(){
   vMetre=color.w*scale;
   gl_Position=viewProjection*P;
   vDeep=gl_Position.w;
+#ifdef USE_REVERSE_DEPTHBUFFER
+  vRun=vec4(power,tangent.w,2.*(gl_Position.w-gl_Position.z),dot(normal,vRay));
+#else
   vRun=vec4(power,tangent.w,gl_Position.z+gl_Position.w,dot(normal,vRay));
+#endif
 }`
 
 const fragmentSource =
@@ -77,6 +81,9 @@ uniform float hullReveal,recess,small;
   inkGLSL +
   softEdge +
   String.raw`
+// A shock has two sides. pow(negative,2.) and reversed smoothstep edges
+// are undefined in GLSL ES, even on drivers where they look symmetric.
+float squared(float v){return v*v;}
 float gate(float a,float b,float x){return clamp((x-a)/(b-a),0.,1.);}
 // Gas held together by the air around it.
 vec3 stream(vec3 p,float power,float seed){
@@ -100,7 +107,7 @@ vec3 stream(vec3 p,float power,float seed){
   float edge=s+(n.r-.5)*rough*1.3+(f.b-.5)*rough*.9;
   float skin=.1+.42*gate(0.,.85,run);
   // The bright rim breaks up as the stream mixes with the air.
-  float shell=exp(-pow((edge-.9)/skin,2.))*(1.-.6*gate(.15,.6,run));
+  float shell=exp(-squared((edge-.9)/skin))*(1.-.6*gate(.15,.6,run));
   float body=1.-smoothstep(.55,1.15,edge);
   float threads=mix(.25+1.5*line,.2+2.2*n.g*f.r+.4*n.a,gate(.15,.6,run));
   threads*=threads;
@@ -110,12 +117,12 @@ vec3 stream(vec3 p,float power,float seed){
   float cone=abs(k-.58)*(k<.58?2.3:1.35)+s*1.45;
   // The oblique shocks themselves, thin sheets that cross from cell to cell.
   float slant=s-abs(k-.58)*1.75;
-  float sheet=exp(-slant*slant*130.)*smoothstep(1.05,.75,s)*exp(-cell*.3)*gate(-.05,.25,phase);
-  float hot=smoothstep(1.05,.05,cone)*exp(-cell*.24)*gate(-.05,.25,phase);
+  float sheet=exp(-slant*slant*130.)*(1.-smoothstep(.75,1.05,s))*exp(-cell*.3)*gate(-.05,.25,phase);
+  float hot=(1.-smoothstep(.05,1.05,cone))*exp(-cell*.24)*gate(-.05,.25,phase);
   // A strongly squeezed stream closes with a flat, blinding disc.
   float squeeze=gate(.8,.25,air.z);
-  float disc=cell<.5?exp(-pow((k-.46-.05*s*s)/.05,2.))*smoothstep(.5,.05,s)*squeeze:0.;
-  float after=cell<.5?smoothstep(.4,.56,k)*exp(-(k-.46)*5.)*smoothstep(.48+.2*(k-.46),0.,s)*squeeze:0.;
+  float disc=cell<.5?exp(-squared((k-.46-.05*s*s)/.05))*(1.-smoothstep(.05,.5,s))*squeeze:0.;
+  float after=cell<.5?smoothstep(.4,.56,k)*exp(-(k-.46)*5.)*(1.-smoothstep(0.,.48+.2*(k-.46),s))*squeeze:0.;
   vec3 blue=vec3(.05,.17,1.),pale=vec3(.17,.24,1.),rose=vec3(1.,.36,.3),amber=vec3(1.,.27,.05),white=vec3(1.,.8,.68);
   vec3 c=mix(blue,pale,gate(.02,.35,run))*shell*(.34+1.5*exp(-x*.28))*threads;
   c+=mix(pale,rose,.55*gate(.2,.9,run))*body*(.03+.09*gate(.15,.6,run))*threads;
@@ -133,7 +140,7 @@ vec3 bell(vec3 p,float power,float streaks){
   float lobe=pow(max(0.,cos(min(1.,angle/wide)*1.5708)),1.9);
   float thin=1.32/l2;
   float cut=smoothstep(-.02,.2,p.x+.35-.3*r);
-  float lip=exp(-pow((angle-wide*.62)/.1,2.))*.45;
+  float lip=exp(-squared((angle-wide*.62)/.1))*.45;
   vec3 c=mix(vec3(.16,.33,1.),vec3(.62,.75,1.),gate(.1,.8,thin));
   // Only the gas near the nozzle is dense enough to glow. Fade out well
   // before the box ends, so its sides never show.
@@ -144,13 +151,14 @@ vec3 bell(vec3 p,float power,float streaks){
 void main(){
   if(hullReveal<=0.)discard;
   float power=vRun.x,seed=vRun.y;
-  vec3 d=vRay/length(vRay);
+  float here=length(vRay);
+  if(here<1.e-6||vDeep<=0.)discard;
+  vec3 d=vRay/here;
   vec3 eye=vEntry-vRay;
   vec3 low=vec3(-recess,-box.yy),high=vec3(box.x,box.yy);
-  vec3 safe=d+vec3(lessThan(abs(d),vec3(1e-6)))*1e-6;
+  vec3 safe=mix(vec3(-1.),vec3(1.),step(vec3(0.),d))*max(abs(d),vec3(1.e-6));
   vec3 a=(low-eye)/safe,b=(high-eye)/safe,near3=min(a,b),far3=max(a,b);
   float first=max(near3.x,max(near3.y,near3.z)),last=min(far3.x,min(far3.y,far3.z));
-  float here=length(vRay);
   // The near face carries the whole ray. The far face takes over only where
   // the lens is inside the box.
   if(vRun.w>0.){if(first>0.)discard;first=0.;}
@@ -168,7 +176,7 @@ void main(){
   int steps=small>.5?9:22;
   float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(air.y,64.),vec2(.06711056,.00583715))));
   float dt=(last-first)/float(steps);
-  vec3 sum=vec3(0.);float mist=0.;
+  vec3 sum=vec3(0.);
   if(gas.w<.995){
     for(int i=0;i<steps;i++){
       vec3 p=eye+d*(first+(float(i)+jitter)*dt);

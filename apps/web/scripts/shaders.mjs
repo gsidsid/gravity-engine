@@ -8,6 +8,7 @@ process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' })
 const L = '/src/sandbox/light/'
 const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
+const passes = await server.ssrLoadModule(L + 'passes.ts')
 const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
 const low = []
 {
@@ -42,10 +43,10 @@ const jobs = [
     ['grass fragment ' + t, 1, modern(lawn.bladeFragment(t), ['TILED'])],
     ['litter fragment ' + t, 1, modern(lawn.stillFragment(t), ['TILED'])],
   ]),
-  ...Object.entries({ ...snow, ...rain }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
+  ...Object.entries({ ...snow, ...rain, ...passes }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
 ]
 await server.close()
-const browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
 const page = await browser.newPage()
 const found = await page.evaluate((jobs) => {
   const gl = document.createElement('canvas').getContext('webgl2')

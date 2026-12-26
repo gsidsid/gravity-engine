@@ -1,0 +1,278 @@
+// node --test tests/web-lifecycle.test.mjs
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { test } from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Scene } from '@babylonjs/core/scene.js'
+
+const loader = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/light/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (name.startsWith('./') && !name.endsWith('.ts')) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { openWeb, webOf } = await import('../src/sandbox/light/web.ts')
+loader.deregister()
+
+const pose = (x = 0) => Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1)
+const paint = (_i, _index, out) => {
+  out.r = out.g = out.b = 1
+  out.glow = 1
+}
+const geom = { position: [0, 0, 0, 12, 0, 0, 0, 0, 18], index: [0, 1, 2] }
+function rig(t) {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    web = openWeb(scene)
+  t.after(() => {
+    scene.dispose()
+    engine.dispose()
+  })
+  const node = (name, parent = null, n = 1) => {
+    const mesh = new TransformNode(name, scene)
+    mesh.parent = parent
+    mesh.getVerticesData = () => geom.position
+    mesh.getIndices = () => Uint32Array.from({ length: n * 3 }, (_, i) => i % 3)
+    return mesh
+  }
+  // Exercise the real RawTexture lifecycle. Record exactly which bytes would
+  // reach a GPU from texture creation and subsequent subrectangle updates.
+  const calls = { uploads: 0, writes: [], image: null }
+  const create = engine.createRawTexture.bind(engine)
+  engine.createRawTexture = (data, ...args) => {
+    calls.uploads++
+    calls.image = data.slice()
+    return create(data, ...args)
+  }
+  const write = engine.updateTextureData.bind(engine)
+  engine.updateTextureData = (texture, data, x, y, width, height, ...rest) => {
+    assert.equal(data.length, 4 * width * height)
+    assert(x >= 0 && x + width <= texture.width && y >= 0 && y + height <= texture.height)
+    calls.writes.push([x, y, width, height])
+    for (let row = 0; row < height; row++)
+      calls.image.set(
+        data.subarray(row * width * 4, (row + 1) * width * 4),
+        4 * ((row + y) * texture.width + x),
+      )
+    write(texture, data, x, y, width, height, ...rest)
+  }
+  return { scene, engine, web, node, calls }
+}
+
+test('departing ports release fixed shapes, movers and lights without changing the ship identity', (t) => {
+  const { web, scene, node, calls } = rig(t)
+  const ship = node('craft')
+  assert(!web.hasStatic)
+  assert(!web.update())
+  web.fix(ship, new Float32Array(0), paint)
+  const drop = web.follow(ship, pose(2), () => 1, paint)
+  assert(web.update(Infinity))
+  const size = web.data.byteLength,
+    root = web.root
+  const id = web.nearestMover(2, 0, 0, 1, 20).id
+  assert(web.ready && !web.hasStatic)
+  for (let i = 0; i < 8; i++) {
+    const port = node('port'),
+      tower = node('tower', port, 1024),
+      crane = node('crane', port)
+    web.hide(port)
+    web.fix(tower, pose(3), paint)
+    crane.onDisposeObservable.addOnce(web.follow(crane, pose(4), () => 1, paint))
+    for (const _ of web.prepare(port)) {
+    }
+    assert(!web.hasStatic)
+    web.show(port)
+    assert(web.hasStatic && !web.ready)
+    assert(web.update(Infinity))
+    assert(web.data.byteLength > size)
+    assert.equal(web.triangles, 1026)
+    assert.equal(web.moving, 2)
+    assert.equal([...web.glowing()].length, 1)
+    port.dispose()
+    assert(!web.hasStatic && !web.ready)
+    assert(web.update(Infinity))
+    assert.equal(web.data.byteLength, size)
+    assert.equal(web.shapes.size, 1)
+    assert.equal(web.root, root)
+    assert.equal(web.triangles, 1)
+    assert.equal(web.moving, 1)
+    assert.equal([...web.glowing()].length, 0)
+    assert.equal(web.nearestMover(2, 0, 0, 1, 20).id, id)
+    assert.deepEqual(calls.image, web.data)
+  }
+  assert.equal(calls.uploads, 17)
+  assert.deepEqual(calls.writes, [])
+  drop()
+  drop()
+  assert(!web.update(Infinity))
+  assert(!web.ready && !web.hasStatic)
+  assert.equal(web.root, 0)
+  assert.equal(web.triangles, 0)
+  assert.equal(web.moving, 0)
+  assert.equal(web.data.byteLength, 0)
+  assert.equal(web.texture, undefined)
+  web.dispose()
+  assert.equal(webOf(scene), undefined)
+})
+
+test('hidden roots prepare independently, transfer unfinished jobs and discard abandoned work', (t) => {
+  const { web, node } = rig(t)
+  let painted = 0
+  const site = node('site'),
+    sky = node('sky', site),
+    left = node('left', site)
+  web.hide(site)
+  web.hide(sky)
+  web.fix(left, pose(), () => painted++)
+  web.fix(node('right', site), pose(), () => painted++)
+  web.fix(node('skyline', sky), pose(), () => painted++)
+  const pending = web.prepare(site)
+  assert.equal(pending.next().done, false)
+  assert.equal(painted, 1)
+  left.dispose()
+  web.show(site)
+  assert(pending.next().done)
+  assert(!web.update(0))
+  assert(web.update(Infinity))
+  assert.equal(painted, 2)
+  assert.equal(web.triangles, 1)
+  for (const _ of web.prepare(sky)) {
+  }
+  assert.equal(painted, 3)
+  sky.dispose()
+  web.show(sky)
+  assert.equal(web.hidden.size, 0)
+  assert.equal(web.triangles, 1)
+  const other = node('cancel before build')
+  web.fix(other, pose(), () => assert.fail('disposed job was built'))
+  other.dispose()
+  assert(web.ready)
+  assert(web.update(Infinity))
+  site.dispose()
+  assert(!web.update(Infinity))
+})
+
+test('late fragments enter together and can retire while waiting for their batch', (t) => {
+  const { web, node, calls } = rig(t)
+  let clock = 0
+  t.mock.method(performance, 'now', () => clock)
+  const body = node('ship')
+  const cancel = web.follow(
+    body,
+    pose(),
+    () => 1,
+    () => {
+      clock += 5
+    },
+    geom,
+  )
+  const drop = web.follow(body, pose(10), () => 1, paint, geom)
+  assert(!web.update())
+  assert.equal(calls.uploads, 0)
+  cancel()
+  assert(web.update())
+  assert.equal(web.triangles, 1)
+  assert.equal(web.moving, 1)
+  assert.equal(calls.uploads, 1)
+  drop()
+  assert(!web.update())
+})
+
+test('paused frames skip records, BVHs and uploads, including after a RawTexture restore', (t) => {
+  const { web, node, engine, calls } = rig(t)
+  const parent = node('ship'),
+    first = node('A', parent),
+    second = node('B', parent)
+  const matrix = pose(2)
+  let a = 1
+  web.follow(first, matrix, () => a, paint)
+  web.follow(second, matrix, () => 1 - a, paint)
+  const records = t.mock.method(web, 'record')
+  const boxes = t.mock.method(web.liveBox, 'subarray')
+  assert(web.update(Infinity))
+  const [root] = web.rootsOf(parent)
+  assert.equal(calls.uploads, 1)
+  assert.deepEqual(calls.writes, [])
+  const actor = 2048 * 4 * 4
+  assert.equal(calls.image[actor + 12], root)
+  assert.equal(calls.image[actor + 3], -2)
+  for (let i = 0; i < 120; i++) assert(web.update())
+  assert.equal(records.mock.callCount(), 1)
+  assert.equal(boxes.mock.callCount(), 1)
+  assert.equal(calls.writes.length, 0)
+  a = 0
+  assert(web.update())
+  assert.notEqual(calls.image[actor + 12], root)
+  assert.deepEqual(calls.writes.splice(0), [
+    [0, 0, 4, 1],
+    [0, 4, 4, 1],
+  ])
+  matrix[12] = 7
+  matrix[0] = 2
+  assert(web.update())
+  assert.equal(calls.image[actor + 3], -3.5)
+  assert.equal(calls.image[actor], 0.5)
+  assert.deepEqual(calls.writes.splice(0), [
+    [0, 0, 4, 1],
+    [0, 4, 4, 1],
+  ])
+  assert.deepEqual(calls.image, web.data)
+
+  let clear = true
+  const gone = () => clear
+  web.thin(second, gone)
+  const triangle = 4 * (calls.image[actor + 12] + 4)
+  assert.equal(calls.image[triangle + 4], 0)
+  web.thin(second, () => true)
+  assert.equal(calls.writes.length, 1)
+  assert.equal(calls.writes[0][2], 3)
+  const before = calls.image.slice()
+  const internal = web.texture.getInternalTexture()
+  assert.equal(internal._bufferView, web.data)
+  internal._rebuild()
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert(web.update())
+  assert.equal(calls.uploads, 2)
+  assert.equal(calls.writes.length, 1)
+  assert.deepEqual(calls.image, before)
+  assert.equal(boxes.mock.callCount(), 3)
+  web.thin(second, gone)
+  clear = false
+  web.thin(second, gone)
+  web.thin(second)
+  assert.equal(calls.image[triangle + 4], 12)
+  assert.equal(calls.writes.length, 2)
+  assert.deepEqual(calls.image, web.data)
+})
+
+test('mover capacity protects shape rows and reactivating a slot reads the current pose', (t) => {
+  const { web, node, calls } = rig(t)
+  const matrices = new Float32Array(2049 * 16)
+  for (let i = 0; i < 2049; i++) matrices.set(pose(i), i * 16)
+  let n = 2049
+  web.follow(node('fleet'), matrices, () => n, paint)
+  assert(web.update(Infinity))
+  assert.equal(web.moving, 2048)
+  const solids = calls.image.slice(8 * 2048 * 4)
+  matrices[2048 * 16 + 12] = -100
+  web.update()
+  assert.deepEqual(calls.writes, [])
+  matrices[2047 * 16 + 12] = -20
+  web.update()
+  assert.equal(calls.writes.length, 2)
+  assert.deepEqual(calls.image.slice(8 * 2048 * 4), solids)
+  assert.deepEqual(calls.image, web.data)
+  n = 0
+  web.update()
+  assert.equal(web.moving, 0)
+  matrices[12] = -5
+  n = 1
+  web.update()
+  assert.equal(web.moving, 1)
+  assert.equal(calls.image[2048 * 4 * 4 + 3], 5)
+  assert.deepEqual(calls.image, web.data)
+})

@@ -543,6 +543,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
+     terrain:active?land?.tiles:undefined,
      ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
  }
  return {world,update,

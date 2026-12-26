@@ -190,10 +190,10 @@ export class Flakes {
         uniformsNames: [
           'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
           'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
-          'lampColor', 'lamps', 'clip', 'screen', 'exposure', 'open', ...airUniforms,
+          'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
         ],
         uniformBuffersNames: [],
-        samplers: ['roof', 'depthMap', 'glare'],
+        samplers: ['roof', 'depthMap', 'meter'],
         defines: '',
         fallbacks: null,
         onCompiled: null,
