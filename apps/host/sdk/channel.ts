@@ -3,6 +3,7 @@
  * observation, including only the events delivered on that frame. */
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf'
 import init, { Receiver } from './pkg/gravity.js'
+import type { Cut } from './observation.js'
 import { WorldClock, type WorldTime } from './clock.js'
 import { announced, closing, Ended } from './ended.js'
 import {
@@ -13,13 +14,13 @@ import {
   ReceiptQuerySchema,
   SyncSchema,
   type Packet,
-  type Frame,
   type Receipt,
   type Welcome,
   type Command,
   type Sample,
 } from './generated/session_pb.js'
 
+export type { Cut } from './observation.js'
 export { Ended, type Reason } from './ended.js'
 export interface Endpoint {
   universe: string
@@ -29,14 +30,6 @@ export interface Endpoint {
   content: string
   features: string[]
   lastEvent?: bigint
-}
-export interface Cut {
-  readonly session: string
-  readonly welcome: Welcome
-  readonly frame: Frame
-  /** How often your ship has entered a region with another clock. When this changes, times and
-   * positions can step, also backward. */
-  readonly moves: number
 }
 type Pending = { accept: (r: Receipt) => void; fail: (reason: Error) => void }
 let moduleReady: ReturnType<typeof init> | undefined
