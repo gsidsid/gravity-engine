@@ -152,6 +152,7 @@ impl World {
             wind_m_s: Vec3::zeros(),
         };
         Definition {
+            roads: None,
             version: VERSION,
             radius_m: self.nature.radius_m,
             spin_rad_s: 0.,

@@ -1,9 +1,10 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
+import {roadsOf} from '../simulation/roadPlan.ts'
 
 /** Lower goes first. Tiles are on screen, the ground under plants can wait. */
-const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4,roads:0}
+const urgency={roads:0,detail:0,terrain:1,tile:2,atlas:3,seat:4}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
@@ -22,7 +23,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
  let region:Region|undefined,missing=bands
  const heights=new Float32Array(land?seating.rows**2:0)
- let unseated=heights.length,closed=false
+ let unseated=heights.length,closed=false,bare=tops.length,covered=false
 
  function hand(){
    hands.forEach((h,i)=>{
@@ -30,7 +31,8 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      // One worker keeps the ground around the ship, so that a new window near
      // the last one is quick.
      // Another prefers the seats, or tiles would hold up the plants for long.
-     const rank=(q:SurveyRequest)=>i===1&&q.kind==='seat'?1.5:urgency[q.kind]
+     // Once all the ground is there, coarse, both others do.
+     const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]
      let best=-1
      queue.forEach((q,k)=>{
        if(i&&(q.kind==='detail'||q.kind==='atlas'))return
@@ -47,13 +49,6 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
    }
  }
- /** Every worker lays the roads of a port on the same ground as the page. */
- function pave(){
-   if(!world.port||missing||unseated||!region)return
-   const bed={axis:region.east,vertices:region.vertices,seat:{step:seating.step,heights}}
-   for(const h of hands)h.worker.postMessage({world,kind:'roads',bed} satisfies SurveyRequest)
-   prepare()
- }
  function gather(reply:Extract<SurveyResult,{kind:'terrain'}>){
    const {data,part}=reply
    if(!region){
@@ -68,16 +63,15 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(data.site)region.site=data.site
    if(--missing)return
    if(region.site)region.flights=planAirTraffic(region.site,region,world.seed)
-   pave()
    receive({kind:'terrain',part:0,data:region})
  }
  function settle(reply:SurveyResult){
+   if(reply.kind==='tile'&&reply.tile.level===6&&!--bare)covered=true
    if(reply.kind==='terrain')gather(reply)
    else if(reply.kind==='seat'){
      heights.set(reply.heights,reply.from*seating.rows)
      unseated-=reply.heights.length
      if(unseated)return
-     pave()
      receive({kind:'seat',from:0,heights})
      retire()
    }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
@@ -91,6 +85,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
  }
  const leaving=new Set<Worker>()
+ const roads=world.port?roadsOf(world):undefined
  for(let i=0;i<size;i++){
    const worker=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
    const h={worker,busy:false}
@@ -103,11 +98,12 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      hand()
    }
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
+   if(roads)worker.postMessage({world,kind:'roads',plan:roads} satisfies SurveyRequest)
  }
  for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands})
  if(land)for(let from=0;from<seating.rows;from+=swath)
    queue.push({world,kind:'seat',from,to:Math.min(seating.rows,from+swath)})
- if(land&&!world.port)prepare()
+ if(land)prepare()
  hand()
  return {
   ask(q:SurveyRequest){

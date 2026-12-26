@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as pause } from 'node:timers/promises'
 import test from 'node:test'
 import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
+import { keepRoads } from '../simulation/roadPlan.ts'
 import { seating, unpack } from '../simulation/survey.ts'
 import { crew } from './crew.ts'
 
@@ -29,7 +30,8 @@ class Hand {
     const key = JSON.stringify(q.world)
     if (q.kind === 'terrain') {
       const data = unpack(landscape_share(key, q.part, q.parts), q)
-      if (q.world.port && !q.part) data.site = { version: 1, base: 180, central: [], districts: [] }
+      if (q.world.port && !q.part)
+        data.site = { version: 2, base: 180, central: [], districts: [], roads: [] }
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
@@ -48,6 +50,8 @@ for (const world of [
   test(`${world.theme}: shared ground is the same bit for bit`, async () => {
     globalThis.Worker = Hand
     Hand.all = []
+    const plan = Float64Array.of(1)
+    keepRoads({ world: { ...world, port: true }, numbers: plan })
     const got = []
     const team = crew(
       world,
@@ -75,12 +79,10 @@ for (const world of [
     team.ask({ world, kind: 'tile', tile })
     while (of('tile').length < 4) await pause(5)
 
-    // Trees keep off roads, so no tile of a port is made before they are laid.
+    // Every worker of a port gets the road plan before any other work.
     for (const { asked } of Hand.all) {
-      const first = asked.findIndex((q) => q.kind === 'tile'),
-        roads = asked.findIndex((q) => q.kind === 'roads')
-      if (world.port) assert.ok(first < 0 || (roads >= 0 && roads < first))
-      else assert.equal(roads, -1)
+      assert.equal(asked[0].plan, world.port ? plan : undefined)
+      assert.ok(asked.slice(1).every((q) => q.kind !== 'roads'))
     }
     assert.ok(Hand.all.filter((h) => !h.gone).length <= 3)
     team.dispose()
