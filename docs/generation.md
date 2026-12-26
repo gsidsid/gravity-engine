@@ -28,6 +28,14 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 
 `natives.ts` is the one table of kinds. Its row is the species number in a plant record, so rows never move and new ones go at the end. A row needs a genome and how the body is built (`form`). Leaves, colours, stiffness and range follow from the genes.
 
+The branches of a tree follow from age, weight and light, by rules in `grow.ts` that `far.ts` shares, so a tree keeps its boughs at any distance. They hold for heavy wood only (`timber()`):
+
+- A branch leaves the trunk at a slant. The old, heavy wood behind sinks and the young end turns up to the light (`burden()`), more the longer and older it is and less in a crown with one leader. A weeping kind keeps hanging.
+- Without a leader the trunk wanders and a few limbs outgrow the others (`limbs()`). Wood is as thick as its length needs (`girthOf()`).
+- Side shoots are short near the trunk, where it is dark, and spread level. Buds on the underside turn up. Leaves in deep shade fall, so the middle of a crown is open.
+
+To check a change, draw the wood without leaves beside photographs of trees in winter.
+
 Trees with boughs are the work of `pack.ts`. Trunk, limbs and branches are tubes. Every leaf, twig and conifer shoot is an entry of 16 bytes in the list of `leafage.ts`: where it grew, its way, turn, length and age, and how much light the leaves around it let through. `leafview.ts` draws the list without a picture or a flat card:
 
 - A leaf is a bent plate, and its outline is worked out for each pixel. A shoot is rows of needles around a stem, seen from where the eye is.
