@@ -71,7 +71,10 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
   }
   trait=vec4(1.,.6,side*.5+.5,t);
   // Long needles make a brush so wide that a few cover a crown by themselves.
-  if(larger>(what==2&&kindNeedle[kind].z>8.?2.6:1.06)+.22*fract(key*.4142136)){
+  // A long shoot without side shoots looks like a rod, so those go first.
+  float whole_=(what==2&&kindNeedle[kind].z>8.?2.6:1.06)+.22*fract(key*.4142136);
+  if(what==2&&kindNeedle[kind].z<=8.)whole_-=.6*smoothstep(.16,.34,long_*height)*smoothstep(3.,7.,d);
+  if(larger>whole_){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
     bool shoot=what==2;

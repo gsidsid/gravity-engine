@@ -26,7 +26,7 @@ export const bodyRoom = tile.across * tile.down
 
 /** Bunches of leaves on a tree made of branches: how many up to `from` metres,
  * and how fast they get fewer and larger after that. */
-const kept = { most: 480, from: 50, power: 1.5 } as const
+const kept = { most: 340, from: 44, power: 1.6 } as const
 export const bunchesAt = (d: number) => kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power)
 /** Quads for the trunk, and for a tree from `d` metres on. */
 export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
@@ -186,24 +186,27 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     float s=broad?.25+.8*pow(e.x,.65):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.52*mix(.35,1.,smoothstep(0.,.45,s)):.36)*l*pow(max(0.,1.-.82*s),.85);
     vec3 flat_=normalize(cross(way,abs(way.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.))),high_=cross(flat_,way);
     if(high_.y<0.)high_=-high_;
-    vec3 out_=broad?cos(turn_)*flat_+.6*sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
+    vec3 out_=broad?cos(turn_)*flat_+.5*sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
     float share_=sqrt(e.z);
     vec3 mid=foot+span*s+bow*4.*s*(1.-s)+(out_*.8+way*.6)*reach_*share_;
     if(broad)mid.y-=min(.3,.45*of.w)*l*share_*s;
     // As large as the bunches of the grown tree when it draws as many.
-    float half_=(broad?2.:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?1.15:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
+    float half_=(broad?2.2:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?1.15:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
     half_=wide_*one*open;
     vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
     vec2 uv=vec2(corner.w,corner.z*2.-1.);
-    position=mid+(across*uv.x+along*uv.y)*half_;
+    vec3 out2=(across*uv.x+along*uv.y)*half_;
+    // Twigs of a broad tree lie in level layers with gaps between them.
+    if(broad)out2.y*=.78;
+    position=mid+out2;
     leafUv=uv*wide_;leafAcross=across;treeNormal=broad?face:normalize(face+.4*toEye);
     leafForm=vec4(3.,wide_,field,broad?0.:1.);leafOwn=vec3(float(h&16383u),1.,0.);own.x=leafOwn.x/65535.;
     // More light towards the rim, and most on the side of the sun.
     vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
     float rim=min(1.,length(rel));
-    leafLight=vec4(broad?.1+.24*rim*rim:.14+.3*rim*rim,(broad?.36:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
+    leafLight=vec4(broad?.26+.24*rim*rim:.14+.3*rim*rim,(broad?.36:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
     // Within a bough the outer and upper sprays shade the others.
-    leafLight*=broad?.6+.45*share_:.45+.9*share_*share_*(.6+.4*e.w);
+    leafLight*=broad?.76+.34*share_:.45+.9*share_*share_*(.6+.4*e.w);
     trait=vec4(1.,.6*mix(.85,1.,share_),corner.w*.5+.5,corner.z);
     return;
   }
