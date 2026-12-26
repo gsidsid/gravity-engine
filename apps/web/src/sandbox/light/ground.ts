@@ -80,6 +80,12 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   // Crowns are not in the traced scene. They hide most of the sky from the soil,
   // its light as well as its mirror image in wet ground.
   gAo*=1.-.55*sat(1.3*biome.w);
+  // Mud is dark, greasy and smooth, and hides the stones in it. A tussock is
+  // moss and sedge down to the water.
+  gTone=mix(gTone,mix(vec3(.026,.018,.011),vec3(.062,.045,.028),sat(.5+.6*fleck.x+.8*(mid.z-.5))),.9*mere.mud);
+  gTone=mix(gTone,mix(vec3(.03,.045,.012),vec3(.095,.12,.03),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
+  gRough=mix(gRough,.46+.3*sat(.5+fleck.x),mere.mud);gRough=mix(gRough,.9,mere.mound);
+  gN=normalize(mix(gN,normalize(side.xyz),.6*mere.mud));
   if(mere.water>.5){
     // Water is one surface, whatever the ground under it is like.
     gTone=mere.tone;gRough=mere.rough;gCrease=1.;
