@@ -1,5 +1,5 @@
 import { groves } from './groves.ts'
-import { directionOn, offsetOn } from '../simulation/stations.ts'
+import { between, sameChart } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
@@ -213,6 +213,8 @@ function parcels(plan: Parcels, x: number, z: number) {
   return cells.get(Math.floor(x / 512) + Math.floor(z / 512) * 128)
 }
 
+/** From the chart in use to the one of the port. */
+let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
 // The graded ground reaches past the pavement, and most of a settlement's plot
@@ -220,8 +222,9 @@ function parcels(plan: Parcels, x: number, z: number) {
 // alone and so covers the rest.
 export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
   if (data.town) {
-    const seen = { position_m: directionOn(data.place, x, z), time_s: 0 }
-    return clearance(data.town, ...offsetOn(undefined, seen), low)
+    if (!toPort || !sameChart(toPort.place, data.place))
+      toPort = { place: data.place, at: between(data.place, undefined) }
+    return clearance(data.town, ...toPort.at(x, z), low)
   }
   if (!data.port) return Infinity
   const site = portSite(data.theme)
