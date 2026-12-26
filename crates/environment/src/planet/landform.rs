@@ -261,6 +261,9 @@ pub struct Shape {
     pub dunes: Option<Dunes>,
     #[serde(default)]
     pub rivers: Option<Rivers>,
+    /// No liquid fills the lowest land, so basins keep a floor of their own.
+    #[serde(default)]
+    pub drained: bool,
 }
 
 impl Shape {

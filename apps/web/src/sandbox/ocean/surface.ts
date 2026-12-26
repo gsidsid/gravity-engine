@@ -180,7 +180,7 @@ attribute vec3 position;
 uniform mat4 worldViewProjection,world;
 void main(){
   vec2 plane=position.xz;
-  float r=length(plane),gap=r*.031+.22;
+  float t=seaState.x,r=length(plane),gap=r*.031+.22;
   float y=0.;
   vec2 curl=vec2(0.);
   float far=smoothstep(60.,420.,r);

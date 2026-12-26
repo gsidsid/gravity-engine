@@ -36,7 +36,7 @@ varying vec3 landPoint,side,eye;
 varying vec4 biome,green,dry;
 uniform sampler2D relief,cover,shadows,reliefNormal;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -225,8 +225,8 @@ void main(){
 #endif
   vec3 diffuse=mix(field*(.77+.35*scale+.19*(bed.g-.5)),stone*fracture*(1.13-.38*cut),rock);
   diffuse=mix(diffuse,ice,snow);
-#ifdef MARSH
-  float tide=1.-smoothstep(119.88,121.66,p.y+fleck.g-.5);
+#ifdef SHORE
+  float tide=1.-smoothstep(-.12,1.66,p.y-SHORE+fleck.g-.5);
   diffuse=mix(diffuse,vec3(.153,.119,.07)*(.6+.66*bed.r),tide);
   wet=max(wet,tide);
 #endif
@@ -271,8 +271,8 @@ void main(){
   forestLight(p.xz,v,n,range,live,snow,.094*(bed.ag-.5),diffuse,slope,soilLight);
   diffuse*=hummocks(p.xz,v,n,range,live,slope,soilLight);
 #endif
-  vec2 grove=crownShade(p.xz,texture2D(cover,p.xz/extent+.5,smoothstep(390.,2400.,range)).rg);
-  grove*=1.-smoothstep(.45,.5,max(abs(p.x),abs(p.z))/extent);
+  vec2 grove=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5,smoothstep(390.,2400.,range)).rg);
+  grove*=1.-smoothstep(.45,.5,max(abs(p.x-extent.x),abs(p.z-extent.y))/extent.z);
   vec2 roots=texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w;
   roots*=1.-smoothstep(27.,48.,range);
   float leaf=sat(grove.r+grove.g*.69)*(1.-smoothstep(1380.,4120.,range))*(1.-.82*smoothstep(.04,.26,grade));

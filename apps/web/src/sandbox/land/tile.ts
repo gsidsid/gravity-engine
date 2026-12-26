@@ -1,4 +1,6 @@
-import { clearance, clamp, lattice, smooth, type LandData } from './field.ts'
+import { clamp, woodland } from './field.ts'
+
+export { woodland }
 
 /** Quads along one side of a drawn tile, and metres between contact vertices. */
 export const quads = 64
@@ -32,27 +34,6 @@ export type TileData = {
   climate: Uint8Array
   low: number
   high: number
-}
-
-/** The share of a place under trees. Clearings follow slow noise, slope,
- * height and the survey, and keep off every graded site. */
-export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
-  const noise = lattice(data.seed)
-  const site = data as LandData
-  return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
-    const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
-    if (!suitable || !woods) return 0
-    const warp = 184 * noise(x / 289, z / 390)
-    const band =
-      0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-      0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-      0.144 * noise(x / 63, z / 92) +
-      0.139 * noise(z / 27, x / 46)
-    const water = data.theme === 'marsh' ? smooth((h - 119.71) / 1.86) : 1
-    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
-    if (!share) return 0
-    return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))
-  }
 }
 
 /** Index order of the rim, once around, so that the skirt is one strip. */

@@ -19,6 +19,8 @@ import { driveHeat, drivePower, registerDrive } from './driveHeat.ts'
 import { type Pod, moduleShell } from './pods'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { hingeLines } from './foils'
+import { createScars, type Wounds } from './scars'
+export type { Wounds } from './scars'
 
 /** Right-handed metres, +X nose, +Y dorsal. Time is absolute in seconds.
  * The hull, current payload and all engine volumes use one draw apiece, and
@@ -30,6 +32,8 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   attachCoating(root, coat.material)
   registerReveal(root, coat.material)
   let shape = resolveHull(input)
+  const scars = createScars(coat.material)
+  scars.place(shape)
   let active: Pod = 'freight'
   // Left and right elevon, then left and right rudder, as the flight reports
   // them. A mesh keeps the axes of the ship and turns about its hinge line.
@@ -57,6 +61,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const web = webOf(scene)
     if (!web) return
     const color = mesh.getVerticesData('color')!,
+      places = mesh.getVerticesData('uv')!,
       finishes = mesh.getVerticesData('uv2')!
     const pose = new Float32Array(16)
     const drop = web.follow(
@@ -70,6 +75,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
         out.g = color[a * 4 + 1]
         out.b = color[a * 4 + 2]
         out.rough = finishes[a * 2]
+        out.clear = places[a * 2] >= 0
         out.metal = kind > 1 && kind < 1.5 ? 0 : kind > 1.5 && kind < 2.5 ? 1 : Math.min(1, kind)
         if (kind > 3.5) out.glow = 5
         else if (kind > 2.5) out.metal = 0
@@ -125,8 +131,16 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   let elapsed = 0,
     thrust = 0,
     retained = 0
-  function update(seconds: number, throttle: number, angles?: readonly number[], heat?: number) {
+  function update(
+    seconds: number,
+    throttle: number,
+    angles?: readonly number[],
+    wounds?: Wounds,
+    frame = 0,
+    heat?: number,
+  ) {
     const dt = seconds - elapsed
+    scars.update(frame, wounds)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
     const power = drivePower(throttle)
@@ -169,6 +183,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       const next = resolveHull(input)
       if (JSON.stringify(next) === JSON.stringify(shape)) return
       shape = next
+      scars.place(shape)
       body.dispose()
       for (const { mesh } of surfaces) mesh.dispose()
       body = createChassis()
@@ -177,7 +192,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       fit(active)
       plume.dispose()
       plume = exhaust(scene, root, shape)
-      update(elapsed, thrust, undefined, retained)
+      update(elapsed, thrust, undefined, undefined, 0, retained)
     },
     update,
     dispose() {
