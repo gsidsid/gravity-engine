@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { corners, decode, quads, tileIndices, woodland } from './tile.ts'
+import { curve, fall } from './curve.ts'
+import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -101,4 +102,23 @@ test('a port world with districts keeps trees off its roads', () => {
   const free = count([]),
     served = count([district])
   assert.ok(served > 0 && served < free)
+})
+
+test('far ground falls away with the planet, in the shader as in the formula', () => {
+  const radius = 6_371_000
+  for (const far of [100, 4550, 20_000, 32_000]) {
+    // The exact place of level ground seen from a ship over the site.
+    const exact = radius - (radius * radius) / Math.hypot(radius, far)
+    assert.ok(Math.abs(fall(far) - exact) < 0.01, `${far}: ${fall(far)} for ${exact}`)
+  }
+  const factor = Number(curve.match(/\*([\d.e+-]+);/)[1])
+  assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
+  // Plants reach 4.55 km. There the bend is under a pixel of a 1080 line view.
+  assert.ok(fall(4550) < (4550 * 0.75) / 1080)
+})
+
+test('a skirt reaches past the worst step between two levels', () => {
+  const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
+  const down = position[1] - position[3 * side * side + 1]
+  assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
 })

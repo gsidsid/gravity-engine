@@ -20,6 +20,7 @@ import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
 import { settlements } from '../light/settlements'
 import { wallsOf } from '../light/facades'
+import { finish, type Slices } from '../view/slices'
 
 type Position = [east: number, altitude: number, south: number]
 type Refresh = (time: number, eye: Position) => void
@@ -27,18 +28,18 @@ type Refresh = (time: number, eye: Position) => void
 // All copies of a manufactured part share a mesh, visibility bake and
 // material. Repack the fittings only when a building crosses the LOD limit.
 // Freezing the full batch bounds also avoids a spatial scan per moving part.
-function assemble(
+function* assemble(
   root: TransformNode,
   material: ShaderMaterial,
   side: number,
   batch: Batch,
-): Refresh | undefined {
+): Slices<Refresh | undefined> {
   const { family, alt, stage, lots } = batch
   const mobile = stage === 'motion'
   const close = stage === 'services'
   const fine = stage === 'fittings' || close
   const shell = shape(family, alt, stage)
-  const mesh = shell.upload(
+  const mesh = yield* shell.build(
     'District ' + family + ' ' + alt + ' ' + stage,
     root,
     root.getScene(),
@@ -119,9 +120,20 @@ function assemble(
 
 /** Everything remains in the chart's local metres. The land parent owns
  * camera rebasing. Position selects visual detail only. */
-export function createDistricts(scene: Scene, world: WorldKey, plan: District[], data?: LandData) {
+export function createDistricts(...input: Parameters<typeof buildDistricts>) {
+  return finish(buildDistricts(...input))
+}
+/** The same in pieces. */
+export function* buildDistricts(
+  scene: Scene,
+  world: WorldKey,
+  plan: District[],
+  data?: LandData,
+  parent: TransformNode | null = null,
+) {
   const batches = orders(world, plan)
   const root = new TransformNode('Industrial belt', scene)
+  root.parent = parent
   if (!plan.length)
     return {
       root,
@@ -142,6 +154,7 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
   const incoming = new Vector3()
   const side = Math.ceil(Math.sqrt(plan.length)),
     width = tileSize * side
+  yield
   const atlas = RawTexture.CreateRTexture(
     occlusion(plan, side, sun),
     width,
@@ -206,7 +219,8 @@ export function createDistricts(scene: Scene, world: WorldKey, plan: District[],
     .setVector2('season', new Vector2(+ice, +rust))
   const refresh: Refresh[] = []
   for (const batch of batches) {
-    const update = assemble(root, material, side, batch)
+    const update = yield* assemble(root, material, side, batch)
+    yield
     if (update) refresh.push(update)
   }
   return {

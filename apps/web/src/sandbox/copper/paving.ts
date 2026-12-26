@@ -271,7 +271,7 @@ const paints = [
   '#928677',
   '#d7d0af',
 ]
-function pavement() {
+function* pavement() {
   const rng = random(713239)
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = pixels
@@ -327,6 +327,7 @@ function pavement() {
     c.fillRect(x, z, 40 * (1 + Math.floor(rng() * 4)), 35)
   }
   for (const [name, rows] of Object.entries(plates)) {
+    yield
     for (const [x, z, w, d] of rows) {
       const shade = name === 'receiver' || name === 'lift'
       round(x, z, w + 17, d + 17, 22, '#443e3b')
@@ -343,6 +344,7 @@ function pavement() {
   // Keep the spine clear. Individual berths acquire their own burn marks
   // and wayfinding. Lengths below are in site metres, including the gaps.
   for (const [i, [x, z, n, m, dx, dz]] of workfaces.entries()) {
+    yield
     const u = x + (n - 1) * dx * 0.5,
       v = z + (m - 1) * dz * 0.5
     round(u, v, n * dx * 0.5, m * dz * 0.5, 4, i % 2 ? '#413f3f' : '#524945')
@@ -408,6 +410,7 @@ function pavement() {
     }
     c.restore()
   }
+  yield
   for (const [index, [ring]] of circuits.entries()) {
     const { x, z, width: w, depth: d, radius: r } = ring
     round(x, z, w, d, r, '#25272b', 10)
@@ -417,6 +420,7 @@ function pavement() {
     round(x, z, w, d, r, index === 3 ? '#bfa074' : '#bab2a1', 0.55)
     c.setLineDash([])
   }
+  yield
   round(0, 0, 46.8, 1350, 22, '#4b4947')
   for (const s of [-1, 1]) {
     line(43 * s, -1340, 43 * s, 1340, 1.94, '#e2dfce')
@@ -458,11 +462,14 @@ function pavement() {
     line(32, 0, i % 3 ? 35 : 40, 0, i % 3 ? 0.93 : 1.61, i % 3 ? '#928677' : '#d7d0af')
   }
   letter('17', 0, 6, 18)
+  yield
   receiverShadows(c)
+  yield
   return { marking, bitmap: new Uint8Array(c.getImageData(0, 0, pixels, pixels).data.buffer) }
 }
-export const copperSheet: SurfacePrint = (scene, root, flux) => {
-  const { marking, bitmap } = pavement()
+export const copperSheet: SurfacePrint = function* (scene, root, flux) {
+  const { marking, bitmap } = yield* pavement()
+  yield
   const diffuse = RawTexture.CreateRGBATexture(bitmap, pixels, pixels, scene, true, false)
   diffuse.name = 'Copper • blast paint and lane markings'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
