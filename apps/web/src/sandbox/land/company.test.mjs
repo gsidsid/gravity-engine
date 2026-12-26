@@ -47,8 +47,8 @@ test('reeds stand in soaked ground and not in a dry meadow', () => {
   const c = company(data),
     grow = nursery(data, c)
   const swims = (r) => ['reed', 'cattail', 'lotus'].includes(natives[r[7]].id)
-  const dry = rows(grow(-120, 0).reeds).filter((r) => c.moist(r[0], r[2]) < 0.6),
-    wet = rows(grow(170, 0).reeds).filter((r) => soaked(c.moist(r[0], r[2])) > 0.9)
+  const dry = rows(grow(-120, 0).reeds).filter((r) => c.read(r[0], r[2]).moist < 0.6),
+    wet = rows(grow(170, 0).reeds).filter((r) => soaked(c.read(r[0], r[2]).moist) > 0.9)
   assert.ok(wet.filter(swims).length > 20, String(wet.length))
   assert.equal(dry.filter(swims).length, 0)
 })

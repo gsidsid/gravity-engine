@@ -244,6 +244,21 @@ export function createPuffs(scene: Scene) {
     return w * w * (3 - 2 * w)
   }
 
+  /** How much of the way from the eye to the ship a body covers, 0 to 1. The ship
+   * and its jets must stay readable in the cloud they raise. */
+  function covers(x: number, y: number, z: number, size: number, eye: Vector3, ship: Vector3) {
+    sight.set(ship.x - eye.x, ship.y - eye.y, ship.z - eye.z)
+    const far = sight.length()
+    if (far < 0.01) return 0
+    sight.scaleInPlace(1 / far)
+    const wx = x - eye.x, wy = y - eye.y, wz = z - eye.z
+    const along = Math.max(0, wx * sight.x + wy * sight.y + wz * sight.z)
+    const off = Math.hypot(wx - along * sight.x, wy - along * sight.y, wz - along * sight.z)
+    // The outline of the ship as wide as it looks from there, about 9 m around.
+    const w = Math.min(1, Math.max(0, 1.6 - off / (size + (9 * along) / far)))
+    return w * w * (3 - 2 * w)
+  }
+
   const order: { p: Puff; deep: number; thick: number }[] = []
   function draw(air: Airflow, flame?: Flame) {
     const camera = scene.activeCamera
@@ -274,9 +289,10 @@ export function createPuffs(scene: Scene) {
       if (share < 1 && (p.seed * 97.31) % 1 > share) continue
       const x = p.x - ox, y = p.y - oy, z = p.z - oz
       const ahead = flame ? before(x, y, z, p.size, eye, flame) : 0
+      const seen = flame ? thick * (1 - 0.8 * ahead * covers(x, y, z, p.size, eye, flame.at)) : thick
       for (const l of layers) {
         const part = l === front ? ahead : 1 - ahead
-        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, thick / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
+        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, seen / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
       }
     }
     for (const { mesh, buffer, data, n } of layers) {

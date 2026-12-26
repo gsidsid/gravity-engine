@@ -261,13 +261,14 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     }
     ask()
   }
+  const hidden = new Set<number>()
   let view = ''
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
     for (const r of rings) r.shown = 0
     for (const w of wanted) {
       if (w.d > limit) break
       const slot = near.of.get(w.id)
-      if (slot === undefined) continue
+      if (slot === undefined || hidden.has(w.id)) continue
       const { r, k } = read(w.id)
       if (w.d > reachOf(r[k + 7])) continue
       const dx = r[k] - x,
@@ -313,6 +314,22 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       }
       changed = false
       show(x, y, z, gaze, cone + 0.16)
+    },
+    /** Leaves these trees out, and shows all others again. */
+    hide(ids: Iterable<number>) {
+      const next = new Set(ids)
+      const rows = new Set<number>()
+      const set = (id: number, height: number) => {
+        const i = first[Math.floor(id / 65536)] + (id % 65536)
+        all_[i * 8 + 3] = height
+        rows.add(Math.floor(i / across))
+      }
+      for (const id of hidden) if (!next.has(id)) set(id, read(id).r[read(id).k + 3])
+      for (const id of next) if (!hidden.has(id)) set(id, 0)
+      for (const row of rows) engine.updateTextureData(records.getInternalTexture()!, all_.subarray(row * across * 8, (row + 1) * across * 8), 0, row, across * 2, 1)
+      hidden.clear()
+      for (const id of next) hidden.add(id)
+      changed = true
     },
     /** Draws the cards after everything that can hide them. */
     last() {

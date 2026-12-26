@@ -88,6 +88,6 @@ export function unpackRubble(
 
 /** Keeps stones off every graded site and road. */
 export const offSite = (data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) =>
-  data.port
+  data.port || data.town
     ? (x: number, z: number, width: number) => clearance(data as LandData, x, z) > width
     : undefined
