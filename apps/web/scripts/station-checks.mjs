@@ -78,10 +78,10 @@ test('a ship leaves its port and finds it again', async () => {
   const setup = preset('spaceport')
   await launch(setup, [18500, 0], 20000, [-900, 0, 0])
   let next = await fly(0.1)
-  assert.ok(next.setup.place, 'still on the chart of the port')
+  assert.notDeepEqual(next.setup.place, setup.place, 'still on the chart of the port')
   assert.ok(validSave(saveFrame(next)))
-  for (let i = 0; i < 40 && next.setup.place; i++) next = await fly(0.5)
-  assert.equal(next.setup.place, undefined)
+  for (let i = 0; i < 40 && !worldFor(next.setup).port; i++) next = await fly(0.5)
+  assert.deepEqual(next.setup.place, setup.place)
   assert.equal(worldFor(next.setup).port, true)
 })
 

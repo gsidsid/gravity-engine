@@ -8,7 +8,8 @@ import type {Scene} from '@babylonjs/core/scene'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import type {Triple} from '../simulation/schema.ts'
-import {globeSeed,type WorldKey} from '../simulation/worlds.ts'
+import {homeSeed} from '../simulation/home.ts'
+import type {WorldKey} from '../simulation/worlds.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
 import {cellOf,corners,faceOf,faces,grain,layers,levelFor,onFace,side,span,stepOf,wanted,windowAt,type Tile} from './tiles.ts'
 
@@ -36,7 +37,7 @@ function split(bytes:Uint8Array){
 }
 /** The planet as one world, wherever a flight has its chart. */
 function whole(world?:WorldKey):WorldKey{
- if(!world)return {theme:'meadow',seed:globeSeed,port:false,globe:true}
+ if(!world)return {theme:'meadow',seed:homeSeed,port:false,globe:true}
  const {theme,seed,globe}=world
  // The theme says nothing about the land of a globe.
  return globe?{theme:'meadow',seed,port:false,globe}:{theme,seed,port:false}

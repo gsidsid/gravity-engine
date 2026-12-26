@@ -41,7 +41,7 @@ impl View {
     /// from the prime meridian eastwards. Then come the north and the south.
     /// A tile may lie past the edge of its face, up to half a face away.
     fn tile([face, level]: [u32; 2], [x, y]: [i32; 2]) -> Result<Self, String> {
-        let most = 2 * REACH << level.min(FINEST);
+        let most = (2 * REACH) << level.min(FINEST);
         if face > 5 || level > FINEST || [x, y].iter().any(|v| !(-most..most).contains(v)) {
             return Err("tile outside the planet".into());
         }
@@ -58,7 +58,7 @@ impl View {
             up,
             east,
             south: east.cross(&up),
-            step: 1. / f64::from(TILE as i32 * REACH << level),
+            step: 1. / f64::from((TILE as i32 * REACH) << level),
             from: [x, y].map(|v| i64::from(v) * i64::from(TILE)),
         })
     }
@@ -181,10 +181,27 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let dry = mix(soil, [0.22, 0.18, 0.085], 0.6);
     let snow = [0.8, 0.84, 0.88];
     let ice = [0.52, 0.66, 0.76];
-    let bare = mix(soil, sand, if key.globe { s.soil.sand } else { f64::from(u8::from(key.theme == Theme::Dune)) });
+    let bare = mix(
+        soil,
+        sand,
+        if key.globe {
+            s.soil.sand
+        } else {
+            f64::from(u8::from(key.theme == Theme::Dune))
+        },
+    );
     // A dry lake is paler than all around it.
     let bare = mix(bare, times(bare, [1.1, 1.13, 1.16]), s.soil.pan);
-    let parts = [grass, wood, reed, dry, shrub, bare, mix(snow, ice, 0.8 * s.soil.ice), rock];
+    let parts = [
+        grass,
+        wood,
+        reed,
+        dry,
+        shrub,
+        bare,
+        mix(snow, ice, 0.8 * s.soil.ice),
+        rock,
+    ];
     let mut out = [0.; 3];
     for (part, share) in parts.iter().zip(c.layers()) {
         for i in 0..3 {
@@ -313,9 +330,8 @@ pub(super) fn chart(
         Ok(spot)
     };
     // One sample more on every side, for the slopes.
-    let mut line = |y: i64| -> Result<Vec<Spot>, String> {
-        (-1..=wide).map(|x| look(x, y)).collect()
-    };
+    let mut line =
+        |y: i64| -> Result<Vec<Spot>, String> { (-1..=wide).map(|x| look(x, y)).collect() };
     let mut before = line(from - 1)?;
     let mut here = line(from)?;
     let mut out = Vec::with_capacity(((end - from) * wide) as usize * SAMPLE);
@@ -404,7 +420,10 @@ mod tests {
     #[test]
     fn faces_are_right_handed_and_neighbours_share_an_edge() {
         for face in 0..6 {
-            let Ok(View::Tile { up, east, south, .. }) = View::tile([face, 0], [0, 0]) else {
+            let Ok(View::Tile {
+                up, east, south, ..
+            }) = View::tile([face, 0], [0, 0])
+            else {
                 panic!()
             };
             assert!((east.cross(&up) - south).norm() < 1e-12);
@@ -440,7 +459,12 @@ mod tests {
         for (width, from, end) in [(15, 0, 1), (64, 0, 33), (64, 4, 4)] {
             assert!(whole(GLOBE, width, from, end).is_err());
         }
-        for (which, at) in [([6, 0], [0, 0]), ([0, 9], [0, 0]), ([0, 0], [8, 0]), ([0, 0], [0, -9])] {
+        for (which, at) in [
+            ([6, 0], [0, 0]),
+            ([0, 9], [0, 0]),
+            ([0, 0], [8, 0]),
+            ([0, 0], [0, -9]),
+        ] {
             assert!(tile(GLOBE, which, at).is_err());
         }
         assert!(whole("{}", 64, 0, 1).is_err());

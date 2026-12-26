@@ -14,6 +14,7 @@ export default defineConfig({
       allow: [
         '.',
         '../../examples/surface/entry.json',
+        '../../worlds/home.json',
         '../../worlds/moon.json',
         '../host/client.ts',
         '../host/relay_pb.ts',
