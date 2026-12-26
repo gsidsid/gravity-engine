@@ -1,6 +1,7 @@
 import { surfaceOutputs } from '../light/glsl'
 import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
+import { footing } from '../land/footing'
 import { bathymetrySource } from './bathymetry'
 import { heightRange, patches, slopeRange } from './cascades'
 import { span } from './wash'
@@ -25,6 +26,18 @@ uniform vec4 patchAt[3];
 uniform sampler2D long_,middle_,fine_;
 uniform highp sampler2D coast;
 ${bathymetrySource}
+${footing}
+uniform float seaLevel;    // height of the still water on the site, metres
+// Depth to the ground as it is drawn. The survey behind it is coarser, and its
+// shore would lie metres away from the one that is seen.
+float shoreDepth(vec2 at){
+  float base=bedDepth(at);
+  if(base>30.)return base;
+  vec2 p=at+shoreOrigin;
+  // Close to the ship its contact mesh covers the tiles.
+  if(shallowsBox.w>0.&&edgeDistance(p,shallowsBox)>.045)return base;
+  return seaLevel-drawnGround(p,seaLevel-base);
+}
 varying vec3 location;
 varying vec3 worldPoint;
 varying vec4 blow;
@@ -150,6 +163,8 @@ vec4 breaker(vec2 at,Shore s,float depth){
   float w=(a<0.?exp(a*ahead):exp(-a*behind))*ends;
   float slope=(a<0.?ahead:-behind)*w/surf.x;
   float foam=broken*(a<0.?exp(a*70.):exp(-a*surf.x/surf.w))*strength;
+  // A wave of a hand's height only wets the shore, it does not turn white.
+  foam*=smoothstep(.12,.75,tall);
   float x=saturate(a*2.);
   float sheet=a<0.?0.:tall*1.5*4.*x*(1.-x)*sqrt(1.-x)*exp(-max(0.,depth)/max(.02,tall*.7));
   return vec4(high*w*zone,high*slope*zone,foam*zone,sheet);
@@ -182,7 +197,7 @@ void main(){
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
   Shore s=shoreAt(plane);
-  float depth=bedDepth(plane);
+  float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*ice.x));
   vec2 e=vec2(gap,0.);
   if(away>0.){
@@ -304,7 +319,17 @@ void main(){
   pixel=max(.6*min(length(px),length(py)),pixel*.3);
 
   Shore s=shoreAt(p);
-  float still=bedDepth(p),depth=still+location.y;
+  float still=shoreDepth(p),across=px.x*py.y-px.y*py.x;
+  vec2 fall_=vec2(dFdx(still),dFdy(still));
+  // How steeply the ground goes down here, metres per metre.
+  float slant=clamp(length(vec2(fall_.x*py.y-fall_.y*px.y,fall_.y*px.x-fall_.x*py.x))/max(1e-9,abs(across)),.004,1.);
+  // The ground is drawn in flat faces of some metres. Its small hollows and
+  // humps are here, or the water would end along straight lines.
+  if(still<1.5){
+    float lumps=.5*value(chart*.31)+.3*value(chart*1.07+5.)+.2*value(chart*3.3+11.);
+    still-=min(.34,2.6*slant+.05)*lumps*(1.-smoothstep(.2,1.5,still));
+  }
+  float depth=still+location.y;
   float longest=grown(s.fetch_*(1.-.97*ice.x));
 
   // Gusts darken the water in cat's paws. Films gathered in rows along the
@@ -398,7 +423,9 @@ void main(){
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
   foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.45*smoothstep(.45,1.,wash)),.55*gale*gale)));
   // A line of froth marks the edge of the sheet on the sand.
-  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.07,.015,depth));
+  // It is a hand wide, and small waves leave gaps in it.
+  float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
+  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
   if(surf.w<.1)foam*=.15;
   vec2 fp=chart+.35*slope;
   vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
@@ -448,7 +475,7 @@ void main(){
   if(clear>.004&&still<60.){
     // The bed, where the bent ray meets it.
     vec2 at=p+ray.xz/down2*min(depth,12.);
-    float below=max(.0,bedDepth(at)+location.y);
+    float below=max(.0,shoreDepth(at)+location.y);
     below=mix(depth,below,step(.0,below));
     vec2 b=at+shoreOrigin;
     float grain=value(b*.9)*.45+value(b*3.7)*.33+value(b*17.)*.22*(1.-plain);

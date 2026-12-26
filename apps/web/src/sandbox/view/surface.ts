@@ -121,7 +121,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       send({world,kind:'rocks'})
       if(dug)excavate=excavation(land.root,portTheme(world.theme))
    }
-   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
+   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea);if(land?.heights)ocean.setGround(land.heights)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
    furnish()

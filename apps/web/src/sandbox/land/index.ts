@@ -393,6 +393,8 @@ export function createLand(
     get rubble() {
       return boulders?.stats
     },
+    /** Heights of the drawn tiles, for whatever meets the ground. */
+    heights: ledger?.texture,
     get tiles() {
       return tiles?.stats
     },
