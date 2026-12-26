@@ -264,6 +264,10 @@ let failed = 0
 for (const flight of new Set(views.map((v) => v.flight))) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
   const seen = new Set()
+  await page.addInitScript(() => {
+    for (const kind of ['webglcontextlost', 'webglcontextrestored'])
+      addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
+  })
   page.on('pageerror', (e) => (failed++, say(flight, 'PAGE ERROR', e.message.slice(0, 600))))
   page.on('console', (m) => {
     const text = m.text().slice(0, 900)
@@ -351,6 +355,7 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       await page.waitForTimeout(2000)
       const fault = await page.evaluate(() => document.body.innerText.match(/\w*Error: .*/)?.[0])
       if (fault) throw Error(fault)
+      say(v.name, 'ground', JSON.stringify(await page.evaluate(() => ({ ...window.__tiles?.(), scenery: document.querySelector('[data-scenery]')?.dataset.scenery, textures: window.__scene?.textures.length }))).slice(0, 400))
       const [median, best] = await page.evaluate(pace)
       await page.screenshot({ path: `${out}/${v.name}.jpg`, type: 'jpeg', quality: 90 })
       say(
