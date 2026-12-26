@@ -311,7 +311,7 @@ float lumps3(vec3 p,uint k){
   u=mix(u,v,f.y);
   return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.z);
 }
-uint crownKey;float crownFoot,crownFine;
+uint crownKey;float crownFoot,crownFine,crownMass;
 // How far the crown reaches at a height on one side, and how full it is.
 vec2 crownAtSide(float turn_,float h){
   float own=crownOwn.x;vec2 r;
@@ -354,8 +354,32 @@ float tufts(vec3 p){
   if(close_>0.)sum+=close_*.55*lumps3(p*vec3(71.,71.*flat_,71.),crownKey+151u);
   return crownFine*sum;
 }
-vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
+// The leaves of one bough stand together as a rounded heap, with a dark gap
+// between it and the next. Gives how the surface leans there, around the stem
+// and up, and how far out it lies, 0 in a gap and 1 on top of a heap.
+vec3 heaps(float turn_,float h){
+  float wide_=max(.12,(crownKind.w>.5?crownKind.z:.27)*crownForm.x);
+  vec2 p=vec2(turn_*7.,h*1.25/wide_),i=floor(p-.5);
+  float near_=9.;vec2 lean=vec2(0.);
+  for(int n=0;n<4;n++){
+    vec2 c=i+vec2(n&1,n>>1);
+    ivec2 a=ivec2(int(mod(c.x,7.)),int(c.y));
+    vec2 seed=vec2(seedAt(a,crownKey+211u),seedAt(a,crownKey+307u));
+    vec2 off=p-c-.5-.3*seed;
+    float d=dot(off,off)*(1.1+.35*seed.x);
+    if(d<near_){near_=d;lean=off;}
+  }
+  return crownMass*vec3(lean*1.5,1.-min(1.,1.9*near_));
+}
 float turnOf(vec3 p){return atan(p.z,p.x)*.159154943;}
+// How thin the boughs are spread, 0 to 1.
+float thin(vec2 found){return clamp(1.15-.24*found.y/max(.02,found.x),0.,1.);}
+// Boughs that rise outwards one above the other, -1 to 1.
+float sprays(vec3 p){
+  float turn_=turnOf(p);
+  return 1.5*lumps(vec2(turn_*9.,(p.y-.55*length(p.xz))*24.+3.*lumps(vec2(turn_*5.,p.y*5.),5,crownKey+401u)),9,crownKey+433u);
+}
+vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   // A tree made of branches stands here nearer by.
@@ -366,6 +390,7 @@ void pose(){
   crownFoot=max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
+  crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.04,.12,crownFoot);
   // Most pixels of a card miss the crown or lie well inside it, and thousands
   // of cards overlap. So one look decides, where the line of sight lies deepest
   // in a plain cone or a plain ellipsoid. Seen from the side that is
@@ -386,6 +411,8 @@ void pose(){
   t=clamp(t,t0,t1);
   vec3 here=crownSpot(q,dir,t);
   float least=length(here.xz),side_=turnOf(here),rag=0.,knot=0.;
+  vec3 heap=vec3(0.);
+  bool leafy=!told&&!conifer&&!cone;
   vec2 found=crownAtSide(side_,here.y);
   float best=found.x-least;
   if(crownFine>0.&&abs(best)<.3*found.x+.06){
@@ -394,6 +421,8 @@ void pose(){
     found.x*=max(.12,1.+.27*rag);
     best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
   }
+  if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);best+=found.x*.42*(heap.z-.55*crownMass);}
+  if(leafy&&crownFine>0.&&abs(best)<.6*found.x)best-=.45*thin(found)*crownFine*found.x*(.5-.5*sprays(here));
   bool in_=best>0.;
   if(in_){
     // Where the line of sight enters: first as if the crown were a cylinder,
@@ -409,12 +438,16 @@ void pose(){
       from=mix(from,t,clamp(-g/(f-g),0.,1.));
     }
     if(crownFine>0.){rag=crownRag(turnOf(here),here.y);knot=tufts(here);}
+    if(crownMass>0.)heap=heaps(turnOf(here),here.y);
   }
+  float sparse=leafy?thin(found):0.;
   // The bare stem shows below and between the branches.
   float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
   bool stem=!in_&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&third<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
   if(!stem){
     float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
+    // Few boughs that reach far leave gaps to see through.
+    if(sparse>0.)cover*=1.-min(.93,1.25*sparse)*(1.-smoothstep(-.16,.16,crownFine*sprays(here)+.35*knot+.3*(heap.z-.45*crownMass)+.2-.5*sparse));
     if(cover<=third*.98+.01)discard;
   }
   float r=length(here.xz),h=clamp(here.y,0.,1.);
@@ -422,18 +455,24 @@ void pose(){
   vec3 bulge=normalize(vec3(here.x,(cone?.16*r+.004:genes?.5*(h-.4):.9*(h-.45)),here.z)+vec3(0.,.001,0.));
   // Shelves: the upper side of a branch faces the sky, and between two it is dark.
   float shelf=clamp(.55*rag+1.2*knot,-1.,1.),deep=clamp(-1.5*knot,0.,1.)*min(1.,found.y*2.);
+  if(stem)crownMass=0.;
+  float gap=crownMass*(1.-smoothstep(0.,.55,heap.z));
+  if(crownMass>0.){
+    vec3 out3=normalize(vec3(here.x,0.,here.z)+vec3(1e-4,0.,0.));
+    bulge=normalize(bulge+1.1*(vec3(-out3.z,0.,out3.x)*heap.x+vec3(0.,1.,0.)*heap.y));
+  }
   // Any point of the round stem, as it is thinner than a pixel or two.
   float round_=1.9*fract(grain*91.7)-.95;
   gN=stem?right*round_+lookAt*sqrt(1.-round_*round_):normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
   float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
-  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*(genes||conifer?1.6:1.1):hue*(genes?1.12:conifer?.98:1.04)*tone;
+  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*(genes?1.05:conifer?1.6:1.1):hue*(genes?1.12:conifer?.98:1.04)*tone;
   // Genes give measured colours, the older kinds display colours.
   if(!genes)gTone=natural(gTone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
   if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
-  gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf);
+  gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
 }
 `
 
