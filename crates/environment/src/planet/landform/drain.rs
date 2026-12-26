@@ -10,7 +10,7 @@
 //! A valley hangs on a point in one cell of a lattice that the ground passes
 //! through. It looks only at larger valleys and only at a bounded piece of
 //! land, so every place can be worked out alone and in any order.
-use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, spread};
+use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, spread};
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
@@ -40,6 +40,11 @@ const LOW: f64 = 0.06;
 const CUT: f64 = 0.75;
 /// Blocks to remember before starting afresh.
 const REMEMBER: usize = 1 << 14;
+/// Pieces to remember before starting afresh, some 60 MB.
+const HEAVY: usize = 1 << 18;
+/// Mean height of land over the floors of the largest valleys, by the rise of its
+/// flanks over the size of such a valley.
+const MEAN: f64 = 0.138;
 /// Pieces that are worth keeping between single queries.
 const LIGHT: usize = 1 << 16;
 
@@ -466,10 +471,24 @@ pub(super) fn high(
     [round, worn]: [f64; 2],
     spacing: f64,
 ) -> High {
-    if net.blocks.len() >= REMEMBER {
+    if net.blocks.len() >= REMEMBER || net.held >= HEAVY {
         *net = Network::default();
     }
     let mut lie = lie(land, at);
+    // From far above even the largest valleys are smaller than a sample. Working
+    // them out would cost most of all there, since no two samples share any.
+    let seen = shown(size(land, 0), 1.5 * spacing);
+    let mean = Grad {
+        v: lie.base.v + lie.steep.v * MEAN * size(land, 0),
+        g: add(lie.base.g, mul(lie.steep.g, MEAN * size(land, 0))),
+    };
+    if seen == 0. {
+        return High {
+            sharp: mean,
+            worn: mean,
+            flank: 0.,
+        };
+    }
     let levels = (0..LEVELS)
         .take_while(|l| *l == 0 || size(land, *l) > spacing)
         .count();
@@ -512,6 +531,14 @@ pub(super) fn high(
         join(&views, worn, &lie).0
     };
     net.views = views;
+    if seen < 1. {
+        let part = |q: Grad| mean.scale(1. - seen).plus(q.scale(seen));
+        return High {
+            sharp: part(sharp),
+            worn: part(worn),
+            flank: flank * seen,
+        };
+    }
     High { sharp, worn, flank }
 }
 
@@ -567,6 +594,37 @@ mod tests {
                 assert_eq!((a.sharp.v, a.sharp.g), (b.sharp.v, b.sharp.g));
                 assert_eq!((a.worn.v, a.worn.g), (b.worn.v, b.worn.g));
             }
+        }
+    }
+
+    #[test]
+    fn land_from_far_above_keeps_its_height_and_costs_no_memory() {
+        for land in [land(6_371_000., 7), land(60_000., 40)] {
+            let mut net = Network::default();
+            let (mut near, mut far, mut rise) = (0., 0., 0.);
+            for i in 0..4000_i32 {
+                let at = spot(
+                    &land,
+                    f64::from(i * 7919 % 50_021),
+                    f64::from(i * 733 % 49_999),
+                );
+                near += high(&land, &mut net, at, ROUND, 0.).sharp.v / 4000.;
+                far += high(&land, &mut Network::default(), at, ROUND, 1e4).sharp.v / 4000.;
+                rise += lie(&land, at).steep.v * size(&land, 0) / 4000.;
+            }
+            println!("{near} {far} {rise} {}", MEAN + (near - far) / rise);
+            assert!((near - far).abs() < 0.01, "{near} {far}");
+            // Apart from this one, no sample shares a valley with another.
+            let mut most = 0;
+            for i in 0..3000 {
+                let q = f64::from(i) * 2.4;
+                let z = 1. - (2. * f64::from(i) + 1.) / 3000.;
+                let c = (1. - z * z).sqrt();
+                let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
+                high(&land, &mut net, at, ROUND, 900.);
+                most = most.max(net.held);
+            }
+            assert!(most < 2 * HEAVY, "{most}");
         }
     }
 

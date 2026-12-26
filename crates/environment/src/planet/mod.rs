@@ -443,6 +443,13 @@ impl Planet {
         let shelf = self.shelf(n);
         (self.base(shelf, self.warp(n)), shelf)
     }
+    /// Height of the plain at a place, before mountains stand on it. In a sea it
+    /// is the floor, below zero, where a surface has no more height to tell.
+    pub fn plain_m(&self, direction: Vec3) -> f64 {
+        let (base, shelf) = self.level(direction);
+        let shape = self.spec.landform;
+        self.spec.relief_m * shape.map_or(base, |s| self.footing(base, shelf, s))
+    }
     fn shelf(&self, n: Vec3) -> f64 {
         let land = &self.land;
         let continental = 0.50
@@ -633,7 +640,9 @@ impl Planet {
             let gap = full - height;
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
             height += dry * fill;
-            pan = dry * fade((gap - 0.1) / 1.2);
+            // Clay lies in every small hollow. Samples far apart see the mean.
+            let blur = 0.04 * (spacing - 150.).max(0.);
+            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
@@ -704,11 +713,20 @@ impl Planet {
         let w = self.warp(n);
         let field = n * d.radius_m;
         let shelf_gain = fade(shelf / 0.19);
-        let broken = noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4));
-        let stand = (0.5
-            + 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
-            + 0.26 * noise(land, field / 113.5))
-        .clamp(0., 1.);
+        // Samples far apart would show chance hits of these, not the land.
+        let fine = 1. - fade((spacing - 150.) / 450.);
+        let broken = if fine > 0. {
+            fine * noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4))
+        } else {
+            0.
+        };
+        let stand = if fine > 0. {
+            let own = 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
+                + 0.26 * noise(land, field / 113.5);
+            (0.5 + fine * own).clamp(0., 1.)
+        } else {
+            0.5
+        };
         let base = self.base(shelf, w);
         let climate = d.climate;
         let plain_k = self.plain_k(n);

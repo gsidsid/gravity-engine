@@ -49,7 +49,7 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::{bump, haven, outlook, seek_haven, solid_rocks};
+pub use planet::{bump, haven, outlook, planet_rows, planet_sky, planet_tile, seek_haven, solid_rocks};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -113,13 +113,6 @@ pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
 #[wasm_bindgen]
 pub fn ground_rocks(input: &str) -> Result<String, String> {
     planet::rocks(input)
-}
-
-/// A body-fixed equirectangular map generated from the surface recipe.
-#[cfg(all(feature = "trajectory", feature = "surface"))]
-#[wasm_bindgen]
-pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
-    planet::atlas(input, width)
 }
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
