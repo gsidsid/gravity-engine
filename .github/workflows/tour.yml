@@ -16,8 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: main, ref: main }
-          - { name: ahead, ref: work/port-ahead }
+          - { name: main, ref: 6defa9db3f2a29153171ac0bd00c1453d040647d }
+          - { name: ahead, ref: work/shader-pace }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
