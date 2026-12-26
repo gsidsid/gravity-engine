@@ -6,7 +6,7 @@ import { maskSize, maskExtent } from './groundcover.ts'
 // colonies. Keep each seeded 8 m tile while it intersects the moving view.
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
-export function thickets(data: LandData, groves: Woodland) {
+export function thickets(data: LandData, groves: Woodland, rooted = (kind: number) => kind < 4) {
   const { axis, vertices, biomes } = data
   const n = axis.length,
     noise = lattice(data.seed ^ 0xab921)
@@ -159,7 +159,7 @@ export function thickets(data: LandData, groves: Woodland) {
         if (Math.abs(p.x - x) > 274 || Math.abs(p.z - z) > 274) continue
         const trees = p.trees
         for (let i = 0; i < trees.length; i += 8) {
-          if (trees[i + 7] > 3) continue
+          if (!rooted(trees[i + 7])) continue
           const a = trees[i] - x,
             b = trees[i + 2] - z,
             c = trees[i + 1] - y

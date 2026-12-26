@@ -1,6 +1,7 @@
 //! The reference flight's planet recipes. Resolved surfaces are immutable.
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
+mod haven;
 mod roads;
 mod settlement;
 mod stones;
@@ -73,6 +74,7 @@ impl WorldKey {
             erosion,
             gully_m,
             strata_m,
+            ridged: true,
             impacts: None,
             scarps: None,
             glaciers: None,
@@ -802,6 +804,25 @@ pub fn outlook(input: &str) -> Result<String, String> {
         "ground": ground,
     }))
     .map_err(|e| e.to_string())
+}
+
+/// The nearest level, dry and open ground around a place of the landing chart,
+/// with the altitude to cross to it. `null` if there is none in reach.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn haven(input: &str) -> Result<String, String> {
+    if input.len() > 512 {
+        return Err("oversize landing request".into());
+    }
+    let q: haven::Search = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let numbers = [q.offset_m[0], q.offset_m[1], q.altitude_m];
+    if !numbers.iter().all(|v| v.is_finite()) || !(0. ..=2000.).contains(&q.reach_m) {
+        return Err("landing request outside limits".into());
+    }
+    let found = q
+        .world
+        .resolve()?
+        .haven(q.offset_m, q.altitude_m, q.reach_m);
+    serde_json::to_string(&found).map_err(|e| e.to_string())
 }
 
 /// South-first equirectangular albedo in sRGB. The surface materials blend

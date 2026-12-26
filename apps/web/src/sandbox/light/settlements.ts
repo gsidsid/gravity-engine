@@ -1,7 +1,7 @@
 import { response, surfaceOutputs } from './glsl'
 import { facades } from './facades'
 import { fixings } from './fixings'
-import { before, splice, type Source } from './splice'
+import { before, splice, spliced } from './splice'
 import { wear } from './wear'
 
 const varyings = before(
@@ -125,7 +125,7 @@ const building = String.raw`
  * worked out here. Units, vehicles, ground slabs, streets and lamps keep their
  * own shader. Sun, sky, reflections, haze and whatever the weather lays on
  * them come from the shared stages. */
-export function settlements({ vertexSource, fragmentSource }: Source): Source {
+export const settlements = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       varyings,
@@ -155,4 +155,4 @@ export function settlements({ vertexSource, fragmentSource }: Source): Source {
       ),
     ]),
   }
-}
+})

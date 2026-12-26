@@ -22,6 +22,9 @@ pub struct Scarps {
 /// Width of the raised edge for each metre of height, before water and beds.
 const RUN: f64 = 1.45;
 
+/// Half the width of a rounded upper edge, as a share of that.
+const EDGE: f64 = 0.08;
+
 impl Scarps {
     pub(super) fn validate(&self) -> bool {
         (20. ..=50_000.).contains(&self.height_m)
@@ -29,7 +32,8 @@ impl Scarps {
     }
 
     /// Metres of lift, and how much of a face this place is, 0 to 1.
-    pub(super) fn lift(&self, land: &Land, field: V) -> (Grad, f64) {
+    /// `even` rounds the upper edge a little, so that the slope has no jump.
+    pub(super) fn lift(&self, land: &Land, field: V, even: bool) -> (Grad, f64) {
         let wave = |salt: u32, length: f64| {
             let mut q = noise(land.seed ^ mix(0x7a31 + salt), mul(field, 1. / length));
             q.g = mul(q.g, 1. / length);
@@ -48,7 +52,14 @@ impl Scarps {
             return Default::default();
         }
         // Rubble makes the foot hollow. Hard rock on top keeps a sharp edge.
-        let up = if t.v < 1. {
+        let up = if even && (1. - EDGE..1. + EDGE).contains(&t.v) {
+            let past = t.v - (1. - EDGE);
+            let t = Grad {
+                v: t.v - past * past / (4. * EDGE),
+                g: mul(t.g, 1. - past / (2. * EDGE)),
+            };
+            t.times(t).times(t.scale(-0.5).shift(1.5))
+        } else if t.v < 1. {
             t.times(t).times(t.scale(-0.5).shift(1.5))
         } else {
             Grad { v: 1., g: [0.; 3] }

@@ -1,4 +1,4 @@
-import { surfaceOutputs } from './glsl'
+import { surfaceOutputs } from './glsl.ts'
 
 // Hands the ground and its plants to the light stage. Their own shaders keep
 // deciding shape, placement and colour. Just before each one starts to light
@@ -15,6 +15,22 @@ export function splice(source: string, edits: readonly (readonly [find: string, 
   }
   return source
 }
+/**
+ * Wraps a function that edits another module's shader. When that shader has
+ * changed and an edit no longer fits, the fault is logged and the shader is
+ * drawn unedited. It looks wrong, but the game goes on.
+ */
+export const spliced =
+  (edit: (source: Source) => Source) =>
+  (source: Source): Source => {
+    try {
+      return edit(source)
+    } catch (fault) {
+      console.error(fault)
+      // A copy, because a caller may pass a whole module, which Babylon can't take.
+      return { ...source }
+    }
+  }
 export const before = (find: string, put: string) => [find, put + find] as const
 export const position = 'gl_Position=worldViewProjection*vec4(p,1.);'
 export const finish = 'gl_FragColor=vec4(haze(color),1.);'

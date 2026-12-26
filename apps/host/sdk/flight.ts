@@ -23,7 +23,7 @@ import {
   type Debris,
 } from './generated/operations_pb.js'
 import { CommandSchema, SampleSchema, type Command, type Window } from './generated/session_pb.js'
-import type { Cut } from './channel.js'
+import type { Cut } from './observation.js'
 import type { Vec3 } from './generated/flight.v1_pb.js'
 
 export type Axis = [number, number, number]

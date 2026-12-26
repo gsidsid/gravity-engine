@@ -9,9 +9,10 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { surface } from '../light/splice'
+import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
@@ -36,6 +37,7 @@ import {
   type Plot,
   type Strewn,
 } from './pasture'
+import { grown, natives } from './natives'
 import type { Task } from './pasture.worker'
 
 // Grass and litter around the camera. A worker sows square plots, one mesh
@@ -65,7 +67,10 @@ vec3 groundAt(vec2 xz,vec2 tile){
   ivec2 c=first+ivec2(i);
   vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
     mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
-  g.x=landPoint(vec3(xz.x,g.x,xz.y)).y;
+  // A plot's mesh is moved to its place, so its own matrix would move this
+  // point twice and sink the grass, the more the further from the centre.
+  vec4 stood=vec4(landPoint(vec3(xz.x,g.x,xz.y)),1.);
+  g.x=stood.y+fall((world*stood).xyz)-fall((world*(stood-vec4(tile.x,0.,tile.y,0.))).xyz);
   return g;
 }
 vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
@@ -80,10 +85,12 @@ void lit(vec3 p,vec2 grid){
   .replaceAll('STEPS', f(steps))
   .replaceAll('WRAP', String(wrap))
   .replaceAll('EACH', String(steps + 1))
-// The plot's own matrix carries its place, so the light finds a point by `site`.
-const shared = ('#define CLOSE_GROWTH\n' + lighting + planting)
-  .replace('uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,')
-  .replace('vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;')
+// The plot's own matrix carries its place, so the light and the bend of far
+// ground find a point by `site`.
+const shared = splice('#define CLOSE_GROWTH\n' + lighting + planting, [
+  ['uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,'],
+  ['vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;'],
+])
 
 const bladeVertex =
   shared +
@@ -271,10 +278,44 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 
 
 /** What it is like at a place, from the survey of the land. */
+/** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
+ * roots and most of what it sheds end. */
+export function feet(woods: readonly { trees: Float32Array }[]) {
+  const side = 8,
+    cells = new Map<number, number[]>()
+  const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
+  for (const { trees } of woods)
+    for (let k = 0; k < trees.length; k += 8) {
+      const kind = trees[k + 7],
+        tall = trees[k + 3]
+      if (tall < 3 || (kind >= grown ? !natives[kind].tree : kind > 3)) continue
+      const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
+      const held = cells.get(key)
+      if (held) held.push(trees[k], trees[k + 2], tall)
+      else cells.set(key, [trees[k], trees[k + 2], tall])
+    }
+  return (x: number, z: number) => {
+    const i = Math.floor(x / side),
+      j = Math.floor(z / side)
+    let near = 0
+    for (let b = j - 1; b <= j + 1; b++)
+      for (let a = i - 1; a <= i + 1; a++) {
+        const held = cells.get(cell(a, b))
+        if (!held) continue
+        for (let k = 0; k < held.length; k += 3) {
+          const off = Math.hypot(held[k] - x, held[k + 1] - z) / Math.min(side, 1.2 + 0.17 * held[k + 2])
+          if (off < 1) near = Math.max(near, 1 - off * off * (3 - 2 * off))
+        }
+      }
+    return near
+  }
+}
+
 export function habitat(
   data: LandData,
   climate: Float32Array,
   height: (x: number, z: number) => number,
+  foot: (x: number, z: number) => number = () => 0,
 ) {
   const { axis, vertices, biomes, theme } = data
   const n = axis.length
@@ -297,20 +338,27 @@ export function habitat(
     const read = (l: number) => triangle(climate, n, k, u, v, l)
     const share = (l: number) => (biomes ? triangle(biomes, n, k, u, v, l, 8) : 0)
     const wet = triangle(vertices, n, k, u, v, 1),
-      rock = c(read(1)),
       wood = c(read(3))
     const snow = share(6),
       dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
-    const room = clearance(data, x, z)
-    const worn = c(1 - room / 9)
+    const room = clearance(data, x, z, true)
+    // The survey calls all graded ground paved. Beside the pavement it is soil,
+    // where grass comes back little by little.
+    const verge = room > 0 && clearance(data, x, z) <= 0
+    const rock = verge ? 0 : c(read(1))
+    const worn = c(1 - room / (verge ? 25 : 9))
+    // Bark, twigs and leaves pile up at a trunk, in shade and among roots.
+    const near = room <= 0 ? 0 : foot(x, z)
     out.set(
       [
         height(x, z),
         c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry)),
-        1 - 0.55 * wood,
-        room <= 0 ? 0 : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry),
+        (1 - 0.55 * wood) * (1 - 0.45 * near),
+        room <= 0
+          ? 0
+          : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
-        room <= 0 ? 0 : 0.85 * wood,
+        room <= 0 ? 0 : Math.max(0.85 * wood, 0.95 * near),
         worn,
         c(theme === 'ice' ? 1 : snow * 1.4),
         read(2),
@@ -348,13 +396,16 @@ export function lawn(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   cover: RawTexture,
   extent: number,
+  /** Heights of the drawn tiles, from `land/footings.ts`. */
+  terrain: BaseTexture,
+  woods: readonly { trees: Float32Array }[] = [],
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
   // The ground that is drawn, once the caller has given it.
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
-  const at = habitat(data, climate, level)
+  const at = habitat(data, climate, level, feet(woods))
   const world = data.seed >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
@@ -395,11 +446,11 @@ export function lawn(
           'site',
           ...(air ? ['sown', ...airUniforms] : []),
         ],
-        samplers: [...common.samplers, 'heightfield', 'cover', 'table'],
+        samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
     m.backFaceCulling = false
-    m.setTexture('cover', cover).setTexture('table', table).setFloat('extent', extent)
+    m.setTexture('cover', cover).setTexture('table', table).setTexture('terrain', terrain).setFloat('extent', extent)
     return m
   }
   const bladed = levels.map((l, k) =>

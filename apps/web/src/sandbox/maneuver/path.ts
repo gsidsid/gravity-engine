@@ -1,6 +1,6 @@
 import type { Rejection } from '../avionics/rejection.ts'
-import { landingGeometry } from '../undercarriage/layout.ts'
-import { shapeOrbit } from '../avionics/orbit.ts'
+import { equipment } from '../avionics/vehicle.ts'
+import { shapeOrbit, circuitViolation } from '../avionics/orbit.ts'
 import { shapeApproach } from '../avionics/approach.ts'
 import type { Instruments } from '../flightdeck/regulation.ts'
 import { cruise, cruiseFlow, hover, inertial } from './airCourse.ts'
@@ -103,8 +103,8 @@ export function compile(t: Tick, path: Path): Course {
   }
   // The selected coordinate is the surface. The spline guides the ship's
   // centre and the live contact controller follows the actual feet.
-  const fitted = frame.kind === 'surface' && t.setup.vehicle === 'kestrel'
-  const support = fitted ? landingGeometry.deployed : t.air?.support_m ?? 0
+  const gear = frame.kind === 'surface' ? equipment(t.setup.vehicle).gear : undefined
+  const support = gear?.supportM ?? t.air?.support_m ?? 0
   const gates = points.map((point) =>
     point.land ? { ...point, p: add(point.p, [0, support, 0]) } : point,
   )
@@ -113,8 +113,8 @@ export function compile(t: Tick, path: Path): Course {
   if (last.orbit) {
     if (frame.kind === 'inertial') throw RangeError('Choose a station or terrain centre')
     shapeOrbit(nodes.at(-2)!, nodes.at(-1)!, last, frame.kind === 'station')
-  } else if (fitted)
-    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0)
+  } else if (gear)
+    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0, gear)
   return { ...path, departure, nodes }
 }
 export const until = (course: Course) => course.nodes.at(-1)!.time
@@ -180,16 +180,26 @@ export function deviation(t: Tick, course: Course) {
   // Over water the target is zero relative to the *moving* interface.
   // Datum marks on a chart must never prescribe the wave phase.
   const sea = t.air?.environment
+  const gear = equipment(t.setup.vehicle).gear
+  const autoFinal = !!gear && !course.points.at(-1)?.seconds
+  const distance = Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2])
+  const flare = end.via?.at(-1)
+  const follow = autoFinal && flare && !sea?.water
+    ? Math.min(15, end.time - flare.time + 2) : 4
   if (
     contact &&
-    remaining < 5 &&
-    Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2]) < 8 &&
+    remaining < follow &&
+    distance < 8 &&
     !sea?.obstruction &&
     t.air?.ground_m !== undefined
   ) {
-    const blend = clamp(1 - Math.max(0, remaining) / 4)
-    const support = t.setup.vehicle === 'kestrel' && t.systems?.gear !== 1
-      ? landingGeometry.deployed : t.air.support_m ?? 0
+    // The forecast grid can be a few metres above or below the feet.
+    // Once over the target, blend to the actual altimeter well before
+    // touchdown. Lock to the deck for the final two seconds.
+    const fade = autoFinal && !sea?.water ? 2 : 0
+    const blend = clamp((follow - remaining) / (follow - fade)) * clamp((8 - distance) / 4)
+    const support = gear && t.systems?.gear !== 1
+      ? gear.supportM : t.air.support_m ?? 0
     const height = t.air.ground_m + support
     const lift = height - end.p[1]
     desired.p = add(desired.p, [0, blend * lift, 0])
@@ -272,10 +282,13 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral): Demand {
   const target = course.points[node - 1].pose
   if (ground) {
     const timeLeft = course.nodes[node].time - now
+    const desiredStop = course.points[node - 1].speed === 0 || !!course.points[node - 1].orbit
+    const controls = equipment(t.setup.vehicle).airControl
+    if (controls && t.air && (t.air.horizontal_m_s < controls.hoverMps ||
+        (desiredStop && t.air.horizontal_m_s < controls.poweredBrakeMps)))
+      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
     const flow = cruiseFlow(t)
     if (flow) return cruise(t, next, flow, mass, limit, gravity, wind.air, target, timeLeft)
-    if (t.setup.vehicle === 'kestrel' && t.air && t.air.horizontal_m_s < 42)
-      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
   }
   const turn = target
     ? turnTo(t, basis, target, direction, course.nodes[node].time - now)
@@ -341,6 +354,7 @@ export function gateMiss(t: Tick, course: Course): GateMiss | undefined {
 export function endState(t: Tick, course: Course): 'complete' | 'missed' | undefined {
   const { remaining, contact, delta, dv, frame } = deviation(t, course)
   const end = course.nodes.at(-1)!
+  if (circuitViolation(t, course, mag(delta))) return 'missed'
   const stop = mag(end.v) < 1e-7
   const aligned = () => poseError(t, frame.basis(t), course.points.at(-1)?.pose) <= poseTolerance
   const ok = mag(delta) < (stop ? 0.65 : 2.2) && mag(dv) < (stop ? 0.18 : 1.75)
@@ -364,6 +378,34 @@ export function destination(t: Tick): Triple | undefined {
   return [stand?.x ?? 0, apronDatum + (stand?.deck ?? 0), stand?.z ?? 0]
 }
 
+/** Where a low and slow ship comes to rest, at its own altitude. Undefined for
+ * a ship that is too high or too fast to land next. */
+export function settling(t: Tick, f: ReturnType<typeof relativeFrame>): Triple | undefined {
+  if (f.kind !== 'surface') return
+  const p = f.position(t),
+    v = f.velocity(t)
+  if (p[1] - (t.air?.ground_m ?? 0) < 600 && Math.hypot(v[0], v[2]) < 6)
+    return [p[0] + v[0] * 1.8, p[1], p[2] + v[2] * 1.8]
+}
+
+/** A landing on the nearest level ground. A place to the side gets a gate
+ * above it, so that the ship crosses clear of the land in between. */
+function settle(t: Tick, p: Triple, rest: Triple): Waypoint[] {
+  const { haven } = t,
+    ground = t.air?.ground_m ?? 0
+  // No level ground in reach. Climb for a look at more of it.
+  if (haven === null) return [{ p: [rest[0], Math.max(rest[1], ground + 60) + 60, rest[2]], speed: 0 }]
+  if (!haven) return [{ p: [rest[0], ground, rest[2]], speed: 0, land: true }]
+  const [east, south] = haven.offset_m
+  const land: Waypoint = { p: [east, haven.ground_m, south], speed: 0, land: true }
+  if (haven.gate_m === undefined) return [land]
+  // Sink through the gate: a full stop there would ask for more precision.
+  // Cross gently, so that a gust on the way is made good before it.
+  const over: Triple = [east, haven.gate_m, south]
+  const seconds = Math.max(3, Math.sqrt(3 * mag(sub(over, p))))
+  return [{ p: over, speed: 5, velocity: [0, -5, 0], seconds }, land]
+}
+
 // Starter control point in the current chart. A body passing a station
 // aims for a stand-off position, never for its centre of mass.
 export function suggestion(t: Tick): Path {
@@ -376,11 +418,10 @@ export function suggestion(t: Tick): Path {
     const offset = scale(unit(p, [1, 0, 0]), Math.min(190, 0.65 * mag(p)))
     goal = { p: offset, speed: 0 }
   } else if (f.kind === 'surface') {
-    const h = t.air?.ground_m ?? 0
+    const rest = settling(t, f)
     if (pad && Math.hypot(p[0] - pad[0], p[2] - pad[2]) < 250 && p[1] - pad[1] < 600)
       goal = { p: pad, speed: 0, land: true }
-    else if (p[1] - h < 600 && Math.hypot(velocity[0], velocity[2]) < 6)
-      goal = { p: [p[0] + velocity[0] * 1.8, h, p[2] + velocity[2] * 1.8], speed: 0, land: true }
+    else if (rest) return pathFrom(t, settle(t, p, rest))
     else {
       const speed = mag(velocity)
       // A trimmed lifting body can enter a constant ground-track pass in
