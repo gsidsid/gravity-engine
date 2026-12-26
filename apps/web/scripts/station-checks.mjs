@@ -1,0 +1,113 @@
+// node --test apps/web/scripts/station-checks.mjs
+// A flight that crosses the ground charts of several stations. Nothing that the
+// ship feels may show where one chart ends and the next begins.
+import assert from 'node:assert/strict'
+import { after, test } from 'node:test'
+import { add, initialPose, mag, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
+import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { attitudeOn, directionOn, offsetOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
+import { worldFor } from '../src/sandbox/simulation/worlds.ts'
+import { solve } from './landing.mjs'
+
+const replies = []
+const old = globalThis.self
+const port = (globalThis.self = { postMessage: (reply) => replies.push(structuredClone(reply)) })
+after(() => (globalThis.self = old))
+await import('../src/sandbox/simulation/flight.worker.ts')
+async function send(data) {
+  await port.onmessage({ data: structuredClone(data) })
+  const reply = replies.pop()
+  assert.equal(reply.kind, 'tick', reply.message)
+  return reply.tick
+}
+const fly = (dt) =>
+  send({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
+
+/** A ship high over a place of the chart of the flight, with a speed over the ground. */
+async function launch(setup, [east, south], height, velocity) {
+  const save = saveFrame(await send({ kind: 'reset', setup }))
+  const position_m = scale(directionOn(setup.place, east, south), RADIUS + height)
+  const still = { ...save.craft, position_m, velocity_m_s: [0, 0, 0], time_s: 0 }
+  const wind = scale(surfaceVelocity(still), -1)
+  const craft = { ...still, velocity_m_s: add(wind, vectorOn(setup.place, velocity)) }
+  const pose = initialPose(craft, false, true)
+  return send({ kind: 'restore', save: { ...save, craft, pose, station: { ...save.station, time_s: 0 } } })
+}
+
+for (const [mission, place] of [
+  ['meadow', undefined],
+  ['marsh', [39732488, -161760629]],
+  ['dune', [-71000000, 179990000]],
+])
+  test(`${mission} ${place ?? 'home'}: a fast ship changes charts and feels nothing`, async (t) => {
+    const setup = { ...preset(mission), ...(place ? { place } : {}) }
+    let last = await launch(setup, [0, 0], 30000, [1500, -200, 700])
+    const charts = new Set()
+    let [jump, turn] = [0, 0]
+    for (let i = 0; i < 80; i++) {
+      const next = await fly(0.5)
+      if (next.air?.landed || next.air?.crashed || next.hardware?.failed) break
+      const { state } = next.craft
+      const [east, south] = offsetOn(next.setup.place, state)
+      charts.add(String(next.setup.place))
+      assert.ok(Math.hypot(east, south) < 8600, `${east} ${south} on ${next.setup.place}`)
+      // The chart of the reading may be the one that the ship has just left.
+      const world = worldFor(next.setup)
+      const here = solve(world, state).environment
+      assert.ok(Math.hypot(here.offset_m[0] - east, here.offset_m[1] - south) < 1e-3)
+      if (last.setup.place !== next.setup.place) {
+        const before = solve(worldFor(last.setup), state)
+        const now = solve(world, state)
+        jump = Math.max(jump, Math.abs(before.ground_m - now.ground_m))
+        turn = Math.max(turn, mag(sub(before.state.velocity_m_s, now.state.velocity_m_s)))
+        const save = saveFrame(next)
+        assert.ok(validSave(save))
+        const back = await send({ kind: 'restore', save })
+        assert.deepEqual(back.setup.place, next.setup.place)
+        assert.deepEqual(back.craft.state, state)
+      }
+      last = next
+    }
+    t.diagnostic(`${charts.size} charts, ground differs by ${jump.toFixed(3)} m`)
+    assert.ok(charts.size >= 3, `${charts.size} charts`)
+    assert.equal(turn, 0)
+    assert.ok(jump < 3, `${jump}`)
+  })
+
+test('a ship leaves its port and finds it again', async () => {
+  const setup = preset('spaceport')
+  await launch(setup, [18500, 0], 20000, [-900, 0, 0])
+  let next = await fly(0.1)
+  assert.ok(next.setup.place, 'still on the chart of the port')
+  assert.ok(validSave(saveFrame(next)))
+  for (let i = 0; i < 40 && next.setup.place; i++) next = await fly(0.5)
+  assert.equal(next.setup.place, undefined)
+  assert.equal(worldFor(next.setup).port, true)
+})
+
+test('a ship close to the ground keeps the ground under it', async () => {
+  const setup = preset('meadow')
+  const ground = solve(worldFor(setup), (await launch(setup, [9000, 3000], 9000, [0, 0, 0])).craft.state).ground_m
+  // The setup of a save is kept until a command moves the ship.
+  const save = saveFrame(await send({ kind: 'reset', setup }))
+  const low = { ...save.craft, position_m: scale(directionOn(undefined, 9000, 3000), RADIUS + ground + 12) }
+  const craft = { ...low, velocity_m_s: scale(surfaceVelocity({ ...low, velocity_m_s: [0, 0, 0] }), -1) }
+  await send({ kind: 'restore', save: { ...save, craft, pose: initialPose(craft, true, true) } })
+  const next = await fly(0.1)
+  assert.equal(next.setup.place, undefined)
+})
+
+test('a flight that begins anywhere is the same flight', async () => {
+  const at = (place) =>
+    send({ kind: 'reset', setup: { ...preset('meadow'), ...(place ? { place } : {}) } })
+  const [a, b] = [await at(), await at([39732488, -161760629])]
+  const east = (t) => {
+    const v = surfaceVelocity(t.craft.state)
+    return [vectorOn(t.setup.place, [1, 0, 0]), vectorOn(t.setup.place, [0, 1, 0]), vectorOn(t.setup.place, [0, 0, 1])]
+      .map((axis) => axis.reduce((sum, x, i) => sum + x * v[i], 0))
+  }
+  east(a).forEach((v, i) => assert.ok(Math.abs(v - east(b)[i]) < 0.05, `${east(a)} ${east(b)}`))
+  const turned = attitudeOn(b.setup.place, a.pose.attitude_xyzw)
+  const same = Math.abs(turned.reduce((sum, v, i) => sum + v * b.pose.attitude_xyzw[i], 0))
+  assert.ok(same > 1 - 1e-6, `${same}`)
+})

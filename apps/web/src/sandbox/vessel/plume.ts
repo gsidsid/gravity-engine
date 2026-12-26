@@ -1,3 +1,4 @@
+import type { Triple } from '../simulation/schema'
 import { registerReveal, visibility } from './reveal'
 import type { HullShape } from './shape'
 import { runningLights, lensFragment, lensVertex } from './navigation'
@@ -148,6 +149,7 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
   m.disableDepthWrite = true
   m.backFaceCulling = false
   const box = new Shell()
+  const lamps = runningLights(shape)
   const nozzle: number[] = []
   // The light pipeline has a depth to stop at and light without a limit, so
   // there the gas is a real volume. This mesh then keeps only the lamps.
@@ -166,7 +168,7 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
     box.box([0, 0, 0], add(at, [-5 * r, 0, 0]), mul([10, 4.5, 4.5], r))
     for (let i = before; i < box.pos.length; i += 3) nozzle.push(...at, r)
   }
-  for (const [at, rgb, radius, flash] of runningLights(shape)) {
+  for (const [at, rgb, radius, flash] of lamps) {
     const i = box.pos.length / 3
     for (let j = 0; j < 4; j++) {
       box.pos.push(...at)
@@ -176,7 +178,9 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
     box.idx.push(i, i + 1, i + 2, i + 2, i + 3, i)
   }
   const mesh = new Mesh('Kestrel • ion volume', scene)
-  mesh.setVerticesData('position', new Float32Array(box.pos))
+  const first = box.pos.length - lamps.length * 12
+  const places = new Float32Array(box.pos)
+  mesh.setVerticesData('position', places, true)
   mesh.setVerticesData('normal', new Float32Array(box.norm))
   mesh.setVerticesData('color', new Float32Array(nozzle))
   mesh.setIndices(box.idx)
@@ -184,6 +188,14 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
   mesh.material = m
   mesh.isPickable = false
   return {
+    /** Move the lamps with the parts that carry them. Without a place a lamp is dead. */
+    light(place: (at: Triple) => Triple | undefined) {
+      lamps.forEach(([at], i) => {
+        const now = place(at) ?? [NaN, NaN, NaN]
+        for (let j = 0; j < 4; j++) places.set(now, first + i * 12 + j * 3)
+      })
+      mesh.updateVerticesData('position', places)
+    },
     update(t: number, power: number, flash: number, seconds = t) {
       // The turbulent volume owns its own longer-period noise clock.
       if (gas) {
