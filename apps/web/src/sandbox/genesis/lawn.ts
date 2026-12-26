@@ -16,7 +16,8 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { beach, clearance, elevation, portSite, triangle, type LandData } from '../land/field'
+import { reading } from '../land/reading'
+import { beach, clearance, elevation, portSite, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -490,8 +491,9 @@ export function habitat(
   height: (x: number, z: number) => number,
   foot: (x: number, z: number) => number = () => 0,
 ) {
-  const { axis, south: down = axis, vertices, biomes, theme } = data
-  const n = axis.length
+  const { axis, south: down = axis, biomes, theme } = data
+  const n = axis.length,
+    ground = reading(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
     [0.13, 0.09, 0.055],
@@ -503,15 +505,11 @@ export function habitat(
   return (x: number, z: number, out: Float32Array, at: number) => {
     x = Math.min(axis[n - 1], Math.max(axis[0], x))
     z = Math.min(down[n - 1], Math.max(down[0], z))
-    const i = locate(axis, x),
-      j = locate(down, z)
-    const u = (x - axis[i]) / (axis[i + 1] - axis[i]),
-      v = (z - down[j]) / (down[j + 1] - down[j])
-    const k = j * n + i
-    const read = (l: number) => triangle(climate, n, k, u, v, l)
-    const share = (l: number) => (biomes ? triangle(biomes, n, k, u, v, l, 8) : 0)
-    const wet = triangle(vertices, n, k, u, v, 1),
-      wood = c(read(3))
+    ground.go(x, z)
+    const share = ground.cover
+    const wet = ground.moist(),
+      wood = c(ground.trees(climate)),
+      kelvin = ground.kelvin()
     const snow = share(6),
       dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
     // Where the survey sees no cover, the ground is drawn bare.
@@ -524,7 +522,7 @@ export function habitat(
     // The survey calls all graded ground paved. Beside the pavement it is soil,
     // where grass comes back little by little.
     const verge = room > 0 && clearance(data, x, z) <= 0
-    const rock = verge ? 0 : c(read(1))
+    const rock = verge ? 0 : c(ground.rock())
     const worn = c(1 - room / (verge ? 25 : 9))
     // Bark, twigs and leaves pile up at a trunk, in shade and among roots.
     const near = room <= 0 ? 0 : foot(x, z)
@@ -542,8 +540,8 @@ export function habitat(
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
         room <= 0 ? 0 : settled * Math.max(0.85 * wood, 0.95 * near),
         worn,
-        c(Math.max(snow * 1.4, frost(read(2)))),
-        read(2),
+        c(Math.max(snow * 1.4, frost(kelvin))),
+        kelvin,
         c(0.2 + 0.7 * dry),
         0.35,
         ...soils,

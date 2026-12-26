@@ -28,7 +28,7 @@ import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
-import {seating,surveyAhead,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
+import {emptySeat,seating,surveyAhead,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {initialSurvey} from '../simulation/launch'
@@ -98,12 +98,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let sketch:ReturnType<typeof distantPort>|undefined
  // The survey and the ground under plants arrive in any order.
  let seated=0
- const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
+ const seat={step:seating.step,...emptySeat(world.theme==='ocean'?0:seating.rows**2)}
  // Plants stand around the middle of a survey. When the ship has come some way
  // from there, a second ground around the ship is made out of sight, with the
  // same plants wherever the two overlap, and takes the place of the first.
  let middle=start,grounds=0
- let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,heights?:Float32Array,stop?:()=>void}|undefined
+ let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:()=>void}|undefined
  /** The world on the chart that the ground lies on, and how often that changed. */
  let chart=world,turns=0
  /** Tiles made lately. A new ground asks for the same ones as the last. */
@@ -153,8 +153,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
-     if(coming){coming.heights=reply.heights;replace();return}
-     seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
+     if(coming){coming.seat=reply;replace();return}
+     seat.heights.set(reply.heights,reply.from*seating.rows)
+     seat.cover.set(reply.cover,12*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -332,11 +333,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Plant the ground that is coming, then let it take over between two frames. */
  function replace(){
    const next=coming
-   if(!next?.land||!next.heights||next.stop)return
-   const fresh=next.land,heights=next.heights
+   if(!next?.land||!next.seat||next.stop)return
+   const fresh=next.land,{heights,cover}=next.seat
    // It must be about as fine as the ground on screen.
    const settled=()=>(fresh.tiles?.shown??0)>.9*(land?.tiles?.shown??0)
-   next.stop=reveal(scene,settled,()=>false,[{work:()=>fresh.plant({step:seating.step,heights}),
+   next.stop=reveal(scene,settled,()=>false,[{work:()=>fresh.plant({step:seating.step,heights,cover}),
      // Stones and blades of grass are not the same on another chart.
      ...next.world===chart?{fades:false}:{},show(){
      const old=land!

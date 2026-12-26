@@ -701,8 +701,25 @@ fn middle(at: [f64; 2]) -> Result<[i32; 2], String> {
     Ok([x as i32, z as i32])
 }
 
+fn unit(v: f64) -> u8 {
+    (v * 255.).round().clamp(0., 255.) as u8
+}
+
+/// What plants ask of the ground.
+fn growth(s: &Surface) -> [u8; 12] {
+    let mut out = [0; 12];
+    out[0] = unit(s.moisture);
+    out[1] = unit(s.rock);
+    out[2] = unit((s.temperature_k - 200.) / 127.5);
+    out[4..].copy_from_slice(&s.cover.layers().map(unit));
+    out
+}
+
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
-/// a place `at` metres east and south of the site, as f32 in rows `from..to`. Plants and rocks stand on it.
+/// a place `at` metres east and south of the site, in rows `from..to`. Plants and
+/// rocks stand on it. Behind the heights (f32) come twelve bytes for each vertex:
+/// moisture, bare rock, temperature above 200 K, zero and eight covers, as in a
+/// tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
     stride: u32,
@@ -710,7 +727,7 @@ pub fn seat(
     from: u32,
     to: u32,
     at: [f64; 2],
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<u8>, String> {
     if !(1..=16).contains(&stride) || !(1..=320).contains(&half) || from >= to || to > 2 * half + 1
     {
         return Err("invalid ground grid".into());
@@ -720,13 +737,18 @@ pub fn seat(
     let [x, z] = middle(at)?;
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
-    let mut out = Vec::with_capacity((2 * half as usize + 1) * (to - from) as usize);
+    let count = (2 * half as usize + 1) * (to - from) as usize;
+    let mut out = Vec::with_capacity(16 * count);
+    let mut ground = Vec::with_capacity(12 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
-            out.push(s.ok_or("no even lattice")?.height_m as f32);
+            let s = s.ok_or("no even lattice")?;
+            out.extend((s.height_m as f32).to_le_bytes());
+            ground.extend(growth(&s));
         }
     }
+    out.extend(ground);
     Ok(out)
 }
 
@@ -795,7 +817,6 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     }
     let span = CELL_M * f64::from(stride);
     let signed = |v: f64| ((v * 127.).round().clamp(-127., 127.) as i8).to_le_bytes();
-    let unit = |v: f64| (v * 255.).round().clamp(0., 255.) as u8;
     for k in inner() {
         let h = |k: usize| samples[k].height_m;
         let gx = (h(k + 1) - h(k - 1)) / (2. * span);
@@ -1158,7 +1179,10 @@ mod tests {
             let row = 2 * half as usize + 1;
             for j in 0..row - 2 {
                 for i in 4..row {
-                    assert_eq!(here[j * row + i], moved[(j + 2) * row + i - 4]);
+                    let (a, b) = (j * row + i, (j + 2) * row + i - 4);
+                    assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
+                    let (a, b) = (4 * row * row + 12 * a, 4 * row * row + 12 * b);
+                    assert_eq!(here[a..a + 12], moved[b..b + 12]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());

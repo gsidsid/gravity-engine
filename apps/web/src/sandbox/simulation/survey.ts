@@ -14,6 +14,16 @@ export type Region={
 /** Plants and rocks reach 4.55 km from the middle of a survey. Their ground is a grid of
  * 16 m, every second contact vertex, `rows` to a side. */
 export const seating={step:16,half:288,rows:577}
+export type Seat={heights:Float32Array,
+ /** For each vertex moisture, bare rock, temperature from 200 to 327.5 K, nothing,
+  * and the eight covers in the order of `LandData`. */
+ cover:Uint8Array}
+export const emptySeat=(count:number):Seat=>({heights:new Float32Array(count),cover:new Uint8Array(12*count)})
+export function unseat(bytes:Uint8Array):Seat{
+ const count=bytes.byteLength/16
+ if(count!==Math.floor(count)||bytes.byteOffset%4)throw Error('Unsupported ground grid')
+ return {heights:new Float32Array(bytes.buffer,bytes.byteOffset,count),cover:bytes.subarray(4*count)}
+}
 /** Middle of a survey, metres east and south of the site. */
 export type Spot=readonly [number,number]
 /** The first survey and the ones made in flight follow the same grid. Keep
@@ -33,7 +43,7 @@ export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan?:Float64Array|null}|{kind:'paint'}|{kind:'ground',data:Region,at?:Spot}|
  {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region',to?:number}|{kind:'detail',east:number,south:number,to?:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat',from:number}&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.
