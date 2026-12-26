@@ -75,7 +75,8 @@ const mist:Record<Theme,Triple>={
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
- // A port's deck is solid from the start. A ship close above it must see it.
+ // A port's deck is solid from the start. A ship close above it must see it,
+ // at least in its simple version.
  let close=false
  let wings:TransformNode|undefined,hub:Built<typeof createPort>|undefined
  // What stands in for the port until it is built.
@@ -164,19 +165,30 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** The ground that asked for a tile, if it is still there. */
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
  const sound=(d:Region):Sounding=>({base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:chart.port,place:chart.place})
+ /** Mist and cloud shade are laid out from the middle of the drawn chart. This is
+  * how far to shift them, so that a new chart doesn't change those over the ship. */
+ const slip:[number,number]=[0,0]
+ let state:Tick['craft']['state']|undefined
  /** From now on the flight is over the ground that was coming. */
  function change(next:NonNullable<typeof coming>,d:Region){
    data=d;middle=next.at;current=next.id;coming=undefined
    if(next.world===chart){if(sounding)sounding.base=d;return}
+   if(state){
+     const from=offsetOn(chart.place,state),to=offsetOn(next.world.place,state)
+     slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
+   }
    chart=next.world;turns++
    focus=closeup=undefined;working=regionalRequested=false
    sounding=sound(d)
  }
- const digs=(d:Region)=>!!d.site?.districts.some(b=>b.openGround)
+ const digs=(d:Region)=>chart.port&&!!d.site?.districts.some(b=>b.openGround)
+ /** One plan of the site serves every survey, and what is built from it stays. */
+ let town:Region['site']
  function lay(d:Region,at:Spot,to:number,work?:Groundwork){
    const world=coming?.world??chart
+   if(world.port)town??=d.site
    const theme=world.theme as Exclude<Theme,'ocean'>
-   const data=groundData(world,d,at)
+   const data=groundData(world,{...d,site:world.port?town:d.site},at)
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(world,tile))
      // Asked from inside a frame, so answer after it, as a worker would.
@@ -233,17 +245,20 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    sketch=distantPort(scene,world)
    sketch.root.setEnabled(false)
    let skies:TransformNode
+   let belt:Built<typeof buildDistricts>
+   // The order matters. A port finds the roads of its surroundings in the scene
+   // and builds what stands along them, so the districts come first. Those roads
+   // lie on the finer ground under plants.
    return [{
-     // No survey is needed for this, so it needn't wait for one.
-     *work(){
-       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
-     },
-   },{
      when:()=>!!land,
+     *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
+   },{
+     when:()=>seated>=seat.heights.length,
      *work(){
-       const plan=data!.site!
-       hub!.root.position.y=plan.base
-       const belt=yield* buildDistricts(scene,world,plan.districts,land!.data,site)
+       land!.data.seat=seat
+       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
+       const plan=town!
+       hub.root.position.y=plan.base
        yield
        streetscape=createStreetscape(scene,site,world,plan.districts,belt)
        yield
@@ -311,7 +326,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    workers.move(at,next)
  }
  const parts=scenery()
- const conceal=reveal(scene,()=>standing,()=>close&&!ported,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
+ const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
  const workers=crew(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
@@ -331,7 +346,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
    }
-   weather.transport_m=transport(world.theme,time,weather.wind_m_s)
+   state=craft.state
+   const [x,y,z]=weather.aloft_m=transport(world.theme,time,weather.wind_m_s)
+   weather.transport_m=[x+slip[0],y,z+slip[1]]
    const active=low&&!!a&&Math.hypot(east,south)<gone
    if(land)land.root.setEnabled(active)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
@@ -426,7 +443,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
-     ready:standing&&(ported||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,
   /** Whether this ground still serves a flight, or can bring the next one. */

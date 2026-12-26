@@ -1,5 +1,6 @@
-import { groves } from './groves.ts'
-import { clearance, clamp, smooth, type LandData } from './field.ts'
+import { clamp, woodland } from './field.ts'
+
+export { woodland }
 
 /** Quads along one side of a drawn tile, and metres between contact vertices. */
 export const quads = 64
@@ -33,21 +34,6 @@ export type TileData = {
   climate: Uint8Array
   low: number
   high: number
-}
-
-/** The share of a place under trees. Clearings follow slow noise, slope,
- * height and the survey, and keep off every graded site. */
-export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
-  const { band, rim } = groves(data.seed, data.place)
-  const site = data as LandData
-  return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
-    const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
-    if (!suitable || !woods) return 0
-    const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-    const share = suitable * water * woods * smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
-    if (!share) return 0
-    return share * smooth(clearance(site, x, z) / rim(x, z))
-  }
 }
 
 /** Index order of the rim, once around, so that the skirt is one strip. */
