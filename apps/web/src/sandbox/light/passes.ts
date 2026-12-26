@@ -1,4 +1,4 @@
-import { camera, response, sampling } from './glsl'
+import { camera, opening, response, sampling } from './glsl'
 import { traversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -336,6 +336,9 @@ vec3 fogLight(vec3 ray){
   vec3 open=min(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.).rgb)),vec3(4.));
   return mix(open,painted,smoothstep(4.,20.,airMass.z));
 }
+float brightness(vec3 d){
+  return luminance(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.5).rgb)));
+}
 // Kilometres of ground air on the way.
 float airPath(vec3 P,vec3 eye){
   float km=length(P-eye)*.001;
@@ -405,6 +408,7 @@ void main(){
   // and leave the surface behind them in the other three.
   float far=texelFetch(depthMap,q,0).r,depth=metres(far);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
+  vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
@@ -440,6 +444,15 @@ void main(){
     if(gap<least){least=gap;nb=bb;nm=mm;}
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
+  // The paths are few and shared between neighbours, which wears the relief of
+  // the ground away. What the sky and the land send to this very slope, against
+  // the plain one below it, brings part of it back. Far away the steps of the
+  // depth are larger than a pixel, and the plain slope is no longer known.
+  if(kind==1&&!aboard(code)&&skyMips>0.&&depth<2500.){
+    if(dot(plain,V)<0.)plain=-plain;
+    float gain=(brightness(N)+.02)/(brightness(plain)+.02);
+    if(dot(plain,N)>.3)b.rgb*=mix(clamp(pow(gain,.9),.42,1.9),1.,smoothstep(1000.,2500.,depth));
+  }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
   float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
@@ -636,6 +649,7 @@ export const filmShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
+  opening +
   String.raw`
 uniform sampler2D source,glow;
 uniform vec2 pitch;
@@ -652,7 +666,7 @@ void main(){
   vec3 light=unpack(e);
   light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
   vec2 c=vUV-.5;
-  light*=exposure*(1.-.34*dot(c,c));
+  light*=exposure*opened()*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.
   light*=1.+.4*exp(-luminance(light)*24.);
   vec3 shown=pack(toneCurve(light));

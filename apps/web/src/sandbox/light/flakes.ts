@@ -3,7 +3,7 @@ import type { Effect } from '@babylonjs/core/Materials/effect'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.alpha'
 import { airflowGLSL, airUniforms } from '../particles/airflow'
-import { camera, response } from './glsl'
+import { camera, opening, response } from './glsl'
 import { lampLimit } from './lamps'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { share, shells } from './swarm'
@@ -49,6 +49,7 @@ precision highp int;
 precision highp sampler2D;
 ` +
   airflowGLSL +
+  opening +
   String.raw`
 uniform mat4 view,projection,toSite,observer;
 uniform vec3 at[3];        // chart place less the run of the air, wrapped per shell
@@ -146,7 +147,7 @@ void main(){
     light+=(drop?vec3(.3):stuff.rgb)*lampColor[i]*.08*window*window/(l2+lampTo[i].w*lampTo[i].w+.01);
   }
   // Hot gas melts and dries whatever it carries off.
-  tint=vec4(light,min(drop?.42:.92,cover)*edge*blend.w*(1.-smoothstep(.2,.75,air.w)));
+  tint=vec4(light*opened(),min(drop?.42:.92,cover)*edge*blend.w*(1.-smoothstep(.2,.75,air.w)));
   stretch=tall/wide;spot=vec2(q.x,q.y*stretch);away=-c.z;
   gl_Position=projection*vec4(c,1.);
 }`
@@ -189,10 +190,10 @@ export class Flakes {
         uniformsNames: [
           'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
           'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
-          'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
+          'lampColor', 'lamps', 'clip', 'screen', 'exposure', 'open', ...airUniforms,
         ],
         uniformBuffersNames: [],
-        samplers: ['roof', 'depthMap'],
+        samplers: ['roof', 'depthMap', 'glare'],
         defines: '',
         fallbacks: null,
         onCompiled: null,
