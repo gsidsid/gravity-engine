@@ -30,7 +30,7 @@ void fleetWear(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 albedo,i
   if(lot<.5)return;
   // Bodies and loads sit behind the cab and have a history of their own.
   if(mod(lot,2.)>.5&&p.z<1.02&&p.y>1.05)lot+=113.;
-  float a=lumenHash(vec2(lot,3.1)),b=lumenHash(vec2(lot,8.7)),c=lumenHash(vec2(lot,14.3)),d=lumenHash(vec2(lot,21.9));
+  float a=lumenHash(vec2(lot,3.1)),b=lumenHash(vec2(lot,8.7)),c=lumenHash(vec2(lot,14.3)),d=lumenHash(vec2(lot,21.9)),e=lumenHash(vec2(lot,33.4));
   float seen=1.-smoothstep(.03,.4,px);
   vec3 w=abs(n);
   vec2 st=(w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy)+lot*3.7;
@@ -42,7 +42,18 @@ void fleetWear(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 albedo,i
     float vivid=smoothstep(.35,.6,1.-min(albedo.r,min(albedo.g,albedo.b))/max(.004,hue));
     vec3 coat=b<.17?vec3(.46,.44,.38):b<.33?vec3(.33,.17,.025):b<.47?vec3(.045,.085,.12):b<.6?vec3(.21,.23,.23):b<.72?vec3(.075,.1,.06):b<.84?vec3(.24,.045,.022):vec3(.36,.12,.02);
     albedo=mix(albedo,coat*clamp(g/.09,.6,1.5),vivid*step(.38,a)*.94);
-    albedo*=.92+.5*c;
+    // Service fleets are painted to be seen: whole cabs in white, red, blue or
+    // yellow over a dark frame. The rest stay in their dark works finish.
+    float body=smoothstep(.92,1.,p.y)*(1.-vivid)*step(.15,e);
+    vec3 whole=e<.56?vec3(.56,.55,.51):e<.67?vec3(.3,.022,.017):e<.78?vec3(.025,.062,.2):e<.9?vec3(.5,.27,.025):vec3(.27,.3,.29);
+    albedo=mix(albedo,whole*clamp(.72+g*2.6,.72,1.12),body);
+    albedo*=.92+.5*c*(1.-.7*body);
+    // Hazard bands across the faces that meet other traffic.
+    float band=step(.72,w.z)*step(.3,p.y)*(1.-step(.92,p.y))*step(.3,b);
+    float lean=(abs(p.x)+p.y)/.26,edge=clamp(px/.13,.02,1.);
+    float bar=smoothstep(.5-edge*.5,.5+edge*.5,abs(fract(lean)*2.-1.));
+    bar=mix(bar,.5,smoothstep(.5,1.5,px/.13));
+    albedo=mix(albedo,mix(vec3(.022),b<.65?vec3(.5,.24,.012):vec3(.42,.03,.02),bar),band*.92);
     // Sun on the roof takes the colour and the gloss.
     float fade=(.2+.8*max(0.,n.y))*d*(.5+cloudy(st*.7));
     albedo=mix(albedo,vec3(dot(albedo,vec3(.3,.6,.1)))*1.15+.01,.35*fade);
