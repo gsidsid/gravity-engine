@@ -516,8 +516,9 @@ export function* stands(
       // Grown trees bring their own roots.
       brush[3](hire ? [] : [floor.roots])
       brush[4]([floor.debris])
-      brush[5]([floor.heath])
-      brush[6]([floor.shoots])
+      // Grown bushes and herbs stand there instead.
+      brush[5](shelf ? [] : [floor.heath])
+      brush[6](shelf ? [] : [floor.shoots])
     }
     focus.set(a, b, maskExtent, 1)
     shadows.update(traces)

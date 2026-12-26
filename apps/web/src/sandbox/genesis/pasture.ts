@@ -41,6 +41,8 @@ export type Order = {
   i: number
   j: number
   level: number
+  /** For what lies on it: kind and share of the trees around, in pairs. */
+  trees?: number[]
   /** (steps + 1)² samples of `channels` numbers. */
   ground: Float32Array
 }
@@ -193,7 +195,12 @@ export function sow(o: Order): Plot {
 
 /** Fallen leaves, twigs, clods and low herbs of a plot. */
 export function strew(o: Omit<Order, 'level'>): Strewn {
-  const { key, turf, from } = flora(o.world)
+  const { key, turf, from: usual } = flora(o.world)
+  const kinds: number[] = []
+  for (let k = 0; k < (o.trees?.length ?? 0); k += 2) kinds.push(k)
+  const from = kinds.length
+    ? kinds.map((k) => ({ ...natives[o.trees![k]], share: o.trees![k + 1] }))
+    : usual
   const x0 = o.i * span,
     z0 = o.j * span
   const { land } = field(key, o.ground, x0, z0, span, steps)
@@ -207,6 +214,7 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
     indices: number[]
     tones: number[]
     kinds: number[]
+    cuts?: number[]
   }[] = [
     litter.clods(key, land, flat, ...grid(litter.clump), () => smallest.clods),
     sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
@@ -222,6 +230,7 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
       span,
       () => smallest.leaves,
       0.016,
+      true,
     )
     const low = (x: number, z: number) => litter.rests(bed, x, z)
     parts.push(
@@ -253,6 +262,12 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
         u8[q + 12 + c] = ink(p.tones[i + c])
       }
       u8[q + 15] = p.kinds[i / 3] ? 255 : 0
+      if (p.cuts) {
+        // Its kind and one, place on the leaf, and what is its own.
+        i8[q + 11] = 1 + (kinds.length ? o.trees![2 * p.cuts[i]] : p.cuts[i])
+        u8[q + 6] = p.cuts[i + 1]
+        u8[q + 7] = p.cuts[i + 2]
+      }
     }
   }
   return { id: o.id, mesh, indices }

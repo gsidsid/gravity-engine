@@ -113,7 +113,7 @@ export function nursery(data: LandData, company?: Company) {
         const richness =
           (theme === 'meadow' ? 1 : dry ? 0.16 : 0.41) *
           clamp(2.8 * meadow + 0.47 * woods + 0.62 * steppe)
-        const clusters = Math.floor(rand() + richness * (company ? 1.5 : 5.93) * blossom * density)
+        const clusters = Math.floor(rand() + richness * (company ? 2.8 : 5.93) * blossom * density)
         for (let l = 0; l < clusters; l++) {
           const east = a + (rand() - 0.5) * 2.5,
             south = b + (rand() - 0.5) * 3.1

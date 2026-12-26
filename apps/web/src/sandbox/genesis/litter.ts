@@ -22,7 +22,7 @@ import {
 } from './exact.ts'
 import type { Genome } from './genome.ts'
 import { palette } from './grow.ts'
-import { blade, lay, type Mesh as Sheet } from './leaf.ts'
+import { blade, lay, outline, type Mesh as Sheet } from './leaf.ts'
 import type { Land, Leaf, Spot, Surface } from './sward.ts'
 import type { Tone } from './world.ts'
 
@@ -203,7 +203,14 @@ export function rests(b: Bed, x: number, z: number) {
   )
 }
 
-export type Piece = Sheet & { along: number[]; tones: number[]; kinds: number[] }
+export type Piece = Sheet & {
+  along: number[]
+  tones: number[]
+  kinds: number[]
+  /** Only from `leaves` with `plates`, three numbers a vertex: which shedder,
+   * place on the leaf (60 t × 4 + side) and what tells it from others, 0 to 255. */
+  cuts?: number[]
+}
 export const piece = (): Piece => ({
   positions: [],
   normals: [],
@@ -232,12 +239,18 @@ export function leaves(
   span: number,
   fine: (x: number, z: number) => number,
   cell = 0.004,
+  /** Lay plates for a shader that cuts the outline of each leaf. */
+  plates = false,
 ): { sheet: Piece; bed: Bed; count: number } {
   const k0 = child(key, 41)
   const long = reach(from),
     margin = Math.ceil(((layers + 1) * long) / cell) * cell
   const ground = bed(x0 - margin, z0 - margin, span + 2 * margin, cell, floor)
   const out = piece()
+  if (plates) out.cuts = []
+  // Large leaves cover the ground sooner.
+  const size = from.reduce((s, f) => s + f.share * f.genome.leaf_m ** 2 * outline(f.genome)[0], 0) / from.reduce((s, f) => s + f.share, 1e-9)
+  const fewer = plates ? clamp(0.0017 / Math.max(size, 1e-6), 0.2, 1.6) : 1
   // On a coarse bed a few points of a leaf touch every square below it.
   const coarse = cell >= 0.012
   const dyes = new Map(from.map((f) => [f, palette(f.genome, child(f.key, 12))]))
@@ -261,7 +274,7 @@ export function leaves(
           clamp(0.45 + 1.5 * fractal(child(key, 42), cx / 0.6, 0.1, cz / 0.6, 3)) *
           (1 - 0.7 * s.worn) *
           (1 - rise(s.slope, 0.6, 1.4))
-        const many = s.shed * 3 * mix(0.12, 1.2, drift)
+        const many = s.shed * 3 * mix(0.12, 1.2, drift) * fewer
         const n = Math.floor(many + draw(k, 0))
         for (let m = 0; m < n; m++) {
           const q = child(k, 20 + m)
@@ -338,13 +351,29 @@ export function leaves(
           if (!seen) continue
           if (rows < b.teeth * 3) b.bite = 0
           const one: Piece = piece()
-          lay(one, b, foot0, along, face, length, rows, 1, f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
+          // What lies on top still curls, what is below has been pressed flat.
+          const bends = plates ? (l < 2 ? 1 : crisp > 0.35 ? 3 : 2) : rows
+          if (plates) {
+            b.plate = 1.2 * outline(g)[0]
+            b.heart = 0
+          }
+          lay(one, b, foot0, along, face, length, bends, 1, f0 < 0.0012 ? 3 : f0 < 0.004 ? 2 : 1)
           const h = one.positions
           for (let v = 0; v < h.length; v += 3)
             h[v + 1] = Math.max(h[v + 1] + lift, rests(ground, h[v], h[v + 2]) + 0.0003)
           count++
           const inks = dyes.get(f)!
-          tint(one, dyeOf(inks.old, inks.leaf, old, over, q, s), out)
+          const dye = dyeOf(inks.old, inks.leaf, old, over, q, s)
+          if (!plates) tint(one, dye, out)
+          else {
+            // One tone for a leaf, darker below others. The shader adds veins.
+            const mean = dye(0.5, 0.45, x, z).map((v) => v * (0.73 + 0.11 * l)) as P
+            const who = from.indexOf(f),
+              own = Math.floor(256 * draw(q, 40))
+            for (let v = 0; v < h.length / 3; v++)
+              out.cuts!.push(who, 4 * Math.round((60 * Math.floor(v / 3)) / bends) + (v % 3), own)
+            tint(one, () => mean, out)
+          }
           // The stalk.
           if (f0 < 0.002 && draw(q, 14) < 0.7) {
             const r = 0.0007

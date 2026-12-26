@@ -37,7 +37,8 @@ import {
   type Plot,
   type Strewn,
 } from './pasture'
-import { grown, natives } from './natives'
+import { bladesGLSL } from './kinds'
+import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
 
 // Grass and litter around the camera. A worker sows square plots, one mesh
@@ -188,9 +189,12 @@ void main(){
 `
 const stillVertex =
   shared +
+  bladesGLSL +
   String.raw`
 attribute vec3 place;
 attribute vec4 facing,ink;
+attribute vec2 trim;
+flat varying vec4 leafCut;varying vec3 leafAt;
 varying vec3 normalAt,tone;
 varying vec4 state;
 ` +
@@ -204,6 +208,10 @@ void main(){
   p.y+=up;
   lit(p,lie.yz);
   normalAt=facing.xyz;tone=ink.rgb*ink.rgb;
+  int whose=int(facing.w*127.+.5);
+  leafCut=whose>0?kindBlade[whose-1]:vec4(0.);
+  float spot=floor(trim.x*255.+.5),row=floor(spot*.25);
+  leafAt=vec3(row/60.,(spot-4.*row-1.)*1.2*leafCut.x,trim.y);
   float open=smoothstep(-.02,.1,up);
   state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a,length(cameraPosition-p-site));
   gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
@@ -212,15 +220,31 @@ void main(){
 const stillFragment =
   air +
   surface +
+  bladesGLSL +
   String.raw`
 uniform vec4 prevailing;
+flat varying vec4 leafCut;varying vec3 leafAt;
 varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
   float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
   if(grain<smoothstep(${f(litterReach - 1)},${f(litterReach)},state.w))discard;
   gN=normalize(normalAt);
-  gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
+  gTone=tone;
+  if(leafCut.x>0.){
+    // Stalk, blade, veins and what beetles have eaten, from its genes.
+    vec4 r=fract(leafAt.z*vec4(255.,97.3,43.7,161.9)*.618);
+    float w=abs(leafAt.y),side=leafAt.y>0.?1.:-1.,u=(leafAt.x-.13)/.87;
+    float fine=max(fwidth(leafAt.y),1e-4),half_=u>0.?max(bladeHalf(u,side,leafCut,r),.012):.012;
+    vec2 hole=vec2(u-.2-.6*r.y,leafAt.y-leafCut.x*(r.z-.5));
+    float cover=sat(.5+(half_-w)/fine);
+    if(r.w>.72)cover=min(cover,sat(.5+(length(hole)-.03-.07*r.x)/fine));
+    if(cover<=.04+.92*fract(grain+.37))discard;
+    float near=1.-smoothstep(.02,.12,fine);
+    float rib=1.-smoothstep(.008,.03,w),vein=.5+.5*cos((u-w*.75)*44.);
+    gTone*=1.+near*(.35*rib+.16*(vein-.5)-.3*smoothstep(.55,1.,w/half_)*r.x);
+  }
+  gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
   grow();gl_FragColor=vec4(0.);
 }
 `
@@ -276,8 +300,6 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 }
 `
 
-
-/** What it is like at a place, from the survey of the land. */
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
 export function feet(woods: readonly { trees: Float32Array }[]) {
@@ -311,6 +333,44 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
   }
 }
 
+/** Which trees drop their leaves on a place: kind and share, in pairs. */
+export function shedders(woods: readonly { trees: Float32Array }[]) {
+  const side = 16,
+    cells = new Map<number, number[]>()
+  const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
+  for (const { trees } of woods)
+    for (let k = 0; k < trees.length; k += 8) {
+      const kind = trees[k + 7],
+        tall = trees[k + 3]
+      const { tree, leaf } = natives[kind]
+      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
+      const held = cells.get(key)
+      if (held) held.push(trees[k], trees[k + 2], tall, kind)
+      else cells.set(key, [trees[k], trees[k + 2], tall, kind])
+    }
+  return (x: number, z: number) => {
+    const i = Math.floor(x / side),
+      j = Math.floor(z / side)
+    const sum = new Map<number, number>()
+    let all = 0
+    for (let b = j - 1; b <= j + 1; b++)
+      for (let a = i - 1; a <= i + 1; a++) {
+        const held = cells.get(cell(a, b)) ?? []
+        for (let k = 0; k < held.length; k += 4) {
+          // The wind carries them about as far as the tree is tall.
+          const off = Math.hypot(held[k] - x, held[k + 1] - z) / Math.min(side, 3 + held[k + 2])
+          if (off >= 1) continue
+          const share = held[k + 2] * (1 - off) ** 2
+          sum.set(held[k + 3], (sum.get(held[k + 3]) ?? 0) + share)
+          all += share
+        }
+      }
+    return [...sum].flatMap(([kind, share]) => [kind, share / all])
+  }
+}
+
+/** What it is like at a place, from the survey of the land. */
 export function habitat(
   data: LandData,
   climate: Float32Array,
@@ -406,6 +466,7 @@ export function lawn(
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods))
+  const trees = shedders(woods)
   const world = data.seed >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
@@ -462,7 +523,7 @@ export function lawn(
       true,
     ).setFloat('sown', shareAt(l.from)),
   )
-  const litter = make('Litter', stillVertex, stillFragment, ['place', 'facing', 'ink'], false)
+  const litter = make('Litter', stillVertex, stillFragment, ['place', 'facing', 'ink', 'trim'], false)
   const materials = [...bladed, litter]
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
@@ -674,6 +735,7 @@ export function lawn(
       part('place', 0, 3, VertexBuffer.UNSIGNED_SHORT, true)
       part('facing', 8, 4, VertexBuffer.BYTE, true)
       part('ink', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+      part('trim', 6, 2, VertexBuffer.UNSIGNED_BYTE, true)
       shape.setIndices(strewn.indices, n)
       shape.applyToMesh(mesh)
       // Babylon only makes this by itself for meshes that have positions.
@@ -733,7 +795,7 @@ export function lawn(
                 const id = turn++
                 const ground = sample(i * span, j * span, span)
                 ask(
-                  { strew: { id, world, i, j, ground } },
+                  { strew: { id, world, i, j, ground, trees: trees((i + 0.5) * span, (j + 0.5) * span) } },
                   id,
                   ({ strewn }) => plots.get(key) === held && litters(held, strewn!),
                 )
