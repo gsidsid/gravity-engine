@@ -1,5 +1,6 @@
 // node --test apps/web/scripts/forest-checks.mjs
 import assert from 'node:assert/strict'
+import { grown, natives } from '../src/sandbox/genesis/natives.ts'
 import test from 'node:test'
 import { crownSize, crownSpan, crownProjection, opacity } from '../src/sandbox/land/crownLight.ts'
 import { scatter, understory } from '../src/sandbox/land/scatter.ts'
@@ -287,8 +288,10 @@ test('young trees follow established groves without leaving their own surveyed f
   const grow = () => scatter(data, climate).patches.flatMap((p) => records(p.trees))
   const grove = grow()
   assert.deepEqual(grove, grow())
-  const adults = grove.filter((t) => t[7] < 4 && t[3] > 9)
-  const young = grove.filter((t) => t[7] < 3 && t[3] < 3.18)
+  // Species 3 seeds itself among the others, so it says nothing about them.
+  const tree = (t) => t[7] < 3 || (t[7] >= grown && natives[t[7]].tree)
+  const adults = grove.filter((t) => (tree(t) || t[7] === 3) && t[3] > 9)
+  const young = grove.filter((t) => tree(t) && t[3] < 3.18)
   assert.ok(adults.length > 170 && young.length > 7)
   const map = { east: axis, south: axis, vertices }
   for (const [x, h, z] of young) {

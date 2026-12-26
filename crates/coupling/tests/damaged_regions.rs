@@ -209,3 +209,57 @@ fn a_new_region_with_damage_computes_what_the_whole_world_would_have() {
         assert_eq!(a.ship(id), b.ship(id));
     }
 }
+
+/// From a region straight into another new one, and only then does anything break.
+#[test]
+fn a_third_region_can_break_ships() {
+    let start = two_fights(100.);
+    let [_, near] = send(start, |_| vec![1, 2], &two_fights(0.), false);
+    let near = run(near, 3);
+    let left = near.now;
+    let leave = Input::Depart {
+        passage: "q".into(),
+        target: "u".into(),
+        ids: vec![1, 2],
+        guide: false,
+    };
+    let (near, cargo) = step(&near, &[leave]);
+    let model = near
+        .model
+        .region(left, &[])
+        .or_else(|_| two_fights(0.).model.region(left, &[3]));
+    let mut far = Domain::new(left, 60, model.unwrap()).unwrap();
+    far.epoch_us = left;
+    let enter = Input::Arrive {
+        passage: "q".into(),
+        cargo: cargo[0].clone(),
+    };
+    let mut far = far.compute(&[enter]).unwrap().next;
+    for tick in 0..4_000 {
+        far = far
+            .propose(&[])
+            .unwrap_or_else(|e| panic!("tick {tick}: {e}"))
+            .0;
+        if !numbers(&far).is_empty() {
+            return;
+        }
+    }
+    panic!("nothing broke");
+}
+/// Break up, go away and come back several times: nothing is lost or counted twice.
+#[test]
+fn many_journeys_keep_the_books() {
+    let start = two_fights(100.);
+    let all = books(&[&start]);
+    let mut sky = until_broken(start, &BTreeSet::new());
+    for round in 0..4 {
+        let [rest, near] = send(sky, |_| vec![1, 2], &two_fights(0.), false);
+        balanced(books(&[&rest, &near]), all);
+        let near = run(near, 40 + 17 * round);
+        let [near, back] = send(near, |w| w.model.members(), &run(rest, 25), true);
+        assert!(near.model.members().is_empty());
+        balanced(books(&[&back]), all);
+        sky = run(back, 30);
+        sky.validate().unwrap();
+    }
+}
