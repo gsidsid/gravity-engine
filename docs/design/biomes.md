@@ -70,8 +70,8 @@ The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the sa
 | Sand sea | 6% | Dry provinces with sand | Dunes, ripples | None on dunes | Blown sand, dust haze |
 | Clay pan | 3% | Lowest ground of dry plains | Cracked clay, level to 1 in 200 | None | Dust haze |
 | Red beds | 1% | Dry provinces with layered rock | Red ledges and scree | Nearly none | Dust |
-| Lava field | LL | On and between volcanoes | Ropy or blocky basalt, lava tubes, columns in walls | None until rain has made soil, sooner where it is warm and wet | As around it |
-| Ash field | AA | Cinder cones, plains around stiff volcanoes | Black ash and cinders, red where they fell hot | Single pioneers | As around it |
+| Lava field | 1% | On and between volcanoes | Ropy or blocky basalt, lava tubes, columns in walls | None until rain has made soil, sooner where it is warm and wet | As around it |
+| Ash field | <1% | Cinder cones, plains around stiff volcanoes | Black ash and cinders, red where they fell hot | Single pioneers | As around it |
 | Alpine meadow, rock, scree | 7% | High or steep | Bare rock, fallen rock | Cushions and grass on ledges | Follows height |
 | Beach | 1% | Within 6 m of the sea | Sand | None below the storm line | As around it |
 

@@ -472,7 +472,10 @@ impl Planet {
     pub fn plain_m(&self, direction: Vec3) -> f64 {
         let (base, shelf) = self.level(direction);
         let shape = self.spec.landform;
-        self.spec.relief_m * shape.map_or(base, |s| self.footing(base, shelf, s))
+        self.spec.relief_m
+            * shape.map_or(base, |s| {
+                self.footing(base, shelf, self.fire(direction).swell, s)
+            })
     }
     fn shelf(&self, n: Vec3) -> f64 {
         let land = &self.land;
