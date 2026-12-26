@@ -10,8 +10,10 @@ uniform vec4 glimpse;
 vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
   vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
-  // Stored as the film would show it, like the sky beside it.
-  light=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
+  // Stored as skyward() in passes.ts reads it: the film's curve for the
+  // brightest channel, which carries the others along and keeps the hue.
+  float m=max(light.r,max(light.g,light.b))+1e-5;
+  light*=(2.51*m+.03)/(m*(2.43*m+.59)+.14);
   return vec4(haze(pow(light,vec3(1./2.2))),1.);
 }
 `
