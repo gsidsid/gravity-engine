@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
@@ -29,7 +29,6 @@ function nameOf(q:SurveyRequest){
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'gravel':return pieceName(world,'gravel',q.x,q.z)
-   case 'atlas':return pieceName(world,'atlas',q.width)
    case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
  }
 }
@@ -77,17 +76,29 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
  if(plan)lay_roads(key,plan)
  settle()
 }
+/** What is made here, one piece after another. Several jobs wait in this worker,
+ * and each pauses to be kept. Without this line the next one would start in that
+ * pause, and all of them would be sent only when the last is done. */
+let line=Promise.resolve()
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
+ let name:string|undefined
  try{
-    goTo(q.world)
-    if(q.kind==='roads'){await pave(q.world,q.plan);return}
-    const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
+    if(q.kind==='roads'){goTo(q.world);await pave(q.world,q.plan);return}
+    name=nameOf(q)
+    const known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
       if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
+ }catch(error){send({kind:'failure',message:String(error)});return}
+ const task=q
+ line=line.then(()=>make(task,name))
+}
+async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
+ try{
+    goTo(q.world)
     // These two need no engine.
     if(q.kind==='paint'){
       const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
@@ -109,9 +120,6 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const data=unpack(packed,parts>1?q:undefined)
       if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
-    }else if(q.kind==='atlas'){
-      const pixels=atlas(key,q.width)
-      await send({kind:q.kind,pixels,width:q.width},[pixels.buffer],name)
     }else if(q.kind==='seat'){
       const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
       await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)

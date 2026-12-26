@@ -212,6 +212,14 @@ impl Planet {
         })
     }
 
+    /// Cloud over a place that turns with the planet, how heaped it is, and high
+    /// ice, each from 0 to 1. This is the weather without its storms, which cost
+    /// a thousand times more to find.
+    pub fn overcast(&self, direction: Vec3, at_us: i64) -> Result<[f64; 3], String> {
+        let r = self.regime(direction, &self.climate_at(direction)?, at_us)?;
+        Ok([r.cloud, r.convection, r.cirrus])
+    }
+
     /// Odds of each kind of storm where and when one could be born. They follow
     /// from warmth, water, wind and loose ground, by the table of the planet.
     pub(super) fn chances(&self, origin: Vec3, born: i64) -> Result<Odds, String> {
