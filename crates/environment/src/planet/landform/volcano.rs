@@ -9,6 +9,7 @@
 //! in, often more than once.
 //!
 //! Lengths are kept and not gravity itself. `Volcanoes::of` works them out.
+use super::super::{fade, fire::Fire};
 use super::{Grad, Nature, V, add, cross, dot, hash, mix, mul, noise, ramp, shown, spread};
 use serde::{Deserialize, Serialize};
 
@@ -161,6 +162,20 @@ fn from(p: Place, c: [f64; 2]) -> Place {
     [p[0].shift(-c[0]), p[1].shift(-c[1])]
 }
 
+/// What a cinder cone is made of at `t` foot radii.
+fn cinders(m: &Mount, t: f64) -> Crust {
+    let age = m.age.unwrap_or(0.5);
+    let hot = part(m.seed, 70);
+    Crust {
+        lava: 1.,
+        age,
+        rough: 0.8,
+        ash: 1.,
+        red: fade((0.25 + 0.5 * hot - t) / 0.3) * fade((hot - 0.2) / 0.3),
+        heat: fade((0.12 - age) / 0.1) * fade((0.3 - t) / 0.12),
+    }
+}
+
 /// One mountain.
 struct Mount {
     seed: u32,
@@ -174,6 +189,10 @@ struct Mount {
     cinder: bool,
     /// Distance from the summit to a cliff around the foot, or zero.
     cliff: f64,
+    /// Stiffness of its own lava, as in `Volcanoes`.
+    stiff: f64,
+    /// 0 is fresh and 1 long dead, where the world says so.
+    age: Option<f64>,
 }
 
 impl Mount {
@@ -188,6 +207,8 @@ impl Mount {
             dome: false,
             cinder: true,
             cliff: 0.,
+            stiff: 0.,
+            age: None,
         }
     }
     /// The bent place, its distance from the summit, and the height there.
@@ -351,6 +372,50 @@ pub struct Raised {
     pub pile: Grad,
     /// 1 on a spur or rim, -1 in a gully or on the floor of a pit.
     pub crest: f64,
+    pub crust: Crust,
+}
+
+/// What lies on top where a volcano has been at work. All are 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Crust {
+    /// Share of the ground that lava or cinders made.
+    pub lava: f64,
+    /// Years that rain and roots had: 0 is black and bare, 1 is soil.
+    pub age: f64,
+    /// Smooth and ropy, or broken into blocks.
+    pub rough: f64,
+    /// Loose cinders and ash on top of the rock.
+    pub ash: f64,
+    /// Cinders that rusted while they were hot.
+    pub red: f64,
+    /// Steam comes out of the ground and leaves sulfur.
+    pub heat: f64,
+}
+
+impl Crust {
+    /// What is left of it where people built.
+    pub fn fade(self, k: f64) -> Self {
+        Self {
+            lava: self.lava * k,
+            ..self
+        }
+    }
+    /// The same ground with `share` of it under something newer. What it is
+    /// like counts by how much of the ground it is.
+    pub fn under(self, top: Self, share: f64) -> Self {
+        let new = share * top.lava;
+        let lava = self.lava * (1. - share) + new;
+        let part = if lava > 0. { new / lava } else { 0. };
+        let to = |f: fn(&Self) -> f64| between(f(&self), f(&top), part);
+        Self {
+            lava,
+            age: to(|c| c.age),
+            rough: to(|c| c.rough),
+            ash: to(|c| c.ash),
+            red: to(|c| c.red),
+            heat: to(|c| c.heat),
+        }
+    }
 }
 
 impl Raised {
@@ -378,6 +443,9 @@ struct Work {
     /// Depth of its shallowest pit.
     deep: f64,
     crest: f64,
+    crust: Crust,
+    /// How much of the ground here shows it.
+    on: f64,
 }
 
 impl Volcanoes {
@@ -463,9 +531,21 @@ impl Volcanoes {
     }
 
     /// What volcanoes do at a place on the sphere.
-    pub fn raise(&self, seed: u32, radius_m: f64, field: V, spacing: f64) -> Raised {
+    /// `fire` says where a globe has them, for any place on it.
+    pub fn raise(
+        &self,
+        seed: u32,
+        radius_m: f64,
+        field: V,
+        spacing: f64,
+        fire: Option<&dyn Fn(V) -> Fire>,
+    ) -> Raised {
+        if fire.is_some_and(|f| !f(field).near) {
+            return Raised::default();
+        }
         let mut out = Grad::default();
         let mut crest = 0.;
+        let mut crust = Crust::default();
         let mut whole = Grad::default();
         let mut found = Vec::new();
         let away = dot(field, field).sqrt() - radius_m;
@@ -498,7 +578,16 @@ impl Volcanoes {
                 }
                 let d = add(field, mul(on, -1.));
                 let foot = 0.5 * size * (0.55 + 0.45 * part(h, 1));
-                if dot(d, d) >= REACH * REACH * foot * foot || !self.erupts(seed, on, cell, h) {
+                if dot(d, d) >= REACH * REACH * foot * foot {
+                    continue;
+                }
+                // Whether it stands is asked at its middle, so none is cut off.
+                let own = fire.map(|f| f(on));
+                let stands = match own {
+                    Some(f) => self.wakes(seed, on, cell, h, f),
+                    None => self.erupts(seed, on, cell, h),
+                };
+                if !stands {
                     continue;
                 }
                 // The rift runs along x.
@@ -508,7 +597,7 @@ impl Volcanoes {
                 let x = mul(side, 1. / dot(side, side).sqrt().max(1e-9));
                 let y = cross(n, x);
                 let p = [x, y].map(|g| Grad { v: dot(d, g), g });
-                let m = self.mount(h, foot);
+                let m = self.mount(h, foot, own);
                 let (t, pile) = m.stand(p);
                 whole = whole.plus(pile.scale(seen));
                 found.push((m, p, t, pile, seen));
@@ -530,6 +619,7 @@ impl Volcanoes {
                 *part = part.scale(*seen);
             }
             crest += w.crest * seen;
+            crust = crust.under(w.crust, w.on * seen);
             done.push(w);
         }
         let mut cut = level(0.);
@@ -558,7 +648,29 @@ impl Volcanoes {
             height: out.plus(cut),
             pile: whole,
             crest: crest.clamp(-1., 1.),
+            crust,
         }
+    }
+
+    /// Whether one stands in a cell of a globe, where `share` of them wake.
+    fn wakes(&self, seed: u32, on: V, cell: f64, h: u32, fire: Fire) -> bool {
+        if fire.share <= 0. {
+            return false;
+        }
+        let size = cell * FILL;
+        // Runny lava builds few and wide mountains, stiff lava more and smaller
+        // ones. Cinder cones stand in fields.
+        let chance = if size > 0.6 * self.largest_m {
+            between(0.2, 1., fire.runny)
+        } else if size > 0.3 * self.largest_m {
+            0.7
+        } else if size > 1.6 * self.cinder_m {
+            0.22
+        } else {
+            let at = noise(seed ^ mix(0x4a3e), mul(on, 1. / 26_000.)).v;
+            0.02 + 0.5 * ramp(at, 0.02, 0.35)
+        };
+        part(h, 2) < fire.share * chance
     }
 
     /// Volcanoes stand in chains and swarms and not evenly over a world.
@@ -588,12 +700,18 @@ impl Volcanoes {
                 && draw < chance(swarm, 1. - ramp(at(0, 7.3).abs(), 0.03, 0.2))
     }
 
-    fn mount(&self, seed: u32, foot: f64) -> Mount {
+    fn mount(&self, seed: u32, foot: f64, fire: Option<Fire>) -> Mount {
         let draw = |k: u32| part(seed, 16 + k);
         if 2. * foot < self.cinder_m {
-            return Mount::cinder(seed, foot / 1.15);
+            return Mount {
+                age: fire.map(|f| (f.age + 0.25 * (draw(7) - 0.6)).clamp(0., 1.)),
+                ..Mount::cinder(seed, foot / 1.15)
+            };
         }
-        let stiff = (self.stiff + 0.3 * (draw(0) - draw(1))).clamp(0., 1.);
+        // A hot spot melts runny basalt. Below an arc it takes up water and
+        // silica on its way and gets stiff.
+        let lava = fire.map_or(self.stiff, |f| between(self.stiff, 0.17, f.runny));
+        let stiff = (lava + 0.3 * (draw(0) - draw(1))).clamp(0., 1.);
         let dome = stiff > 0.72;
         let steep = ramp(stiff, 0.2, 0.45);
         let ratio = if dome {
@@ -620,6 +738,8 @@ impl Volcanoes {
             } else {
                 0.
             },
+            stiff: lava,
+            age: fire.map(|f| (f.age + 0.35 * (draw(7) - 0.5)).clamp(0., 1.)),
         }
     }
 
@@ -637,6 +757,8 @@ impl Volcanoes {
         if m.cinder {
             return Work {
                 body: self.cinder(m, p, t, pile, spacing),
+                crust: cinders(m, t.v),
+                on: fade((1.12 - t.v) / 0.2),
                 ..Work::default()
             };
         }
@@ -646,6 +768,20 @@ impl Volcanoes {
         let left = m.left(q, t);
         let mut h = pile.times(left);
         let mut fresh = level(0.);
+        let age = m.age.unwrap_or(0.5);
+        let mut crust = Crust {
+            lava: 1.,
+            // Between its flows the ground is older.
+            age: (age + 0.25).min(1.),
+            rough: if m.dome { 1. } else { 0.45 },
+            // Ash falls thickest around the vent, and only stiff lava throws much.
+            ash: if m.dome {
+                0.
+            } else {
+                m.steep * fade((0.95 - t.v) / 0.5)
+            },
+            ..Crust::default()
+        };
         let mut crest = 0.;
         if h.v > 0. && !m.dome && own.v > 0. {
             let (cut, side) = self.streams(m, q, t, spacing);
@@ -653,12 +789,35 @@ impl Volcanoes {
             crest += side * own.v * left.v;
         }
         if own.v > 0. && !m.dome {
-            let (lava, cover) = self.flows(m, p, t, spacing);
+            let (lava, cover, top) = self.flows(m, p, t, spacing, crust);
+            crust = top;
             h = h.plus(lava.times(own));
             fresh = cover;
+            if m.age.is_some() {
+                let (tube, open) = self.tubes(m, p, spacing);
+                h = h.plus(tube.times(own).times(left));
+                // Its roof lies in blocks on the floor.
+                crust.rough = between(crust.rough, 0.9, open);
+                crust.ash *= 1. - open;
+            }
         }
-        h = h.plus(self.vents(m, p, spacing));
+        let (cones, thrown) = self.vents(m, p, spacing);
+        h = h.plus(cones);
+        if let Some((top, share)) = thrown {
+            crust = crust.under(top, share);
+        }
         let (after, floor, deep) = self.pits(m, p, h, spacing);
+        // The last lava lies on the floor of the pit, still warm if it is young.
+        if floor.v > 0. {
+            let bed = Crust {
+                lava: 1.,
+                age,
+                rough: 0.25,
+                heat: fade((0.42 - age) / 0.25),
+                ..Crust::default()
+            };
+            crust = crust.under(bed, floor.v);
+        }
         let mut detail = minus(h, pile);
         let bare = pile.fade(0., 0.02 * m.high).times(own);
         if bare.v > 0. {
@@ -674,7 +833,63 @@ impl Volcanoes {
             crest: crest * (1. - floor.v) - floor.v,
             floor,
             deep,
+            crust,
+            on: bare.v * left.v * keep.v,
         }
+    }
+
+    /// Runny lava runs on under its own crust. When it drains it leaves a cave
+    /// below a low swell, and the roof falls in here and there: a round hole, or
+    /// a trench with walls. Gives the height and how much of it is open.
+    fn tubes(&self, m: &Mount, p: Place, spacing: f64) -> (Grad, f64) {
+        let mut out = level(0.);
+        let mut open: f64 = 0.;
+        let runny = 1. - ramp(m.stiff, 0.25, 0.4);
+        if m.foot < 1500. || runny == 0. {
+            return (out, open);
+        }
+        for tube in 0..5_u32 {
+            let salt = m.seed ^ mix(0x7b0 + tube);
+            let wide = 9. + 9. * part(salt, 1);
+            let shown = shown(2. * wide, spacing);
+            if shown == 0. {
+                continue;
+            }
+            let [x, y, _] = spread(salt);
+            let long = (x * x + y * y).sqrt().max(1e-3);
+            let (x, y) = (x / long, y / long);
+            // It winds between older flows, more the farther it gets.
+            let q = stir(salt, p, 0.23 * m.foot, 0.045 * m.foot);
+            let q = stir(salt ^ 0x11, q, 610., 105.);
+            let q = stir(salt ^ 0x12, q, 130., 14.);
+            let along = q[0].scale(x).plus(q[1].scale(y)).scale(1. / m.foot);
+            let side = q[1].scale(x).plus(q[0].scale(-y)).soft_abs(1.);
+            if along.v < 0.1 || side.v > 90. {
+                continue;
+            }
+            let end = 0.55 + 0.4 * part(salt, 2);
+            let runs = along
+                .fade(0.12, 0.2)
+                .times(along.scale(-1.).shift(end).fade(0., 0.08))
+                .scale(shown * runny);
+            let roof = side.scale(-1. / 80.).shift(1.).fade(0., 1.);
+            // Long stretches fell in at once, elsewhere there are single holes.
+            let [fell, hole] = pair(salt ^ 0x13, p, 340.);
+            let [spot, _] = pair(salt ^ 0x14, p, 62.);
+            let long = fell.fade(0.16, 0.2);
+            let single = spot.fade(0.4, 0.5).times(hole.fade(-0.05, 0.1));
+            let gone = long.plus(single).plus(long.times(single).scale(-1.));
+            // Blocks break off its edge, so no two metres of it are alike.
+            let [jag, _] = pair(salt ^ 0x15, p, 21.);
+            let gap = jag.scale(1.1).plus(side.scale(-1. / 6.));
+            let gap = gap.shift(wide / 6.).fade(0., 1.);
+            let gap = gap.times(gone);
+            let deep = 6. + 6. * part(salt, 3);
+            let cut = roof.scale(2.6).plus(gap.scale(-deep - 2.6));
+            out = out.plus(cut.times(runs));
+            open = open.max(gap.v * runs.v);
+        }
+        (out, open)
     }
 
     /// Lava is rough at every size: swells, broken crust, ridges of cinders.
@@ -691,7 +906,9 @@ impl Volcanoes {
             out = wave.shift(-0.4).times(edge).scale(tall);
         }
         let mut size = (0.06 * m.foot).min(1300.);
-        for octave in 0..7_u32 {
+        // On a globe one stands on it, among swells and cushions of a few metres.
+        let octaves = if m.age.is_some() { 9 } else { 7 };
+        for octave in 0..octaves {
             let shown = shown(size, spacing);
             if shown == 0. {
                 break;
@@ -714,7 +931,7 @@ impl Volcanoes {
     /// Water and avalanches cut the flanks into ribs, as on a folded umbrella.
     fn streams(&self, m: &Mount, q: Place, t: Grad, spacing: f64) -> (Grad, f64) {
         // Even without water, a steep pile sheds its loose cover.
-        let old = part(m.seed, 41);
+        let old = m.age.unwrap_or_else(|| part(m.seed, 41));
         let worn = self.worn.max(0.3 * m.steep) * (0.5 + 1.3 * old * old);
         let start = between(0.3, 0.05, m.steep);
         let on = t.fade(start, start + 0.25);
@@ -746,15 +963,22 @@ impl Volcanoes {
 
     /// Flows lie over one another down the fall line. Each has a steep front, and
     /// banks beside the channel that fed it.
-    fn flows(&self, m: &Mount, p: Place, t: Grad, spacing: f64) -> (Grad, Grad) {
+    fn flows(
+        &self,
+        m: &Mount,
+        p: Place,
+        t: Grad,
+        spacing: f64,
+        mut crust: Crust,
+    ) -> (Grad, Grad, Crust) {
         let mut all = level(0.);
         let mut fresh = level(0.);
         if t.v > 1.3 {
-            return (all, fresh);
+            return (all, fresh, crust);
         }
         // Lava stops where its weight no longer moves it: thin on steep ground.
         let thick = self.flow_m * (0.1 * m.foot / m.high).clamp(0.3, 3.) * (1. - 0.6 * self.worn);
-        let slim = between(0.09, 0.4, self.stiff);
+        let slim = between(0.09, 0.4, m.stiff);
         let mut cell = 0.5 * m.foot;
         // A narrow flow has no room for tall blocks.
         let mut rough = 1.;
@@ -791,7 +1015,7 @@ impl Volcanoes {
                 }
                 // Few flows get far, and stiff ones stay near the vent.
                 let r = m.far([level(centre[0]), level(centre[1])]).v;
-                let last = between(1.08, 0.75, self.stiff);
+                let last = between(1.08, 0.75, m.stiff);
                 if r > last * (0.35 + 0.65 * part(h, 0)).sqrt() {
                     continue;
                 }
@@ -830,7 +1054,7 @@ impl Volcanoes {
                 let edge = e.times(e).scale(-1.).shift(1.);
                 let bed = above(inner.scale(1. / wide).shift(-0.3));
                 let drained = minus(level(0.85), run).fade(0., 0.4);
-                let runny = 1.2 * (1. - self.stiff);
+                let runny = 1.2 * (1. - m.stiff);
                 let body = minus(edge, bed.times(drained).scale(runny));
                 let born = run.fade(0.02, 0.45);
                 let cover = edge.times(born);
@@ -841,7 +1065,21 @@ impl Volcanoes {
             }
             // Every place must stack them alike, from the oldest up.
             pile[..count].sort_unstable_by_key(|f| f.0);
-            for (_, tall, cover, body) in &pile[..count] {
+            for (h, tall, cover, body) in &pile[..count] {
+                // The later a flow, the younger. Runny lava cools as smooth
+                // skin with ropes, and breaks into blocks where it ran far.
+                let own = part(*h, 6);
+                let top = Crust {
+                    age: (m.age.unwrap_or(0.5) + 0.5 * (own - 0.6)).clamp(0., 1.),
+                    rough: if part(*h, 5) < 0.62 * (1. - m.steep) {
+                        0.05 + 0.3 * own
+                    } else {
+                        0.7 + 0.3 * own
+                    },
+                    lava: 1.,
+                    ..Crust::default()
+                };
+                crust = crust.under(top, fade(3. * cover.v) * shown);
                 // New lava hides old edges, but none that are thicker than it.
                 let k = tall / (tall + all.v.abs());
                 let hidden = Grad {
@@ -856,15 +1094,16 @@ impl Volcanoes {
             rough *= FINER;
         }
         let near = t.scale(-1.).shift(1.3).fade(0., 0.2);
-        (all.times(near), fresh.times(near))
+        (all.times(near), fresh.times(near), crust)
     }
 
     /// Small cones, and pits where the ground sank, along the rifts.
-    fn vents(&self, m: &Mount, p: Place, spacing: f64) -> Grad {
+    fn vents(&self, m: &Mount, p: Place, spacing: f64) -> (Grad, Option<(Crust, f64)>) {
         let mut out = level(0.);
+        let mut top: Option<(Crust, f64)> = None;
         let mut cell = 1.5 * self.cinder_m;
         if cell > 0.35 * m.foot || m.dome {
-            return out;
+            return (out, top);
         }
         for octave in 0..2_u32 {
             let shown = shown(0.35 * cell, spacing);
@@ -908,14 +1147,21 @@ impl Volcanoes {
                     let gone = minus(level(wide), length(d[0], d[1])).fade(0., 1.5 * deep / slope);
                     out = out.plus(gone.scale(-deep * shown));
                 } else {
-                    let small = Mount::cinder(h, foot);
+                    let small = Mount {
+                        age: m.age,
+                        ..Mount::cinder(h, foot)
+                    };
                     let ((_, t), pile) = small.stand(d);
+                    let share = fade((1.12 - t.v) / 0.2) * shown;
+                    if share > top.map_or(0., |s| s.1) {
+                        top = Some((cinders(&small, t.v), share));
+                    }
                     out = out.plus(self.cinder(&small, d, t, pile, spacing).scale(shown));
                 }
             }
             cell *= 0.45;
         }
-        out
+        (out, top)
     }
 
     /// A pile of cinders with a bowl, often broken open by its own lava.
@@ -1096,7 +1342,7 @@ mod tests {
             let at = |i: u32| {
                 let Raised {
                     height: h, crest, ..
-                } = v.raise(5, radius_m, place(radius_m, i, 2000), 8.);
+                } = v.raise(5, radius_m, place(radius_m, i, 2000), 8., None);
                 [h.v, h.g[0], h.g[1], h.g[2], crest].map(f64::to_bits)
             };
             let there: Vec<_> = (0..2000).map(at).collect();
@@ -1117,7 +1363,7 @@ mod tests {
                 let p = place(radius_m, i, 12_000);
                 let Raised {
                     height: h, crest, ..
-                } = v.raise(5, radius_m, p, 8.);
+                } = v.raise(5, radius_m, p, 8., None);
                 if h.v == 0. {
                     continue;
                 }
@@ -1127,8 +1373,11 @@ mod tests {
                 // gap between two lattice cells would show here as a cliff.
                 let side = cross(p, [0.36, 0.48, 0.8]);
                 let side = mul(side, 0.05 / dot(side, side).sqrt());
-                let a = v.raise(5, radius_m, add(p, mul(side, -1.)), 8.).height.v;
-                let b = v.raise(5, radius_m, add(p, side), 8.).height.v;
+                let a = v
+                    .raise(5, radius_m, add(p, mul(side, -1.)), 8., None)
+                    .height
+                    .v;
+                let b = v.raise(5, radius_m, add(p, side), 8., None).height.v;
                 assert!((b - a).abs() < 0.5, "{name} {p:?} {a} {b}");
                 wrong += usize::from((b - a - 2. * dot(h.g, side)).abs() > 0.1 * 0.05);
             }
@@ -1148,7 +1397,7 @@ mod tests {
     /// The summit of a high mountain. The mountains are far apart, so a climb
     /// leads from the best of a few thousand places to the top.
     fn summit(v: &Volcanoes, seed: u32, radius_m: f64) -> V {
-        let pile = |p: V| v.raise(seed, radius_m, p, 2000.).pile.v;
+        let pile = |p: V| v.raise(seed, radius_m, p, 2000., None).pile.v;
         let places = (0..4000).map(|i| place(radius_m, i, 4000));
         let (mut high, mut top) = places
             .map(|p| (pile(p), p))
@@ -1217,7 +1466,7 @@ mod tests {
         ];
         for (name, seed) in worlds.iter().flat_map(|(n, s)| s.map(|s| (*n, s))) {
             let (radius_m, v) = world(name);
-            let height = |p: V| v.raise(seed, radius_m, p, 8.).height;
+            let height = |p: V| v.raise(seed, radius_m, p, 8., None).height;
             let top = summit(&v, seed, radius_m);
             for way in 0..6 {
                 let [x, y] = super::super::turn(f64::from(way) / 12.);
@@ -1244,11 +1493,11 @@ mod tests {
             let foot = 0.36 * v.largest_m;
             // Few cones have such a pit, so look for some that do.
             let open = |seed: &u32| {
-                let m = v.mount(*seed, foot);
+                let m = v.mount(*seed, foot, None);
                 m.steep > 0.5 && !m.dome && part(m.seed, 96 + 4) < 0.15
             };
             for seed in (0..).map(mix).filter(open).take(6) {
-                let m = v.mount(seed, foot);
+                let m = v.mount(seed, foot, None);
                 let at = |x: f64, y: f64| {
                     let p = [
                         Grad {
@@ -1313,7 +1562,7 @@ mod tests {
         ];
         for (name, seed, p) in places {
             let (radius_m, v) = world(name);
-            let height = |p: V| v.raise(seed, radius_m, p, 8.).height;
+            let height = |p: V| v.raise(seed, radius_m, p, 8., None).height;
             let east = cross(p, [0.36, 0.48, 0.8]);
             let east = mul(east, 1. / dot(east, east).sqrt());
             let north = mul(cross(p, east), 1. / radius_m);
@@ -1333,7 +1582,7 @@ mod tests {
         let deep = Raised {
             height: pile,
             pile,
-            crest: 0.,
+            ..Raised::default()
         };
         let deep = deep.bury(hill, 1000.);
         assert!((3000.0..3030.).contains(&deep.v) && deep.slope() < 0.02);
@@ -1363,7 +1612,7 @@ mod tests {
             for j in 0..40 {
                 let Raised {
                     height: h, crest, ..
-                } = v.raise(i, radius_m, place(radius_m, j, 40), 8.);
+                } = v.raise(i, radius_m, place(radius_m, j, 40), 8., None);
                 assert!(h.v.abs() < 3. * v.height_m + 5. * v.flow_m, "{v:?} {h:?}");
                 assert!(h.slope().is_finite() && crest.abs() <= 1.);
             }
@@ -1394,7 +1643,7 @@ mod tests {
         for i in 0..2000 {
             let Raised {
                 height: h, crest, ..
-            } = none.raise(5, radius_m, place(radius_m, i, 2000), 8.);
+            } = none.raise(5, radius_m, place(radius_m, i, 2000), 8., None);
             assert_eq!((h.v, h.g, crest), (0., [0.; 3], 0.));
         }
     }
@@ -1407,11 +1656,11 @@ mod tests {
                 let p = place(radius_m, i, 1500);
                 let Raised {
                     height: h, crest, ..
-                } = v.raise(5, radius_m, p, v.largest_m);
+                } = v.raise(5, radius_m, p, v.largest_m, None);
                 assert_eq!((h.v, crest), (0., 0.));
                 // Nothing pops in: a little more detail changes little.
-                let near = v.raise(5, radius_m, p, 300.).height.v;
-                let next = v.raise(5, radius_m, p, 301.).height.v;
+                let near = v.raise(5, radius_m, p, 300., None).height.v;
+                let next = v.raise(5, radius_m, p, 301., None).height.v;
                 assert!(
                     (near - next).abs() < 0.03 * v.height_m,
                     "{name} {near} {next}"

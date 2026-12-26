@@ -11,8 +11,9 @@ A biome is a result, not a setting. The recipe makes the climate, the climate an
 1. **Warmth** falls from the equator to the poles along lines that wander by about a hundred kilometres, and by 6.3 K for each kilometre of height.
 2. **Rain** comes in belts: wet at the equator, dry near 25 degrees, wet again near 50, dry at the poles. The inside of a continent gets less.
 3. **Wind** follows the same belts: trades from the east, westerlies, and easterlies at the poles.
-4. **Mountains** stand in belts with plains between them. Volcanoes, sand seas, clay pans and layered red rock each have provinces of their own.
-5. **Plants** share the ground by warmth and water. `Globe::need` is the moisture at which half of the fertile land is wood. It rises with warmth, because warm air takes back more water.
+4. **Mountains** stand in belts with plains between them. Sand seas, clay pans and layered red rock each have provinces of their own.
+5. **Fire** comes up in two ways (`planet/fire.rs`). Nine hot spots each leave a chain of wide shields of runny lava, young and black at one end, old and green at the other. Arcs of steep cones follow the mountain belts at a set distance. `Planet::fire_at(direction)` gives how crowded, how old and how runny the volcanoes of a place are.
+6. **Plants** share the ground by warmth and water. `Globe::need` is the moisture at which half of the fertile land is wood. It rises with warmth, because warm air takes back more water.
 
 ## Values
 
@@ -29,7 +30,12 @@ The table in [ground-values.md](ground-values.md) has the older values. These ar
 | `sand` | Blown sand: dunes, sand sheets, beaches | `lasting.z` | `state[4k+2]` | `sand()` |
 | `yearly` | Mean of the whole year, `200 + 127.5 * v` kelvin | `lasting.w` | `state[4k+3]` | `yearly()`, in kelvin |
 
-The vertex attributes are `earth` and `state`. The surveys carry the same bytes as `soils`, first `earth` and then `state`. On the older worlds `iron`, `pale`, `grain` and `depth` have one value for the whole planet.
+| `lava` | Lava or cinders that no soil covers yet | `fired.x` | `burnt[4k]` | `lava()` |
+| `rough` | Smooth, ropy lava 0 to torn blocks 1 | `fired.y` | `burnt[4k+1]` | `rough()` |
+| `ash` | Share of the lava that is loose cinders and ash | `fired.z` | `burnt[4k+2]` | `ash()` |
+| `heat` | Warm ground: steam and sulfur | `fired.w` | `burnt[4k+3]` | `heat()` |
+
+The vertex attributes are `earth`, `state` and `burnt`. The surveys carry the same bytes as `soils`, in this order. On the older worlds `iron`, `pale`, `grain` and `depth` have one value for the whole planet.
 
 - Ground below 273 K in the yearly mean is frozen all year below its top. `kelvin` is a summer day.
 - `prevailing({ theme, wind })` gives the direction of the wind that shapes snow and sand. `data.wind` is the wind of the chart, east and south in m/s.
@@ -64,7 +70,8 @@ The vertex attributes are `earth` and `state`. The surveys carry the same bytes 
 | Sand sea | 6% | Dry provinces with sand | Dunes, ripples | None on dunes | Blown sand, dust haze |
 | Clay pan | 3% | Lowest ground of dry plains | Cracked clay, level to 1 in 200 | None | Dust haze |
 | Red beds | 1% | Dry provinces with layered rock | Red ledges and scree | Nearly none | Dust |
-| Lava field | <1% | Around volcanoes | Black basalt, no soil | None until rain has made soil | As around it |
+| Lava field | 1% | On and between volcanoes | Ropy or blocky basalt, lava tubes, columns in walls | None until rain has made soil, sooner where it is warm and wet | As around it |
+| Ash field | <1% | Cinder cones, plains around stiff volcanoes | Black ash and cinders, red where they fell hot | Single pioneers | As around it |
 | Alpine meadow, rock, scree | 7% | High or steep | Bare rock, fallen rock | Cushions and grass on ledges | Follows height |
 | Beach | 1% | Within 6 m of the sea | Sand | None below the storm line | As around it |
 
