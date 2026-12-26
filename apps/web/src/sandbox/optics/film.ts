@@ -117,8 +117,13 @@ void main(){
   vec3 upper=maximum.rgb;
   vec3 filtered=textureLod(plate,uv,0.).rgb;
   vec2 dist=(uv-center)/pitch;
-  float precisionWeight=exp(-6.6*dot(dist,dist));
-  vec3 present=mix(filtered,src.rgb,.87*precisionWeight);
+  // A nearest-sample bias repeats at the difference between the input
+  // and output grids. Recover curvature from the four taps already in
+  // hand. This preserves a linear ramp at every subpixel phase. Clamp
+  // the quadratic estimate at silhouettes and bright, thin lines.
+  vec2 f=abs(dist),k=.5*f*(1.-f);
+  vec3 curvature=k.x*(2.*src.rgb-a.rgb-b.rgb)+k.y*(2.*src.rgb-c.rgb-d.rgb);
+  vec3 present=clamp(filtered+curvature,lower,upper);
   vec3 scatter=max(glow(uv),vec3(0.));
   vec3 now=sqrt(max(present*present+scatter,vec3(0.)));
   gl_FragColor=vec4(now,src.a);
@@ -141,12 +146,12 @@ void main(){
     vec3 lo=sqrt(lower*lower+scatter), hi=sqrt(upper*upper+scatter);
     vec3 outside=priorPixel.rgb-clamp(priorPixel.rgb,lo,hi);
     float refresh=smoothstep(.062,.32,peak(abs(outside)));
-    // Integrate the closest samples most strongly. Averaging the
-    // bilinearly upscaled image would erase the very details sampled
-    // between input pixels by the subpixel offset.
-    float coverage=.06+3.92*precisionWeight*precisionWeight;
+    // On a still edge, accumulate the sharp subpixel samples. Give
+    // smooth fog and sky equal weight across the jitter cycle.
+    float edge=smoothstep(.012,.065,peak(upper-lower));
+    float coverage=mix(1.,.06+3.92*exp(-13.2*dot(dist,dist)),edge);
     float take=coverage/(stillFrames+coverage);
-    vec3 sampleLight=sqrt(src.rgb*src.rgb+scatter);
+    vec3 sampleLight=mix(now,sqrt(src.rgb*src.rgb+scatter),edge);
     gl_FragColor.rgb=mix(priorPixel.rgb,mix(sampleLight,now,refresh),mix(take,.75,refresh));
     return;
   }
@@ -195,7 +200,7 @@ void main(){
   // rigid frame, such as strobes, steam, jets and the wheels of a vehicle.
   float change=abs(luma(history-now));
   float reactive=smoothstep(.081,.463,change)*(1.-.89*smoothstep(.065,.38,peak(upper-lower)));
-  float carry=mix(.985,.79,precisionWeight*precisionWeight)-.11*motion-.19*hot-.34*reactive;
+  float carry=.925-.11*motion-.19*hot-.34*reactive;
   float weight=panel?mix(.79,.20,smoothstep(.086,.34,change)):confidence*clamp(carry,.05,.974);
   gl_FragColor=vec4(mix(now,history,weight),src.a);
 }

@@ -112,9 +112,19 @@ async function run(build,flight,round,mode='flight'){
       errors.push(m.text().slice(0,500))
   })
   async function capture(suffix){
-    const buf=await page.screenshot({path:join(out,id+suffix+'.jpg'),type:'jpeg',quality:96})
+    const ridge=mode==='ridge'
+    const file=id+suffix+(ridge?'.png':'.jpg')
+    const buf=await page.screenshot({path:join(out,file),...(ridge?{type:'png'}:{type:'jpeg',quality:96})})
     const rgb=await sharp(buf).resize(64,48,{fit:'fill'}).removeAlpha().raw().toBuffer()
     assert.ok(rgb.filter(c=>c>12).length>rgb.length*.08,'blank output')
+    if(ridge){
+      const lens=await page.evaluate(()=>({
+        navigation:Number(document.querySelector('main').dataset.navigation),
+        renderSize:document.querySelector('#space').dataset.renderSize,
+      }))
+      data.stops??=[]
+      data.stops.push({file,...lens})
+    }
   }
   try {
     if(fallback)await page.addInitScript(()=>{
@@ -129,7 +139,7 @@ async function run(build,flight,round,mode='flight'){
     const ready=await Promise.race([page.waitForSelector('#space[data-state=ready]'),failure])
     if(ready instanceof Error)throw ready
     data.readyMs=Math.round(performance.now()-t0)
-    if(/^(spaceport|snowport|dustport)\b/.test(flight)){
+    if(mode==='ridge'||/^(spaceport|snowport|dustport)\b/.test(flight)){
       // First terrain can precede the terminal by seconds. Include its
       // cost in the load report and keep it present for the whole flight.
       const complete=await Promise.race([page.waitForSelector('#space[data-scenery=whole]',{timeout:90000}),failure])
@@ -179,13 +189,24 @@ async function run(build,flight,round,mode='flight'){
           if(i%3!==2)continue
           await page.evaluate(()=>new Promise(requestAnimationFrame))
           await capture('-'+String(data.zoom.length).padStart(2,'0'))
-          data.zoom.push(await page.evaluate(()=>Number(document.querySelector('main').dataset.navigation)))
+          data.zoom.push(data.stops.at(-1).navigation)
         }
         await page.waitForTimeout(580)
         await capture(sign===1?'-summit':'-return')
       }
       assert.ok(Math.max(...data.zoom)>2.7,'zoom never reached the mountains')
       assert.ok(data.zoom.at(-1)<2.3,'camera did not return to the forest')
+      // Review both directions in order. Keep the original pixels beside
+      // the sheet for checking small edges and the haze at actual size.
+      const width=480,height=Math.round(width*viewport.height/viewport.width)
+      const cells=[]
+      for(const {file} of data.stops){
+        const input=await sharp(join(out,file)).resize(width,height,{fit:'fill'}).png().toBuffer()
+        cells.push({input,left:width*(cells.length%3),top:height*Math.floor(cells.length/3)})
+      }
+      data.sheet=id+'-sheet.jpg'
+      await sharp({create:{width:3*width,height:Math.ceil(cells.length/3)*height,channels:3,background:'black'}})
+        .composite(cells).jpeg({quality:94}).toFile(join(out,data.sheet))
     }
     if(mode==='switch'){
       // Travel through the actual optical stops with the pointer over
