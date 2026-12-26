@@ -3,6 +3,7 @@
 //! boundaries. Only the caller can commit a branch or publish its records.
 mod contact;
 mod control;
+pub mod hull;
 mod model;
 mod run;
 mod solver;
