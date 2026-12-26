@@ -1,5 +1,5 @@
 // Prints what fills a CPU profile: node scripts/profile.mjs FILE...
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 for (const file of process.argv.slice(2)) {
   const { nodes, samples, timeDeltas, startTime } = JSON.parse(readFileSync(file))
   const by = new Map(nodes.map((n) => [n.id, n])), up = new Map()
@@ -36,4 +36,21 @@ for (const file of process.argv.slice(2)) {
   console.log(`\n== ${file.split('/').pop()}, ${Math.round(t)} ms\n-- own\n${top(own, 35).join('\n')}\n-- with what they call\n${top(all, 110).join('\n')}\n-- long spans`)
   for (const x of spans.sort((a, b) => b.ms - a.ms).slice(0, 40))
     console.log(`${(x.at / 1000).toFixed(1)} s, ${Math.round(x.ms)} ms: ${top(new Map([...x.all].filter(([k]) => !plain.test(k))), 16).join(' | ')}`)
+  // What the page did while no frame came.
+  const gaps = file.replace(/cpuprofile$/, 'gaps.json')
+  if (!existsSync(gaps)) continue
+  console.log('-- gaps between frames')
+  for (const [from, long] of JSON.parse(readFileSync(gaps))) {
+    const did = new Map(), alone = new Map()
+    let now = 0
+    samples.forEach((id, i) => {
+      now += timeDeltas[i] / 1000
+      if (now < from || now > from + long) return
+      const dt = (timeDeltas[i + 1] ?? 0) / 1000, seen = new Set()
+      add(alone, label(by.get(id)), dt)
+      for (let k = id; k; k = up.get(k)) seen.add(label(by.get(k)))
+      for (const x of seen) if (!plain.test(x)) add(did, x, dt)
+    })
+    console.log(`${(from / 1000).toFixed(1)} s, ${long} ms: own ${top(alone, 5).join(' | ')} -- all ${top(did, 14).join(' | ')}`)
+  }
 }
