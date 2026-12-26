@@ -71,16 +71,15 @@ jobs:
           STYLE: ${{ matrix.style }}
         run: |
           cd apps/web
-          export SKYTIME=1
           if [ "$STYLE" = now ]; then
             git fetch -q --depth 1 origin main
             git worktree add -q --detach ../../old FETCH_HEAD
             cp -r src/pkg ../../old/apps/web/src/pkg
             npm ci --prefix ../../old/apps/host
             npm ci --prefix ../../old/apps/web
-            node scripts/tour.mjs artifacts/clouds/now --tree ../../old --port 5422 --only sky-a,sky-b,sky-c,sky-d --query quality=high
+            node scripts/tour.mjs artifacts/clouds/now --tree ../../old --port 5422 --only sky-a,sky-c,sky-d --query quality=high
           else
-            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only sky-a,sky-b,sky-c,sky-d --query "quality=high&clouds=$STYLE"
+            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only sky-a,sky-c,sky-d --query "quality=high&clouds=$STYLE"
           fi
       - if: always()
         uses: actions/upload-artifact@v7
