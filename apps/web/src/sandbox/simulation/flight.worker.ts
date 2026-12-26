@@ -60,7 +60,7 @@ function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Tr
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 /** Parts that broke off, by their place in the airframe. */
-const lost=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
+const gone=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
 // Longest piece of flight that the assist answers at once, in seconds.
 const ASSIST=1/60
 /** Airspeed in m/s below which the wings carry the ship. */
@@ -68,7 +68,7 @@ const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware){
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
-   lost:lost(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
+   lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
