@@ -70,6 +70,9 @@ impl WorldKey {
             strata_m,
             impacts: None,
             scarps: None,
+            glaciers: None,
+            volcanoes: None,
+            dunes: None,
         })
     }
     /// Mean level of open water, for the worlds that have some.
