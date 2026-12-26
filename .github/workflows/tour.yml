@@ -34,9 +34,12 @@ jobs:
   time:
     needs: engine
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       GRAVITY_BROWSER: chromium
+      FRAMES: 40
+      ROUNDS: 3
+      SETTLE: 15000
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,25 +60,24 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
       - name: Lay out the versions
         run: |
-          for v in forest before; do
+          for v in forest cheaper; do
             git worktree add --detach .local/$v HEAD
             for a in web host; do ln -s "$PWD/apps/$a/node_modules" .local/$v/apps/$a/node_modules; done
             cp -R apps/web/src/pkg .local/$v/apps/web/src/pkg
-            git -C .local/$v revert -n 6b8a7c4
           done
-          git -C .local/before revert -n fb13b45
-          test ! -e .local/before/apps/web/src/sandbox/genesis/forest.ts
+          git -C .local/forest revert -n 6b8a7c4
+          git -C .local/cheaper checkout origin/work/cheaper-crowns -- apps/web/src/sandbox/genesis/farview.ts
       - name: Time them
         run: |
           serve() {
             (cd "$1/apps/web" && printf "import base from './vite.config.ts'\nexport default { ...base, cacheDir: '$RUNNER_TEMP/vite-$2', server: { ...base.server, hmr: false, watch: null, fs: { strict: false } } }\n" > vite.time.config.mjs && exec node_modules/.bin/vite --config vite.time.config.mjs --host 127.0.0.1 --port "$2" --strictPort) &
           }
-          serve .local/before 5401
+          serve .local/cheaper 5401
           serve .local/forest 5402
           serve . 5403
           sleep 20
           cd apps/web
-          node scripts/woods-time.mjs artifacts/time before=5401 forest=5402 crowns=5403
+          node scripts/woods-time.mjs artifacts/time cheaper=5401 forest=5402 crowns=5403
       - if: always()
         uses: actions/upload-artifact@v7
         with:
