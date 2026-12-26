@@ -275,7 +275,8 @@ void main(){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
-    float clear_=mix(.22,1.,smoothstep(.04,.42,dot(n,v)));
+    // At the feet of the viewer every block is large enough to be seen.
+    float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     level*=mix(1.,clear_,bare);
   }
@@ -336,8 +337,8 @@ void main(){
 #endif
   // Under trees lie drifts of leaves and cushions of moss, and in wet hollows
   // sedge stands in pale beds.
-  vec3 floored=mix(vec3(.255,.22,.135),vec3(.19,.24,.11),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
-  turf=mix(turf,floored,sat(.75*biome.w+.3*green.y));
+  vec3 floored=mix(vec3(.255,.22,.135),vec3(.19,.24,.11),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.9*(biome.x-.5)));
+  turf=mix(turf,floored,sat(.6*biome.w+.25*green.y));
   turf=mix(turf,vec3(.3,.31,.14),.6*sat(green.z)*(1.-.7*biome.w)*smoothstep(.5,.66,.5+1.3*(mid.w-.5)+.3*fleck.x));
   vec3 ground=mix(soil,turf,sat(living*1.35+.3*(mid.w-.5)+.2*fleck.x));
   ground*=.86+.28*mid.z+.2*(fine.z-.5);

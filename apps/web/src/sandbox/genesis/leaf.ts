@@ -31,11 +31,16 @@ export type Blade = {
   /** Set where a shader cuts the outline: half width of the uncut plate. */
   plate?: number
 }
+/** Length of a leaflet in the middle of a frond, per length of the frond. One
+ * whole leaflet beside the next leaves a little light between them. Those that
+ * are cut again are small fronds and reach further. */
+export const leafletOf = (g: Genome) =>
+  g.again > 1.5 ? 0.36 : Math.min(0.36, 0.8 / (g.slim * Math.max(3, g.leaflets)))
 /** Outline of a leaf in four numbers, for shaders: half width per length, lobes
  * on each side, how deep they are cut, and where it is widest. The leaflets of
  * a divided leaf are its lobes, cut down to the midrib. */
 export const outline = (g: Genome): [number, number, number, number] =>
-  g.leaflets > 2 ? [0.32, g.leaflets / 2, 0.93, 0.5] : [g.slim, g.lobes, g.cut, g.widest]
+  g.leaflets > 2 ? [0.89 * leafletOf(g), g.leaflets / 2, 0.93, 0.5] : [g.slim, g.lobes, g.cut, g.widest]
 export function blade(g: Genome, key: Key, age: number, sun: number): Blade {
   const v = (n: number, w: number) => 1 + w * bell(key, n)
   return {
