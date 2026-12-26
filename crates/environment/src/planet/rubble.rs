@@ -690,14 +690,22 @@ impl Rubble {
         }
         (y, n, on, by)
     }
-    fn pick(&self, key: Key, x: f64, z: f64, width: f64) -> Option<usize> {
-        // Only rock with cracks far enough apart yields a stone this wide.
-        // One fall comes from one bed, so most neighbours are of one kind.
+    /// Which rock most stones here are of, as a share of the list.
+    fn bed(&self, x: f64, z: f64) -> f64 {
         let from = 0.5
             + 0.9 * noise(child(self.key, 3), [x / 61., 0., z / 61.])
             + 0.08 * noise(child(self.key, 4), [x / 5., 0., z / 5.]);
+        from.clamp(0., 0.9999)
+    }
+    /// The rock that most stones here are of.
+    pub fn rock(&self, x: f64, z: f64) -> usize {
+        (self.bed(x, z) * self.rocks.len() as f64) as usize
+    }
+    fn pick(&self, key: Key, x: f64, z: f64, width: f64) -> Option<usize> {
+        // Only rock with cracks far enough apart yields a stone this wide.
+        // One fall comes from one bed, so most neighbours are of one kind.
         let from = if draw(key, 29) < 0.92 {
-            from.clamp(0., 0.9999)
+            self.bed(x, z)
         } else {
             draw(key, 30)
         };

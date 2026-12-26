@@ -22,6 +22,7 @@ import {createPort} from '../port'
 import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
+import {shoreline} from '../ocean/inView'
 import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
@@ -115,6 +116,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
+   if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
      if(coming){coming.heights=reply.heights;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
@@ -154,7 +156,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      else send({world,kind:'tile',tile,to})
    }
    return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
-     digs(d)?foundations(portTheme(theme)):undefined)
+     digs(d)?foundations(portTheme(theme)):undefined,(x,z)=>send({world,kind:'gravel',x,z,to}))
  }
  function raise(d:Region){
    if(world.theme!=='ocean'){
@@ -162,10 +164,28 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       send({world,kind:'rocks'})
       if(digs(d))excavate=excavation(land.root,portTheme(world.theme))
    }
-   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
+   else flood(d)
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
    furnish()
+ }
+ /** The sea of land comes after its ground, and only once it can be seen. */
+ function flood(d:Region){
+   ocean=createOcean(scene,trialSea()??liquid[world.theme])
+   if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
+   ocean.setSeabed(d,d.sea)
+   if(land?.heights)ocean.setGround(land.heights)
+ }
+ let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
+ const ahead=new Vector3()
+ function seesWater(d:Region,east:number,south:number,altitude:number,eye:Vector3,visibility:number){
+   if(world.theme==='ocean')return true
+   if(!d.waves.length||!standing)return false
+   if(surveyed!==d){surveyed=d;shore=shoreline(d,d.sea)}
+   const half=Math.tan(camera.fov*.5),aspect=scene.getEngine().getAspectRatio(camera)
+   camera.getDirectionToRef(Vector3.Forward(scene.useRightHandedSystem),ahead)
+   observer.set(eye.x+east,eye.y+altitude,eye.z+south)
+   return shore!(observer,ahead,1/Math.hypot(1,half*aspect),visibility*1.3)
  }
  function* build(d:Region,ground:ReturnType<typeof createLand>){
    yield* ground.plant(seat)
@@ -211,6 +231,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(digs(data))(excavate=excavation(land.root,portTheme(world.theme)))()
      if(wings)wings.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
+     if(land.heights)ocean?.setGround(land.heights)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
      land.unveil();old.dispose()
@@ -246,7 +267,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    weather.transport_m=transport(world.theme,time,weather.wind_m_s)
    const active=low&&!!a
    if(land)land.root.setEnabled(active)
-   if(ocean)ocean.root.setEnabled(active)
+   const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
+   if(wet&&!ocean)flood(data!)
+   if(ocean)ocean.root.setEnabled(wet)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land&&!working){
@@ -294,7 +317,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       approach?.update(sample,time,sun.y,panel)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
-   if(ocean&&data&&a&&active){
+   if(ocean&&data&&a&&wet){
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
      const strike=a.water&&(air?.landed||air?.crashed)

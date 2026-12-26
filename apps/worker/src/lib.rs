@@ -34,6 +34,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod airframe;
+#[cfg(feature = "surface")]
+mod harm;
 
 /// Compile the parts of a craft and describe how the air holds and steers it.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -96,6 +98,13 @@ pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, St
 #[wasm_bindgen]
 pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     planet::stones(input, level, x, z)
+}
+
+/// Colour and share of the gravel around a place.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::gravel(input, x, z)
 }
 
 /// The rocks that those stones are made of, as names joined by commas.

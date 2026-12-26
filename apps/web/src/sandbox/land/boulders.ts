@@ -12,12 +12,15 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
+import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+/** How far stones sink at most when the camera is far from the ship. */
+const deepest = fall(16_000)
 
 type Node = RubbleKey & {
   name: string
@@ -64,7 +67,8 @@ export function createBoulders(
   const materials = [rock, shade]
   let faces: Faces | undefined
   const seen: Seen[] = []
-  let drawn = 0
+  let drawn = 0,
+    change = 0
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
@@ -166,7 +170,7 @@ export function createBoulders(
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
     const bounds = new BoundingInfo(
-      new Vector3((n.x - 0.02) * n.size - 3, d.low, (n.z - 0.02) * n.size - 3),
+      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest, (n.z - 0.02) * n.size - 3),
       new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
     )
     n.meshes = materials.map((material) => {
@@ -286,6 +290,7 @@ export function createBoulders(
       for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(top, x, z), eye, out)
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
+    if (next.size !== shown.size || [...next].some((n) => !shown.has(n))) change++
     shown = next
     // Where stones lie thick, all of them are drawn a little coarser.
     if (!wanted.length && !waiting) {
@@ -345,6 +350,24 @@ export function createBoulders(
         near: seen.length,
         drawn,
       }
+    },
+    /** Width over distance of the smallest stone that is drawn now. */
+    get smallest() {
+      return smallest(detail)
+    },
+    /** Counts up whenever other tiles are drawn. */
+    get change() {
+      return change
+    },
+    /** Stones of the drawn tiles within a square around a place. */
+    *around(east: number, south: number, reach: number) {
+      for (const n of shown)
+        if (
+          n.data &&
+          Math.abs((n.x + 0.5) * n.size - east) < reach + n.size / 2 + 5 &&
+          Math.abs((n.z + 0.5) * n.size - south) < reach + n.size / 2 + 5
+        )
+          yield n.data
     },
     get complete() {
       return !stale && !waiting
