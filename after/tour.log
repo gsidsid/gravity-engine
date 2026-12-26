@@ -1,0 +1,10 @@
+meadow ready after 19.3 s
+meadow has no light map
+show-meadow median 63.4 ms, best 57.2 ms, load 29
+show-meadow-air median 52.4 ms, best 43.3 ms, load 27
+alpine ready after 13.6 s
+alpine has no light map
+show-scree median 52.0 ms, best 47.8 ms, load 26
+forest ready after 10.6 s
+forest has no light map
+show-scree-foot median 51.6 ms, best 47.8 ms, load 20
