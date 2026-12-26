@@ -4,6 +4,7 @@
 mod settlement;
 mod stones;
 mod sweep;
+mod walls;
 use gravity_environment::planet::{
     Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
     water::{Sea, Wave},
@@ -30,6 +31,9 @@ pub(crate) struct WorldKey {
     pub seed: u32,
     #[serde(default)]
     pub port: bool,
+    /// Bare rock stands on steep land as a solid, and soil slides off it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub walls: bool,
 }
 
 pub(crate) struct World {
@@ -183,7 +187,12 @@ impl WorldKey {
             let land = if self.theme == Theme::Ocean {
                 None
             } else {
-                Some(planet.lattice(Vec3::x(), CELL_M, HALF as u32)?)
+                let land = planet.lattice(Vec3::x(), CELL_M, HALF as u32)?;
+                Some(if self.walls {
+                    land.with_walls(walls::key(self.seed))
+                } else {
+                    land
+                })
             };
             let result = Rc::new(World {
                 memo: RefCell::default(),
@@ -241,6 +250,7 @@ pub(crate) struct Sensors {
 }
 
 pub use stones::{rocks, stones};
+pub use walls::walls;
 
 pub(crate) struct Ground {
     pub height: f64,
@@ -494,17 +504,10 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     let w = read(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let row = (TILE + 3) as usize;
-    let mut samples = Vec::with_capacity(row * row);
-    let mut memo = w.memo.borrow_mut();
-    for j in -1..=TILE + 1 {
-        for i in -1..=TILE + 1 {
-            let at = |tile: i32, i: i32| (tile * TILE + i) * stride;
-            samples.push(
-                land.vertex(&mut memo, at(x, i), at(z, j), stride as u32)
-                    .ok_or("no even lattice")?,
-            );
-        }
-    }
+    let low = [x, z].map(|tile| (tile * TILE - 1) * stride);
+    let samples = land
+        .vertices_at(&mut w.memo.borrow_mut(), low, [row as i32; 2], stride as u32)
+        .ok_or("no even lattice")?;
     let count = ((TILE + 1) * (TILE + 1)) as usize;
     let mut out = Vec::with_capacity(12 + count * 24);
     let inner =
@@ -734,6 +737,7 @@ mod tests {
             theme: Theme::Meadow,
             seed: 7,
             port: false,
+            walls: false,
         };
         let w = world.resolve().unwrap();
         let r = Vec3::x() * 6_373_000.;

@@ -1,6 +1,6 @@
 //! Addressable spherical tiles for distant surfaces, and fixed physical
 //! triangles for a high-interest area. Render streams do not replace contact.
-use super::{Chart, FINE_M, Memo, Planet, Surface};
+use super::{Chart, FINE_M, Memo, Planet, Surface, bedrock};
 mod detail;
 mod lattice;
 pub use detail::{Detail, Relief};
@@ -259,6 +259,35 @@ impl Patch {
         match &self.mesh {
             Mesh::Stored { .. } => None,
             Mesh::Even(l) => Some(l.sample(memo, i, j, stride)),
+        }
+    }
+    /// Many vertices in rows, from `low` on. Cheaper than one at a time.
+    pub fn vertices_at(
+        &self,
+        memo: &mut Memo,
+        low: [i32; 2],
+        count: [i32; 2],
+        stride: u32,
+    ) -> Option<Vec<Surface>> {
+        match &self.mesh {
+            Mesh::Stored { .. } => None,
+            Mesh::Even(l) => Some(l.grid(memo, low, count, stride)),
+        }
+    }
+    /// Lets soil slide off steep land, down to where bare rock holds it. The
+    /// rock itself is `bedrock::Crag` with the same key on the ground that
+    /// `plain` gives.
+    pub fn with_walls(mut self, key: bedrock::Key) -> Self {
+        if let Mesh::Even(l) = &mut self.mesh {
+            l.walls = Some(key)
+        }
+        self
+    }
+    /// A vertex as it was before any soil slid off.
+    pub fn plain(&self, memo: &mut Memo, i: i32, j: i32) -> Option<Surface> {
+        match &self.mesh {
+            Mesh::Stored { .. } => None,
+            Mesh::Even(l) => Some(l.plain(memo, i, j, 1)),
         }
     }
     pub fn offset(&self, direction: Vec3) -> Option<[f64; 2]> {

@@ -26,8 +26,10 @@ pub(super) struct Field {
     rubble: Rubble,
     nest: Nest,
     /// Constants of the surface, for each of the three rocks.
-    paints: [(u32, Make, Weather); 3],
+    pub(super) paints: [Paint; 3],
 }
+/// What the surface of one rock follows from.
+pub(super) type Paint = (u32, Make, Weather);
 
 /// The land as something to lie on.
 struct Land<'a> {
@@ -99,7 +101,7 @@ impl Lie for Land<'_> {
 /// Which rocks lie here follows from what shaped the land. Old, worn or
 /// layered land is made of what settled there once. Young ranges bring up
 /// rock from the deep. One of three depends on the seed.
-fn beds(w: &World) -> [(&'static str, Rock); 3] {
+pub(super) fn beds(w: &World) -> [(&'static str, Rock); 3] {
     let rock = |bed_m, crack_m, hard, grain_m, dissolves| Rock {
         bed_m,
         crack_m,
@@ -172,7 +174,7 @@ pub fn rocks(input: &str) -> Result<String, String> {
     .to_string())
 }
 
-fn field(w: &World, patch: &Patch) -> Result<Field, String> {
+pub(super) fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     let (beds, all, sky) = (beds(w), skin::rocks(), air(w, patch)?);
     let seed = w.planet.definition().seed;
     let paint = |name: &str| {
@@ -260,7 +262,7 @@ fn turn(a: &[P; 3]) -> [f64; 4] {
 /// The colour of one corner as the screen shows it, and how rough it is.
 /// `up` is its height over the ground and `under` its depth below the top.
 fn colour(
-    (k, make, weather): &(u32, Make, Weather),
+    (k, make, weather): &Paint,
     stone: &Stone,
     (q, n): (P, P),
     facing_up: f64,
@@ -284,12 +286,16 @@ fn colour(
         coarse: 0.2 * wide,
         fine,
     };
-    let form = skin::form(*k, make, weather, &at);
-    let paint = skin::paint(*k, make, weather, &at, &form);
+    shown(&(*k, *make, *weather), &at, 1.)
+}
+/// The colour of a place on rock, as the screen shows it, and how rough it is.
+pub(super) fn shown((k, make, weather): &Paint, at: &Place, light: f64) -> [u8; 4] {
+    let form = skin::form(*k, make, weather, at);
+    let paint = skin::paint(*k, make, weather, at, &form);
     // The land is painted in display values, rock in linear ones.
     let shown = paint.tone.map(|v| {
         let root = v.max(0.).sqrt();
-        0.86 * root * root.sqrt()
+        light * 0.86 * root * root.sqrt()
     });
     let byte = |v: f64| (clamp(v) * 255.).round() as u8;
     [
@@ -321,13 +327,29 @@ fn chart(corners: [P; 3]) -> usize {
 pub(super) struct Pieces {
     count: u32,
     vertices: Vec<u8>,
-    indices: Vec<u32>,
+    pub(super) indices: Vec<u32>,
 }
 impl Pieces {
+    /// The whole tile as the browser reads it, see `stones`.
+    pub(super) fn pack(self, rows: &[f32], span: [f64; 2], casting: u32, base: P) -> Vec<u8> {
+        let size = 48 + rows.len() * 4 + self.vertices.len() + self.indices.len() * 4;
+        let mut out = Vec::with_capacity(size);
+        let count = (rows.len() / ROW) as u32;
+        for n in [self.count, self.indices.len() as u32, count] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(span.iter().flat_map(|v| (*v as f32).to_le_bytes()));
+        out.extend(casting.to_le_bytes());
+        out.extend(base.iter().flat_map(|v| v.to_le_bytes()));
+        out.extend(rows.iter().flat_map(|v| v.to_le_bytes()));
+        out.extend(self.vertices);
+        out.extend(self.indices.iter().flat_map(|v| v.to_le_bytes()));
+        out
+    }
     /// `place` gives a corner in the piece's frame, from the middle of its box.
     /// Triangles that `keep` refuses are left out, and `paint` colours the
     /// rest. Returns the half sides of the box.
-    fn add(
+    pub(super) fn add(
         &mut self,
         m: &Mesh,
         row: u16,
@@ -379,7 +401,7 @@ impl Pieces {
 }
 
 /// Numbers for each stone, as f32.
-const ROW: usize = 24;
+pub(super) const ROW: usize = 24;
 /// Little endian: vertices, indices, stones (u32), lowest and highest point
 /// (f32), indices of the stones wide enough to cast a shade (u32), then the
 /// origin of the tile east, up and south (f64).
@@ -508,22 +530,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
             .map(|v| v as f32),
         );
     }
-    let Pieces {
-        count,
-        vertices,
-        indices,
-    } = out;
-    let mut out = Vec::with_capacity(48 + rows.len() * 4 + vertices.len() + indices.len() * 4);
-    for n in [count, indices.len() as u32, found.len() as u32] {
-        out.extend(n.to_le_bytes());
-    }
-    out.extend(span.iter().flat_map(|v| (*v as f32).to_le_bytes()));
-    out.extend(casting.to_le_bytes());
-    out.extend(base.iter().flat_map(|v| v.to_le_bytes()));
-    out.extend(rows.iter().flat_map(|v| v.to_le_bytes()));
-    out.extend(vertices);
-    out.extend(indices.iter().flat_map(|v| v.to_le_bytes()));
-    Ok(out)
+    Ok(out.pack(&rows, span, casting, base))
 }
 
 #[cfg(test)]
