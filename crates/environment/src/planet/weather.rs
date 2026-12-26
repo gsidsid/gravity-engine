@@ -1,5 +1,5 @@
 use super::{Chart, Kind, Planet, fade, noise, rotate};
-use crate::{Air, Atmosphere};
+use crate::{Air, Atmosphere, medium::Substance};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -83,7 +83,7 @@ pub struct Weather {
     pub visibility_m: f64,
     pub temperature_k: f64,
     pub rain_mm_h: f64,
-    /// As water. Fresh snow is about ten times as deep.
+    /// As liquid. Fresh snow is about ten times as deep.
     pub snow_mm_h: f64,
     pub dust_kg_m3: f64,
     /// Rain and cloud drops in the air here. They wet or ice a ship.
@@ -129,6 +129,11 @@ impl Planet {
             .bind(d.radius_m, Vec3::z() * d.spin_rad_s, i64::MIN, i64::MAX)?;
         let mut a = column.sample(p, t)?;
         let c = d.climate;
+        let medium = d.medium();
+        // A dry planet keeps the wind of its storms. The figures of water below
+        // then have no effect.
+        let dry = medium.condensate.is_none();
+        let rain = medium.condensate.unwrap_or(Substance::WATER);
         let epoch = t as f64 * 1e-6;
         let height = (radial - d.radius_m).max(0.);
         let at = Chart::new(p / radial, d.radius_m)?;
@@ -171,10 +176,38 @@ impl Planet {
         let field = &self.weather;
         let front = noise(field, p * 0.32 + Vec3::new(-3.2, 1.6, 3.7));
         let cell = noise(field, p + Vec3::new(4., -0.43, 7.697));
-        let mut cloud = (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.);
+        // Fronts and rain change the temperature by less on a colder world.
+        let front_k = 2. * front * rain.scale();
+        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
+            - c.lapse_k_per_km * height * 0.001
+            + front_k;
+        let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
+        // Below the triple point nothing is liquid. Above the boiling point no
+        // vapour condenses, so there is no cloud either. A world without a
+        // medium of its own keeps the simpler rules it was made with.
+        let own = d.medium.is_some();
+        let pressure = medium.gas.pressure_pa(a.density_kg_m3, a.sound_m_s);
+        let least = rain.triple_pa / Substance::WATER.triple_pa;
+        let liquid = fade((pressure - 611. * least) / (300. * least));
+        let condenses = if own {
+            fade((rain.boiling_k(pressure) - calm_k) / (10. * rain.scale()))
+        } else {
+            1.
+        };
+        let mut cloud = if dry {
+            0.
+        } else {
+            (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.) * condenses
+        };
         let mut precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
         let dust = (1. - c.humidity) * fade((c.wind_east_m_s.hypot(c.wind_north_m_s) - 3.) / 20.);
         let thin = 1. - fade(height / c.mixing_height_m);
+        let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
+        let mut snow_mm_h = 4. * precipitation * thin * freezing;
+        if own {
+            rain_mm_h *= liquid;
+            precipitation *= freezing + (1. - freezing) * liquid;
+        }
         let mut visible =
             1. / (1. / 74000. + thin * (precipitation / 3800. + dust / 5400. + cloud / 62000.));
         // Limit weather to the mixing layer. The time-varying gusts remain
@@ -191,14 +224,12 @@ impl Planet {
             thin * 0.14 * g * gust_u,
             -thin * polar * (c.wind_north_m_s + g * gust_n),
         ];
-        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
-            - c.lapse_k_per_km * height * 0.001
-            + 2. * front;
-        let freezing = 1. - fade((calm_k - 271.) / 4.);
-        let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
-        let mut snow_mm_h = 4. * precipitation * thin * freezing;
         let mut chill = 4. * precipitation;
-        let mut humidity = (c.humidity + 0.2 * front).clamp(0., 1.);
+        let mut humidity = if dry {
+            0.
+        } else {
+            (c.humidity + 0.2 * front).clamp(0., 1.) * condenses
+        };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
         a.until_us = t.saturating_add(250000);
@@ -213,7 +244,13 @@ impl Planet {
             };
             let slow = ((above / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p()).min(1.);
             let lift = fade(above / 150.);
-            let m = self.storm_mix(Chart::new(body, d.radius_m)?, above, height, t);
+            let mut m = self.storm_mix(Chart::new(body, d.radius_m)?, above, height, t);
+            if dry {
+                (m.showers_mm_h, m.snow_mm_h, m.cloud) = (0., 0., 0.);
+            }
+            for v in [&mut m.showers_mm_h, &mut m.snow_mm_h, &mut m.cloud] {
+                *v *= condenses;
+            }
             turbulence_m_s = m.turbulence.hypot(0.35 * g) * thin;
             let shake = if turbulence_m_s > 0. {
                 self.eddies(v, height, t, systems.turbulence_m)
@@ -225,15 +262,16 @@ impl Planet {
                 steady[i] = (*w + m.wind[i]) * hold + m.burst[i];
                 *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
             }
-            // Warm air holds more water. Below the triple point none is liquid.
-            let supply = (0.065 * (calm_k - 288.)).exp().min(1.5);
-            let pressure = a.density_kg_m3 * a.sound_m_s * a.sound_m_s / 1.4;
+            // Warm air holds more water.
+            let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
+                .exp()
+                .min(1.5);
             let showers = m.showers_mm_h * supply;
-            rain_mm_h = (showers + m.snow_mm_h) * (1. - freezing) * fade((pressure - 611.) / 300.);
+            rain_mm_h = (showers + m.snow_mm_h) * (1. - freezing) * liquid;
             // Cold cloud drops far less water than warm cloud.
             snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
             // Thin air cannot lift dust.
-            dust_kg_m3 = m.dust_kg_m3 * fade(a.density_kg_m3 / 0.008);
+            dust_kg_m3 = m.dust_kg_m3 * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
             precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
             chill = 8. * precipitation;
             humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
@@ -242,8 +280,10 @@ impl Planet {
             storm = m.kind.filter(|_| severity > 0.01);
             storm_top = m.cloud_top_m;
             // Extinction per metre over 3.912 gives the inverse of visibility.
-            let blur =
-                0.365e-3 * rain_mm_h.powf(0.63) + 4e-3 * snow_mm_h.powf(0.9) + 600. * dust_kg_m3;
+            // What falls slowly stays in the air for longer and hides more.
+            let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
+                + 4e-3 * snow_mm_h.powf(0.9) / medium.snow_m_s
+                + 600. * dust_kg_m3;
             visible = 1. / (1. / 74000. + thin * cloud / 62000. + blur / 3.912);
             a.until_us = t.saturating_add(50000);
         }
@@ -260,14 +300,18 @@ impl Planet {
         let cloud_top_m = storm_top.max(cloud_base_m + 400. + 2600. * cloud);
         // Drops in rain (Marshall and Palmer) and in cloud, and falling snow.
         let inside = fade((height - cloud_base_m) / 200.) * fade((cloud_top_m - height) / 200.);
-        let water_kg_m3 = 7.2e-5 * rain_mm_h.powf(0.88) + 3e-4 * cloud * inside * thin;
-        let snow_kg_m3 = snow_mm_h / 3600.;
+        let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
+        let water_kg_m3 = 7.2e-5 * rain_mm_h.powf(0.88) * heavy * (6. / medium.rain_m_s)
+            + 3e-4 * cloud * inside * thin;
+        let snow_kg_m3 = snow_mm_h / 3600. * heavy / medium.snow_m_s;
+        // An invented liquid that falls very slowly must not outweigh the air.
+        let [water_kg_m3, snow_kg_m3] = [water_kg_m3, snow_kg_m3].map(|v| v.min(1.));
         a.velocity_m_s += at.east * wind[0] + at.up * wind[1] + at.south * wind[2];
         let base = a.temperature_k;
         let temp = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
             - c.lapse_k_per_km * height * 0.001
-            - chill
-            + 2. * front;
+            - chill * rain.scale()
+            + front_k;
         a.temperature_k = base + (temp.clamp(base * 0.6, base * 1.6) - base) * thin;
         a.sound_m_s *= (a.temperature_k / base).sqrt();
         a.density_kg_m3 = (a.density_kg_m3 * (base / a.temperature_k)).min(100.);

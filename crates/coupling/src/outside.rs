@@ -44,7 +44,9 @@ struct Craft {
     grounded: bool,
 }
 impl<W: Wear> Space<W> {
+    /// Refused for a world around a body, which stays in one region.
     pub fn outline(&self) -> Result<Outline, String> {
+        W::empty()?;
         let mut frames: Vec<String> = vec![];
         let mut craft = Vec::with_capacity(self.fleet.ships.len());
         for (&id, ship) in &self.fleet.ships {
