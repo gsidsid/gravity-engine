@@ -5,6 +5,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
+import { bladeBytes, span, thinning } from './pasture.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -21,9 +22,11 @@ hooks.deregister()
 
 test('lawn and litter use the drawn tile in site coordinates in both renderers', (t) => {
   const requests = []
+  let worker
   let stopped = false
   globalThis.Worker = class {
     postMessage(task) {
+      worker = this
       requests.push(task)
     }
     terminate() {
@@ -73,6 +76,20 @@ test('lawn and litter use the drawn tile in site coordinates in both renderers',
         const first = requests.find((task) => task.sow)
         assert.equal(first.sow.ground[0], 875)
         assert.equal(grass.chartAt.z, 1)
+        const { id, level, i, j } = first.sow
+        const plot = {
+          id,
+          level,
+          count: 1,
+          blades: new ArrayBuffer(bladeBytes),
+          ranks: new Uint32Array(33).fill(1),
+        }
+        worker.onmessage({ data: { plot, ms: 1 } })
+        const mesh = scene.getMeshByName('Lawn plot')
+        grass.update((i + 0.5) * span, 876, (j + 2.5) * span + thinning.reach)
+        assert.ok(!mesh.isEnabled() && !mesh.isDisposed())
+        grass.update(-2600, 876, 0)
+        assert.ok(mesh.isEnabled())
       }
       grass.dispose()
       if (!traced) assert.ok(stopped)

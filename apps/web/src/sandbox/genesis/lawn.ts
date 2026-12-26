@@ -783,15 +783,19 @@ export function lawn(
         p.strewn = false
       }
       stats.bytes += (p.blades?.bytes ?? 0) + (p.still?.bytes ?? 0)
+      // Cached plots outside the sowing circle retain their old near distance.
+      // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
+      // Keep the mesh ready for a reversal without submitting invisible plots.
+      const distant = off > reach + span
       if (p.blades && p.ranks) {
         // Only blades that some part of the plot is near enough to show.
         const fade = p.near < 0.6 * reach ? 1 : 1 - (p.near / reach - 0.6) / 0.4
         const part = Math.max(0, Math.min(1, (shareAt(p.near) * fade) / shareAt(levels[p.level].from)))
-        const count = p.ranks[Math.ceil(part * 32)]
+        const count = distant ? 0 : p.ranks[Math.ceil(part * 32)]
         p.blades.mesh.setEnabled(count > 0)
         if (count) p.blades.mesh.forcedInstanceCount = count
       }
-      p.still?.mesh.setEnabled(p.near < litterReach)
+      p.still?.mesh.setEnabled(!distant && p.near < litterReach)
       if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
         stats.draws++
         stats.blades += p.blades.mesh.forcedInstanceCount
