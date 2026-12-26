@@ -52,7 +52,13 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 14
       - name: Take the views
-        run: cd apps/web && node scripts/tour.mjs artifacts/tour --only "${ONLY:-show,mountain,port-survey}" --query quality=high
+        run: |
+          cd apps/web
+          V=mountain,show-scree
+          node scripts/tour.mjs artifacts/tour/depth --only $V --query quality=high || true
+          git fetch -q --depth=1 origin main
+          git checkout -q FETCH_HEAD -- src/sandbox/land/crag.ts src/sandbox/land/ground.ts
+          node scripts/tour.mjs artifacts/tour/main --only $V --query quality=high || true
       - name: Publish the pictures on their own branch
         if: always()
         env:
