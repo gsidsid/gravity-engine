@@ -372,10 +372,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       : undefined
   const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind)
   // Fixed viewpoints for picture tests, in metres from the ship.
-  const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens:undefined
+  const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
     const eye=from(fixed.eye),nose=from(fixed.at).subtract(eye).normalize()
     const right=V.Cross(nose,V.Up()).normalize()
+    if(fixed.aloft){
+      lens.center.subtractInPlace(eye.subtract(lens.view.eye).scale(1/RADIUS))
+      lens.height=(lens.center.length()-1)*RADIUS
+    }
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,

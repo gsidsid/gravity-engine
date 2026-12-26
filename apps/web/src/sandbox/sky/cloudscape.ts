@@ -1,5 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
