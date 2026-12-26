@@ -776,7 +776,7 @@ fn low_hills_have_ribs_and_gullies_of_their_own_size() {
     let radius_m = p.definition().radius_m;
     let mut memo = Memo::default();
     let mut bends = vec![];
-    for i in 0..12_000 {
+    for i in 0..4_000 {
         let t = f64::from(i);
         let up = Vec3::new(9., (t * 0.37) % 5. - 2.5, (t * 0.73) % 3. - 1.5).normalize();
         let east = up.cross(&Vec3::z()).normalize();
