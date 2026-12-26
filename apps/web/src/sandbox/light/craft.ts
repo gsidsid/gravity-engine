@@ -108,7 +108,7 @@ export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place
 export const plates: Record<AirLane['fleet'], readonly [x: number, y: number, height: number]> = {
   ferry: [0, -0.32, 0.8],
   lighter: [0, 1.64, 0.56],
-  tender: [-3.2, 0.68, 0.6],
+  tender: [2.35, 0.68, 0.56],
 }
 
 /** Stencilled registrations, one row for each craft. Only alpha counts. */
@@ -299,7 +299,8 @@ void main(){
   }
   float broken=cloudy(st*3.3+serial*1.7);
   // Registration, sprayed through a stencil on both flanks.
-  if(painted&&major==2){
+  // The engine pods stand further out than any hull is wide.
+  if(painted&&major==2&&abs(lumenP.z)<2.7){
     vec2 q=vec2((lumenP.x-plate.x)*sign(n.z)/(4.*plate.z),(plate.y-lumenP.y)/plate.z)+.5;
     if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))){
       vec2 at_=vec2(q.x,serial+q.y);
