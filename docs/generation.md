@@ -63,9 +63,9 @@ Two forms share one grain while they change over, so each pixel shows exactly on
 
 ## Far forest
 
-Single trees thin out some kilometres from the site. Beyond them, and between them from 320 m on, `land/ground.ts` draws the roof of the wood on the ground itself. It costs no triangles.
+Single trees shrink away between 2.9 and 3.9 km from the eye. Beyond them, and between them from 320 m on, `land/ground.ts` draws the roof of the wood on the ground itself. It costs no triangles.
 
-- Where: the tree cover of each corner of a ground tile, from `woodland()` in `land/tile.ts`. `scatter.ts` plants the single trees by the same number. Land that the climate calls forest is mostly wooded, and woods open into glades as the climate gets less sure.
+- Where: the tree cover from `woodland()` in `land/field.ts`, which ground tiles and the single trees of `scatter.ts` both ask. Land that the climate calls forest is mostly wooded, and woods open into glades as the climate gets less sure.
 - Shape: `roof()` makes one relief of about 14,000 crowns in 768 m. The shader steps along the line of sight until it meets a crown, so crowns hide what is behind them, edges stand up, and gaps are dark. Two more lookups towards the sun give the shade on crowns and on the ground beyond an edge.
 - Edges: every crown has a share of tree cover from which it stands. Woods lose their crowns one by one up a slope, and the same order brings them in at 320 to 1150 m.
 - Colour and height: `climates()` asks `settle.ts` who grows at each warmth and moisture. A new kind of tree appears in far woods without code.
