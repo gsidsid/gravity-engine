@@ -1,3 +1,7 @@
+import {nativeGlass} from '../presentation/glass'
+import {chartPresentation,traced} from '../presentation'
+import '../presentation/plot.css'
+import {delivered} from '../optics/nozzles'
 import type {Vibration} from '../transmission'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
@@ -84,7 +88,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const {ship, cockpit:deck}=assembly
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
  const params=new URLSearchParams(location.search)
- const modern=params.get('light')!=='classic'
+ const modern=traced(params)
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
@@ -124,6 +128,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // ship's pose, which this empty node carries until the ship exists.
  const bay=new TransformNode('bay',scene)
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
+ canvas.dataset.lighting=lumen?'traced':'hybrid'
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
  // `glow=off` in the address leaves out the light of lamps in the air.
@@ -154,6 +159,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const warnings=equipment()
  let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
+ const presentation=chartPresentation(host,chart)
+ const faces=lumen?undefined:nativeGlass(scene,camera)
+ let covered=false
  const radar=localPlot(chart,deck.plate,deck.palette,ship.scan)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
     globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
@@ -226,11 +234,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   previous=now
   tickFrame(dt)
   if(!sample)return
-  const {craft,air}=sample,{view,camera:cam,pod,power,running}=ctrl
+  const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   settle()
   const {level,band,pressure}=route.step(inFlight?dt:0,still.matches)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
+  const power=flight?delivered(sample,ctrl.power).main:0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
   if(inFlight&&priorBand!==band){
      priorBand=band
@@ -426,14 +435,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel)
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
-  // Rain or snow of a picture test falls from a sky that fits it.
-  const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
-  if(staged&&planetScene?.weather){
-    const falls=Math.min(1,Math.max((staged.rain??0)/22,(staged.snowfall??0)/7)),seen=planetScene.weather
-    seen.precipitation=Math.max(seen.precipitation,falls);seen.cloud=Math.max(seen.cloud,Math.min(1,3*falls))
-  }
   if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -452,10 +455,22 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     projected=toGlass;painted=-Infinity
     host.toggleAttribute('data-projected',projected)
   }
-  const dirty=flight&&(localMap||now-painted>(toGlass?1000/21:1000/28))
   const expansion=smooth(.34,.965,lens.panel)
+  const focusChanged=presentation.prepare(localMap&&toGlass&&expansion===1)
+  const dirty=flight&&(focusChanged||localMap||now-painted>(toGlass?1000/21:1000/28))
   const chartDirty=dirty&&radar.draw(sample,ctrl.forecast,localMap,toGlass,vessel.root,port.root,planetScene?.sounding,ctrl.pathPlot,expansion)
   if(dirty)painted=now
+  const direct=presentation.present(chartDirty,ready&&canvas.dataset.state==='ready')
+  if(direct!==covered){
+    covered=direct
+    lumen?.cut()
+    glass?.cut()
+    if(!direct)painted=-Infinity
+  }else if(direct&&(!world||planetScene?.whole)){
+    // On entry draw once to retire pilot overlays. Keep the scenery
+    // builder ticking until its last onAfterRender job has finished.
+    return
+  }
   if(seated&&cockpit){
     // Apparent horizon retreats with altitude. Include local cloud
     // transmission and the opening fraction above a pressure lock.
@@ -542,6 +557,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
+  if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   if(!ready&&(!world||planetScene?.ready)&&scene.isReady()){
     canvas.dataset.state='ready'
     ready=true
@@ -643,6 +659,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
    canvas.removeEventListener('pointercancel',cancelPress)
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
+   faces?.dispose()
+   presentation.dispose()
    engine.stopRenderLoop();observer.disconnect()
    pane?.dispose();glass?.dispose();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }

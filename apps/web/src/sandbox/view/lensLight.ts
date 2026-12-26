@@ -103,7 +103,7 @@ export function lensLight(scene:Scene,camera:Camera) {
     final.autoClear=false
     const history=temporalHistory(scene,camera,final)
     const resolve=make('Temporal reconstruction','temporal',budget.eighth,
-      ['projection','cameraWorld','resolve','previousShip','previousWorld','shipLocal','liftMotion'],[...bloom,'memory'])
+      ['projection','cameraWorld','resolve','previousShip','previousWorld','shipLocal','liftMotion','stillFrames'],[...bloom,'memory'])
     const upsample=make('Depth-aware light','gather',budget.light,['fieldSize','clipRange'],['plate','sceneDepth'])
     let field:PostProcess
     function volume(port:boolean){
@@ -187,6 +187,7 @@ export function lensLight(scene:Scene,camera:Camera) {
   }
   const reset=engine.onContextRestoredObservable.add(suspend)
   return {
+    cut(){advanced?.history.reset()},
     update(amount:number){
       energy=Math.max(0,Math.min(.3,amount))
       const w=Math.max(1,engine.getRenderWidth(true)),h=Math.max(1,engine.getRenderHeight(true))

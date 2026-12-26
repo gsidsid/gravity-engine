@@ -5,7 +5,7 @@ import type { Lamp } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import { airflowOf, type Jet, type Triple } from './airflow'
 import { createGrit } from './grit'
-import type { Ground } from './ground'
+import { water, type Ground } from './ground'
 import { expand, mainEngine } from './nozzle'
 import { createPuffs } from './puffs'
 
@@ -151,7 +151,7 @@ function build(scene: Scene, ship: TransformNode) {
     }
     const g = expand(mainEngine, s.throttle, s.pressure_pa)
     const flicker = 1 + 0.05 * Math.sin(clock * 61) + 0.04 * Math.sin(clock * 97 + 1)
-    const k = (0.25 + 0.75 * s.throttle) * flicker
+    const k = s.throttle * flicker
     const thick = 1 - g.free
     flame.from.copyFrom(exit).addInPlace(along.scale(1.8))
     const hit = air.jets[9] > 0 ? air.jets[9] : 1e6
@@ -205,6 +205,9 @@ function build(scene: Scene, ship: TransformNode) {
     if (!jet || jet.ground_m < -1e5) return
     const [ox, oy, oz] = s.origin_m
     const below = s.groundAt(ox + jet.at[0], oz + jet.at[2])
+    // The ocean already scatters the full set of nozzle impacts and
+    // retains their foam and spray as the motor winds down.
+    if (below === water) return
     if (air.thin) return sheet(s, below)
     const wash = air.scours(jet, below.lifts_m_s)
     if (wash && below.dust > 0) {

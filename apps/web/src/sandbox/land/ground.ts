@@ -74,6 +74,7 @@ float lot(ivec2 c){
 void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
   weight*=weight;weight*=weight;
   if(weight<.004)return;
+  weight*=smoothstep(.004,.012,weight);
   float h=lot(corner),c=cos(h*6.2831853),s=sin(h*6.2831853);
   mat2 turn=mat2(c,-s,s,c);
   vec4 t=layer(turn*uv+fract(h*vec2(37.,91.)),turn*dx,turn*dy);
@@ -202,7 +203,7 @@ void main(){
   ground=mix(ground,stone,rock);
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
-  float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
+  float hold=1.-smoothstep(.16,.36,grade+.1*jitter+.14*crest);
   float snow=hold*smoothstep(.12,.42,dry.z+.34*(mid.w-.5)+.18*(broad.w-.5)-.12*crest);
 #ifdef GLACIAL
   float ice=smoothstep(.25,.7,dry.z+.3*(mid.z-.5))*(1.-snow)*(1.-.7*rock);
