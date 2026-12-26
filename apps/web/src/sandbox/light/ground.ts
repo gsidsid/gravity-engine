@@ -33,7 +33,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);
+        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);gRough=mix(gRough,.55,rift.share);
   // Still water lies level. Thin ice covers it where the day stays below freezing.
   float still_=pond*(1.-snow),lid=1.-smoothstep(272.,274.,biome.z);
   gRough=mix(gRough,mix(.05,.2,lid),still_);
@@ -55,6 +55,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
   gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
   gTone=mix(gTone,iceTone,blue*open_);
+  gTone=mix(gTone,rift.tone,rift.share*open_);
   gTone=mix(gTone,mix(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal),mix(vec3(.2,.25,.28),vec3(.42,.49,.53),fine.z),lid),still_*open_);
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
