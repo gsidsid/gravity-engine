@@ -18,3 +18,7 @@ debug = 0
 
 [profile.test]
 debug = 0
+
+# Its tests walk millions of places on the ground.
+[profile.dev.package.gravity-environment]
+opt-level = 2

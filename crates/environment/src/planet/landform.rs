@@ -12,12 +12,14 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
-#[cfg_attr(not(test), expect(dead_code, reason = "no world has dunes yet"))]
 mod dunes;
+mod glacier;
 mod impact;
 mod nature;
 mod scarp;
 mod volcano;
+pub use dunes::{Dunes, Sand};
+pub use glacier::{Cold, Glaciers, Ice};
 pub use impact::Impacts;
 pub use nature::Nature;
 pub use scarp::Scarps;
@@ -183,6 +185,12 @@ pub struct Shape {
     pub impacts: Option<Impacts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scarps: Option<Scarps>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glaciers: Option<Glaciers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volcanoes: Option<Volcanoes>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dunes: Option<Dunes>,
 }
 
 impl Shape {
@@ -193,6 +201,9 @@ impl Shape {
             || !(self.strata_m == 0. || (5. ..=1000.).contains(&self.strata_m))
             || self.impacts.is_some_and(|i| !i.validate(radius_m))
             || self.scarps.is_some_and(|s| !s.validate())
+            || self.glaciers.is_some_and(|g| !g.validate())
+            || self.volcanoes.is_some_and(|v| !v.validate(radius_m))
+            || self.dunes.is_some_and(|d| !d.validate(radius_m))
         {
             return Err("invalid landform shape".into());
         }
@@ -208,6 +219,12 @@ pub struct Ground {
     pub crest: f64,
     /// Share of the range's full height, 0 to 1.
     pub uplift: f64,
+    /// Depth of ice in metres, part of the height.
+    pub ice: f64,
+    /// Share of loose rubble that ice has dropped, 0 to 1.
+    pub till: f64,
+    /// Share of the ground under blown sand, 0 to 1.
+    pub sand: f64,
     /// How much this is the face of a scarp, 0 to 1.
     pub face: f64,
     /// Share of the ground under fallen rock, 0 to 1.
@@ -258,6 +275,7 @@ pub struct Memo {
     /// The patches around the last place, by octave. Samples come in rows, so
     /// most need no search.
     near: [Around; OCTAVES],
+    paths: glacier::Paths,
 }
 impl Memo {
     /// Small enough to keep between queries. A planet keeps a few of them.
@@ -555,23 +573,60 @@ impl Land {
         }
     }
 
-    /// The ground at `field`, a place on the sphere in metres, for a view with
-    /// samples `spacing` metres apart.
-    pub fn ground(&self, memo: &mut Memo, field: V, spacing: f64) -> Ground {
-        let s = self.shape;
+    /// Land that water made, without rubble, beds or impacts.
+    fn watered(&self, memo: &mut Memo, field: V, spacing: f64) -> (Grad, Cut, Base) {
         let base = self.base(field);
-        let up = self.form(&base, self.round());
         let water = self.cut(memo, &base, OCTAVES, spacing);
-        let mut height = up.scale(self.relief_m);
+        let mut height = self.form(&base, self.round()).scale(self.relief_m);
         height.v += water.height;
         height.g = add(tangent(base.n, height.g), water.slope);
+        (height, water, base)
+    }
+
+    /// The ground at `field`, a place on the sphere in metres, for a view with
+    /// samples `spacing` metres apart. `open` is the share of level soil that
+    /// plants leave to the wind.
+    pub fn ground(&self, memo: &mut Memo, field: V, open: f64, spacing: f64) -> Ground {
+        let s = self.shape;
+        let (mut height, water, base) = self.watered(memo, field, spacing);
+        let up = self.form(&base, self.round());
         let mut crest = water.crest;
+        let mut carved = None;
+        if let Some(glaciers) = &s.glaciers {
+            // Paths start from the land that water left, seen from afar.
+            let mut paths = std::mem::take(&mut memo.paths);
+            let form = |at: V| self.watered(memo, at, glacier::COARSE * self.range_m).0;
+            let work = glaciers.carve(self, &mut paths, field, height, spacing, form);
+            memo.paths = paths;
+            height = height.plus(work.by);
+            crest *= 1. - work.scour;
+            carved = Some((glaciers, work));
+        }
+        let lean = height.g;
         if let Some(impacts) = &s.impacts {
             let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
             height.v += dug.v;
             height.g = add(height.g, tangent(base.n, dug.g));
             crest += rim;
         }
+        // The land before lava. A flow has edges where the slope turns, and what
+        // is measured by the slope would then stand in steps.
+        let old = height;
+        let mut lava = 0.;
+        if let Some(volcanoes) = &s.volcanoes {
+            let raised = volcanoes.raise(self.seed, self.radius_m, field, spacing);
+            height = raised.bury(height, self.relief_m);
+            height.g = tangent(base.n, height.g);
+            crest += raised.crest;
+            lava = raised.pile.v;
+        }
+        let slope_at = |now: &Grad| {
+            if s.volcanoes.is_some() {
+                old.slope()
+            } else {
+                now.slope()
+            }
+        };
         if s.strata_m > 0. {
             let high = ramp(height.v / self.relief_m, 0.05, 0.2);
             height = self.beds(field, height, s.strata_m, 1.9, high);
@@ -584,16 +639,24 @@ impl Land {
                 ramp(base.face, 0., 0.35) * ramp(slope, 0.22, 0.6) * (1. - ramp(slope, 1.1, 2.4))
             };
             let thick = 0.23 * scarps.height_m;
-            height = self.beds(field, height, thick, 2.2, part(height.slope()));
+            height = self.beds(field, height, thick, 2.2, part(slope_at(&height)));
             if thick > 6. * spacing {
-                height = self.beds(field, height, 0.19 * thick, 1.9, 0.7 * part(height.slope()));
+                height = self.beds(
+                    field,
+                    height,
+                    0.19 * thick,
+                    1.9,
+                    0.7 * part(slope_at(&height)),
+                );
             }
         }
         // Bare rock breaks into blocks that follow no fall line. They are found
         // at the height of the rock itself. Taken at sea level, one pattern
         // would run down the whole of a steep face as grooves.
-        let slope = height.slope();
+        // Lava has blocks of its own.
+        let slope = slope_at(&height);
         let bare = ramp(slope, 0.4, 0.95) * s.erosion.max(0.7 * base.face);
+        let bare = bare * (1. - ramp(lava, 0., 0.05 * self.relief_m));
         if bare > 0. {
             let mut size = 210.;
             for octave in 0..5_u32 {
@@ -612,15 +675,59 @@ impl Land {
                 size *= 0.5;
             }
         }
+        // Ice and sand lie on the finished rock.
+        let mut ice = glacier::Cover::default();
+        if let Some((glaciers, carved)) = &carved {
+            // Lava has buried the river and the rubble of the valley.
+            let clear = 1. - ramp(lava, 0., 0.2 * glaciers.deep(self));
+            ice = glaciers.cover(self, carved, height, lean, clear, spacing);
+            height = height.plus(ice.by);
+        }
+        let mut sand = 0.;
+        if let Some(dunes) = &s.dunes {
+            // Large dunes lie on the land as it is without anything smaller
+            // than themselves, and fill that up. The bed of a glacier, the
+            // flank of a volcano and ground under plants hold none.
+            let wide = 2. * dunes.largest_m;
+            let mut land = self.watered(memo, field, wide).0;
+            let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
+            let mut fine = old;
+            if let Some((_, carved)) = &carved {
+                // Its slope turns too fast for a dune to follow.
+                let cut = carved.by.v / (0.03 * self.relief_m);
+                supply *= (1. - carved.scour) / (1. + cut * cut);
+                fine = fine.plus(carved.by.scale(-1.));
+            }
+            if let Some(impacts) = &s.impacts {
+                let (dug, _) = impacts.dig(self.seed, self.radius_m, field, wide);
+                land = land.plus(dug);
+            }
+            let under = tangent(base.n, land.g);
+            let (piled, share) =
+                dunes.pile(self.seed, self.radius_m, field, spacing, under, supply);
+            let deep = piled.scale(1. / (0.1 * dunes.largest_m));
+            let k = 1. / (1. + deep.v);
+            let filled = Grad {
+                v: k - 1.,
+                g: mul(deep.g, -k * k),
+            };
+            let fine = fine.plus(land.scale(-1.));
+            height = height.plus(fine.times(filled)).plus(piled);
+            height.g = tangent(base.n, height.g);
+            sand = share;
+        }
         // Rock breaks off steep slopes, runs down the gullies and rests where
         // the ground is less steep than 38 degrees.
         let above = ramp(up.slope() * self.relief_m, 0.3, 0.75).max(ramp(base.face, 0., 0.3));
         let rests = 1. - ramp(height.slope(), 0.55, 0.82);
         let gathers = 0.2 + 0.8 * (1. - ramp(crest, -0.45, 0.25));
         Ground {
+            ice: ice.depth,
+            till: ice.till,
+            sand,
             uplift: up.v,
             face: base.face,
-            loose: above * rests * gathers,
+            loose: above * rests * gathers * (1. - sand),
             height,
             crest: crest.clamp(-1., 1.),
         }

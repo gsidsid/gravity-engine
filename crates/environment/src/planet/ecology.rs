@@ -32,6 +32,42 @@ impl Cover {
         ]
     }
 
+    /// The same ground with a share of it under ice and under loose stone.
+    pub(super) fn under(self, ice: f64, rubble: f64) -> Self {
+        let open = (1. - ice) * (1. - rubble);
+        Self {
+            meadow: self.meadow * open,
+            forest: self.forest * open,
+            riparian: self.riparian * open,
+            steppe: self.steppe * open,
+            scrub: self.scrub * open,
+            desert: self.desert * open,
+            snow: self.snow * open + ice * (1. - rubble),
+            stone: self.stone * open + rubble,
+        }
+    }
+
+    /// The same ground with a share of it under blown sand.
+    pub(super) fn under_sand(self, sand: f64) -> Self {
+        let bare = self.under(0., sand);
+        Self {
+            desert: bare.desert + sand,
+            stone: self.stone * (1. - sand),
+            ..bare
+        }
+    }
+
+    /// How well plants grow at a temperature.
+    fn growing(k: f64) -> f64 {
+        fade((k - 260.) / 17.) * (1. - fade((k - 314.) / 24.))
+    }
+
+    /// Share of level soil that plants hold against the wind. Thin grass is
+    /// enough, so this is more than the share they cover.
+    pub(super) fn held(k: f64, rain: f64) -> f64 {
+        Self::growing(k) * fade((rain - 0.15) / 0.2)
+    }
+
     pub(super) fn resolve(
         k: f64,
         rain: f64,
@@ -47,7 +83,7 @@ impl Cover {
         };
         let snow = (1. - stone) * fade((281.7 - k) / 11.3) * (0.19 + 0.81 * fade(rain / 0.39));
         let soil = 1. - stone - snow;
-        let growing = fade((k - 260.) / 17.) * (1. - fade((k - 314.) / 24.));
+        let growing = Self::growing(k);
         let desert = soil * (1. - fade((rain - 0.08) / 0.25)) * fade((k - 264.) / 28.);
         let usable = (soil - desert).max(0.);
         let riparian = usable * bank * fade((rain - 0.26) / 0.44) * growing;
