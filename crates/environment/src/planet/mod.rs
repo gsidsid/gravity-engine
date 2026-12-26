@@ -15,7 +15,9 @@ mod weather;
 use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
-pub use landform::{Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes};
+pub use landform::{
+    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Sand, Scarps, Shape, Volcanoes,
+};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
@@ -23,6 +25,7 @@ use gravity_spatial::Vec3;
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 pub use storm::{Chance, Ground, Kind, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
@@ -160,6 +163,11 @@ struct Terrain {
     height: f64,
     crest: f64,
     uplift: f64,
+    /// Shares of the ground under ice and under the rubble it dropped.
+    ice: f64,
+    till: f64,
+    /// Share under blown sand.
+    sand: f64,
     face: f64,
     loose: f64,
 }
@@ -171,6 +179,39 @@ pub struct Planet {
     moisture: Perlin,
     weather: Perlin,
     charts: Vec<Chart>,
+    kept: Kept,
+}
+
+/// Memos of this planet between single queries, such as those for weather.
+/// They save working out the land around a place again and never change a
+/// result, so any thread may use any of them.
+#[derive(Default)]
+struct Kept(Mutex<Vec<Box<Memo>>>);
+
+/// A copy starts without any.
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Kept {
+    /// Memos to keep, one for each thread that asks at the same time.
+    const MOST: usize = 4;
+
+    fn lend<T>(&self, work: impl FnOnce(&mut Memo) -> T) -> T {
+        // Nobody works under the lock, so threads don't wait for each other.
+        let kept = self.0.lock().ok().and_then(|mut all| all.pop());
+        let mut memo = kept.unwrap_or_default();
+        let out = work(&mut memo);
+        if memo.is_light()
+            && let Ok(mut all) = self.0.lock()
+            && all.len() < Self::MOST
+        {
+            all.push(memo);
+        }
+        out
+    }
 }
 
 fn fade(x: f64) -> f64 {
@@ -231,6 +272,7 @@ impl Definition {
             weather: Perlin::new(self.climate.seed),
             spec: self,
             charts,
+            kept: Kept::default(),
         })
     }
 }
@@ -244,7 +286,7 @@ impl Planet {
     /// triangles to keep the rigid body, shared edge samples and image aligned.
     pub fn surface(&self, direction: Vec3) -> Result<Surface, String> {
         let up = Chart::new(direction, self.spec.radius_m)?.up;
-        Ok(self.sample(up, FINE_M, &mut Memo::default()))
+        Ok(self.kept.lend(|memo| self.sample(up, FINE_M, memo)))
     }
 
     /// The same field for a view with samples `spacing_m` apart. Features too
@@ -304,6 +346,9 @@ impl Planet {
             height,
             crest: 0.,
             uplift: 0.,
+            ice: 0.,
+            till: 0.,
+            sand: 0.,
             face: 0.,
             loose: 0.,
         }
@@ -318,9 +363,9 @@ impl Planet {
     fn eroded(
         &self,
         n: Vec3,
-        base: f64,
-        shelf: f64,
+        [base, shelf]: [f64; 2],
         shape: Shape,
+        open: f64,
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -332,7 +377,7 @@ impl Planet {
             shape,
             radius_m: d.radius_m,
         };
-        let g = land.ground(memo, (n * d.radius_m).into(), spacing);
+        let g = land.ground(memo, (n * d.radius_m).into(), open, spacing);
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = if self.dry() {
@@ -361,6 +406,12 @@ impl Planet {
         } else {
             bed * (1. - fade(slope / 0.5)) * (1. - fade(relief / 0.55))
         };
+        // The sea takes what glaciers and wind bring down to it.
+        let (ice, till, sand) = if height > 0. {
+            (fade(g.ice / 4.), g.till.clamp(0., 1.), g.sand)
+        } else {
+            (0., 0., 0.)
+        };
         Terrain {
             relief,
             bank,
@@ -368,8 +419,16 @@ impl Planet {
             height,
             crest: g.crest,
             uplift: g.uplift.clamp(0., 1.),
+            ice,
+            till,
+            sand,
             face: g.face,
-            loose: if height > 0. { g.loose } else { 0. },
+            // Ice hides fallen rock and carries its own.
+            loose: if height > 0. {
+                (g.loose * (1. - ice)).max(till)
+            } else {
+                0.
+            },
         }
     }
 
@@ -402,6 +461,10 @@ impl Planet {
             + 0.26 * noise(land, field / 113.5))
         .clamp(0., 1.);
         let base = 0.022 + 0.093 * shelf + 0.017 * noise(wet, w * 3.5);
+        let climate = d.climate;
+        let polar = n.z * n.z;
+        let plain_k = climate.equator_k + (climate.pole_k - climate.equator_k) * polar;
+        let rain = climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34);
         let Terrain {
             relief,
             bank,
@@ -409,10 +472,18 @@ impl Planet {
             mut height,
             mut crest,
             uplift,
+            mut ice,
+            mut till,
+            mut sand,
             mut face,
             mut loose,
         } = if let Some(shape) = d.landform {
-            self.eroded(n, base, shelf, shape, spacing, memo)
+            let open = if d.air.layers.is_empty() {
+                1.
+            } else {
+                1. - Cover::held(plain_k, rain)
+            };
+            self.eroded(n, [base, shelf], shape, open, spacing, memo)
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
@@ -429,6 +500,9 @@ impl Planet {
                 let blend = fade(distance / g.shoulder_m);
                 height = g.elevation_m + (height - g.elevation_m) * blend;
                 crest *= blend;
+                ice *= blend;
+                till *= blend;
+                sand *= blend;
                 face *= blend;
                 loose *= blend;
                 if distance == 0. {
@@ -436,21 +510,14 @@ impl Planet {
                 }
             }
         }
-        let climate = d.climate;
-        let polar = n.z * n.z;
-        let moisture = (climate.humidity
-            + 0.29 * noise(wet, n * 4.79)
-            + 0.21 * noise(wet, w * 0.34)
-            + 0.23 * bank
-            + 0.23 * (stand - 0.5)
-            - 0.21 * relief)
-            .clamp(0., 1.);
-        let temperature = (climate.equator_k + (climate.pole_k - climate.equator_k) * polar
-            - climate.lapse_k_per_km * height * 0.001
+        let moisture = (rain + 0.23 * bank + 0.23 * (stand - 0.5) - 0.21 * relief).clamp(0., 1.);
+        let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
             + 3.5 * noise(wet, n * 9.7)
             + 2.1 * broken)
             .max(1.);
-        let natural = if d.air.layers.is_empty() {
+        let natural = if ice > 0.5 {
+            Biome::Glacier
+        } else if d.air.layers.is_empty() {
             Biome::Basalt
         } else if height == 0. && !self.dry() && (shelf <= 0. || d.landform.is_some()) {
             if temperature < 271. {
@@ -458,6 +525,8 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
+        } else if sand > 0.5 {
+            Biome::Dune
         } else if temperature <= 265. {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
@@ -483,6 +552,16 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
+        let cover = if sand > 0. {
+            cover.under_sand(sand)
+        } else {
+            cover
+        };
+        let cover = if ice > 0. || till > 0. {
+            cover.under(ice, till)
+        } else {
+            cover
+        };
         let biome = if site.is_some() {
             Biome::Paved
         } else {
@@ -502,5 +581,56 @@ impl Planet {
             biome,
         };
         (surface, natural)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_planet_keeps_few_and_small_memos() {
+        let kept = Kept::default();
+        // More askers at once than it keeps.
+        fn nest(kept: &Kept, deep: usize) {
+            kept.lend(|_| {
+                if deep > 0 {
+                    nest(kept, deep - 1);
+                }
+            });
+        }
+        nest(&kept, 3 * Kept::MOST);
+        assert_eq!(kept.0.lock().unwrap().len(), Kept::MOST);
+        let land = Land {
+            seed: 3,
+            range_m: 9000.,
+            relief_m: 4000.,
+            shape: Shape::of(Nature {
+                radius_m: 1e6,
+                gravity_m_s2: 5.,
+                air_kg_m3: 1.,
+                liquid: 0.5,
+                age: 0.5,
+            })
+            .unwrap(),
+            radius_m: 1e6,
+        };
+        // A long walk over new land fills a memo past its limit.
+        let mut heavy = 0;
+        for i in 0..3000 {
+            let q = f64::from(i) * 0.9;
+            let z = 1. - (2. * f64::from(i) + 1.) / 3000.;
+            let c = (1. - z * z).sqrt();
+            let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
+            let light = kept.lend(|memo| {
+                land.ground(memo, at, 1., FINE_M);
+                memo.is_light()
+            });
+            heavy += usize::from(!light);
+        }
+        assert!(heavy > 0, "the walk was too short to test the limit");
+        let all = kept.0.lock().unwrap();
+        assert!(all.len() < Kept::MOST);
+        assert!(all.iter().all(|memo| memo.is_light()));
     }
 }
