@@ -86,7 +86,7 @@ fn design(text: &str) -> Result<Rc<Design>, String> {
 impl Part {
     fn block(self, id: u32) -> Result<Block, String> {
         let count = self.points_m.len();
-        let near = |v: &Vec3| v.iter().all(|x| x.abs() <= 1000.);
+        let near = |v: &Vec3| v.iter().all(|x| x.abs() <= 100.);
         if !(4..=128).contains(&count) || !self.points_m.iter().all(near) {
             return Err("an airframe part needs 4 to 128 points within 1 km".into());
         }

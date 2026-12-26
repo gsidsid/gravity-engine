@@ -207,7 +207,7 @@ Other checks: cutting a part in two gives the same force; losing a section chang
 
 1. Surface, sections, tables and four reference ships. Replaces the bounding box and the fixed browser areas.
 2. Several engines, thrust by outside pressure, tanks at their place, body loads.
-3. Lifting parts and hinges from the design, legs and doors as drag, ground effect. Replaces `airframe.ts`.
+3. Lifting parts and hinges from the design, legs and doors as drag, ground effect. The browser sandbox builds its parts from the drawn hull in `airframe.ts`. Above 900 m/s it still uses the drag of a blunt heat shield, because the ship is not stable nose first at those speeds, and its shield covers only the nose.
 4. `Stream`: exhaust on ships, braking on exhaust, base heating.
 5. Shared server.
 
