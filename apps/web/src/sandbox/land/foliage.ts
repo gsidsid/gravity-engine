@@ -166,7 +166,7 @@ void main(){
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
     vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-    illumination.r*=1.-.86*sat(shade.r+.37*shade.g);
+    illumination.r*=1.-.86*dapple(p,sun,sat(shade.r+.37*shade.g));
     illumination.g*=1.-.42*shade.g;
   }
 #endif

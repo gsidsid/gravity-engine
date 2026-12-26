@@ -4,10 +4,14 @@
 //! Only processes that could have worked there are switched on. All numbers go
 //! into the definition, so a later rule never moves a stored world.
 use super::{Body, Climate, Gas, Kind, Made, chance};
+use crate::interest::{Interest, survey};
 use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
-    planet::{self, Biome, Definition, Dunes, Impacts, Magma, Nature, Sand, Shape, Systems},
+    planet::{
+        self, Biome, Definition, Dunes, Faults, History, Impacts, Magma, Nature, Sand, Shape,
+        Systems,
+    },
 };
 use gravity_spatial::Vec3;
 use rand::Rng;
@@ -37,6 +41,12 @@ impl Made {
         self.land(body).map_err(|e| format!("{}: {e}", body.name))
     }
 
+    /// Up to `each` places for every purpose, see [`crate::interest`].
+    pub fn interests(&self, body: &Body, each: usize) -> Result<Vec<Interest>, String> {
+        let planet = self.ground(body)?.build()?;
+        survey(&planet, body.kind == Kind::Ice || cracked(body), each)
+    }
+
     fn land(&self, body: &Body) -> Result<Definition, String> {
         // Less than this lifts no dust and slows no ship.
         let air = body.air.as_ref().filter(|a| a.pressure_pa >= LEAST_PA);
@@ -60,11 +70,26 @@ impl Made {
         let land_m = (90_000. / g).min(0.008 * body.radius_m) * small;
         // Craters keep the look they have at true size: on the Moon the bowls
         // end and the flat floors begin at 19 km, here at 3 km.
-        let impacts = first.impacts.map(|i| {
+        // Ground too young for craters still has a history.
+        let some = Impacts {
+            share: 0.,
+            largest_m: 0.2 * radius_m,
+            smallest_m: 30.,
+            simple_m: 15_000.,
+            history: None,
+        };
+        let impacts = {
+            let i = first.impacts.unwrap_or(some);
             let mut all = Impacts {
-                share: (1.2 * nature.age).min(1.),
+                // Larger ones keep small ones away, so ask for many.
+                share: if first.impacts.is_some() {
+                    (1.6 * nature.age).min(1.)
+                } else {
+                    0.
+                },
                 largest_m: (0.2 * radius_m).max(i.smallest_m),
                 simple_m: (i.simple_m * small).max(100.),
+                history: None,
                 ..i
             };
             // Weak gravity leaves deep bowls. The deepest must fit into the
@@ -75,11 +100,56 @@ impl Made {
                 all.largest_m *= 0.95;
             }
             all
-        });
-        let deepest = impacts.map_or(0., |i| i.depth(i.largest_m));
+        };
+        // Water and thin air rust the dust.
+        let iron = match body.kind {
+            Kind::Rock if ground_kg_m3 > 0. => 0.85,
+            Kind::Ice => 0.05,
+            // Sulfur from many volcanoes: Io.
+            Kind::Rock if hot(body) => 0.3,
+            _ => 0.1,
+        };
+        let history = History {
+            flood: 0.,
+            flood_m: 0.,
+            // The lava of Mercury has little iron, and dust lies on that of
+            // Mars.
+            dark: match body.kind {
+                _ if ground_kg_m3 > 0. => 0.3,
+                Kind::Iron => 0.3,
+                _ => 1.,
+            },
+            // Wind and frost cover bright rays.
+            rays: match () {
+                () if hot(body) => 0.,
+                () if ground_kg_m3 > 0. => 0.,
+                () if cracked(body) => 0.08,
+                () => 0.3,
+            },
+            swell: 1.,
+            iron,
+            patchy: if ground_kg_m3 > 0. || hot(body) {
+                1.
+            } else if body.kind == Kind::Ice {
+                0.8
+            } else {
+                0.4
+            },
+            vents: if hot(body) { 0.6 } else { 0. },
+            cap: cap(body),
+            faults: faults(body, small, iron),
+        };
+        let mut impacts = Impacts {
+            history: Some(history),
+            ..impacts
+        };
         let relief_m = land_m
-            .max(ROOM * deepest)
+            .max(ROOM * impacts.deepest())
             .clamp(50., MOST_RELIEF * radius_m);
+        // From orbit a planet is smooth: its land rises less than a hundredth
+        // of the radius over hundreds of kilometres.
+        let swell = (0.3 * land_m / relief_m).min(1.);
+        impacts.history = Some(History { swell, ..history });
 
         let magma = Magma {
             // Basalt, or water with ammonia, which is as stiff.
@@ -88,11 +158,19 @@ impl Made {
             supply: ((body.activity - 0.2) / 0.8).clamp(0., 1.),
         };
         let volcanoes = planet::Volcanoes::of(nature, magma)?.map(|v| {
-            // Height and foot shrink alike, so a shield stays a shield.
-            let k = (0.4 * land_m / v.height_m).min(1.);
-            let largest_m = (v.largest_m * k).max(v.smallest_m);
+            // Under a thick crust that never moves, a few vents pile up lava for
+            // billions of years: Olympus Mons. Others are smaller and many.
+            let few = magma.supply < 0.4 && body.kind == Kind::Rock;
+            let (height_m, wide, share) = if few {
+                ((0.9 * land_m).max(1.), 24., 0.3 * v.share)
+            } else {
+                let height_m = v.height_m.min(0.4 * land_m).max(1.);
+                (height_m, v.largest_m / v.height_m, v.share)
+            };
+            let largest_m = (wide * height_m).min(0.3 * radius_m).max(v.smallest_m);
             planet::Volcanoes {
-                height_m: v.height_m * k,
+                share,
+                height_m,
                 largest_m,
                 cinder_m: v.cinder_m.min(largest_m),
                 ..v
@@ -115,11 +193,18 @@ impl Made {
                 wind_m_s: strong_m_s,
                 // The ground stirs a fifth of a scale height of thin air by day.
                 stirred_m: 0.2 * scale_m,
-                amount: dice.gen_range(0.3..0.6),
+                amount: dice.gen_range(0.08..0.18),
                 turning: dice.gen_range(0.1..0.7),
             },
             radius_m,
-        );
+        )
+        .map(|d| Dunes {
+            // Large ones shrink with the land, or they show from orbit.
+            largest_m: (d.largest_m * small)
+                .max(1.2 * d.smallest_m)
+                .min(d.largest_m),
+            ..d
+        });
         // Under thin air on a body that could keep water, rivers once ran.
         let ran = body.climate == Climate::Thin && body.limits.water && body.kind == Kind::Rock;
         let landform = Shape {
@@ -131,7 +216,7 @@ impl Made {
             // gullies, they would draw a maze.
             strata_m: 0.,
             ridged: true,
-            impacts,
+            impacts: Some(impacts),
             volcanoes,
             dunes,
             drained: true,
@@ -179,10 +264,26 @@ impl Made {
             places: vec![],
             seasons: None,
         };
+        // Lava filled the low land of rocky bodies while they were warm. What
+        // heat is left tells how much of them.
+        let flood = if body.kind == Kind::Ice || cracked(body) {
+            0.
+        } else {
+            (0.2 + body.activity).min(0.6)
+        };
+        let heights = heights(&made)?;
+        if let Some(history) = made
+            .landform
+            .as_mut()
+            .and_then(|l| l.impacts.as_mut()?.history.as_mut())
+        {
+            history.flood = flood;
+            history.flood_m = heights[heights.len() * 3 / 5];
+        }
         if let Some(air) = air {
             // Dry worlds have no sea level. What the body gives holds at the
             // mean height of its ground, so air and warmth reach below that.
-            let level_m = mean_height(&made)?;
+            let level_m = heights.iter().sum::<f64>() / heights.len() as f64;
             let warmer = LAPSE * air.lapse_k_per_km * level_m * 1e-3;
             made.climate.equator_k += warmer;
             made.climate.pole_k += warmer;
@@ -230,23 +331,144 @@ impl Made {
     }
 }
 
-/// Mean height of the ground over the whole body.
-fn mean_height(ground: &Definition) -> Result<f64, String> {
+/// Sine of the latitude from which water frost lasts all year in thin air.
+fn cap(body: &Body) -> f64 {
+    const LASTS_K: f64 = 194.;
+    if body.climate != Climate::Thin || !body.limits.water || body.pole_k >= LASTS_K {
+        return 1.;
+    }
+    let share = (body.equator_k - LASTS_K) / (body.equator_k - body.pole_k);
+    share.clamp(0.25, 1.).sqrt()
+}
+
+/// New lava and sulfur cover all that is older: Io.
+fn hot(body: &Body) -> bool {
+    body.activity > 0.6 && !cracked(body)
+}
+
+/// Tides knead a thin shell of ice over water: Europa.
+fn cracked(body: &Body) -> bool {
+    matches!(body.kind, Kind::Ice | Kind::Rock) && body.ice > 0.5 && body.activity > 0.4
+}
+
+/// Where the crust of a body broke. Lengths are true ones, made smaller.
+fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
+    let radius_km = body.radius_m * 1e-3;
+    let k = 1e3 * small;
+    // Depth, width, distance and length.
+    let line = |[deep, wide, apart, long]: [f64; 4], share: f64, by: Faults| {
+        let long = long.min(1.1 * radius_km);
+        let wide = wide.min(0.1 * long);
+        // On a very small scale the narrow ones are nothing.
+        (k * wide >= 1.).then(|| Faults {
+            depth_m: k * deep.clamp(-0.06 * wide, 0.06 * wide),
+            width_m: k * wide,
+            spacing_m: k * apart.max(2.5 * wide),
+            length_m: k * long,
+            share,
+            ..by
+        })
+    };
+    let plain = Faults {
+        depth_m: 0.,
+        width_m: 0.,
+        spacing_m: 0.,
+        length_m: 0.,
+        share: 0.,
+        ragged: 0.,
+        winding: 0.,
+        loose: 1.,
+        twin: 0.,
+        dark: 0.,
+        iron,
+    };
+    let crack = |dark| Faults {
+        twin: 1.,
+        dark,
+        iron: dark,
+        ..plain
+    };
+    let ridge = Faults {
+        winding: 0.35,
+        loose: 0.7,
+        ..plain
+    };
+    let rift = |ragged| Faults {
+        ragged,
+        loose: 0.25,
+        ..plain
+    };
+    match body.kind {
+        // Brown salt wells up through the cracks, between two ridges.
+        _ if cracked(body) => [
+            line([0.4, 38., 210., 1700.], 1., crack(0.85)),
+            line([0.3, 14., 100., 1300.], 1., crack(0.7)),
+            line([0.2, 4., 28., 420.], 1., crack(0.45)),
+        ],
+        // Water froze inside and burst the crust: Tethys, Charon.
+        Kind::Ice => [
+            line(
+                [4., 0.1 * radius_km, 1.4 * radius_km, radius_km],
+                0.3,
+                rift(0.7),
+            ),
+            line([0.8, 9., 130., 500.], 0.35, rift(0.2)),
+            None,
+        ],
+        // The whole body shrank as its large core cooled.
+        Kind::Iron => [
+            line([-1.1, 28., 420., 700.], 0.6, ridge),
+            line([-0.5, 9., 160., 350.], 0.4, ridge),
+            None,
+        ],
+        // A crust pulled apart by the weight of volcanoes: Mars.
+        _ if body.activity > 0.22 => [
+            line(
+                [7., 230., 0.8 * radius_km, 1.1 * radius_km],
+                0.4,
+                Faults {
+                    dark: 0.3,
+                    ..rift(1.)
+                },
+            ),
+            line([1.2, 9., 150., 900.], 0.35, rift(0.15)),
+            line([-0.4, 11., 150., 400.], 0.35, ridge),
+        ],
+        // Lava plains that sank and wrinkled, and rivers of lava that cut into
+        // them: the Moon.
+        _ => [
+            line([-0.3, 9., 190., 420.], 0.5, ridge),
+            line(
+                [0.3, 3., 260., 260.],
+                0.4,
+                Faults {
+                    winding: 1.,
+                    ..plain
+                },
+            ),
+            None,
+        ],
+    }
+}
+
+/// Heights of the ground at places spread evenly over the body, lowest first.
+fn heights(ground: &Definition) -> Result<Vec<f64>, String> {
     const PLACES: u32 = 400;
     let planet = ground.clone().build()?;
-    // Only the large forms matter for a mean.
+    // Only the large forms matter.
     let wide_m = 0.002 * ground.radius_m;
     let mut memo = planet::Memo::default();
-    let mut sum = 0.;
-    for i in 0..PLACES {
-        let z = 1. - (2. * f64::from(i) + 1.) / f64::from(PLACES);
-        let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
-        let r = (1. - z * z).sqrt();
-        sum += planet
-            .view(Vec3::new(r * c, r * s, z), wide_m, &mut memo)?
-            .height_m;
-    }
-    Ok(sum / f64::from(PLACES))
+    let mut all = (0..PLACES)
+        .map(|i| {
+            let z = 1. - (2. * f64::from(i) + 1.) / f64::from(PLACES);
+            let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
+            let r = (1. - z * z).sqrt();
+            let up = Vec3::new(r * c, r * s, z);
+            Ok(planet.view(up, wide_m, &mut memo)?.height_m)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    all.sort_by(f64::total_cmp);
+    Ok(all)
 }
 
 /// The mixture as one gas. Heating by entry is that of its parts by mass, from

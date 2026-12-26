@@ -368,13 +368,23 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
   // Where a summer day stays cold, blades have weeks to grow and wither early.
   const season = summer(s)
+  // A warm summer with little water leaves grass standing as straw. It shot up on
+  // the rain of spring before, except where even that is missing.
+  const parched = rise(s.kelvin, 285, 297) * (1 - rise(s.moist, 0.5, 0.82))
   return {
     vigour:
-      clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) *
+      clamp(
+        0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet + 0.45 * parched * rise(s.moist, 0.16, 0.36),
+      ) *
       (1 - 0.6 * s.worn) *
       mix(0.12, 1, season),
     thirst: clamp(
-      1.05 - 1.5 * s.moist - 0.7 * wet + 0.75 * (1 - season) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
+      1.05 -
+        1.5 * s.moist -
+        0.7 * wet +
+        0.75 * (1 - season) +
+        0.85 * parched +
+        0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
     // Tussocks, hollows and humps: growth differs over metres as well.
     tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),
@@ -720,8 +730,7 @@ export function herbs(
       const g = {
         ...h.g,
         height_m: lowly(h.g.height_m, 0.2),
-        leaf_m:
-          small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
+        leaf_m: small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
         bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0,
       }
       const p = grow(

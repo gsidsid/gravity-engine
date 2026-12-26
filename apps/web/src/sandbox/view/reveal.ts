@@ -12,9 +12,11 @@ const early=60
 /** Seconds to wait for the last shaders and textures. */
 const patience=30
 
-/** One part of the scenery. Parts are built and shown one after another. */
+/** One part of the scenery. Parts are built and shown one after another. While
+ * one waits for its shaders or tries itself out, the next ones are built. */
 export type Part={
- /** Whether what this part stands on is here. */
+ /** Whether what this part stands on is here. Must also ask for an earlier part
+  * to be on screen, if building this one needs that. */
  when?:()=>boolean
  work:()=>Slices<void>
  /** Does one piece in each frame, when all of the part can be drawn. */
@@ -31,15 +33,24 @@ export function drawable(scene:Scene){
  for(const mesh of scene.meshes)if(mesh.isEnabled()&&mesh.isVisible&&mesh.subMeshes?.length&&!mesh.isReady(true))all=false
  return all
 }
+/** Whether all meshes made before a moment can be drawn. Asking also starts
+ * their shaders. */
+function readyBefore(scene:Scene,mark:number){
+ const all=scene.meshes
+ scene.meshes=all.filter(mesh=>mesh.uniqueId<mark)
+ try{return scene.isReady()}finally{scene.meshes=all}
+}
 /** Add scenery to a view that is already on screen, out of sight and a few
  * pieces after each frame. Building starts at once, while the ground is still
  * on its way, and pauses for the loading screen to lift. While `veiled`, that
  * screen stays, and building may take as long as it needs. When all of a part
  * can be drawn it is shown, and the picture before it fades away on top. */
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
- const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
- let still:HTMLCanvasElement|undefined,stopped=false,built=false,
-   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now(),warmed=0,stood=false
+ const canvas=scene.getEngine().getRenderingCanvas()
+ /** With `mark`, all of the part is built, from meshes numbered below that. */
+ const coming=parts.map(part=>({part,work:undefined as Slices<void>|undefined,mark:0}))
+ let still:HTMLCanvasElement|undefined,stopped=false,trying:Slices<void>|undefined,
+   rested=performance.now(),waited=rested,warmed=0,stood=false,ready=false
  function unveil(show:()=>void,fades:boolean){
    // A drawing buffer can only be read in the task that drew it.
    if(fades&&canvas!.parentElement&&canvas!.width){
@@ -64,39 +75,45 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      // Let the loading screen lift first.
      if(stands&&!seen&&!veiled())return
      // Shaders and textures get their time once the ground is there.
-     if(stands&&!stood){stood=true;rested=performance.now()}
-     const part=coming[0]
-     if(!part){scene.onAfterRenderObservable.remove(after);return}
-     if(!work){
-       if(part.when&&!part.when())return
-       work=part.work()
-     }
-     // Asking what is ready also starts the shaders of the newest pieces. Those
-     // of the ground come first.
-     // Going through all meshes takes a while, so not with every piece.
-     const now=performance.now(),look=built||now>=warmed
-     if(look)warmed=now+135
-     const ready=!part.show||look&&stands&&scene.isReady()&&substancesReady(scene)
-     if(!built){
+     if(stands&&!stood){stood=true;waited=performance.now()}
+     if(!coming.length){scene.onAfterRenderObservable.remove(after);return}
+     // The first that isn't built. One without `show` counts as done when it has
+     // run, so it must not run ahead of those that still wait.
+     const next=coming.find(c=>!c.mark)
+     if(next&&(next===coming[0]||next.part.show)&&(next.work||!next.part.when||next.part.when())){
+       next.work??=next.part.work()
        const drawing=performance.now()-rested
-       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
-       rested=performance.now()
-       if(!built||part.show)return
+       if(advance(next.work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)){
+         next.mark=scene.getUniqueId()
+         if(next===coming[0])waited=performance.now()
+       }
      }
+     rested=performance.now()
+     const {part,mark}=coming[0]
      if(part.show){
+       if(!stands)return
+       // Asking what is ready also starts the shaders of the newest pieces. Those
+       // of the ground come first, and those of later parts last.
+       // Going through all meshes takes a while, so not with every piece.
+       if(!trying&&performance.now()>=warmed){
+         ready=readyBefore(scene,mark||Infinity)&&substancesReady(scene)
+         if(ready&&coming.length>1)scene.isReady()
+         warmed=performance.now()+135
+       }
        // One that never comes must not hide the rest for good.
-       if(!stands||!ready&&performance.now()-rested<1000*patience)return
+       if(!mark||!ready&&performance.now()-waited<1000*patience)return
        // Nobody sees a long frame behind the loading screen.
        if(seen&&part.trial){
          trying??=part.trial()
          if(!trying.next().done)return
        }
        unveil(part.show,seen&&part.fades!==false)
-     }
+     }else if(!mark)return
      coming.shift()
-     work=trying=undefined
-     built=false
-     rested=performance.now()
+     trying=undefined
+     ready=false
+     warmed=0
+     waited=performance.now()
    }catch(e){scene.onAfterRenderObservable.remove(after);fail(e)}
  })
  return ()=>{stopped=true;trying?.return();scene.onAfterRenderObservable.remove(after);still?.remove()}

@@ -32,7 +32,7 @@ float opened(){
   float sum=0.;
   for(int y=0;y<4;y++)for(int x=0;x<4;x++)
     sum+=log(dot(textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb,vec3(.2126,.7152,.0722))+.004);
-  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,1.9),open);
+  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
 }
 `
 
