@@ -4,12 +4,15 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { tileIndices, decode, quads, corners } from '../src/sandbox/land/tile.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
+import { tiles } from '../src/sandbox/illumination/tiles.ts'
 
-test('cube seams retain every visible tile triangle, including skirts, without changing camera ranges', () => {
+test('camera and cube cuts retain visible tile triangles, skirts and independent draw ranges', () => {
   const engine = new NullEngine()
   engine.getCaps().vertexArrayObject = true
   Object.defineProperty(engine, 'version', { value: 2 })
@@ -47,7 +50,10 @@ test('cube seams retain every visible tile triangle, including skirts, without c
   engine.bindVertexArrayObject = (_, index) => {
     bound = index.data
   }
-  const dispose = capture(scene, target, () => true, { draw: () => true, restore() {} })
+  const camera = new FreeCamera('ship', Vector3.Zero(), scene)
+  const streamed = tiles(scene, camera)
+  const dispose = capture(scene, target, () => true, { draw: () => true, restore() {} }, streamed)
+  const triangle = (buffer, k) => (buffer[k] * corners + buffer[k + 1]) * corners + buffer[k + 2]
 
   function verify(reduce = true) {
     const sub = mesh.subMeshes[0]
@@ -60,7 +66,6 @@ test('cube seams retain every visible tile triangle, including skirts, without c
       if (list.length) mesh.onBeforeDrawObservable.notifyObservers(mesh)
       const actual = bound ?? source
       const seen = new Set()
-      const triangle = (buffer, k) => (buffer[k] * corners + buffer[k + 1]) * corners + buffer[k + 2]
       if (list.length) {
         submitted += sub.indexCount
         for (let k = sub.indexStart; k < sub.indexStart + sub.indexCount; k += 3)
@@ -96,6 +101,46 @@ test('cube seams retain every visible tile triangle, including skirts, without c
     assert.equal(bound, undefined)
     if (reduce) assert.ok(submitted < source.length * 4.25)
   }
+  function cameraDraw(x, z, manager = scene.renderingManager) {
+    mesh.position.set(x, -70, z)
+    mesh.computeWorldMatrix(true)
+    const sub = mesh.subMeshes[0]
+    const lens = Matrix.PerspectiveFovRH(0.77, 1.6, 0.2, 52000)
+    scene.setTransformMatrix(Matrix.Identity(), lens)
+    scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
+    // The temporal sample is chosen after visibility and before group zero.
+    const sample = lens.clone()
+    sample.addAtIndex(8, 0.9 / 899)
+    sample.addAtIndex(9, -0.8 / 506)
+    scene.setTransformMatrix(Matrix.Identity(), sample)
+    scene.onBeforeRenderingGroupObservable.notifyObservers({ camera, renderingManager: manager }, 1)
+    bound = undefined
+    let actual
+    engine.drawElementsType = (_, start, count) => {
+      assert.equal(actual, undefined)
+      actual = (bound ?? source).subarray(start, start + count)
+    }
+    mesh._draw(sub, 0)
+    scene.onAfterDrawPhaseObservable.notifyObservers(scene)
+    assert.equal(sub.indexStart, 0)
+    assert.equal(sub.indexCount, source.length)
+    // Each missing triangle lies outside one common side plane, even
+    // after the vertex shader lowers its corners to match the planet.
+    const mask = new Uint8Array(corners)
+    for (let i = 0; i < corners; i++) {
+      const point = Vector3.FromArray(position, 3 * i).add(mesh.position)
+      point.y -= fall(Math.hypot(point.x, point.z))
+      for (let f = 2; f < 6; f++) if (scene.frustumPlanes[f].dotCoordinate(point) < 0) mask[i] |= 1 << f
+    }
+    const seen = new Set()
+    for (let i = 0; i < actual.length; i += 3) seen.add(triangle(actual, i))
+    assert.equal(seen.size * 3, actual.length)
+    for (let i = 0; i < source.length; i += 3)
+      if (!seen.delete(triangle(source, i)))
+        assert.ok(mask[source[i]] & mask[source[i + 1]] & mask[source[i + 2]])
+    assert.equal(seen.size, 0)
+    return actual.length
+  }
   try {
     verify()
     for (const dx of [133.7, -152, 255.5, -256]) {
@@ -103,6 +148,18 @@ test('cube seams retain every visible tile triangle, including skirts, without c
       mesh.computeWorldMatrix(true)
       verify()
     }
+    scene.getActiveMeshes().push(mesh)
+    assert.equal(cameraDraw(200, -660, {}), source.length)
+    for (const [x, z] of [
+      [200, -660],
+      [-690, -650],
+      [2050, -3700],
+      [-9200, -14000],
+    ]) {
+      const count = cameraDraw(x, z)
+      assert.ok(count > 0 && count < source.length)
+    }
+    assert.equal(cameraDraw(1800, -300), 0)
     assert.equal(uploads, 1)
     assert.equal(records, 1)
     mesh.position.setAll(0)
@@ -119,11 +176,13 @@ test('cube seams retain every visible tile triangle, including skirts, without c
     mesh.setIndices(source)
     assert.equal(mesh.getIndices(), source)
     verify(false)
+    assert.equal(cameraDraw(200, -660), source.length)
     scene.removeMesh(mesh)
     assert.equal(released, 1)
     mesh.dispose()
   } finally {
     dispose()
+    streamed.dispose()
     scene.dispose()
     engine.dispose()
   }
