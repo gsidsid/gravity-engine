@@ -149,12 +149,12 @@ void main(){
     float l=min(1.,length(w.xy));
     vec3 bent=normalize(ray-(A*w.x+B*w.y)*(.3+.8*l*l));
     // The view outside is captured without most of the ground. Its lower half
-    // shows the sky, its upper half the dark ground.
+    // shows the sky, its upper half the darker ground.
     float up=smoothstep(-.12,.3,bent.y);
-    vec3 seen=mix(around*.1,max(beyond(bent,1.5),around*.5),up)*(1.-.4*smoothstep(.75,1.,l));
+    vec3 seen=mix(around*.34,max(beyond(bent,1.5),around*.5),up)*(1.-.4*smoothstep(.75,1.,l));
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
-    shown=mix(shown,pack(seen)*.94,w.z);alpha=mix(alpha,.94,w.z);
+    shown=mix(shown,pack(seen)*.84,w.z);alpha=mix(alpha,.84,w.z);
   }
   // Neither ice nor dirt can cover the cabin frame.
   if(amount>.01&&dot(surfaceState.yzw,vec3(1.))>.003){
