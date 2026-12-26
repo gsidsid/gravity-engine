@@ -177,6 +177,10 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
     float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
     o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.14,1.02,.86),shift*(1.-blur)+.5*blur);
     o.hue*=.84+.32*stand.a;
+    // From high up no crown shows, and the groups they stand in make the relief.
+    float group=smoothstep(.08,.45,blur);
+    o.hue*=mix(1.,.5+1.3*stand.r,group);
+    o.slope.xz=mix(o.slope.xz,((stand.gb-.5)*across)*5.,group);
   }else z=0.;
   // Crowns towards the sun shade this place, near ones more sharply.
   for(int i=1;i<3&&blur<.4;i++){
