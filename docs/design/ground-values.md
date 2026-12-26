@@ -16,14 +16,15 @@ A material, a plant, a stone or a sound asks the ground what it is like at a pla
 | `crest` | −1 to 1 | A gully bed, or a spur | none yet | `crest` |
 | `uplift`, `face`, `loose` | 0 to 1 | High in a range, a scarp face, ground under fallen rock | none yet | `shape` |
 | height above the sea | metres | Exists only where `SHORE` is defined | `p.y-SHORE` | `h - data.sea` |
-| `iron` | 0 to 1 | Grey rock and soil to rust red | `earth.x` | `earth[0]` |
-| `pale` | 0 to 1 | Dark basalt or peat to white salt, lime or quartz | `earth.y` | `earth[1]` |
-| `grain` | 0 to 1 | Clay, silt, sand, gravel | `earth.z` | `earth[2]` |
-| `depth` | 0 to 1 | Bare ground to a metre of soil or peat | `earth.w` | `earth[3]` |
+| `iron` | 0 to 1 | Grey rock and soil to rust red | `soil.x` | `earth[4k]` |
+| `pale` | 0 to 1 | Dark basalt or peat to white salt, lime or quartz | `soil.y` | `earth[4k+1]` |
+| `grain` | 0 to 1 | Clay, silt, sand, gravel | `soil.z` | `earth[4k+2]` |
+| `depth` | 0 to 1 | Bare ground to a metre of soil or peat | `soil.w` | `earth[4k+3]` |
+| `pan`, `ice`, `sand`, `yearly` | 0 to 1 | Dried clay, glacier ice, blown sand, warmth of the whole year | `lasting` | `state` |
 | wetness now, fresh snow now | 0 to 1, metres | Weather of the last hours | not in every shader yet, ask before you guess | `ground_weather` |
 | wind | m/s | Prevailing wind, and the shared air flow around ships | `prevailing` | `wind` |
 
-`earth` is new. It starts as one value for each of today's sites. When all ports and climates move to one globe it becomes a value for each vertex, and shaders that read it need no change.
+`earth` and `state` have a value for each vertex on the globe, see [biomes.md](biomes.md). On the older worlds the four numbers of `earth` are the same everywhere.
 
 ## Rules
 
@@ -40,13 +41,13 @@ A material, a plant, a stone or a sound asks the ground what it is like at a pla
 | --- | --- |
 | `GLACIAL` | `dry.z` for lying snow, `smoothstep(276.,268.,biome.z)` for frozen ground |
 | `DESERT` | `dry.y`, and `earth` for the colour and grain of sand |
-| `BADLANDS` | `earth.x` for red beds, `dry.w` for bare stone |
+| `BADLANDS` | `soil.x` for red beds, `dry.w` for bare stone |
 | `WOODLAND` | `biome.w` for ground under trees, `green.y` for forest soil |
 | `MEADOW` | `green.x` |
-| `MARSH` | `green.z` and `biome.x` for wet soil, `SHORE` for the edge of the water, `earth.w` for peat |
+| `MARSH` | `green.z` and `biome.x` for wet soil, `SHORE` for the edge of the water, `soil.w` for peat |
 
 `#define`s that switch a feature on for cost, such as the texture of light under trees, are fine when the survey decides: turn it on when any place in the survey has trees.
 
 ## Check
 
-`node scripts/anywhere.mjs measure` in `apps/web` measures 240 random places on six planets. `pictures` shows 42 of them. To test a border, open `/sandbox.html?flight=alpine&at=LATITUDE,LONGITUDE` where two kinds of cover meet.
+`node scripts/anywhere.mjs measure` in `apps/web` measures 280 random places on six old planets and on the globe. `pictures` shows 49 of them. To test a border, open `/sandbox.html?flight=alpine&at=LATITUDE,LONGITUDE` where two kinds of cover meet.

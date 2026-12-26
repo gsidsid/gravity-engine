@@ -5,6 +5,7 @@ export type LandDetail = {
   south: Float64Array
   vertices: Float32Array
   biomes?: Float32Array
+  soils?: Uint8Array
 }
 
 export function locate(axis: Float64Array, x: number) {
@@ -46,7 +47,7 @@ export function refine(
   /** Height of the mesh around the patch, where it is known. */
   around?: (x: number, z: number) => number | undefined,
 ) {
-  const { east, south, vertices, biomes } = detail
+  const { east, south, vertices, biomes, soils } = detail
   const n = east.length,
     width = data.axis.length
   if (
@@ -54,7 +55,8 @@ export function refine(
     n > 513 ||
     south.length !== n ||
     vertices.length !== n * n * 4 ||
-    (biomes && biomes.length !== n * n * 8)
+    (biomes && biomes.length !== n * n * 8) ||
+    (soils && soils.length !== n * n * 8)
   )
     throw new RangeError('Invalid surface detail dimensions')
   const nested = n === 257 && east[1] - east[0] === 4 && east[129] - east[128] === 0.25
@@ -65,7 +67,9 @@ export function refine(
   const uv = new Float32Array(n * n * 2),
     climate = new Float32Array(n * n * 4)
   const grass = new Float32Array(n * n * 4),
-    mineral = new Float32Array(n * n * 4)
+    mineral = new Float32Array(n * n * 4),
+    earth = new Float32Array(n * n * 4),
+    state = new Float32Array(n * n * 4)
   const indices = new Uint32Array(6 * (n - 1) * (n - 1))
   const heights = new Float32Array(n * n)
   let t = 0
@@ -107,6 +111,10 @@ export function refine(
         const hard = triangle(base.mineral, width, cell, x, z, c)
         grass[k * 4 + c] = biomes ? green + (biomes[8 * k + c] - green) * amount : green
         mineral[k * 4 + c] = biomes ? hard + (biomes[8 * k + c + 4] - hard) * amount : hard
+        const made = triangle(base.earth, width, cell, x, z, c)
+        const kept = triangle(base.state, width, cell, x, z, c)
+        earth[k * 4 + c] = soils ? made + (soils[8 * k + c] / 255 - made) * amount : made
+        state[k * 4 + c] = soils ? kept + (soils[8 * k + c + 4] / 255 - kept) * amount : kept
       }
       if (i + 1 < n && j + 1 < n) {
         indices[t++] = k
@@ -135,5 +143,5 @@ export function refine(
       normal[3 * k + 1] = s
       normal[3 * k + 2] = b * s
     }
-  return { normal, position, uv, climate, grass, mineral, indices, heights, east, south, nested }
+  return { normal, position, uv, climate, grass, mineral, earth, state, indices, heights, east, south, nested }
 }

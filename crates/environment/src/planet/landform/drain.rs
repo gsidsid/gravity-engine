@@ -537,6 +537,7 @@ mod tests {
     };
     fn land(radius_m: f64, seed: u32) -> Land<'static> {
         Land {
+            globe: None,
             seed,
             range_m: 7100.,
             relief_m: 3100.,

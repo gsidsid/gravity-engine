@@ -120,6 +120,7 @@ impl World {
             weather: None,
             roads: None,
             medium: None,
+            globe: None,
         }
         .build()
         .unwrap()

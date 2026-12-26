@@ -37,7 +37,7 @@ test('the ground around a landed ship is drawn where it holds the ship', (t) => 
     const [east, south] = [random.range(-4000, 4000), random.range(-4000, 4000)]
     const detail = unpack(landscape(key, true, east, south))
     // The very mesh that the renderer uploads, blended into the tiles.
-    const mesh = refine(base, { climate: zero, grass: zero, mineral: zero }, detail, far)
+    const mesh = refine(base, { climate: zero, grass: zero, mineral: zero, earth: zero, state: zero }, detail, far)
     const find = (axis, v) => {
       const i = Math.max(0, axis.findIndex((x) => x > v) - 1)
       return [i, (v - axis[i]) / (axis[i + 1] - axis[i])]
