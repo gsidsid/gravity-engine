@@ -123,8 +123,8 @@ export type CloudStyle = {
 const styles = {
   calm: { tall: 0.8, span: 0.6, bite: 0.55, water: 14, cover: 0.62 },
   fair: { tall: 1.2, span: 0.6, bite: 0.48, water: 20, cover: 0.78 },
-  bold: { tall: 1.8, span: 0.6, bite: 0.42, water: 26, cover: 0.9 },
-  towering: { tall: 3, span: 0.6, bite: 0.4, water: 34, cover: 1 },
+  bold: { tall: 1.8, span: 0.7, bite: 0.42, water: 26, cover: 0.9 },
+  towering: { tall: 3, span: 0.9, bite: 0.4, water: 34, cover: 1 },
 } satisfies Record<string, CloudStyle>
 export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
@@ -160,6 +160,8 @@ vec2 ground(vec2 q){
   // The layer ends softly, however tall they would like to be.
   return vec2(c,1.-exp(-1.15*mix(tall,1.,cloudBody.w*.6)*cloudStyle.x));
 }
+// High on the round of a head, low in the folds between them.
+float crease=.5;
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   float k=h/max(.05,g.y);
@@ -167,7 +169,8 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   edge=0.;
   if(profile<=0.||h<=0.||k>=1.2)return 0.;
   vec4 n=textureLod(cloudBase,q*vec3(.23,.27,.23),lod);
-  float shape=.64*n.r+.24*n.g+.12*n.b;
+  float shape=.56*n.r+.3*n.g+.14*n.b;
+  crease=.55*n.g+.45*n.b;
   // A base that is nearly level but never cut with a knife.
   float foot=smoothstep(.12*n.b*n.a,.05+.3*n.a*n.b+.02/max(.2,cloudBody.y-cloudBody.x),h);
   float d=shape-(1.-min(1.,profile*foot));
@@ -238,6 +241,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       continue;
     }
     if(open){open=false;t=max(start,t-walk*.9);if(i>0)continue;}
+    float folds=mix(.55,1.3,smoothstep(.25,.62,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
     for(int j=0;j<5;j++){
@@ -254,7 +258,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // The thinnest edge has too little water to send much light aside.
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
-    vec3 light=2.35*sunC*direct*(1.-.7*rain)+1.35*skyC*(.42+.58*h)/(1.+1.9*over*mix(1.,1.8,rain))+floorC*(1.-h)*(1.-h);
+    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*mix(1.,folds,.5)*skyC*(.42+.58*h)/(1.+1.9*over*mix(1.,1.8,rain))+floorC*(1.-h)*(1.-h);
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
