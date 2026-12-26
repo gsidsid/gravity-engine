@@ -4,7 +4,7 @@ import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {Scene} from '@babylonjs/core/scene'
-import {Vector3,Quaternion} from '@babylonjs/core/Maths/math.vector'
+import {Vector3,Quaternion,Vector4} from '@babylonjs/core/Maths/math.vector'
 import type {Motion} from '../port/fabrication'
 import {airborne,type AirLane} from '../simulation/aviation'
 import type {Theme} from '../simulation/worlds'
@@ -13,7 +13,7 @@ import {liftCraft} from './liftCraft'
 import {pipelineOf,type Pipeline} from '../light/pipeline'
 import {coarsen,gather} from '../light/coarse'
 import {substances} from '../light/substance'
-import {craft as lit,craftAttributes,craftPaint,craftSamplers,craftUniforms,dress,stencils} from '../light/craft'
+import {craft as lit,craftAttributes,craftPaint,craftSamplers,craftUniforms,dress,stencils,plates} from '../light/craft'
 
 // The same bent normals, cavity visibility and single-bounce transfer
 // baked for the player's hull also shade the fleet. No high-resolution
@@ -249,7 +249,9 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  const paint=new ShaderMaterial('Port • lift craft',scene,lit,{
    attributes:craftAttributes,samplers:[...craftSamplers],uniforms:craftUniforms,
  })
- paint.setTexture('badges',labels).setTexture('grainMap',grain).setTexture('finishMap',finish)
+ paint.setTexture('inkMap',labels.map).setTexture('inkFar',labels.small)
+   .setVector4('inkGrid',Vector4.FromArray(labels.grid)).setVector4('inkPlace',Vector4.FromArray(labels.place))
+ paint.setTexture('grainMap',grain).setTexture('finishMap',finish)
  paint.setFloat('rows',Math.max(1,lanes.length))
  const models=new Map<string,Mesh[]>()
  const model=(lane:AirLane,issue:number)=>{
@@ -286,9 +288,9 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  const craft:ReturnType<typeof build>[]=[]
  for(const [i,lane] of lanes.entries()){craft.push(build(lane,i));yield}
  paint.onBindObservable.add(mesh=>{
-   const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,scale,body}=craft[i]
+   const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,lane,scale,body}=craft[i]
    effect?.setFloat('serial',i).setFloat('size',scale).setFloat('body',body)
-     .setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans)
+     .setFloat3('plate',...plates[lane.fleet]).setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans)
  })
  return {
    routes:craft.map(c=>c.track),
@@ -310,7 +312,7 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
    dispose(){
      for(const c of craft){c.drop();pipeline.motion.release(c.body);c.node.dispose(false,false)}
      for(const set of models.values())for(const mesh of set)mesh.dispose(false,false)
-     paint.dispose();labels.dispose()
+     paint.dispose();labels.map.dispose();labels.small.dispose()
    }
  }
 }

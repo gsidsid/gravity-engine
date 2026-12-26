@@ -3,13 +3,7 @@
 # nothing about speed.
 name: Lamp pictures
 on:
-  push:
-    branches: ['work/**']
-    paths:
-      - apps/web/src/sandbox/light/haze.ts
-      - apps/web/src/sandbox/light/embers.ts
-      - apps/web/scripts/views/lamps.json
-      - .github/workflows/lamp-pictures.yml
+  # By hand only: gh workflow run lamp-pictures.yml --ref BRANCH
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,4 +1,4 @@
-import { position, length, type Circuit } from './schedule'
+import { position, type Circuit } from './schedule'
 import { rangeShift } from '../dispatch/duties'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -35,12 +35,79 @@ export function assignVehicle(
 
 export { timetable, type Circuit, type Checkpoint } from './schedule'
 const bend = Math.PI * 0.5
-function collector(g: Works) {
-  g.roof(tile.deck, 0, 0, 0, 8.817, 6.834, 0x776f63)
-  g.roof(0, -2.981, 0.021, 0, 0.164, 6.762, safety)
-  g.roof(0, 3.226, 0.021, 0, 0.132, 6.762, cream)
-  g.roof(0, 2.807, 0.031, 0, 0.109, 3.272, cream)
-  for (const u of [-0.817, 0.917]) g.roof(0, u, 0.019, 0, 0.387, 6.801, 0x4f4f48)
+const lanes = 'Surface • service lanes'
+const module = 6.47
+// The road is a slab laid on the apron. Its sides slope down to the ground,
+// a little below it, so that nothing shows under the edge.
+const half = 4.4085,
+  foot = 0.52,
+  sink = 0.2
+type Place = (across: number, up: number, along: number) => [number, number, number]
+function carriageway(g: Works, at: Place, long: number, spill: number) {
+  const strip = (id: number, u: number, up: number, w: number, share: number, color: number) => {
+    const v = 0.5 * (long * share + (share === 1 ? spill : 0))
+    g.sheet(
+      id,
+      color,
+      [at(u - w / 2, up, -v), at(u + w / 2, up, -v), at(u + w / 2, up, v), at(u - w / 2, up, v)],
+      [0, 1, 0],
+    )
+  }
+  strip(tile.deck, 0, 0, 2 * half, 1, 0x776f63)
+  strip(0, -2.981, 0.021, 0.164, 1, safety)
+  strip(0, 3.226, 0.021, 0.132, 1, cream)
+  strip(0, 2.807, 0.031, 0.109, 0.48, cream)
+  for (const u of [-0.817, 0.917]) strip(0, u, 0.019, 0.387, 1, 0x4f4f48)
+  const v = 0.5 * (long + spill)
+  for (const s of [-1, 1])
+    g.sheet(
+      0,
+      0x5f5b52,
+      [
+        at(s * half, 0, -v),
+        at(s * (half + foot), -sink, -v),
+        at(s * (half + foot), -sink, v),
+        at(s * half, 0, v),
+      ],
+      [s * 0.36, 0.93, 0],
+    )
+}
+function straight(g: Works) {
+  carriageway(g, (u, y, v) => [u, y, v], module, 0.364)
+}
+/** One piece of a bend. Its ends point at the centre of the turn, so that
+ * neighbours meet along their whole width. */
+function curve(radius: number, angle: number) {
+  const cuts = 3
+  return (g: Works) => {
+    for (let i = 0; i < cuts; i++) {
+      const mid = (angle * (i + 0.5)) / cuts - angle / 2
+      const at: Place = (u, y, v) => {
+        const a = mid + v / radius
+        return [(radius + u) * Math.cos(a) - radius, y, (radius + u) * Math.sin(a)]
+      }
+      carriageway(g, at, (radius * angle) / cuts, 0)
+    }
+  }
+}
+function pave(y: Yard, c: Circuit) {
+  const { width: a, depth: b, radius: r } = c
+  let from = 0
+  for (let i = 0; i < 4; i++) {
+    for (const turning of [false, true]) {
+      const long = turning ? bend * r : 2 * ((i % 2 ? a : b) - r)
+      const n = Math.ceil(long / module - 1e-6)
+      const poses: Pose[] = []
+      for (let k = 0; k < n; k++) {
+        const p = position(c, from + ((k + 0.5) * long) / n)
+        if (r < 9 && Math.abs(p[2] - c.z) > b - 12) continue
+        poses.push(p)
+      }
+      if (turning) y.order(`${lanes} • bend ${r}`, curve(r, bend / n), ...poses)
+      else y.order(lanes, straight, ...poses)
+      from += long
+    }
+  }
 }
 
 export function serviceCircuits() {
@@ -96,21 +163,14 @@ export function streetOccupied(
 }
 
 export function traffic(y: Yard) {
-  const roads: Pose[] = [],
-    refuel: Motion[] = [],
+  const refuel: Motion[] = [],
     trucks: Motion[] = [],
     cargo: Motion[] = [],
     tenders: Motion[] = []
   const odometers = new WeakMap<Motion, Odometer>()
   const street = serviceCircuits()
   for (const [i, c] of street.entries()) {
-    const meters = length(c)
-    const n = Math.ceil(meters / 6.47)
-    for (let k = 0; k < n; k++) {
-      const p = position(c, ((k + 0.5) * meters) / n)
-      if (c.radius < 9 && Math.abs(p[2] - c.z) > c.depth - 12) continue
-      roads.push(p)
-    }
+    pave(y, c)
     for (const [j, { at, odometer }] of rangeShift(c, i).entries()) {
       const fleet = i < 3 && j % 5 < 4 ? cargo : j % 3 === 2 ? tenders : j % 2 ? refuel : trucks
       fleet.push(at)
@@ -135,7 +195,6 @@ export function traffic(y: Yard) {
     },
     ...termini,
   )
-  y.order('Surface • service lanes', collector, ...roads)
   // A timetable is shared by a family of vehicles. Partition tracks into
   // a few instanced prototypes so alternate loads keep their identity when
   // the pilot scrubs time or returns to the same approach.
