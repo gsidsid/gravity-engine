@@ -66,10 +66,7 @@ try {
         window.__lens = { ...view, eye: place(view.eye), at: place(view.at) }
         window.__weather = view.weather
         window.__air = view.air
-        if (view.sun) {
-          const { morning } = await import('/src/sandbox/view/surface.ts')
-          for (const theme in morning) morning[theme] = view.sun
-        }
+        window.__sun = view.sun
         if (__light.haze) __light.haze.on = view.lamps !== false
         // 1 to 6 shows what the light works with: 1 colour, 2 normal, 6 roughness, metal and hollows.
         __light.view = view.show ?? 0
