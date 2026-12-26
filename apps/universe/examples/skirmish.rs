@@ -55,7 +55,7 @@ struct Craft {
     skin: Mesh,
     names: Vec<u32>,
 }
-fn craft(name: &'static str, limbs: &[Limb], heat_w_per_n: f64) -> Result<Craft> {
+fn craft(name: &'static str, limbs: &[Limb], limit_ns: f64, heat_w_per_n: f64) -> Result<Craft> {
     let mut parts: Vec<Part> = vec![];
     let mut links = vec![];
     let mut spines = vec![];
@@ -150,8 +150,7 @@ fn craft(name: &'static str, limbs: &[Limb], heat_w_per_n: f64) -> Result<Craft>
     let base = beam(count as u32, kg).map_err(|e| anyhow!(e))?;
     let hull = Hardware {
         dry: Cluster::compile(parts, links, zero, zero).map_err(|e| anyhow!("{name}: {e}"))?,
-        // A blow of the same speed does as much harm to a heavy ship as to a light one.
-        impulse_limit_ns: base.impulse_limit_ns * kg / 960.,
+        impulse_limit_ns: limit_ns,
         engine_heat_w_per_n: heat_w_per_n,
         // The engine is at the rear, where the first limb begins.
         engine_heat_fraction: (0..count)
@@ -229,7 +228,7 @@ fn plane() -> Result<Craft> {
         kg: 260.,
         on: Some((0, -6.2)),
     });
-    craft("Winged craft", &limbs, 5.)
+    craft("Winged craft", &limbs, 55_000., 5.)
 }
 /// A tall rocket with fins and boosters.
 fn launcher() -> Result<Craft> {
@@ -289,7 +288,7 @@ fn launcher() -> Result<Craft> {
             on: Some((0, -19.6)),
         });
     }
-    craft("Launch vehicle", &limbs, 5.)
+    craft("Launch vehicle", &limbs, 60_000., 5.)
 }
 /// Boxes on a spine, with a bridge in front and tanks behind. Never made for air.
 fn freighter() -> Result<Craft> {
@@ -335,7 +334,7 @@ fn freighter() -> Result<Craft> {
             });
         }
     }
-    craft("Freighter", &limbs, 60.)
+    craft("Freighter", &limbs, 75_000., 170.)
 }
 fn design(craft: &Craft) -> serde_json::Value {
     let short = |v: f64| (v * 1e4).round() / 1e4;
@@ -372,8 +371,8 @@ const SHIPS: [Start; 8] = [
     // The pilot who watches.
     (1, [0., 9., 62.], [0.; 3], [0., 1.2, 0.], [0.; 3]),
     // Two winged craft brush past each other.
-    (1, [-34., 6., 0.], [2.6, 0., 0.], [0., 0., 0.], [0.; 3]),
-    (1, [-6., 7.6, 1.2], [-2.6, 0., 0.], [0.2, 3.1, 0.], [0.; 3]),
+    (1, [-34., 6., 0.], [4.5, 0., 0.], [0., 0., 0.], [0.; 3]),
+    (1, [-6., 7.6, 1.2], [-4.5, 0., 0.], [0.2, 3.1, 0.], [0.; 3]),
     // A launch vehicle, hit in the middle at speed.
     (
         2,
@@ -382,7 +381,7 @@ const SHIPS: [Start; 8] = [
         [0.1, 0.2, 1.35],
         [0., 0.02, 0.],
     ),
-    (1, [-40., -6., -22.], [9., 1.1, 0.], [0.3, 0., 0.], [0.; 3]),
+    (1, [-40., -6., -22.], [6.5, 0.8, 0.], [0.3, 0., 0.], [0.; 3]),
     // A freighter whose engine is too hot, and one that is rammed.
     (3, [42., -16., 2.], [0.; 3], [0., 0.7, 0.1], [0.; 3]),
     (
