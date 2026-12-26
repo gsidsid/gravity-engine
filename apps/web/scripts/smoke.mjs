@@ -1,0 +1,119 @@
+// Opens Range 04 at a pad, enters and leaves the cockpit, climbs and lands.
+// Run it before you merge a branch that joins several parts:
+//   npm run smoke
+// It fails on any page, shader or console error, a lost graphics context, and
+// a clock or height that stands still. The view is tiny, so that it also runs
+// without a graphics card. It says nothing about looks or speed.
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { chromium } from 'playwright'
+import { build, preview } from 'vite'
+
+const root = resolve(import.meta.dirname, '..')
+const outDir = await mkdtemp(join(tmpdir(), 'gravity-smoke-'))
+const started = Date.now()
+const errors = []
+let step = 'build',
+  server,
+  browser
+const say = (text) =>
+  console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s  ${text}`)
+
+try {
+  await build({
+    root,
+    logLevel: 'error',
+    build: { outDir, emptyOutDir: true, minify: false, reportCompressedSize: false },
+  })
+  say('built')
+  server = await preview({
+    root,
+    logLevel: 'error',
+    build: { outDir },
+    preview: { host: '127.0.0.1', port: 0 },
+  })
+  const { GRAVITY_BROWSER: channel, GRAVITY_CHROME: executablePath } = process.env
+  browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : { channel: channel ?? 'chrome' }),
+    args: ['--mute-audio', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+  })
+  const page = await browser.newPage({ viewport: { width: 160, height: 90 } })
+  page.on('crash', () => errors.push('The page crashed'))
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await page.addInitScript(() =>
+    addEventListener('webglcontextlost', () => console.error('Graphics context lost'), true),
+  )
+
+  // Waits for a condition on the flight's own numbers, and stops at the first error.
+  const until = async (what, met, seconds = 90) => {
+    step = what
+    for (const end = Date.now() + seconds * 1000; ; await page.waitForTimeout(250)) {
+      assert.deepEqual(errors, [], `Errors during "${what}"`)
+      const now = await page.evaluate(() => {
+        const main = document.querySelector('main')
+        const fault = document.querySelector('[role=alert]')?.textContent
+        const outcome = document.querySelector('.outcome')?.ariaLabel
+        const scene = document.querySelector('#space')?.dataset.state
+        return { ...main?.dataset, fault, outcome, scene }
+      })
+      assert.ok(!now.fault, `Fault during "${what}": ${now.fault}`)
+      if (met(now)) {
+        say(what)
+        return now
+      }
+      assert.ok(Date.now() < end, `No "${what}" within ${seconds} s: ${JSON.stringify(now)}`)
+    }
+  }
+  // Two drawn frames, so that a fault of the new view has shown itself.
+  const drawn = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+    )
+
+  const { port } = server.httpServer.address()
+  await page.goto(`http://127.0.0.1:${port}/sandbox.html?flight=spaceport&stand=P1`)
+  await until('scene ready', (s) => s.scene === 'ready', 240)
+
+  for (let i = 0; i < 4 && (await page.locator('main').getAttribute('data-camera')) !== 'pilot'; i++) {
+    await page.keyboard.press('c')
+    await drawn()
+  }
+  await until('in the cockpit', (s) => s.camera === 'pilot')
+  await drawn()
+  await page.keyboard.press('c')
+  await until('out of the cockpit', (s) => s.camera !== 'pilot')
+  await drawn()
+
+  const rest = await until('waiting', (s) => s.status === 'Paused')
+  await page.keyboard.press('p')
+  await until('clock runs', (s) => +s.clock > +rest.clock + 0.2)
+
+  await page.keyboard.down('i')
+  let low = Infinity
+  await until('climbing', (s) => {
+    low = Math.min(low, +s.clearance)
+    return +s.clearance > low + 3
+  })
+  await page.keyboard.up('i')
+
+  // The panel is larger than this view, so the button is pressed directly.
+  await page.locator('.approach-control').dispatchEvent('click')
+  await until('landing on its own', (s) => s.approach === 'coupled')
+  const end = await until('on the ground', (s) => s.outcome, 240)
+  assert.equal(end.outcome, 'Touchdown')
+  await drawn()
+  assert.deepEqual(errors, [])
+  say('Passed')
+} catch (fault) {
+  console.error(`Failed at "${step}"`)
+  for (const text of new Set(errors)) console.error(text.slice(0, 2000))
+  console.error(fault.message)
+  process.exitCode = 1
+} finally {
+  await browser?.close()
+  await server?.close()
+  await rm(outDir, { recursive: true, force: true })
+}
