@@ -47,6 +47,7 @@ const watch = () => {
       super.postMessage(m, o)
     }
   }
+  document.addEventListener('webglcontextlost', () => { log.lost ??= now() }, true)
   let last = 0
   const tick = (t) => {
     const c = document.querySelector('#space')
@@ -92,7 +93,7 @@ for (const flight of flights.split(','))
         } catch (e) { errors.push(e.message.split('\n')[0]) }
         const log = await page.evaluate(() => window.__log)
         const long = log.frames.filter(([t]) => t < (log.whole ?? Infinity) + 1000).map((f) => f[1]).sort((a, b) => b - a)
-        Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, asked: log.asked, jobs: Object.fromEntries(Object.entries(log.jobs).map(([k, [n, t]]) => [k, `${n} x ${Math.round(t / n)} ms`])), longest: long.slice(0, 5), over50: long.filter((d) => d > 50).length, errors })
+        Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, asked: log.asked, lost: log.lost, jobs: Object.fromEntries(Object.entries(log.jobs).map(([k, [n, t]]) => [k, `${n} x ${Math.round(t / n)} ms`])), longest: long.slice(0, 5), over50: long.filter((d) => d > 50).length, errors })
         if (!rows.length) console.log(await page.evaluate(() => {
           const g = document.createElement('canvas').getContext('webgl2'), x = g?.getExtension('WEBGL_debug_renderer_info')
           return `drawn by ${x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)}, ${navigator.hardwareConcurrency} cores`
