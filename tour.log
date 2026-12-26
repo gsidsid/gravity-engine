@@ -1,0 +1,17 @@
+meadow&globe=1&at=15.4378,94.1825,300 ready after 32.5 s
+meadow&globe=1&at=15.4378,94.1825,300 has no light map
+ash-ground median 164.6 ms, best 149.0 ms, load 26
+meadow&globe=1&at=39.4045,165.6394,300 ready after 23.2 s
+meadow&globe=1&at=39.4045,165.6394,300 has no light map
+cone-close median 194.5 ms, best 192.5 ms, load 35
+cone-ground median 320.1 ms, best 316.6 ms, load 28
+cone-air median 137.4 ms, best 128.4 ms, load 27
+crater-air median 154.4 ms, best 150.4 ms, load 25
+flank-air median 99.6 ms, best 97.1 ms, load 22
+meadow&globe=1&at=35.98,53.75,4000 ready after 36.6 s
+meadow&globe=1&at=35.98,53.75,4000 has no light map
+caldera-air median 150.0 ms, best 147.5 ms, load 22
+meadow&globe=1&at=36.034,53.4312,300 ready after 23.0 s
+meadow&globe=1&at=36.034,53.4312,300 has no light map
+tube-ground median 209.7 ms, best 206.9 ms, load 20
+tube-air median 188.7 ms, best 183.6 ms, load 20
