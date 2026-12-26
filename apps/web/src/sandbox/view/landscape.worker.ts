@@ -1,6 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,atlas,site_plan,ground_seat,ground_tile,ground_stones} from '../../pkg/gravity.js'
-import {planAirTraffic} from '../simulation/aviation.ts'
+import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile,ground_rocks,ground_stones} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
@@ -25,30 +24,32 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     const key=JSON.stringify(q.world)
     if(q.kind==='roads'){
       bed=q.bed;wood=undefined;clear=undefined
+    }else if(q.kind==='terrain'){
+      const {part,parts}=q
+      const packed=parts>1?landscape_share(key,part,parts):landscape(key,false,0,0)
+      const data=unpack(packed,parts>1?q:undefined)
+      if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
+      send({kind:q.kind,part,data},[packed.buffer])
     }else if(q.kind==='atlas'){
       const pixels=atlas(key,q.width)
       send({kind:q.kind,pixels,width:q.width},[pixels.buffer])
     }else if(q.kind==='seat'){
       const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.to)
       send({kind:q.kind,from:q.from,heights},[heights.buffer])
+    }else if(q.kind==='rocks'){
+      send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))})
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       if(q.world.port)clear??=offSite(plan(key,q.world))
       const data=unpackRubble(ground_stones(key,level,x,z),clear)
-      send({kind:q.kind,tile:q.tile,data},[data.stones.buffer as ArrayBuffer,data.indices.buffer as ArrayBuffer])
+      send({kind:q.kind,tile:q.tile,data},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer))
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
       send({kind:q.kind,tile:q.tile,data},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer))
     }else{
-      const detail=q.kind==='detail'
-      const packed=landscape(key,detail,detail?q.east:0,detail?q.south:0)
-      const data=unpack(packed)
-      if(q.world.port&&!detail){
-        data.site=decodeSite(site_plan(key))
-        data.flights=planAirTraffic(data.site,data,q.world.seed)
-      }
-      send({kind:q.kind,data},[packed.buffer])
+      const packed=landscape(key,true,q.east,q.south)
+      send({kind:q.kind,data:unpack(packed)},[packed.buffer])
     }
  }catch(error){send({kind:'failure',message:String(error)})}
 }

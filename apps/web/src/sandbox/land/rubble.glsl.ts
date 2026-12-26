@@ -1,3 +1,4 @@
+import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
 
 const stoneOf = `
@@ -36,6 +37,12 @@ export const rubbleShader = {
   vertexSource: `${lighting}${stoneOf}
 attribute vec4 paint;
 attribute float chart;
+uniform highp sampler2D patches;
+uniform float faced;
+flat varying vec4 sheet,turnOf;
+flat varying vec3 sides;
+flat varying float face;
+varying vec3 inBox,own;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
@@ -51,6 +58,9 @@ void main(){
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
   along=turned(s.turn,a);across=turned(s.turn,b);
   side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
+  // The stone's own picture in the shared texture, if it has one.
+  sheet=faced>.5?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
+  inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, and snow on the land around.
   rest=vec2(dot(p-s.foot,s.up)/s.name.w,s.air.x);
   seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
@@ -60,6 +70,13 @@ void main(){
 `,
   fragmentSource: `${air}
 uniform sampler2D cover,grit;
+uniform highp sampler2D rock_tone,rock_form;
+flat varying vec4 sheet,turnOf;
+flat varying vec3 sides;
+flat varying float face;
+varying vec3 inBox,own;
+${rock_patch_glsl}
+vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 uniform float extent;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
@@ -69,24 +86,34 @@ varying vec2 rest;
 void main(){
   float range=length(seenFrom);
   vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
+  vec3 tone;float relief,rough,hollow=0.;
+  if(rock_has(sheet,int(face+.5))){
+    RockPatch r=rock_patch(rock_tone,rock_form,inBox,normalize(own),int(face+.5),sides,sheet);
+    // The land is painted in display values, rock in linear ones.
+    tone=.86*pow(max(r.tone,vec3(0.)),vec3(.75));
+    rough=r.rough;hollow=r.pit;relief=clamp(.5+12.*r.height,0.,1.);
+    n=normalize(turned(turnOf,r.normal));
+  }else{
   // Grit between the corners. It is flat where a pixel holds all of it.
   vec4 fine=texture2D(grit,side*.83),coarse=texture2D(grit,side.yx*.21+.37);
   vec2 lean=(fine.rg-.5)*.9+(coarse.rg-.5)*1.1;
   n=normalize(n+along*lean.x+across*lean.y);
-  float relief=.55*fine.b+.45*coarse.b;
+  relief=.55*fine.b+.45*coarse.b;
+  tone=skin.rgb*(.62+.76*relief);rough=skin.a;
+  }
 
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
-  vec3 tone=mix(skin.rgb*(.62+.76*relief)*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
+  tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
   vec2 g=local.xz/extent+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
-  float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief);
+  float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
   float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
-  vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.088,.077,.046)*(.5-.5*n.y)*illumination.g*(1.+beam);
+  vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
   vec3 color=tone*(ambient+beamTint()*beam*1.36*direct);
-  float gloss=max(1.-skin.a,.5*climateAir.y);
+  float gloss=max(1.-rough,.5*climateAir.y);
   color+=beamTint()*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
   gl_FragColor=vec4(haze(color),1.);
 }

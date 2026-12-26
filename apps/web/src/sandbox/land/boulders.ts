@@ -10,6 +10,8 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
+import { createFaces, type Faces, type Rocks } from './rockface'
+import type { Seen } from '../genesis/patches'
 import { rubbleShader, shadeShader } from './rubble.glsl'
 
 /** Tiles kept on the graphics card. */
@@ -24,6 +26,8 @@ type Node = RubbleKey & {
   high: number
   meshes: Mesh[]
   rows?: RawTexture
+  data?: RubbleData
+  face?: ReturnType<Faces['add']>
   triangles: number
   asked: boolean
   ready: boolean
@@ -44,8 +48,8 @@ export function createBoulders(
     options = {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent'],
-      samplers: [...common.samplers, 'stones', 'cover', 'grit'],
+      uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
+      samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
   const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
@@ -57,6 +61,9 @@ export function createBoulders(
   shade.zOffsetUnits = -4
   shade.disableDepthWrite = true
   const materials = [rock, shade]
+  let faces: Faces | undefined
+  const seen: Seen[] = []
+  let drawn = 0
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
@@ -71,6 +78,12 @@ export function createBoulders(
       const effect = material.getEffect()
       effect.setTexture('stones', n.rows)
       effect.setVector3('origin', n.origin)
+      if (material === shade) return
+      const face = (mesh.metadata as { node: Node }).node.face
+      effect.setFloat('faced', face ? 1 : 0)
+      effect.setTexture('patches', face?.texture ?? n.rows)
+      effect.setTexture('rock_tone', faces?.tone ?? n.rows)
+      effect.setTexture('rock_form', faces?.form ?? n.rows)
     })
 
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -150,7 +163,7 @@ export function createBoulders(
     part('normal', 8, 3, VertexBuffer.BYTE, true)
     part('chart', 11, 1, VertexBuffer.UNSIGNED_BYTE, false)
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
-    shape.setIndices(d.vertices.length / stride < 65536 ? new Uint16Array(d.indices) : d.indices)
+    shape.setIndices(d.indices)
     const bounds = new BoundingInfo(
       new Vector3((n.x - 0.02) * n.size - 3, d.low, (n.z - 0.02) * n.size - 3),
       new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
@@ -160,7 +173,7 @@ export function createBoulders(
       mesh.parent = root
       mesh.isPickable = false
       mesh.material = material
-      mesh.metadata = { skipRadiance: true, rows: n.rows, origin: Vector3.FromArray(d.origin) }
+      mesh.metadata = { skipRadiance: true, rows: n.rows, origin: Vector3.FromArray(d.origin), node: n }
       shape.applyToMesh(mesh)
       if (material === shade) {
         mesh.releaseSubMeshes()
@@ -171,8 +184,23 @@ export function createBoulders(
       mesh.setEnabled(false)
       return mesh
     })
+    n.data = d
+    face(n)
+  }
+  /** Hand the stones of a tile to the shared texture of rock faces. */
+  function face(n: Node) {
+    const shape = n.meshes[0]?.geometry
+    if (!faces || !shape || !n.data || !n.rows) return
+    n.face = faces.add(
+      n.data.stones,
+      n.data.ranges,
+      shape.getVertexBuffer('position')!.getBuffer()!,
+      shape.getIndexBuffer()!,
+      n.rows,
+    )
   }
   function drop(n: Node) {
+    n.face?.drop()
     for (const mesh of n.meshes) mesh.dispose()
     n.rows?.dispose()
     nodes.delete(n.name)
@@ -198,8 +226,43 @@ export function createBoulders(
     return true
   }
 
-  /** `eye` in site metres. */
-  function update(eye: Vector3) {
+  /** Sharpen the rock that the camera sees, a little each frame. */
+  function sharpen(eye: Vector3, pixel: number) {
+    if (!faces) return
+    seen.length = 0
+    const planes = scene.frustumPlanes
+    for (const n of shown) {
+      if (!n.face || !n.data) continue
+      const gap = distance(n, eye)
+      if (9 < 40 * pixel * gap || (planes && !n.meshes[0].isInFrustum(planes))) continue
+      const [x, y, z] = n.data.origin
+      const from = root.position
+      n.face.look(
+        [eye.x - x, eye.y - y, eye.z - z],
+        gap,
+        pixel,
+        (a, b, c, half) =>
+          !planes ||
+          planes.every(
+            ({ normal, d }) =>
+              normal.x * (a + x + from.x) +
+                normal.y * (b + y + from.y) +
+                normal.z * (c + z + from.z) +
+                d >
+              -half,
+          ),
+        seen,
+      )
+    }
+    drawn = faces.frame(seen)
+  }
+
+  /** `eye` in site metres, `pixel` the angle of one pixel. */
+  function update(eye: Vector3, pixel: number) {
+    choose(eye)
+    sharpen(eye, pixel)
+  }
+  function choose(eye: Vector3) {
     if (!stale && Vector3.DistanceSquared(eye, last) < 1) return
     last.copyFrom(eye)
     frame++
@@ -249,6 +312,12 @@ export function createBoulders(
     materials,
     update,
     receive,
+    /** Once the rocks are known, near stones get their full surface. */
+    setRocks(rocks: Rocks, seed: number) {
+      if (faces || engine.isWebGPU || engine.version < 2) return
+      faces = createFaces(scene, rocks, seed)
+      for (const n of nodes.values()) face(n)
+    },
     get stats() {
       let triangles = 0,
         draws = 0
@@ -257,13 +326,23 @@ export function createBoulders(
           draws++
           triangles += n.triangles
         }
-      return { tiles: draws, triangles, kept: nodes.size, waiting, wanted: wanted.length, detail }
+      return {
+        tiles: draws,
+        triangles,
+        kept: nodes.size,
+        waiting,
+        wanted: wanted.length,
+        detail,
+        near: seen.length,
+        drawn,
+      }
     },
     get complete() {
       return !stale && !waiting
     },
     dispose() {
       for (const n of [...nodes.values()]) drop(n)
+      faces?.dispose()
       for (const material of materials) material.dispose()
     },
   }

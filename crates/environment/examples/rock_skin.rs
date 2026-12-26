@@ -304,7 +304,7 @@ impl Scene {
                         *column = times(add(f.inside, hit.inside, -1.), 1. / e)
                     }
                 }
-                let own = sub(hit.key as u32, (hit.key >> 32) as u32);
+                let own = hit.key as u32;
                 let (from, bed) = piece(own);
                 key = sub(self.key, hit.rock as u32);
                 (make, weather) = (&s.makes[hit.rock].0, &s.makes[hit.rock].1);
