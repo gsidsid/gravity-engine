@@ -80,6 +80,13 @@ export function lawned(scene: Scene, theme: LandData['theme']) {
     caps.maxCombinedTexturesImageUnits >= 10
   )
 }
+// The shared atlas has eight columns. Indices 8 and 9 have a different
+// meaning on grass cards: a wide, low tuft. Translate the new species on
+// the copy for this draw only. Keep original identities in the survey.
+export function crownColumn(species: number) {
+  return species < genes ? species : like(species)
+}
+
 export function* stands(
   root: TransformNode,
   data: LandData,
@@ -264,6 +271,9 @@ export function* stands(
         entries.set(item, at)
         at += item.length
       }
+      if (!hire && (index === 0 || index === 1 || index === 6 || index === 6.5)) {
+        for (let i = 7; i < count; i += 8) entries[i] = crownColumn(entries[i])
+      }
       stream = new Buffer(scene.getEngine(), entries, false, 8, false, true)
       streams.add(stream)
       mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
@@ -324,12 +334,14 @@ export function* stands(
         continue
       const t = p.trees
       for (let i = 0; i < t.length; i += 8) {
-        if (t[i + 7] > 3 || t[i + 3] < 4.5) continue
+        if (t[i + 3] < 4.5) continue
+        const kind = crownColumn(t[i + 7])
+        if (kind > 3) continue
         const e = t[i] - x,
           w = t[i + 1] - y,
           s = t[i + 2] - z
         if (e * e + w * w + s * s > 171 ** 2) continue
-        const out = timber[t[i + 7]]
+        const out = timber[kind]
         for (let j = 0; j < 8; j++) out.push(t[i + j])
       }
     }
@@ -631,7 +643,7 @@ export function* stands(
       const near = patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      branches(near.map((p) => old(p.trees)))
+      branches(near.map((p) => hire ? old(p.trees) : p.trees))
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )

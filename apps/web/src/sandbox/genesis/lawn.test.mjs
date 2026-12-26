@@ -17,8 +17,18 @@ const hooks = registerHooks({
   },
 })
 const { lawn } = await import('./lawn.ts')
-const { lawned } = await import('../land/stands.ts')
+const { crownColumn, lawned } = await import('../land/stands.ts')
+const { grown, natives } = await import('./natives.ts')
 hooks.deregister()
+
+test('every shared canopy species selects a crown, never the wide grass bank sentinel', () => {
+  for (let id = 0; id < grown; id++) assert.equal(crownColumn(id), id)
+  for (let id = grown; id < natives.length; id++) {
+    const column = crownColumn(id)
+    if (natives[id].tree) assert.ok(column >= 0 && column < 4)
+    else assert.equal(column, 5)
+  }
+})
 
 test('lawn and litter use the drawn tile in site coordinates in both renderers', (t) => {
   const requests = []
