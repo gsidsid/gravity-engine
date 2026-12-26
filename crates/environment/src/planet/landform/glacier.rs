@@ -98,6 +98,8 @@ const CELL: f64 = 0.24;
 const WIDE: f64 = 2.9;
 /// Blocks and paths to remember before starting afresh.
 const REMEMBER: usize = 1 << 13;
+/// Blocks and paths that a memo may hold between single queries.
+const LIGHT: usize = 1 << 12;
 
 /// A point on a path: the bed there and half the width of its floor.
 #[derive(Clone, Copy, Debug, Default)]
@@ -118,6 +120,12 @@ pub struct Paths {
     from: HashMap<[i64; 3], Option<Path>, BuildHasherDefault<Mixer>>,
     /// The paths that reach into each block.
     near: HashMap<[i64; 3], Vec<Path>, BuildHasherDefault<Mixer>>,
+}
+
+impl Paths {
+    pub(super) fn is_light(&self) -> bool {
+        self.from.len() <= LIGHT && self.near.len() <= LIGHT
+    }
 }
 
 /// A valley at one place: distance from its line and height of its floor.

@@ -25,6 +25,7 @@ use gravity_spatial::Vec3;
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 pub use storm::{Chance, Ground, Kind, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
@@ -178,6 +179,39 @@ pub struct Planet {
     moisture: Perlin,
     weather: Perlin,
     charts: Vec<Chart>,
+    kept: Kept,
+}
+
+/// Memos of this planet between single queries, such as those for weather.
+/// They save working out the land around a place again and never change a
+/// result, so any thread may use any of them.
+#[derive(Default)]
+struct Kept(Mutex<Vec<Box<Memo>>>);
+
+/// A copy starts without any.
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Kept {
+    /// Memos to keep, one for each thread that asks at the same time.
+    const MOST: usize = 4;
+
+    fn lend<T>(&self, work: impl FnOnce(&mut Memo) -> T) -> T {
+        // Nobody works under the lock, so threads don't wait for each other.
+        let kept = self.0.lock().ok().and_then(|mut all| all.pop());
+        let mut memo = kept.unwrap_or_default();
+        let out = work(&mut memo);
+        if memo.is_light()
+            && let Ok(mut all) = self.0.lock()
+            && all.len() < Self::MOST
+        {
+            all.push(memo);
+        }
+        out
+    }
 }
 
 fn fade(x: f64) -> f64 {
@@ -238,6 +272,7 @@ impl Definition {
             weather: Perlin::new(self.climate.seed),
             spec: self,
             charts,
+            kept: Kept::default(),
         })
     }
 }
@@ -251,7 +286,7 @@ impl Planet {
     /// triangles to keep the rigid body, shared edge samples and image aligned.
     pub fn surface(&self, direction: Vec3) -> Result<Surface, String> {
         let up = Chart::new(direction, self.spec.radius_m)?.up;
-        Ok(self.sample(up, FINE_M, &mut Memo::default()))
+        Ok(self.kept.lend(|memo| self.sample(up, FINE_M, memo)))
     }
 
     /// The same field for a view with samples `spacing_m` apart. Features too
@@ -546,5 +581,56 @@ impl Planet {
             biome,
         };
         (surface, natural)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_planet_keeps_few_and_small_memos() {
+        let kept = Kept::default();
+        // More askers at once than it keeps.
+        fn nest(kept: &Kept, deep: usize) {
+            kept.lend(|_| {
+                if deep > 0 {
+                    nest(kept, deep - 1);
+                }
+            });
+        }
+        nest(&kept, 3 * Kept::MOST);
+        assert_eq!(kept.0.lock().unwrap().len(), Kept::MOST);
+        let land = Land {
+            seed: 3,
+            range_m: 9000.,
+            relief_m: 4000.,
+            shape: Shape::of(Nature {
+                radius_m: 1e6,
+                gravity_m_s2: 5.,
+                air_kg_m3: 1.,
+                liquid: 0.5,
+                age: 0.5,
+            })
+            .unwrap(),
+            radius_m: 1e6,
+        };
+        // A long walk over new land fills a memo past its limit.
+        let mut heavy = 0;
+        for i in 0..3000 {
+            let q = f64::from(i) * 0.9;
+            let z = 1. - (2. * f64::from(i) + 1.) / 3000.;
+            let c = (1. - z * z).sqrt();
+            let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
+            let light = kept.lend(|memo| {
+                land.ground(memo, at, 1., FINE_M);
+                memo.is_light()
+            });
+            heavy += usize::from(!light);
+        }
+        assert!(heavy > 0, "the walk was too short to test the limit");
+        let all = kept.0.lock().unwrap();
+        assert!(all.len() < Kept::MOST);
+        assert!(all.iter().all(|memo| memo.is_light()));
     }
 }
