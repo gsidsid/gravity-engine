@@ -206,6 +206,7 @@ fn main() {
         impacts: None,
         scarps: None,
         drained: false,
+        shores: None,
     };
     let land = Land {
         seed,
