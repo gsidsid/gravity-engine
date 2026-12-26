@@ -328,6 +328,8 @@ pub struct Ground {
     pub till: f64,
     /// Share of the ground under blown sand, 0 to 1.
     pub sand: f64,
+    /// Height of the dunes in metres, part of the height.
+    pub piled: f64,
     /// How much this is the face of a scarp, 0 to 1.
     pub face: f64,
     /// Share of the ground under fallen rock, 0 to 1.
@@ -1332,7 +1334,7 @@ impl Land<'_> {
             ice = glaciers.cover(self, carved, height, lean, clear, spacing);
             height = height.plus(ice.by);
         }
-        let mut sand = 0.;
+        let (mut sand, mut dune) = (0., 0.);
         // Where a globe has no sand to spare, not one dune is worked out. They
         // sink into the ground towards the edge of such land.
         let sanded = if self.globe.is_some() {
@@ -1372,6 +1374,7 @@ impl Land<'_> {
                 under,
                 supply,
                 even: s.ridged,
+                full: self.globe.is_some(),
             };
             let (mut piled, mut share) = dunes.pile(self.seed, self.radius_m, field, spacing, bed);
             if sanded < 1. {
@@ -1387,7 +1390,7 @@ impl Land<'_> {
             let fine = fine.plus(land.scale(-1.));
             height = height.plus(fine.times(filled)).plus(piled);
             height.g = tangent(base.n, height.g);
-            sand = share;
+            (sand, dune) = (share, piled.v);
         }
         // Rock breaks off steep slopes, runs down the gullies and rests where
         // the ground is less steep than 38 degrees.
@@ -1398,6 +1401,7 @@ impl Land<'_> {
             ice: ice.depth,
             till: ice.till,
             sand,
+            piled: dune,
             uplift: up.v,
             face: base.face,
             loose: above * rests * gathers * (1. - sand),
