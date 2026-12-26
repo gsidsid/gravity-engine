@@ -1,8 +1,20 @@
 //! Reuse the native assembler and event cursor. JS deals only in generated
 //! messages, so another game profile can render the same envelope.
-use gravity_transport::{FRAME_LIMIT, replication::Replica, wire};
+use gravity_transport::{
+    FRAME_LIMIT,
+    foresight::{Foresight, Still},
+    replication::Replica,
+    wire,
+};
 use prost::Message;
 use wasm_bindgen::prelude::*;
+
+/// The predictions that this build can make.
+const RULES: &[&dyn Foresight] = &[
+    #[cfg(feature = "foresight")]
+    &gravity_foresight::Orbit,
+    &Still,
+];
 
 #[wasm_bindgen]
 pub struct Receiver {
@@ -16,6 +28,20 @@ impl Receiver {
         Self {
             replica: Replica::resume(last_event),
             current: None,
+        }
+    }
+    /// Name these in Join. A server that knows one of them then sends only what this
+    /// client can't predict.
+    pub fn foresees() -> Vec<String> {
+        RULES.iter().map(|r| r.name().into()).collect()
+    }
+    /// Call this with the features of Welcome, before the first frame.
+    pub fn welcome(&mut self, features: Vec<String>) {
+        if let Some(rules) = RULES
+            .iter()
+            .find(|r| features.iter().any(|f| f == r.name()))
+        {
+            self.replica = Replica::foreseeing(self.replica.last_event, *rules);
         }
     }
     /// Return an encoded Ack only on the last chunk, including on missing

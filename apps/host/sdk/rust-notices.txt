@@ -3,7 +3,7 @@ Gravity Engine / Rust notices
 Third-party Rust code compiled into the WebAssembly part of the JavaScript SDK.
 Numbers refer to the licence and notice texts below.
 
-Features: predictive,stream
+Features: predictive,foresight
 Compiler: rustc 1.90.0
 
 anyhow 1.0.105
