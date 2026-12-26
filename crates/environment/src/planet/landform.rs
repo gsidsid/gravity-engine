@@ -16,6 +16,7 @@
 pub(super) const HIGH_M: f64 = 60.;
 
 mod coast;
+mod coat;
 mod drain;
 mod dunes;
 mod fault;
@@ -28,6 +29,7 @@ mod shore;
 mod vent;
 mod volcano;
 use super::{fire::Fire, globe::Globe, place::Places};
+pub use coat::{Lanes, Stain};
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
@@ -1112,6 +1114,15 @@ impl Land<'_> {
             (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
         }
         height = height.scale(history.swell);
+        let mut lane = 0.;
+        if let Some(lanes) = &history.lanes {
+            // Ice that rose there has swallowed the older craters.
+            let (ridges, share) = lanes.at(self.seed ^ mix(0x7e4), field, n, spacing);
+            let whole = 1. - cap.full;
+            height = height.plus(ridges.scale(whole));
+            marks.old = marks.old.times(share.scale(-0.9).shift(1.));
+            lane = share.v;
+        }
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
         let wide = 0.6 * self.radius_m;
@@ -1218,11 +1229,30 @@ impl Land<'_> {
             -0.35,
             0.35,
         );
-        let ground =
-            0.5 + 0.36 * history.patchy * (region - 0.5) - 0.36 * mare * history.dark - 0.4 * tone
-                + 0.05 * own(0x2f1b, 11_000.)
-                + 0.04 * own(0x2f1c, 1900.);
+        let ground = history.pale + 0.36 * history.patchy * (region - 0.5)
+            - 0.36 * mare * history.dark.max(0.)
+            - 0.4 * tone
+            + 0.05 * own(0x2f1b, 11_000.)
+            + 0.04 * own(0x2f1c, 1900.);
         let mut ground = ground.clamp(0., 1.);
+        if let Some(lanes) = &history.lanes {
+            ground += (lanes.pale + 0.4 * (ground - history.pale) - ground) * lane;
+            iron *= 1. - 0.6 * lane;
+        }
+        for (salt, stain) in (0x5c1_u32..).zip(history.stains.iter().flatten()) {
+            let on = stain.at(self.seed ^ mix(salt), self.radius_m, field, n, spacing);
+            ground += (stain.pale + 0.3 * (ground - history.pale) - ground) * on;
+            iron += (stain.iron - iron) * on;
+        }
+        if history.dark < 0. {
+            let ice = -history.dark * mare;
+            ground += (0.93 - ground) * ice;
+            iron *= 1. - 0.8 * ice;
+        }
+        // Fresh ice lies open in young craters.
+        let fresh = history.splash * marks.rims[1].abs().max(0.5 * marks.rims[0].abs());
+        ground += (0.95 - ground) * fresh;
+        iron *= 1. - fresh;
         let mut sulfur = 0.;
         if history.vents > 0. {
             let of = vent::vents(history.vents, self.seed, self.radius_m, field, spacing);
@@ -1230,7 +1260,12 @@ impl Land<'_> {
             height.g = add(height.g, tangent(n, of.by.g));
             sulfur = 0.75 + 0.5 * own(0x2f2a, 0.25 * self.radius_m) - 0.9 * mare;
             sulfur = (sulfur * (1. - of.frost)).clamp(0., 1.) * (1. - of.lake);
-            ground += 0.2 * sulfur;
+            // Yellow, white and orange, by what sulfur has cooled how fast.
+            let warm = ramp(own(0x2f3a, 0.45 * self.radius_m), 0., 0.4);
+            let frost = ramp(own(0x2f3b, 0.3 * self.radius_m), 0.08, 0.4);
+            iron += 0.4 * warm * sulfur * (1. - iron);
+            ground += 0.2 * sulfur - 0.14 * warm;
+            sulfur *= 1. - 0.6 * frost;
             iron += (0.95 - iron) * of.red;
             ground += (0.35 - ground) * of.red;
             ground += (0.95 - ground) * 0.8 * of.frost;

@@ -71,7 +71,7 @@ async function hooks(route) {
     if (!from.test(body)) say('The hook for', what, 'found no place')
     body = body.replace(from, to)
   }
-  swap(
+  if (!body.includes('__sun')) swap(
     /from\(morning\[world\.theme\]\)\.normalize\(\)/,
     '(window.__sun ? from(window.__sun) : from(morning[world.theme])).normalize()',
     'the sun',
