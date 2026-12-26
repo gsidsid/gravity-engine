@@ -7,6 +7,7 @@ import type { Motion, Yard } from './fabrication'
 import { assignVehicle } from './traffic'
 import { timetable } from './schedule'
 import { finish } from '../view/slices'
+import { dutyOf } from '../dispatch/duties'
 import { lineHaul } from './linehaul'
 import type { Terminal } from '../motorpool/index'
 
@@ -18,7 +19,7 @@ function copperCrossing(tracks: readonly Motion[]) {
   const [loop, speed, count] = circuits[index]
   const start = circuits.slice(0, index).reduce((n, c) => n + c[2], 0)
   const actors = tracks.slice(start, start + count)
-  const period = timetable(loop, speed).period
+  const period = dutyOf(actors[0])?.period ?? timetable(loop, speed).period
   return {
     period,
     distance: (x: number, z: number) => laneDistance(loop, x, z),

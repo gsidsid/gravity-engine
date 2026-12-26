@@ -18,7 +18,9 @@ import { createBoulders } from './boulders'
 import { bedTexels, gravelBed, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
-import type { TileData, TileKey } from './tile'
+import type { Cut } from '../berths/foundations'
+import { footings } from './footings'
+import { cell, quads, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
@@ -42,12 +44,14 @@ const colors = {
 }
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
- * Without it, the survey mesh itself is drawn. */
+ * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
+ * where a port has built below the ground. `loose` asks for loose rock. */
 export function createLand(
   scene: Scene,
   data: LandData,
   ask?: (key: TileKey) => void,
   loose?: (key: RubbleKey) => void,
+  dug?: Cut[],
   small?: (x: number, z: number) => void,
 ) {
   const geometry = grid(data)
@@ -147,7 +151,7 @@ export function createLand(
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   let guide: RawTexture | undefined
-  if (site && data.roads?.length && scene.getEngine().getCaps().textureFloat) {
+  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
     const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
@@ -182,6 +186,7 @@ export function createLand(
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
   const duff = forestFloor ? substrate() : undefined
+  const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   let hidden: AbstractMesh[] = []
@@ -325,6 +330,8 @@ export function createLand(
         return uv
       },
       ask,
+      dug,
+      ledger,
     )
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
@@ -370,10 +377,11 @@ export function createLand(
   function* plant(seat: LandData['seat']) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
-    const grown = yield* stands(root, data, geometry.climate, tile, common)
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     growth = grown
     if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
+    tiles?.settled(grown.settle)
     growth.materials.forEach(light)
     growth.place(fine)
     if (growth.fastLight)
@@ -476,7 +484,11 @@ export function createLand(
       litter(eye)
       pebble(eye)
     },
-    receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
+    receive(key: TileKey, tile: TileData) {
+      const height = tiles?.receive(key, tile)
+      const size = quads * cell
+      if (height) growth?.settle(key.x * size, key.z * size, size, height)
+    },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     receiveGravel,
@@ -504,6 +516,7 @@ export function createLand(
       strewn.dispose()
       pebbled.dispose()
       growth?.dispose()
+      ledger?.texture.dispose()
       open.dispose()
     },
   }

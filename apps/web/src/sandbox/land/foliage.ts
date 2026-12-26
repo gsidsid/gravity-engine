@@ -1,6 +1,9 @@
 import { lighting, air } from './atmosphere.ts'
+import { curve } from './curve.ts'
+import { footing } from './footing.ts'
 
-export const planting = `uniform vec4 bounds;
+/** Needs `world` from `lighting`. Plants bend down with far ground. */
+export const planting = curve + footing + `uniform vec4 bounds;
 uniform float nested;
 vec2 cellOffset(vec2 p){
   vec2 v=abs(p);
@@ -18,11 +21,9 @@ vec3 landPoint(vec3 p){
     if(nested>.5)uv=cellOffset(p.xz-(bounds.xy+bounds.zw)*.5);
     ivec2 a=min(textureSize(heightfield,0)-2,ivec2(floor(uv)));
     vec2 f=uv-vec2(a);
-    float east=texelFetch(heightfield,a+ivec2(1,0),0).r;
-    float south=texelFetch(heightfield,a+ivec2(0,1),0).r;
-    if(f.x+f.y<=1.)p.y=texelFetch(heightfield,a,0).r*(1.-f.x-f.y)+east*f.x+south*f.y;
-    else p.y=texelFetch(heightfield,a+ivec2(1,1),0).r*(f.x+f.y-1.)+east*(1.-f.y)+south*(1.-f.x);
-  }
+    p.y=onTriangle(heightfield,a,f);
+  }else p.y=drawnGround(p.xz,p.y);
+  p.y-=fall((world*vec4(p,1.)).xyz);
 #endif
   return p;
 }

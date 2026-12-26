@@ -39,14 +39,14 @@ vec3 toBody(vec3 v){return vec3(dot(v.xz,yaw),v.y,dot(v.xz,vec2(-yaw.y,yaw.x)));
 vec3 toSite(vec3 b){vec2 q=yaw*b.x+vec2(-yaw.y,yaw.x)*b.z;return vec3(q.x,b.y,q.y);}
 `
 
-// Everything but the ground slabs and the lamps.
+// Halls and towers. Units, vehicles, slabs and lamps keep their own shader.
 const building = String.raw`
- if(type<6||type==9){
+ if((type<6||type==9)&&piece<3.5){
    vec3 bn=normalize(bodyN),flat_=normalize(vec3(bn.z,0.,-bn.x)+vec3(1e-5,0.,0.));
    vec3 up_=cross(bn,flat_);
    vec3 ddx=dFdx(local),ddy=dFdy(local);
    vec2 px=vec2(length(vec2(dot(ddx,flat_),dot(ddy,flat_))),length(vec2(dot(ddx,up_),dot(ddy,up_))))+1e-4;
-   float wide=max(px.x,px.y),kindOf=floor(profile.z+.5);
+   float wide=max(px.x,px.y),kindOf=floor(piece+.5);
    vec3 e=toBody(v),l=toBody(sun);
    e=vec3(dot(e,flat_),dot(e,up_),dot(e,bn));l=vec3(dot(l,flat_),dot(l,up_),dot(l,bn));
    float seed=floor(variety*977.);
@@ -122,7 +122,7 @@ const building = String.raw`
 `
 
 /** Hands district buildings to the light stage. Walls, windows and roofs are
- * worked out here. The ground slabs, their streets and the lamps keep their
+ * worked out here. Units, vehicles, ground slabs, streets and lamps keep their
  * own shader. Sun, sky, reflections, haze and whatever the weather lays on
  * them come from the shared stages. */
 export function settlements({ vertexSource, fragmentSource }: Source): Source {
@@ -136,18 +136,19 @@ export function settlements({ vertexSource, fragmentSource }: Source): Source {
       varyings,
       before('uniform sampler2D contact;', surfaceOutputs + response),
       before('void main(){', wear + fixings + facades + helpers),
-      before(' if(type==8){', building),
+      before(' if((built||facade)&&abs(n.y)<.74&&!vehicle){', building),
       before(
-        ' vec3 reflection=reflect(-v,n);',
+        ' vec3 key=sunlight();',
         String.raw` {
-   vec3 paint=pigmentOf(base);
+   float pane=clamp(glassArea,0.,1.),solid=1.-pane;
+   vec3 paint=mix(pigmentOf(base),vec3(.02,.025,.028),pane);
    if(type==8){
      float px=.5*(length(dFdx(plot))+length(dFdy(plot)));
      float worn=wearCloud(vec3(plot*.045,variety),px*.045),fine=wearCloud(vec3(plot*.7,variety+9.),px*.7);
      paint*=(.72+.56*worn)*(.88+.24*fine);rough=clamp(rough+.25*(worn-.5),.3,1.);
    }
-   lumenSurface(n,paint,clamp(rough,.25,.95),0.,shade,occlusion,1.,0.);
-   gl_FragColor=vec4(glow*.92,0.);
+   lumenSurface(N,paint,mix(clamp(rough,.12,.95),.07,pane),.55*gloss*solid*step(.3,gloss),shade,occlusion,pane>.5?2.:1.,0.);
+   gl_FragColor=vec4(glow,0.);
    return;
  }
 `,

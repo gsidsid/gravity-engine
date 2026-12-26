@@ -6,7 +6,7 @@ import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { COARSE } from './haze'
 import { lampsGLSL } from './lamps'
-import { bodyLimit } from './motion'
+import { bodyLimit, restless } from './motion'
 
 const head = `
 precision highp float;
@@ -52,7 +52,10 @@ uniform float skyMips,sunSpread;
 const float skyGain=2.9;
 vec3 skyward(vec3 d,float level){
   vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),level).rgb;
-  return min(unpack(adopt(seen)),vec3(12.));
+  // Undo the film for the brightest channel only. One curve for each would
+  // turn clouds that are nearly white into yellow and green ones.
+  float m=max(seen.r,max(seen.g,seen.b));
+  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
 }
 mat3 turn;
 vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
@@ -547,7 +550,7 @@ void main(){
   float hold=old.a;
   // Leaves and blades sway without telling how far, so in wind they keep only
   // what the present picture still agrees with.
-  float swaying=(code&7)==3?smoothstep(1.,14.,gale):0.;
+  float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
   if(moving>.5||nearest>=.9999995||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
     vec3 lo=mean-square*reach,hi=mean+square*reach;
@@ -559,8 +562,10 @@ void main(){
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or
     // light has arrived since, those frames show something that is gone.
-    vec3 u=abs(history-mean)/(3.*square+.02);
-    if(max(u.x,max(u.y,u.z))>1.)hold=min(hold,6.);
+    // Drop them at once, as beside leaves, or an outline of the new shows there.
+    vec3 v=history-mean,u=abs(v)/(3.*square+.002+.03*mean.x);
+    float m=max(u.x,max(u.y,u.z));
+    if(m>1.){history=mean+v/m;hold=min(hold,8.);}
   }
   float weight=close/(close+hold);
   if(lost){weight=1.;hold=0.;}

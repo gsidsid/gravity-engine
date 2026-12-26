@@ -1,12 +1,13 @@
+import { runRail } from '../dispatch/rail'
 import { inspections } from './arcticControl'
 import { expressConvoy, type Inspection } from './arcticSchedule'
 import { embankment } from './arcticEmbankment'
 import { westBend } from '../districts/entrances'
 import { assignVehicle } from './traffic'
-import { add, type V } from '../vessel/geometry'
+import { add } from '../vessel/geometry'
 import { motor, fleet } from '../motorpool/index'
 import { type Motion, type Yard, type Pose, handrail, truss, course, slab } from './fabrication'
-import { type Works, tile, tau, coat } from './kit'
+import { type Works, tile, tau } from './kit'
 import { frost, railStops } from './arcticPlan'
 import { alloy as c, sides, pane, skin, type Section } from './arcticSkin'
 
@@ -85,13 +86,19 @@ function rail(g: Works) {
           [u + 0.57, 0.53, c.zinc],
           [u - 0.57, 0.53, c.armour],
         ],
-        320,
+        832,
         false,
       )
     }
     for (let j = 0; j < 252; j++) {
       const a = along(j / 252, side * 11.5, 1.48)
       const b = along((j + 1) / 252, side * 11.5, 1.48)
+      // Clear the boarding side of the saloons over the full dwell.
+      const near = railStops.some(
+        ([x, z]) => Math.abs(a[0] - x) + Math.abs(a[2] - z) < 135 ||
+          Math.abs(b[0] - x) + Math.abs(b[2] - z) < 135,
+      )
+      if (near) continue
       g.beam(c.zinc, a, b, 0.82, 0.68)
       g.beam(c.blue, add(a, [0, -1.42, 0]), add(a, [0, 0.2, 0]), 0.877, 0.608)
       g.lamp(add(a, [0, 0.36, 0]), j % 7 === 0 ? c.lamp : c.remote, j % 7 === 0 ? 4.731 : 2.951)
@@ -120,61 +127,6 @@ function support(g: Works) {
     g.lamp([14.11 * s, h - 10.88, 0], c.lamp, 4.37)
   }
 }
-function cab(g: Works, nose: boolean, reverse = false) {
-  // The splayed end is inside the 23.6 m pitch, leaving a working gap to
-  // the following gangway at the tightest pair of curve tangencies.
-  const sign = reverse ? -1 : 1
-  const axes: [V, V, V] = [
-    [0, 0, sign],
-    [sign, 0, 0],
-    [0, 1, 0],
-  ]
-  g.g.loft(
-    coat(c.blue),
-    [
-      [-11.2, 2.1, 1.45, 0.61, 0, 2.67],
-      [-9.9, 2.41, 1.81, 0.64, 0, 2.76],
-      [7.14, 2.41, 1.81, 0.64, 0, 2.76],
-      [10.2, 2.39, nose ? 1.17 : 1.72, 0.65, 0, nose ? 2.113 : 2.671],
-      [11.31, 1.971, nose ? 0.61 : 1.43, 0.38, 0, nose ? 1.867 : 2.714],
-    ],
-    [0, 0, 0],
-    axes,
-  )
-  g.g.loft(
-    coat(c.zinc),
-    [
-      [-10.8, 1.88, 0.41, 0.26],
-      [-8.1, 2.15, 0.67, 0.36],
-      [6.98, 2.14, 0.69, 0.42],
-      [nose ? 7.14 : 10.51, 1.64, 0.38, 0.38],
-    ],
-    [0, 4.18, 0],
-    axes,
-  )
-  for (const s of sides) {
-    g.face(tile.transit, 2.441 * s, 2.884, -0.91 * sign, 16.111, 1.771, s)
-    g.box(c.red, [2.431 * s, 1.837, -0.922 * sign], [0.125, 0.34, 16.84])
-    g.box(c.zinc, [2.434 * s, 3.739, -0.921 * sign], [0.118, 0.124, 17.362])
-    g.face(tile.door, 2.454 * s, 2.581, 5.634 * sign, 1.421, 2.97, s)
-    g.lamp([2.56 * s, 2.857, 2.363], c.lamp, 2.221)
-    for (const d of sides) slab(g, c.shadow, [1.52 * s, 0.961, 7 * d], [1.52, 1.04, 4.44], 0.27)
-  }
-  if (nose) {
-    g.sheet(
-      tile.glazing,
-      0xffffff,
-      [
-        [-1.89, 4.613, 7.122 * sign],
-        [1.89, 4.613, 7.122 * sign],
-        [1.81, 2.493, 11.31 * sign],
-        [-1.81, 2.493, 11.31 * sign],
-      ],
-      [0, 1, sign],
-    )
-    for (const s of sides) g.lamp([1.48 * s, 1.52, 11.57 * sign], reverse ? 0xff3413 : c.remote, 3.846)
-  }
-}
 function platform(g: Works) {
   // Transfer platform sits across the express. The crossing leaves a
   // continuous 10.6 m section above the rails.
@@ -198,7 +150,6 @@ function platform(g: Works) {
       g.beam(c.zinc, [base + s * 11, 60, z], [base + s * 9, 81, z], 1.167, 2.1)
       g.beam(c.shale, [base + s * 11, 60, z], [base + s * 19, 75, z], 1.619, 1.491)
       g.face(tile.transit, base + 10.321 * s, 72.2, z, 20.238, 17.34, s)
-      g.lamp([s * 14.141, 71, z], c.lamp, 4.111)
       if (i % 3 === 0) g.lamp([s * 51.11, 85, z], 0xf15123, 4.292, 1)
     }
   }
@@ -242,22 +193,7 @@ export function buildRail(y: Yard) {
   y.order('Frost • rail supports', support, ...posts)
   for (const [i, [x, z]] of railStops.entries())
     y.order('Frost • express stops', platform, [x, 0, z, i < 2 ? 0 : 1])
-  const rows: Motion[][] = [[], [], []]
-  for (const side of sides) {
-    const delta = 5.82 * side
-    const path = circuit(x + delta, z + delta, r + delta, h + 0.027)
-    for (let train = 0; train < 8; train++) {
-      const start = (train * 0.125 + 0.072 * (side + 1) + 0.023) * path.length
-      for (let j = 0; j < 7; j++)
-        rows[j === 0 ? 0 : j === 6 ? 2 : 1].push((t) => {
-          const p = path.at(start + side * (23.3 * t - j * 23.62))
-          if (side < 0) p[3] = (p[3] ?? 0) + 2
-          return p
-        })
-    }
-  }
-  for (const [i, trains] of rows.entries())
-    y.motion('Frost • express ' + i, (g) => cab(g, i !== 1, i === 2), ...trains)
+  runRail(y, true)
 }
 
 export function buildRoad(y: Yard) {

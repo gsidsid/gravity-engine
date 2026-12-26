@@ -1,8 +1,10 @@
 //! A print must not end the world, so every line goes through [`notice`].
 #![deny(clippy::print_stdout, clippy::print_stderr)]
+use super::pace::Pace;
 use super::*;
 use gravity_authority::MAX_INPUTS;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Write;
 /// Prints one line for the operator. `println!` panics once nobody reads the output any
 /// more, for example after a supervisor is gone. The world runs on without its lines.
@@ -11,6 +13,8 @@ fn notice(line: &Value) {
 }
 #[derive(Default)]
 struct Interval {
+    /// Whole passes of the loop. Their mean time sets the speed.
+    pass: Vec<u64>,
     sim: Vec<u64>,
     sql: Vec<u64>,
     lag: Vec<u64>,
@@ -38,9 +42,14 @@ fn dist(samples: &mut [u64]) -> Value {
     json!({"n":samples.len(),"p50":p(50),"p95":p(95),"p99":p(99),"max":p(100)})
 }
 impl Interval {
-    fn report(&mut self, tick: u64, sessions: usize, metrics: &Counters) {
+    fn report(&mut self, domain: &str, now: (u64, u32), sessions: usize, metrics: &Counters) {
+        let (tick, hz) = now;
+        // How fast the clock ran since the last report, where 1 is real time.
+        let ran = self.sim.len() as f64 / f64::from(hz);
+        let speed = ran / (ran + self.slowed_us as f64 / 1e6);
         let take = |v: &AtomicU64| v.swap(0, Ordering::Relaxed);
         let report = json!({
+            "domain":domain,"speed":speed,"pass_us":dist(&mut self.pass),
             "tick":tick,"sessions":sessions,"simulation_us":dist(&mut self.sim),
             "sql_us":dist(&mut self.sql),"lag_us":dist(&mut self.lag),"slowed_us":self.slowed_us,"queue_us":dist(&mut self.queue),
             "checkpoint_us":dist(&mut self.checkpoints),"bytes":take(&metrics.bytes),
@@ -55,101 +64,129 @@ impl Interval {
         *self = Self::default();
     }
 }
-/// How late the world may run before slow steps move its clock.
-const LATE: Duration = Duration::from_millis(100);
-/// The most that steps may add to the lateness that pauses excuse. Without a limit, a
-/// crowd and a database that is often slow would add up until the world stops.
-const STEPS: Duration = Duration::from_millis(50);
-/// Tells steps that take too long from pauses of the host or the database.
-///
-/// A crowd of touching ships can make every step longer than its tick. Stopping
-/// would not help, because the same crowd is there after a restart. So the world
-/// runs slowly instead: every tick is still computed and committed in order, and
-/// only the wall clock each one is due at moves. Pauses still count as lag, and the
-/// world catches up after them. A pause inside a step can't be told from a slow step.
-struct Pace {
-    /// How much of the lateness comes from pauses.
-    pause: Duration,
-    /// Time of the steps next to long pauses, at most [`STEPS`]. They delay the world
-    /// too, but only for as long as it takes to catch up.
-    steps: Duration,
-    tick: Duration,
-    /// Time given to slow steps since the last report.
-    given: Duration,
-    /// The last tick that needed more time, while the world is slow.
-    slow: Option<u64>,
+type Leaving = (Option<Vec<u64>>, String, oneshot::Sender<Result<bool>>);
+/// Entities on their way out of this region and into it. Each step takes one group,
+/// checked against the state it starts from. One that can't go now must not stop a world.
+struct Crossing<M: Model> {
+    leaving: VecDeque<Leaving>,
+    /// Something may wait in the database that is not in `waiting`.
+    look: bool,
+    waiting: VecDeque<(String, Vec<u8>)>,
+    expected: Vec<oneshot::Sender<()>>,
+    /// What left and has not come back. Its pilots may not have noticed yet.
+    gone: BTreeSet<u64>,
+    /// Sessions that ended while their leases were on the way.
+    orphans: Vec<gravity_authority::Sealed<M>>,
+    /// Sessions of leases that came here without their pilot, and how long to wait. A
+    /// connection that ended on the way never tells this region.
+    unclaimed: Vec<(Session, Instant)>,
 }
-impl Pace {
-    fn new(hz: u32) -> Self {
+impl<M: Model> Default for Crossing<M> {
+    fn default() -> Self {
         Self {
-            pause: Duration::ZERO,
-            steps: Duration::ZERO,
-            // A tick is one microsecond longer now and then. This is their mean.
-            tick: Duration::from_secs(1) / hz,
-            given: Duration::ZERO,
-            slow: None,
+            leaving: VecDeque::new(),
+            look: true,
+            waiting: VecDeque::new(),
+            expected: vec![],
+            gone: BTreeSet::new(),
+            orphans: vec![],
+            unclaimed: vec![],
         }
-    }
-    /// Account for one pass of the loop, of which `step` was simulation.
-    fn worked(&mut self, pass: Duration, step: Duration) {
-        let rest = pass.saturating_sub(step);
-        if rest > self.tick {
-            self.pause += rest - self.tick;
-            self.steps = (self.steps + step.min(self.tick)).min(STEPS);
-            return;
-        }
-        // A world that keeps up works a pause off in the time its steps leave. If they
-        // leave less than a tenth of a tick, or it is slow already, they are the reason
-        // that it stays late. Otherwise short pauses would add up until it stops.
-        let caught_up = if self.slow.is_some() {
-            self.tick - rest
-        } else {
-            self.tick.saturating_sub(pass).max(self.tick / 10)
-        };
-        let left = caught_up.saturating_sub(self.pause);
-        self.pause = self.pause.saturating_sub(caught_up);
-        self.steps = self.steps.saturating_sub(left);
-    }
-    /// The world is `late` for no other reason than a pause, or not late at all.
-    fn only_paused(&mut self, late: Duration) {
-        self.pause = late;
-        self.steps = Duration::ZERO;
-    }
-    /// How far to move the clock, given how late the next tick is. The pass with the
-    /// pause also had a step in it, which takes up to a tick more to work off.
-    fn give(&mut self, behind: Duration) -> Duration {
-        let more = behind.saturating_sub((self.pause + self.steps + self.tick).max(LATE));
-        self.given += more;
-        more
-    }
-    /// True when the world becomes slow, and false when it has kept up for a second.
-    fn changed(&mut self, tick: u64, hz: u32, more: Duration) -> Option<bool> {
-        if !more.is_zero() {
-            return self.slow.replace(tick).is_none().then_some(true);
-        }
-        let since = self.slow?;
-        (tick.saturating_sub(since) >= u64::from(hz)).then(|| {
-            self.slow = None;
-            false
-        })
     }
 }
-pub(super) async fn run<M: Model>(
+impl<M: Model> Crossing<M> {
+    /// Adds at most one passage to a step, always as its last input. For a group that
+    /// leaves with this step, returns who waits to hear of it.
+    async fn next(
+        &mut self,
+        journal: &Journal<M>,
+        inputs: &mut Vec<gravity_authority::Sealed<M>>,
+        full: bool,
+    ) -> Result<Option<oneshot::Sender<Result<bool>>>> {
+        if std::mem::take(&mut self.look) {
+            self.waiting = journal.waiting().await?.into();
+            if self.waiting.is_empty() {
+                self.entered();
+            }
+        }
+        let state = journal.state();
+        let next = (!full).then(|| self.waiting.pop_front()).flatten();
+        if let Some((passage, cargo)) = next {
+            match state.may_arrive(&cargo) {
+                Ok(()) => {
+                    inputs.push(Input::Arrive { passage, cargo });
+                    return Ok(None);
+                }
+                // Try it again in the next step, after the others.
+                Err(_) => self.waiting.push_back((passage, cargo)),
+            }
+        }
+        let Some((ids, target, done)) = self.leaving.pop_front() else {
+            return Ok(None);
+        };
+        // Whoever holds the slow clock sets the way. The first region goes to a region
+        // by that region's orbit, and a region goes anywhere by its own.
+        let (ids, guide) = match ids {
+            Some(ids) => (ids, false),
+            None => (state.model.members(), true),
+        };
+        let asked = |i: &gravity_authority::Sealed<M>| matches!(i, Input::Command(c) if ids.contains(&c.order.slot.entity));
+        if inputs.iter().any(asked) {
+            // Its pilot has just asked for something. Do that here first.
+            let ids = (!guide).then_some(ids);
+            self.leaving.push_front((ids, target, done));
+        } else if ids.is_empty() {
+            let _ = done.send(Ok(false));
+        } else if let Err(error) = state.may_depart(&ids, guide) {
+            let _ = done.send(Err(anyhow::Error::msg(error)));
+        } else {
+            inputs.push(Input::Depart {
+                passage: token(),
+                target,
+                ids,
+                guide,
+            });
+            return Ok(Some(done));
+        }
+        Ok(None)
+    }
+    fn entered(&mut self) {
+        if self.waiting.is_empty() && !self.look {
+            for done in self.expected.drain(..) {
+                let _ = done.send(());
+            }
+        }
+    }
+}
+pub(super) async fn run<M: Model, O>(
     mut journal: Journal<M>,
     settings: Settings,
     stats: Arc<Counters>,
     mut rx: mpsc::Receiver<Queued<M>>,
     publish: watch::Sender<Arc<View<M>>>,
     mut exit: oneshot::Receiver<()>,
+    post: Post<M, O>,
 ) -> Result<()> {
-    let mut sessions = BTreeMap::new();
+    let mut sessions = BTreeMap::<Actor, String>::new();
+    let mut crossing = Crossing::<M>::default();
     let mut history = publish.borrow().history.clone();
-    let mut start = Instant::now();
+    let origin = journal.state().now;
+    // A new region was made for a moment that has just passed. It catches that up.
+    let mut start = if post.sky {
+        Instant::now()
+    } else {
+        let due = post.time.when(origin + post.lag_us);
+        due.context("region clock out of range")?
+    };
+    if post.sky {
+        post.time.set(start, origin);
+    }
+    // The time of the universe when the current state was due.
+    let mut due_us = origin + post.lag_us;
     let mut last_hold = None;
     let mut pace = Pace::new(journal.state().hz);
     let mut sudden = false;
-    let mut last = None;
-    let origin = journal.state().now;
+    let mut last: Option<(Instant, Duration)> = None;
     let mut metrics = Interval::default();
     let mut timings = Timings::default();
     let mut dirty = true;
@@ -179,7 +216,8 @@ pub(super) async fn run<M: Model>(
             .boundary(next_tick)
             .map_err(anyhow::Error::msg)?;
         let mut wake = start + Duration::from_micros(u64::try_from(boundary - origin)?);
-        let early = Instant::now() < wake;
+        let ready = Instant::now();
+        let early = ready < wake;
         tokio::select! {
             _=&mut exit=>break,
             _=sleep_until(wake)=>{}
@@ -187,13 +225,16 @@ pub(super) async fn run<M: Model>(
         // Retain the actual late wake in timing statistics. A stalled
         // clock can only resume after committing an exclusive barrier and
         // invalidating every stream. No old sample can arm that generation.
-        let woke = Instant::now();
         let mut behind = wake.elapsed();
-        if early {
-            // The steps were done in time, so only the host can have been late.
-            pace.only_paused(behind);
-        } else if let Some((before, step)) = last {
-            pace.worked(woke - before, step);
+        // If the last pass was done in time, only the host can have been late since.
+        let paused = early.then_some(behind);
+        match (last, paused) {
+            (Some((pass, step)), _) => {
+                metrics.pass.push((ready - pass).as_micros() as u64);
+                pace.passed(ready - pass, step, paused);
+            }
+            (None, Some(late)) => pace.only_paused(late),
+            (None, None) => {}
         }
         let prior = last_hold.map_or(u64::MAX, |t| next_tick.saturating_sub(t));
         // One long step after normal ones looks like a pause of the host. Hold for it
@@ -210,6 +251,21 @@ pub(super) async fn run<M: Model>(
         start = start.checked_add(more).context("pacing range exhausted")?;
         wake += more;
         behind = behind.saturating_sub(more);
+        // A slow clock is even: the tick can be due later than now.
+        tokio::select! {
+            _=&mut exit=>break,
+            _=sleep_until(wake)=>{}
+        }
+        let woke = Instant::now();
+        if post.sky && !more.is_zero() {
+            post.time.set(start, origin);
+        }
+        // Everybody else sees this region at the time of the universe when a step is due.
+        let mut universe_us = post.time.at(wake);
+        if post.sky {
+            universe_us = boundary;
+        }
+        let rate = pace.rate();
         if let Some(slow) = pace.changed(next_tick, journal.state().hz, more) {
             notice(
                 &json!({"slow":{"world":journal.key().universe,"domain":journal.key().domain,
@@ -239,7 +295,23 @@ pub(super) async fn run<M: Model>(
                 audience: sessions.keys().copied().collect(),
             });
         }
-        for _ in 0..if stalled { 0 } else { MAX_INPUTS } {
+        if !stalled {
+            // A hold has to be the only input of its step.
+            inputs.append(&mut crossing.orphans);
+            let due = Instant::now();
+            crossing.unclaimed.retain(|(session, until)| {
+                if sessions.get(&session.actor) == Some(&session.id) {
+                    return false;
+                }
+                if *until <= due {
+                    inputs.push(Input::Leave(session.clone()));
+                }
+                *until > due
+            });
+        }
+        // One message can add a few inputs, and a passage comes last.
+        let room = if stalled { 0 } else { MAX_INPUTS - 16 };
+        while inputs.len() < room {
             let Ok(queued) = rx.try_recv() else { break };
             let age = queued.received.elapsed().as_micros() as u64;
             if measured {
@@ -247,14 +319,29 @@ pub(super) async fn run<M: Model>(
             }
             metrics.queue.push(age);
             match queued.body {
-                Ingress::Join(session) => {
-                    if let Some(old) = sessions.insert(session.actor, session.id) {
-                        inputs.push(Input::Leave(Session {
-                            actor: session.actor,
-                            id: old,
-                        }));
-                    }
+                Ingress::Join(session, moved) => {
+                    let actor = session.actor;
                     dirty = true;
+                    // Somebody who joined while this pilot was on the way comes first.
+                    if moved && sessions.contains_key(&actor) {
+                        continue;
+                    }
+                    // A lease can have come here without the session that holds it.
+                    let leases = journal.state().leases.values();
+                    let mut old: BTreeSet<_> = leases
+                        .filter(|l| l.session.actor == actor && l.session.id != session.id)
+                        .map(|l| l.session.id.clone())
+                        .collect();
+                    old.extend(sessions.insert(actor, session.id));
+                    let leave = |id| Input::Leave(Session { actor, id });
+                    inputs.extend(old.into_iter().map(leave));
+                }
+                Ingress::Depart { ids, target, done } => {
+                    crossing.leaving.push_back((ids, target, done));
+                }
+                Ingress::Expect(done) => {
+                    crossing.look = true;
+                    crossing.expected.push(done);
                 }
                 Ingress::Leave(session) => {
                     if sessions.get(&session.actor) == Some(&session.id) {
@@ -270,6 +357,17 @@ pub(super) async fn run<M: Model>(
                     }
                     if let Some(reply) = journal.lookup(actor, &req.order).await? {
                         let _ = waiter.send(reply);
+                        continue;
+                    }
+                    if crossing.gone.contains(&req.order.slot.entity) {
+                        // It is not recorded, so the pilot can send it again there.
+                        let _ = waiter.send(Receipt {
+                            actor,
+                            id: req.order.id,
+                            at_us: boundary,
+                            earliest_us: 0,
+                            outcome: "MOVED".into(),
+                        });
                         continue;
                     }
                     let key = (actor, req.order.id.clone());
@@ -298,7 +396,38 @@ pub(super) async fn run<M: Model>(
                 }
             }
         }
+        let mut left = None;
+        if !stalled {
+            let full = !post.sky && pace.is_full();
+            left = crossing.next(&journal, &mut inputs, full).await?;
+        }
+        let departing = matches!(inputs.last(), Some(Input::Depart { .. }));
+        let before = departing.then(|| View {
+            state: journal.state().clone(),
+            history: Default::default(),
+            sessions: Default::default(),
+            fence: journal.fence() as u64,
+            universe_us: due_us,
+            rate,
+        });
+        if let Some(Input::Arrive { passage, .. }) = inputs.last() {
+            post.passing.enters(passage, (universe_us, rate));
+        }
         let (effects, timing) = journal.commit_timed(&inputs).await?;
+        due_us = universe_us;
+        if let (
+            Some(view),
+            Some(Input::Depart {
+                passage,
+                target,
+                ids,
+                ..
+            }),
+        ) = (before, inputs.last())
+        {
+            post.passing
+                .left(passage.clone(), target, ids.clone(), Arc::new(view));
+        }
         let step = Duration::from_micros(timing.simulation_us);
         committed = true;
         let now = journal.state();
@@ -314,6 +443,9 @@ pub(super) async fn run<M: Model>(
                 .context("pacing range exhausted")?;
             last_hold = Some(now.tick);
             pace.only_paused(Duration::ZERO);
+            if post.sky {
+                post.time.set(start, origin);
+            }
             dirty = true;
             notice(
                 &json!({"hold":{"world":journal.key().universe,"domain":journal.key().domain,
@@ -343,14 +475,43 @@ pub(super) async fn run<M: Model>(
         metrics.peak_history = metrics
             .peak_history
             .max(history.values().map(|events| events.len()).sum());
+        let entered = matches!(inputs.last(), Some(Input::Arrive { .. }));
+        dirty |= entered || left.is_some();
         if dirty || now.tick.is_multiple_of(3) {
             publish.send_replace(Arc::new(View {
                 state: now.clone(),
                 history: history.clone(),
                 sessions: sessions.clone(),
                 fence: journal.fence() as u64,
+                universe_us,
+                rate,
             }));
             dirty = false;
+        }
+        if let Some(done) = left {
+            let _ = done.send(Ok(true));
+        }
+        if let Some(Input::Depart { ids, .. }) = inputs.last() {
+            crossing.gone.extend(ids);
+        }
+        if let Some(Input::Arrive { passage, .. }) = inputs.last() {
+            post.passing.entered(passage);
+            crossing.entered();
+            let here = now.model.members();
+            crossing.gone.retain(|id| !here.contains(id));
+            // A pilot who joined here again no longer has the session of this lease.
+            let replaced = now.leases.values().map(|l| &l.session).filter(|s| {
+                let current = sessions.get(&s.actor);
+                current.is_some_and(|id| *id != s.id)
+            });
+            crossing.orphans = replaced.cloned().map(Input::Leave).collect();
+            // First the pilot looks for the region for up to one timeout, then joins it.
+            let until = Instant::now() + TIMEOUT * 2;
+            let leases = now.leases.values().map(|l| &l.session);
+            let absent = leases.filter(|s| !sessions.contains_key(&s.actor));
+            let absent = absent.map(|s| (s.clone(), until));
+            crossing.unclaimed.extend(absent);
+            post.entered.send_modify(|n| *n += 1);
         }
         for (waiter, reply) in waiters.into_iter().zip(effects.receipts) {
             let _ = waiter.send(reply);
@@ -379,7 +540,12 @@ pub(super) async fn run<M: Model>(
         last = Some((woke, step));
         if metrics.sim.len() as u64 >= settings.metrics_interval.min(36_000) {
             metrics.slowed_us = std::mem::take(&mut pace.given).as_micros() as u64;
-            metrics.report(now.tick, sessions.len(), &stats);
+            metrics.report(
+                &journal.key().domain,
+                (now.tick, now.hz),
+                sessions.len(),
+                &stats,
+            );
         }
     }
     jobs.collect(true, &mut metrics, &mut timings).await?;
@@ -392,7 +558,13 @@ pub(super) async fn run<M: Model>(
         }
         if !metrics.sim.is_empty() || metrics.packed > 0 || metrics.delivered > 0 {
             metrics.slowed_us = std::mem::take(&mut pace.given).as_micros() as u64;
-            metrics.report(journal.state().tick, sessions.len(), &stats)
+            let now = journal.state();
+            metrics.report(
+                &journal.key().domain,
+                (now.tick, now.hz),
+                sessions.len(),
+                &stats,
+            )
         }
     }
     Ok(())
@@ -503,93 +675,5 @@ impl Background {
             interval.delivered += self.delivery.take().unwrap().await??;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    const TICK: Duration = Duration::from_micros(16_667);
-    fn ms(n: u64) -> Duration {
-        Duration::from_millis(n)
-    }
-    /// Runs `ticks` passes. `pause` is the extra time the database takes in each.
-    /// Returns the greatest lateness, the last one, and the time given to slow steps.
-    fn run(ticks: u32, step: Duration, rest: Duration, pause: fn(u32) -> u64) -> [Duration; 3] {
-        let mut pace = Pace::new(60);
-        let (mut behind, mut worst) = <(Duration, Duration)>::default();
-        for n in 1..=ticks {
-            let more = pace.give(behind);
-            pace.changed(n.into(), 60, more);
-            behind -= more;
-            worst = worst.max(behind);
-            let rest = rest + ms(pause(n));
-            behind = (behind + step + rest).saturating_sub(TICK);
-            if behind.is_zero() {
-                pace.only_paused(behind);
-            } else {
-                pace.worked(step + rest, step);
-            }
-        }
-        [worst, behind, pace.given]
-    }
-    #[test]
-    fn slow_steps_never_reach_the_limit() {
-        // At 14 ms neither part fills a tick alone, but together they do. At 12 ms they
-        // almost do, so the world can hardly work off the short pauses.
-        for step in [12, 14, 16, 17, 20, 50, 400, 3_000] {
-            let pause = |n| if n % 100 == 0 { 50 } else { 0 };
-            let [worst, _, given] = run(20_000, ms(step), ms(4), pause);
-            assert!(worst <= LATE, "{step} ms: {worst:?}");
-            assert_eq!(given > Duration::ZERO, step > 12, "{step} ms");
-        }
-    }
-    #[test]
-    fn a_crowd_and_frequent_slow_commits_do_not_stop_a_world() {
-        let often: [fn(u32) -> u64; 4] = [
-            |n| if n % 2 == 0 { 20 } else { 0 },
-            |n| if n % 5 < 2 { 20 } else { 0 },
-            |n| if n % 5 == 0 { 40 } else { 0 },
-            |n| if n % 20 == 0 { 40 } else { 0 },
-        ];
-        // Steps of 12 ms fit in a tick, but not together with these commits.
-        for step in [12, 14, 20, 50] {
-            for (kind, pause) in often.into_iter().enumerate() {
-                let [worst, ..] = run(20_000, ms(step), ms(3), pause);
-                assert!(worst < ms(350), "{step} ms, {kind}: {worst:?}");
-            }
-        }
-    }
-    #[test]
-    fn a_world_that_keeps_up_catches_up_after_a_pause() {
-        for step in [1, 8, 12] {
-            let pause = |n| if n % 1_000 == 100 { 450 } else { 0 };
-            let [worst, last, given] = run(5_000, ms(step), ms(3), pause);
-            assert!(worst > ms(430), "{step} ms: {worst:?}");
-            assert_eq!((last, given), Default::default(), "{step} ms");
-        }
-        // Also after several slow commits in a row.
-        let pause = |n| if (100..103).contains(&n) { 100 } else { 0 };
-        let [worst, last, given] = run(5_000, ms(8), ms(3), pause);
-        assert!(worst > ms(250), "{worst:?}");
-        assert_eq!((last, given), Default::default());
-    }
-    #[test]
-    fn pauses_and_a_slow_database_still_count_as_lag() {
-        assert!(run(200, ms(4), ms(30), |_| 0)[0] >= ms(500));
-        // Also while steps are slow.
-        let long = |n| if n == 300 { 700 } else { 0 };
-        assert!(run(400, ms(20), ms(3), long)[0] >= ms(500));
-    }
-    #[test]
-    fn being_slow_is_said_once_and_taken_back_once() {
-        let mut pace = Pace::new(60);
-        let said: Vec<_> = (0..200)
-            .filter_map(|t| {
-                let more = if (20..60).contains(&t) { ms(1) } else { ms(0) };
-                pace.changed(t, 60, more).map(|slow| (t, slow))
-            })
-            .collect();
-        assert_eq!(said, [(20, true), (119, false)]);
     }
 }

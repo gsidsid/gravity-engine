@@ -269,6 +269,7 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 }
 `
 
+
 /** What it is like at a place, from the survey of the land. */
 export function habitat(
   data: LandData,

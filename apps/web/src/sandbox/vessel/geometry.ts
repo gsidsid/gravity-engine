@@ -90,6 +90,27 @@ export class Shell {
     return [length, height, 1 + (this.patches++ % 997)]
   }
 
+  /** New endpoint where a cutting plane meets an indexed edge. Preserve
+   * the source triangle's tint and UV space, including packed material IDs.
+   * Existing vertex indices and semantic face ranges remain valid. */
+  edgePoint(a: number, b: number, t: number) {
+    if (t <= 0) return a
+    if (t >= 1) return b
+    const id = this.pos.length / 3
+    const interpolate = (values: number[], stride: number) => {
+      for (let i = 0; i < stride; i++) {
+        const from = values[a * stride + i]
+        values.push(from + (values[b * stride + i] - from) * t)
+      }
+    }
+    interpolate(this.pos, 3)
+    interpolate(this.norm, 3)
+    interpolate(this.tint, 4)
+    interpolate(this.finish, 2)
+    interpolate(this.uv, 2)
+    return id
+  }
+
   // Input faces can be mirrored. Outward hints resolve winding once per face,
   // so all finished geometry uses Babylon's front-facing convention.
   face(p: V[], paint: Coating, out: V, ns?: V[], decal = -1) {

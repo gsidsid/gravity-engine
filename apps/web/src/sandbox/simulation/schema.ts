@@ -1,7 +1,10 @@
+import {validFlight,type FlightState,type Instruments,type Switches,type Nozzles,type Vehicle} from '../flightdeck/regulation.ts'
+import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
-import {skinNames,type Frost,type Loads} from './airframe.ts'
+import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
 import {approaches,validWorld,worldFor,type Environment} from './worlds.ts'
+import type {RoadPlan} from './roadPlan.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
 export const RADIUS=6_371_000
@@ -34,8 +37,8 @@ export type Flight={
 export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Triple}
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
 export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
- vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Setup={mission:Mission,hull?:HullShape,seed?:number,pod:Pod,fuel:number,shield?:number}
+ vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
+export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,pod:Pod,fuel:number,shield?:number}
 /** Outside of the ship, one entry for each name in `skinNames`. */
 export type Skin={
  time_s:number,stagnation_w_m2:number,recovery_k:number,
@@ -47,23 +50,24 @@ export type Skin={
 export type Ground={wet:number,water_mm:number,snow_m:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
 export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
-export type Save=Setup&{version:1,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
-export type Knot={time:number,p:Triple}
+export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
  kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
  desired?:Knot[],axes:[Triple,Triple,Triple],closest?:Knot,target?:Triple,end?:'contact'|'failure'
 }
 // at is a fixed simulation epoch. Headless callers can still request a relative delay.
 export type NodeSpec={path?:Path,dv:Triple,delay:number,throttle:number,at?:number,assist?:boolean,scope?:'local'|'orbit'}
-export type Maneuver=NodeSpec&{course?:Course,evaluation?:Evaluation,at:number,point:State,direction:Triple,duration:number,enough:boolean,reason?:'atmosphere'|'impact'|'duration'|'fuel'|'late'|'drive'|'failure'|'precision'|'bounds'}
+export type Maneuver=NodeSpec&{slew_s?:number|null,course?:Course,evaluation?:Evaluation,at:number,point:State,direction:Triple,duration:number,enough:boolean,reason?:'atmosphere'|'impact'|'duration'|'fuel'|'late'|'drive'|'failure'|'precision'|'bounds'}
 export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boolean}|
- {kind:'pilot',dt:number,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
+ {kind:'pilot',dt:number,instruments?:Instruments,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
+ {kind:'systems',settings?:Switches,stand?:string|null}|
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
-export type Tick={setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
-export type Reply={kind:'tick',tick:Tick}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
+export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.
 export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
@@ -73,7 +77,7 @@ export function preset(mission:Mission):Setup{
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
- return {...t.setup,version:1,craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{}}
+ return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{}}
 }
 export function clock(t:number) {
  const n=Math.floor(Math.max(0,t))
@@ -98,6 +102,8 @@ export function validSave(data:unknown):data is Save{
  const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
  Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
  Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
+ if(s.vehicle!==undefined&&s.vehicle!=='kestrel'&&s.vehicle!=='lander')return false
+ if(s.vehicle&&(!s.systems||!s.pose||!validFlight(s.systems,s.vehicle))||!s.vehicle&&s.systems!==undefined)return false
  const p=s.pose,a=s.air,h=s.hardware
  if(h!==undefined){
    const fraction=(v:number)=>Number.isFinite(v)&&v>=0&&v<=1
@@ -112,13 +118,21 @@ export function validSave(data:unknown):data is Save{
  a.thermal.core_k<=0||a.thermal.coating_kg<0||a.thermal.coating_kg>(s.shield??0)||
  ![a.failed,a.landed,a.crashed].every(v=>typeof v==='boolean')))return false
  const f=a?.airframe
- if(f!==undefined&&(!f||!vector(f.flaps_rad,7)||f.flaps_rad.some(v=>Math.abs(v)>.45)||!vector(f.air_rad_s2)||
-  f.air_rad_s2.some(v=>Math.abs(v)>1000)||!f.stick||!vector(f.stick)||f.stick.some(v=>Math.abs(v)>1)))return false
+ // Saves from before the engine's air model list seven surfaces. A restored
+ // flight trims its own again.
+ if(f!==undefined&&(!f||!vector(f.flaps_rad,4)&&!vector(f.flaps_rad,7)||f.flaps_rad.some((v,i)=>
+   Math.abs(v)>(f.flaps_rad.length===7||i<2?elevon:rudder).travel)||!vector(f.air_rad_s2)||
+  f.air_rad_s2.some(v=>Math.abs(v)>1000)||!f.stick||!vector(f.stick)||f.stick.some(v=>Math.abs(v)>1)||
+  f.slope_m2!==undefined&&(!vector(f.slope_m2,2)||f.slope_m2.some(v=>Math.abs(v)>1e5))))return false
  const within=(v:number,top:number)=>Number.isFinite(v)&&v>=0&&v<=top
  if(s.skin!==undefined&&(!s.skin||!within(s.skin.time_s,s.craft?.time_s)||!Array.isArray(s.skin.frost)||
   s.skin.frost.length!==skinNames.length|| // A limit stored as f32 is slightly larger.
   !s.skin.frost.every(f=>f&&within(f.ice_m,.0500001)&&within(f.snow_m,.3000003)&&within(f.wet,1))))return false
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
+ if(s.stand!==undefined){
+   const world=worldFor(s)
+   if(!world?.port||!hasStand(world.theme,s.stand))return false
+ }
  return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&
  typeof s.complete==='boolean'&&Number.isFinite(s.fuel)&&s.fuel>=1&&s.fuel<=PODS[s.pod].fuel&&
  (s.shield===undefined||Number.isFinite(s.shield)&&s.shield>=0&&s.shield<=500)&&row(s.craft)&&row(s.station)&&

@@ -17,15 +17,15 @@ import { cabinFunctions, cabinLamp, cabinOutputs, cabinSurface, canopyInputs, ca
 // emitters, optical glass, the upholstery and instrument faces.
 export const finish = {
   oxide: [0x674b32, 0.49, 0.44],
-  retainer: [0x455259, 0.39, 0.68],
-  ridge: [0x828882, 0.36, 0.78],
+  retainer: [0x404844, 0.57, 0.35],
+  ridge: [0x70716a, 0.48, 0.61],
   witness: [0xb3793b, 0.66, 0.2],
-  keeper: [0x606565, 0.33, 0.69],
+  keeper: [0x565855, 0.55, 0.48],
   shell: [0x2b3435, 0.55, 0.41],
-  graphite: [0x232b2e, 0.38, 0.55],
-  clamp: [0x69777b, 0.31, 0.74],
+  graphite: [0x222623, 0.63, 0.23],
+  clamp: [0x59615f, 0.52, 0.55],
   gasket: [0x101514, 0.68, 0.06],
-  steelBlue: [0x405868, 0.29, 0.82],
+  steelBlue: [0x424e54, 0.58, 0.46],
   recess: [0x050a12, 0.91, 0.02],
   seal: [0x171c20, 0.76, 0],
   carbon: [0x161e29, 0.64, 6],
@@ -37,9 +37,9 @@ export const finish = {
   propulsion: [0x151e22, 0.29, 7.2],
   matte: [0x101923, 0.72, 7],
   black: [0x1f272e, 0.49, 0.21],
-  alloy: [0x88949a, 0.36, 0.81],
-  gunmetal: [0x46545f, 0.32, 0.83],
-  nickel: [0xb4c2c4, 0.224, 0.94],
+  alloy: [0x81817c, 0.49, 0.65],
+  gunmetal: [0x404646, 0.51, 0.58],
+  nickel: [0xa7a39c, 0.39, 0.85],
 } as const satisfies Record<string, Coating>
 
 // The vessel's software visibility bake uses a thirty-unit volume. Fit
@@ -72,7 +72,7 @@ void main(){
 const shared = `
 precision highp float;
 uniform vec3 sun,sky,stretch,eye;
-uniform float power,beam,reveal;
+uniform float power,beam,reveal,entry,day;
 uniform vec4 lights[2],tones[2];
 float sat(float x){return clamp(x,0.,1.);}
 float sq(float x){return x*x;}
@@ -210,10 +210,12 @@ void main(){
   float satin=sat(metallic*1.52)*(.3+.7*smoothstep(.18,.5,finish.x));
   float abrade=(line-.5)*satin;
   float polish=(rubber||stock.y<-.26)?smoothstep(.57,.88,wear):0.;
-  float rough=clamp(finish.x+.066*grit+.12*abrade+.11*(pigment-.5)-.12*polish-.11*lip-.11*rubbed+.14*stain*keeper,.11,.92);
+  float tooth=noise2(q*429.+21.*wear)-.5;
+  float enamel=.5-.5*smoothstep(.53,.88,metallic);
+  float rough=clamp(finish.x+.069*grit+.16*abrade+.19*(pigment-.5)+.18*tooth*enamel-.073*polish-.07*lip-.11*rubbed+.14*stain*keeper,.26,.92);
   float alpha=min(.95,rough*rough+min(.32,.24*variance));
   vec2 widths=max(vec2(.048),alpha*vec2(1.-.44*satin,1.+.56*satin));
-  N=normalize(N+T*(.012*grit+.006*(wear-.5))+B*(.016*abrade+.012*scratches));
+  N=normalize(N+T*(.028*grit+.018*(wear-.5)+.067*tooth)+B*(.052*abrade+.034*scratches+.059*(pigment-.5)));
   B=normalize(cross(N,T));
   T=cross(B,N);
   mat3 toLocal=mat3(vec3(T.x,B.x,N.x),vec3(T.y,B.y,N.y),vec3(T.z,B.z,N.z));
@@ -241,63 +243,53 @@ void main(){
     float nap=.5*(sin(2618.*q.y+8.*wear)+sin(2128.*(q.x+.3*q.y)));
     albedo*=1.+.18*polish+.21*grit+.06*nap;
   }
-  float ao=.052+.948*pow(coat.a,1.36);
+  float ao=.088+.912*pow(coat.a,1.18);
   vec3 f0=mix(vec3(.036),albedo,metallic);
   vec3 diffuse=albedo*(1.-.86*metallic);
-  vec3 spec=radiance(R,alpha,sky,sun,p)*(f0+(1.-f0)*(.65-.47*alpha)*fifth(1.-nv))*(1.-alpha*.69);
-  // The directional visibility and single diffuse bounce are evaluated
-  // from the assembled hardware at fabrication time. Rotate the irradiance
-  // at that bent normal as the pilot turns toward the planet.
+  float frame=smoothstep(-.35,-.18,p.y);
   vec3 openDir=normalize(openSky);
-  float down=sat(.46-.54*dot(openDir,sky));
-  float keySide=sat(dot(openDir,sun));
-  vec3 irradiance=mix(vec3(.095,.108,.135),vec3(.339,.384,.437),.5+.5*openDir.y);
-  irradiance+=vec3(.058,.132,.214)*down+vec3(.083,.063,.047)*keySide;
-  vec3 base=albedo*irradiance*(1.-.42*metallic);
-  vec3 indirect=(diffuse+.27*f0)*scatter*(.73+1.38*keySide);
-  spec*=mix(.68,1.02,smoothstep(-.44,.28,dot(R,openDir)));
-  vec3 directSun=direct(toLocal*sun,v,diffuse,f0,widths)*vec3(4.8,4.13,3.5)*exposure();
-  vec3 hood=direct(toLocal*normalize(vec3(-.29,.91,.54)),v,diffuse,f0,widths+.088)*vec3(.45,.59,.75);
-  vec3 bounce=direct(toLocal*normalize(vec3(.56,-.73,.31)),v,diffuse,f0,widths+.175)*vec3(.122,.259,.325);
+  vec3 ambient=lookOutside(normalize(openDir+.55*N+vec3(0.,.32,-.64)),.84);
+  float outerView=mix(.08+.92*aperture(openDir),.69+.31*aperture(openDir),frame);
+  float access=aperture(sun)*exposure();
+  // Resolve diffuse sky, directed sun, cabin radiosity and reflections
+  // separately. Only the tiny built-in work lamps emit in darkness.
+  float skyView=outerView*(.35+.65*ao);
+  vec3 irradiance=ambient*(.18+.86*skyView);
+  vec3 directSun=direct(toLocal*sun,v,diffuse,f0,widths)*solar*access;
+  vec3 base=albedo*irradiance*(1.-.53*metallic);
+  vec3 indirect=(diffuse+.27*f0)*scatter*(ambient+.15*solar*access);
+  vec3 spec=radiance(R,rough,p)*fresnel(f0,nv)*(1.-.67*alpha);
+  spec*=.76*mix(.39,.89,smoothstep(-.44,.28,dot(R,openDir)));
+  spec*=1.+keeper*(.12*scoredMetal+.23*stain-.18*rubbed)+.33*touch*grainCut;
   vec3 led=workLights(N,R,alpha);
-  // The aperture frames act as broad sources at grazing angles. Model
-  // their clearance to preserve contact shadow in the recessed deck.
-  float visible=pow(sat(.55+.45*N.z),2.)*sat(.62-.36*sign(p.x)*N.x);
-  float side=dot(sun,normalize(vec3(sign(p.x),.41,-.16)));
-  float rim=ridge(abs(p.x)-beam*(.85+.218*(p.y+.319)/.674),.087);
-  float axial=smoothstep(-.342,-.164,p.y)*(1.-smoothstep(.292,.431,p.y));
-  float flank=sat(.22+.79*side)*rim*axial*visible;
-  spec+=vec3(1.52,1.69,1.82)*flank*f0*pow(sat(metallic),2.)*(1.12-alpha);
-  // Turned chamfers reflect the exterior strongly. The compressed
-  // weather lip and serviced splice retain a cooler, broken highlight.
-  float scuff=keeper*(.12*scoredMetal+.23*stain-.18*rubbed);
-  spec*=1.+scuff+.33*touch*grainCut;
-  spec+=vec3(.18,.22,.24)*touch*satin*f0*sat(dot(R,normalize(vec3(.31,.38,-1.))));
-  base+=vec3(.073,.159,.236)*albedo*rim*(1.-alpha);
-  float grazing=pow(1.-nv,2.);
-  base+=vec3(.009,.007,.004)*rubbed*(.25+.75*grazing);
+  base+=vec3(.004,.003,.002)*rubbed*(.25+.75*sq(1.-nv))*irradiance;
   if(matte){
     led*=.055;
     spec*=.53;
   }
   if(optic){
-    spec=radiance(R,.08,sky,sun,p)*mix(vec3(.038,.079,.095),vec3(.38,.54,.58),fifth(1.-nv));
-    spec+=vec3(.002,.005,.009);
+    spec=radiance(R,.21,p)*mix(vec3(.038,.079,.095),vec3(.38,.54,.58),fifth(1.-nv));
+
   }
   if(composite){
     spec*=rubber?.5:.26;
     directSun*=rubber?.83:.5;
-    hood*=.38;
-    bounce*=.32;
-    if(matte){base*=.43;spec*=.18;directSun*=.06;hood*=.15;bounce*=.24;}
+
+    if(matte){base*=.43;spec*=.18;directSun*=.06;}
   }
-  if(matte){
-    float limbCoating=ridge(dot(R,sky)+.28,.047);
-    spec+=vec3(.00057,.00148,.00231)*limbCoating;
-  }
-  vec3 light=(base+led)*ao+indirect+(directSun+hood+bounce)*(.05+.95*ao)+spec*(.114+.886*ao);
+  vec3 light=(base+led)*ao+indirect+directSun*(.06+.94*ao)+spec*(.09+.91*ao);
+  // Side light from adjacent panes, adapted from graphics-canopy #57.
+  // The reflected hue and illuminance follow the actual sky or hangar.
+  float sideSky=.35+.65*sat(.5-.5*N.z+.25*N.y);
+  float sheen=pow(1.-sat(abs(dot(N,V))),3.);
+  float open=frame*(.35+.65*ao)*sideSky;
+  light+=ambient*open*(.46*albedo+.029*sheen*(1.-.6*rough));
+  // The exterior probe excludes dynamic particles. Heated gas at the
+  // windward end lights the forward returns and the backs of the bezels.
+  light+=entry*entry*vec3(1.,.215,.051)*(.29+1.85*open)*(.2+.8*ao)*
+    (albedo+.072+.16*sheen+f0*pow(sat(-R.z),3.));
   light+=spill(N,R,metallic,rough);
-  light+=vec3(.000095,.00014,.00021);
+  light+=vec3(.00011,.00016,.00019)+albedo*vec3(.006,.008,.01)*ao;
   vec3 mapped=light*(1.+light*.12)/(1.+light);
   gl_FragColor=vec4(pow(mapped,vec3(.498))+.008*grit,1.);
 }`
@@ -381,10 +373,11 @@ void main(){
   float streak=noise2(vec2(2.3*uv.x,138.*length(uv-vec2(.16,-.52))));
   float grit=veil*(.28+.32*streak+.4*dust)+.49*smoothstep(.966,1.,dust);
   vec3 sheen=vec3(.063,.11,.155)*(.031+edge*.74+f*.67);
-  sheen+=glint*(f+.031);
-  sheen+=vec3(.10,.21,.28)*pow(abs(ray.x),2.)*sat(.3+dot(ray,sun))*(.19+edge)*(.8+.2*dust);
-  sheen+=vec3(.23,.32,.4)*pow(sat(dot(R,sun)),47.)*(.12+.88*edge);
-  sheen+=vec3(.93,.91,.75)*sunward*(.008+edge*(.08+.18*grit));
+  sheen*=.09+.91*day;
+  sheen+=glint*(f+.019);
+  sheen+=day*vec3(.10,.21,.28)*pow(abs(ray.x),2.)*sat(.3+dot(ray,sun))*(.19+edge)*(.8+.2*dust);
+  sheen+=day*vec3(.23,.32,.4)*pow(sat(dot(R,sun)),47.)*(.12+.88*edge);
+  sheen+=day*vec3(.93,.91,.75)*sunward*(.008+edge*(.08+.18*grit));
   float seal=exp(-min(d.x,d.y)*49.);
   float drag=pow(streak,3.)*smoothstep(.38,.83,veil+.22*dust);
   sheen+=vec3(.86,.89,.94)*grit*(.011+.061*edge+.062*sunward);
@@ -422,7 +415,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
       { vertexSource, fragmentSource },
       {
         attributes,
-        samplers: ['instrumentsLight', 'maneuverLight', ...(pipeline && additive ? ['outside', 'surfaceGuide'] : [])],
+        samplers: ['instrumentsLight', 'maneuverLight', 'outside', ...(pipeline && additive ? ['surfaceGuide'] : [])],
         uniforms: [
           'worldViewProjection',
           'stretch',
@@ -430,6 +423,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
           'sky',
           'eye',
           'power',
+          'entry', 'day', 'world', 'solar', 'maxMip',
           'beam',
           'reveal',
           'lights',
@@ -508,7 +502,19 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     })
     shell.setArray4('lights', xyz).setArray4('tones', tones)
   }
-  function update(throttle: number, sun: Vector3, stretch: Vector3, reveal: number) {
+  let captured = false
+  function update(throttle: number, sun: Vector3, stretch: Vector3, reveal: number, entry: number, daylight: number, solar: Vector3) {
+    const field = scene.metadata?.gravityRadiance
+    if(field?.isCube && field.isReady() && scene.metadata?.gravityRadianceTarget==='vessel'){
+      if(!captured) shell.setDefine('CABIN_CAPTURE', true)
+      captured=true
+      shell.setTexture('outside',field).setFloat('maxMip',Math.log2(field.getSize().width))
+    } else if(captured){
+      shell.removeTexture('outside')
+      shell.setDefine('CABIN_CAPTURE',false)
+      captured=false
+    }
+    shell.setVector3('solar',solar)
     const view = camera.getViewMatrix()
     Vector3.TransformNormalToRef(sun, view, key)
     Vector3.TransformNormalToRef(up, view, sky)
@@ -527,6 +533,8 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
         .setVector3('sun', key)
         .setVector3('stretch', stretch)
         .setVector3('eye', eye)
+        .setFloat('day', daylight)
+        .setFloat('entry', entry)
         .setFloat('power', throttle)
         .setFloat('beam', 0.526 * stretch.x)
         .setFloat('reveal', reveal)

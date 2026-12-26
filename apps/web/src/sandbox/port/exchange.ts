@@ -1,3 +1,4 @@
+import { trackside } from '../dispatch/bores'
 import { type V } from '../vessel/geometry'
 import { Works, carbon, steel, cream, aluminium, blue, tile } from './kit'
 import {
@@ -319,19 +320,18 @@ function concourse(g: Works) {
 }
 
 export function exchange(y: Yard) {
-  const groups: Pose[][] = [[], [], []]
   for (const [i, row] of districts.spires.entries()) {
     const [x, z] = row,
       kind = i % 3
     const turn = (i % 4) * 2
-    groups[kind].push(place(row, 49, 49, 201, turn))
+    trackside(y, row, 'Exchange • tower ' + kind, (g) => spire(g, kind), place(row, 49, 49, 201, turn))
     if (i % 3 === 1) {
       const h = elevation(x, z) + row[4] * 0.46
       y.lights.lamp([x + row[2] * 0.89, h, z], arc, 4.16)
     }
   }
-  for (let i = 0; i < 3; i++) y.order('Exchange • tower ' + i, (g) => spire(g, i), ...groups[i])
-  y.order('Exchange • arcades', arcade, ...districts.arcades.map((row) => place(row, 61, 96, 100)))
+  for (const row of districts.arcades)
+    trackside(y, row, 'Exchange • arcades', arcade, place(row, 61, 96, 100))
   const plans: Pose[] = districts.terminal.map(([x, z, u, v, h], i) => {
     const base = elevation(x, z)
     return [x, base, i ? z : z + 51, i ? 2 : 0, u / 281, (h - base) / 78, (i ? v : 124) / 154]

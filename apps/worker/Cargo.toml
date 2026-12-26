@@ -9,6 +9,7 @@ crate-type=["cdylib", "rlib"]
 gravity-spatial={path="../../crates/spatial",optional=true}
 gravity-environment={path="../../crates/environment",optional=true}
 gravity-aero={path="../../crates/aero",optional=true}
+gravity-assembly={path="../../crates/assembly",optional=true}
 gravity-transport={path="../../crates/transport",optional=true}
 gravity-foresight={path="../../crates/foresight",optional=true}
 prost={version="0.14",optional=true}
@@ -23,7 +24,7 @@ gravity-timers={path="../../crates/timers"}
 gravity-contact={path="../../crates/contact",optional=true}
 gravity-dynamics={path="../../crates/dynamics",optional=true}
 [features]
-surface=["dep:gravity-aero","dep:gravity-environment","serde_json/float_roundtrip"]
+surface=["dep:gravity-aero","dep:gravity-assembly","dep:gravity-environment","serde_json/raw_value","serde_json/float_roundtrip"]
 stream=["dep:gravity-transport","dep:prost"]
 foresight=["stream","dep:gravity-foresight"]
 predictive=["dep:gravity-forecast","dep:gravity-content"]

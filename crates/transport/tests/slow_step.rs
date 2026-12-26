@@ -1,5 +1,7 @@
-//! A world whose steps take longer than a tick runs slowly. It does not stop, a
-//! restart into the same state works, and pilots can still end the crowd.
+//! A world whose steps take longer than a tick runs slowly, and only as slowly as they
+//! require. It does not stop, a restart into the same state works, pilots can still end
+//! the crowd, and every frame says how fast the world runs. One whose steps fit does not
+//! slow at all.
 //! Needs a private database:
 //! apps/host/disposable.sh cargo test --release --locked -j 1 -p gravity-transport \
 //!   --features server,client --test slow_step -- --ignored
@@ -31,10 +33,14 @@ const SLOT: Slot = Slot {
     channel: 1,
 };
 
+/// Half a tick, which leaves the other half for the database.
+const FITS: Duration = Duration::from_millis(8);
+
 /// Stands in for a crowd of ships. The crowd is saved with the world.
 #[derive(Clone, Serialize, Deserialize)]
 struct Crowd {
     together: bool,
+    step: Duration,
 }
 impl Model for Crowd {
     type Action = u8;
@@ -51,7 +57,7 @@ impl Model for Crowd {
     }
     fn arrive(&mut self, _: i64, _: &mut Emit) -> Result<(), String> {
         if self.together {
-            std::thread::sleep(STEP);
+            std::thread::sleep(self.step);
         }
         Ok(())
     }
@@ -68,6 +74,7 @@ impl Model for Crowd {
 }
 impl Adapter for Crowd {
     type Simulation = Self;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &["crowd/1"]
     }
@@ -99,38 +106,33 @@ async fn grant(port: u16) -> Result<String> {
     Ok(reply.split_once("\r\n\r\n").unwrap().1.into())
 }
 
-async fn open(world: &str) -> Result<Journal<Crowd>> {
-    let genesis = Domain::new(0, 60, Crowd { together: true }).map_err(anyhow::Error::msg)?;
+async fn open(world: &str, step: Duration) -> Result<Journal<Crowd>> {
+    let crowd = Crowd {
+        together: true,
+        step,
+    };
+    let genesis = Domain::new(0, 60, crowd).map_err(anyhow::Error::msg)?;
     let pool = gravity_store::connect().await?;
     Journal::acquire(pool, Key::new(world, "main")?, "crowd-1", genesis).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "private postgres"]
-async fn a_crowd_slows_a_world_but_never_stops_it() -> Result<()> {
-    let crowd = Crowd { together: true };
-    let start = async |stop: u64| {
-        let settings = Settings {
-            stop_at_tick: Some(stop),
-            ..Default::default()
-        };
-        let listeners = Listeners {
-            pilots: TcpListener::bind("127.0.0.1:0").await?,
-            operator: None,
-        };
-        let port = listeners.pilots.local_addr()?.port();
-        let run = server::run(listeners, open("crowd").await?, crowd.clone(), settings);
-        anyhow::Ok((port, tokio::spawn(run)))
+type Running = tokio::task::JoinHandle<Result<()>>;
+async fn start(world: &str, step: Duration, stop: u64) -> Result<(u16, Running)> {
+    let settings = Settings {
+        stop_at_tick: Some(stop),
+        ..Default::default()
     };
-
-    // Two seconds behind real time, four times the limit.
-    let began = Instant::now();
-    let (_, server) = start(60).await?;
-    server.await??;
-    assert!(began.elapsed() >= STEP * 60);
-
-    // The crowd is still there after a restart. A pilot joins it and ends it.
-    let (port, server) = start(300).await?;
+    let listeners = Listeners {
+        pilots: TcpListener::bind("127.0.0.1:0").await?,
+        operator: None,
+    };
+    let port = listeners.pilots.local_addr()?.port();
+    let journal = open(world, step).await?;
+    let adapter = journal.state().model.clone();
+    let run = server::run(listeners, journal, adapter, settings);
+    Ok((port, tokio::spawn(run)))
+}
+async fn join(port: u16, world: &str) -> Result<Client> {
     let hello = wire::Join {
         min_major: 1,
         max_major: 1,
@@ -140,9 +142,55 @@ async fn a_crowd_slows_a_world_but_never_stops_it() -> Result<()> {
         features: vec!["crowd/1".into()],
         ..Default::default()
     };
-    let mut pilot = Client::connect(port, "crowd", "main", hello).await?;
-    let joined = pilot.replica.at_us;
-    pilot.until(joined + 250_000).await?;
+    Client::connect(port, world, "main", hello).await
+}
+/// Reads frames for `wall`. Returns world time over real time, and the speeds they named.
+async fn clock(pilot: &mut Client, wall: Duration) -> Result<(f64, Vec<u32>)> {
+    pilot.update().await?;
+    let (from, began) = (pilot.replica.at_us, Instant::now());
+    let mut named = vec![];
+    while began.elapsed() < wall {
+        pilot.update().await?;
+        named.push(pilot.replica.speed);
+    }
+    let passed = (pilot.replica.at_us - from) as f64;
+    Ok((passed / began.elapsed().as_micros() as f64, named))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private postgres"]
+async fn a_crowd_whose_steps_fit_never_slows_a_world() -> Result<()> {
+    let (port, server) = start("fits", FITS, 240).await?;
+    let mut pilot = join(port, "fits").await?;
+    let (speed, named) = clock(&mut pilot, Duration::from_secs(3)).await?;
+    assert!((0.97..1.03).contains(&speed), "{speed}");
+    assert!(named.iter().all(|&s| s == 0), "{named:?}");
+    drop(pilot);
+    server.await?
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private postgres"]
+async fn a_crowd_slows_a_world_but_never_stops_it() -> Result<()> {
+    // Two seconds behind real time, four times the limit.
+    let began = Instant::now();
+    let (_, server) = start("crowd", STEP, 60).await?;
+    server.await??;
+    assert!(began.elapsed() >= STEP * 60);
+
+    // The crowd is still there after a restart. A pilot joins it and ends it.
+    let (port, server) = start("crowd", STEP, 300).await?;
+    let mut pilot = join(port, "crowd").await?;
+
+    // The clock wastes no time next to the steps, and every frame names its speed.
+    let (speed, named) = clock(&mut pilot, Duration::from_secs(2)).await?;
+    let fits = 1. / 60. / STEP.as_secs_f64();
+    assert!((fits * 0.8..fits * 1.03).contains(&speed), "{speed}");
+    let ran = speed * 100.;
+    assert!(
+        named.iter().all(|&s| (f64::from(s) - ran).abs() < 6.),
+        "ran at {ran}, named {named:?}"
+    );
     let expires = pilot.replica.at_us + 1_000_000;
     let receipt = pilot
         .request(Body::Command(wire::Command {
@@ -165,11 +213,12 @@ async fn a_crowd_slows_a_world_but_never_stops_it() -> Result<()> {
     pilot.until(from + 2_000_000).await?;
     let took = parted.elapsed();
     assert!(took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(pilot.replica.speed, 0);
     drop(pilot);
     server.await??;
 
     // Every tick was committed, in order.
-    let end = open("crowd").await?;
+    let end = open("crowd", STEP).await?;
     assert_eq!((end.state().tick, end.state().now), (300, 5_000_000));
     assert!(!end.state().model.together);
     Ok(())
@@ -218,9 +267,10 @@ async fn unread_world() -> Result<()> {
         pilots: TcpListener::bind("127.0.0.1:0").await?,
         operator: None,
     };
-    let crowd = Crowd { together: true };
-    let ran = server::run(listeners, open("unread").await?, crowd, settings).await;
-    let done = ran.is_ok() && open("unread").await?.state().tick == 30;
+    let journal = open("unread", STEP).await?;
+    let crowd = journal.state().model.clone();
+    let ran = server::run(listeners, journal, crowd, settings).await;
+    let done = ran.is_ok() && open("unread", STEP).await?.state().tick == 30;
     // The test harness would fail to print its own result.
     std::process::exit(if done { 0 } else { 1 })
 }

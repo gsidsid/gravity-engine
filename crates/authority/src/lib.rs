@@ -71,6 +71,21 @@ pub enum Input<A, S> {
         wall_us: u64,
         audience: Vec<Actor>,
     },
+    /// Entities leave for another domain of the universe, before this step moves
+    /// anything. Never accepted on a client wire, like [`Self::Arrive`].
+    Depart {
+        passage: String,
+        target: String,
+        ids: Vec<u64>,
+        /// This domain's own orbit carries them to the other clock. The domain with
+        /// the slow clock sets the way, in both directions.
+        guide: bool,
+    },
+    /// The contents of a passage enter, before this step moves anything.
+    Arrive {
+        passage: String,
+        cargo: Vec<u8>,
+    },
 }
 pub type Sealed<M> = Input<<M as Model>::Action, <M as Model>::Control>;
 
@@ -101,6 +116,22 @@ pub struct Event {
     pub kind: String,
     pub cause: String,
     pub detail: Vec<u8>,
+}
+/// Everything that goes along when entities change to a domain with another clock.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Cargo {
+    left_us: i64,
+    leases: Vec<(Slot, Lease)>,
+    /// A pilot's events keep one numbering across all domains.
+    cursors: BTreeMap<Actor, u64>,
+    body: Vec<u8>,
+}
+/// One computed step that is not saved yet.
+pub struct Proposal<M> {
+    pub next: Domain<M>,
+    pub effects: Effects,
+    /// The cargo of each [`Input::Depart`], in their order.
+    pub cargo: Vec<Vec<u8>>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Effects {
@@ -189,6 +220,23 @@ pub trait Model: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn resolve(&mut self, _phase: Phase, _out: &mut Emit) -> Result<(), String> {
         Ok(())
     }
+    /// Everything that [`Self::depart`] can take.
+    fn members(&self) -> Vec<u64> {
+        vec![]
+    }
+    /// A world of the same kind without entities, where these can enter at `now`.
+    fn region(&self, _now: i64, _ids: &[u64]) -> Result<Self, String> {
+        Err("this world has only one domain".into())
+    }
+    /// Take these entities out, whole, with everybody who gets events about them.
+    fn depart(&mut self, _ids: &[u64], _guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        Err("this world has only one domain".into())
+    }
+    /// Put in what [`Self::depart`] took out at `left` of another clock. It is `now`
+    /// here. Every time that belongs to an entity moves by the difference.
+    fn admit(&mut self, _body: &[u8], _left: i64, _now: i64) -> Result<(), String> {
+        Err("this world has only one domain".into())
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Domain<M> {
@@ -239,11 +287,81 @@ impl<M: Model> Domain<M> {
     }
     /// Clone a candidate, never publish intermediate work or a partial failure.
     pub fn propose(&self, inputs: &[Sealed<M>]) -> Result<(Self, Effects), String> {
-        let mut next = self.clone();
-        let effects = next.advance(inputs)?;
-        Ok((next, effects))
+        self.compute(inputs).map(|p| (p.next, p.effects))
     }
-    fn advance(&mut self, inputs: &[Sealed<M>]) -> Result<Effects, String> {
+    /// Like [`Self::propose`], and also returns what left for other domains.
+    pub fn compute(&self, inputs: &[Sealed<M>]) -> Result<Proposal<M>, String> {
+        let mut next = self.clone();
+        let mut cargo = Vec::new();
+        let effects = next.advance(inputs, &mut cargo)?;
+        Ok(Proposal {
+            next,
+            effects,
+            cargo,
+        })
+    }
+    /// Whether these entities could leave now. A refused departure in a step would
+    /// stop the world, so ask first.
+    pub fn may_depart(&self, ids: &[u64], guide: bool) -> Result<(), String> {
+        self.clone().depart(ids, guide).map(|_| ())
+    }
+    /// Whether this cargo could enter now. The same rule applies.
+    pub fn may_arrive(&self, cargo: &[u8]) -> Result<(), String> {
+        let mut next = self.clone();
+        next.admit(cargo)?;
+        next.validate()
+    }
+    fn depart(&mut self, ids: &[u64], guide: bool) -> Result<Vec<u8>, String> {
+        if ids.is_empty() || ids.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("invalid departure".into());
+        }
+        let (body, crew) = self.model.depart(ids, guide)?;
+        let (gone, kept) = std::mem::take(&mut self.leases)
+            .into_iter()
+            .partition::<BTreeMap<_, _>, _>(|(slot, _)| ids.binary_search(&slot.entity).is_ok());
+        self.leases = kept;
+        let leases = Vec::from_iter(gone);
+        let crew = crew
+            .into_iter()
+            .chain(leases.iter().map(|(_, l)| l.session.actor));
+        let cursors = crew
+            .filter_map(|actor| self.cursors.get(&actor).map(|&seq| (actor, seq)))
+            .collect();
+        bincode::serialize(&Cargo {
+            left_us: self.now,
+            leases,
+            cursors,
+            body,
+        })
+        .map_err(|e| e.to_string())
+    }
+    fn admit(&mut self, cargo: &[u8]) -> Result<(), String> {
+        let cargo: Cargo = bincode::deserialize(cargo).map_err(|e| e.to_string())?;
+        self.model.admit(&cargo.body, cargo.left_us, self.now)?;
+        for (slot, mut lease) in cargo.leases {
+            // Controls sent by the other clock end here. The last one stays in force for
+            // as long as it had left, so a pilot who answers in time feels nothing.
+            lease.generation = lease
+                .generation
+                .checked_add(1)
+                .ok_or("generation exhausted")?;
+            lease.accept_from = self.now;
+            lease.deadline = lease.deadline.map(|t| t - cargo.left_us + self.now);
+            if self.leases.insert(slot, lease).is_some() {
+                return Err("a lease exists twice".into());
+            }
+        }
+        for (actor, seq) in cargo.cursors {
+            let own = self.cursors.entry(actor).or_default();
+            *own = seq.max(*own);
+        }
+        Ok(())
+    }
+    fn advance(
+        &mut self,
+        inputs: &[Sealed<M>],
+        cargo: &mut Vec<Vec<u8>>,
+    ) -> Result<Effects, String> {
         if inputs.len() > MAX_INPUTS {
             return Err("input budget exceeded".into());
         }
@@ -257,6 +375,13 @@ impl<M: Model> Domain<M> {
                 && !seen.insert((c.session.actor, &c.order.id))
             {
                 return Err("unresolved duplicate in sealed batch".into());
+            }
+        }
+        for input in inputs {
+            match input {
+                Input::Depart { ids, guide, .. } => cargo.push(self.depart(ids, *guide)?),
+                Input::Arrive { cargo, .. } => self.admit(cargo)?,
+                _ => {}
             }
         }
         // A host pause has zero universe duration. Invalidate manual inputs at

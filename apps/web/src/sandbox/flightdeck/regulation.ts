@@ -1,0 +1,249 @@
+// Pilot-selected controllers. The air solver owns the forces and the
+// landing decision. These controllers can only ask for rated thrust, stick
+// and jet commands. All persisted state lives on the simulated timeline.
+import { add, body, clamp, dot, initialPose, local, mag, mu, scale, sub, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
+import type { Air, Hardware, Pose, State, Triple } from '../simulation/schema.ts'
+
+export type Vehicle='kestrel'|'lander'
+export type Switches={
+ mode:'auto'|'on'|'off',level:boolean,hold:boolean,brake:boolean,rcs:boolean,down:boolean,lights:boolean
+}
+export type FlightState={
+ switches:Switches,active:boolean,gear:number,lift:number,datum:number|null,vertical:number,
+ airLift:number,limited:boolean,drift:Triple
+}
+export type Instruments={
+ settings?:Switches,vertical?:number,inhibit?:boolean,final?:[number,number]
+ // Overrides from a running flight program, never mixed with hold/brake.
+ // Ventral is a rated fraction. Trim asks for inertial acceleration (m/s²).
+ ventral?:number,trim?:Triple
+}
+export type Nozzles={main:number,ventral:number,trim:Triple,vanes:[number,number]}
+export type Propulsion={
+ attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
+}
+
+export const mainN=200000, liftN=260000, trimN=16000, translationIsp=4100
+export const gearTime=3.8
+export const defaults:Switches={
+ mode:'auto',level:true,hold:true,brake:false,rcs:true,down:false,lights:false,
+}
+
+export function validSwitches(s:Switches){
+ return s&&Object.keys(s).length===Object.keys(defaults).length&&['auto','on','off'].includes(s.mode)&&
+  [s.level,s.hold,s.brake,s.rcs,s.down,s.lights].every(x=>typeof x==='boolean')
+}
+export function validInstrument(c:Instruments) {
+ return c!=null && typeof c==='object' &&
+   (c.settings===undefined || validSwitches(c.settings)) &&
+   (c.vertical===undefined || Number.isFinite(c.vertical) && Math.abs(c.vertical)<=1) &&
+   (c.inhibit===undefined || typeof c.inhibit==='boolean') &&
+   (c.ventral===undefined || c.inhibit===true&&Number.isFinite(c.ventral)&&c.ventral>=0&&c.ventral<=1) &&
+   (c.trim===undefined || c.inhibit===true&&Array.isArray(c.trim)&&c.trim.length===3&&c.trim.every(a=>Number.isFinite(a)&&Math.abs(a)<=100)) &&
+   (c.final===undefined || !c.inhibit) &&
+   (c.final===undefined || Array.isArray(c.final)&&c.final.length===2&&c.final.every(a=>Number.isFinite(a)&&Math.abs(a)<=20550))
+}
+export function validFlight(f:FlightState,vehicle?:Vehicle) {
+ return f&&vehicle&&validSwitches(f.switches)&&typeof f.active==='boolean'&&typeof f.limited==='boolean'&&
+  Number.isFinite(f.gear)&&f.gear>=0&&f.gear<=1&&(vehicle==='kestrel'||f.gear===0)&&
+  Number.isFinite(f.lift)&&f.lift>=0&&f.lift<=1&&Number.isFinite(f.airLift)&&Math.abs(f.airLift)<=100&&
+  Number.isFinite(f.vertical)&&Math.abs(f.vertical)<=1&&
+  (f.datum===null || Number.isFinite(f.datum)&&Math.abs(f.datum)<520000)&&
+  Array.isArray(f.drift)&&f.drift.length===3&&f.drift.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6)
+}
+
+export function installed(vehicle:Vehicle,approach:boolean,stand:boolean):FlightState{
+ const powered=approach&&vehicle==='kestrel'
+ const down=stand&&powered
+ return {switches:{...defaults,brake:down,down,lights:down},active:powered,
+   gear:down?1:0,lift:0,datum:null,vertical:0,airLift:0,limited:false,drift:zero}
+}
+
+// Preserve the launch bearing, but take pitch and roll from the horizon.
+// Construct the orthonormal basis from local east/north even at zero speed.
+export function horizonPose(craft:State):Pose {
+ const {up,east}=local(craft.position_m),v=surfaceVelocity(craft)
+ const along=sub(v,scale(up,dot(v,up)))
+ const front=mag(along)<.32?east:unit(along)
+ const right=unit([
+   front[1]*up[2]-front[2]*up[1],front[2]*up[0]-front[0]*up[2],front[0]*up[1]-front[1]*up[0]
+ ])
+ // Take the largest quaternion diagonal so straight-up and half-turn
+ // arrivals don't depend on a numerically tiny trace.
+ const [a,d,g]=front,[b,e,h]=up,[c,f,i]=right
+ const diag=[1+a-e-i,1-a+e-i,1-a-e+i,1+a+e+i]
+ const m=diag.indexOf(Math.max(...diag)),k=diag[m]
+ const xyzw=[[k,b+d,c+g,h-f],[b+d,k,f+h,c-g],[c+g,f+h,k,d-b],[h-f,c-g,d-b,k]][m]
+ const norm=Math.hypot(...xyzw)
+ return {...initialPose(craft),attitude_xyzw:xyzw.map(x=>x/norm) as Pose['attitude_xyzw']}
+}
+
+export function support(vehicle:Vehicle,pose:Pose,state:FlightState,trim:Triple=zero,vanes:[number,number]=[0,0]):Propulsion{
+ return {attitude_xyzw:pose.attitude_xyzw,belly:vehicle==='kestrel',extension:state.gear,
+   ventral:vehicle==='kestrel'?Math.min(1,state.lift*Math.hypot(1,...vanes)):0,trim_n:trim,vanes}
+}
+
+const smooth=(from:number,to:number,value:number)=>{
+ const q=clamp((value-from)/(to-from))
+ return q*q*(3-2*q)
+}
+const mix=(a:number,b:number,k:number)=>a+(b-a)*k
+const toward=(q:number,to:number,atMost:number)=>q+clamp(to-q,-atMost,atMost)
+const tangent=(v:Triple,n:Triple)=>sub(v,scale(n,dot(v,n)))
+
+// Make a short keypress a correction measured in centimetres near contact.
+// The maximum sink rate is determined by stopping distance and surplus
+// lift; a pilot can still outfly that envelope or run out of propellant.
+export function sinkRate(height:number,spare:number,landing=false){
+ const h=Math.max(0,height)
+ const slow=landing?.84:.42
+ const free=landing?22.5:25
+ const brake=Math.min(2.39,Math.max(.09,spare*.41))
+ return Math.min(free,slow+h*(landing?.57:.41),Math.sqrt(slow*slow+2*brake*h))
+}
+
+export function flightActive(mode:Switches['mode'],vehicle:Vehicle,altitude:number,airspeed:number,wasActive:boolean){
+ if(altitude>120000||mode==='off')return false
+ return mode==='on'||vehicle==='kestrel'&&altitude<(wasActive?27000:22000)&&airspeed<(wasActive?535:395)
+}
+
+type Input={craft:State,altitude:number,mass:number,pose:Pose,hardware?:Hardware,air?:Air,
+  axes:Triple,dt:number,power:number,vehicle:Vehicle,controls:Instruments,station?:State}
+export function dispatch(before:FlightState,p:Input){
+ const {dt,craft,pose,hardware,vehicle,altitude,air,controls,station}=p
+ const {up,north,east}=local(craft.position_m),axis=body(pose)
+ const s=controls.settings??before.switches
+ const final=controls.final
+ const aero=vehicle==='kestrel'
+ const inAir=altitude<=120000
+ const active=flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
+ const held=!controls.inhibit && (active||!!final)
+ const v=surfaceVelocity(craft)
+ const vy=dot(v,up),flat=tangent(v,up)
+ const h=altitude-(air?.ground_m??0)-(air?.support_m??0)
+ const mass=p.mass
+ const drive=craft.fuel_kg>0?hardware?.thrust_fraction??1:0
+ const main=p.power*drive
+ const out:FlightState={...before,active,switches:s,limited:false}
+ const axes=[...p.axes] as Triple
+ const down=aero&&(s.down||!!final)
+ // Stay on the down-lock until safely clear. An approach can lower the
+ // undercarriage but a wheel-on-ground command cannot retract it.
+ if(down||h>1.25||before.gear<1)out.gear=toward(before.gear,Number(down),dt/gearTime)
+ let power=main
+ const steady=held&&(s.level||!!final)
+ const want=controls.vertical??0
+ const assist=held&&(s.hold||!!final||!!want)
+ const authority=(hardware?.rcs_fraction??1)*Number(s.rcs&&pose.rcs_kg>0)
+ if(steady){
+   const rate=pose.omega_rad_s
+   const correct=(error:number,omega:number)=>{
+     const aim=clamp(error*2.24,-.73,.73)
+     const delta=aim-omega
+     return Math.abs(error)<.00028&&Math.abs(omega)<.00061?0:clamp(delta*4.03,-1,1)
+   }
+   if(aero){
+     // Near the horizon, wind over the delta wing can carry part or all
+     // of the load. Keep sufficient pitch authority to flare at the end.
+     const speed=dot(air?.environment?.relative_air_m_s??v,axis.nose)
+     const cruise=.09*smooth(36,98,speed)*(1-smooth(125,236,speed))+.021*smooth(144,233,speed)
+     const pitch=Math.asin(clamp(dot(axis.nose,up),-1,1))
+     const lateral=dot(axis.right,up),top=dot(axis.roof,up)
+     const roll=Math.atan2(lateral,top)
+     if(!axes[0]&&Math.abs(dot(axis.nose,up))<.992)axes[0]=correct(roll,rate[0])
+     if(!axes[2])axes[2]=correct((final?0:cruise)-pitch,rate[2])
+   }else{
+     const along=dot(axis.nose,up)
+     if(!axes[1])axes[1]=correct(-Math.atan2(dot(axis.right,up),along),rate[1])
+     if(!axes[2])axes[2]=correct(Math.atan2(dot(axis.roof,up),Math.max(.01,along)),rate[2])
+   }
+ }
+ if(assist){
+   const axisUp=dot(aero?axis.roof:axis.nose,up)
+   const rated=(aero?liftN:mainN)*drive
+   const hold=mu/(mag(craft.position_m)**2)-mag(tangent(craft.velocity_m_s,up))**2/mag(craft.position_m)
+   const maximum=rated*axisUp/mass
+   const spare=maximum-hold
+   const pilot=want!==0||!!final
+   if(pilot||before.datum==null||!before.active||before.vertical!==0){
+     // Capture near where the present velocity can realistically be
+     // arrested. Releasing the key must never snap the craft back up.
+     const stop=vy*Math.abs(vy)/(2*Math.max(1.5,Math.min(4,spare)))
+     // Establish the present barometric datum for a fresh engagement.
+     // A pilot releasing a climb or sink accepts the predicted stopping
+     // point, never a return to the previous cruise height.
+     out.datum=altitude+(before.datum==null&&!pilot?0:clamp(stop,-Math.max(0,h-.19),246))
+   }
+   const sink=sinkRate(h,spare,!!final)
+   const rise=1.34+clamp(h*.497,0,26)
+   const speed=final?-sink:want?want*(want<0?sink:rise):
+     clamp(((out.datum??altitude)-altitude)*.79,-sink,rise)
+   const correction=clamp((speed-vy)*(h<10?3.351:1.551),-7.2,6.51)
+   const axial=aero?mainN*main*dot(axis.nose,up)/mass:0
+   const ask=hold+correction-before.airLift-axial
+   const target=maximum>.25?clamp(ask/maximum):0
+   const start=before.datum==null?target*drive:before.lift
+   out.lift=drive?Math.min(drive,mix(start,target*drive,-Math.expm1(-dt/.131))):0
+   out.limited=ask>maximum+.18
+   if(!aero)power=Math.max(main,out.lift)
+   out.vertical=want
+ }else{
+   out.lift=aero&&controls.inhibit?drive*(controls.ventral??0):0
+   out.datum=null;out.vertical=0;out.airLift=0
+ }
+ // In vacuum cancel only the extra velocity accumulated during a manual
+ // impulse, or close relative drift at the nearby station. Orbital motion
+ // and gravity remain intact. The ground controller leaves vertical motion
+ // to the independent lift channel.
+ let trim:Triple=zero
+ const vanes:[number,number]=[0,0]
+ const match=!inAir&&station&&mag(sub(station.position_m,craft.position_m))<13500
+ if(!s.brake||inAir||match||controls.inhibit)out.drift=zero
+ let required:Triple=zero
+ if((s.brake||final)&&authority&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
+   let error=inAir?flat:match?sub(craft.velocity_m_s,station.velocity_m_s):out.drift
+   if(final&&air?.environment){
+     const [x,z]=air.environment.offset_m
+     const lead=add(scale(east,clamp((final[0]-x)*.303,-2.9,2.9)),scale(north,clamp((z-final[1])*.303,-2.9,2.9)))
+     error=sub(error,lead)
+   }
+   required=scale(unit(error),-Math.max(0,mag(error)-.004)*mass*(inAir?1.17:1.38))
+ }else if(controls.inhibit&&controls.trim&&dt>0&&inAir){
+   required=scale(controls.trim,mass)
+ }
+ if(mag(required)>0){
+   if(aero&&out.lift>0){
+     // Both guided and manual braking use collective vectoring first.
+     // Retain the vertical component, pay for the entire resultant in
+     // support(), and respect both the gimbal stop and the rated thrust.
+     const vertical=liftN*out.lift
+     const budget=Math.sqrt(Math.max(0,(liftN*drive)**2-vertical**2))
+     const limit=Math.min(.334*vertical,budget)
+     const across=tangent(required,axis.roof)
+     const allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
+     vanes[0]=dot(allocation,axis.nose)/vertical
+     vanes[1]=dot(allocation,axis.right)/vertical
+     required=sub(required,allocation)
+   }
+   const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*translationIsp/dt)
+   trim=scale(unit(required),rate)
+ }
+ return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
+}
+
+// Measured air reaction includes the present flap trim, drag, lift, wind
+// and variation in mass. It does not peek ahead at future weather.
+export function observe(state:FlightState,start:State,end:State,vertical:number,mass:number,main:number,support:Propulsion,track:boolean){
+ const dt=end.time_s-start.time_s
+ if(dt<1e-8)return
+ const {up}=local(start.position_m)
+ const axis=body({attitude_xyzw:support.attitude_xyzw,omega_rad_s:zero,rcs_kg:0,jets:zero})
+ const thrust=unit(add(axis.roof,add(scale(axis.nose,support.vanes[0]),scale(axis.right,support.vanes[1]))))
+ const drive=add(scale(axis.nose,main*mainN),add(scale(thrust,support.ventral*liftN),support.trim_n))
+ if(track)state.drift=add(state.drift,scale(drive,dt/mass))
+ if(state.datum===null)return
+ const r=mag(start.position_m)
+ const gravity=mu/(r*r)-mag(tangent(start.velocity_m_s,up))**2/r
+ const delta=(vertical-dot(start.velocity_m_s,up))/dt+gravity-dot(drive,up)/mass
+ state.airLift=mix(state.airLift,clamp(delta,-100,100),-Math.expm1(-dt/.192))
+}

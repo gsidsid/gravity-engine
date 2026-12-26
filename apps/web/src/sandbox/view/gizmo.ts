@@ -1,10 +1,12 @@
-import {clamp} from '../simulation/frames'
+import {clamp} from '../simulation/frames.ts'
+import {spread} from '../orbital/layout.ts'
 export type Point={x:number,y:number,z:number}
 export type Axis={x:number,y:number}
 export const axisColors=['#c1f79a','#65dcfa','#e3acfa']
 export type Handles={
  axis(i:number):Axis,
  delayAt(x:number,y:number,force?:boolean):number|undefined
+ beginTime?(x:number,y:number):(x:number,y:number)=>number|undefined
 }
 
 // Return a continuous position on the picked segment, independent of the
@@ -34,14 +36,34 @@ export function fitCanvas(canvas:HTMLCanvasElement,limit=2){
 }
 
 export function gizmo(anchor:HTMLElement){
- let axes:Axis[]=[]
+ let axes:Axis[]=[],previous:number[]|undefined
+ let focus:Axis|undefined
+ function display(point:Axis,angles:number[],radius:number){
+   focus=point
+   anchor.hidden=false
+   anchor.style.transform=`translate3d(${point.x}px,${point.y}px,0)`
+   axes=angles.map(a=>({x:Math.cos(a),y:Math.sin(a)}))
+   for(const el of anchor.querySelectorAll<HTMLElement>('[data-arm]')){
+     const i=Number(el.dataset.arm)
+     const a=angles[Math.abs(i)-1]+(i<0?Math.PI:0)
+     el.style.setProperty('--angle',a+'rad')
+     el.style.setProperty('--length',radius+'px')
+   }
+ }
  return {
    axis:(i:number)=>axes[i]??{x:1,y:0},
-   hide(){anchor.hidden=true},
+   hide(){anchor.hidden=true;previous=undefined;focus=undefined},
+   orbital(point:Axis,directions:Axis[],radius:number){
+     // Freeze vector pulls under the pointer while zoom or camera inertia
+     // settles. The central time control follows the burn along the orbit.
+     if(!focus||!anchor.dataset.pulling||anchor.dataset.pulling==='0'){
+       previous=spread(directions,radius,previous)
+       display(point,previous,radius)
+     }
+     return focus??point
+   },
    draw(p:Point,tips:Point[],w:number,h:number,offset:Axis={x:0,y:0}){
      if(p.z>=1||!Number.isFinite(p.x+p.y)){anchor.hidden=true;return}
-     anchor.hidden=false
-     anchor.style.transform=`translate3d(${p.x+offset.x}px,${p.y+offset.y}px,0)`
      // Retain the actual projected axes. Only spread converging handles
      // when they would overlap in an edge-on view.
      const angles=tips.map(a=>Math.atan2(a.y-p.y,a.x-p.x))
@@ -51,14 +73,8 @@ export function gizmo(anchor:HTMLElement){
        angles[1]=side
        angles[2]=third+(Math.cos(angles[2]-third)<0?Math.PI:0)
      }
-     axes=angles.map(a=>({x:Math.cos(a),y:Math.sin(a)}))
      const radius=clamp(Math.min(w,h)*.099,48,89)
-     for(const el of anchor.querySelectorAll<HTMLElement>('[data-arm]')){
-       const i=Number(el.dataset.arm)
-       const a=angles[Math.abs(i)-1]+(i<0?Math.PI:0)
-       el.style.setProperty('--angle',a+'rad')
-       el.style.setProperty('--length',radius+'px')
-     }
+     display({x:p.x+offset.x,y:p.y+offset.y},angles,radius)
    }
  }
 }

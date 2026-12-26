@@ -25,7 +25,7 @@ const hooks = registerHooks({
 const { Shell, add, sub, mul, dot, cross } = await import('../src/sandbox/vessel/geometry.ts')
 const { chassis } = await import('../src/sandbox/vessel/hull.ts')
 const { moduleShell } = await import('../src/sandbox/vessel/pods.ts')
-const { wing } = await import('../src/sandbox/vessel/outfit.ts')
+const { wing } = await import('../src/sandbox/vessel/foils.ts')
 const { layout, exitPoint } = await import('../src/sandbox/thrusters/index.ts')
 const { entryShield } = await import('../src/sandbox/heat/shield.ts')
 hooks.deregister()

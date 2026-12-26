@@ -158,7 +158,7 @@ export function clearance(data: LandData, x: number, z: number) {
       const distance = Math.max(Math.abs(x - d.x) - d.halfX, Math.abs(z - d.z) - d.halfZ)
       perimeter = Math.min(perimeter, distance - 17)
     }
-  if (data.roads?.length && perimeter > -18) {
+  if ((data.roads ?? data.districts)?.length && perimeter > -18) {
     perimeter = Math.min(perimeter, routes(data).clearance(x, z))
   }
   if (site !== rangeSite) return perimeter

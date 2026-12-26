@@ -1278,6 +1278,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "gravity-spatial",
+ "libm",
  "nalgebra",
  "ode_solvers",
  "petgraph",
@@ -1606,11 +1607,14 @@ dependencies = [
  "futures-util",
  "gravity-authority",
  "gravity-store",
+ "hmac",
  "proptest",
  "prost",
  "prost-build",
+ "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -1639,6 +1643,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "gravity-assembly",
  "gravity-authority",
  "gravity-coupling",
  "gravity-dynamics",
@@ -1664,6 +1669,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "gravity-aero",
+ "gravity-assembly",
  "gravity-contact",
  "gravity-content",
  "gravity-dynamics",

@@ -1,9 +1,20 @@
+import { flightMonitor, sounding, type Warnings } from './sandbox/avionics/alerts'
+import { FlightReadout } from './sandbox/avionics/status'
+import type { SurfaceMark } from './sandbox/avionics/waypoint'
+import { WaypointHud } from './sandbox/avionics/waypointHud'
+import { FlightSystems,type PartMenu } from './sandbox/flightdeck/panel'
+import type { Switches } from './sandbox/flightdeck/regulation'
+import {airframe} from './sandbox/transmission'
+import { Arrivals } from './sandbox/berths/landing'
+import { finalApproach } from './sandbox/berths/final'
+import { access, dockTime, serviceFrame } from './sandbox/berths/operations'
 import { createRoot } from 'react-dom/client'
 import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react'
 import { Aperture,ArrowDown,ArrowUp,Box,ChevronDown,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './sandbox.css'
+import './sandbox/flightdeck/flightdeck.css'
 import {HullEditor} from './sandbox/shipyard'
 import {display,type Camera,type Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
@@ -15,17 +26,19 @@ import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,t
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
-import {Editor,pathNode} from './sandbox/maneuver/editor'
+import {Editor,pathNode,ScannerTools} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
 import {stops,type Band} from './sandbox/view/navigation'
+import {OrbitGrips} from './sandbox/orbital/grips'
+import {OrbitalEditor} from './sandbox/orbital/editor'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
-import {Key,Flights,Workshop,Planner,NodeHandles,Components,Result,emptyNode} from './sandbox/view/instruments'
+import {Key,Flights,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
 
 const SAVE='gravity.sandbox.kestrel.v1'
-const {setup:initial,band:firstView}=launchParameters(window.location.search)
+const {setup:initial,band:firstView}=launchParameters(window.location.search,'kestrel')
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
-const notices={missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',fault:'Could not do that'}
+const notices={vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
 const signed=(v:number,d=1)=>(v>0?'+':'')+pretty(v,d)
 function readSave(){
  try {const s=JSON.parse(localStorage.getItem(SAVE)||'null');return validSave(s)?s:null}
@@ -54,6 +67,13 @@ function App(){
  const ui=useRef<Display|null>(null)
  const worker=useRef<ReturnType<typeof simulator>|null>(null)
  const trials=useRef<ReturnType<typeof simulator>|null>(null)
+ const [monitor]=useState(flightMonitor)
+ const [alerts,announce]=useState<Warnings>([])
+ function silence(){
+   const next=monitor.silence()
+   announce(next)
+   sound.current?.warn(control.current.active?sounding(next):undefined)
+ }
  const sound=useRef<ReturnType<typeof cabin>|null>(null)
  const latest=useRef<Tick|undefined>(undefined)
  const held=useRef(new Set<string>()),stick=useRef<Triple>(zero)
@@ -65,15 +85,30 @@ function App(){
  const [localDraft,previewLocal]=useState<NodeSpec>()
  const drafts=useRef<{orbit?:NodeSpec,local?:NodeSpec}>({})
  const [waypoint,selectPoint]=useState(0)
+ const [surfacePin,placePin]=useState<SurfaceMark>()
  const [spec,editNode]=useState<NodeSpec>(()=>emptyNode())
+ // A moving ship can outrun a prediction. Hold exactly one accepted pilot
+ // boundary while the worker validates the chosen path against that state.
+ // A revision change, manual command or focus loss cancels this handoff.
+ const checking=useRef<number|undefined>(undefined)
+ const [checkingNow,markCheck]=useState(false)
+ function abandonCheck(){
+   if(checking.current===undefined)return
+   checking.current=undefined;markCheck(false)
+ }
  const [fresh,confirm]=useState(false)
  const [paused,pause]=useState(onApproach(initial)),[rate,speed]=useState(1)
  const [throttle,adjust]=useState(onApproach(initial)?100:65),[manual,fire]=useState(false)
+ const [latched,latch]=useState(false)
+ const [systemsPage,openSystems]=useState<true|PartMenu>()
+ const requested=useRef<Switches|undefined>(undefined)
+ const liftKey=useRef<-1|0|1>(0)
  const [assist,sas]=useState(true),[steering,point]=useState(false)
  const [program,arm]=useState<Program>()
  const [view,setView]=useState<View>('flight'),[local,expand]=useState(false)
  const [cam,setCam]=useState<Camera>('track')
- const [panel,pane]=useState<'missions'|'options'|null>(null)
+ const [panel,pane]=useState<'missions'|'options'|'ports'|null>(null)
+ const [coupled,couple]=useState(false)
  const [setup,configure]=useState(initial),[draft,edit]=useState(initial)
  const [saved,save]=useState(readSave)
  const [hide,cinema]=useState(false),[isFull,full]=useState(false),[audio,mute]=useState(true)
@@ -84,7 +119,8 @@ function App(){
  const hit=stopped(tick)
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
  const planning=map||local
- const active=ready&&!paused&&!hit&&(flight||map)&&panel!=='missions'&&!error
+ const surfaceMap=map&&!!tick&&reference(tick)==='surface'
+ const active=ready&&!paused&&!hit&&(flight||map)&&panel!=='missions'&&panel!=='ports'&&!error
  const t=craft?.state.time_s??0
  const target=tick?guide(tick,program):undefined
  const course=program?.node.course
@@ -92,12 +128,12 @@ function App(){
  const offset=tick?pointingError(tick,target):0
  const range=tick&&rendezvous(tick)
  const ignition=program?program.node.at-t:0
- const power=active&&(manual||program?.automatic&&program.started)?(craft?.thrust_n??0)/200000:0
+ const power=active&&(manual||coupled||program?.automatic&&program.started)?(craft?.thrust_n??0)/200000:0
  const actualRate=tick?stepRate(tick,rate,manual,steering,program):rate
  const velocity=air&&craft?mag(surfaceVelocity(craft.state)):craft?.speed_m_s??0
- const clearance=craft?Math.max(0,craft.altitude_m-(air?.ground_m??0)):0
- const status=hit?'Ended':!active?'Paused':power?'Thrusting':'Coasting'
- const controls={active,localDraft,rate,assist,steering,program,manual,view,local,planning,throttle:throttle/100,cam,spec}
+ const clearance=craft?Math.max(0,craft.altitude_m-(air?.ground_m??0)-(air?.support_m??0)):0
+ const status=hit?'Ended':!active?'Paused':power?'Thrusting':tick?.systems?.lift?'Lifting':'Coasting'
+ const controls={active,coupled,localDraft,rate,assist,steering,program,manual,view,local,planning,throttle:throttle/100,cam,spec}
  const control=useRef(controls)
  control.current=controls
  const epoch=()=>latest.current?elapsed(latest.current):0
@@ -105,31 +141,96 @@ function App(){
   if(activated.current)return
   activated.current=true;mute(sound.current?.enable()??false)
  }
+ function firing(){
+   const keys=held.current
+   const on=keys.has('Space')||keys.has('EngineSwitch')||keys.has('EngineButton')
+   fire(on);control.current.manual=on;latch(keys.has('EngineSwitch'))
+ }
  function stop(){
-  fire(false);control.current.manual=false;held.current.delete('Space')
+   for(const key of ['Space','EngineSwitch','EngineButton'])held.current.delete(key)
+   firing()
+ }
+ function switchBurn(){
+   if(held.current.has('EngineSwitch'))up('EngineSwitch')
+   else engage('EngineSwitch')
+ }
+ function changeSystems(patch:Partial<Switches>){
+   const live=latest.current
+   if(!live?.systems||restarting.current)return
+   const settings={...requested.current??live.systems.switches,...patch}
+   const a=live.air
+   if(!settings.down&&live.systems.gear===1&&live.craft.altitude_m-(a?.ground_m??0)-(a?.support_m??0)<1.25){
+     settings.down=true;signal('gear')
+   }
+   if((control.current.program||control.current.coupled)&&Object.keys(patch).some(k=>k!=='lights'))takeControl()
+   if(worker.current?.send({kind:'systems',settings})){
+     requested.current=settings
+     invalidate()
+   }
+ }
+ function changeLift(value:-1|0|1){
+   if(value){
+     if(!latest.current?.systems?.active||stopped(latest.current))return
+     takeControl();speed(1);pause(false)
+   }
+   liftKey.current=value
+ }
+ function clearanceTo(stand:string|null){
+   if(!latest.current?.air?.environment||stopped(latest.current)||restarting.current)return
+   // Keep the pilot's position, velocity, attitude, fuel and pause state.
+   // Clearance supplies a target. Only the separate Auto-land command flies.
+   takeControl()
+   if(worker.current?.send({kind:'systems',stand})){
+     pane(null);invalidate()
+     signal(stand?'vectors':'released')
+     sound.current?.cue('lock')
+   }
  }
  function release(){
-  stop();held.current.clear();point(false);stick.current=zero
+  stop();held.current.clear();liftKey.current=0;point(false);stick.current=zero
+ }
+ function disconnect(){
+   control.current.coupled=false;couple(false)
+ }
+ function autoLand(){
+   if(control.current.coupled){disconnect();return}
+   const t=latest.current
+   if(!t||!ready||!finalApproach(t,.05))return
+   release();cancel();speed(1);sas(true);pause(false)
+   control.current.coupled=true;couple(true)
+   sound.current?.cue('lock')
  }
  function disarm(){
+   disconnect()
    arm(undefined);control.current.program=undefined;point(false);control.current.steering=false;stop()
+ }
+ function defaultPlan(detail:boolean){
+   const live=latest.current
+   return detail&&live?pathNode(suggestion(live)):emptyNode(epoch())
+ }
+ function resetPlan(){
+   selectPoint(0)
+   editPlan(defaultPlan(control.current.local))
  }
  function clearLocal(){
    if(!control.current.localDraft&&control.current.program?.node.scope!=='local'&&!control.current.spec.path)return
    delete drafts.current.local
    previewLocal(undefined);control.current.localDraft=undefined;setRoute(undefined)
    if(control.current.spec.scope==='local'){
-     const replacement=emptyNode(epoch(),true,latest.current)
+     const replacement=defaultPlan(control.current.local)
      control.current.spec=replacement;editNode(replacement);predict(undefined)
    }
    invalidate()
  }
  function cancel(){
+   abandonCheck()
    const plan=control.current.program
    if(plan?.node.scope==='orbit')delete drafts.current.orbit
    clearLocal();disarm()
  }
  function takeControl(){
+   abandonCheck()
+   disconnect()
    const c=control.current
    // Never let a pending local command survive a stick, throttle or jet
    // input, no matter which lens the pilot is looking through.
@@ -138,9 +239,14 @@ function App(){
    point(false);c.steering=false
  }
  function invalidate(){
+   abandonCheck()
    revision.current++;confirm(false);due.current=0
  }
  function wipe(s:Setup){
+   sound.current?.reset()
+   placePin(undefined)
+   monitor.reset();announce([])
+   requested.current=undefined;openSystems(undefined)
    release();cancel();drafts.current={};setRoute(undefined);pane(null);predict(undefined);editNode(emptyNode());invalidate()
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
@@ -153,13 +259,14 @@ function App(){
    ui.current?.focus()
  }
  function reset(s:Setup=setup){
+   if(!s.vehicle)s={...s,vehicle:'kestrel'}
    wipe(s);pause(onApproach(s))
    worker.current?.send({kind:'reset',setup:s})
  }
  function restore(){
   if(!saved)return
   const {pod,fuel,mission,shield}=saved
-  wipe({pod,fuel,mission,shield,seed:saved.seed,hull:saved.hull});pause(true)
+  wipe({pod,fuel,mission,vehicle:saved.vehicle,shield,seed:saved.seed,hull:saved.hull,stand:saved.stand});pause(true)
   worker.current?.send({kind:'restore',save:saved})
  }
  function remember(){
@@ -171,14 +278,14 @@ function App(){
  function download(){
    if(latest.current)output(JSON.stringify(saveFrame(latest.current),null,2),'kestrel-'+Math.floor(t))
  }
- function popup(id:'missions'|'options'){
-   release();pane(panel===id?null:id)
+ function popup(id:'missions'|'options'|'ports'){
+   abandonCheck();openSystems(undefined);release();pane(panel===id?null:id)
  }
  function chooseSpec(s:NodeSpec){
    control.current.spec=s;editNode(s);invalidate()
    // A path starts at the newest state, so the panel must not draw it with an older one.
    if(s.path&&latest.current)setTick(latest.current)
-   if(s.path)due.current=performance.now()+104
+   if(s.path)due.current=performance.now()+55
    else selectPoint(0)
  }
  function editPlan(s:NodeSpec){
@@ -206,6 +313,10 @@ function App(){
    const scope=detail?'local':'orbit'
    const plans=detail||next==='map'
    if(c.view===next&&c.local===detail&&(detail||b==='cockpit')===(c.cam==='pilot'))return
+   if(plans&&c.coupled){disconnect();pause(true)}
+   // Retain the pilot's clock and a running burn while plotting.
+   openSystems(undefined)
+   if(plans){liftKey.current=0;held.current.delete('KeyI');held.current.delete('KeyK')}
    c.view=next;c.local=detail;c.planning=plans
    setView(next);expand(detail)
    if(b==='cockpit'||detail){setCam('pilot');c.cam='pilot'}
@@ -214,15 +325,17 @@ function App(){
    if(!plans)return
    const n=c.program?.node
    const existing=n?.scope===scope?n:drafts.current[scope]
-   const node=existing??(detail&&latest.current?pathNode(suggestion(latest.current)):emptyNode(epoch(),detail,latest.current))
+   const node=existing??defaultPlan(detail)
    if(node.path)selectPoint(i=>Math.min(i,node.path!.points.length-1))
    chooseSpec(node)
    predict(p=>p?.maneuver?.scope===scope?p:undefined)
-   if(!detail)worker.current?.send({kind:'pilot',axes:zero,assist:c.assist,dt:0,throttle:0,samples:true})
+   if(!detail&&latest.current&&reference(latest.current)!=='surface')
+     worker.current?.send({kind:'pilot',axes:zero,assist:c.assist,dt:0,throttle:0,samples:true})
  }
  function switchView(next:View,detail=false,level?:number){
-   pane(null);signal(null)
+   openSystems(undefined);pane(null);signal(null)
    if(next==='hangar'||next==='entry'){
+     if(control.current.coupled){disconnect();pause(true)}
      release();expand(false);setView(next);setCam('track')
      if(next==='hangar')edit(setup)
      invalidate()
@@ -236,20 +349,37 @@ function App(){
    ui.current?.navigate(dest)
  }
  function dismiss(){
+   if(checking.current!==undefined){abandonCheck();return}
    if(hide){cinema(false);return}
+   if(systemsPage){openSystems(undefined);return}
    if(panel){pane(null);return}
    if(planning||!flight){switchView('flight');return}
-   if(program||manual||steering||localDraft){cancel();return}
+   if(coupled||program||manual||steering||localDraft){cancel();return}
    popup('options')
  }
  function commit(automatic:boolean){
-   const n=forecast?.maneuver
-   if(!fresh||!n?.enough||!latest.current||stopped(latest.current))return
+   const live=latest.current
+   if(!live||stopped(live))return
+   if(automatic&&control.current.local&&control.current.spec.path){
+     if(checking.current!==undefined){abandonCheck();return}
+     if(!fresh||worker.current?.busy()||!forecast?.maneuver?.course||!canStart(live,forecast.maneuver.course)){
+       invalidate()
+       checking.current=revision.current
+       markCheck(true)
+       return
+     }
+   }
+   if(fresh&&forecast)dispatchPlan(forecast,automatic)
+ }
+ function dispatchPlan(trial:Forecast,automatic:boolean){
+   const n=trial.maneuver
+   if(!n?.enough||!latest.current||stopped(latest.current)||trial.revision!==revision.current)return
+   if(automatic&&n.scope==='orbit'&&n.slew_s!==undefined&&(n.slew_s===null||n.at-epoch()+1e-7<n.slew_s))return
    if(n.path?(!n.course||!automatic||!control.current.spec.path||!canStart(latest.current,n.course)):mag(n.dv)===0||n.at<=epoch())return
    disarm()
    const pending=loadProgram(n,automatic,latest.current)
    if(n.scope==='local'){
-     setRoute(forecast)
+     setRoute(trial)
      previewLocal(undefined);control.current.localDraft=undefined
      delete drafts.current.local
    }else delete drafts.current.orbit
@@ -260,20 +390,21 @@ function App(){
    if(automatic){sas(true);pause(false)}
    sound.current?.cue('lock')
  }
- function engage(){
+ function engage(source:'Space'|'EngineSwitch'|'EngineButton'){
    if(hit||!fuel||!ready)return
    takeControl()
    // An early manual burn abandons the scheduled guidance, never delays a
    // pilot command until the computer thinks it should take effect.
    if(program&&program.node.at>epoch()+.01)cancel()
    if(!throttle)adjust(65)
-   pause(false);fire(true);if(rate>10)speed(1)
+   held.current.add(source);firing();pause(false);if(rate>10)speed(1)
  }
  function changeRate(dir:number){
    const i=clamp(rates.indexOf(actualRate)+dir,0,rates.length-1)
    speed(rates[i]);pause(false)
  }
  function togglePoint(){
+   if(control.current.coupled)disconnect()
    if(!target||hit)return
    if(program?.automatic){cancel();return}
    point(!steering);sas(true);pause(false)
@@ -297,12 +428,12 @@ function App(){
    if(code.startsWith('Shift')||code.startsWith('Control')){
     takeControl();adjust(v=>clamp(v+(code.startsWith('Shift')?2:-2),0,100));lastEvent.current=performance.now()
    }
+   if(code==='Space'){engage('Space');return}
    held.current.add(code)
-   if(code==='Space')engage()
  }
  function up(code:string){
    held.current.delete(code)
-   if(code==='Space')stop()
+   if(code==='Space'||code==='EngineButton'||code==='EngineSwitch')firing()
  }
  function throttleAt(e:PointerEvent<HTMLElement>){
   if(e.type!=='pointerdown'&&!e.currentTarget.hasPointerCapture(e.pointerId))return
@@ -326,8 +457,9 @@ function App(){
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
    const paint=instrument(ball.current!)
+   const frameLoads=airframe()
    sound.current=cabin()
-   const freeze=()=>{pause(true);release();sound.current?.update(0)}
+   const freeze=()=>{abandonCheck();pause(true);release();sound.current?.reset()}
    const hidden=()=>{if(document.hidden)freeze()}
    const onFull=()=>full(!!document.fullscreenElement)
    document.addEventListener('visibilitychange',hidden)
@@ -335,10 +467,15 @@ function App(){
    window.addEventListener('blur',freeze)
    try{
     trials.current=simulator(reply=>{
-     if(reply.kind==='error'){confirm(false);if(control.current.planning)signal('fault');return}
+     if(reply.kind==='error'){abandonCheck();confirm(false);if(control.current.planning)signal('fault');return}
      if(reply.kind==='forecast'&&reply.revision===revision.current){
         if(reply.maneuver?.scope==='local')setRoute(reply)
         predict(reply);confirm(control.current.planning)
+        if(checking.current===reply.revision&&checking.current!==undefined){
+           abandonCheck()
+           if(control.current.local&&reply.maneuver?.course&&reply.maneuver.enough)dispatchPlan(reply,true)
+           else sound.current?.cue('warning')
+        }
      }
     })
     worker.current=simulator(reply=>{
@@ -348,7 +485,17 @@ function App(){
      const prior=restarting.current?undefined:latest.current
      restarting.current=false
      latest.current=s;ui.current?.observe(s)
-     if(!prior){lastSample=elapsed(s);invalidate();step=0}
+     const previous=monitor.current(),nextAlerts=monitor.sample(s)
+     if(previous!==nextAlerts)announce(nextAlerts)
+     if(s.systems&&requested.current){
+       const desired=requested.current
+       if((Object.keys(desired) as (keyof Switches)[]).every(k=>desired[k]===s.systems!.switches[k]))requested.current=undefined
+     }
+     if(prior&&prior.setup.stand!==s.setup.stand){
+       configure(s.setup);edit(s.setup);setTick(s)
+       history.replaceState(history.state,'',flightAddress(location.href,s.setup))
+     }
+     if(!prior){frameLoads.reset();lastSample=elapsed(s);invalidate();step=0}
      if(opening){
        opening=false
        if(firstView!=='ship'){
@@ -357,7 +504,7 @@ function App(){
        }
      }
      if(s.complete&&!prior?.complete&&!stopped(s)){signal('goal');sound.current?.cue('success')}
-     if(stopped(s)||s.craft.state.fuel_kg<=0){
+     if(stopped(s)||s.craft.state.fuel_kg<=0&&(prior?.craft.state.fuel_kg??0)>0){
        if(!stopped(prior)&&stopped(s))sound.current?.cue(s.air?.landed?'success':'warning')
        cancel()
        if(stopped(s)){
@@ -372,6 +519,10 @@ function App(){
          cancel();speed(1);signal('missed');sound.current?.cue('warning')
        }else if(next!==c.program){
          if(mag(next.left)>mag(c.program.left)+.000001&&mag(next.left)<.5)stop()
+         if(next.node.course!==c.program.node.course&&next.node.path){
+           if(c.local)chooseSpec(next.node)
+           selectPoint(0)
+         }
          c.program=next;arm(next)
        }
      }
@@ -387,16 +538,33 @@ function App(){
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
      if(!sim||!live||restarting.current)return
      const active=c.active&&!stopped(live)
+     sound.current?.warn(active?sounding(monitor.current()):undefined)
      const jets=active?live.pose.jets:zero,ambient=airAt(live)
      const delivered=active?live.craft.thrust_n/200000:0
      sound.current?.update(delivered,jets,active&&ambient?clamp(ambient.heat_w/16000000):0)
+     serviceFrame(live,dt,c.view==='flight'&&!document.hidden)
+     const inCabin=c.cam==='pilot'&&c.view==='flight'
+     const shake=frameLoads.sample(live,active,inCabin,dt)
+     ui.current?.vibration(shake)
+     sound.current?.frame(live,active,inCabin,access(live,dockTime(live)),shake)
      const stamp=performance.now(),time=elapsed(live)
-     const gauge=c.program?.node.course?delivered:c.throttle
+     const gauge=c.coupled||c.program?.node.course?delivered:c.throttle
      if(c.view==='flight'&&(stamp-dialTime>=34||lastPower!==gauge)){
        paint(live,gauge,ambient?'surface':'orbit',guide(live,c.program))
        lastPower=gauge;dialTime=stamp
      }
-     if(predictor&&!predictor.busy()&&(c.view==='flight'||c.view==='map')&&!stopped(live)&&stamp>=due.current&&
+     if(checking.current!==undefined){
+       step=0
+       if(!c.local||!c.spec.path||stopped(live)||!predictor||checking.current!==revision.current){abandonCheck();return}
+       if(!sim.busy()&&!predictor.busy()){
+         predictor.send({kind:'plan',snapshot:live,spec:{...c.spec,assist:c.assist},revision:checking.current})
+       }
+       return
+     }
+     // The orbital solver cannot start a burn in the atmosphere. The
+     // surface map supplies bearings without scheduling any burn trials.
+     const orbital=c.view==='map'&&reference(live)!=='surface'
+     if(predictor&&!predictor.busy()&&(c.view==='flight'||orbital)&&!stopped(live)&&stamp>=due.current&&
        !(c.program?.node.course&&(c.local||c.view==='flight'))){
        // A separate worker means a costly closest-pass forecast cannot
        // stall a burn. Keep the last image until another revision is ready.
@@ -420,8 +588,22 @@ function App(){
      }
      step=Math.min(.20,step+dt)
      if(sim.busy()||step<1/105)return
-     const samples=c.view==='map'&&Math.abs(time-lastSample)>=.48
-     const pulse=nextPulse(live,c,step,readAxes(keys,stick.current),samples)
+     const samples=orbital&&Math.abs(time-lastSample)>=.48
+     const input=readAxes(keys,stick.current)
+     if(c.coupled){
+       const command=!c.manual&&!mag(input)&&finalApproach(live,step)
+       if(command){
+         if(sim.send(command))step=0
+         return
+       }
+       disconnect()
+       if(!c.manual&&!mag(input)){pause(true);signal('lost');sound.current?.cue('warning');step=0;return}
+     }
+     const pulse=nextPulse(live,c,step,input,samples)
+     const vertical=liftKey.current||Number(keys.has('KeyI'))-Number(keys.has('KeyK'))
+     if(vertical&&live.systems?.active&&!c.planning&&!pulse.request.instruments?.inhibit){
+       pulse.request.instruments={...pulse.request.instruments,vertical}
+     }
      if(samples)lastSample=time
      if(pulse.missed){
        cancel();speed(1);signal('missed');sound.current?.cue('warning')
@@ -450,9 +632,9 @@ function App(){
   const cue=planned&&aim&&mag(aim)>0&&(!program?planned.path?pathPlot?.current:pending?.at===planned.at:true)?{
     trial,aim,started:!!program?.started,local:planned.scope==='local',draft:!program,at:planned.at??pending?.at??0
   }:undefined
-  ui.current?.control({view,local,pathPlot,camera:cam,power,throttle:program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue})
+  ui.current?.control({view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue})
   if(!active&&latest.current&&!restarting.current)setTick(latest.current)
- },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint])
+ },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin])
  useEffect(()=>{due.current=0},[active,program?.node,assist])
  useEffect(()=>{
   if(!notice)return
@@ -462,13 +644,17 @@ function App(){
  useEffect(()=>{
   const handler=(e:KeyboardEvent)=>{
    if(e.metaKey||e.altKey||e.isComposing)return
+   if(e.key!=='Escape'&&e.target instanceof HTMLElement&&
+      (e.target.isContentEditable||e.target.matches('textarea, select, input:not([type=range])')))return
    if(e.code==='Space'&&!(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')))e.preventDefault()
    if(e.repeat)return
+   if(panel==='ports')return
    if(e.key==='Escape'){dismiss();return}
    if(e.ctrlKey&&!e.code.startsWith('Control'))return
    if(e.target instanceof HTMLInputElement&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.code))return
    if(e.code==='Space'&&e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')&&!held.current.has('Space'))return
    unlock()
+   if(e.code==='KeyY'&&alerts.length){silence();return}
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
    if(panel==='missions')return
@@ -480,17 +666,28 @@ function App(){
    if(planning&&(e.code==='Backspace'||e.code==='Delete')){
      if(e.target instanceof HTMLInputElement)return
      e.preventDefault()
+     if(surfaceMap){placePin(undefined);return}
      if(local&&spec.path&&spec.path.points.length>1){
        const points=spec.path.points.filter((_,i)=>i!==waypoint)
        selectPoint(Math.min(waypoint,points.length-1))
        editPlan(pathNode({...spec.path,points}))
-     }else editPlan(emptyNode(epoch(),local,latest.current))
+     }else resetPlan()
      return
    }
    if((!flight&&!map)||hit)return
-   if(planning&&e.code.startsWith('Shift')&&document.querySelector('#node button:active,#maneuver-path :is(:active,:focus-visible)'))return
+   if(planning&&(e.code.startsWith('Shift')||e.code.startsWith('Control')))return
    if([...axes,'Space','ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
     down(e.code);return
+   }
+   if(!planning&&tick?.systems){
+     const s=requested.current??tick.systems.switches
+     if(e.code==='KeyI'||e.code==='KeyK'){
+       if(tick.systems.active){takeControl();speed(1);pause(false);held.current.add(e.code)}
+       return
+     }
+     const key=({KeyN:'rcs',KeyG:'down',KeyB:'brake',KeyL:'lights'} as const)[e.code as 'KeyN'|'KeyB'|'KeyG'|'KeyL']
+     if(key){changeSystems({[key]:!s[key]});return}
+     if(e.code==='KeyJ'){changeSystems({mode:s.mode==='on'||s.mode==='auto'&&tick.systems.active?'off':'on'});return}
    }
    switch(e.code){
     case 'KeyZ':takeControl();adjust(100);break
@@ -498,10 +695,10 @@ function App(){
     case 'KeyT':takeControl();sas(!assist);point(false);break
     case 'KeyC':if(!planning)nextCamera();break
     case 'KeyR':if(!planning)togglePoint();break
-    case 'KeyP':stop();pause(!paused);break
+    case 'KeyP':abandonCheck();stop();pause(!paused);break
     case 'Comma':changeRate(-1);break
     case 'Period':changeRate(1);break
-    case 'Enter':if(!(e.target instanceof HTMLButtonElement)&&!planning){if(manual)stop();else engage()}break
+    case 'Enter':if(!(e.target instanceof HTMLButtonElement)&&!planning)switchBurn();break
    }
   }
   const release=(e:KeyboardEvent)=>up(e.code)
@@ -514,12 +711,22 @@ function App(){
  const issued=program?.automatic
  return <main className={['sandbox',view,hide?'cinema':'',panel?'overlay':'',local?'local':'',cam==='pilot'?'seated':'',air?'inside-air':''].join(' ')}
    data-view={local?'local':view} data-maneuver={program?.node.scope==='local'?program.started?'active':'pending':localDraft?'draft':'none'} data-status={status} data-camera={cam} data-mission={mission} data-seed={setup.seed} data-pod={yard?draft.pod:setup.pod} data-clock={t.toFixed(5)} data-fuel={fuel.toFixed(6)}
+   data-flight={tick?.systems?.active?'active':tick?.systems?.switches.mode} data-gear={tick?.systems?.gear.toFixed(4)}
+   data-brake={tick?.systems?.switches.brake} data-jets={tick?.systems?.switches.rcs} data-hold={tick?.systems?.switches.hold}
+   data-lit={tick?.systems?.switches.lights} data-lift={tick?.actuators?.ventral.toFixed(5)} data-latched={latched}
+   data-stand={setup.stand} data-approach={coupled?'coupled':'free'}
    data-rcs={tick?.pose.rcs_kg.toFixed(5)} data-attitude={tick?.pose.attitude_xyzw.map(v=>v.toFixed(6)).join(',')}
-   data-alignment={offset.toFixed(4)} data-temperature={air?.thermal.skin_k.toFixed(3)} data-throttle={throttle} data-burn={power} data-clearance={clearance.toFixed(3)} data-remaining={remaining.toFixed(6)}
+   data-alignment={offset.toFixed(4)} data-temperature={air?.thermal.skin_k.toFixed(3)} data-throttle={coupled?Math.round(power*100):throttle} data-burn={power} data-clearance={clearance.toFixed(3)} data-remaining={remaining.toFixed(6)}
    data-program={program?issued?'auto':'manual':'none'} data-path={course?'active':spec.path?'path':'impulse'} data-epoch={spec.at} data-rate={actualRate} data-dv={spec.dv.join(',')}
    onPointerDownCapture={e=>{unlock();if((e.target as Element).closest('button'))sound.current?.click()}}
    onClickCapture={e=>{if(e.detail>0)(e.target as HTMLElement).closest('button')?.blur()}}>
-  <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1}/>
+  <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
+    e.preventDefault()
+    if(flying&&!hit&&!panel&&tick?.systems){
+      const part=ui.current?.partAt(e.clientX,e.clientY)
+      openSystems(part?{part,x:e.clientX,y:e.clientY}:undefined)
+    }
+  }}/>
   <div className="shade"/>
   <div className="hud">
    <canvas id="plot" aria-hidden/>
@@ -538,13 +745,20 @@ function App(){
       <svg viewBox="0 0 32 32" width="28" height="28" fill="none"><path stroke="currentColor" strokeWidth="1.5" d="m16 2 12 26-12-7-12 7z M16 10v11"/><path fill="currentColor" d="m16 24 2.8 2-2.8 5-2.8-5z"/></svg><ChevronDown/>
     </button>
     {(flight||map)&&<div className="time">
-      <Key label={paused?'Resume flight':'Pause flight'} onClick={()=>{stop();pause(!paused)}} disabled={hit}>{paused?<Play fill="currentColor"/>:<Pause fill="currentColor"/>}</Key>
+      <Key label={paused?'Resume flight':'Pause flight'} onClick={()=>{abandonCheck();stop();pause(!paused)}} disabled={hit}>{paused?<Play fill="currentColor"/>:<Pause fill="currentColor"/>}</Key>
       <time>{clock(t)}</time>
       <Key label="Slow down" disabled={actualRate===rates[0]||hit} onClick={()=>changeRate(-1)}><ChevronLeft/></Key>
       <b data-fast={actualRate>1}>{actualRate}×</b>
       <Key label="Speed up" disabled={actualRate===rates.at(-1)||hit} onClick={()=>changeRate(1)}><ChevronRight/></Key>
     </div>}
    </div>
+   {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout tick={tick} alerts={alerts} local={local} silence={silence}/>}
+   {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
+      center={position=>ui.current?.plot.center(position)} clear={()=>placePin(undefined)}/>}
+   {flying&&<Arrivals setup={setup} tick={tick} open={panel==='ports'} automatic={coupled}
+     toggle={()=>popup('ports')} start={reset} land={autoLand} request={clearanceTo}/>}
+   {flying&&tick?.systems&&!panel&&!hit&&<FlightSystems t={tick} stopped={hit} open={systemsPage} setOpen={openSystems}
+     change={changeSystems} vertical={changeLift} latched={latched} toggle={switchBurn}/>}
    <div className="instruments">
     {!flying&&<Key label="Flight" onClick={()=>switchView('flight')}><Plane/></Key>}
     {!map&&<Key label="Orbit" onClick={()=>switchView('map')}><Orbit/></Key>}
@@ -571,11 +785,11 @@ function App(){
      <canvas id="radar" aria-label={local?'Local trajectories':'Local object map'}/>
      {!local&&<button aria-label="Plan Maneuver" onClick={()=>switchView('flight',true)}/>}
    </div>
-   <NodeHandles value={spec} change={editPlan} epoch={epoch} near={!!tick&&reference(tick)==='station'} screen={()=>local?ui.current?.radar:ui.current?.plot}/>
+   <div id="node" hidden>{map&&!surfaceMap&&spec.scope==='orbit'&&<OrbitGrips value={spec} change={editPlan} epoch={epoch} screen={()=>ui.current?.plot}/>}</div>
    <div className="sphere">
      <canvas id="globe" ref={ball} aria-label="Attitude indicator"/>
      <div className="speed">{pretty(velocity,air&&velocity<300?1:0)}<em>m/s</em></div>
-     <div role="slider" aria-label="Throttle" aria-valuemin={0} aria-valuemax={100} aria-valuenow={throttle} tabIndex={0} className="throttle" onPointerDown={throttleAt} onPointerMove={throttleAt}
+     <div role="slider" aria-label="Throttle" aria-valuemin={0} aria-valuemax={100} aria-valuenow={coupled?Math.round(power*100):throttle} tabIndex={0} className="throttle" onPointerDown={throttleAt} onPointerMove={throttleAt}
        onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();takeControl();adjust(v=>clamp(v+(e.key==='ArrowUp'?1:-1),0,100))}}}/>
      <div role="application" aria-label="Attitude stick" className="stick" onPointerDown={steerAt} onPointerMove={steerAt}
       onPointerUp={()=>stick.current=zero} onLostPointerCapture={()=>stick.current=zero} onPointerCancel={()=>stick.current=zero} onContextMenu={e=>e.preventDefault()}/>
@@ -584,9 +798,9 @@ function App(){
      <span className="delta">Δv <b>{pretty(craft?.delta_v_m_s??0)}</b> <em>m/s</em></span>
      <div className="switches">
       <button className={'valve'+(power?' live':'')} aria-label="Main engine" aria-pressed={!!power}
-       onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);engage()}}
-       onLostPointerCapture={stop} onPointerUp={stop} onPointerCancel={stop}
-       onClick={e=>{if(!e.detail){if(manual)stop();else engage()}}} disabled={hit||!fuel||!tick?.hardware?.thrust_fraction}><Flame/></button>
+       onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);engage('EngineButton')}}
+       onLostPointerCapture={()=>up('EngineButton')} onPointerUp={()=>up('EngineButton')} onPointerCancel={()=>up('EngineButton')}
+       onClick={e=>{if(!e.detail)switchBurn()}} disabled={hit||!fuel||!tick?.hardware?.thrust_fraction}><Flame/></button>
       <Key className="assist" label="Stabilization" active={assist} onClick={()=>{takeControl();sas(!assist)}}><LocateFixed/></Key>
       {target&&!issued&&<Key className="align" label="Align with cue" active={steering} onClick={togglePoint}><Compass/></Key>}
      </div>
@@ -597,12 +811,13 @@ function App(){
     <span className={offset>.32?'caution':''}>{pretty(offset,1)}°</span>
     <Key label="Cancel maneuver" onClick={cancel}><X/></Key>
    </div>}
-   {planning&&tick&&!hit&&<Guard key={spec.path?'path':'burn'} failed={()=>{editPlan(emptyNode(epoch(),local,latest.current));signal('fault')}}>{local&&spec.path?<Editor path={spec.path} tick={tick} focus={waypoint} select={selectPoint}
+   {local&&tick&&!hit&&<ScannerTools chart={()=>ui.current?.radar.chart()} tick={tick} path={spec.path}/>}
+   {planning&&tick&&!hit&&<Guard key={spec.path?'path':'burn'} failed={()=>{resetPlan();signal('fault')}}>{local&&spec.path?<Editor path={spec.path} tick={tick} focus={waypoint} select={selectPoint}
      chart={()=>ui.current?.radar.chart()} update={editPlan} forecast={course?route:forecast} current={!!course||fresh&&!!forecast?.maneuver?.course&&canStart(tick,forecast.maneuver.course)}
-     engaged={!!course} execute={()=>commit(true)} reset={()=>editPlan(emptyNode(epoch(),true,latest.current))}
+     live={active} checking={checkingNow} matched={fresh&&forecast?.revision===revision.current} engaged={!!course} execute={()=>commit(true)} reset={resetPlan}
      close={()=>switchView('flight',false,stops.cockpit)}/>:
-     <Planner value={spec} change={editPlan} tick={tick} preview={forecast} fresh={fresh}
-       commit={commit} path={()=>{selectPoint(0);editPlan(pathNode(suggestion(latest.current!)))}} reset={()=>editPlan(emptyNode(epoch(),local,latest.current))} close={()=>switchView('flight')}/>}</Guard>}
+     <>{map&&!surfaceMap&&<OrbitalEditor look={which=>ui.current?.plot.look(which)} value={spec} change={editPlan} tick={tick} preview={forecast} fresh={fresh}
+       commit={commit} reset={resetPlan} close={()=>switchView('flight')}/>}</>}</Guard>}
    {yard&&<Workshop value={draft} edit={edit} launch={()=>reset(draft)}><HullEditor value={draft.hull} change={hull=>edit({...draft,hull})}/></Workshop>}
    {study&&<EntryLab present={f=>ui.current?.entry(f)} exportFile={s=>output(s,'entry-study')} fly={()=>reset(nextSetup(setup,'entry'))}/>}
    {hit&&tick&&flight&&<Result t={tick} restart={()=>reset()} restore={saved?restore:undefined}/>}

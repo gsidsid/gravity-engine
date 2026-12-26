@@ -1,0 +1,7 @@
+Gravity Engine flight effects
+
+Original effects generated with OpenAI Sound for Gravity Engine.
+Source reels cover aircraft airflow, weather, surface contact, heavy
+machinery, impact and mechanical fittings. Edited into looping beds
+and timed one-shots for the flight sandbox. See scripts/field-audio
+for the mix notes and encoding workflow.

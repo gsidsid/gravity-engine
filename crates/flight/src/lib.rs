@@ -1,10 +1,14 @@
 //! Optional finite-flight capability. No accounts, transport, origin story or storage.
 //! Time advances through the caller's chronological boundaries. Passive queries never
 //! modify the conic anchor, even when many observers sample it at different rates.
-use gravity_dynamics::{Body, PointMass, Thrust, coast, integrate};
+use gravity_dynamics::{
+    Body, Thrust,
+    attractor::{Attractor, Round, Since},
+    coast, integrate,
+};
 use gravity_networks::{Demand, Link, Network, Port};
 use gravity_runtime::Id;
-use nalgebra::Vector3;
+use nalgebra::{Rotation3, Vector3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -106,6 +110,14 @@ pub struct Vehicle {
     plans: VecDeque<Plan>,
     active: Option<Active>,
     manual: Option<Power>,
+}
+
+/// Who works out the motion of one interval.
+#[derive(Clone, Copy)]
+enum Way<'a> {
+    Conic,
+    Around(&'a dyn Attractor),
+    Solved(Body),
 }
 
 pub fn identifier(s: &str) -> bool {
@@ -515,7 +527,31 @@ impl Vehicle {
     }
     /// Perform preceding work only. Structural effects and cancellations run before start_due.
     pub fn arrive(&mut self, at: i64, records: &mut Vec<Record>) -> Result<(), String> {
-        self.restoring(records, |v, records| v.arrive_from(at, None, records))
+        self.restoring(records, |v, records| v.arrive_from(at, Way::Conic, records))
+    }
+    /// [`arrive`](Self::arrive) under any attractor with this vehicle's gravitational
+    /// parameter. The anchor moves to `at` each time, so `state` stays right without
+    /// knowing the field. Stay with one of the two calls through a coast.
+    pub fn arrive_in(
+        &mut self,
+        at: i64,
+        primary: &dyn Attractor,
+        records: &mut Vec<Record>,
+    ) -> Result<(), String> {
+        self.fits(primary)?;
+        self.restoring(records, |v, records| {
+            v.arrive_from(at, Way::Around(primary), records)
+        })
+    }
+    /// Whether the attractor may take this vehicle over from here.
+    pub fn fits(&self, primary: &dyn Attractor) -> Result<(), String> {
+        if primary.mu_m3_s2() != self.mu_m3_s2 {
+            return Err("attractor and vehicle disagree on gravity".into());
+        }
+        if self.anchor_us != self.now {
+            return Err("coast already under way on a two-body arc".into());
+        }
+        Ok(())
     }
     /// Consume an already resolved interval from an alternative motion provider.
     /// Pose and mass must refer to precisely the same post-consumption boundary.
@@ -537,12 +573,14 @@ impl Vehicle {
         {
             return Err("invalid solved motion or inconsistent wet mass".into());
         }
-        self.restoring(records, |v, records| v.arrive_from(at, Some(body), records))
+        self.restoring(records, |v, records| {
+            v.arrive_from(at, Way::Solved(body), records)
+        })
     }
     fn arrive_from(
         &mut self,
         at: i64,
-        solved: Option<Body>,
+        way: Way<'_>,
         records: &mut Vec<Record>,
     ) -> Result<(), String> {
         if at <= self.now || at != self.next_boundary(at) {
@@ -555,7 +593,18 @@ impl Vehicle {
             let amount = delivered + self.residual as u128;
             let debit = (amount / DENOMINATOR) as u64;
             let mut body = self.anchor;
-            if solved.is_none() {
+            if let Way::Solved(end) = way {
+                body = end;
+            } else {
+                let round = Round {
+                    mu_m3_s2: self.mu_m3_s2,
+                    radius_m: 0.,
+                    omega_rad_s: Vector::zeros(),
+                };
+                let primary = match way {
+                    Way::Around(primary) => primary,
+                    _ => &round,
+                };
                 let dt = delivered as f64 / rate as f64 / 1e6;
                 let thrust = Thrust {
                     force_n: power.axis.normalize()
@@ -563,12 +612,12 @@ impl Vehicle {
                         * (rate as f64 / 1e12),
                     exhaust_m_s: self.engine.exhaust_m_s,
                 };
-                body = integrate(body, &PointMass(self.mu_m3_s2), dt, Some(thrust), 60)?;
+                body = primary.burn(self.now, body, dt, thrust, 60)?;
                 // Depletion can fall inside the last microsecond. Never invent the missing fraction.
                 if delivered < rate * us as u128 {
                     body = integrate(
                         body,
-                        &PointMass(self.mu_m3_s2),
+                        &Since(primary, self.now + (dt * 1e6) as i64),
                         us as f64 / 1e6 - dt,
                         None,
                         60,
@@ -600,7 +649,15 @@ impl Vehicle {
             self.anchor = body;
             self.anchor_us = at;
         }
-        if let Some(mut body) = solved {
+        // Every other way was finished with the burn above.
+        let end = match way {
+            Way::Solved(body) => Some(body),
+            Way::Around(primary) if self.anchor_us < at => {
+                Some(primary.coast(self.now, self.anchor, us as f64 / 1e6)?)
+            }
+            _ => None,
+        };
+        if let Some(mut body) = end {
             body.mass_kg = self.mass_kg();
             self.anchor = body;
             self.anchor_us = at;
@@ -686,9 +743,21 @@ impl Vehicle {
     /// Fly to the target through every boundary on the way. If a counter runs out, the
     /// whole call is undone, including boundaries it had already passed.
     pub fn advance(&mut self, target: i64, records: &mut Vec<Record>) -> Result<(), String> {
-        self.restoring(records, |v, records| v.fly(target, records))
+        self.restoring(records, |v, records| v.fly(target, Way::Conic, records))
     }
-    fn fly(&mut self, target: i64, records: &mut Vec<Record>) -> Result<(), String> {
+    /// [`advance`](Self::advance) under an attractor, as in [`arrive_in`](Self::arrive_in).
+    pub fn advance_in(
+        &mut self,
+        target: i64,
+        primary: &dyn Attractor,
+        records: &mut Vec<Record>,
+    ) -> Result<(), String> {
+        self.fits(primary)?;
+        self.restoring(records, |v, records| {
+            v.fly(target, Way::Around(primary), records)
+        })
+    }
+    fn fly(&mut self, target: i64, way: Way<'_>, records: &mut Vec<Record>) -> Result<(), String> {
         if target
             .checked_sub(self.now)
             .is_none_or(|d| !(0..=MAX_US).contains(&d))
@@ -698,7 +767,7 @@ impl Vehicle {
         let mut budget = 216_100u32;
         while self.now < target {
             budget = budget.checked_sub(1).ok_or("flight work budget")?;
-            self.arrive_from(self.next_boundary(target), None, records)?;
+            self.arrive_from(self.next_boundary(target), way, records)?;
             self.ignite(records)?;
         }
         Ok(())
@@ -735,8 +804,15 @@ impl Vehicle {
     /// Re-anchor after isotropic material loss. The caller owns the outgoing
     /// mass, momentum and heat account. No propellant is spent by this edit.
     pub fn shed_dry(&mut self, kg: f64) -> Result<(), String> {
-        let dry = self.dry_kg - kg;
-        if !(kg > 0. && dry < self.dry_kg && dry >= 1e-3) {
+        if kg.is_nan() || kg <= 0. {
+            return Err("invalid dry mass loss".into());
+        }
+        self.keep_dry(self.dry_kg - kg)
+    }
+    /// The same by the mass that is left. A small rest of a heavy craft keeps its own
+    /// digits this way, and not those of the difference.
+    pub fn keep_dry(&mut self, dry: f64) -> Result<(), String> {
+        if !(dry < self.dry_kg && dry >= 1e-3) {
             return Err("invalid dry mass loss".into());
         }
         let next_config = self
@@ -806,6 +882,31 @@ impl Vehicle {
         let mut next = self.clone();
         next.frame = frame.into();
         next.mu_m3_s2 = mu;
+        next.now = at_us;
+        next.set_motion(r_m, v_m_s)?;
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+    /// Go on under another clock. Everything the craft has planned keeps its distance in
+    /// time, and its direction as seen from the craft, which `turn` moved along with it.
+    pub fn change_clock(
+        &mut self,
+        at_us: i64,
+        turn: &Rotation3<f64>,
+        r_m: Vector,
+        v_m_s: Vector,
+    ) -> Result<(), String> {
+        let shift = at_us.checked_sub(self.now).ok_or("clock overflow")?;
+        let mut next = self.clone();
+        let burns = next.plans.iter_mut().flat_map(|p| p.legs.iter_mut());
+        for burn in burns.chain(next.active.as_mut().map(|a| &mut a.burn)) {
+            burn.start_us = burn.start_us.checked_add(shift).ok_or("clock overflow")?;
+            burn.power.axis = (turn * burn.power.axis).normalize();
+        }
+        if let Some(power) = &mut next.manual {
+            power.axis = (turn * power.axis).normalize();
+        }
         next.now = at_us;
         next.set_motion(r_m, v_m_s)?;
         next.validate()?;

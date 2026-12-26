@@ -59,6 +59,58 @@ export function coarsen(
   return { index: Uint32Array.from(out), source: Uint32Array.from(source) }
 }
 
+/** A lump for objects of a few pixels. Here only places are merged, across
+ * edges and materials alike. Of all triangles that fall together the largest
+ * one gives its paint, so every corner keeps the attributes of `source` and
+ * takes the position of `place`. A long, thin object keeps its thickness. */
+export function lump(
+  position: ArrayLike<number>,
+  normal: ArrayLike<number>,
+  index: ArrayLike<number>,
+  cell: number,
+): Soup & { place: Uint32Array } {
+  const at = (v: number, a: number) => position[v * 3 + a]
+  const cells = new Map<string, number>(),
+    of = new Int32Array(position.length / 3)
+  const low = [Infinity, Infinity, Infinity],
+    high = [-Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < position.length; i++) {
+    low[i % 3] = Math.min(low[i % 3], position[i])
+    high[i % 3] = Math.max(high[i % 3], position[i])
+  }
+  const middle = low.map((x, a) => (x + high[a]) / 2),
+    step = low.map((x, a) => Math.max(1e-6, Math.min(cell, 0.75 * (high[a] - x))))
+  const reach = (v: number) => Math.hypot(at(v, 0) - middle[0], at(v, 1) - middle[1], at(v, 2) - middle[2])
+  const corner: number[] = []
+  for (let v = 0; v < of.length; v++) {
+    const key = [0, 1, 2].map((a) => Math.round((at(v, a) - middle[a]) / step[a])).join()
+    let id = cells.get(key)
+    if (id === undefined) cells.set(key, (id = corner.push(v) - 1))
+    else if (reach(v) > reach(corner[id])) corner[id] = v
+    of[v] = id
+  }
+  const area = (p: number, q: number, r: number) => {
+    const u = [0, 1, 2].map((a) => at(q, a) - at(p, a)),
+      w = [0, 1, 2].map((a) => at(r, a) - at(p, a))
+    return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+  }
+  const kept = new Map<string, { t: number; size: number }>()
+  for (let t = 0; t < index.length; t += 3) {
+    const v = [index[t], index[t + 1], index[t + 2]],
+      c = v.map((i) => of[i])
+    if (c[0] === c[1] || c[1] === c[2] || c[2] === c[0]) continue
+    if (area(corner[c[0]], corner[c[1]], corner[c[2]]) < cell * cell * 1e-4) continue
+    const n = [0, 1, 2].map((a) => normal[v[0] * 3 + a]),
+      side = n.reduce((m, x, a) => (Math.abs(x) > Math.abs(n[m]) + 1e-4 ? a : m), 0)
+    const key = [...c].sort((x, y) => x - y).join() + (n[side] > 0 ? '+' : '-') + side
+    const size = area(v[0], v[1], v[2]),
+      old = kept.get(key)
+    if (!old || size > old.size) kept.set(key, { t, size })
+  }
+  const source = Uint32Array.from([...kept.values()].flatMap(({ t }) => [index[t], index[t + 1], index[t + 2]]))
+  return { index: Uint32Array.from(source.keys()), source, place: source.map((v) => corner[of[v]]) }
+}
+
 /** Vertex data of the merged soup, for every attribute of the original. */
 export function gather(data: ArrayLike<number>, size: number, source: Uint32Array) {
   const out = new Float32Array(source.length * size)

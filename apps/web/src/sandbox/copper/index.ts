@@ -1,5 +1,6 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { finish, type Slices } from '../view/slices'
+import { weighStations } from '../dispatch/scales'
 import type { Scene } from '@babylonjs/core/scene'
 import { Works } from '../port/kit'
 import { Yard } from '../port/fabrication'
@@ -24,6 +25,7 @@ function* planningTerminal(): Slices<PortPlan> {
   annex(yard)
   yield
   const routes = transit(yard)
+  weighStations(yard, routes, true)
   const outlets: Outlet[] = []
   for (const [x, z, , , h] of plates.receiver) outlets.push([x, h * 0.96, z, 2.4])
   for (const [x, z, , , h] of plates.furnace) outlets.push([x, h * 0.945, z, 1.59])
