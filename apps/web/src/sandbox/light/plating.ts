@@ -121,6 +121,8 @@ Plate platingAt(vec3 p,vec3 n,vec2 q,vec3 along,vec3 down,vec3 size,bool ceramic
       }
       vec2 off=s2*.5-g;
       float load=mix(harmTotal(harmAt(p+along*off.x+down*off.y,n)),worn,.08);
+      // A narrow strip is fixed to the sheet below and seldom outlasts it.
+      load+=.35*step(min(size.x,size.y),.3)*step(.3,load);
       float seed=wearHash(bay+number*5.3+17.);
       float loss=max(0.,(load-.36-.8*seed)/.2);
       vec2 turn=step(.5,vec2(wearHash(bay+number+41.),wearHash(bay+number+43.)));
@@ -141,13 +143,13 @@ Plate platingAt(vec3 p,vec3 n,vec2 q,vec3 along,vec3 down,vec3 size,bool ceramic
         float hole=rib.x<rib.y?abs(fract(r.y*2.)-.5)*unit.y*.5-.02:1.;
         bar*=smoothstep(-.004,.004,hole);
         // The skin shades what lies under it, most along its edge.
-        float shade=smoothstep(0.,.11,deep);
+        float shade=smoothstep(0.,.16,deep);
         float pipe=smoothstep(.36,.44,abs(fract(b.y*3.1+.25*wearNoise(vec2(b.x*.7,number)))-.5));
         vec3 back=mix(vec3(.052,.047,.036),vec3(.16,.15,.13),pipe*.7)*(.35+wearNoise(vec3(b*7.,seed*9.)));
         float lit=rib.x<.036?.75+.25*step(.5,fract(r.x)):.45+.55*smoothstep(.2,1.,rib.y/.019);
         vec3 frame=mix(vec3(.145,.15,.085),vec3(.2,.2,.19),smoothstep(.45,.7,wearNoise(vec3(r*2.3,seed))));
         frame*=lit*(.6+.6*wearNoise(vec3(r*9.,seed)))*(.35+.65*shade);
-        inside=mix(back*(.3+.7*shade),frame,bar)*(1.-.75*harm.soot);
+        inside=mix(back*(.12+.33*shade),frame*.8,bar)*(1.-.75*harm.soot);
       }else{
         float beside=loss>0.?exp(deep*(ceramic?5.:14.)):0.;
         if(ceramic){
@@ -218,7 +220,7 @@ Plate platingAt(vec3 p,vec3 n,vec2 q,vec3 along,vec3 down,vec3 size,bool ceramic
   float met=clamp(.75*n.x-.62*n.y+.12,0.,1.);
   float scorch=smoothstep(.12,.95,met+.55*(film-.5))*.42;
   scorch=max(scorch,fire*(.46+.95*(film-.35)+.3*(broad-.5)));
-  scorch=clamp(max(scorch,jet*(.8+.6*(film-.5)))+harm.soot*(.45+.9*mix(film,broad,.6)),0.,1.);
+  scorch=clamp(max(scorch,jet*(.8+.6*(film-.5)))+harm.soot*(.4+.9*mix(film,broad,.6))*(.62+.5*wearNoise(p*vec3(5.,31.,31.))+.5*(batch-.25)*(ceramic?1.:.4)),0.,1.);
   // First it yellows the paint, then the soot covers it.
   vec3 toast=c*mix(vec3(1.),vec3(.9,.76,.56),smoothstep(0.,.35,scorch));
   toast=mix(toast,vec3(.034,.031,.029),smoothstep(.22,1.,scorch)*.86);

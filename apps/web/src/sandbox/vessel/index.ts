@@ -128,7 +128,13 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
 
   let elapsed = 0,
     thrust = 0
-  function update(seconds: number, throttle: number, angles?: readonly number[], wounds?: Wounds, frame = 0) {
+  function update(
+    seconds: number,
+    throttle: number,
+    angles?: readonly number[],
+    wounds?: Wounds,
+    frame = 0,
+  ) {
     const dt = seconds - elapsed
     scars.update(frame, wounds)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
