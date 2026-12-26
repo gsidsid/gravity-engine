@@ -12,12 +12,15 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
+import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
+/** How far stones sink at most when the camera is far from the ship. */
+const deepest = fall(16_000)
 
 type Node = RubbleKey & {
   name: string
@@ -166,7 +169,7 @@ export function createBoulders(
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
     const bounds = new BoundingInfo(
-      new Vector3((n.x - 0.02) * n.size - 3, d.low, (n.z - 0.02) * n.size - 3),
+      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest, (n.z - 0.02) * n.size - 3),
       new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
     )
     n.meshes = materials.map((material) => {

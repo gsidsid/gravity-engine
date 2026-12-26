@@ -43,7 +43,15 @@ impl Impacts {
 
     /// Height that the impacts add or take at a place on the sphere, and how
     /// near it is to a rim (1) or a floor (-1).
-    pub(super) fn dig(&self, seed: u32, radius_m: f64, field: V, spacing: f64) -> (Grad, f64) {
+    /// `even` runs a floor into its wall without an edge.
+    pub(super) fn dig(
+        &self,
+        seed: u32,
+        radius_m: f64,
+        field: V,
+        spacing: f64,
+        even: bool,
+    ) -> (Grad, f64) {
         let mut out = Grad::default();
         let mut crest = 0.;
         for octave in 0..SIZES {
@@ -80,7 +88,8 @@ impl Impacts {
                 }
                 // Later impacts and creeping dust soften the old ones.
                 let young = 1. - part(20);
-                let (v, slope, rim) = self.profile(q.sqrt() / r, width, 0.2 + 0.8 * young * young);
+                let fresh = 0.2 + 0.8 * young * young;
+                let (v, slope, rim) = self.profile(q.sqrt() / r, width, fresh, even);
                 let far = q.sqrt().max(1e-6);
                 out.v += v * seen;
                 out.g = add(out.g, mul(d, slope / (r * far) * seen));
@@ -91,13 +100,23 @@ impl Impacts {
     }
 
     /// Height and its slope at `t` radii from the centre.
-    fn profile(&self, t: f64, width: f64, fresh: f64) -> (f64, f64, f64) {
+    fn profile(&self, t: f64, width: f64, fresh: f64, even: bool) -> (f64, f64, f64) {
         let depth = self.depth(width) * fresh;
         let rim = 0.21 * depth;
         // Share of the radius that is flat floor.
         let floor = 0.65 * (1. - (self.simple_m / width).min(1.).sqrt());
         let wall = (depth + rim) / (1. - floor * floor);
-        let bowl = if t > floor {
+        let bowl = if t > floor && even && floor > 0. {
+            // The same rim, but the slope starts at zero.
+            let up = t * t - floor * floor;
+            let foot = 0.3 * floor * floor;
+            let wall = wall * (1. + foot / (1. - floor * floor));
+            let k = 1. / (up + foot);
+            (
+                wall * up * up * k - depth,
+                2. * wall * t * up * (up + 2. * foot) * k * k,
+            )
+        } else if t > floor {
             (wall * (t * t - floor * floor) - depth, 2. * wall * t)
         } else {
             (-depth, 0.)

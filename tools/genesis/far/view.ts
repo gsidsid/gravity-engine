@@ -39,8 +39,9 @@ const key = root(5)
 
 // Ground: ridges around a valley, or a plain for rows of trees.
 const plain = query.get('scene') === 'row'
+const slope = Number(query.get('slope') ?? 0)
 const land = (x: number, z: number) => {
-  if (plain) return 0
+  if (plain) return slope * x + 0.25 * Math.sin(1.1 * x) * Math.sin(0.9 * z) * Math.min(1, 4 * slope)
   const r = Math.hypot(x, z)
   const rise = Math.min(1, Math.max(0, (r - 60) / 900))
   return 2.5 * fractal(key, x / 90, 0, z / 90, 3) + 330 * rise * rise * (0.55 + 0.9 * fractal(child(key, 3), x / 520, 0, z / 520, 4)) - 0.035 * z
@@ -127,6 +128,12 @@ function plant() {
 }
 const patches = plant()
 
+// Heights on a lattice of half a metre, for what stands on a slope.
+const lattice = 129
+const heights = new RawTexture(
+  Float32Array.from({ length: lattice * lattice }, (_, k) => land(((k % lattice) - 64) / 2, (Math.floor(k / lattice) - 64) / 2)),
+  lattice, lattice, Constants.TEXTUREFORMAT_R, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT,
+)
 const pixel = (data: number[]) => RawTexture.CreateRGBATexture(new Uint8Array(data), 1, 1, scene, false)
 const size = 2048,
   shade = new Uint8Array(size * size * 2)
@@ -177,9 +184,10 @@ function material(name: string, source: Source, attributes: string[]) {
   m.backFaceCulling = false
   const white = pixel([255, 255, 255, 255]),
     black = pixel([0, 0, 0, 0])
-  for (const s of ['exposure', 'heightfield', 'relief']) m.setTexture(s, white)
+  m.setTexture('heightfield', heights)
+  for (const s of ['exposure', 'relief']) m.setTexture(s, white)
   for (const s of ['crownLight', 'atlas', 'shoots', 'shadows']) m.setTexture(s, black)
-  m.setTexture('cover', cover).setFloat('extent', coverExtent).setVector4('bounds', new Vector4()).setFloat('nested', 0)
+  m.setTexture('cover', cover).setFloat('extent', coverExtent).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
   m.setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
   materials.push(m)
   return m
