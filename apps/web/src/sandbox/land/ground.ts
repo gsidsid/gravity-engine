@@ -275,7 +275,8 @@ void main(){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
-    float clear_=mix(.22,1.,smoothstep(.04,.42,dot(n,v)));
+    // At the feet of the viewer every block is large enough to be seen.
+    float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     level*=mix(1.,clear_,bare);
   }
