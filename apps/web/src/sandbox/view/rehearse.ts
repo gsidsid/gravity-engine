@@ -1,4 +1,6 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Slices } from './slices'
 
@@ -8,6 +10,17 @@ const speck = 1e-6
 /** Whether a mesh is drawn as copies, and none of them is in sight. */
 const idle = (mesh: Mesh) => !!mesh._thinInstanceDataStorage?.matrixBuffer && !mesh.hasThinInstances
 
+/** Gives such a mesh one copy, until the result is called. */
+function bringOne(mesh: Mesh) {
+  const still = mesh.doNotSyncBoundingInfo
+  mesh.doNotSyncBoundingInfo = true
+  mesh.forcedInstanceCount = 1
+  return () => {
+    mesh.forcedInstanceCount = 0
+    mesh.doNotSyncBoundingInfo = still
+  }
+}
+
 /** Babylon takes a mesh whose copies are all out of sight for a single one. Asked
  * whether that is ready, it prepares a second set of shaders, with which nothing
  * is ever drawn. For a port those were half of its largest shaders. */
@@ -15,61 +28,87 @@ export function askForCopies(mesh: Mesh) {
   const ask = mesh.isReady
   mesh.isReady = (whole?: boolean, copies?: boolean) => {
     if (!idle(mesh)) return ask.call(mesh, whole, copies)
-    const still = mesh.doNotSyncBoundingInfo
-    mesh.doNotSyncBoundingInfo = true
-    mesh.forcedInstanceCount = 1
+    const back = bringOne(mesh)
     try {
       return ask.call(mesh, whole, true)
     } finally {
-      mesh.forcedInstanceCount = 0
-      mesh.doNotSyncBoundingInfo = still
+      back()
     }
+  }
+}
+
+/** What a mesh is drawn with. Known once the mesh is ready. */
+const shadersOf = (mesh: Mesh) =>
+  mesh.subMeshes.map((part) => part.effect ?? mesh.material!.getEffect()).filter((effect) => !!effect)
+
+/** Makes a mesh that is out of sight one that is drawn, until the result is called. */
+function bringOut(mesh: Mesh, node: TransformNode) {
+  const back = idle(mesh) ? bringOne(mesh) : undefined,
+    asleep: Node[] = []
+  for (let on: Node | null = mesh; on && on !== node; on = on.parent)
+    if (!on.isEnabled(false)) {
+      on.setEnabled(true)
+      asleep.push(on)
+    }
+  return () => {
+    for (const on of asleep) on.setEnabled(false)
+    back?.()
   }
 }
 
 /** A graphics driver finishes a shader when something is first drawn with it.
  * Showing a whole port at once makes it do all of them in one frame. This draws
- * one hidden mesh of each kind as a speck, one in each frame, so that nothing is
- * new once the node is shown. Every `yield` must last until the next frame. */
+ * one hidden mesh for each shader as a speck, one in each frame, so that nothing
+ * is new once the node is shown. Every `yield` must last until the next frame. */
 export function* rehearse(node: TransformNode): Slices<void> {
   const scene = node.getScene()
-  const kinds = new Map<string, Mesh>()
-  const cast: Mesh[] = []
+  const known = new Set<Effect>()
+  const stars: Mesh[] = [],
+    cast: Mesh[] = []
   for (const mesh of node.getChildMeshes<Mesh>()) {
-    if (!mesh.isVisible || !mesh.material || !mesh.getTotalVertices()) continue
-    cast.push(mesh)
-    // Without a copy in sight it would be drawn as a single mesh, with other shaders.
-    if (idle(mesh)) continue
-    const kind = [
-      mesh.material.uniqueId,
-      mesh.geometry?.getVerticesDataKinds().sort(),
-      mesh.hasThinInstances,
-      mesh.hasInstances,
-      mesh.receiveShadows,
-    ].join()
-    if (!kinds.has(kind)) kinds.set(kind, mesh)
+    if (!mesh.material || !mesh.getTotalVertices()) continue
+    if (mesh.isVisible) cast.push(mesh)
+    // Some only cast shadows, and no camera ever sees them. One that can't be made
+    // a speck would be seen.
+    if (!mesh.layerMask || mesh.isWorldMatrixFrozen) continue
+    const fresh = shadersOf(mesh).filter((effect) => !known.has(effect))
+    if (!fresh.length) continue
+    for (const effect of fresh) known.add(effect)
+    stars.push(mesh)
   }
-  let on: Mesh | undefined,
-    always = false
+  let on: Mesh | undefined, back: (() => void) | undefined
   const enter = scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
-    if (!on) return
-    for (const mesh of cast) mesh.isVisible = mesh === on
-    always = on.alwaysSelectAsActiveMesh
-    on.alwaysSelectAsActiveMesh = true
+    if (!on || back) return
+    const star = on,
+      seen = star.isVisible,
+      always = star.alwaysSelectAsActiveMesh
+    for (const mesh of cast) mesh.isVisible = false
+    star.isVisible = star.alwaysSelectAsActiveMesh = true
+    const rest = bringOut(star, node)
     node.scaling.setAll(speck)
     node.setEnabled(true)
+    back = () => {
+      for (const mesh of cast) mesh.isVisible = true
+      star.isVisible = seen
+      star.alwaysSelectAsActiveMesh = always
+      rest()
+      node.scaling.setAll(1)
+      node.setEnabled(false)
+    }
   })
-  const leave = scene.onAfterActiveMeshesEvaluationObservable.add(() => {
-    if (!on) return
-    for (const mesh of cast) mesh.isVisible = true
-    on.alwaysSelectAsActiveMesh = always
-    node.scaling.setAll(1)
-    node.setEnabled(false)
-  })
+  // Only after the picture: whether a mesh can be seen, and how many copies it
+  // has, is asked again when it is drawn.
+  const after = () => {
+    back?.()
+    back = undefined
+  }
   try {
-    for (on of kinds.values()) yield
+    for (on of stars) {
+      yield
+      after()
+    }
   } finally {
+    after()
     scene.onBeforeActiveMeshesEvaluationObservable.remove(enter)
-    scene.onAfterActiveMeshesEvaluationObservable.remove(leave)
   }
 }

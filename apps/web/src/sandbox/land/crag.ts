@@ -33,6 +33,16 @@ vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
 mat2 turnOf(float e){float a=1.1*e;return mat2(cos(a),sin(a),-sin(a),cos(a));}
 vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
 
+// A flat picture of blocks turns into streaks where the eye skims over it: it
+// stays sharp across the line of sight and blurs along it. So the footprint of
+// a pixel is made round enough that both ways lose the same small blocks.
+void rounder(inout vec3 px,inout vec3 py){
+  float a=dot(px,px),b=dot(px,py),c=dot(py,py),t=.5*atan(2.*b,a-c+1e-12);
+  vec3 wide=px*cos(t)+py*sin(t),slim=py*cos(t)-px*sin(t);
+  px=wide;
+  py=slim*max(1.,.4*length(wide)/max(1e-6,length(slim)));
+}
+
 // The side of a rock face. f runs along it and up, b counts the beds.
 void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,mat2 t2,out vec4 low,out vec4 mid,out vec4 high){
   float s=pow(5.,-size);
@@ -44,6 +54,7 @@ void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,m
 }
 
 Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
+  rounder(px,py);
   // The finest tile covers about 360 pixels.
   float level=clamp(log(max(range,1.)*.33)*.62133,0.,4.2);
   float size=floor(level),part=level-size;
