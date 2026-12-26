@@ -275,7 +275,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      fixed:active?land?.root??ocean?.anchor:undefined,
      ready:standing&&(whole||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
- return {world,update,get sounding(){return sounding},get fleet(){
+ return {world,update,get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     conceal();workers.dispose()

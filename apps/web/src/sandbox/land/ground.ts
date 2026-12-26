@@ -1,4 +1,5 @@
 import { streets } from '../districts/streets'
+import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
@@ -43,6 +44,9 @@ export const fragmentSource =
   streets +
   palette +
   `
+#ifdef FORWARD_CHART
+${chartGLSL}
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
@@ -232,6 +236,19 @@ void main(){
 #ifdef FOREST_FLOOR
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
+#endif
+#ifdef FORWARD_CHART
+  // Draw the same plants at subpixel scales. The chart stores linear
+  // albedo. This forward path lights display colours, as for the blades.
+  if(chartAt.z>0. && rock<1. && snow<1. && scree<1.){
+    vec4 low=chartOf(p.xz);
+    float coverWeight=low.a*(1.-rock)*(1.-snow)*(1.-scree);
+    if(coverWeight>0.){
+      float clumps=(.62+.3*mid.z+.46*fine.z)*tufts(p.xz,max(length(px),length(py)));
+      ground=mix(ground,.75*sqrt(max(vec3(0.),low.rgb*clumps)),coverWeight);
+      strength*=1.-.6*coverWeight;
+    }
+  }
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
