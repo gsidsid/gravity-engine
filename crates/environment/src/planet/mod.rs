@@ -20,6 +20,7 @@ pub mod place;
 pub mod polar;
 mod road;
 pub mod rubble;
+pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
@@ -54,7 +55,7 @@ use road::Roadway;
 pub use road::{Network, Road};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
+pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;

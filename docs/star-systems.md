@@ -89,8 +89,10 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
 | Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton, bright cliffs on Dione. Each is a line of its own with two ends |
 | Dimples | A net of ridges around hollows, where the body is colder than 65 K and still warm inside. Large moons that run backwards were caught, which melted them not long ago: Triton |
-| Brightness | `albedo`, on ice. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
-| Bright lanes | Ice with an `activity` of 0.25 to 0.4: it was warm for a while and split. Lanes of ridges side by side cut the old dark land into pieces: Ganymede, Ariel, Miranda |
+| Brightness | `albedo`, on ice. If not given, it follows from heat inside, tides and the snow of a sister with geysers: Enceladus and its neighbours. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
+| Bright lanes | Ice kneaded by tides in a lock with a sister, but not enough to melt. Straight bands of ridges at all angles cut each other off and leave blocks of old dark land, on small bodies few and wide: Ganymede, Ariel, Miranda |
+| Giant crater | Small ice bodies with old ground. One impact nearly broke them: Mimas |
+| Crust | Airless rock. Over 950 K lava under black skin with glowing cracks, on the day side if it is locked. Below 400 K with strong tides sulfur: Io. Between 290 and 600 K with enough gravity, often rust around white basins of dried seas. Hot or active basalt, now and then carbon, else grey dust |
 | Plains of ice | Colder than 65 K with a trace of air, and quiet inside: nitrogen ice fills the low land: Pluto |
 | Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |

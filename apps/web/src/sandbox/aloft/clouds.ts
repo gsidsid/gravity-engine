@@ -12,7 +12,6 @@ export const cloudsAloft = `
 #define CREST 5.
 // How much the clouds of the low sky take over close to the eye. They are the
 // same that a landing ship meets, so none changes its shape on the way down.
-float closeBy=0.;
 float handed(vec3 off){return closeBy*(1.-smoothstep(40.,60.,length(off)));}
 struct Weather{float cover;float heaped;float ice;vec3 bend;};
 vec4 grown(vec3 g,float period,float seen){return textureLod(cloudBase,g/period,max(0.,log2(seen*128./period)));}
@@ -188,7 +187,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   alongAt(p,hit/way,near,far,seen,w);
   float r=length(p),z=r-planetKm,top,inside=bankOver(p*(planetKm/r),w,seen,top);
   // Where steps are coarse, the crown stands for whatever height they found.
-  float level=mix(z,max(FOOT,top-.15),sat(blunt*1.5-.2));
+  float level=mix(z,max(FOOT,top-.15),sat(blunt*4.));
   p*=(planetKm+level)/r;r+=level-z;z=level;
   float high=dot(p,s)/r;
   // What stands towards the sun, near by for the folds and far off for the long

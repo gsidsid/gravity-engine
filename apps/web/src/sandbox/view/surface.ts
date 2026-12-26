@@ -54,10 +54,6 @@ export const surfaceLens={
  ocean:[2.28,1.33,52,.75,0],spaceport:[3.065,1.36,61,.75,0],
  snowport:[3.91,1.22,68,.823,-.09],dustport:[1.292,1.288,68,.816,-.048],
 }
-export const morning:Record<Theme,Triple>={
- alpine:[-.29,.34,-.91],meadow:[.56,.51,.665],badlands:[-.72,.225,-.63],
- ice:[.31,.27,-.89],dune:[.68,.26,.63],marsh:[.905,.24,-.34],ocean:[.307,.247,-.91],
-}
 /** What fills the seas of a world. Worlds without an entry have salt water. */
 const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
 /** Development only: `?sea=methane` fills a world with another liquid. */

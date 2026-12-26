@@ -66,13 +66,16 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
     vec3 ray=vec3(t*v.x+s*v.z,v.y,-s*v.x+t*v.z)/size;
     float aa=dot(ray,ray),bb=dot(m,ray),off=dot(m,m)-bb*bb/aa;
     float edge=px/min(size.x,size.z)*.75;
-    if(off<1.){
+    // No cut makes it higher, so what lies below another stone is done here.
+    float peak=off<1.?sqrt((1.-off)/aa)-bb/aa:0.;
+    if(peak>nearest){
       // Broken stone: flat faces cut from the oval, wherever the ray meets them.
-      float half_=sqrt((1.-off)/aa),middle=-bb/aa,from=middle-half_,to=middle+half_;
+      float to=peak,from=-2.*bb/aa-peak;
       vec3 face=vec3(0.);
-      if(seen>.2)for(int j=0;j<7;j++){
-        vec2 g=pairOf(mixed(h+11u+uint(j)));
-        float turn_=6.2832*(float(j)*.1667+.15*g.x+a.x),rise=j==0?.93+.07*g.x:.62*g.y*g.y-.05;
+      // Smaller than some ten pixels, nobody can tell it from the oval.
+      if(px<.16)for(int j=0;j<5;j++){
+        vec2 g=fract(a*(3.+5.17*float(j))+e.yx*(7.+2.39*float(j)));
+        float turn_=6.2832*(float(j)*.25+.17*g.x+a.x),rise=j==0?.93+.07*g.x:.62*g.y*g.y-.05;
         vec3 n=vec3(sqrt(1.-rise*rise)*vec2(cos(turn_),sin(turn_)),rise).xzy;
         float deep=mix(1.,j==0?.42+.4*g.y:.56+.32*g.x,b.sharp),toward=dot(n,ray),meets=(deep-dot(n,m))/toward;
         if(toward>0.){if(meets<to){to=meets;face=n;}}else from=max(from,meets);

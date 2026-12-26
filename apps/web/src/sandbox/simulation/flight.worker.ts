@@ -5,7 +5,8 @@ import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_ro
 import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
-import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {sunOver} from './sun.ts'
+import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
@@ -117,9 +118,10 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
  if(!world)return
  const step_s=prior?craft.time_s-prior.time_s:0
  if(prior&&step_s<.0999)return prior
+ const sun=sunOver(world,craft.time_s)
  const reply=JSON.parse(skin(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
   time_s:craft.time_s,attitude_xyzw:pose.attitude_xyzw,omega_rad_s:pose.omega_rad_s,
-  sun_w_m2:scale(unit(morning[world.theme]),SUNLIGHT),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
+  sun_w_m2:scale(sun,sun[1]>0?SUNLIGHT:0),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
  return {...reply,time_s:craft.time_s} as Skin
 }
@@ -132,7 +134,7 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  if(!world||mag(craft.position_m)>RADIUS+30000)return
  const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
-  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,sunOver(world,time_s)[1])}))).ground}
  return below.ground
 }
 // How far a ship looks for a place to land. The place stays where it is, so
@@ -202,12 +204,12 @@ function make(setup:Setup):Tick {
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
- const fixed=solve({mission:'station',pod:'freight',fuel:1})
+ const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
  const station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
  const land=setup.mission==='landing',entry=setup.mission==='entry'
  if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)

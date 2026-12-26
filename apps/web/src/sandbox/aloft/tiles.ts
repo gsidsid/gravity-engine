@@ -47,6 +47,9 @@ export type Eye={
  height:number,
  /** Angle of one pixel. */
  pixel:number,
+ /** Where it looks, and the angle from there to a corner of the picture. */
+ look?:Triple,
+ cone?:number,
 }
 export type Tile={level:number,x:number,y:number}
 /** Samples may be this many pixels wide before a finer level is worth its work. */
@@ -63,7 +66,8 @@ export function levelFor({height,pixel}:Eye,now?:number){
 export const windowAt=([east,south]:[number,number],level:number)=>
  [east,south].map(v=>Math.round(v/(side*stepOf(level)))-span/2) as [number,number]
 
-/** Tiles worth having now, the most needed first. */
+/** Tiles worth having now, the most needed first. Those outside the picture wait
+ * for all the others. */
 export function wanted(eye:Eye,face:number,top:number){
  const at=onFace(eye.below,face),{up,east,south}=faces[face]
  // Land up to 4 thousandths of a radius high shows from behind the horizon.
@@ -81,7 +85,14 @@ export function wanted(eye:Eye,face:number,top:number){
    // How many pixels a sample of the next coarser level takes up here.
    const away=Math.hypot(eye.height,2*Math.sin(angle/2))
    const need=2*stepOf(level)/long/(away*eye.pixel)
-   if(need>coarse)list.push({level,x,y,need:need/(1+angle/(eye.height+.02))})
+   if(need<=coarse)continue
+   let seen=1
+   if(eye.look){
+    const to=n.map((v,i)=>v-(1+eye.height)*eye.below[i]) as Triple,far=Math.hypot(...to)
+    const off=Math.acos(Math.max(-1,Math.min(1,dot(to,eye.look)/far)))-Math.atan(reach/far)
+    if(off>(eye.cone??0))seen=.02
+   }
+   list.push({level,x,y,need:seen*need/(1+angle/(eye.height+.02))})
   }
  }
  return list.sort((a,b)=>b.need-a.need)
