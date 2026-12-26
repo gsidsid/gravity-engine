@@ -112,11 +112,14 @@ Bed ropyAt(vec2 p,float footing,vec3 v,vec3 sun){
       }
     }
   }
-  // Cooling cracks run on through many tongues.
+  // Cooling cracks run on through many tongues, in short straight steps.
   if(footing<.12){
     float s=1.-smoothstep(.03,.12,footing);
-    vec4 w=swell(p/2.1+17.);
-    float fast=max(.6,length(w.zw)/2.1),off=abs(w.x)/fast,wide_=.013*smoothstep(-.05,.3,w.y+.6*mid.y);
+    vec2 kink=footing<.06?.16*swell(p/.37+9.).xy:vec2(0.);
+    vec4 w=swell((p+kink)/2.9+17.);
+    // Where the noise is flat its lines close to rings, and a crack never does.
+    float fast=length(w.zw)/2.9,off=abs(w.x)/max(.1,fast);
+    float wide_=.013*smoothstep(-.05,.3,w.y+.6*mid.y)*smoothstep(.22,.4,fast);
     float in_=s*(1.-smoothstep(wide_*.6,wide_*1.2+.7*footing,off))*step(.001,wide_)*min(1.,2.5*wide_/footing);
     o.open*=1.-.85*in_;o.lit*=1.-.9*in_;
   }

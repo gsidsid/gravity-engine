@@ -793,6 +793,13 @@ impl Volcanoes {
             crust = top;
             h = h.plus(lava.times(own));
             fresh = cover;
+            if m.age.is_some() {
+                let (tube, open) = self.tubes(m, p, spacing);
+                h = h.plus(tube.times(own).times(left));
+                // Its roof lies in blocks on the floor.
+                crust.rough = between(crust.rough, 0.9, open);
+                crust.ash *= 1. - open;
+            }
         }
         let (cones, thrown) = self.vents(m, p, spacing);
         h = h.plus(cones);
@@ -829,6 +836,60 @@ impl Volcanoes {
             crust,
             on: bare.v * left.v * keep.v,
         }
+    }
+
+    /// Runny lava runs on under its own crust. When it drains it leaves a cave
+    /// below a low swell, and the roof falls in here and there: a round hole, or
+    /// a trench with walls. Gives the height and how much of it is open.
+    fn tubes(&self, m: &Mount, p: Place, spacing: f64) -> (Grad, f64) {
+        let mut out = level(0.);
+        let mut open: f64 = 0.;
+        let runny = 1. - ramp(m.stiff, 0.25, 0.4);
+        if m.foot < 1500. || runny == 0. {
+            return (out, open);
+        }
+        for tube in 0..5_u32 {
+            let salt = m.seed ^ mix(0x7b0 + tube);
+            let wide = 9. + 9. * part(salt, 1);
+            let shown = shown(2. * wide, spacing);
+            if shown == 0. {
+                continue;
+            }
+            let [x, y, _] = spread(salt);
+            let long = (x * x + y * y).sqrt().max(1e-3);
+            let (x, y) = (x / long, y / long);
+            // It winds between older flows, more the farther it gets.
+            let q = stir(salt, p, 0.23 * m.foot, 0.045 * m.foot);
+            let q = stir(salt ^ 0x11, q, 610., 105.);
+            let q = stir(salt ^ 0x12, q, 130., 14.);
+            let along = q[0].scale(x).plus(q[1].scale(y)).scale(1. / m.foot);
+            let side = q[1].scale(x).plus(q[0].scale(-y)).soft_abs(1.);
+            if along.v < 0.1 || side.v > 90. {
+                continue;
+            }
+            let end = 0.55 + 0.4 * part(salt, 2);
+            let runs = along
+                .fade(0.12, 0.2)
+                .times(along.scale(-1.).shift(end).fade(0., 0.08))
+                .scale(shown * runny);
+            let roof = side.scale(-1. / 80.).shift(1.).fade(0., 1.);
+            // Long stretches fell in at once, elsewhere there are single holes.
+            let [fell, hole] = pair(salt ^ 0x13, p, 340.);
+            let [spot, _] = pair(salt ^ 0x14, p, 62.);
+            let long = fell.fade(0.16, 0.2);
+            let single = spot.fade(0.4, 0.5).times(hole.fade(-0.05, 0.1));
+            let gone = long.plus(single).plus(long.times(single).scale(-1.));
+            // Blocks break off its edge, so no two metres of it are alike.
+            let [jag, _] = pair(salt ^ 0x15, p, 21.);
+            let gap = jag.scale(1.1).plus(side.scale(-1. / 6.));
+            let gap = gap.shift(wide / 6.).fade(0., 1.);
+            let gap = gap.times(gone);
+            let deep = 6. + 6. * part(salt, 3);
+            let cut = roof.scale(2.6).plus(gap.scale(-deep - 2.6));
+            out = out.plus(cut.times(runs));
+            open = open.max(gap.v * runs.v);
+        }
+        (out, open)
     }
 
     /// Lava is rough at every size: swells, broken crust, ridges of cinders.

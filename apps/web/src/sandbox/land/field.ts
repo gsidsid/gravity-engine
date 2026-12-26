@@ -162,10 +162,10 @@ export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8
  * plant that lives on dew, and for places where the little rain runs together.
  * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */
 export function sown(data: LandData, x: number, z: number, desert: number, moist: number, laid = 0) {
-  if (desert <= 0) return 1
+  if (desert <= 0) return 1 - laid
   const held = (1 - laid) * (0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z))
   // Dry steppe already thins out long before it is a desert.
-  return mix(1, held, smooth((desert - 0.15) / 0.6))
+  return mix(1 - laid, held, smooth((desert - 0.15) / 0.6))
 }
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)

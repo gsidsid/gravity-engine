@@ -522,6 +522,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     const [east,south]=offsetOn(chart.place,t.craft.state)
     return whole&&Math.hypot(east,south)<gone
   },
+  /** Warm ground that steams, 0 to 1, on the axes of the chart. */
+  heatAt(east:number,south:number){if(!data||!world?.globe)return 0;const soil=soilsOf(data);soil.go(east,south);return soil.heat()},
   get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){

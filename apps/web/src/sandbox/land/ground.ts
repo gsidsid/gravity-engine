@@ -300,15 +300,15 @@ void main(){
   }
   float wall=smoothstep(.2,.55,1.-n.y);
   vec3 grad=vec3(0.);
-  vec2 level=-lie;
+  vec2 plain_=-lie;
   vec4 fine=vec4(.5);
   if(near>0.){
     fine=scattered(p.xz*.117+bend*.6,px*.117,py*.117);
-    level+=(fine.xy*2.-1.)*near;
+    plain_+=(fine.xy*2.-1.)*near;
     if(close>0.&&wall<1.){
       // Grain of a few millimetres, as fine as the gear of a ship.
       vec4 grit=scattered(oblique*p.xz*.61+fine.zw*.1,oblique*px*.61,oblique*py*.61);
-      level+=(grit.xy*2.-1.)*.8*close;
+      plain_+=(grit.xy*2.-1.)*.8*close;
       fine.zw=mix(fine.zw,grit.zw,.4*close);
     }
   }
@@ -332,9 +332,9 @@ void main(){
     // At the feet of the viewer every block is large enough to be seen.
     float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
-    level*=mix(1.,clear_,bare);
+    plain_*=mix(1.,clear_,bare);
   }
-  grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;
+  grad.xz+=plain_*(1.-.7*wall)*(1.-.6*bare)*.62;
 
   float crest=side.w;
   float jitter=mid.z-.5+.12*cut.x+.45*(fine.z-.5)*near;
@@ -524,7 +524,7 @@ void main(){
     // cinders rusted red. With the years all of it goes grey, then green.
     float old=smoothstep(.03,.2,soil.y),rusty=smoothstep(.3,.8,soil.x);
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
-    vec3 skin_=mix(vec3(.034,.035,.039),vec3(.075,.07,.063),old);
+    vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
     vec3 cinder=mix(vec3(.034,.033,.034),vec3(.075,.064,.055),old);
     Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
@@ -542,7 +542,13 @@ void main(){
     float bright=dot(tone_,vec3(.33));
     tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy));
     // Lichen takes the first hold, in pale crusts on the high parts.
-    float crust_=old*smoothstep(.02,.2,fleck.x+.6*(mid.z-.5)+.4*(biome.x-.4))*(1.-ashy);
+    float crust_=0.;
+    if(old>0.){
+      vec2 spots=vec2(0.);
+      if(footing<.3)spots=swell(home.p/.47+6.1).xy*(1.-smoothstep(.12,.3,footing));
+      if(footing<.05)spots+=.6*swell(home.p/.12+2.3).xy*(1.-smoothstep(.02,.05,footing));
+      crust_=old*smoothstep(.05,.24,.8*spots.x+.35*spots.y+.6*(mid.z-.5)+.4*(biome.x-.4))*(1.-ashy);
+    }
     tone_=mix(tone_,vec3(.17,.175,.14)*(.6+.6*sat(o.open)),.55*crust_);
     // Steam leaves sulfur and bleaches the rock around it.
     float warm=smoothstep(.12,.6,fired.w+.3*fired.w*(fleck.x+mid.z-.5));
