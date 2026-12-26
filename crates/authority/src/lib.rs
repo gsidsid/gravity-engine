@@ -228,6 +228,10 @@ pub trait Model: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn room(&self) -> usize {
         usize::MAX
     }
+    /// How much of that room these members need elsewhere.
+    fn size(&self, ids: &[u64]) -> usize {
+        ids.len()
+    }
     /// A world of the same kind without entities, where these can enter at `now`.
     fn region(&self, _now: i64, _ids: &[u64]) -> Result<Self, String> {
         Err("this world has only one domain".into())

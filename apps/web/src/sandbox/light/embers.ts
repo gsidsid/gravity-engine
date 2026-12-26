@@ -2,6 +2,8 @@
 // windows are found in the geometry that is already there, so a new building
 // brings its own light and nothing is placed by hand.
 
+import type { Slices } from '../view/slices'
+
 /** Numbers per source: place (3), candela, colour (3), radius (m), axis (3)
  * and beat. The colour has a luminance of one. The length of the axis is the
  * share of the light that leaves around that direction, the rest leaves evenly
@@ -103,13 +105,19 @@ type Node = { ember: Float32Array; reach: number; kids?: Node[] }
 export class Hearth {
   private readonly root?: Node
   readonly size: number
-  constructor(list: ArrayLike<number>) {
-    this.size = Math.floor(list.length / EMBER)
-    const all = Float32Array.from(list)
-    const ids = Array.from({ length: this.size }, (_, i) => i).filter((i) => all[i * EMBER + 3] > 0)
-    if (ids.length) this.root = this.grow(all, ids)
+  private constructor(size: number, root?: Node) {
+    this.size = size
+    this.root = root
   }
-  private grow(all: Float32Array, ids: number[]): Node {
+  /** Group all sources in `list`, in many short pieces. */
+  static *from(list: ArrayLike<number>): Slices<Hearth> {
+    const size = Math.floor(list.length / EMBER)
+    const all = Float32Array.from(list)
+    const ids = Array.from({ length: size }, (_, i) => i).filter((i) => all[i * EMBER + 3] > 0)
+    yield
+    return new Hearth(size, ids.length ? yield* Hearth.grow(all, ids) : undefined)
+  }
+  private static *grow(all: Float32Array, ids: number[]): Slices<Node> {
     if (ids.length === 1) return { ember: all.subarray(ids[0] * EMBER, ids[0] * EMBER + EMBER), reach: 0 }
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
     for (const i of ids)
@@ -120,7 +128,8 @@ export class Hearth {
     const span = high.map((v, j) => v - low[j]), axis = span.indexOf(Math.max(...span))
     ids.sort((a, b) => all[a * EMBER + axis] - all[b * EMBER + axis])
     const half = ids.length >> 1
-    const kids = [this.grow(all, ids.slice(0, half)), this.grow(all, ids.slice(half))]
+    if (ids.length > 64) yield
+    const kids = [yield* Hearth.grow(all, ids.slice(0, half)), yield* Hearth.grow(all, ids.slice(half))]
     const e = new Float32Array(EMBER)
     let total = 0
     for (const { ember: k } of kids) {

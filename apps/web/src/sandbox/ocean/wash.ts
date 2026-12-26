@@ -3,15 +3,22 @@ import type { OceanFrame } from './waves.ts'
 
 // The square follows water, not the camera. Its centre moves with the
 // surface current, then shifts by whole texels to follow a moving emitter.
-export const cells = 128
+export const cells = 256
 const cell = 1
 export const span = cells * cell
 export const particles = 1280
 const lifetime = 4
 const pressureLife = 0.49
-const foamLife = 1.56
+/** Seconds in which foam left by exhaust loses most of itself, and in which
+ * exhaust whips it up. */
+export const foamLife = 20
+const foamRise = 0.35
 const current = 0.027
 const rate = particles / lifetime
+/** Exhaust that strikes the sea, relative to the ship: where, from how high,
+ * and the root of its thrust over the air density. */
+export type Blast = { east: number; south: number; height: number; push: number }
+type Whip = readonly [kept: number, gain: number]
 type Point = readonly [number, number]
 type Frame = Pick<OceanFrame, 'offset' | 'wind' | 'time'>
 
@@ -30,6 +37,7 @@ export class Wash {
   // then entrained bubbles outlast the fast surface disturbance.
   readonly pixels = new Uint8Array(cells * cells * 4)
   private field = new Float32Array(cells * cells * 2)
+  private readonly rings = new Float32Array(2 * 512)
   private spare = new Float32Array(cells * cells * 2)
   east = 0
   south = 0
@@ -45,6 +53,8 @@ export class Wash {
   airZ = 0
   // Keep the small-scale surface pattern attached to its water parcel
   // through each shift of the moving texture.
+  /** Where the exhaust strikes now, from the ship: middle, radius and strength. */
+  readonly stir = [0, 0, 1, 0]
   slideX = 0
   slideZ = 0
   emitted = false
@@ -57,9 +67,14 @@ export class Wash {
   private lastBirth = -Infinity
   private x = 0
   private z = 0
+  private readonly life: number
   private seed = 43063
   private next = 0
   private owed = 0
+
+  constructor(life = foamLife) {
+    this.life = Math.max(0.05, life)
+  }
 
   private random() {
     this.seed = (this.seed * 16807) % 2147483647
@@ -68,6 +83,7 @@ export class Wash {
 
   private reset(time: number, [x, z]: Point) {
     this.start = this.last = time
+    this.stir[3] = 0
     this.originX = this.east = this.x = x
     this.originZ = this.south = this.z = z
     this.lastJet = this.lastBirth = -Infinity
@@ -108,7 +124,7 @@ export class Wash {
     x: number,
     z: number,
     pressure: number,
-    bubbles: number,
+    whip: Whip,
     wind: Frame['wind'],
   ) {
     const radius = 1.45 + hit.radius * 1.87 + 11 * Math.sqrt(hit.force)
@@ -122,6 +138,9 @@ export class Wash {
     const anisotropy = Math.min(0.46, 0.46 * extent) / Math.max(0.001, extent * extent)
     const shift = Math.min(0.42, 0.42 / Math.max(0.001, extent))
     const reach = (radius * 1.85) / cell
+    // Each strength of exhaust keeps its own cover of foam, so a weak thruster
+    // leaves patches however long it burns.
+    const cover = Math.min(1, 0.25 + 1.5 * Math.sqrt(hit.force))
     const right = Math.min(cells - 1, cx + reach)
     const end = Math.min(cells - 1, cz + reach)
     for (let j = Math.max(0, Math.ceil(cz - reach)); j <= end; j++) {
@@ -135,9 +154,78 @@ export class Wash {
         const input = hit.force * rim * rim
         const at = 2 * (j * cells + i)
         this.field[at] = Math.min(1, this.field[at] + pressure * input)
-        this.field[at + 1] = Math.min(1, this.field[at + 1] + input * bubbles * (1.27 + (1 - rim) * 8))
+        this.whip(at + 1, cover * rim * Math.sqrt(rim), whip)
       }
     }
+  }
+
+  // Rings run out from all exhaust together. They start and die within a second.
+  private follows(hits: readonly Impact[], blasts: readonly Blast[], dt: number) {
+    let weight = 0,
+      east = 0,
+      south = 0,
+      size = 0
+    const add = (x: number, z: number, radius: number, w: number) => {
+      weight += w
+      east += w * x
+      south += w * z
+      size += w * radius
+    }
+    for (const hit of hits) add(hit.east, hit.south, 1.5 + hit.radius + 5 * Math.sqrt(hit.force), hit.force)
+    for (const { east: x, south: z, height, push } of blasts)
+      add(x, z, 2 + 0.3 * height, Math.min(1, (push / height / 25) ** 2))
+    const ease = 1 - Math.exp(-dt / 0.6)
+    if (weight > 0) {
+      const at = [east / weight, south / weight, size / weight],
+        share = this.stir[3] > 0.01 ? ease : 1
+      for (let i = 0; i < 3; i++) this.stir[i] += (at[i] - this.stir[i]) * share
+    }
+    this.stir[3] += (Math.min(1, 1.6 * Math.sqrt(weight)) - this.stir[3]) * ease
+  }
+
+  // Exact over a step of any length: foam rises to the cover and decays at once.
+  private whip(at: number, cover: number, [kept, gain]: Whip) {
+    const next = this.field[at] * kept + Math.min(1, cover) * gain
+    if (next > this.field[at]) this.field[at] = next
+  }
+
+  private whipped(dt: number): Whip {
+    const kept = Math.exp(-dt / foamRise)
+    return [kept, (this.life / (this.life + foamRise)) * (1 - kept * Math.exp(-dt / this.life))]
+  }
+
+  // Beyond the footprint the gas runs out over the water as a wall jet
+  // (airflow.ts). Where it is fast it tears the surface into froth.
+  private scour(blast: Blast, x: number, z: number, [kept, gain]: Whip) {
+    const { height } = blast
+    const top = (1.32 * blast.push) / height
+    const reach = Math.min(100, height * Math.pow(top / 8, 0.909))
+    if (!(reach > 0.3 * height)) return
+    const cx = (x + blast.east - this.east) / cell + cells * 0.5 - 0.5
+    const cz = (z + blast.south - this.south) / cell + cells * 0.5 - 0.5
+    const end = Math.min(cells - 1, cz + reach),
+      right = Math.min(cells - 1, cx + reach)
+    // Same speed all around, so work it out once per distance, not per cell.
+    const { rings, field } = this,
+      steps = rings.length / 2
+    for (let i = 0; i < steps; i++) {
+      const far = (Math.sqrt(i / steps) * reach) / height
+      const square = (top * Math.pow(Math.max(0.3, far), -1.1) * Math.min(1, far / 0.3)) ** 2
+      rings[i * 2] = (square / (square + 1600)) * gain
+      rings[i * 2 + 1] = Math.min(1, (1.05 * square) / (square + 520)) * gain
+    }
+    const scale = steps / (reach * reach)
+    for (let j = Math.max(0, Math.ceil(cz - reach)); j <= end; j++)
+      for (let i = Math.max(0, Math.ceil(cx - reach)); i <= right; i++) {
+        const ring = ((i - cx) * (i - cx) + (j - cz) * (j - cz)) * scale
+        if (ring >= steps) continue
+        const at = 2 * (j * cells + i),
+          from = 2 * Math.floor(ring)
+        const push = field[at] * kept + rings[from],
+          foam = field[at + 1] * kept + rings[from + 1]
+        if (push > field[at]) field[at] = push
+        if (foam > field[at + 1]) field[at + 1] = foam
+      }
   }
 
   private eject(hit: Impact, state: Frame, waves: readonly number[], fraction: number) {
@@ -178,7 +266,7 @@ export class Wash {
     this.next = (this.next + 1) % particles
   }
 
-  update(state: Frame, hits: readonly Impact[], waves: readonly number[]) {
+  update(state: Frame, hits: readonly Impact[], waves: readonly number[], blasts: readonly Blast[] = []) {
     const { time, offset, wind } = state
     const [x, z] = offset
     this.emitted = false
@@ -187,7 +275,7 @@ export class Wash {
     // A save/load or large seek has no intervening impulse history.
     const distance = Math.hypot(x - this.x, z - this.z)
     if (!(dt > 0 && dt < 1.5) || distance > span * 2) return this.reset(time, offset)
-    if (!this.active && !this.mist && !hits.length) {
+    if (!this.active && !this.mist && !hits.length && !blasts.length) {
       this.last = time
       this.x = x
       this.z = z
@@ -207,24 +295,35 @@ export class Wash {
     this.south += wind[2] * dt * current
     this.follow(x, z)
     const momentum = Math.exp(-dt / pressureLife)
-    const bubbles = Math.exp(-dt / foamLife)
+    const bubbles = Math.exp(-dt / this.life)
     for (let i = 0; i < this.field.length; i += 2) {
       this.field[i] *= momentum
       this.field[i + 1] *= bubbles
     }
+    const steps = Math.max(1, Math.ceil(distance / 1.35))
+    const whip = this.whipped(dt / steps)
+    this.follows(hits, blasts, dt)
+    for (const blast of blasts) {
+      this.lastJet = time
+      // The reach is wide, so a few places along the way are enough.
+      const stops = Math.max(1, Math.ceil(distance / Math.max(4, blast.height)))
+      const share = this.whipped(dt / stops)
+      for (let i = 0; i < stops; i++) {
+        const u = (i + 0.5) / stops
+        this.scour(blast, this.x + (x - this.x) * u, this.z + (z - this.z) * u, share)
+      }
+    }
     if (hits.length) {
       this.lastJet = time
-      const steps = Math.max(1, Math.ceil(distance / 1.35))
       // Integrate a continuous source over this step. The solution of
       // dc/dt = source - c/lifetime is independent of the render rate.
       const pressure = (5.3 * pressureLife * (1 - momentum)) / steps
-      const foam = (foamLife * (1 - bubbles)) / steps
       let force = 0
       for (const hit of hits) {
         force += hit.force
         for (let i = 0; i < steps; i++) {
           const u = (i + 0.5) / steps
-          this.deposit(hit, this.x + (x - this.x) * u, this.z + (z - this.z) * u, pressure, foam, wind)
+          this.deposit(hit, this.x + (x - this.x) * u, this.z + (z - this.z) * u, pressure, whip, wind)
         }
       }
       // Sample the contributing nozzles in proportion to delivered pressure.
@@ -243,7 +342,7 @@ export class Wash {
     this.x = x
     this.z = z
     this.mist = time - this.lastBirth < lifetime
-    this.active = time - this.lastJet < 8
+    this.active = time - this.lastJet < 4.5 * this.life
     if (!this.active) return this.reset(time, offset)
     for (let i = 0; i < this.field.length; i += 2) {
       this.pixels[i * 2] = Math.round(255 * this.field[i])
