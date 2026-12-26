@@ -16,7 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: branch, ref: work/keep-land }
+          - { name: keep, ref: work/keep-land }
+          - { name: early, ref: work/early-land }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -69,8 +70,8 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive branch=$(dirname $(find ../../sites -name sandbox.html))
-          node scripts/profile.mjs artifacts/arrive/*.cpuprofile
+          PROFILE=1 node scripts/arrive.mjs spaceport,alpine 1280x720 1 artifacts/arrive keep=$(dirname $(find ../../sites -path '*keep*' -name sandbox.html)) early=$(dirname $(find ../../sites -path '*early*' -name sandbox.html))
+          node scripts/profile.mjs artifacts/arrive/spaceport-early*.cpuprofile
       - if: always()
         uses: actions/upload-artifact@v7
         with:
