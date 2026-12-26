@@ -1,0 +1,8 @@
+forest ready after 10.7 s
+forest has no light map
+show-forest median 90.6 ms, best 73.5 ms, load 29
+show-forest-floor median 79.9 ms, best 74.7 ms, load 27
+alpine ready after 10.9 s
+alpine has no light map
+mountain-far median 75.7 ms, best 69.6 ms, load 35
+mountain-snow median 84.8 ms, best 67.4 ms, load 33
