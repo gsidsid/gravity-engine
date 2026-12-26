@@ -234,7 +234,7 @@ fn with_damage<W: Wear>(
             && let Some(record) = domain.model.wear().damage().and_then(|d| d.ship(id))
         {
             let lost = domain.model.rigs[&id].failed;
-            view.insert(key, damage(record, lost, own.now - domain.now));
+            view.insert(key, damage(record, lost, std::ptr::eq(domain, own)));
         }
     }
     view
@@ -269,12 +269,13 @@ impl Worn {
         }
     }
 }
-/// `ahead_us` is how far the clock of the viewer is ahead of the ship's.
-fn damage(record: &Record, lost: bool, ahead_us: i64) -> wire::Payload {
+/// `here` is whether the ship is in the region of the viewer. The clock of another one may
+/// run at another rate, so its times would be new in every frame.
+fn damage(record: &Record, lost: bool, here: bool) -> wire::Payload {
     let marks = record.marks.iter().map(|m| api::HitMark {
         part: m.part.into(),
         cause: m.cause as u32,
-        at_us: m.at_us + ahead_us,
+        at_us: if here { m.at_us } else { 0 },
         point_m: m.point_m.into(),
         normal: m.normal.into(),
         size_m: m.size_m,
