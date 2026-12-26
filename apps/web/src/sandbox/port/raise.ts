@@ -7,7 +7,8 @@ import { coarsen, gather, lump } from '../light/coarse'
 import { pipelineOf } from '../light/pipeline'
 import { webOf } from '../light/web'
 import { writeDrive, powered } from '../motorpool/traction'
-import { finish, patient } from '../view/slices'
+import { finish, inAdvance, patient } from '../view/slices'
+import { shellBaked } from '../vessel/upload'
 import { earthContact } from './contact'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
@@ -20,9 +21,6 @@ import { wholeDeck } from './weathering'
 // not load the renderer.
 
 type Materials = { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial }
-
-/** Parts whose light is baked ahead of the one that is built. */
-const lookahead = 6
 
 /** Build what a yard has planned. */
 export function raiseAtOnce(...input: Parameters<typeof raise>) {
@@ -101,20 +99,19 @@ class Raised {
     if (this.yard.lively || pipelineOf(root.getScene())) this.detailRoot = root
     const facade=new Fronts()
     facade.collect(this.yard.lights.faces)
-    const source = this.yard.parts(),
-      line = []
-    for (let more = true; ; ) {
-      // The next few parts bake on other threads while this one is built.
-      while (more && line.length <= (patient() ? lookahead : 0)) {
+    const source = this.yard.parts()
+    // The next parts bake on other threads while this one is built.
+    const next = inAdvance(
+      () => {
         const { value, done } = source.next()
-        if (done) more = false
-        else {
-          if (patient()) bakeWorks(value.g)
-          line.push(value)
-          yield
-        }
-      }
-      const part = line.shift()
+        if (done) return
+        if (patient()) bakeWorks(value.g)
+        return value
+      },
+      (part) => shellBaked(part.g.g),
+    )
+    for (;;) {
+      const part = yield* next()
       if (!part) break
       const { name, g, poses, tracks, detail } = part
       const pavement = name === 'Lower apron' || name === 'Deck plates'

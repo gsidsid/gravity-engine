@@ -9,6 +9,8 @@ import { brush, cell, cells, far, field, side, views } from './sprigs.ts'
 // where it grew, and its outline is worked out for each pixel, so it is sharp
 // at any distance. A shoot of a conifer is a brush: rows of needles all around
 // a stem, seen from where the eye is and not as a flat picture of one.
+// Groups of leaves, and needles further off than arm's length, come from the
+// sheets of `sprigs.ts`.
 
 const row = (v: number[]) => `vec4(${v.map((x) => x.toFixed(4)).join(',')})`
 /** Needles: length in metres, lean from the stem, needles along a length of
@@ -169,7 +171,7 @@ varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat vary
 varying vec3 organEye;
 const bool bunched=true;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.),organN=vec3(0.,1.,0.);
-bool organFlesh=false;float organKind=1.,barkDepth=0.;
+bool organFlesh=false;float organKind=1.,barkDepth=0.,organGloss=0.;
 vec4 fate(uint a,uint b){
   uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
   h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;

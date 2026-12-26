@@ -1,4 +1,5 @@
 import { groves } from './groves.ts'
+import { soilBytes } from '../simulation/survey.ts'
 import { between, sameChart } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
@@ -23,7 +24,7 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
-  /** Bytes of `earth` and `state`, as in a tile. */
+  /** Bytes of `earth`, `state` and `burnt`, as in a tile. */
   soils?: Uint8Array
   /** Wind that shapes sand and snow here, east and south, m/s. */
   wind?: [number, number]
@@ -161,10 +162,10 @@ export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8
  * plant that lives on dew, and for places where the little rain runs together.
  * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */
 export function sown(data: LandData, x: number, z: number, desert: number, moist: number, laid = 0) {
-  if (desert <= 0) return 1
+  if (desert <= 0) return 1 - laid
   const held = (1 - laid) * (0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z))
   // Dry steppe already thins out long before it is a desert.
-  return mix(1, held, smooth((desert - 0.15) / 0.6))
+  return mix(1 - laid, held, smooth((desert - 0.15) / 0.6))
 }
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
@@ -261,7 +262,7 @@ function parcels(plan: Parcels, x: number, z: number) {
 }
 
 /** From the chart in use to the one of the port. */
-let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
+let toPort: { town: object; place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
 // The graded ground reaches past the pavement, and most of a settlement's plot
@@ -274,8 +275,8 @@ export function clearance(
   low = false,
 ) {
   if (data.town) {
-    if (!toPort || !sameChart(toPort.place, data.place))
-      toPort = { place: data.place, at: between(data.place, undefined) }
+    if (!toPort || toPort.town !== data.town || !sameChart(toPort.place, data.place))
+      toPort = { town: data.town, place: data.place, at: between(data.place, data.town.place) }
     return clearance(data.town, ...toPort.at(x, z), low)
   }
   if (!data.port) return Infinity
@@ -345,7 +346,8 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const earth = new Float32Array(4 * n * n),
-    state = new Float32Array(4 * n * n)
+    state = new Float32Array(4 * n * n),
+    burnt = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
   const share = woodland(data)
   let head = 0
@@ -434,8 +436,9 @@ export function grid(data: LandData) {
       }
       if (soils)
         for (let c = 0; c < 4; c++) {
-          earth[k * 4 + c] = soils[k * 8 + c] / 255
-          state[k * 4 + c] = soils[k * 8 + c + 4] / 255
+          earth[k * 4 + c] = soils[k * soilBytes + c] / 255
+          state[k * 4 + c] = soils[k * soilBytes + c + 4] / 255
+          burnt[k * 4 + c] = soils[k * soilBytes + c + 8] / 255
         }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
@@ -455,7 +458,7 @@ export function grid(data: LandData) {
       illumination[4 * k + 2] = 255 * woodland
       illumination[4 * k + 3] = 255
     }
-  return { position, normal, uv, climate, grass, mineral, earth, state, indices, illumination }
+  return { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, illumination }
 }
 
 // March a height envelope from the sunward edge in O(n²). The minor-axis

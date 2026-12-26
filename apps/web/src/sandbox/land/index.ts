@@ -86,7 +86,7 @@ export function createLand(
   patch.setEnabled(false)
   type Shape = Pick<
     typeof geometry,
-    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'climate' | 'indices'
+    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'burnt' | 'climate' | 'indices'
   >
   function bind(mesh: Mesh, source: Shape) {
     mesh.setVerticesData('position', source.position)
@@ -96,6 +96,7 @@ export function createLand(
     mesh.setVerticesData('arid', source.mineral, false, 4)
     mesh.setVerticesData('earth', source.earth, false, 4)
     mesh.setVerticesData('state', source.state, false, 4)
+    mesh.setVerticesData('burnt', source.burnt, false, 4)
     mesh.setVerticesData('uv', source.uv)
     mesh.setIndices(source.indices)
   }
@@ -326,6 +327,7 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
+      ...(tiled ? ['tileAt', 'eased'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
@@ -345,7 +347,7 @@ export function createLand(
           ...(guide ? ['#define STREETS'] : []),
         ],
         attributes: [
-          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
+          ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', 'burnt'],
           ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
         ],
         uniforms,

@@ -5,6 +5,8 @@ export const cloudBank = `
 uniform vec4 opticalColumn,cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
+// How far away the clouds of the last look are on average, km.
+float bankAway;
 vec4 bankAt(vec3 d,float shift){
   float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
   float day=smoothstep(-.14,.15,sun.y);
@@ -15,9 +17,8 @@ vec4 bankAt(vec3 d,float shift){
   vec3 beam=(sunlight*day+warm*.92);
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
-  float away;
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
-  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
 }
 // Gradient noise that steps by the golden ratio from frame to frame.
 float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
@@ -54,6 +55,27 @@ vec3 clearAir(float e,float cosine,vec3 tint){
   return (1.-exp(-extinction))*sky*18.6/max(vec3(.0001),extinction);
 }
 
+// The clouds of the low sky in one direction, and what passes them.
+vec4 lowClouds(vec3 d,float angle){
+  vec4 bank=vec4(0.,0.,0.,1.);
+#ifdef WEBGL2
+  vec4 there=cloudView*vec4(d,0.);
+  vec2 seat=there.xy/max(1e-5,there.w);
+  // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
+  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
+    // Four soft looks spread over the noise that the marching leaves in edges.
+    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
+    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
+      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
+  }
+  else bank=bankAt(d,cloudShift());
+#endif
+  return bank;
+}
+// Above the weather they stay with the ship, and give way to the clouds of the
+// whole planet on the way up.
+float lowShare(){return theme>.5&&mode<.5&&cloudSteps>0.?1.-smoothstep(28.,44.,height*.001):0.;}
+
 vec3 approach(vec3 d,float angle,float pixel){
   bool arid=theme>1.5&&theme<2.5||theme>5.5&&theme<6.5;
   bool badlands=theme>5.5&&theme<6.5;
@@ -79,19 +101,7 @@ vec3 approach(vec3 d,float angle,float pixel){
   float skyward=max(.0,e);
   vec3 ambient=vec3(.066,.107,.179)+.24*haze;
 
-  vec4 bank=vec4(0.,0.,0.,1.);
-#ifdef WEBGL2
-  vec4 there=cloudView*vec4(d,0.);
-  vec2 seat=there.xy/max(1e-5,there.w);
-  // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
-  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
-    // Four soft looks spread over the noise that the marching leaves in edges.
-    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
-    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
-      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
-  }
-  else bank=bankAt(d,cloudShift());
-#endif
+  vec4 bank=lowClouds(d,angle);
   vec3 sky=vec3(0.);
   if(day>0.){
     sky=mix(clearAir(skyward,mu,tint),ambient,.59*wet)*day;
@@ -102,6 +112,9 @@ vec3 approach(vec3 d,float angle,float pixel){
     sky+=(1.-day)*.47*stars*stars*smoothstep(.04,.21,e);
   }
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
+  // By day the air in front outshines all but its brightest parts.
+  vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
+  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
   // A sheared cirrus layer softens both the solar disc and night stars.
   float veil=0.;
   if(e>.05&&rain<1.){

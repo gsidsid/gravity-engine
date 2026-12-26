@@ -40,6 +40,7 @@ Trees with boughs are the work of `pack.ts`. Trunk, limbs and branches are tubes
 
 - A leaf is a bent plate, and its outline is worked out for each pixel. A shoot is rows of needles around a stem, seen from where the eye is.
 - The list is in the order of the leaves' own keys, so any first part of it is a fair sample. A tree further off draws fewer of the same leaves, each a little larger, and the last of them grow in. Nothing is swapped for another form up to 47 m. When one plate has to stand for several leaves, `bunch()` draws them inside it, all of real size.
+- Crowns lie many layers deep, so a pixel must not work out leaves for each of them. `sprigs.ts` draws a field of leaves and brushes of needles for each kind once, in a worker, and `bunch()` and `shoot()` look them up. A group takes its part of the field at a place and a turn of its own. Each texel knows how far off the middle of its leaf is, so every leaf still has its own colour and way. Only needles right in front of the eye, and single leaves, are worked out exactly.
 - The light is a mean and a direction for each leaf, measured once in the tree's own crown, and holds for any sun. Leaves in the shade are darker and bluer.
 - A list is in blocks of 8 pieces (4 further off) of 256. Each block is a fair sample and each piece has its own corner of the crown, so `grove.ts` skips what is out of view. When the budget is full, all trees in view give up the same share.
 
@@ -61,6 +62,12 @@ That is 645,000 triangles and 42 MB at most, in six draws. A wood of the kinds t
 `feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and leaves out ground that `ground.ts` draws as rock (`barren` in `field.ts`), low wood a little later than trees. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 
 Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
+
+Reeds, cattails and other waterside plants need marsh around them (`marsh` in `settle.ts`): much rain alone makes no marsh. Wide soft leaves need rain in every season, so they stay out of savanna. Under crowns `dapple()` in `crownLight.ts` turns the share of sun that the crown map lets through into soft spots of full light, about a tenth of the ground in a closed wood.
+
+Where it is warm and wet a gap in the wood closes fast. There about one tree in six is of the tallest kinds and stands anywhere, so their crowns make a roof over nine tenths of the wood. The others are chosen for the shade below it (`roof` in `land/scatter.ts`).
+
+A broad leaf is drawn by `blade()` in `genesis/spray.ts`: side veins with the leaf bulging between them, cross veins, holes, bites and tears along the veins, all from the address of the leaf and its genes `split` and `gloss`. The cards count their true width across, so veins run straight through the seams.
 
 The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
 
