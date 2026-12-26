@@ -328,8 +328,9 @@ export function thrives(
 export function tallest(g: Genome, w: World) {
   const stiff = mix(2e8, 1.1e10, g.wood),
     dense = 750
-  // Allowed height for a radius of stout * height. Real trees stand at about
-  // half the height at which they would buckle (McMahon 1973), a margin of 2.
+  // Allowed height for a radius of stout * height. Real trees stand at about a
+  // quarter of the height at which they would buckle (McMahon 1973). Stems here
+  // are slimmer than those he measured, so the margin is 2 instead of 4.
   const k = (0.792 * 0.792 * 0.792 * stiff * 4) / (dense * w.gravity_m_s2)
   // A tube carries more than a rod of the same weight.
   return k * g.stout * g.stout * 0.125 * (1 + g.hollow * g.hollow)

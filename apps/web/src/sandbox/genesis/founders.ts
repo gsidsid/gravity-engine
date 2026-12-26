@@ -104,7 +104,7 @@ export const founders = {
   }),
   // Leaves from the ground
   swordfern: founder({
-    height_m: 0.14, stout: 0.14, taper: 0.4, units: 9, orders: 0, leaves: 2.2, holds: 0.7, coil: 0.35, leaf_m: 0.85, lean: 0.6, leaflets: 62, slim: 0.048, widest: 0.2, tip: 1.2, teeth: 16, bite: 0.07, curl: 0.65, fold: 0.1, stalk: 0.2, gloss: 0.6,
+    height_m: 0.14, stout: 0.14, taper: 0.4, units: 9, orders: 0, leaves: 3.4, holds: 0.7, coil: 0.35, leaf_m: 0.85, lean: 0.5, leaflets: 74, slim: 0.06, widest: 0.2, tip: 1.2, teeth: 16, bite: 0.07, curl: 0.42, fold: 0.1, stalk: 0.2, gloss: 0.6,
     green: 0.35, dark: 0.42, turned: 0.8, bark: 0.8, warm_k: 283, width_k: 7, wet: 0.7, shade: 1, root_m: 0.1, wood: 0.1,
   }),
   bracken: founder({
@@ -153,7 +153,7 @@ export const founders = {
     green: 0.5, dark: 0.35, hairy: 0.55, bark: 0.2, bloom: 0.35, petal_m: 0.035, petals: 16, hue: 0.2, warm_k: 296, width_k: 13, wet: 0.12, shade: 0.05, root_m: 0.08, wood: 0.4,
   }),
   cholla: founder({
-    height_m: 1.3, stout: 0.035, taper: 0.4, units: 9, stems: 2, splay: 0.4, bare: 0.3, whorl: 2.4, fork: 0.95, reach: 0.3, apical: 0, middle: 0.8, orders: 3, ratio: 0.6, crowd: 0.7, up: 0.3, kink: 0.3, weep: 0, leaves: 0, swell: 1, ribs: 7, warts: 0.9, spines: 1, areole: 0.6, thorn: 0.75,
+    height_m: 1.3, stout: 0.035, taper: 0.4, units: 9, stems: 2, splay: 0.4, bare: 0.3, whorl: 2.4, fork: 0.95, reach: 0.3, apical: 0, middle: 0.8, orders: 3, ratio: 0.6, crowd: 0.7, up: 0.3, kink: 0.3, weep: 0, leaves: 0, swell: 1, ribs: 7, warts: 0.9, spines: 1, areole: 0.3, thorn: 0.62,
     green: 0.4, dark: 0.35, hairy: 0.3, bark: 0.05, bloom: 0.1, petal_m: 0.02, petals: 10, hue: 0.3, warm_k: 298, width_k: 11, wet: 0.07, shade: 0.05, root_m: 0.1, wood: 0.5,
   }),
   // Not from Earth. Nothing here is a special case: a red dwarf leaves black
