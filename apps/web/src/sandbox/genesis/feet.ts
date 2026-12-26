@@ -28,6 +28,9 @@ type Foot = {
 /** Heights of the rings below the trunk, in radii of it. */
 const rings = { fine: [3.4, 2, 1.15, 0.6, 0.22, -0.4], coarse: [1.2, 0.3, -0.5] }
 
+/** Fallen leaves lie this deep between roots, which stand out of them. */
+const litter = 0.035
+
 export function feet(out: Sheet, f: Foot) {
   const { key, radius: R, at, ring, own, tone, fine } = f
   const { put } = out
@@ -102,7 +105,7 @@ export function feet(out: Sheet, f: Foot) {
     const own = child(key, 340 + j),
       way = ways[r.corner]
     const length = Math.min(3.2, R * (5 + 6 * draw(own, 0)) * (0.5 + 0.6 * r.strong))
-    root(own, add(at, way, 0.8 * R), Math.atan2(way[2], way[0]), length, 0.5 * R * r.strong, 0.85 * R * r.strong, true)
+    root(own, add(at, way, 0.8 * R), Math.atan2(way[2], way[0]), length, 0.58 * R * r.strong, R * r.strong, true)
   })
   /** An arch over the ground that sinks into it. `high` is its height at the
    * trunk, `wide` half its width there. */
@@ -120,7 +123,7 @@ export function feet(out: Sheet, f: Foot) {
       const s = (i / steps) ** 1.35,
         next = ((i + 1) / steps) ** 1.35
       const half = wide * (1.12 - s) ** 0.8 * (1 + 0.16 * bell(key, 20 + i))
-      const crest = high * Math.exp(-6 * s) + wide * (0.62 * (1 - s) - 0.42 * s * s + (s > 0.15 ? 0.16 * bell(key, 40 + i) : 0))
+      const crest = high * Math.exp(-6 * s) + wide * (0.62 * (1 - s) - 0.42 * s * s + (s > 0.15 ? 0.16 * bell(key, 40 + i) : 0)) + litter * (1 - s)
       const side: P = [-sin(heading), 0, cos(heading)],
         ahead: P = [cos(heading), 0, sin(heading)]
       const foot = -0.35 * wide - 0.01
