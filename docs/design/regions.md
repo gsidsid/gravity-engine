@@ -70,10 +70,37 @@ to the time of the universe along its orbit, and from there to the time of the v
 
 ## Speed
 
-`Pace` measures whole passes of the writer. The mean of the last eight, without the longest,
-is the load. The clock goes down to the load quickly and returns slowly, and works lateness
-off over eight ticks. One pause of the host costs no speed. A slow database slows a region
-and no longer stops it.
+`Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight,
+without the longest, is the load. The clock goes down to the load quickly and returns
+slowly, and steers to 50 ms of lateness over eight ticks. That much waiting work keeps the
+processor busy when ticks are uneven, so no speed is lost next to the load. One pause of the
+host costs no speed. A slow database slows a region and no longer stops it.
+
+Measured with `apps/universe/tests/pace.rs` on a cloud machine with four cores at 2.1 GHz:
+ships of 32 uneven parts, pressed together by their engines, with a pilot and a database.
+The time is that of a whole pass. *Allowed* is 16.67 ms over that time.
+
+| Ships in the fight | Pass | Allowed | Speed | Sky |
+| --- | --- | --- | --- | --- |
+| 16 | 7.6 ms | 100% | 100% | 100% |
+| 32 | 14.1 ms | 100% | 100% | 100% |
+| 40 | 18.1 ms | 92% | 92% | 100% |
+| 48 | 22.9 ms | 73% | 73% | 100% |
+| 64 | 33.4 ms | 50% | 49% | 100% |
+| 90 | 48.9 ms | 34% | 34% | 100% |
+| 125 | 70.3 ms | 24% | 25% | 100% |
+
+Three fights of 40 ships at once, with everything on the same cores:
+
+| Cores | Speed of the fights | Sky |
+| --- | --- | --- |
+| 4 | 80 to 86% | 100% |
+| 2 | 43 to 47% | 100% |
+| 1 | 13 to 14% | 77% |
+
+With one core for three slow fights, the sky waits for the processor like everybody else.
+Its thread has no precedence yet. The fights then run at about 80% of what their own passes
+allow, because the time a thread waits before its pass also makes it late.
 
 A new arrival waits only while a tick of the region takes more than half of the 2 s after
 which connections are dropped.
