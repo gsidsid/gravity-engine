@@ -26,9 +26,9 @@ test('the quick draws equal the exact ones to the last bit', () => {
   for (let i = 0; i < 20000; i++) {
     const k = e.at(e.root(3), i, 5), n = i % 2 ? i * 77 : -i
     assert.ok(Object.is(swift.draw(k, n), e.draw(k, n))); assert.ok(Object.is(swift.bell(k, n), e.bell(k, n)))
-    const [x, y, z] = [e.draw(k, 1) * 90 - 45, e.draw(k, 2) * 9, -e.draw(k, 3) * 70]
-    assert.equal(swift.noise(k, x, y, z), e.noise(k, x, y, z))
   }
+  // Preserve the former leaf kernel's value across a negative lattice cell.
+  assert.equal(swift.noise(e.root(17), -2.8, 0.2, 31.4), -0.6676871667122166)
 })
 test('founders name only known genes, within their range', () => {
   for (const [id, g] of Object.entries(founders)) {

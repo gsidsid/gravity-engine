@@ -53,6 +53,11 @@ export const flightPaint = {
   vermilion: [0x913e2b, 0.5, 0.125],
   foil: [0xdba359, 0.397, 2],
   canopy: [0x0b171b, 0.134, 3],
+  // A negative sign marks heat-bearing drive parts. Its magnitude is
+  // the ordinary metallic response preserved by the reflection geometry.
+  nozzleLip: [0x645849, 0.435, -0.79],
+  nozzleLiner: [0x363334, 0.59, -0.59],
+  nozzleCarbon: [0x191b20, 0.71, -0.32],
   // Values in (1,1.5) identify replaceable thermal-protection panels.
   tile: [0xc1c0b2, 0.584, 1.17],
   newTile: [0xd5d4c9, 0.492, 1.18],
