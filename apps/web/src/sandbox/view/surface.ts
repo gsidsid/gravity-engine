@@ -30,7 +30,7 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {crew} from './crew'
+import {summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -130,7 +130,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(made.size>keep)made.delete(made.keys().next().value!)
      groundOf(reply.to)?.receive(reply.tile,reply.data);return
    }
-   if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
+   if(reply.kind==='rocks'){
+     rocks=reply.rocks
+     // The first ground is drawn before anything is built for its rocks.
+     if(standing)land?.receiveRocks(rocks)
+     coming?.land?.receiveRocks(rocks)
+     return
+   }
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
@@ -330,7 +336,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=crew(world,receive,onFailure)
+ const workers=summon(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
@@ -408,6 +414,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       if(clearance<roaming.height)advance(sample,east,south,[x,y,z])
       if(!standing)close=docked&&clearance<60
+      if(!standing&&land.tiles?.shown&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.shown
       const built=port?.root??sketch?.root
       if(built&&chart.port&&data?.site){
