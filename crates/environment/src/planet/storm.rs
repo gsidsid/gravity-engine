@@ -356,6 +356,14 @@ impl Planet {
         // half a cube, so the neighbouring cubes hold every storm overhead.
         let span = 1 + (reach / size).ceil() as i64;
         let home = here.map(|v| (v / size).floor() as i64);
+        // Where valleys make the mountains, the largest ones say enough, and
+        // each smaller size costs several times more at a new place.
+        let ridged = d.landform.is_some_and(|l| l.ridged);
+        let rough = if ridged {
+            (0.25 * d.range_m).max(500.)
+        } else {
+            500.
+        };
         for x in home.x - span..=home.x + span {
             for y in home.y - span..=home.y + span {
                 for z in home.z - span..=home.z + span {
@@ -387,7 +395,7 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.kept.lend(|memo| self.classify(origin, 500., memo)).1;
+                    let biome = self.kept.lend(|memo| self.classify(origin, rough, memo)).1;
                     let list = w.biomes.get(&biome);
                     let chosen = list.into_iter().flatten().find(|c| {
                         pick -= c.odds;
