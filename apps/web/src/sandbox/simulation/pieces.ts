@@ -18,9 +18,10 @@ export type Entry = { name: string; used: number; size: number }
 /** Bytes to keep. A place with its surroundings takes about 60 MB. */
 const room = 600e6
 /** Which pieces must go, the longest unused first, so that a fifth is free. */
-export function surplus(entries: Entry[], space: number) {
+export function surplus(entries: Entry[], space: number, pressure = false) {
   let sum = entries.reduce((n, e) => n + e.size, 0)
-  if (sum <= space) return []
+  if (pressure) space = Math.min(space, sum)
+  else if (sum <= space) return []
   const out: string[] = []
   for (const e of [...entries].sort((a, b) => a.used - b.used)) {
     if (sum <= 0.8 * space) break
@@ -29,15 +30,20 @@ export function surplus(entries: Entry[], space: number) {
   }
   return out
 }
-/** Bytes of all arrays in a piece. */
-export function weigh(piece: unknown): number {
-  if (ArrayBuffer.isView(piece)) return piece.byteLength
+/** Structured cloning copies each backing buffer once, even for a subarray. */
+export function weigh(piece: unknown, seen = new Set<ArrayBufferLike>()): number {
+  if (ArrayBuffer.isView(piece) || piece instanceof ArrayBuffer) {
+    const buffer = ArrayBuffer.isView(piece) ? piece.buffer : piece
+    if (seen.has(buffer)) return 0
+    seen.add(buffer)
+    return buffer.byteLength
+  }
   if (Array.isArray(piece))
     return piece.length && typeof piece[0] !== 'object'
       ? 8 * piece.length
-      : piece.reduce((n, v) => n + weigh(v), 16)
+      : piece.reduce((n, v) => n + weigh(v, seen), 16)
   if (piece && typeof piece === 'object')
-    return Object.values(piece).reduce((n: number, v) => n + weigh(v), 16)
+    return Object.values(piece).reduce((n: number, v) => n + weigh(v, seen), 16)
   return 8
 }
 
@@ -49,25 +55,75 @@ const settled = <T>(r: IDBRequest<T>) =>
 /** Milliseconds to wait for the store. Without it everything is made anew. */
 const patience = 1500
 
+const stores = ['pieces', 'entries', 'usage']
+const relaxed = { durability: 'relaxed' } as const
+const backoff = 30000
+
 async function open(shelf: string, version: string) {
   const name = `${shelf} ${version}`
-  const request = indexedDB.open(name, 1)
+  const request = indexedDB.open(name, 2)
+  let fresh = false
   request.onupgradeneeded = () => {
-    request.result.createObjectStore('pieces')
-    request.result.createObjectStore('entries', { keyPath: 'name' })
+    // Old workers could leave pieces without entries. All are reproducible.
+    const db = request.result
+    for (const store of stores) if (db.objectStoreNames.contains(store)) db.deleteObjectStore(store)
+    db.createObjectStore('pieces')
+    db.createObjectStore('entries', { keyPath: 'name' })
+    db.createObjectStore('usage')
+    fresh = true
   }
+  const opened = settled(request)
   const late = new Promise<undefined>((done) => setTimeout(done, patience))
-  const db = await Promise.race([settled(request), late])
-  if (!db) return
+  const db = await Promise.race([opened, late])
+  if (!db) {
+    void opened.then(
+      (d) => d.close(),
+      () => {},
+    )
+    return
+  }
   // Another build is here and wants this one's pieces gone.
-  let closed = false
+  const state = { db, closed: false, space: room, retry: 0 }
   db.onversionchange = () => {
-    closed = true
+    state.closed = true
     db.close()
   }
-  for (const old of (await indexedDB.databases?.()) ?? [])
-    if (old.name?.startsWith(`${shelf} `) && old.name !== name) indexedDB.deleteDatabase(old.name)
-  return { db, closed: () => closed }
+  // Only the worker that created the shelf needs to look for older ones.
+  if (fresh)
+    void indexedDB
+      .databases?.()
+      .then((list) => {
+        for (const old of list)
+          if (old.name?.startsWith(`${shelf} `) && old.name !== name) indexedDB.deleteDatabase(old.name)
+      })
+      .catch(() => {})
+  void navigator.storage
+    ?.estimate?.()
+    .then(({ quota }) => {
+      if (quota !== undefined) state.space = Math.min(room, quota / 4)
+    })
+    .catch(() => {})
+  return state
+}
+
+/** All workers share the byte count in the same transaction as the piece.
+ * Only the writer crossing the budget has to read the full list. */
+function trim(t: IDBTransaction, space: number, pressure = false) {
+  const entries = t.objectStore('entries'),
+    pieces = t.objectStore('pieces')
+  const list = entries.getAll()
+  list.onsuccess = () => {
+    const all: Entry[] = list.result
+    const remove = new Set(surplus(all, space, pressure))
+    let bytes = 0
+    for (const entry of all) {
+      if (remove.has(entry.name)) {
+        entries.delete(entry.name)
+        pieces.delete(entry.name)
+      } else bytes += entry.size
+    }
+    t.objectStore('usage').put(bytes, 'bytes')
+  }
 }
 
 /** A shelf of pieces. `version` must differ between builds that make different
@@ -76,60 +132,75 @@ async function open(shelf: string, version: string) {
  * made again next time. */
 export function pieces(shelf: string, version: string) {
   const store = version ? open(shelf, version).catch(() => undefined) : Promise.resolve(undefined)
-  let touched: Entry[] = [],
-    added = Infinity,
-    timer: ReturnType<typeof setTimeout> | undefined
-  /** Written together and later, so that reading never waits for it. */
-  function note(name: string, size: number) {
-    touched.push({ name, used: Date.now(), size })
-    timer ??= setTimeout(() => void write().catch(() => {}), 2000)
-  }
-  async function write() {
+  const touched = new Map<string, number>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  /** Refresh just the entries, once per name. Another worker may have evicted
+   * or replaced the piece since the read. */
+  async function touch() {
     timer = undefined
-    const s = await store,
-      mine = touched
-    touched = []
-    if (!s || s.closed()) return
-    const t = s.db.transaction(['entries', 'pieces'], 'readwrite', { durability: 'relaxed' })
-    const entries = t.objectStore('entries')
-    for (const e of mine) {
-      entries.put(e)
-      added += e.size
+    const s = await store
+    if (!s || s.closed) return
+    const entries = s.db.transaction('entries', 'readwrite', relaxed).objectStore('entries')
+    for (const [name, used] of touched) {
+      const read = entries.get(name)
+      read.onsuccess = () => {
+        const entry: Entry | undefined = read.result
+        if (entry && entry.used < used) entries.put({ ...entry, used })
+      }
     }
-    // Counting all of them takes a while, so only now and then.
-    if (added < room / 10) return
-    added = 0
-    const quota = (await navigator.storage?.estimate?.().catch(() => undefined))?.quota ?? Infinity
-    const count = s.db.transaction(['entries', 'pieces'], 'readwrite', { durability: 'relaxed' })
-    for (const name of surplus(
-      await settled(count.objectStore('entries').getAll()),
-      Math.min(room, quota / 4),
-    )) {
-      count.objectStore('entries').delete(name)
-      count.objectStore('pieces').delete(name)
-    }
+    touched.clear()
   }
   return {
     async take<T>(name: string): Promise<T | undefined> {
       try {
         const s = await store
-        if (!s || s.closed()) return
+        if (!s || s.closed) return
         const piece = await settled(s.db.transaction('pieces').objectStore('pieces').get(name))
-        if (piece !== undefined) note(name, weigh(piece))
+        if (piece !== undefined) {
+          touched.set(name, Date.now())
+          timer ??= setTimeout(() => void touch().catch(() => {}), 2000)
+        }
         return piece
       } catch {}
     },
     /** Copies the piece before it returns, so its arrays may be sent away
      * right after. */
     async keep(name: string, piece: unknown) {
-      const s = await store
       try {
-        if (!s || s.closed()) return
-        s.db
-          .transaction('pieces', 'readwrite', { durability: 'relaxed' })
-          .objectStore('pieces')
-          .put(piece, name)
-        note(name, weigh(piece))
+        const s = await store
+        const used = Date.now()
+        if (!s || s.closed || used < s.retry) return
+        const size = weigh(piece)
+        if (size > s.space) return
+        const t = s.db.transaction(stores, 'readwrite', relaxed)
+        const entries = t.objectStore('entries'),
+          usage = t.objectStore('usage')
+        const previous = entries.get(name),
+          total = usage.get('bytes')
+        t.objectStore('pieces').put(piece, name)
+        entries.put({ name, used, size })
+        total.onsuccess = () => {
+          // Requests in a transaction finish in order, including the two gets.
+          const bytes = (total.result ?? 0) + size - (previous.result?.size ?? 0)
+          if (bytes > s.space) trim(t, s.space)
+          else usage.put(bytes, 'bytes')
+        }
+        // The origin shares its quota with other data. On a real failure,
+        // release a fifth once across all workers and let this write go.
+        t.onabort = () => {
+          if (s.closed || t.error?.name !== 'QuotaExceededError' || Date.now() < s.retry) return
+          s.retry = Date.now() + backoff
+          try {
+            const sweep = s.db.transaction(stores, 'readwrite', relaxed)
+            const usage = sweep.objectStore('usage')
+            const until = usage.get('retry')
+            until.onsuccess = () => {
+              if (until.result > Date.now()) return
+              usage.put(s.retry, 'retry')
+              trim(sweep, s.space, true)
+            }
+          } catch {}
+        }
       } catch {}
     },
   }
