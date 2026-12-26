@@ -11,6 +11,10 @@ export class Loose {
   /** Counts changes, for readers that keep a copy. */
   version = 0
 
+  /** Whether anything has been carried off at all. */
+  get some() {
+    return this.swept.size > 0
+  }
   /** Share that is gone at a place on the site. */
   gone(east: number, south: number) {
     if (!this.swept.size) return 0

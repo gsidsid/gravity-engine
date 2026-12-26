@@ -10,6 +10,7 @@ import { liftNozzles, liftRadius } from './nozzles'
 import { expand, mainEngine } from './nozzle'
 import { Loose } from './loose'
 import { createPuffs, puffLimit } from './puffs'
+import { createSwept } from './swept'
 
 // Everything the ship stirs up. `feed` runs before the ship is drawn and tells
 // the shared airflow what blows. `draw` runs once the camera is set, moves the
@@ -71,7 +72,7 @@ function build(scene: Scene, ship: TransformNode) {
   let now: Surroundings | undefined, main: Jet | undefined
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
-  const loose = new Loose()
+  const loose = new Loose(), swept = createSwept(scene, loose)
   const owed = { wash: 0, grains: 0, steam: 0, wake: 0, smoke: 0, chips: 0 }
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const between = (a: number, b: number) => a + (b - a) * rand()
@@ -288,7 +289,7 @@ function build(scene: Scene, ship: TransformNode) {
           x: ox + x, y: y + size * 0.25, z: oz + z,
           vx: u * 0.7, vy: v * 0.1, vz: w * 0.7, climb: 0, dawn: 0.35,
           age: 0, life: between(8, 17) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.5, 1.5),
-          most: 0.42,
+          most: 0.42 * Math.min(1, Math.sqrt(g.thick)),
           matter: between(0.25, 0.9) * full * full * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
           tone: shaded(g.tone), lift: between(0, 1.2), seed: rand(), floor: y,
         })
@@ -309,7 +310,7 @@ function build(scene: Scene, ship: TransformNode) {
     }
     // The exhaust is water vapour. Near cold ground it turns to white steam.
     const power = jet === main ? s.throttle : Math.min(1, jet.thrust_n / 130000)
-    const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20)) + (below.wet ? 0.5 : 0)
+    const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20)) + (below.wet ? 0.15 : 0)
     if (h < 55 && !air.thin) {
       for (let n = due('steam', 15 * Math.min(1.2, cold) * power * share * (1 - h / 60)); n > 0; n--) {
         const a = wrap(rand()), r = between(5, 11) + h * 0.35
@@ -406,6 +407,8 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.step(dt, air, s.gravity_m_s2, s.near ? s.heightAt : undefined)
       grit.step(dt, air, s.gravity_m_s2)
     }
+    if (!shown || !s.near) swept?.hide()
+    else swept?.draw(s.origin_m, clock, s.groundAt(s.origin_m[0], s.origin_m[2]).stock === undefined ? 0 : 1, s.heightAt)
     if (!shown) {
       puffs.hide()
       grit.hide()
@@ -445,6 +448,7 @@ function build(scene: Scene, ship: TransformNode) {
       active.delete(scene)
       pipeline?.lamps.delete(flame)
       pipeline?.lamps.delete(under)
+      swept?.dispose()
       puffs.dispose()
       grit.dispose()
     },

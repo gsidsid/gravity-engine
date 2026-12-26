@@ -28,8 +28,8 @@ const beds: Record<string, Ground> = {
   badlands: { dust: 1, lifts_m_s: 7.5, tone: [0.5, 0.33, 0.23], thick: 1, hangs: 1.1, grain_m: 0.012, wet: false },
   range: { dust: 0.95, lifts_m_s: 8, tone: [0.5, 0.39, 0.28], thick: 0.95, hangs: 1, grain_m: 0.011, wet: false },
   alpine: { dust: 0.2, lifts_m_s: 13, tone: [0.23, 0.2, 0.155], thick: 0.4, hangs: 0.8, grain_m: 0.013, wet: false },
-  meadow: { dust: 0.2, lifts_m_s: 13, tone: [0.22, 0.19, 0.13], thick: 0.4, hangs: 0.75, grain_m: 0.011, wet: false },
-  marsh: { dust: 0.22, lifts_m_s: 13, tone: [0.2, 0.17, 0.12], thick: 0.5, hangs: 0.6, grain_m: 0.014, wet: true },
+  meadow: { dust: 0.12, lifts_m_s: 13, tone: [0.25, 0.23, 0.17], thick: 0.15, hangs: 0.75, grain_m: 0.011, wet: false },
+  marsh: { dust: 0.1, lifts_m_s: 13, tone: [0.24, 0.22, 0.17], thick: 0.15, hangs: 0.6, grain_m: 0.014, wet: true },
   ice: snow,
 }
 
