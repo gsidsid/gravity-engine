@@ -61,6 +61,10 @@ type Bindable = {
   setArray4(name: string, v: number[]): unknown
 }
 
+// The solver reports an RMS gust speed. Each independent sine contributes
+// half its squared amplitude, with less vertical motion near the ground.
+const gustScale = 1 / Math.sqrt((0.8 ** 2 + 0.45 ** 2) / 2)
+
 /** `vec4 airAt(vec3 p)`: velocity in m/s, and from 0 to 1 how far exhaust rules there. */
 export const airflowGLSL = String.raw`
 uniform vec4 airWind;      // mean wind, seconds
@@ -73,7 +77,7 @@ vec3 airGust(vec3 p){
   vec3 q=(p+airPlace.xyz)*.021;
   vec3 a=sin(q.zxy*vec3(1.,1.7,1.3)+vec3(0.,2.1,4.2)+1.9*sin(q.yzx*.61));
   vec3 b=sin(q.yzx*vec3(3.1,2.7,3.7)+a*1.3+vec3(1.3,0.,2.6));
-  return (a*.8+b*.45)*vec3(1.,.45,1.);
+  return (a*.8+b*.45)*vec3(${gustScale},${gustScale * 0.45},${gustScale});
 }
 // Upward normal of the ground that a jet strikes.
 vec3 airLie(vec4 g){return vec3(g.x,sqrt(max(.01,1.-g.x*g.x-g.w*g.w)),g.w);}
@@ -349,9 +353,10 @@ export class Airflow {
       const ax = sin(qz + 1.9 * sin(qy * 0.61)),
         ay = sin(qx * 1.7 + 2.1 + 1.9 * sin(qz * 0.61)),
         az = sin(qy * 1.3 + 4.2 + 1.9 * sin(qx * 0.61))
-      vx += place.w * (ax * 0.8 + sin(qy * 3.1 + ax * 1.3 + 1.3) * 0.45)
-      vy += place.w * (ay * 0.8 + sin(qz * 2.7 + ay * 1.3) * 0.45) * 0.45
-      vz += place.w * (az * 0.8 + sin(qx * 3.7 + az * 1.3 + 2.6) * 0.45)
+      const gust = place.w * gustScale
+      vx += gust * (ax * 0.8 + sin(qy * 3.1 + ax * 1.3 + 1.3) * 0.45)
+      vy += gust * (ay * 0.8 + sin(qz * 2.7 + ay * 1.3) * 0.45) * 0.45
+      vz += gust * (az * 0.8 + sin(qx * 3.7 + az * 1.3 + 2.6) * 0.45)
     }
     for (let i = 0; i < wakeLimit * 4; i += 4) {
       const r = wake[i + 3]

@@ -286,10 +286,13 @@ test('slow workers and repeated changes of course cannot grow a trail of empty n
 })
 
 test('keep the old chart while the eye lacks its last sibling, then predict without moving the eye', (t) => {
+  let now=1000
+  t.mock.method(performance,'now',()=>now)
   const { tiles, queue, requested, eye, answer, scene, coverage } = replay(t)
   const east = new Vector3(1, 0, 0)
   let held
   for (let frame = 0; frame < 180; frame++) {
+    now+=40
     tiles.update(eye, undefined, east)
     held ??= queue.find((k) => id(k) === '0:1:1')
     const due = queue.filter((k) => k !== held)
@@ -301,11 +304,15 @@ test('keep the old chart while the eye lacks its last sibling, then predict with
   assert.equal(tiles.stats.covered, true)
   assert.equal(tiles.stats.focused, false)
   assert.equal(tiles.fine(eye.x, eye.z), false)
+  for(let k=0;k<25;k++){now+=40;tiles.update(eye)}
   assert.equal(tiles.displayedHeight(eye.x, eye.z), 188)
   coverage()
   answer(held)
   tiles.update(eye)
   assert.equal(tiles.stats.focused, true)
+  assert.equal(tiles.height(eye.x,eye.z),180,'contact remains on the true surface')
+  assert.equal(tiles.displayedHeight(eye.x,eye.z),188,'the first refined frame matches the live parent')
+  for(let k=0;k<25;k++){now+=40;tiles.update(eye)}
   assert.equal(tiles.displayedHeight(eye.x, eye.z), 180)
   assert.ok(tiles.complete)
   const front = requested.findIndex((k) => id(k) === '0:2:0')
@@ -387,6 +394,12 @@ test('workers refill off-frame without letting an immediate cache exhaust the en
 test('late parent replaces the fade buffers and disposal explicitly releases every vertex buffer', (t) => {
   const { tiles, eye, queue, answer, engine } = replay(t)
   const allocated = new Set()
+  const dynamic=engine.createDynamicVertexBuffer.bind(engine)
+  engine.createDynamicVertexBuffer=(...args)=>{
+    const buffer=dynamic(...args)
+    allocated.add(buffer)
+    return buffer
+  }
   const create = engine.createVertexBuffer.bind(engine)
   const release = engine._releaseBuffer.bind(engine)
   engine.createVertexBuffer = (...args) => {
@@ -443,7 +456,7 @@ test('1,200 m/s approach, steep descent and reversal keep full coverage within t
   }
   assert.ok(near > 100)
   assert.ok(predictedDuringLoad > 0)
-  assert.ok(peakBytes <= 160 * 1024 * 1024)
+  assert.ok(peakBytes <= 160 * 1024 * 1024, 'retained terrain bytes '+peakBytes)
   t.diagnostic(
     `${requested.length} requests, ${near} close frames, ${peakBytes} peak terrain buffer bytes`,
   )

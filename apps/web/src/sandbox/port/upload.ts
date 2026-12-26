@@ -2,7 +2,7 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { cross, dot, sub } from '../vessel/geometry'
-import { bakeShell, shellMesh } from '../vessel/upload'
+import { bakeShell, installShell, shellBuffers } from '../vessel/upload'
 import { finish } from '../view/slices'
 import type { Works } from './kit'
 import { transfer } from './relief'
@@ -31,20 +31,14 @@ export function* worksMesh(
   const scene = root.getScene()
   const { divisor, center } = works.fit()
   const p = works.g.pos
-  const mesh = yield* shellMesh(
-    works.g,
-    name + (pavement ? ' • pavement' : ' • launch facilities'),
-    root,
-    scene,
-    m,
-  )
-  yield
-  const local = mesh.getVerticesData('position')!
+  // Restore metric positions directly from the doubles used for the bake.
+  // A yield after creating the mesh would expose its unfinished buffers.
+  const local = new Float32Array(p.length)
   for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
-  mesh.setVerticesData('position', local)
-  if (works.relief) transfer(mesh, works.relief)
+  const data = yield* shellBuffers(works.g, false, local)
+  yield
+  const { uv: tags, color: paint, uv2: secondary } = data
   if (works.uniforms.length || works.smallEquipment) {
-    const tags = mesh.getVerticesData('uv')!
     if (works.smallEquipment)
       for (let i = 0; i < tags.length; i += 2)
         if (tags[i] < 0) {
@@ -58,10 +52,7 @@ export function* worksMesh(
         tags[i * 2 + 1] = group
       }
     works.uniforms.length = 0
-    mesh.setVerticesData('uv', tags)
   }
-  const paint = mesh.getVerticesData('color')!
-  const secondary = mesh.getVerticesData('uv2')!
   let panel: Float32Array | undefined
   let optical = 0
   for (let i = 0; i < paint.length; i += 4) {
@@ -102,13 +93,17 @@ export function* worksMesh(
       }
     }
   }
-  if (optical) {
-    if (optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
-    mesh.hasVertexAlpha = true
-  }
+  if (optical && optical * 4 !== paint.length) throw Error('Glazing must have its own draw order')
+  const mesh = installShell(
+    data,
+    name + (pavement ? ' • pavement' : ' • launch facilities'),
+    root,
+    scene,
+    m,
+  )
+  if (works.relief) transfer(mesh, works.relief)
+  if (optical) mesh.hasVertexAlpha = true
   if (panel) mesh.setVerticesData('portFace', panel, false, 4)
-  mesh.setVerticesData('uv2', secondary)
-  mesh.setVerticesData('color', paint)
   mesh.isPickable = false
   // Mesh buffers now own the coordinates, indices and finish data. Keep
   // the lamp list for the optical pass without pinning authoring arrays.

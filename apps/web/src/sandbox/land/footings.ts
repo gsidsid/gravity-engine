@@ -34,6 +34,11 @@ export function footings(scene: Scene) {
   return {
     texture,
     release: (tile: object) => held.release(tile as Drawn),
+    /** A moving tile keeps its slot. Its neighbours and chart are unchanged. */
+    refresh(tile: Drawn) {
+      const slot = held.of.get(tile)
+      if (slot !== undefined) write(tile.heights, ...corner(slot), side)
+    },
     /** Says which tiles are drawn from now on. */
     show(tiles: readonly Drawn[]) {
       for (const t of held.take(tiles)) write(t.heights, ...corner(held.of.get(t)!), side)

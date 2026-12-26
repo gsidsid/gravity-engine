@@ -32,23 +32,30 @@ export function streams(s: Input, m: ArrayLike<number>) {
   ): Jet {
     const project = (v: readonly number[], i: number) => v[0] * m[i] + v[1] * m[i + 4] + v[2] * m[i + 8]
     const at: Triple = [project(from, 0) + m[12], project(from, 1) + m[13], project(from, 2) + m[14]]
-    const dx = project(axis, 0), dy = project(axis, 1), dz = project(axis, 2)
+    const dx = project(axis, 0),
+      dy = project(axis, 1),
+      dz = project(axis, 2)
     const length = Math.hypot(dx, dy, dz)
     const along: Triple = length > 1e-8 ? [dx / length, dy / length, dz / length] : axis
-    let ground = -1e6, normal: Triple | undefined
+    let ground = -1e6,
+      normal: Triple | undefined
     if (s.near && along[1] < -0.17) {
       // Iterate the intersection on the real survey, including tilted vanes.
-      const x = ox + at[0], z = oz + at[2]
+      const x = ox + at[0],
+        z = oz + at[2]
       let height = s.heightAt(x, z) - oy
-      for (let i = 0; i < 2 && Number.isFinite(height); i++) {
+      for (let i = 0; i < 2 && along[1] > -0.999999 && Number.isFinite(height); i++) {
         const t = Math.max(0, (at[1] - height) / -along[1])
-        height = s.heightAt(x + t * along[0], z + t * along[2]) - oy
+        const next = s.heightAt(x + t * along[0], z + t * along[2]) - oy
+        if (next === height) break
+        height = next
       }
       if (Number.isFinite(height)) {
         ground = height
         if (representative) {
           const t = Math.max(0, (at[1] - ground) / -along[1])
-          const e = x + t * along[0], q = z + t * along[2]
+          const e = x + t * along[0],
+            q = z + t * along[2]
           const de = (s.heightAt(e + 5, q) - s.heightAt(e - 5, q)) / 10
           const ds = (s.heightAt(e, q + 5) - s.heightAt(e, q - 5)) / 10
           const norm = Math.hypot(de, 1, ds)
@@ -59,31 +66,53 @@ export function streams(s: Input, m: ArrayLike<number>) {
     return { at, along, thrust_n, speed_m_s, radius_m, ground_m: ground, normal, power }
   }
   const jets: Jet[] = []
-  const main = s.throttle > 0.001 && s.thrust_n > 0
-    ? jet([-12, 0, 0], [-1, 0, 0], s.thrust_n, pack.mainExhaust, 1.57, s.throttle, true)
-    : undefined
+  const main =
+    s.throttle > 0.001 && s.thrust_n > 0
+      ? jet([-12, 0, 0], [-1, 0, 0], s.thrust_n, pack.mainExhaust, 1.57, s.throttle, true)
+      : undefined
   if (main) jets.push(main)
   const lift = s.lift
   if (lift && lift.thrust_n > 0)
     for (const { at, along, share } of liftNozzles(lift.vanes))
-      jets.push(jet(at, along, lift.thrust_n * share, lift.speed_m_s, liftRadius, lift.thrust_n / pack.liftN, true))
+      jets.push(
+        jet(
+          at,
+          along,
+          lift.thrust_n * share,
+          lift.speed_m_s,
+          liftRadius,
+          lift.thrust_n / pack.liftN,
+          true,
+        ),
+      )
 
   if (!s.near || !s.delivery) return { jets, main }
-  const outlets: Jet[] = [], controls: Jet[] = []
+  const outlets: Jet[] = [],
+    controls: Jet[] = []
   burning(s.delivery, (kind, at, axis, power, radius, share) => {
     if (power <= 0.001) return
-    const force = kind === 'drive' ? s.thrust_n : kind === 'lift' ? (lift?.thrust_n ?? 0) : pack.mainN * power
+    const force =
+      kind === 'drive' ? s.thrust_n : kind === 'lift' ? (lift?.thrust_n ?? 0) : pack.mainN * power
     if (!(force > 0)) return
-    const speed = kind === 'drive' ? pack.mainExhaust : kind === 'lift' ? pack.liftExhaust : pack.trimExhaust
+    const speed =
+      kind === 'drive' ? pack.mainExhaust : kind === 'lift' ? pack.liftExhaust : pack.trimExhaust
     const source = jet(at, axis, force * share, speed, radius, power)
     outlets.push(source)
     if (kind === 'jet' && source.ground_m > -1e5) controls.push(source)
   })
   // Translation is a force through the centre, without a visible extra bell.
-  const [a, b, c] = s.delivery.trim, trim = Math.hypot(a, b, c)
+  const [a, b, c] = s.delivery.trim,
+    trim = Math.hypot(a, b, c)
   if (trim > 0.001) {
     const level = Math.min(1, trim)
-    const source = jet([0, 0, 0], [-a / trim, -b / trim, -c / trim], pack.trimN * level, pack.trimExhaust, 0.38, level)
+    const source = jet(
+      [0, 0, 0],
+      [-a / trim, -b / trim, -c / trim],
+      pack.trimN * level,
+      pack.trimExhaust,
+      0.38,
+      level,
+    )
     outlets.push(source)
     if (source.ground_m > -1e5) controls.push(source)
   }

@@ -9,6 +9,7 @@ import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { approach, priority } from './prediction'
+import { transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import {
@@ -53,6 +54,8 @@ type Node = TileKey & {
   border?: [Corner, Corner, Corner, Corner]
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
+  drawn?: Drawn
+  position?: Float32Array
   /** For the four finer tiles, which fade into it. */
   covers?: Covers
   /** Waits for the coarser tile that this one fades into. */
@@ -79,6 +82,7 @@ export function createTiles(
   let gpuBytes = indices.byteLength
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
+  const morph = transitions<Node>()
   let frame = 0,
     waiting = 0,
     prefetch = 0,
@@ -102,6 +106,7 @@ export function createTiles(
     const t = performance.now(),
       step = Math.min(0.1, (t - clock) / 1000) / settle
     clock = t
+    morph.advance(step * settle)
     if (!easing) return
     easing = false
     for (const c of eases.values()) {
@@ -247,7 +252,10 @@ export function createTiles(
         }),
         count,
       )
-    shape.setVerticesBuffer(new VertexBuffer(engine, position, 'position', { updatable: false }), count)
+    // A successor chart may reuse the exact same worker packet. The
+    // renderer alone owns the mutable copy used for geometry transitions.
+    n.position = position.slice()
+    shape.setVerticesBuffer(new VertexBuffer(engine, n.position, 'position', { updatable: true }), count)
     shape.setVerticesBuffer(
       new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
       count,
@@ -310,6 +318,7 @@ export function createTiles(
     dispatch()
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
+    n.drawn = { level:n.level, x:n.x, z:n.z, heights }
     if (n.level === 0) {
       return (x: number, z: number) => within(n, heights, x, z)
     }
@@ -319,7 +328,7 @@ export function createTiles(
     gpuBytes -= n.bytes ?? 0
     byMesh.delete(n.mesh)
     n.mesh?.dispose()
-    ledger?.release(n)
+    if (n.drawn) ledger?.release(n.drawn)
     nodes.delete(n.name)
   }
 
@@ -400,6 +409,22 @@ export function createTiles(
     return true
   }
 
+  function flush(){
+    for(const n of morph.changed){
+      const p=morph.shown.get(n)
+      if(!p||!n.drawn||!n.position)continue
+      const unchanged = p.heights === n.heights && n.drawn.heights === n.heights
+      n.drawn.heights=p.heights
+      if(unchanged)continue
+      if(n.mesh?.geometry){
+        writeHeights(n,n.position,p.heights)
+        n.mesh.geometry.updateVerticesData('position',n.position)
+      }
+      ledger?.refresh?.(n.drawn)
+    }
+    morph.changed.clear()
+  }
+
   /** `eye` in site metres, `velocity` in site metres per second. */
   function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
     if (disposed) return
@@ -410,11 +435,12 @@ export function createTiles(
     }
     if (
       !stale &&
+      !morph.folding &&
       Vector3.DistanceSquared(eye, last) < 9 &&
       Vector3.DistanceSquared(velocity, course) < 1 &&
       (!wanted.length || Vector3.DistanceSquared(gaze, lastGaze) < 0.02)
     )
-      return
+      return flush()
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     course.copyFrom(velocity)
@@ -435,11 +461,16 @@ export function createTiles(
         Math.floor(eye.z / n.size) === n.z &&
         (n.level === 0 || distance(n, eye) >= detail * n.size),
     )
-    const next = new Set(out)
+    morph.choose(out)
+    flush()
+    const next = new Set(morph.shown.keys())
+    // A retreat retains the old fine mesh until its last vertex lies on
+    // the coarser triangle. Reserve those slots before looking ahead.
+    for(const n of next)if(n.used!==frame)active++
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
-    const same = next.size === shown.size && out.every((n) => shown.has(n))
-    if (!same) ledger?.show(out as Drawn[])
+    const same = next.size === shown.size && [...next].every((n) => shown.has(n))
+    if (!same) ledger?.show([...next].map(n=>n.drawn!))
     const before = shown
     shown = next
     if (!same) border(before)
@@ -521,7 +552,7 @@ export function createTiles(
     const lost = index
     index = engine.createIndexBuffer(indices)
     for (const n of nodes.values()) {
-      ledger?.release(n)
+      if(n.drawn)ledger?.release(n.drawn)
       const shape = n.mesh?.geometry
       if (!shape || shape.getIndices()?.length) continue
       const placeholder = shape.getIndexBuffer()
@@ -529,7 +560,7 @@ export function createTiles(
       index.references++
       shape.setIndexBuffer(index, corners, indices.length, false)
     }
-    ledger?.show([...shown] as Drawn[])
+    ledger?.show([...shown].map(n=>n.drawn!))
   })
   return {
     update,
@@ -543,7 +574,7 @@ export function createTiles(
       for (let level = 0; level <= top; level++) {
         const size = quads * cell * 2 ** level
         const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
-        if (n?.heights && shown.has(n)) return within(n, n.heights, x, z)
+        if (n?.drawn && shown.has(n)) return within(n, n.drawn.heights, x, z)
       }
     },
     get stats() {
@@ -555,6 +586,7 @@ export function createTiles(
         wanted: wanted.length,
         stale: stale || wanted.length > 0 || later.length > 0,
         prefetch,
+        moving: morph.moving,
         covered,
         focused,
         settled: covered && !demand,
@@ -569,6 +601,7 @@ export function createTiles(
       restored.remove()
       for (const n of [...nodes.values()]) drop(n)
       shown.clear()
+      morph.dispose()
       eases.clear()
       wanted.length = plan.length = later.length = 0
       covered = focused = false

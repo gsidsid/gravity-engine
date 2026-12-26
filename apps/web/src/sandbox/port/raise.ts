@@ -22,6 +22,51 @@ import { wholeDeck } from './weathering'
 
 type Materials = { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial }
 
+/** Each draw owns these arrays. Culling can repack them at the same simulation
+ * time, and wheel and lamp commands can change without a change of pose. */
+function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, demand?: Float32Array) {
+  function stream(kind: string, data: Float32Array, stride: number) {
+    mesh.thinInstanceSetBuffer(kind, data, stride, false)
+    const attribute = kind === 'matrix' ? 'world0' : kind
+    const words = new Uint32Array(data.buffer, data.byteOffset, data.length)
+    // Creation uploads the entire array. After context loss a rebuilt GPU
+    // buffer may instead be empty until its first visible draw.
+    const last = words.slice()
+    let allocation = mesh.getVertexBuffer(attribute, true)?.getBuffer()
+    let valid = allocation ? words.length : 0
+    return (count: number) => {
+      const current = mesh.getVertexBuffer(attribute, true)?.getBuffer()
+      if (allocation !== current) {
+        allocation = current
+        valid = 0
+      }
+      const used = count * stride
+      if (current && used <= valid) {
+        let i = 0
+        while (i < used && last[i] === words[i]) i++
+        if (i === used) return
+      }
+      mesh.thinInstanceBufferUpdated(kind)
+      // Babylon writes a matrix prefix and whole motor attributes. Retain
+      // only bytes actually submitted so a later count increase is safe.
+      const sent = kind === 'matrix' ? used : words.length
+      if (sent === words.length) last.set(words)
+      else for (let i = 0; i < sent; i++) last[i] = words[i]
+      valid = Math.max(valid, sent)
+    }
+  }
+  const pose = stream('matrix', matrix, 16)
+  const wheels = phase && stream('motorPhase', phase, 4)
+  const lamps = demand && stream('motorDemand', demand, 4)
+  return () => {
+    const count = mesh.thinInstanceCount
+    if (!count) return
+    pose(count)
+    wheels?.(count)
+    lamps?.(count)
+  }
+}
+
 /** Build what a yard has planned. */
 export function raiseAtOnce(...input: Parameters<typeof raise>) {
   return finish(raise(...input))
@@ -183,11 +228,10 @@ class Raised {
             : buffer
         web.fix(mesh, solid, portPaint(mesh))
       }
-      mesh.thinInstanceSetBuffer('matrix', buffer, 16, !tracks && !detail && !(web && poses.length > 3))
-      if (drive) mesh.thinInstanceSetBuffer('motorPhase', drive, 4, false)
-      if (demand) mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)
       const crowd = !!web && poses.length > 3
-      if (tracks || detail || crowd) {
+      if (!tracks && !detail && !crowd) mesh.thinInstanceSetBuffer('matrix', buffer, 16, true)
+      else {
+        const upload = placements(mesh, buffer, drive, demand)
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
         // A static building with finer fittings still casts a permanent
@@ -213,10 +257,12 @@ class Raised {
         // triangles stand in for its several thousand, and then a few dozen.
         const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
         let hero: typeof mesh | undefined
+        let uploadClose: (() => void) | undefined
         let active = false, compiled = false
         const release = () => {
           hero?.dispose(false, false)
           hero = undefined
+          uploadClose = undefined
           compiled = false
           active = false
         }
@@ -300,13 +346,10 @@ class Raised {
             }
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
-            for (const { mesh: simple, used, phase, demand } of steps) {
+            for (const { mesh: simple, used, upload } of steps) {
               simple.isVisible = used > 0
               simple.thinInstanceCount = used / 16
-              if (!used) continue
-              simple.thinInstanceBufferUpdated('matrix')
-              if (phase) simple.thinInstanceBufferUpdated('motorPhase')
-              if (demand) simple.thinInstanceBufferUpdated('motorDemand')
+              if (used) upload()
             }
             if (near && !hero && detail && close) {
               const high = new Works()
@@ -314,9 +357,7 @@ class Raised {
               hero = uploadWorks(high, surface, root, name + ' • close', pavement || road)
               hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
-              hero.thinInstanceSetBuffer('matrix', close, 16, false)
-              if (closeDrive) hero.thinInstanceSetBuffer('motorPhase', closeDrive, 4, false)
-              if (closeDemand) hero.thinInstanceSetBuffer('motorDemand', closeDemand, 4, false)
+              uploadClose = placements(hero, close, closeDrive, closeDemand)
             }
             if (hero) {
               // A newly visited part can require a shader permutation the
@@ -342,14 +383,10 @@ class Raised {
               hero.receiveShadows = mesh.receiveShadows
               hero.isVisible = near > 0
               hero.thinInstanceCount = near / 16
-              if (near) hero.thinInstanceBufferUpdated('matrix')
-              if (near && closeDrive) hero.thinInstanceBufferUpdated('motorPhase')
-              if (near && closeDemand) hero.thinInstanceBufferUpdated('motorDemand')
+              if (near) uploadClose!()
             }
           }
-          if (mesh.isVisible) mesh.thinInstanceBufferUpdated('matrix')
-          if (mesh.isVisible && drive) mesh.thinInstanceBufferUpdated('motorPhase')
-          if (mesh.isVisible && demand) mesh.thinInstanceBufferUpdated('motorDemand')
+          if (mesh.isVisible) upload()
         })
       }
       yield
@@ -395,10 +432,8 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
       phase: driven ? new Float32Array(room / 4) : undefined,
       demand: driven ? new Float32Array(room / 4) : undefined,
     }
-    simple.thinInstanceSetBuffer('matrix', step.matrix, 16, false)
-    if (step.phase) simple.thinInstanceSetBuffer('motorPhase', step.phase, 4, false)
-    if (step.demand) simple.thinInstanceSetBuffer('motorDemand', step.demand, 4, false)
-    steps.unshift(step)
+    const upload = placements(simple, step.matrix, step.phase, step.demand)
+    steps.unshift({ ...step, upload })
   }
   return steps
 }

@@ -1,0 +1,210 @@
+import { fall } from './curve.ts'
+import { cell, corners, quads, skirt, top, type TileKey } from './tile.ts'
+
+const side = quads + 1, count = side * side, half = 1 << top, width = half * 2
+// Do not keep an entire detour through finer meshes for sub-millimetre
+// differences in a level apron, flat seabed or the roundoff of curvature.
+function differs(a:Float32Array,b:Float32Array){
+  if(a===b)return false
+  for(let i=0;i<count;i++)if(Math.abs(a[i]-b[i])>.0002)return true
+  return false
+}
+type Block = TileKey & { heights?: Float32Array }
+
+type Goal<T extends Block> = {
+  tile: T
+  heights: Float32Array
+  neighbours: (Float32Array | undefined)[]
+}
+type Patch<T extends Block> = {
+  tile: T
+  goal: Goal<T>
+  end: Float32Array
+  heights: Float32Array
+  velocity?: Float32Array
+  age: number
+}
+
+// A 128 by 128 grid tells which drawn tile covers a contact tile. It is
+// rebuilt only on a change of topology, never from requests still in flight.
+function coverage<T extends Block>(tiles: Iterable<T>) {
+  const grid = new Array<T>(width*width)
+  for (const t of tiles) {
+    const size=1<<t.level
+    let k=(half+t.z*size)*width+half+t.x*size
+    for(let j=0;j<size;j++,k+=width)grid.fill(t,k,k+size)
+  }
+  return (x:number,z:number)=>x>=-half&&x<half&&z>=-half&&z<half?grid[(z+half)*width+x+half]:undefined
+}
+
+function sample(h:Float32Array,u:number,v:number,sag:number) {
+  const i=Math.min(quads-1,Math.max(0,Math.floor(u))),j=Math.min(quads-1,Math.max(0,Math.floor(v)))
+  const a=u-i,b=v-j,k=j*side+i
+  const y=a+b<=1
+    ? h[k]*(1-a-b)+h[k+1]*a+h[k+side]*b
+    : h[k+side+1]*(a+b-1)+h[k+1]*(1-b)+h[k+side]*(1-a)
+  // The shader bends vertices before rasterization. Interpolate the bent
+  // triangle, then remove the bend at the new vertex. Translation cancels.
+  return y-sag*(a*(1-a)+b*(1-b))
+}
+
+/** Evaluate an existing triangle at every vertex of a finer descendant.
+ * A projected velocity uses exactly the same barycentrics without curvature. */
+export function project(tile:TileKey,source:TileKey,heights:Float32Array,velocity=false){
+  if(tile.level===source.level)return heights
+  const out=new Float32Array(count)
+  const scale=2**(tile.level-source.level)
+  const left=(tile.x*scale-source.x)*quads, north=(tile.z*scale-source.z)*quads
+  const sag=velocity?0:fall(cell*(1<<source.level))
+  for(let j=0,k=0;j<side;j++)
+    for(let i=0;i<side;i++)out[k++]=sample(heights,left+i*scale,north+j*scale,sag)
+  return out
+}
+
+/** Coarse neighbours fix the exact edge of the finer grid. At a corner
+ * shared by three different levels use the coarsest of them. Coarser
+ * neighbours already have their own borders stitched when sampled here. */
+function stitch<T extends Block>(tile:T,at:ReturnType<typeof coverage<T>>,done:Map<T,Goal<T>>,old?:Goal<T>):Goal<T>{
+  const size=1<<tile.level,x=tile.x*size,z=tile.z*size
+  const neighbour=(i:number,j:number)=>{
+    const n=at(i,j)
+    return n&&n.level>tile.level?done.get(n):undefined
+  }
+  const edges=[neighbour(x-1,z),neighbour(x+size,z),neighbour(x,z-1),neighbour(x,z+size),
+    neighbour(x-1,z-1),neighbour(x+size,z-1),neighbour(x-1,z+size),neighbour(x+size,z+size)]
+  const neighbours=edges.map(n=>n?.heights)
+  if(old&&neighbours.every((h,i)=>h===old.neighbours[i]))return old
+  let heights=tile.heights!
+  if(!edges.some(Boolean))return {tile,heights,neighbours}
+  const rank=new Uint8Array(4)
+  function match(n:Goal<T>,i:number,j:number){
+    const corner=(i===quads?1:0)+(j===quads?2:0)
+    if((i===0||i===quads)&&(j===0||j===quads)){
+      if(rank[corner]>=n.tile.level)return
+      rank[corner]=n.tile.level
+    }
+    const scale=1<<n.tile.level
+    const u=(x*quads+i*size)/scale-n.tile.x*quads
+    const v=(z*quads+j*size)/scale-n.tile.z*quads
+    const y=Math.fround(sample(n.heights,u,v,fall(cell*scale)))
+    const k=j*side+i
+    if(heights[k]===y)return
+    if(heights===tile.heights)heights=heights.slice()
+    heights[k]=y
+  }
+  for(let e=0;e<8;e++){
+    const n=edges[e]
+    if(!n)continue
+    if(e>=4)match(n,(e&1)*quads,((e>>1)&1)*quads)
+    else for(let k=0;k<side;k++)match(n,e<2?e*quads:k,e<2?k:(e-2)*quads)
+  }
+  return {tile,heights,neighbours}
+}
+
+/** Keep the source mesh for a retreat, or subdivide the exact triangles
+ * already visible on approach. Only topology changes allocate new grids.
+ * Worker heights remain immutable and authoritative for contact. */
+export function transitions<T extends Block>() {
+  let goals=new Map<T,Goal<T>>()
+  let shown=new Map<T,Patch<T>>()
+  let moving=new Set<Patch<T>>()
+  let fold=false
+  const changed=new Set<T>()
+  function choose(tiles:T[]){
+    if(!fold&&goals.size===tiles.length&&tiles.every(t=>goals.has(t)))return
+    fold=false
+    const next=new Map<T,Goal<T>>()
+    const target=coverage(tiles)
+    for(const t of tiles.slice().sort((a,b)=>b.level-a.level))
+      next.set(t,stitch(t,target,next,goals.get(t)))
+    const old=coverage(shown.keys())
+    const smaller=new Map<T,Patch<T>[]>()
+    for(const p of shown.values()){
+      const t=p.tile,n=target(t.x<<t.level,t.z<<t.level)
+      if(!n||n.level<=t.level)continue
+      const set=smaller.get(n)
+      if(set)set.push(p)
+      else smaller.set(n,[p])
+    }
+    const visible=new Map<T,Patch<T>>()
+    const active=new Set<Patch<T>>()
+    function draw(t:T,goal:Goal<T>,from?:Patch<T>){
+      let p=shown.get(t)
+      if(!p||p.goal!==goal){
+        const end=project(t,goal.tile,goal.heights)
+        const source=p??from
+        const h=source?project(t,source.tile,source.heights):end
+        const v=source?.velocity&&project(t,source.tile,source.velocity,true)
+        p={tile:t,goal,end,heights:h,age:0}
+        if(v||differs(h,end)){
+          // Move a private copy. An old tile can supply four new siblings.
+          if(source?.tile===t&&!v)p.heights=h.slice()
+          p.velocity=v??new Float32Array(count)
+        }else p.heights=end
+        changed.add(t)
+      }
+      if(p.velocity)active.add(p)
+      visible.set(t,p)
+    }
+    for(const [t,goal] of next){
+      const children=smaller.get(t)
+      if(children?.some(p=>p.goal!==goal||p.velocity)){
+        for(const p of children)draw(p.tile,goal)
+        if(children.some(p=>active.has(visible.get(p.tile)!)))continue
+        for(const p of children)visible.delete(p.tile)
+      }
+      const from=old(t.x<<t.level,t.z<<t.level)
+      draw(t,goal,from&&from.level>t.level?shown.get(from):undefined)
+    }
+    shown=visible
+    moving=active
+    goals=next
+  }
+  function advance(seconds:number) {
+    if(!(seconds>0)||!moving.size)return
+    // Exact critically damped step. A reversal carries velocity along with
+    // position. The same linear filter on both sides preserves a shared edge.
+    const dt=Math.min(seconds,.04),frequency=19,decay=Math.exp(-dt*frequency)
+    const a=(1+dt*frequency)*decay,b=dt*decay,c=-frequency*frequency*b,d=(1-dt*frequency)*decay
+    for(const p of moving){
+      const h=p.heights,v=p.velocity!,end=p.end
+      p.age+=dt
+      changed.add(p.tile)
+      if(p.age>=.88){
+        p.heights=end
+        p.velocity=undefined
+        moving.delete(p)
+        if(p.goal.tile!==p.tile)fold=true
+        continue
+      }
+      for(let i=0;i<count;i++){
+        const x=h[i]-end[i],y=v[i]
+        h[i]=end[i]+a*x+b*y
+        v[i]=c*x+d*y
+      }
+    }
+  }
+  return {
+    choose,advance,changed,
+    get shown(){return shown},
+    get folding(){return fold},
+    get moving(){return moving.size},
+    dispose(){shown.clear();goals.clear();moving.clear();changed.clear()}
+  }
+}
+
+/** Update just the visible vertices. The extra clipped ones lie on the
+ * original triangles and each skirt vertex follows its top. */
+export function writeHeights(tile:TileKey,position:Float32Array,heights:Float32Array){
+  const step=cell*(1<<tile.level)
+  for(let i=0;i<count;i++)position[3*i+1]=heights[i]
+  const drop=skirt*step
+  for(let i=0;i<quads;i++){
+    position[3*(count+i)+1]=heights[i]-drop
+    position[3*(count+quads+i)+1]=heights[i*side+quads]-drop
+    position[3*(count+2*quads+i)+1]=heights[count-1-i]-drop
+    position[3*(count+3*quads+i)+1]=heights[(quads-i)*side]-drop
+  }
+  for(let k=3*corners;k<position.length;k+=3)
+    position[k+1]=sample(heights,position[k]/step-tile.x*quads,position[k+2]/step-tile.z*quads,0)
+}

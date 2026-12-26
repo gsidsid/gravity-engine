@@ -1,7 +1,8 @@
 // A dry landing sweeps the apron clean sooner than a deep bed of sand.
 // A fixed window of five-metre squares keeps the cost independent of flight
 // duration. Coordinates distinguish untouched ground after each window wrap.
-const patch = 5, span = 128
+const patch = 5,
+  span = 128
 export class Loose {
   private readonly gone = new Float32Array(span * span)
   private readonly east = new Int32Array(span * span)
@@ -12,7 +13,8 @@ export class Loose {
   lift(east: number, south: number, stock: number | undefined, chance: number) {
     if (chance >= 1) return false
     if (stock === undefined) return true
-    const x = Math.floor(east / patch), z = Math.floor(south / patch)
+    const x = Math.floor(east / patch),
+      z = Math.floor(south / patch)
     const i = (x & (span - 1)) + span * (z & (span - 1))
     if (this.east[i] !== x || this.south[i] !== z) {
       this.east[i] = x

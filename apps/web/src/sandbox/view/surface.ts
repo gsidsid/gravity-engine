@@ -234,7 +234,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    data=d
    if(world.port&&!d.site)throw Error('Settlement survey missing')
    if(land&&wings)wings.parent=land.root
-   if(land&&sketch){sketch.root.parent=land.root;sketch.root.setEnabled(true)}
+   if(land&&sketch){
+     if(town)sketch.survey(town)
+     sketch.root.parent=land.root
+     sketch.root.setEnabled(true)
+   }
  }
  /** The sea of land comes after its ground, and only once it can be seen. */
  function flood(d:Region){
@@ -462,12 +466,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       if(!standing)close=docked&&clearance<60
       if(!standing&&land.tiles?.covered&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.covered
-      const built=port?.root??sketch?.root
-      if(built&&(chart.port||chart.town)&&town){
+      if((port||sketch)&&(chart.port||chart.town)&&town){
         // Far ground sinks with the planet. The port sinks as a whole, never
         // further than the ground under its nearest edge.
         const away=Math.hypot(land.root.position.x+(seen?.x??0),land.root.position.z+(seen?.z??0))-Math.hypot(...portHalfExtents(world.theme))
-        built.position.y=town.base-fall(Math.max(0,away))
+        const level=town.base-fall(Math.max(0,away))
+        if(sketch)sketch.root.position.y=level
+        if(port)port.root.position.y=level
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       if(docked)approach?.update(sample,time,sun.y,panel)

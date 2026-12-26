@@ -62,8 +62,7 @@ const wrap = (a: number) => a * 2 * Math.PI
 
 type Effects = ReturnType<typeof build>
 const active = new WeakMap<Scene, Effects>()
-/** The effects of a scene, for damage and other sources of sparks and smoke.
- * Undefined in the old look, which has none. */
+/** The effects of a live flight scene, for damage and other sources of sparks and smoke. */
 export const effectsOf = (scene: Scene): Effects | undefined => active.get(scene)
 export function createEffects(scene: Scene, ship: TransformNode) {
   const effects = build(scene, ship)
@@ -421,6 +420,11 @@ function build(scene: Scene, ship: TransformNode) {
     grit.draw(air, s.ended ? [0, 0, 0] : s.velocity_m_s)
   }
 
+  function floorAt(x: number, z: number) {
+    const height = now?.near ? now.heightAt(x, z) : NaN
+    return Number.isFinite(height) ? height : -1e9
+  }
+
   return {
     feed,
     draw,
@@ -433,7 +437,7 @@ function build(scene: Scene, ship: TransformNode) {
           vx: velocity[0] + between(-spread, spread), vy: velocity[1] + between(-spread, spread), vz: velocity[2] + between(-spread, spread),
           age: 0, life: between(0.3, 1.6), size: size_m * between(0.5, 1.5), drag: between(0.3, 1.5),
           tone: [0.1, 0.09, 0.08], hot_k: hot_k * between(0.75, 1.1),
-          floor: now?.near ? now.heightAt(at[0] + ox, at[2] + oz) : -1e9, bounce: 0.35,
+          floor: floorAt(at[0] + ox, at[2] + oz), bounce: 0.35,
         })
     },
     /** For damage: one body of smoke or steam from a point in scene axes. */
@@ -442,7 +446,7 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.add({
         x, y: at[1] + oy, z, vx: velocity[0], vy: velocity[1], vz: velocity[2],
         age: 0, life: life_s * between(0.7, 1.3), size: size_m * between(0.7, 1.3), spread: between(0.4, 0.9), matter,
-        tone: shaded(tone), lift, seed: rand(), floor: now?.near ? now.heightAt(x, z) : -1e9,
+        tone: shaded(tone), lift, seed: rand(), floor: floorAt(x, z),
       })
     },
     /** What is in the air now. Read only. */
