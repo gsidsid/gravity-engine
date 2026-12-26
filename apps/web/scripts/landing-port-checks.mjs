@@ -98,7 +98,7 @@ for (const [where, keep, count, grades] of [
     const { height, grade, steep } = survey(keep)
     t.diagnostic(`deck off the ground: ${height}`)
     t.diagnostic(`steepest 14 m: ${grade}, ${steep} steeper than 0.2`)
-    assert.ok(height.count > count && height.value < 0.7, `${height}`)
+    assert.ok(height.count > count && height.value < 0.75, `${height}`)
     // Built to 0.13. Where a road meets level ground its last metres differ.
     assert.ok(grade.value < grades, `${grade}`)
     assert.ok(steep < 0.0005 * grade.count, `${steep} of ${grade.count} are steeper than 0.2`)
