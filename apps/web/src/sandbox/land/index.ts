@@ -205,6 +205,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
+          ...(!rays ? ['#define FORWARD_DAYLIGHT'] : []),
           ...(tiled ? ['#define TILED'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),

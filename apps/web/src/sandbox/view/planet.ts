@@ -520,9 +520,9 @@ function cumulus(scene: Scene) {
     size,
     Constants.TEXTUREFORMAT_RG,
     scene,
+    true,
     false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
+    Texture.TRILINEAR_SAMPLINGMODE,
   )
   volume.wrapU = volume.wrapV = volume.wrapR = Texture.WRAP_ADDRESSMODE
   return volume

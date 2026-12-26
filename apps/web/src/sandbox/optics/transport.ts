@@ -198,9 +198,14 @@ void main(){
   // by one per-pixel random offset aliases distant banks into a screen grid.
   float start=0.,span=13.;
   float density=weather.y*altitudeMix*.001;
-  vec3 localOrigin=positionLocal-drift*vec3(1.,.043,1.);
-  vec3 lookup=localOrigin*vec3(.00057,.00143,.00061)+vec3(.255,.433,.208);
-  vec3 delta=ray*vec3(.00057,.00143,.00061);
+  // Stable horizontal strata. Advect the continuous humidity field in
+  // site metres. A cloud puff is a poor displacement map for valley air:
+  // its steep boundaries fold a second sample back over itself.
+  mat3 strata=mat3(.000148,0.,-.000091, 0.,.00046,0., .000086,0.,.000157);
+  vec3 lookup=strata*(positionLocal-drift*vec3(1.,.043,1.))+vec3(.255,.433,.208);
+  vec3 delta=strata*ray;
+  float voxelsPerMetre=length(delta)*float(textureSize(bank,0).x);
+  float horizontal=length(ray.xz);
   for(int i=0;i<16;i++){
     if(start>=lengthM||trans<.018)break;
     float segment=min(span,lengthM-start);
@@ -208,21 +213,32 @@ void main(){
     start+=segment;
     span=min(725.,1.46*span+7.);
     vec3 pos=positionLocal+ray*mid;
-    vec3 map=textureLod(bottom,pos.xz/12288.+.5,0.).rgb;
+    // Filter by the length of the interval, not by a single screen
+    // pixel. A far step can pass through hundreds of metres of forest.
+    float footprint=segment*horizontal;
+    float terrainLod=log2(max(1.,footprint/83.));
+    vec3 map=textureLod(bottom,pos.xz/12288.+.5,terrainLod).rgb;
     // Blend out before clamped UVs would extrude the last row of
     // mountains and their shadows indefinitely beyond the survey.
     float rim=smoothstep(5140.,6144.,max(abs(pos.x),abs(pos.z)));
     float base=mix(dot(map.rg,vec2(4080.,15.9375)),grid.w,rim);
-    float above=max(0.,pos.y-base);
+    float clearance=pos.y-base;
+    float above=max(0.,clearance);
     if(above>weather.x*7.)continue;
     float height=above/weather.x;
     vec3 uv=lookup+delta*mid;
-    float rolls=textureLod(bank,uv,0.).r;
-    float tufts=textureLod(bank,uv.zxy*vec3(3.2,2.1,3.7)+.26*rolls,0.).r;
-    float eddy=smoothstep(.13,.94,rolls*.73+tufts*.49);
-    float bankNear=exp(-above*.064)*(.17+.45*wet)*smoothstep(.38,.72,tufts);
-    float aerosol=exp(-height*(1.31-.75*wet))*(.142+.93*eddy)+bankNear;
-    float block=smoothstep(-20.,53.,above-map.b*728.*(1.-rim));
+    float fogLod=log2(max(1.,.48*segment*voxelsPerMetre));
+    float humidity=textureLod(bank,uv,fogLod).g;
+    float bankNear=exp(-above*.037)*(.19+.30*wet)*smoothstep(.27,.74,humidity);
+    // A cool pool collects in the lee of a ridge. It stays in place when
+    // the camera turns. Wind moves the suspended moisture through it.
+    float shelter=smoothstep(.02,.38,map.b)*(1.-rim);
+    float extinction=.16+(.96+.41*shelter)*humidity*humidity;
+    float aerosol=exp(-height*(1.18-.62*wet))*extinction+bankNear;
+    // Avoid a saturated cut-out when an averaged ridge crosses the ray.
+    aerosol*=smoothstep(-52.-.24*footprint,-1.,clearance);
+    float penumbra=33.+.085*footprint;
+    float block=smoothstep(-penumbra,1.7*penumbra,above-map.b*728.*(1.-rim));
     vec3 lamps=vec3(0.);
 #ifdef PORT_SHADOW
     if(day>0.){
@@ -245,7 +261,7 @@ void main(){
         aerosol*=1.-.61*field.b;
       }
     }
-    vec3 illum=indirectAir+directAir*block*(.81-.38*tufts)+lamps;
+    vec3 illum=indirectAir+directAir*block*(.87-.29*humidity)+lamps;
     float absorb=1.-exp(-segment*density*aerosol);
     scatter+=illum*(trans*absorb);
     trans*=1.-absorb;

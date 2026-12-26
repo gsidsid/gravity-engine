@@ -267,7 +267,17 @@ void main(){
   float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   ground*=1.-.247*wet;
+#ifdef FORWARD_DAYLIGHT
+  // Soil and rock swatches are display colours. Light their squared
+  // reflectance with sky, warm ground bounce and sun before returning to
+  // display space. A ridge blocks the solar beam, not the rest of the sky.
+  float skyView=sat(.5+.5*n.y);
+  vec3 bounce=vec3(.086,.079,.063)*(1.-.72*skyView)*ao;
+  vec3 irradiance=ambient*vec3(.73,.81,.89)+bounce+beamTint()*beam*(2.16*direct+.056)*mix(1.,cavity,.5);
+  vec3 color=ground*sqrt(max(irradiance,vec3(0.)));
+#else
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
+#endif
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
 #ifdef MARSH
   slick=max(slick,strand);

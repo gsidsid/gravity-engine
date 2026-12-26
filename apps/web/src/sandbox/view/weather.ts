@@ -74,7 +74,9 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
     pixels[at+2]=Math.min(255,(blocker-level)*.35)
     pixels[at+3]=255
  }
- const image=RawTexture.CreateRGBATexture(pixels,n,n,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
+ // A distant integration step covers several of these 24 m cells. The
+ // packed height is a linear combination of RG, so its mean decodes too.
+ const image=RawTexture.CreateRGBATexture(pixels,n,n,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
  image.name='Terrain height and solar horizon'
  image.wrapU=image.wrapV=Texture.CLAMP_ADDRESSMODE
  return image
