@@ -1,7 +1,10 @@
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 
 /** Moving bodies whose surfaces the temporal stage can follow. */
-export const bodyLimit = 30
+export const bodyLimit = 29
+/** For the many copies of a mesh that move by themselves: the temporal stage
+ * then keeps only what the present picture still agrees with. */
+export const restless = 31
 
 type Body = { now: Matrix; last: Matrix; fresh: boolean; moved: boolean }
 
@@ -17,7 +20,7 @@ export class Motion {
   /** How many matrices the shader has to receive. */
   used = 0
 
-  /** 2 to 31, or 0 when every place is taken. */
+  /** 2 to 30, or 0 when every place is taken. */
   claim() {
     const i = this.bodies.indexOf(undefined)
     if (i < 0) return 0
