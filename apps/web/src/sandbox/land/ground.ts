@@ -791,7 +791,8 @@ void main(){
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
-  float beam=illumination.r*shaded*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;
+  float flecked=dapple(p,sun,shade);
+  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.
