@@ -1,4 +1,4 @@
-import { clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
+import { beach, clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
 import { locate } from './detail.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 
@@ -38,6 +38,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
       const u = (x - axis[a]) / dx,
         v = (z - down[b]) / dz
       const h = elevation(data, x, z)
+      if (biomes && rnd() < beach(data, h, triangle(biomes, n, c, u, v, 5, 8))) continue
       const slope = Math.max(
         Math.abs(vertices[c * 4 + 4] - vertices[c * 4]) / dx,
         Math.abs(vertices[(c + n) * 4] - vertices[c * 4]) / dz,

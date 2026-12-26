@@ -422,6 +422,7 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
       )
         continue
       const h = elevation(data, east, south)
+      if (seed() < beach(data, h, read.cover(5))) continue
       const rock = read.ground(2)
       const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
       const bend = field(east * 0.014, south * 0.021) * 6.83

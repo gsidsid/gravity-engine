@@ -344,7 +344,9 @@ test('a survey around another place finds the same plants', () => {
 test('nothing takes root on the sand of a beach, and dunes and marshes are none', () => {
   const land = { theme: 'alpine', sea: 12 }
   assert.equal(beach(land, 12.5, 1), 1)
-  assert.equal(beach(land, 12.5, 0), 0)
+  assert.equal(beach(land, 12.5, 0), 1, 'waves reach it')
+  assert.equal(beach(land, 14.5, 0), 0)
+  assert.equal(beach(land, 14.5, 1), 1)
   assert.equal(beach(land, 30, 1), 0)
   assert.equal(beach({ theme: 'dune' }, 12.5, 1), 0)
   assert.equal(beach({ theme: 'marsh', sea: 120 }, 120.5, 1), 0)

@@ -30,10 +30,16 @@ export type LandData = {
  * so whatever stands on the ground asks the even grid where there is one. */
 /** Height above the water up to which bare sand is a beach and not a dune. */
 const strandTop = 9
-/** Share of a place under the sand of a beach, where nothing takes root. */
+/** Share of a place that waves keep bare: their reach on any shore, and the
+ * sand of a beach above it. A survey with wide cells sees little of a narrow
+ * beach, so a small share of desert already counts. */
 export function beach(data: LandData, h: number, desert: number) {
   if (data.sea === undefined || data.theme === 'marsh') return 0
-  return smooth((desert - 0.12) / 0.4) * (1 - smooth((h - data.sea - strandTop) / 4))
+  const above = h - data.sea
+  return Math.max(
+    1 - smooth((above - 0.9) / 0.9),
+    smooth((desert - 0.04) / 0.25) * (1 - smooth((above - strandTop) / 4)),
+  )
 }
 
 export function elevation(data: LandData, x: number, z: number) {
