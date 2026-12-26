@@ -33,8 +33,8 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Lanes, Magma, Memo, Nature,
-    Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
+    Cold, Crust, Dunes, Faults, Glaciers, History, Hues, Ice, Impacts, Lanes, Magma, Memo, Nature,
+    Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes, brightness,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -235,7 +235,7 @@ struct Terrain {
     crust: Crust,
     pan: f64,
     /// Of a world of craters, see `Ground`.
-    tint: Option<[f64; 3]>,
+    tint: Option<landform::Tint>,
 }
 
 impl Terrain {
@@ -766,6 +766,7 @@ impl Planet {
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
             sulfur: 0.,
+            hue: None,
             // Basalt rusts with age. Hot cinders rusted as they fell.
             iron: to(
                 to(iron, 0.35 * iron, pan.max(dark * sand)),
@@ -1256,10 +1257,11 @@ impl Planet {
                 );
                 match tint {
                     // Dust settles on old flows, and the young ones are dark.
-                    Some([pale, iron, sulfur]) => Soil {
-                        pale: pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
-                        iron,
-                        sulfur,
+                    Some(tint) => Soil {
+                        pale: tint.pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
+                        iron: tint.iron,
+                        sulfur: tint.sulfur,
+                        hue: tint.hue,
                         ..soil
                     },
                     None => soil,
