@@ -10,7 +10,7 @@ use super::{
     kinds::Causes,
     noise, rotate,
     season::{EARTH_DEG, Season},
-    storm::Odds,
+    storm::{Odds, Pack},
     weather::rotate_x,
 };
 use crate::medium::Substance;
@@ -148,6 +148,28 @@ impl Planet {
         sum
     }
 
+    /// Usual warmth of a place on a day of the year, at the height of the plains.
+    fn usual_k(&self, body: Vec3, zone: &Zone, t: i64) -> f64 {
+        // Land and sea store half of what a nearer star would warm them by.
+        let near = self.season().nearness(t as f64 * 1e-6).powf(0.25) - 1.;
+        zone.yearly_k * (1. + 0.5 * near) + (zone.kelvin - zone.yearly_k) * self.summer(body, t)
+    }
+
+    /// Snow that the cold season has laid on the land around a place. It comes and
+    /// goes a month of the Earth's year after the warmth, and dry land has little.
+    pub(super) fn pack(&self, body: Vec3, zone: &Zone, t: i64) -> Pack {
+        let d = &self.spec;
+        let rain = d.medium().condensate.unwrap_or(Substance::WATER);
+        let past = t.saturating_sub((self.season().year_s / 12. * 1e6) as i64);
+        let lapse = d.climate.lapse_k_per_km.max(0.1) * 1e-3;
+        let from_m = (self.usual_k(body, zone, past) - rain.melt_k) / lapse;
+        Pack {
+            depth_m: 0.45 * fade((zone.moist - 0.05) / 0.45),
+            from_m,
+            full_m: from_m + 5. * rain.scale() / lapse,
+        }
+    }
+
     /// Weather of a place from its climate, at the height of the plains.
     pub(super) fn regime(&self, body: Vec3, zone: &Zone, t: i64) -> Result<Regime, String> {
         let d = &self.spec;
@@ -156,9 +178,7 @@ impl Planet {
         let above = |k: f64| (k - rain.melt_k) / rain.scale();
         let z = body.z.abs();
         let summer = self.summer(body, t);
-        // Land and sea store half of what a nearer star would warm them by.
-        let near = self.season().nearness(t as f64 * 1e-6).powf(0.25) - 1.;
-        let kelvin = zone.yearly_k * (1. + 0.5 * near) + (zone.kelvin - zone.yearly_k) * summer;
+        let kelvin = self.usual_k(body, zone, t);
         // Lows are deep between the trade winds and the pole, and weak elsewhere.
         let track = 0.35 + 0.65 * fade((z - 0.4) / 0.2) * (1. - 0.4 * fade((z - 0.85) / 0.1));
         let air = self.air(body, t);
@@ -571,6 +591,28 @@ mod tests {
             }
         }
         assert!(storms >= 5, "{storms}");
+    }
+
+    #[test]
+    fn winter_brings_the_snow_line_down() {
+        let p = globe();
+        let (mut fell, mut wet) = (0, 0);
+        for lon in (0..360).step_by(10) {
+            let up = place(50., f64::from(lon));
+            let zone = p.climate_at(up).unwrap();
+            let [summer, winter] = [30, 213].map(|day| p.pack(up, &zone, day * DAY));
+            assert_eq!(summer.depth_m, winter.depth_m);
+            assert!(winter.from_m < summer.from_m - 1000.);
+            fell += i32::from(winter.at(0.) > 0.);
+            wet += i32::from(summer.at(0.) == 0.);
+            assert!(winter.at(6000.) >= winter.at(3000.) && winter.at(1e5) == winter.depth_m);
+        }
+        assert!(fell > 9 && wet > 27, "{fell} {wet}");
+        let ground = |day: i64| p.ground_weather(place(50., 20.), day * DAY, 300.).unwrap();
+        assert!(ground(213).snow_m >= ground(213).pack.at(0.));
+        // The line lies far above the land of the tropics.
+        let up = place(5., 20.);
+        assert!(p.pack(up, &p.climate_at(up).unwrap(), 0).from_m > 2500.);
     }
 
     #[test]

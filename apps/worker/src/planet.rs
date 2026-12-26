@@ -12,7 +12,9 @@ mod stones;
 mod sweep;
 use gravity_environment::planet::{
     Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, SEA_M,
-    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes, terra,
+    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes,
+    globe::SPIN_RAD_S,
+    terra,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -51,7 +53,17 @@ pub(crate) struct WorldKey {
     /// about the land.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub globe: bool,
+    /// Turns of the globe between midsummer in the north and the start of the
+    /// flight. The land is the same on every day.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub day: u32,
 }
+fn is_zero(day: &u32) -> bool {
+    *day == 0
+}
+
+/// Some 90 years.
+const MOST_DAYS: u32 = 100_000;
 
 /// Turns the axes of a chart, up, east and north at its station, into those of
 /// the planet.
@@ -265,6 +277,11 @@ impl WorldKey {
         })
     }
 
+    /// Time of the weather when the flight begins. Whole turns, so the planet
+    /// faces the same way as on the first day.
+    fn start_us(self) -> i64 {
+        i64::from(self.day) * (std::f64::consts::TAU / SPIN_RAD_S * 1e6).round() as i64
+    }
     pub fn resolve(self) -> Result<Rc<World>, String> {
         LAST.with(|slot| {
             let known = slot.borrow().iter().position(|w| w.key == self);
@@ -278,6 +295,9 @@ impl WorldKey {
             }
             if self.globe && self.theme == Theme::Ocean {
                 return Err("the globe has no world of open sea".into());
+            }
+            if self.day > 0 && !self.globe || self.day > MOST_DAYS {
+                return Err("invalid day of the flight".into());
             }
             if self.port && !self.globe && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
@@ -398,7 +418,7 @@ impl WorldKey {
 }
 
 fn read(input: &str) -> Result<Rc<World>, String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     serde_json::from_str::<WorldKey>(input)
@@ -467,7 +487,7 @@ impl World {
     }
     /// Air and weather at an inertial place.
     pub fn observe(&self, r: Vec3, at_us: i64) -> Result<(Air, Weather), String> {
-        self.planet.observe(r, at_us)
+        self.planet.observe(r, at_us + self.key.start_us())
     }
     pub fn limits(&self) -> Result<(f64, f64, f64), String> {
         let mut peak = 0.0_f64;
@@ -669,7 +689,7 @@ pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
 /// which takes about a second. Call it before anything else about the world.
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn lay_roads(input: &str, plan: &[f64]) -> Result<(), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -1049,7 +1069,7 @@ pub fn outlook(input: &str) -> Result<String, String> {
     let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
         .try_normalize(1.)
         .ok_or("invalid outlook position")?;
-    let t = (q.time_s * 1e6).round() as i64;
+    let t = (q.time_s * 1e6).round() as i64 + q.world.start_us();
     let center_m = |v: [f64; 3]| {
         let v = w.in_chart(v.into());
         [v.y, -v.z].map(|n| n * d.radius_m / v.x.max(1e-3))
@@ -1242,6 +1262,7 @@ mod tests {
             town,
             place,
             globe: false,
+            day: 0,
         };
         let away = Some([0, 90_000]);
         let port = world(true, false, None).resolve().unwrap();
@@ -1273,6 +1294,7 @@ mod tests {
             town: false,
             place,
             globe: false,
+            day: 0,
         };
         let [a, b] = [None, Some([90_000, 0])].map(|p| world(p).resolve().unwrap());
         let r = 6_371_000.;
@@ -1352,6 +1374,7 @@ mod tests {
             town: false,
             place: None,
             globe: false,
+            day: 0,
         };
         let w = world.resolve().unwrap();
         let r = Vec3::x() * 6_373_000.;

@@ -259,7 +259,7 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||String(setup.place)!==String(s.place)
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
    const land=worldFor(s)
