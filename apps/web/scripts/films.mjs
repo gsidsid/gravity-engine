@@ -80,6 +80,8 @@ function clock() {
       this.addEventListener('message', () => owed--)
     }
   }
+  // A canvas whose graphics card gave up stays black without any other error.
+  window.addEventListener('webglcontextlost', () => (window.__dark = true), true)
   window.__hold = () => {
     now = real()
     held = true
@@ -224,6 +226,9 @@ try {
       )
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
+        // Without a flight or a picture the rest of the film would be black too.
+        const dark = await page.evaluate(() => (window.__dark ? 'The browser lost its graphics context' : __fly.h === undefined ? 'The flight never reported a height' : ''))
+        if (dark && i >= 48) throw Error(`${film.name} at ${t.toFixed(1)} s: ${dark}`)
         const s = await page.evaluate(() => {
           const { weather: w, airborne: a } = __light.frame
           const r = (x) => +(+x).toFixed(2)
