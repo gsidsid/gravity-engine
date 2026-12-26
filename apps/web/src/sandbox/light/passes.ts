@@ -681,7 +681,7 @@ float skyDepth(vec3 ray){
   if(cloudy>.5&&there.w>0.&&all(lessThan(abs(spot-.5),vec2(.5)))){
     vec2 far=textureLod(cloudAway,spot,0.).rg;
     float body=1.-textureLod(cloudLight,spot,0.).a-far.g;
-    if(body>.35)away=min(away,1000.*far.r/body);
+    if(body>.12)away=min(away,1000.*far.r/body);
   }
   return away;
 }
