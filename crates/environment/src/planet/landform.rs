@@ -150,14 +150,11 @@ pub fn noise(seed: u32, p: V) -> Grad {
     let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
     let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
     let mut out = Grad::default();
-    for corner in 0..8 {
-        let o = [corner & 1, (corner >> 1) & 1, corner >> 2];
-        let g = spread(hash(
-            seed,
-            c[0] + o[0] as i64,
-            c[1] + o[1] as i64,
-            c[2] + o[2] as i64,
-        ));
+    // Visit adjacent corners in fixed order. Spelling out the eight offsets
+    // lets the compiler share the inner hashes and remove coordinate branches.
+    #[inline(always)]
+    fn corner(seed: u32, c: [i64; 3], r: V, u: V, d: V, o: [i64; 3], out: &mut Grad) {
+        let g = spread(hash(seed, c[0] + o[0], c[1] + o[1], c[2] + o[2]));
         let at = [r[0] - o[0] as f64, r[1] - o[1] as f64, r[2] - o[2] as f64];
         let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
         let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
@@ -168,6 +165,15 @@ pub fn noise(seed: u32, p: V) -> Grad {
         out.g[1] += g[1] * all + value * w[0] * e[1] * w[2];
         out.g[2] += g[2] * all + value * w[0] * w[1] * e[2];
     }
+    let mut add = |o| corner(seed, c, r, u, d, o, &mut out);
+    add([0, 0, 0]);
+    add([1, 0, 0]);
+    add([0, 1, 0]);
+    add([1, 1, 0]);
+    add([0, 0, 1]);
+    add([1, 0, 1]);
+    add([0, 1, 1]);
+    add([1, 1, 1]);
     out.scale(1.35)
 }
 
@@ -378,6 +384,7 @@ impl Memo {
 #[derive(Debug, Default)]
 struct Around {
     cell: [i64; 3],
+    located: u32,
     known: u32,
     swaths: [Swath; 27],
 }
@@ -560,8 +567,21 @@ impl Land<'_> {
         self.shape.gully_m / f64::from(1_u32 << octave)
     }
 
+    /// Resolve the cheap centre before deriving the slope of the larger
+    /// waves: a nearby patch often does not reach the sample at all.
+    fn centre(&self, octave: usize, cell: [i64; 3]) -> V {
+        let h = hash(
+            self.seed ^ mix(0x9b05 + octave as u32),
+            cell[0],
+            cell[1],
+            cell[2],
+        );
+        let o = spread(h);
+        std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a])
+    }
+
     /// The patch of waves in one cell of an octave's lattice.
-    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3]) -> Swath {
+    fn swath(&self, memo: &mut Memo, octave: usize, cell: [i64; 3], centre: V) -> Swath {
         let key = [
             ((cell[0] as u64) << 32) | u64::from(cell[1] as u32),
             ((cell[2] as u64) << 32) | octave as u64,
@@ -570,14 +590,6 @@ impl Land<'_> {
             return *s;
         }
         let wave = self.wave(octave);
-        let h = hash(
-            self.seed ^ mix(0x9b05 + octave as u32),
-            cell[0],
-            cell[1],
-            cell[2],
-        );
-        let o = spread(h);
-        let centre: V = std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
         let n = mul(centre, 1. / dot(centre, centre).sqrt().max(1e-12));
         let base = self.base(mul(n, self.radius_m));
         // A large gully cannot turn within a narrow crest, so it follows the
@@ -635,6 +647,7 @@ impl Land<'_> {
         let c = p.map(|x| x.floor() as i64);
         if memo.near[octave].cell != c {
             memo.near[octave].cell = c;
+            memo.near[octave].located = 0;
             memo.near[octave].known = 0;
         }
         // The least squared distance along one axis to any centre in a cell
@@ -656,23 +669,32 @@ impl Land<'_> {
                         continue;
                     }
                     let at = i + 3 * j + 9 * k;
-                    if memo.near[octave].known >> at & 1 == 0 {
-                        let cell = [
+                    let mask = 1 << at;
+                    let cell = || {
+                        [
                             c[0] + i as i64 - 1,
                             c[1] + j as i64 - 1,
                             c[2] + k as i64 - 1,
-                        ];
-                        // This looks at larger waves only, never at this octave.
-                        let s = self.swath(memo, octave, cell);
-                        memo.near[octave].swaths[at] = s;
-                        memo.near[octave].known |= 1 << at;
+                        ]
+                    };
+                    let local = &mut memo.near[octave];
+                    if local.located & mask == 0 {
+                        local.swaths[at].centre = self.centre(octave, cell());
+                        local.located |= mask;
                     }
-                    let s = &memo.near[octave].swaths[at];
-                    let d = add(p, mul(s.centre, -1.));
+                    let centre = local.swaths[at].centre;
+                    let d = add(p, mul(centre, -1.));
                     let near = 1. - dot(d, d) * (1. / REACH);
                     if near <= 0. {
                         continue;
                     }
+                    if local.known & mask == 0 {
+                        // This looks at larger waves only, never at this octave.
+                        let s = self.swath(memo, octave, cell(), centre);
+                        memo.near[octave].swaths[at] = s;
+                        memo.near[octave].known |= mask;
+                    }
+                    let s = &memo.near[octave].swaths[at];
                     let w = near * near * near;
                     let [a, b] = turn(dot(d, s.along));
                     re += w * a;
