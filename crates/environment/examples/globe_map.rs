@@ -212,6 +212,9 @@ fn pole(planet: &Planet, side: f64, wide: usize) -> Vec<u8> {
     out
 }
 
+/// Degrees between the samples around a place.
+const STEP_DEG: f64 = 0.0022;
+
 /// Regions at full detail, and `shown` places of each where the ground around belongs to one.
 fn find(planet: &Planet, tries: usize, shown: usize) {
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -222,7 +225,7 @@ fn find(planet: &Planet, tries: usize, shown: usize) {
         let mut memo = Memo::default();
         let near: Vec<_> = (0..49)
             .map(|k| {
-                let step = 0.0022;
+                let step = STEP_DEG;
                 let (a, b) = ((k % 7 - 3) as f64 * step, (k / 7 - 3) as f64 * step);
                 planet
                     .view(at(lat + a, lon + b / lat.to_radians().cos()), 8., &mut memo)
@@ -244,8 +247,9 @@ fn find(planet: &Planet, tries: usize, shown: usize) {
             .collect();
         jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
     });
+    let spacing_m = STEP_DEG.to_radians() * planet.definition().radius_m;
     // Mean slope and covers around each region, and the best places of it.
-    let mut found = BTreeMap::<Region, (f64, [f64; 9], Vec<(usize, String)>)>::new();
+    let mut found = BTreeMap::<Region, (f64, [f64; 9], Vec<(usize, f64, String)>)>::new();
     // Shores, best where land and sea share the ground around.
     let mut shores = Vec::new();
     for (lat, lon, near) in &all {
@@ -261,7 +265,7 @@ fn find(planet: &Planet, tries: usize, shown: usize) {
                 *sum += c / 49.;
             }
         }
-        let rise = |a: usize, b: usize| (near[a].height_m - near[b].height_m).abs() / 245.;
+        let rise = |a: usize, b: usize| (near[a].height_m - near[b].height_m).abs() / spacing_m;
         let slope = (0..42).map(|k| rise(k, k + 7)).sum::<f64>() / 42.;
         e.1[8] += slope;
         let s = near[24];
@@ -273,7 +277,7 @@ fn find(planet: &Planet, tries: usize, shown: usize) {
         if (0.5..30.).contains(&(s.height_m - SEA_M)) && sea > 5 {
             shores.push((sea.abs_diff(24), sea, line.clone()));
         }
-        e.2.push((same, line));
+        e.2.push((same, slope, line));
     }
     println!(
         "{:18} share | meadow forest riparian steppe scrub desert snow stone | slope",
@@ -289,11 +293,20 @@ fn find(planet: &Planet, tries: usize, shown: usize) {
             part.join(" "),
             sums[8] / *n
         );
-        list.sort_by(|a, b| b.0.cmp(&a.0));
+        // Mountains and dunes show best where they are steep.
+        let steep = matches!(r, Region::Rock | Region::SandSea);
+        let rank = |p: &(usize, f64, String)| {
+            if steep && p.0 > 24 {
+                p.1
+            } else {
+                p.0 as f64 / 100. - 1.
+            }
+        };
+        list.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
     }
     for (r, (_, _, list)) in &found {
         println!("{r:?}");
-        for (same, line) in list.iter().take(shown) {
+        for (same, _, line) in list.iter().take(shown) {
             println!("  {same}/49 {line}");
         }
     }
