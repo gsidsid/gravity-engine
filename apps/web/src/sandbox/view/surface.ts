@@ -52,7 +52,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let close=false
  let wings:TransformNode|undefined
  // The survey and the ground under plants arrive in any order.
- let survey:Region|undefined,seated=0
+ let seated=0
  const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
  const observer=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
@@ -75,8 +75,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
-     if(survey&&!data)raise(survey)
-     else furnish()
+     furnish()
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -89,14 +88,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land?.setDetail(d);working=false
      return
    }
-   survey=d
-   // Roads are laid on the seats, so a port needs both.
-   if(!world.port||seated===seat.heights.length)raise(d)
+   raise(d)
  }
  function raise(d:Region){
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
-       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,seat:world.port?seat:undefined}
+       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
       land=createLand(scene,data,tile=>send({world,kind:'tile',tile}))
    }
    if(d.waves.length){ocean=createOcean(scene);ocean.setSeabed(d,d.sea)}
@@ -200,7 +197,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root??wings:undefined,
      ready:standing&&(whole||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
- return {world,update,get fleet(){
+ return {world,update,get sounding(){return sounding},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     conceal();workers.dispose()

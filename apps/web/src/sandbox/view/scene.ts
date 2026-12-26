@@ -13,6 +13,7 @@ import {captureHorizon} from '../vessel/environment'
 import {createThrusters} from '../thrusters'
 import {createHeat} from '../heat'
 import {lensLight} from './lensLight'
+import {soundingAt} from '../simulation/relief'
 import {guide} from '../simulation/guidance'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
@@ -232,7 +233,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      }
   }
   const foot=site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
-  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h)
+  const survey=surface?.sounding,[east,south]=air?.environment?.offset_m??[NaN,NaN]
+  const land=survey&&((x:number,z:number)=>Math.max(soundingAt(survey,east+x,south+z),survey.sea??-Infinity)-altitude-foot)
+  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,land)
   const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500

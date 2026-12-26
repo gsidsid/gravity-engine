@@ -8,6 +8,7 @@
 mod ecology;
 mod landform;
 mod patch;
+mod road;
 mod storm;
 pub mod water;
 mod weather;
@@ -24,6 +25,8 @@ const FINE_M: f64 = 8.;
 use gravity_spatial::Vec3;
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
+use road::Roadway;
+pub use road::{Network, Road};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Kind, Placed, Storm, Strike, Systems, downburst};
@@ -69,9 +72,12 @@ pub struct Definition {
     /// for bit, so a stored world never moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landform: Option<Shape>,
+    /// Built after the grades. A definition without roads never notices them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roads: Option<Network>,
     /// Storms by biome. Without this the air has only the climate's own wind,
     /// clouds and showers.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weather: Option<Systems>,
 }
 
@@ -179,6 +185,7 @@ pub struct Planet {
     moisture: Perlin,
     weather: Perlin,
     charts: Vec<Chart>,
+    roads: Option<Roadway>,
     kept: Kept,
 }
 
@@ -266,12 +273,23 @@ impl Definition {
             }
             charts.push(Chart::new(g.direction.into(), self.radius_m)?);
         }
+        let roads = self
+            .roads
+            .as_ref()
+            .map(|r| {
+                if !ids.insert(r.id) {
+                    return Err("duplicate terrain grade".into());
+                }
+                Roadway::new(r, self.radius_m, self.relief_m)
+            })
+            .transpose()?;
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
             weather: Perlin::new(self.climate.seed),
             spec: self,
             charts,
+            roads,
             kept: Kept::default(),
         })
     }
@@ -488,6 +506,8 @@ impl Planet {
             self.ridged(w, base, shelf_gain, field, broken)
         };
         let mut site = None;
+        // Distance to the closest level ground of a grade.
+        let mut verge = f64::INFINITY;
         for (g, chart) in d.grades.iter().zip(&self.charts) {
             if let Some([x, z]) = chart.offset(n) {
                 let (s, c) = g.yaw_rad.sin_cos();
@@ -497,6 +517,7 @@ impl Planet {
                 if distance >= g.shoulder_m {
                     continue;
                 }
+                verge = verge.min(distance);
                 let blend = fade(distance / g.shoulder_m);
                 height = g.elevation_m + (height - g.elevation_m) * blend;
                 crest *= blend;
@@ -508,6 +529,22 @@ impl Planet {
                 if distance == 0. {
                     site = Some(g.id);
                 }
+            }
+        }
+        if verge > 0.
+            && let Some(deck) = self.roads.as_ref().and_then(|r| r.build(n, height))
+        {
+            let part = fade(verge / 16.);
+            height += (deck.height_m - height) * part;
+            let keep = 1. - deck.share * part;
+            crest *= keep;
+            ice *= keep;
+            till *= keep;
+            sand *= keep;
+            face *= keep;
+            loose *= keep;
+            if deck.level {
+                site = d.roads.as_ref().map(|r| r.id);
             }
         }
         let moisture = (rain + 0.23 * bank + 0.23 * (stand - 0.5) - 0.21 * relief).clamp(0., 1.);

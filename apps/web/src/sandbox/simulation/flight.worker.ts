@@ -39,6 +39,37 @@ function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,no
    fuel_kg:end.fuel_kg,burned_kg:step_s?Math.max(0,start.fuel_kg-end.fuel_kg):0,
    impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0}))) as Hardware
 }
+// A save names its world by kind and seed, so a new version of the generator
+// can raise or lower the land under it. Such a save shows another height for
+// the ground than the world has now. Stand a landed ship on the closest ground
+// that holds it, and lift a flying one clear of the hills. All other saves,
+// and everything but position and velocity, stay as they are.
+function settle(setup:Setup,craft:State,pose:Pose,air?:Air):State{
+ if(!worldFor(setup)||!air?.environment||air.ground_m===undefined||mag(craft.position_m)-RADIUS>boundary)return craft
+ const nose=body(pose).nose,start=unit(craft.position_m)
+ const ground=(up:Triple)=>atmosphere(setup,{...craft,position_m:scale(up,RADIUS+4900)},nose,0,0).ground_m??0
+ const height=ground(start)
+ if(Math.abs(height-air.ground_m)<.01)return craft
+ const place=(up:Triple,altitude:number):State=>({...craft,position_m:scale(up,RADIUS+altitude),
+   velocity_m_s:cross([0,0,spin],scale(up,RADIUS+altitude))})
+ if(!air.landed&&!air.crashed){
+   const before=mag(craft.position_m)-RADIUS
+   const altitude=Math.max(before,height+Math.min(300,before-air.ground_m))
+   if(altitude===before)return craft
+   return {...craft,position_m:scale(start,RADIUS+altitude)}
+ }
+ if(air.landed){
+   const east=unit(cross([0,0,1],start)),north=cross(start,east)
+   for(let ring=0;ring<=60;ring++)for(let k=0;k<(ring?8:1);k++){
+     const angle=(k+ring%2/2)*Math.PI/4,r=ring*16
+     const up=unit(add(scale(start,RADIUS),add(scale(east,r*Math.cos(angle)),scale(north,r*Math.sin(angle)))))
+     const stand=place(up,ground(up))
+     const reading=atmosphere(setup,stand,nose,0,0)
+     if(reading.landed&&!!reading.environment?.water===air.environment.water)return stand
+   }
+ }
+ return place(start,height)
+}
 // Heat, ice, snow and water on the outside, at most ten times a second of
 // flight. The state steps by simulated time, so a replay gives the same frames.
 function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):Skin|undefined{
@@ -279,9 +310,10 @@ function apply(q:Request):Reply {
  if(q.kind==='reset')now=make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
-   const {pod,fuel,mission,shield,craft,station,complete,air}=q.save
+   const {pod,fuel,mission,shield,station,complete,air}=q.save
    const setup={pod,fuel,mission,...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...shield!==undefined?{shield}:{}}
-   const pose=q.save.pose??initialPose(craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
+   const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
+   const craft=settle(setup,q.save.craft,pose,air)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)
    // A checkpoint can include a stale reading from before a skip to space.
    // Re-evaluate the sensors without advancing either clock or debiting fuel.

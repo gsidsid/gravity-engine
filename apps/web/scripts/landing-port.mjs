@@ -2,11 +2,11 @@
 // some fifteen seconds, mostly to plan its roads.
 import { parentPort, workerData as world } from 'node:worker_threads'
 import { ground_seat, landscape, site_plan } from '../src/pkg/gravity.js'
-import { routes } from '../src/sandbox/districts/routes.ts'
 import { serviceLanes } from '../src/sandbox/districts/serviceRoad.ts'
-import { elevation, portSite } from '../src/sandbox/land/field.ts'
+import { portSite } from '../src/sandbox/land/field.ts'
 import { decodeSite, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { seating, unpack } from '../src/sandbox/simulation/survey.ts'
+import { finish } from '../src/sandbox/view/slices.ts'
 import { contact, finest, solve, state, stream } from './landing.mjs'
 
 const key = JSON.stringify(world)
@@ -19,6 +19,7 @@ const data = {
   axis: survey.east,
   vertices: survey.vertices,
   districts: site.districts,
+  roads: site.roads,
   seat: { step: seating.step, heights },
 }
 // The paving. The graded land reaches at least 40 m further on every side.
@@ -52,9 +53,9 @@ const parcels = site.districts.flatMap(({ x, z, halfX, halfZ, base }) =>
   }),
 )
 const road = [],
-  sections = routes(data, portSite(world.theme)).sections
+  sections = site.roads
 let metres = 0
-for (const [k, { a, b }] of sections.entries()) {
+for (const [k, { a, b, deck }] of sections.entries()) {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1])
   metres += length
   // Every second piece, each 14 m.
@@ -63,10 +64,17 @@ for (const [k, { a, b }] of sections.entries()) {
   for (let i = 0; i <= steps; i++) {
     const x = a[0] + ((b[0] - a[0]) * i) / steps,
       z = a[1] + ((b[1] - a[1]) * i) / steps
-    road.push({ k, x, z, run: length / steps, planned: elevation(data, x, z), ...contact(world, x, z) })
+    road.push({
+      k,
+      x,
+      z,
+      run: length / steps,
+      planned: deck[0] + ((deck[1] - deck[0]) * i) / steps,
+      ...contact(world, x, z),
+    })
   }
 }
-const lanes = serviceLanes(data)
+const lanes = finish(serviceLanes(data))
 const trucks = lanes.flatMap(({ stations }) =>
   stations
     .filter((_, k) => k % 5 === 0)

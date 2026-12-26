@@ -34,6 +34,7 @@ fn world(seed: u32, radius_m: f64, shape: Shape) -> Planet {
         wind_m_s: Vec3::zeros(),
     };
     Definition {
+        roads: None,
         version: VERSION,
         radius_m,
         spin_rad_s: 0.,

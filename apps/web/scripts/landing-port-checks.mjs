@@ -1,14 +1,17 @@
 // node --test apps/web/scripts/landing-port-checks.mjs
 // Ports, parcels, roads and trucks on the ground of contact, for every kind of
 // land with a port. Heights are in metres. Limits are the worst values measured
-// here, rounded up a little. Known faults are marked, see `fault` in landing.mjs.
+// here, rounded up a little.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Worker } from 'node:worker_threads'
+import { road_plan } from '../src/pkg/gravity.js'
+import { entrances } from '../src/sandbox/districts/entrances.ts'
 import { seating } from '../src/sandbox/simulation/survey.ts'
-import { fault, name, worlds, worst } from './landing.mjs'
+import { name, worlds, worst } from './landing.mjs'
 
-/** Roads and trucks read an even grid this far out and a coarse survey beyond. */
+/** The renderer has an even grid of the ground this far out, and a coarse
+ * survey beyond. */
 const seated = seating.step * seating.half
 
 const wanted = Object.entries(worlds).map(([theme, seed]) => ({ theme, seed, port: true }))
@@ -77,70 +80,62 @@ function survey(keep) {
     }
   return { height, grade }
 }
+/** Where the renderer keeps a finer grid of the ground. Roads must not depend
+ * on it. */
 const near = ({ x, z }) => Math.max(Math.abs(x), Math.abs(z)) < seated - 20
-test('roads near the port lie on the ground they were planned on', (t) => {
-  const { height, grade } = survey(near)
-  t.diagnostic(`plan off the ground: ${height}`)
-  t.diagnostic(`steepest 14 m: ${grade}`)
-  assert.ok(height.count > 5000 && height.value < 0.7)
-  // Planned to 0.14, and loose stone adds a little.
-  assert.ok(grade.value < 0.2)
-})
-test(
-  'roads far from the port lie on the ground they were planned on',
-  fault(`beyond ${seated} m roads are planned on the coarse survey, not on the drawn ground`),
-  (t) => {
-    const { height, grade } = survey((p) => !near(p))
-    t.diagnostic(`plan off the ground: ${height}`)
+for (const [where, keep, count] of [
+  ['near the port', near, 5000],
+  ['far from the port', (p) => !near(p), 5000],
+])
+  test(`roads ${where} lie on the ground that was built for them`, (t) => {
+    const { height, grade } = survey(keep)
+    t.diagnostic(`deck off the ground: ${height}`)
     t.diagnostic(`steepest 14 m: ${grade}`)
-    assert.ok(height.count > 1000)
-    assert.ok(height.value < 0.7 && grade.value < 0.2, `${height} / ${grade}`)
-  },
-)
-test('no road runs under water', fault('the road planner does not know the level of the sea'), (t) => {
+    assert.ok(height.count > count && height.value < 0.7, `${height}`)
+    // Built to 0.13. Where a road meets level ground its last metres differ.
+    assert.ok(grade.value < 0.2, `${grade}`)
+  })
+test('no road runs under water', (t) => {
   const wet = ports.flatMap(({ world, road }) => {
     const under = road.filter((p) => p.water).length
     return under ? [`${name(world)}: ${((100 * under) / road.length).toFixed(0)}%`] : []
   })
-  t.diagnostic(`under water: ${wet.join(', ')}`)
   assert.deepEqual(wet, [])
 })
-/** Truck wheels against contact, over the places that `keep` picks. */
-function wheels(keep) {
-  const off = worst()
-  for (const { world, trucks } of ports)
-    for (const p of trucks)
-      if (!p.obstruction && !p.water && keep(p))
-        off.add(Math.abs(p.wheels - p.height), [name(world), Math.round(p.x), Math.round(p.z)])
-  return off
-}
-test('trucks near the port drive on the ground', (t) => {
-  const off = wheels(near)
-  t.diagnostic(`wheels off the ground: ${off}`)
-  assert.ok(off.count > 1000 && off.value < 1)
-})
-test(
-  'trucks far from the port drive on the ground',
-  fault(`beyond ${seated} m trucks follow roads that are planned on the coarse survey`),
-  (t) => {
-    const off = wheels((p) => !near(p))
+for (const [where, keep, count] of [
+  ['near the port', near, 5000],
+  ['far from the port', (p) => !near(p), 100],
+])
+  test(`trucks ${where} drive on the ground`, (t) => {
+    const off = worst()
+    for (const { world, trucks } of ports)
+      for (const p of trucks)
+        if (!p.obstruction && !p.water && keep(p))
+          off.add(Math.abs(p.wheels - p.height), [name(world), Math.round(p.x), Math.round(p.z)])
     t.diagnostic(`wheels off the ground: ${off}`)
-    assert.ok(off.count > 100)
-    assert.ok(off.value < 1, `${off}`)
-  },
-)
+    assert.ok(off.count > count && off.value < 0.6, `${off}`)
+  })
 /** Metres of road in version 0.1.0 at the ports that flights use. */
 const before = { 'alpine 7': 26_700, 'ice 50': 24_600, 'badlands 39': 16_100 }
-test(
-  'the ports that flights use keep at least half of their roads, and some trucks',
-  fault('the new land is too steep for the planner around Range 04 and the Frost terminal'),
-  (t) => {
-    const cut = []
-    for (const { world, metres, lanes, count } of ports) {
-      const line = `${name(world)}: ${(metres / 1000).toFixed(1)} km of road, ${lanes} truck lanes, ${count} parcels`
-      t.diagnostic(line)
-      if (metres < (before[name(world)] ?? 0) / 2 || !lanes) cut.push(line)
-    }
-    assert.deepEqual(cut, [])
-  },
-)
+test('every port has trucks, and the ports that flights use have the roads they had', (t) => {
+  const cut = []
+  for (const { world, metres, lanes, count } of ports) {
+    const line = `${name(world)}: ${(metres / 1000).toFixed(1)} km of road, ${lanes} truck lanes, ${count} parcels`
+    t.diagnostic(line)
+    if (metres < (before[name(world)] ?? 0) || !lanes) cut.push(line)
+  }
+  assert.deepEqual(cut, [])
+})
+test('the planner and the renderer agree on where the gates are', () => {
+  // With a parcel beyond every gate on level land, a road ends at each.
+  const axis = Float64Array.of(-10_000, 10_000)
+  for (const theme of ['alpine', 'ice', 'badlands']) {
+    const gates = entrances(theme)
+    const parcels = gates.map(([x, z, u, v]) => [x + 910 * u, z + 910 * v, 80, 80])
+    const roads = JSON.parse(
+      road_plan(JSON.stringify({ theme, parcels }), axis, new Float32Array(4).fill(180)),
+    )
+    const ends = new Set(roads.map(({ b }) => b.join()))
+    for (const [x, z] of gates) assert.ok(ends.has([x, z].join()), `${theme} ${x} ${z}`)
+  }
+})
