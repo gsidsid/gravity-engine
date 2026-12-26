@@ -398,7 +398,7 @@ fn ramp(v: f64, low: f64, high: f64) -> f64 {
 }
 
 /// How much a crest stands out, and the width over which it does.
-const KEEN: f64 = 0.2;
+const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
 
 impl Land {
@@ -459,7 +459,9 @@ impl Land {
             .plus(b.spur.soft_abs(round * SPUR / FOLD).scale(-0.34))
             .shift(0.05)
             .soft_floor(0.16);
-        // Real flanks steepen towards the top. Without this a summit is a dome.
+        // Water and ice steepen a flank towards the top. Without them a summit
+        // stays a dome, as on the Moon.
+        let keen = KEEN * self.shape.erosion;
         let blade = b
             .line
             .soft_abs(round)
@@ -470,10 +472,10 @@ impl Land {
                     .blade(BLADE * SPUR / FOLD)
                     .scale(0.5),
             )
-            .scale(KEEN);
+            .scale(keen);
         let up = up
             .plus(up.fade(0.15, 0.5).times(blade))
-            .scale(1. / (1. + 1.2 * KEEN));
+            .scale(1. / (1. + 1.2 * keen));
         // Squaring the low part keeps valleys wide and lets peaks stand up.
         up.times(up.shift(1.0)).scale(0.5).plus(b.lift)
     }
