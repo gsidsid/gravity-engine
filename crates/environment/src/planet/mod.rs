@@ -17,6 +17,7 @@ mod layers;
 pub mod mesh;
 mod patch;
 pub mod place;
+pub mod polar;
 mod road;
 pub mod rubble;
 mod seasons;
