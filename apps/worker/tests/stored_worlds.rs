@@ -1,7 +1,8 @@
 //! Worlds that version 0.1.0 stored. Their definitions have no landform, and
 //! their ground must keep every bit: under a parked ship, on a graded site and
-//! on the way back to disk. The digests were recorded by this same file in a
-//! checkout of 0.1.0. It is here and not in gravity-environment because it
+//! on the way back to disk. The digests of the ground are those of 0.1.0. What
+//! covers it is worked out anew from its climate, so that may change on purpose
+//! and has a digest of its own. It is here and not in gravity-environment because it
 //! reads the stored text, and that package has no JSON reader.
 #![cfg(all(feature = "trajectory", feature = "surface"))]
 use gravity_environment::planet::{Definition, Patch, Planet};
@@ -10,51 +11,52 @@ use gravity_spatial::Vec3;
 const RADIUS: f64 = 6_371_000.;
 
 /// Kind, seed, relief, range, sea, equator, pole,
-/// lapse, humidity, and the digest of the ground that 0.1.0 made of it.
-type Row = (&'static str, u32, [f64; 7], u64);
+/// lapse, humidity, and the digests: the ground that 0.1.0 made of it, which
+/// must never change, and what covers it today.
+type Row = (&'static str, u32, [f64; 7], (u64, u64));
 const WORLDS: [Row; 7] = [
     (
         "alpine",
         7,
         [2880., 7100., 0.23, 286., 244., 10.3, 0.6],
-        2_930_947_716_394_472_546,
+        (7_983_701_591_358_021_716, 63_550_717_904_121_495),
     ),
     (
         "dune",
         77,
         [1330., 5100., 0.23, 311., 263., 6.1, 0.12],
-        6_363_568_144_463_505_758,
+        (3_816_425_361_661_261_616, 14_254_491_187_706_794_046),
     ),
     (
         "ice",
         50,
         [2260., 8200., 0.23, 268., 213., 6.1, 0.82],
-        1_633_891_387_128_869_255,
+        (10_846_860_245_468_673_131, 17_971_361_499_943_638_605),
     ),
     (
         "meadow",
         26,
         [1230., 5800., 0.23, 294., 253., 6.1, 0.52],
-        7_692_835_435_889_982_598,
+        (423_097_877_013_486_424, 15_672_994_464_271_997_738),
     ),
     (
         "marsh",
         38,
         [1350., 7750., 0.23, 297., 256., 6.1, 0.91],
-        2_938_622_266_247_415_921,
+        (9_464_559_629_884_256_001, 10_510_485_355_090_619_390),
     ),
     (
         "badlands",
         39,
         [2050., 4700., 0.23, 305., 222., 6.1, 0.325],
-        8_974_475_199_742_426_169,
+        (5_938_680_801_788_473_495, 1_597_513_391_391_663_779),
     ),
     // Dry, and with a seed that uses every bit.
     (
         "moon",
         4_000_000_000,
         [9000., 40_000., 0., 250., 100., 0., 0.],
-        6_109_851_248_857_556_377,
+        (1_243_738_274_646_352_599, 13_871_425_874_416_559_701),
     ),
 ];
 
@@ -108,8 +110,10 @@ fn site(planet: &Planet) -> Patch {
     planet.patch(Vec3::x(), &axis).unwrap()
 }
 
-fn digest(planet: &Planet) -> u64 {
+/// The ground that things stand on, and apart from it what covers it.
+fn digest(planet: &Planet) -> (u64, u64) {
     let mut all = Digest(0xcbf2_9ce4_8422_2325);
+    let mut cover = Digest(all.0);
     let patch = site(planet);
     let relief = patch.relief(0.25, 0.94).unwrap();
     for i in 0..1500 {
@@ -131,10 +135,10 @@ fn digest(planet: &Planet) -> u64 {
         for v in [s.height_m, s.temperature_k, s.moisture, s.rock] {
             all.add(v);
         }
-        s.cover.layers().into_iter().for_each(|v| all.add(v));
-        all.add(f64::from(s.biome as u8));
+        s.cover.layers().into_iter().for_each(|v| cover.add(v));
+        cover.add(f64::from(s.biome as u8));
     }
-    all.0
+    (all.0, cover.0)
 }
 
 #[test]
@@ -158,6 +162,14 @@ fn a_world_stored_by_the_first_version_keeps_every_bit_of_its_ground() {
         assert!([Some(1), Some(2)].contains(&pad.site), "{kind}");
         found.push((kind, digest(&planet), recorded));
     }
-    let moved: Vec<_> = found.iter().filter(|(_, now, old)| now != old).collect();
-    assert!(moved.is_empty(), "{moved:?}");
+    let moved: Vec<_> = found
+        .iter()
+        .filter(|(_, now, old)| now.0 != old.0)
+        .collect();
+    assert!(moved.is_empty(), "the ground moved: {moved:?}");
+    let grown: Vec<_> = found
+        .iter()
+        .filter(|(_, now, old)| now.1 != old.1)
+        .collect();
+    assert!(grown.is_empty(), "the cover changed: {grown:?}");
 }

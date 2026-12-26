@@ -450,11 +450,24 @@ void main(){
   // The paths are few and shared between neighbours, which wears the relief of
   // the ground away. What the sky and the land send to this very slope, against
   // the plain one below it, brings part of it back. Far away the steps of the
-  // depth are larger than a pixel, and the plain slope is no longer known.
-  if(kind==1&&!aboard(code)&&skyMips>0.&&depth<2500.){
+  // depth are larger than a pixel, so there the plain slope is the mean of the
+  // slopes around.
+  if(kind==1&&!aboard(code)&&skyMips>0.){
     if(dot(plain,V)<0.)plain=-plain;
+    if(depth>600.){
+      vec3 mean=N;
+      for(int j=0;j<10;j++){
+        // Two rings of five, 6 and 15 pixels wide at 900 lines.
+        float turn=float(j)*1.2566+(j<5?0.:.628),reach=(j<5?6.:15.)*full.y/900.;
+        ivec2 t=clamp(q+ivec2(round(reach*vec2(cos(turn),sin(turn)))),ivec2(0),ivec2(full)-1);
+        int c=int(texelFetch(surfaceMeta,t,0).a*255.+.5);
+        if((c&7)==1&&!aboard(c)&&abs(metres(texelFetch(depthMap,t,0).r)-depth)<.1*depth)
+          mean+=normalOf(texelFetch(surfaceNormal,t,0));
+      }
+      plain=normalize(mix(plain,normalize(mean),smoothstep(600.,1200.,depth)));
+    }
     float gain=(brightness(N)+.02)/(brightness(plain)+.02);
-    if(dot(plain,N)>.3)b.rgb*=mix(clamp(pow(gain,.9),.42,1.9),1.,smoothstep(1000.,2500.,depth));
+    if(dot(plain,N)>.3)b.rgb*=clamp(pow(gain,.9),.42,1.9);
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
