@@ -23,6 +23,7 @@ const hooks = registerHooks({
   },
 })
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { concourse, surveyConcourse, concoursePlan, concourseRail, concourseFloor, foundations } =
   await import('../src/sandbox/metropolis/concourse/index.ts')
@@ -198,11 +199,11 @@ test('Shared Yard disposes the distant network and resident close-up station det
     const root=new TransformNode('station region',scene)
     const sites=Array.from({length:level==='far'?120:2},(_,i)=>({...local,x:430*i,z:206*i,turn:i*.43,design:designs[i%2],seed:i}))
     concourse(yard,sites,level)
-    yard.build(root,{material:mat,apron:mat,street:mat})
+    const standing=raiseAtOnce(yard,root,{material:mat,apron:mat,street:mat})
     for(const point of [[20,14,14],[-24,17,-15],[12,1200,6],[22,13,16]]){
       camera.position.set(...point)
       camera.getViewMatrix(true)
-      yard.update(3,true)
+      standing.update(3,true)
     }
     const models=root.getChildMeshes()
     if(level==='far')assert.equal(models.length,13)

@@ -1,3 +1,4 @@
+import { shellMesh } from '../vessel/upload'
 import { railworks } from './railworks/index'
 import { mechanical } from './mechanical'
 import { coolingVents } from './rooftops'
@@ -151,7 +152,8 @@ function* assemble(
         ? ''
         : ' • ' + catalog(world)[family][alt].name
   const shell = shape(family, alt, stage, world)
-  const mesh = yield* shell.build(
+  const mesh = yield* shellMesh(
+    shell,
     'District ' + family + ' ' + alt + ' ' + stage + title,
     root,
     root.getScene(),
