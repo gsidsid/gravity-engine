@@ -13,6 +13,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
 import type {Rocks} from '../land/rockface'
+import type {TileData,TileKey} from '../land/tile'
 import {buildDistricts} from '../districts'
 import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
@@ -26,6 +27,7 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
+import {rehearse} from './rehearse'
 import {reveal} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
@@ -76,6 +78,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // same plants wherever the two overlap, and takes the place of the first.
  let middle:Spot=[0,0],grounds=0
  let coming:{at:Spot,id:number,data?:Region,land?:ReturnType<typeof createLand>,heights?:Float32Array,stop?:()=>void}|undefined
+ /** Tiles made lately. A new ground asks for the same ones as the last. */
+ const made=new Map<string,TileData>(),keep=360
+ const nameOf=({level,x,z}:TileKey)=>`${level}:${x}:${z}`
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
@@ -101,7 +106,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
-   if(reply.kind==='tile'){groundOf(reply.to)?.receive(reply.tile,reply.data);return}
+   if(reply.kind==='tile'){
+     const name=nameOf(reply.tile)
+     // The oldest goes first, so the map holds about what one ground keeps.
+     made.delete(name);made.set(name,reply.data)
+     if(made.size>keep)made.delete(made.keys().next().value!)
+     groundOf(reply.to)?.receive(reply.tile,reply.data);return
+   }
    if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
@@ -136,7 +147,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const theme=world.theme as Exclude<Theme,'ocean'>
    const data={theme,seed:world.seed,port:world.port,at,
      axis:d.east,south:d.south,vertices:d.vertices,biomes:d.biomes,sea:d.waves.length?d.sea:undefined,districts:d.site?.districts,roads:d.site?.roads}
-   return createLand(scene,data,tile=>send({world,kind:'tile',tile,to}),tile=>send({world,kind:'rubble',tile,to}),
+   const ask=(tile:TileKey)=>{
+     const known=made.get(nameOf(tile))
+     // Asked from inside a frame, so answer after it, as a worker would.
+     if(known)queueMicrotask(()=>groundOf(to)?.receive(tile,known))
+     else send({world,kind:'tile',tile,to})
+   }
+   return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
      digs(d)?foundations(portTheme(theme)):undefined)
  }
  function raise(d:Region){
@@ -175,7 +192,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Plants and the port take longer than the ground they stand on. */
  function furnish(){
    if(!data||!land||seated<seat.heights.length)return
-   conceal=reveal(scene,()=>standing,()=>close,build(data,land),()=>{
+   conceal=reveal(scene,()=>standing,()=>close,build(data,land),function*(){if(wings)yield* rehearse(wings)},()=>{
      land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }
@@ -186,7 +203,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const fresh=next.land
    // It must be about as fine as the ground on screen.
    const settled=()=>(fresh.tiles?.shown??0)>.9*(land?.tiles?.shown??0)
-   next.stop=reveal(scene,settled,()=>false,fresh.plant({step:seating.step,heights:next.heights}),()=>{
+   next.stop=reveal(scene,settled,()=>false,fresh.plant({step:seating.step,heights:next.heights}),function*(){},()=>{
      const old=land!
      land=fresh;data=next.data!;middle=next.at;current=next.id;coming=undefined
      if(sounding)sounding.base=data

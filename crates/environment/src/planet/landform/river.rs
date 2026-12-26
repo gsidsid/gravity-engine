@@ -804,6 +804,7 @@ mod tests {
             erosion: 0.8,
             gully_m: 0.3 * range_m,
             strata_m: 0.,
+            ridged: false,
             impacts: None,
             scarps: None,
             drained: false,
