@@ -150,6 +150,8 @@
         },
         {
           "name": "Ganymede",
+          "albedo": 0.35,
+          "activity": 0.3,
           "orbit": {
             "distance_km": 1070400,
             "eccentricity": 0.0013,
@@ -161,6 +163,8 @@
         },
         {
           "name": "Callisto",
+          "activity": 0.05,
+          "albedo": 0.17,
           "orbit": {
             "distance_km": 1882700,
             "eccentricity": 0.0074,
@@ -194,6 +198,7 @@
       "moons": [
         {
           "name": "Mimas",
+          "albedo": 0.6,
           "orbit": {
             "distance_km": 186000,
             "eccentricity": 0.0196,
@@ -206,6 +211,7 @@
         },
         {
           "name": "Enceladus",
+          "activity": 0.7,
           "orbit": {
             "distance_km": 238400,
             "eccentricity": 0.0047,
@@ -218,6 +224,8 @@
         },
         {
           "name": "Tethys",
+          "albedo": 0.7,
+          "activity": 0.08,
           "orbit": {
             "distance_km": 295000,
             "eccentricity": 0.0001,
@@ -229,6 +237,8 @@
         },
         {
           "name": "Dione",
+          "albedo": 0.6,
+          "activity": 0.2,
           "orbit": {
             "distance_km": 377700,
             "eccentricity": 0.0022,
@@ -240,6 +250,8 @@
         },
         {
           "name": "Rhea",
+          "albedo": 0.58,
+          "activity": 0.06,
           "orbit": {
             "distance_km": 527200,
             "eccentricity": 0.001,
@@ -269,6 +281,8 @@
         },
         {
           "name": "Iapetus",
+          "albedo": 0.5,
+          "activity": 0.03,
           "orbit": {
             "distance_km": 3561700,
             "eccentricity": 0.0283,
@@ -302,6 +316,8 @@
       "moons": [
         {
           "name": "Miranda",
+          "albedo": 0.27,
+          "activity": 0.38,
           "orbit": {
             "distance_km": 129900,
             "eccentricity": 0.0013,
@@ -313,6 +329,8 @@
         },
         {
           "name": "Ariel",
+          "albedo": 0.3,
+          "activity": 0.33,
           "orbit": {
             "distance_km": 190900,
             "eccentricity": 0.0012,
@@ -324,6 +342,8 @@
         },
         {
           "name": "Umbriel",
+          "albedo": 0.1,
+          "activity": 0.03,
           "orbit": {
             "distance_km": 266000,
             "eccentricity": 0.0039,
@@ -335,6 +355,8 @@
         },
         {
           "name": "Titania",
+          "albedo": 0.17,
+          "activity": 0.15,
           "orbit": {
             "distance_km": 436300,
             "eccentricity": 0.0011,
@@ -346,6 +368,8 @@
         },
         {
           "name": "Oberon",
+          "albedo": 0.14,
+          "activity": 0.05,
           "orbit": {
             "distance_km": 583500,
             "eccentricity": 0.0014,
@@ -379,6 +403,7 @@
       "moons": [
         {
           "name": "Triton",
+          "albedo": 0.7,
           "orbit": {
             "distance_km": 354800,
             "eccentricity": 0,
@@ -408,6 +433,8 @@
       "moons": [
         {
           "name": "Charon",
+          "albedo": 0.29,
+          "activity": 0.15,
           "orbit": {
             "distance_km": 19596,
             "eccentricity": 0.0002,
