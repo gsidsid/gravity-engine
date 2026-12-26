@@ -3,6 +3,7 @@ import test from 'node:test'
 import { curve, fall } from './curve.ts'
 import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
+import { ridges } from './ridges.ts'
 
 const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
@@ -38,6 +39,54 @@ test('every tile index is used and the skirt closes around the rim', () => {
   const open = [...edges].filter(([, count]) => count === 1)
   assert.equal(open.length, 4 * quads)
   assert.ok(open.every(([key]) => Math.floor(key / 65536) >= side * side))
+})
+
+test('a bare crest rounds between untouched anchors, never leaving an open edge', () => {
+  const d = decode(packed(0), { level: 0, x: -1, z: 3 }, () => 0)
+  assert.equal(ridges(d), undefined)
+  const peak = 29 * side + 27
+  // An isolated crest and alternating slopes exercise transitions from
+  // zero to three subdivided sides, including along the tile boundary.
+  for (let i = 0; i < side * side; i++) {
+    d.normal.set([Math.round(67 * Math.sin(i)), 90, Math.round(67 * Math.cos(i)), 127], 4 * i)
+    d.climate[4 * i + 1] = 255
+  }
+  d.normal.set([-48, 120, 0, 127], 4 * peak)
+  d.normal.set([48, 120, 0, 127], 4 * (peak + 1))
+  const r = ridges(d)
+  assert.ok(r.count > corners)
+  assert.deepEqual(r.position.subarray(0, 3 * corners), d.position)
+  assert.deepEqual(r.normal.subarray(0, 4 * corners), d.normal)
+  const uv = r.coordinates(new Float32Array(2 * r.count))
+  let rounded = false
+  for (let k = corners; k < r.count; k++) {
+    const x = r.position[3 * k],
+      y = r.position[3 * k + 1],
+      z = r.position[3 * k + 2]
+    assert.ok(x > -512 && x < 0 && z > 1536 && z < 2048)
+    assert.ok(y > 100 && y <= 100 + r.maximum)
+    assert.ok(Math.abs(y - uv[k * 3 + 2] - 100) < 1e-5)
+    if (x === d.position[3 * peak] + 4 && z === d.position[3 * peak + 2]) {
+      rounded = true
+      assert.ok(Math.abs(y - 100.8) < 1e-5)
+    }
+  }
+  assert.ok(rounded)
+  const edges = new Map()
+  for (let k = 0; k < r.indices.length; k += 3) {
+    for (let i = 0; i < 3; i++) {
+      const a = r.indices[k + i],
+        b = r.indices[k + ((i + 1) % 3)]
+      assert.notEqual(a, b)
+      const key = Math.min(a, b) * 65536 + Math.max(a, b)
+      edges.set(key, (edges.get(key) ?? 0) + (a < b ? 1 : -1))
+    }
+  }
+  const rim = [...edges].filter(([, n]) => n !== 0)
+  assert.equal(rim.length, quads * 4)
+  assert.ok(rim.every(([key]) => Math.floor(key / 65536) >= side * side && key % 65536 < corners))
+  for (let i = 0; i < side * side; i++) d.climate[4 * i + 3] = 255
+  assert.equal(ridges(d), undefined)
 })
 
 test('a tile keeps the contact heights and hangs its skirt below them', () => {

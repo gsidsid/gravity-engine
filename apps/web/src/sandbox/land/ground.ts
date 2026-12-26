@@ -21,17 +21,27 @@ export const vertexSource =
   `
 attribute vec3 position;
 attribute vec4 normal;
-attribute vec2 uv;
+attribute vec3 uv;
 attribute vec4 climate,pasture,arid;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 void main(){
-  illuminate(position,uv);
+  vec3 base=position;
+#ifdef TILED
+  base.y-=uv.z;
+#endif
+  illuminate(base,uv.xy);
   // Far ground sinks with the planet. Its texture and light stay in place.
-  vec3 sunk=position;
-  sunk.y-=fall((world*vec4(position,1.)).xyz);
+  vec3 sunk=base;
+  vec3 relative=(world*vec4(position,1.)).xyz;
+#ifdef TILED
+  // Exposed ridges may curve between contact vertices. Stay on the
+  // lattice near the ship, including the edge of its 288 m patch.
+  sunk.y+=uv.z*smoothstep(150.,232.,max(abs(relative.x),abs(relative.z)));
+#endif
+  sunk.y-=fall(relative);
   gl_Position=worldViewProjection*vec4(sunk,1.);
-  landPoint=position;
+  landPoint=base;
 #ifdef TILED
   side=normal;
   biome=vec4(climate.xy,200.+127.5*climate.z,climate.w);

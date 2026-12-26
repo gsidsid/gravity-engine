@@ -2,10 +2,22 @@ import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { fall } from '../land/curve.ts'
 
-// Return the fraction of a tile side reachable from the most restrictive
-// corner, measured along X plus Z. Two spans the whole diagonal, negative
-// excludes the tile. Only translation-only ground is eligible.
-export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: boolean; z: boolean }) {
+// Per ordering, intervals in [0, 2] that may intersect the view.
+// u + v, u - v + 1, 2u and 2v, with u,v coordinates on the tile.
+export function clear(limits: Float64Array) {
+  for (let k = 0; k < 8; k += 2) {
+    limits[k] = 0
+    limits[k + 1] = 2
+  }
+}
+export function restrict(limits: Float64Array, k: number, positive: boolean, extent: number) {
+  if (positive) limits[k] = Math.max(limits[k], 2 - extent)
+  else limits[k + 1] = Math.min(limits[k + 1], extent)
+}
+// Return -1 for an empty tile, 2 for a complete one. Bound every
+// permissible range for a partial tile without visiting the vertices.
+export function coverage(mesh: Mesh, planes: readonly Plane[], limits: Float64Array) {
+  clear(limits)
   // Geometry extents include the actual skirt and any cuts. The scene's
   // broad box reserves the deepest curvature for the entire 75 km site.
   const { minimum: min, maximum: max } = mesh.geometry!.extend
@@ -41,11 +53,10 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
       far = Math.max(a, b),
       span = limit / size
     const extent = span < near ? span / near : 1 + (span - near) / far
-    if (extent < reach) {
-      reach = extent
-      corner.x = n.x > 0
-      corner.z = n.z > 0
-    }
+    reach = 1
+    restrict(limits, n.x > 0 === n.z > 0 ? 0 : 2, n.x > 0, extent)
+    if (span < a) restrict(limits, 4, n.x > 0, (2 * span) / a)
+    if (span < b) restrict(limits, 6, n.z > 0, (2 * span) / b)
   }
   return reach
 }

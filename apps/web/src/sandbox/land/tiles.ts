@@ -11,6 +11,8 @@ import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
+import { groundIndex } from './bands'
+import { ridges } from './ridges'
 
 /** Tiles kept on the graphics card, about 85 MB. */
 const keep = 800
@@ -50,7 +52,7 @@ export function createTiles(
   ledger?: Footings,
 ) {
   const engine = scene.getEngine()
-  const index = engine.createIndexBuffer(tileIndices())
+  const index = groundIndex(engine)
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
@@ -95,7 +97,9 @@ export function createTiles(
   /** The tile without the ground that a port has dug away, if it has. */
   function open(n: Node, d: TileData) {
     const [w, s] = [n.x * n.size, n.z * n.size]
-    const near = dug.filter((c) => c.west < w + n.size && c.east > w && c.north < s + n.size && c.south > s)
+    const near = dug.filter(
+      (c) => c.west < w + n.size && c.east > w && c.north < s + n.size && c.south > s,
+    )
     if (!near.length) return
     const four = (data: ArrayLike<number>) => ({ data, width: 4 })
     return excavate(
@@ -128,12 +132,19 @@ export function createTiles(
     mesh.material = material
     const shape = new Geometry('Ground ' + n.name, scene)
     const hole = open(n, d)
-    const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
+    const ridge = !hole && n.level === 0 ? ridges(d) : undefined
+    const count = hole?.columns.position ? hole.columns.position.length / 3 : (ridge?.count ?? corners)
     const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
       const column = hole?.columns[kind]
-      return column ? ((data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(column, Math.round)) : data
+      return column
+        ? (data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(
+            column,
+            Math.round,
+          )
+        : data
     }
-    const position = hole?.columns.position ?? d.position
+    const surface = ridge ?? d
+    const position = hole?.columns.position ?? surface.position
     const bytes = (data: Uint8Array | Int8Array, kind: string, type: number) =>
       shape.setVerticesBuffer(
         new VertexBuffer(engine, new Buffer(engine, data, false, 4, false, false, true), kind, {
@@ -146,12 +157,26 @@ export function createTiles(
         count,
       )
     shape.setVerticesBuffer(new VertexBuffer(engine, position, 'position', { updatable: false }), count)
-    shape.setVerticesBuffer(new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }), count)
-    bytes(cut('normal', d.normal), 'normal', VertexBuffer.BYTE)
-    bytes(cut('climate', d.climate), 'climate', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('pasture', d.pasture), 'pasture', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
+    const uv = exposure(position)
+    shape.setVerticesBuffer(
+      new VertexBuffer(engine, ridge ? ridge.coordinates(uv) : uv, 'uv', {
+        updatable: false,
+        size: ridge ? 3 : 2,
+      }),
+      count,
+    )
+    bytes(cut('normal', surface.normal), 'normal', VertexBuffer.BYTE)
+    bytes(cut('climate', surface.climate), 'climate', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('pasture', surface.pasture), 'pasture', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('arid', surface.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
     if (hole) shape.setIndices(hole.indices, count)
+    else if (ridge)
+      shape.setIndexBuffer(
+        groundIndex(engine, ridge.indices, ridge.lengths),
+        count,
+        ridge.indices.length,
+        false,
+      )
     else {
       index.references++
       shape.setIndexBuffer(index, corners, 6 * (quads * quads + 4 * quads), false)
@@ -162,7 +187,7 @@ export function createTiles(
     mesh.setBoundingInfo(
       new BoundingInfo(
         new Vector3(n.x * n.size, d.low - deepest, n.z * n.size),
-        new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
+        new Vector3((n.x + 1) * n.size, d.high + (ridge?.maximum ?? 0), (n.z + 1) * n.size),
       ),
     )
     mesh.setEnabled(false)
@@ -243,7 +268,8 @@ export function createTiles(
       later.push({ n, rank: seconds })
     }
     if (n.level > 0 && distance(n, eye) < detail * n.size)
-      for (let k = 0; k < 4; k++) foresee(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, seconds)
+      for (let k = 0; k < 4; k++)
+        foresee(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, seconds)
   }
 
   /** `eye` in site metres, `velocity` in metres per second. */
@@ -273,7 +299,8 @@ export function createTiles(
         velocity.scaleToRef(Math.min(seconds, reach / speed), place).addInPlace(eye)
         // A ship on its way down slows before the ground.
         place.y = Math.max(place.y, Math.min(eye.y, ground(place.x, place.z) + 30))
-        for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) foresee(node(top, x, z), place, seconds)
+        for (let z = -1; z < 1; z++)
+          for (let x = -1; x < 1; x++) foresee(node(top, x, z), place, seconds)
       }
     later.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
     for (const item of later) wanted.push(item)
@@ -282,8 +309,7 @@ export function createTiles(
     // A direction change abandons speculative and visible requests alike.
     // Empty nodes should never evict a finished page from the GPU cache.
     if (nodes.size > keep / 2)
-      for (const n of nodes.values())
-        if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
+      for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
     if (nodes.size > keep) {
       const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
       old.sort((a, b) => a.used - b.used)
@@ -327,7 +353,9 @@ export function createTiles(
     return within(n, n.heights, x, z)
   }
   /** Pass on the contact heights of every finest tile that is here. */
-  function settled(use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void) {
+  function settled(
+    use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void,
+  ) {
     const size = quads * cell
     for (const n of nodes.values())
       if (n.level === 0 && n.heights) {
