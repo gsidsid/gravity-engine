@@ -1,3 +1,5 @@
+import { homes } from '../simulation/stations.ts'
+import type { Place } from '../simulation/worlds.ts'
 import type { reading } from './reading.ts'
 
 // Where frozen ground holds water, and where frost has pressed bare silt up,
@@ -73,18 +75,26 @@ export function wedges(x: number, z: number): [off: number, id: number] {
   return [edge * 17, lots(home[0] + 91, home[1] + 91)[0] + 0.5]
 }
 
+const hollows = (x: number, z: number) =>
+  0.5 * swell(x / 170 + 3.3, z / 170 + 3.3)[0] + 0.3 * swell(x / 43 + 9.1, z / 43 + 9.1)[0]
 /** Metres inside the shore of a pond or lake, less than 0 on land. */
-export function shore(x: number, z: number, moist: number, grade: number) {
-  const low =
-    moist +
-    0.5 * swell(x / 170 + 3.3, z / 170 + 3.3)[0] +
-    0.3 * swell(x / 43 + 9.1, z / 43 + 9.1)[0] -
-    0.4 * smooth(0.002, 0.012, grade)
+export function shore(
+  x: number,
+  z: number,
+  moist: number,
+  grade: number,
+  gathers = hollows(x, z),
+  edge = Infinity,
+) {
+  const low = moist + gathers - 0.4 * smooth(0.002, 0.012, grade)
   if (low < 0.5) return -9
   const lake = 45 * (low - 0.83) + 2.4 * swell(x / 7.3 + 1.7, z / 7.3 + 1.7)[0]
   const [off, id] = wedges(x, z)
   const full = smooth(0, 0.3, low - 0.68 + 0.4 * (id - 0.5))
-  return Math.max(lake, off - (10 - 8.3 * full) - 1.8 * swell(x / 3.1 + 5.7, z / 3.1 + 5.7)[0])
+  return Math.max(
+    lake,
+    Math.min(off, edge) - (10 - 8.3 * full) - 1.8 * swell(x / 3.1 + 5.7, z / 3.1 + 5.7)[0],
+  )
 }
 
 /** Above 0 inside a bare patch of silt. */
@@ -104,23 +114,76 @@ export function boils(x: number, z: number) {
   return inside + 0.3 * swell(x / 1.1, z / 1.1)[0] - 0.6 * (1 - smooth(-0.02, 0.16, zone))
 }
 
+type Seat = ReturnType<typeof homes>[number]
+const seenFrom = (x: number, z: number, [a, b, c, s]: Seat) =>
+  [(x - a) * c + (z - b) * s, (z - b) * c - (x - a) * s] as const
+/** A place in the metres of the closest station, how far the land of the next one
+ * is, and how low the ground lies. `homeAt` and `lowland` of the shader. */
+export function homeward(stations: readonly Seat[], x: number, z: number) {
+  const away = stations.map(([a, b]) => Math.hypot(x - a, z - b))
+  let a = 0,
+    b = -1
+  for (let k = 1; k < away.length; k++)
+    if (away[k] < away[a]) {
+      b = a
+      a = k
+    } else if (b < 0 || away[k] < away[b]) b = k
+  let own = a,
+    edge = Infinity
+  if (b >= 0) {
+    const first = Math.min(a, b),
+      last = Math.max(a, b),
+      sum = away[a] + away[b]
+    let gap = (away[last] - away[first]) / 2
+    if (Math.abs(gap) < 20) gap += 16 * swell(sum / 67, 0.37)[0] + 5 * swell(sum / 13, 0.71)[0]
+    own = gap > 0 ? first : last
+    edge = Math.abs(gap)
+  }
+  let all = 0,
+    gathers = 0
+  stations.forEach((seat, k) => {
+    const t = 1 - (away[k] - away[a]) / 1200
+    if (t <= 0) return
+    const share = t * t * (3 - 2 * t)
+    all += share
+    gathers += share * hollows(...seenFrom(x, z, seat))
+  })
+  return { at: seenFrom(x, z, stations[own]), edge, gathers: gathers / all }
+}
+
 /** Share of a place that frost, water or bare silt takes from plants. `ground` stands
  * at the place already, `height` is that of the land in metres. */
-export function frosted(
-  ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
-  height: (x: number, z: number) => number,
-  x: number,
-  z: number,
-) {
-  // A survey without a yearly mean reads as 200 K.
-  if (ground.yearly() <= 200) return 0
-  const cold = 1 - smooth(270, 277, ground.yearly())
-  if (cold <= 0.01) return 0
-  // Nothing with roots lives where no summer day comes near to melting.
-  const dead = 1 - smooth(263, 270, ground.kelvin())
-  if (dead >= 1) return 1
-  const grade = 1 - 1 / Math.hypot(1, (height(x + 8, z) - height(x - 8, z)) / 16, (height(x, z + 8) - height(x, z - 8)) / 16)
-  const water = shore(x, z, ground.moist(), grade) - 12 * smooth(268, 271.5, ground.yearly())
-  const bare = smooth(-0.03, 0.05, boils(x, z)) * cold * (1 - smooth(0.02, 0.1, grade)) * (1 - smooth(-2.5, -1, water))
-  return Math.max(dead, smooth(-0.3, 0.1, water), bare)
+export function frost(data: { place?: Place; at?: readonly [number, number] }) {
+  const stations = homes(data.place, data.at ?? [0, 0])
+  return (
+    ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
+    height: (x: number, z: number) => number,
+    x: number,
+    z: number,
+  ) => {
+    // A survey without a yearly mean reads as 200 K.
+    if (ground.yearly() <= 200) return 0
+    const cold = 1 - smooth(270, 277, ground.yearly())
+    if (cold <= 0.01) return 0
+    // Nothing with roots lives where no summer day comes near to melting.
+    const dead = 1 - smooth(263, 270, ground.kelvin())
+    if (dead >= 1) return 1
+    const grade =
+      1 -
+      1 /
+        Math.hypot(
+          1,
+          (height(x + 8, z) - height(x - 8, z)) / 16,
+          (height(x, z + 8) - height(x, z - 8)) / 16,
+        )
+    const { at, edge, gathers } = homeward(stations, x, z)
+    const water =
+      shore(...at, ground.moist(), grade, gathers, edge) - 12 * smooth(268, 271.5, ground.yearly())
+    const bare =
+      smooth(-0.03, 0.05, boils(...at)) *
+      cold *
+      (1 - smooth(0.02, 0.1, grade)) *
+      (1 - smooth(-2.5, -1, water))
+    return Math.max(dead, smooth(-0.3, 0.1, water), bare)
+  }
 }
