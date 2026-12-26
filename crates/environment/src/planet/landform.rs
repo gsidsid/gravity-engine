@@ -243,9 +243,10 @@ pub struct Shape {
     /// Height of one bed of hard and soft rock. Zero has no steps.
     pub strata_m: f64,
     /// Whether side ridges branch off the main chains and crests stand sharp.
-    /// Worlds stored before this existed keep their rounder ground, bit for
-    /// bit. The ridged form is still being shaped, so no test records its
-    /// heights yet.
+    /// No crater, cliff or dune then has an edge in its slope that others could
+    /// turn into a step. Worlds stored before this existed keep their rounder
+    /// ground, bit for bit. The ridged form is still being shaped, so no test
+    /// records its heights yet.
     #[serde(default)]
     pub ridged: bool,
     #[serde(default)]
@@ -467,7 +468,7 @@ impl Land<'_> {
         // Broad swells make the massifs. The crests are worn folds of the same
         // field, so ridges run along the high ground and rivers along the low.
         let (lift, face) = match &self.shape.scarps {
-            Some(s) => s.lift(self, field),
+            Some(s) => s.lift(self, field, self.shape.ridged),
             None => Default::default(),
         };
         Base {
@@ -789,7 +790,8 @@ impl Land<'_> {
         }
         let lean = height.g;
         if let Some(impacts) = &s.impacts {
-            let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
+            let (dug, rim) =
+                impacts.dig(self.seed, self.radius_m, field, spacing, self.shape.ridged);
             height.v += dug.v;
             height.g = add(height.g, tangent(base.n, dug.g));
             crest += rim;
@@ -945,12 +947,17 @@ impl Land<'_> {
                 fine = fine.plus(carved.by.scale(-1.));
             }
             if let Some(impacts) = &s.impacts {
-                let (dug, _) = impacts.dig(self.seed, self.radius_m, field, wide);
+                let (dug, _) =
+                    impacts.dig(self.seed, self.radius_m, field, wide, self.shape.ridged);
                 land = land.plus(dug);
             }
             let under = tangent(base.n, land.g);
-            let (piled, share) =
-                dunes.pile(self.seed, self.radius_m, field, spacing, under, supply);
+            let bed = dunes::Bed {
+                under,
+                supply,
+                even: s.ridged,
+            };
+            let (piled, share) = dunes.pile(self.seed, self.radius_m, field, spacing, bed);
             let deep = piled.scale(1. / (0.1 * dunes.largest_m));
             let k = 1. / (1. + deep.v);
             let filled = Grad {
