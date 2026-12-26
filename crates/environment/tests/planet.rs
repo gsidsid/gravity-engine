@@ -326,6 +326,9 @@ const ALPINE: Shape = Shape {
     strata_m: 0.,
     impacts: None,
     scarps: None,
+    glaciers: None,
+    volcanoes: None,
+    dunes: None,
 };
 
 #[test]
@@ -366,8 +369,8 @@ fn a_lattice_answers_alike_in_any_order_and_bounds_its_facets() {
         let at = m.direction(x, z).unwrap();
         m.relief(0.25, 0.94).unwrap().contact(at).unwrap().height_m
     };
-    let there: Vec<_> = (0..300).map(|i| read(&a, i)).collect();
-    let mut back: Vec<_> = (0..300).rev().map(|i| read(&b, i)).collect();
+    let there: Vec<_> = (0..800).map(|i| read(&a, i)).collect();
+    let mut back: Vec<_> = (0..800).rev().map(|i| read(&b, i)).collect();
     back.reverse();
     assert_eq!(there, back);
     for i in 0..300 {

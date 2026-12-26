@@ -24,6 +24,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
   const rand = random(data.seed + 31),
     noise = lattice(data.seed + 61)
   const patches = new Map<number, Patch>()
+  const { seat } = data
+  const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
     shade = new Uint8Array(size * size * 2)
   const stamp = (x: number, z: number, r: number, channel: number) => {
@@ -98,6 +100,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
         z = (axis[j] + axis[j + 1]) * 0.5
       const d = Math.sqrt(x * x + z * z)
       if (d > 6700) continue
+      // Beyond the seats only the coarse survey is known, and it lies tens of
+      // metres off the drawn ground.
+      if (Math.max(-axis[i], axis[i + 1], -axis[j], axis[j + 1]) > reach) continue
       const area = (axis[i + 1] - axis[i]) * (axis[j + 1] - axis[j])
       const rock = vertices[k * 4 + 2]
       const dry = theme === 'dune' || theme === 'badlands',
