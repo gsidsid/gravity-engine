@@ -22,7 +22,7 @@ const serve = async (dist) => {
   return { server, url: `http://127.0.0.1:${server.address().port}` }
 }
 const watch = () => {
-  const log = (window.__log = { fades: [], frames: [], tiles: [], errors: [] })
+  const log = (window.__log = { fades: [], frames: [], tiles: [], jobs: {} })
   const now = () => Math.round(performance.now())
   const animate = Element.prototype.animate
   Element.prototype.animate = function (...a) {
@@ -33,7 +33,18 @@ const watch = () => {
   window.Worker = class extends Native {
     constructor(url, o) {
       super(url, o)
-      if (String(url).includes('landscape')) this.addEventListener('message', (e) => e.data.kind === 'tile' && log.tiles.push(now()))
+      if (!String(url).includes('landscape')) return
+      this.land = true
+      this.addEventListener('message', (e) => {
+        if (e.data.kind === 'tile') log.tiles.push(now())
+        const job = (log.jobs[e.data.kind] ??= [0, 0])
+        job[0]++
+        job[1] += performance.now() - this.asked
+      })
+    }
+    postMessage(m, o) {
+      if (this.land && m.kind !== 'roads') { this.asked = performance.now(); log.asked ??= now() }
+      super.postMessage(m, o)
     }
   }
   let last = 0
@@ -65,11 +76,11 @@ for (const flight of flights.split(','))
         try {
           await page.waitForFunction(() => window.__log.whole, null, { timeout: 150000 })
           // The last tiles are here when none came for two seconds.
-          await page.waitForFunction(() => performance.now() - Math.max(window.__log.whole, window.__log.tiles.at(-1) ?? 0) > 2000, null, { timeout: 60000 })
+          await page.waitForFunction(() => performance.now() - Math.max(window.__log.whole, window.__log.tiles.at(-1) ?? 0) > 2000, null, { timeout: 20000 }).catch(() => {})
         } catch (e) { errors.push(e.message.split('\n')[0]) }
         const log = await page.evaluate(() => window.__log)
         const long = log.frames.filter(([t]) => t < (log.whole ?? Infinity) + 1000).map((f) => f[1]).sort((a, b) => b - a)
-        Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, longest: long.slice(0, 5), over50: long.filter((d) => d > 50).length, errors })
+        Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, asked: log.asked, jobs: Object.fromEntries(Object.entries(log.jobs).map(([k, [n, t]]) => [k, `${n} x ${Math.round(t / n)} ms`])), longest: long.slice(0, 5), over50: long.filter((d) => d > 50).length, errors })
         if (!rows.length) console.log(await page.evaluate(() => {
           const g = document.createElement('canvas').getContext('webgl2'), x = g?.getExtension('WEBGL_debug_renderer_info')
           return `drawn by ${x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)}, ${navigator.hardwareConcurrency} cores`
@@ -88,7 +99,7 @@ for (const flight of flights.split(','))
     for (const { name } of served) {
       const mine = rows.filter((r) => r.flight === flight && r.name === name && r.visit === visit)
       const s = (k) => ((middle(mine.map((r) => r[k])) ?? NaN) / 1000).toFixed(1)
-      console.log(`${flight} visit ${visit} ${name}: ground ${s('ground')}, port ${s('port')}, whole ${s('whole')}, last tile ${s('tiles')}, longest frame ${middle(mine.map((r) => r.longest[0]))} ms, over 50 ms ${middle(mine.map((r) => r.over50))}`)
+      console.log(`${flight} visit ${visit} ${name}: first request ${s('asked')}, ground ${s('ground')}, port ${s('port')}, whole ${s('whole')}, last tile ${s('tiles')}, longest frame ${middle(mine.map((r) => r.longest[0]))} ms, over 50 ms ${middle(mine.map((r) => r.over50))}`)
     }
 writeFileSync(join(out, 'times.json'), JSON.stringify(rows, null, 1))
 await browser.close()

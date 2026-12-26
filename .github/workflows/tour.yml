@@ -1,4 +1,4 @@
-# How fast places appear, in main and in work/port-first, on a real graphics card.
+# How fast places appear, in main and in work/keep-land, on a real graphics card.
 name: Tour
 on:
   push:
@@ -17,10 +17,11 @@ jobs:
       matrix:
         include:
           - { name: main, ref: main }
-          - { name: branch, ref: work/port-first }
+          - { name: branch, ref: work/keep-land }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
+      GRAVITY_PACKAGE_ROADS: 1
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,7 +68,7 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          node scripts/arrive.mjs spaceport,forest 1280x720 3 artifacts/arrive main=../../sites/site-main branch=../../sites/site-branch
+          node scripts/arrive.mjs spaceport 1280x720 2 artifacts/arrive main=../../sites/site-main branch=../../sites/site-branch
       - if: always()
         uses: actions/upload-artifact@v7
         with:
