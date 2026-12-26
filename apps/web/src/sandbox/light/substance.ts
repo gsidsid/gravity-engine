@@ -292,6 +292,13 @@ const libraries = new WeakMap<Scene, ReturnType<typeof create>>()
 export const substancesReady = (scene: Scene) => libraries.get(scene)?.ready ?? true
 /** Generated on the graphics card, a strip in each frame. No files to load. */
 export function substances(scene: Scene) {
+  const library = warmSubstances(scene)
+  library.wanted = true
+  return library
+}
+/** The first use of the shader takes the card about a second. This does that
+ * ahead, with one strip, and leaves the others until something asks for them. */
+export function warmSubstances(scene: Scene) {
   let library = libraries.get(scene)
   if (!library) libraries.set(scene, (library = create(scene, metresPerTile.map((_, i) => learned[i]))))
   return library
@@ -299,7 +306,9 @@ export function substances(scene: Scene) {
 /** Rock, soil, grass, snow, sand and so on. Colour is stored as the square
  * root of linear light, the rest as in `substances`. */
 export function groundSubstances(scene: Scene, seed = 0) {
-  return create(scene, grounds.map((k) => recipes[k]), seed + 1)
+  const library = create(scene, grounds.map((k) => recipes[k]), seed + 1)
+  library.wanted = true
+  return library
 }
 function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1024) {
   const COUNT = list.length
@@ -337,8 +346,9 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     const parts = recipe ? 16 : 2
     return Array.from({ length: parts }, (_, k) => ({ layer, from: (size * k) / parts, rows: size / parts }))
   })
+  const all = strips.length
   const draw = scene.onBeforeRenderObservable.add(() => {
-    if (!wrapper.effect.isReady()) return
+    if (!wrapper.effect.isReady() || (strips.length < all && !library.wanted)) return
     const { layer: i, from, rows } = strips.shift()!
     const frame = gl.createFramebuffer()
     const handle = (t: BaseTexture) => t.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture
@@ -390,11 +400,14 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     ready = true
   })
   scene.onDisposeObservable.addOnce(() => maps.forEach((t) => t.dispose()))
-  return {
+  const library = {
     grain,
     finish,
+    /** Whether something is drawn with it. */
+    wanted: false,
     get ready() {
       return ready
     },
   }
+  return library
 }
