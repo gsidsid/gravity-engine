@@ -260,6 +260,7 @@ impl WorldKey {
             weather: Some(Systems::temperate(40_000.)),
             medium: None,
             globe: None,
+            places: vec![],
         })
     }
 

@@ -478,5 +478,6 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         weather: Some(Systems::temperate(40_000.)),
         medium: None,
         globe: Some(Globe::default()),
+        places: vec![],
     })
 }

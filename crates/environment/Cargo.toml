@@ -12,6 +12,7 @@ serde.workspace = true
 gravity-spatial = {path = "../spatial"}
 gravity-dynamics = {path = "../dynamics"}
 gravity-contact = {path = "../contact"}
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+bincode.workspace = true

@@ -48,6 +48,7 @@ fn recipe() -> Definition {
         weather: None,
         medium: None,
         globe: None,
+        places: vec![],
     }
 }
 

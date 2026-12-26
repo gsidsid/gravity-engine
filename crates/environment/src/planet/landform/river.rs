@@ -819,6 +819,7 @@ mod tests {
         };
         Land {
             globe: None,
+            places: Box::leak(Box::default()),
             seed,
             range_m,
             relief_m,
