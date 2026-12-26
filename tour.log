@@ -1,0 +1,27 @@
+spaceport ready after 79.8 s
+show-survey median 156.4 ms, best 116.1 ms, load 58
+show-edge median 137.5 ms, best 112.4 ms, load 65
+show-apron-rain median 118.0 ms, best 85.5 ms, load 63
+port-survey median 118.7 ms, best 105.9 ms, load 62
+meadow ready after 18.1 s
+meadow has no light map
+show-meadow median 135.5 ms, best 110.1 ms, load 46
+show-meadow-air median 132.0 ms, best 97.8 ms, load 52
+alpine ready after 18.3 s
+alpine has no light map
+show-scree median 70.4 ms, best 61.4 ms, load 39
+mountain-far median 83.1 ms, best 81.8 ms, load 34
+mountain-snow median 89.0 ms, best 77.9 ms, load 34
+mountain-near median 74.6 ms, best 50.8 ms, load 36
+mountain-ground median 86.3 ms, best 72.2 ms, load 32
+forest ready after 15.5 s
+forest has no light map
+show-forest median 106.4 ms, best 85.8 ms, load 18
+show-forest-floor median 91.3 ms, best 80.8 ms, load 19
+show-scree-foot median 76.6 ms, best 57.5 ms, load 31
+snowport ready after 76.1 s
+show-blizzard median 128.9 ms, best 104.6 ms, load 58
+show-snow-hall median 151.9 ms, best 121.5 ms, load 55
+ocean ready after 8.5 s
+ocean has no light map
+show-sea median 66.7 ms, best 51.4 ms, load 35
