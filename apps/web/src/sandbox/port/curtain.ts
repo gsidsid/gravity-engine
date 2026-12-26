@@ -1,7 +1,7 @@
 // All lengths are metres. Sills, pressure clips and transoms in fenestration.ts
 // are fitted to the same clear openings. A room spans several panes, including
 // any short run at the end of a façade. Its contents stay put as the eye moves.
-import { legendGLSL } from './legends'
+import { legendGLSL } from './plates'
 
 export const lensLibrary = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)

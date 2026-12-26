@@ -1,3 +1,4 @@
+import { turbulentClouds } from '../sky/turbulence'
 import { approach } from '../sky/approach'
 import {
   clouds,
@@ -11,6 +12,7 @@ import {
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -60,6 +62,7 @@ uniform float generated, theme, atlasWidth;
 uniform vec3 climate, advection;
 uniform sampler2D terrain, lights, clouds, noiseMap;
 #ifdef WEBGL2
+uniform highp sampler3D cloudVolume;
 ${clouds}
 #endif
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
@@ -193,11 +196,11 @@ vec3 horizon(float mu,float angle){
 }
 // The worker supplies an sRGB surface sample every 39–156 km. Keep those
 // continental outlines. Resolve the intervening shelf and ice margin in
-// planet coordinates, never in camera pixels. The last channel is the
+// planet coordinates, never in camera pixels. The green channel is the
 // periodic three-octave erosion field already carried by the cloud volume.
 float strata(vec3 p){
 #ifdef WEBGL2
-  return textureLod(cloudBase,p,0.).a-.5;
+  return textureLod(cloudVolume,p,0.).g-.49;
 #else
   return noise(12.*p.xz+vec2(9.,-7.)*p.y)-.5;
 #endif
@@ -481,6 +484,67 @@ void main(){
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
 }`
+// A periodic density volume built once from overlapping, seeded puffs.
+// Rendering can sample a full cloud bank with a single trilinear lookup.
+function cumulus(scene: Scene) {
+  const size = 96
+  const density = new Uint8Array(size ** 3)
+  let state = 74707
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647
+  function puff(x: number, y: number, z: number, radius: number) {
+    const scale = 54 / Math.max(1.4, radius)
+    // Solve field > 0 for the radius, then rasterize only the chord
+    // inside that sphere. Outside it the unsigned density cannot increase.
+    const falloff = 124 / scale
+    const halo = Math.sqrt(radius * radius + falloff)
+    for (let k = Math.ceil(z - halo); k <= z + halo; k++) {
+      const slab = ((k + size) % size) * size * size
+      for (let j = Math.ceil(y - halo); j <= y + halo; j++) {
+        const d = radius * radius - (j - y) ** 2 - (k - z) ** 2
+        if (d + falloff <= 0) continue
+        const width = Math.sqrt(d + falloff)
+        const row = slab + ((j + size) % size) * size
+        for (let i = Math.ceil(x - width); i <= x + width; i++) {
+          const at = row + ((i + size) % size)
+          const field = 124 + scale * (d - (i - x) ** 2)
+          if (field > density[at]) density[at] = Math.min(255, field)
+        }
+      }
+    }
+  }
+  for (let i = 0; i < 290; i++) {
+    const x = random() * size,
+      y = random() * size,
+      z = random() * size
+    const radius = 3 + random() * 4.65
+    puff(x, y, z, radius * 0.67)
+    for (let j = 0; j < 21; j++) {
+      const turn = random() * Math.PI * 2
+      const rise = random() * 2 - 1
+      const reach = radius * Math.sqrt(1 - rise * rise) * (0.71 + 0.6 * random())
+      puff(
+        x + reach * Math.cos(turn),
+        y + reach * Math.sin(turn),
+        z + radius * rise,
+        radius * (0.173 + random() * 0.422),
+      )
+    }
+  }
+  const volume = new RawTexture3D(
+    turbulentClouds(density, size),
+    size,
+    size,
+    size,
+    Constants.TEXTUREFORMAT_RG,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  volume.wrapU = volume.wrapV = volume.wrapR = Texture.WRAP_ADDRESSMODE
+  volume.name = 'Drifting vapour'
+  return volume
+}
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -514,7 +578,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudDeck',
         ...cloudUniforms,
       ],
-      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', ...cloudSamplers],
+      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -569,6 +633,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
+  // Valley mist and coasts seen from orbit are made of this one.
+  if (engine.version > 1) shader.setTexture('cloudVolume', cumulus(scene))
   const body = new Vector4()
   const style = new Vector4()
   const look = new Vector4()
@@ -640,7 +706,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       // High enough to show their lit sides, and clear of most peaks.
       const base = deck.x, top = base + 1.25 * deck.y
       // A sheet of cloud closes more of its gaps than single heaps do.
-      const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.15 : 1))
+      const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.3 : 1.18))
       shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, storm))
       shader.setVector4('cloudStyle', style.set(cloudSize.tall, cloudSize.span, cloudStyle.bite, cloudStyle.water))
       shader.setVector4('cloudLook', look.set(cloudStyle.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))

@@ -10,6 +10,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Shell, add, mul, along, tau } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { vesselCoating } from '../vessel/environment'
 import { flightPaint as p } from '../vessel/finish'
 import { airflowOf } from '../particles/airflow'
@@ -187,7 +188,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
       idx.push(start, start + 1, start + 2, start, start + 2, start + 3)
     }
   }
-  const ports = shell.upload('Kestrel • attitude jets', root, scene, casing, !!shared)
+  const ports = uploadShell(shell, 'Kestrel • attitude jets', root, scene, casing, !!shared)
   const gas = new Mesh('Kestrel • manoeuvring impulses', scene)
   gas.setVerticesData('position', new Float32Array(pos))
   gas.setVerticesData('normal', new Float32Array(norm))

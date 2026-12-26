@@ -1,11 +1,3 @@
-import { finish } from '../view/slices'
-import { bakeSlices } from './occlusion'
-import { collect, order, type Ticket } from './bakery'
-import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Scene } from '@babylonjs/core/scene'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { Material } from '@babylonjs/core/Materials/material'
-
 export type V = [number, number, number]
 export type Axes = [V, V, V]
 export type Coating = readonly [number, number, number]
@@ -53,8 +45,7 @@ export function along(a: V, b: V): Axes {
 type Section = [number, number, number, number, number?, number?]
 type Rim = [number, number]
 const signs = [-1, 1]
-/** Coordinates from which a bake is worth a frame of waiting. */
-const large = 9000
+/** Only shapes, for any thread. ./upload.ts puts them into meshes. */
 export class Shell {
   private readonly indexedRings: boolean
   constructor(indexedRings = false) {
@@ -326,37 +317,13 @@ export class Shell {
   }
   /** Raw vertices, for a caller that puts them into a mesh of its own. */
   content() {
-    return { pos: this.pos, norm: this.norm, tint: this.tint, finish: this.finish }
-  }
-  upload(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
-    return finish(this.build(name, parent, scene, mat, hardware))
-  }
-  private baking?: Ticket
-  /** Start baking on another thread, once every vertex is in place. */
-  bake(hardware = false) {
-    this.baking ??= order(this.pos, this.idx, this.norm, this.tint, 30, hardware ? 'srgb' : undefined)
-  }
-  *build(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
-    if (this.pos.length > large) this.bake(hardware)
-    const baked = this.baking && (yield* collect(this.baking, this.tint))
-    this.baking = undefined
-    const light = baked
-      ? baked.light
-      : yield* bakeSlices(this.pos, this.idx, this.norm, this.tint, 30, hardware ? 'srgb' : undefined)
-    const mesh = new Mesh(name, scene)
-    mesh.parent = parent
-    mesh.setVerticesData('position', new Float32Array(this.pos))
-    mesh.setVerticesData('normal', new Float32Array(this.norm))
-    mesh.setVerticesData('color', new Float32Array(this.tint))
-    mesh.setVerticesData('uv', new Float32Array(this.uv))
-    mesh.setVerticesData('uv2', new Float32Array(this.finish))
-    if (hardware) mesh.setVerticesData('plate', new Float32Array(this.plate), false, 3)
-    if (light) {
-      mesh.setVerticesData('bent', light.bent, false, 3)
-      mesh.setVerticesData('transfer', light.transfer, false, 3)
+    return {
+      pos: this.pos,
+      norm: this.norm,
+      tint: this.tint,
+      finish: this.finish,
+      uv: this.uv,
+      plate: this.plate,
     }
-    mesh.setIndices(this.idx)
-    mesh.material = mat
-    return mesh
   }
 }
