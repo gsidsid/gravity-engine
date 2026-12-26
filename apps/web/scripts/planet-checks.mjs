@@ -40,6 +40,8 @@ test('the page and the engine have the same globe', () => {
   const season = readFileSync(new URL('../../../crates/environment/src/planet/season.rs', import.meta.url), 'utf8')
   assert.equal(globe.tilt_deg, Number(season.match(/tilt_deg: ([\d.]+),/)[1]))
   assert.equal(globe.year_s, read('YEAR_S'))
+  const earth = season.slice(season.indexOf('EARTH: Self'))
+  for (const name of ['eccentricity', 'near_phase']) assert.equal(globe[name], Number(earth.match(new RegExp(`${name}: ([\\d.]+),`))[1]))
 })
 test('maps of the whole planet and of its surroundings fit into memory', () => {
   // A coast, whose wide map once filled the memory.
