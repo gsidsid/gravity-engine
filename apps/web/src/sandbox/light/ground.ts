@@ -59,7 +59,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
-  low.a*=(1.-pan)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+  low.a*=(1.-pan)*(1.-.95*raw)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
   low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif

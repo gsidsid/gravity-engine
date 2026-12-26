@@ -930,14 +930,12 @@ impl Planet {
         }
         // New rock has no soil. Rain and roots make some, sooner where it is
         // warm and wet, and in the cracks and hollows first.
-        let raw = crust.lava
-            * (1.
-                - fade(
-                    (1.35 * crust.age + 0.8 * (moisture - 0.5) + 0.3 * (stand - 0.5)
-                        - 0.12 * crest
-                        - 0.3)
-                        / 0.4,
-                ));
+        let green = fade(
+            (1.35 * crust.age + 0.8 * (moisture - 0.5) + 0.3 * (stand - 0.5) - 0.12 * crest - 0.3)
+                / 0.4,
+        );
+        // A wall holds no soil at any age.
+        let raw = crust.lava * (1. - green * (1. - fade((outcrop - 0.3) / 0.35)));
         let cover = if raw > 0. {
             // Cinders lie loose like sand, lava is rock.
             let loose = raw * crust.ash;

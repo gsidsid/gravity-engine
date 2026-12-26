@@ -7,6 +7,7 @@ import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
+import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
@@ -24,11 +25,13 @@ export const vertexSource =
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
-attribute vec4 climate,pasture,arid,earth,state;
+attribute vec4 climate,pasture,arid,earth,state,burnt;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Bed clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
+// Young lava, how blocky it is, loose cinders, warm ground.
+varying vec4 fired;
 void main(){
   illuminate(position,uv);
   // Far ground sinks with the planet. Its texture and light stay in place.
@@ -43,7 +46,7 @@ void main(){
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
-  green=pasture;dry=arid;soil=earth;lasting=state;
+  green=pasture;dry=arid;soil=earth;lasting=state;fired=burnt;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
 `
@@ -61,7 +64,7 @@ export const fragmentSource =
 ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
-varying vec4 side,biome,green,dry,soil,lasting;
+varying vec4 side,biome,green,dry,soil,lasting,fired;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
@@ -131,6 +134,7 @@ vec4 swell(vec2 q){
 }
 ` +
   desertGLSL +
+  volcanicGLSL +
   `
 // Water cuts lines down a slope. Each cell of the lattice has furrows of its
 // own width and place that run downhill, and neighbours blend.
@@ -439,11 +443,18 @@ void main(){
     ground=mix(ground,mix(rockLow,rockHigh,t.w)*(.6+.9*t.x),.9*s);
     grad.xz-=t.yz*.5*s;
   }
+  // Lava and cinders that no soil covers yet. A flow ends in a front, so the
+  // border is sharp, however smoothly the numbers of its corners change.
+#ifdef GLOBE
+  float raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
+#else
+  const float raw=0.;
+#endif
   // Clay that dried on level ground, and floors of stone where the wind took
   // the sand away.
   vec2 dryLight=vec2(1.);
   float coarse_=.95,stones=0.;
-  float parting=dry.y*(1.-sat(living));
+  float parting=dry.y*(1.-sat(living))*(1.-raw);
 #ifdef GLOBE
   float ragged_=.5*fleck.x+.3*(mid.w-.5);
   float pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
@@ -464,7 +475,8 @@ void main(){
     coarse_=mix(coarse_,o.rough,o.whole);
     blown*=1.-o.whole;pan=o.whole;
   }else pan=0.;
-  float floor_=smoothstep(.1,.6,parting)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
+  living*=1.-raw;
+  float floor_=smoothstep(.1,.6,parting)*(1.-raw)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
 #ifdef GLOBE
   // Where the wind heaps up sand, a slope is a dune and buries every stone.
   floor_*=smoothstep(.1,.6,gritty)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
@@ -480,7 +492,7 @@ void main(){
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
-  float sand=smoothstep(.08,.45,dry.y)*(.12+.88*blown)*(1.-pan)*(1.-polar)*(1.-.6*sat(living))*(1.-(1.-.9*heaped)*smoothstep(.16,.32,grade));
+  float sand=smoothstep(.08,.45,dry.y)*(1.-raw)*(.12+.88*blown)*(1.-pan)*(1.-polar)*(1.-.6*sat(living))*(1.-(1.-.9*heaped)*smoothstep(.16,.32,grade));
 #ifdef GLOBE
   // Grains roll until a dune is smooth. It has none of the lumps that soil has.
   float dune=sand*blown;
@@ -506,6 +518,53 @@ void main(){
     ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*(facing*o.lean)*w;
     dryLight*=mix(vec2(1.),vec2(o.lit,o.open),w);
   }
+#ifdef GLOBE
+  if(raw>.01){
+    // Linear colours. Fresh glass is black and bluish, clinker brown, and hot
+    // cinders rusted red. With the years all of it goes grey, then green.
+    float old=smoothstep(.03,.2,soil.y),rusty=smoothstep(.3,.8,soil.x);
+    float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
+    vec3 skin_=mix(vec3(.034,.035,.039),vec3(.075,.07,.063),old);
+    vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
+    vec3 cinder=mix(vec3(.034,.033,.034),vec3(.075,.064,.055),old);
+    Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
+    if(ashy<.99){
+      Bed a=level(),b=level();
+      if(block<.99)a=ropyAt(home.p,footing,vHome,sunHome);
+      if(block>.01)b=blockyAt(home.p,footing,vHome,sunHome);
+      b.whole=block;a.tone*=skin_;b.tone*=clinker;o=laid(a,b);
+    }
+    if(ashy>.01){
+      Bed c=cinderAt(home.p,.5+.6*(broad.w-.5)+.5*(mid.w-.5),footing,vHome,sunHome);
+      c.tone*=cinder;c.whole=ashy;o=laid(o,c);
+    }
+    tone_=o.tone;
+    float bright=dot(tone_,vec3(.33));
+    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy));
+    // Lichen takes the first hold, in pale crusts on the high parts.
+    float crust_=old*smoothstep(.02,.2,fleck.x+.6*(mid.z-.5)+.4*(biome.x-.4))*(1.-ashy);
+    tone_=mix(tone_,vec3(.17,.175,.14)*(.6+.6*sat(o.open)),.55*crust_);
+    // Steam leaves sulfur and bleaches the rock around it.
+    float warm=smoothstep(.12,.6,fired.w+.3*fired.w*(fleck.x+mid.z-.5));
+    tone_=mix(tone_,mix(vec3(.36,.33,.28),vec3(.62,.5,.09),smoothstep(-.05,.22,fleck.y+.3*(fine.z-.5)))*(.55+.6*fine.z),warm);
+    tone_*=.82+.36*broad.w;
+    ground=mix(ground,1.054*sqrt(max(vec3(0.),tone_)),raw);
+    grad.xz=mix(grad.xz,.25*grad.xz+2.*(facing*o.lean),raw);
+    dryLight=mix(dryLight,vec2(o.lit,o.open),raw);
+    coarse_=mix(coarse_,o.rough,raw);
+    // It is the rock itself, so nothing else lies on it but at the foot of walls.
+    scree*=1.-raw;
+    float steep_=smoothstep(.16,.3,grade)*(1.-ashy);
+    rock*=1.-raw*(1.-steep_);
+    if(raw*steep_>.01){
+      Wall w=columnsAt(p,max(length(ddx),length(ddy)),v);
+      float on=raw*steep_*w.whole;
+      face.lean*=1.-.85*on;face.lean.xz+=w.lean*on;
+      stone=mix(stone,1.054*sqrt(mix(vec3(.05,.047,.045),vec3(.1,.09,.078),old))*(.75+.5*tone)*w.tone,raw);
+      dryLight.y*=mix(1.,w.open,on);
+    }
+  }
+#endif
   sown=chart_;
   // Fields with cracks of ice between them, and what grows on them.
   float trough=0.;
@@ -625,7 +684,7 @@ void main(){
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(max(pan,dune),floor_));
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(max(max(pan,dune),floor_),raw));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));

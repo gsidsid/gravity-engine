@@ -10,7 +10,7 @@ const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 32 * n),
+  const bytes = new Uint8Array(12 + 36 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -20,7 +20,7 @@ function packed(rise = 1) {
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
     bytes[12 + 20 * n + 4 * k + 2] = k % 251
-    for (let c = 0; c < 8; c++) bytes[12 + 24 * n + 8 * k + c] = 10 * c + (k % 7)
+    for (let c = 0; c < 12; c++) bytes[12 + 24 * n + 12 * k + c] = 10 * c + (k % 7)
   }
   return bytes
 }

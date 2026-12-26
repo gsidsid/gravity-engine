@@ -845,7 +845,9 @@ impl Volcanoes {
             out = wave.shift(-0.4).times(edge).scale(tall);
         }
         let mut size = (0.06 * m.foot).min(1300.);
-        for octave in 0..7_u32 {
+        // On a globe one stands on it, among swells and cushions of a few metres.
+        let octaves = if m.age.is_some() { 9 } else { 7 };
+        for octave in 0..octaves {
             let shown = shown(size, spacing);
             if shown == 0. {
                 break;
