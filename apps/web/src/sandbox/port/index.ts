@@ -1,3 +1,5 @@
+import { practicals } from './practicals'
+import { arrivals } from '../berths/index'
 import { regionalTraffic } from './feeder'
 import { servicing } from './servicing'
 import { freightYard, terminalSigns } from './wharf'
@@ -13,6 +15,7 @@ import { freighterGate } from './gate'
 import { liftComplex } from './lifters'
 import { barriers, transfer } from './industry'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { weighStations } from '../dispatch/scales'
 import type { Scene } from '@babylonjs/core/scene'
 import { paving } from './paving'
 import { architecture, Works, cream, safety, oxide, tile, carbon, blue, steel } from './kit'
@@ -84,6 +87,7 @@ export function planPort() {
   railways(yard)
   const vents = logistics(yard)
   const routes = traffic(yard)
+  weighStations(yard, routes)
   beacons(works)
   return { works, yard, vents, routes }
 }
@@ -100,18 +104,21 @@ export function createPort(scene: Scene, theme = 'alpine') {
   const deck = paving(scene, root, flux)
   const facilities = architecture(scene, flux)
   const { works, yard, vents, routes } = planPort()
+  const receiving = arrivals(scene,yard)
   const deliveries = regionalTraffic(scene, yard, routes)
   const fleet = contact(scene, root, [...routes, ...deliveries])
   fleet.update(0)
   yard.build(root, facilities)
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
   const lights = bakeSite(scene, works.lamps)
+  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
   flux.texture = lights
   works.upload(facilities.material, root, 'Range')
   guidance.update(0, 0, 0)
   let time = 0
   return {
     root,
+    receiving,
     routes,
     update(...args: Parameters<typeof guidance.update>) {
       if (time !== args[0]) {
@@ -122,6 +129,7 @@ export function createPort(scene: Scene, theme = 'alpine') {
       }
       // Camera proximity still changes during a paused replay.
       yard.update(time, true)
+      nearby()
       guidance.update(...args)
     },
     dispose() {

@@ -1278,6 +1278,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "gravity-spatial",
+ "libm",
  "nalgebra",
  "ode_solvers",
  "petgraph",
@@ -1609,6 +1610,7 @@ dependencies = [
  "proptest",
  "prost",
  "prost-build",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -1639,6 +1641,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "gravity-assembly",
  "gravity-authority",
  "gravity-coupling",
  "gravity-dynamics",

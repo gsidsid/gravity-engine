@@ -56,14 +56,10 @@ export const infield = String.raw`
   float ridge=max(edgeFade(abs(crossLane-17.1),2.3),edgeFade(abs(sidetrack-12.8),2.1)*within);
   ridge=max(ridge,edgeFade(abs(a.x-48.5),4.6)*threshold*(1.-westEast));
   ridge=max(ridge,edgeFade(abs(a.y-804.),4.5)*spine);
-  // Fill the tapered strip ends and adjacent service yards with cast
-  // panels, expansion seams, worn warning paint and track rubber.
+  // Fresh patching along the service cut blends back into the old apron.
   if(a.y>798.||(a.x>74.&&a.y>243.)){
-    vec2 cell=p/vec2(12.317,9.473);
-    vec2 d=abs(fract(cell+.5)-.5);
-    float crack=edgeFade(min(d.x,d.y),.009+meter*.019)*(1.-smoothstep(.41,3.7,meter));
-    float panel=siteHash(floor(cell));
-    color.rgb*=1.163+.192*(panel-.5)-crack*.487;
+    float mineral=siteNoise(p*.019+siteNoise(p*.083)*.45);
+    color.rgb*=1.154+.174*(mineral-.5);
     vec2 cord=crossLane<sidetrack?vec2(p.x,crossLane):vec2(p.y,sidetrack);
     float road=crossLane<sidetrack?13.:9.;
     float lane=edgeFade(cord.y,road+1.74);
