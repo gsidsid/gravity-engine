@@ -65,8 +65,8 @@ jobs:
       - name: Take the views
         run: |
           cd apps/web
-          node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree,show}" --query quality=high
-          node scripts/tour.mjs artifacts/tour --views biomes.json --only forest,swamp-2,grassland-2,jungle-2 --query quality=high || true
+          node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree}" --query quality=high
+          node scripts/tour.mjs artifacts/tour --views biomes.json --only forest-1,swamp-2 --query quality=high || true
       - name: Publish the pictures on their own branch
         if: always()
         env:
