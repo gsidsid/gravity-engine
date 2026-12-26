@@ -4,13 +4,15 @@ import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { crag } from './crag'
+import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
  * pixel breaks up the borders with noise that belongs to the place, at every
- * scale it can show, and adds the scanned grain of one small texture nearby. */
+ * scale it can show, and adds the scanned grain of one small texture nearby.
+ * Far woods come from a relief of crowns, see genesis/forest.ts. */
 export const vertexSource =
   lighting +
   curve +
@@ -45,6 +47,7 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  forestGLSL +
   gravelShader +
   crag +
   `
@@ -357,6 +360,24 @@ void main(){
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
   float strength=mix(.5,.2,snow);
 
+  // Beyond the plants near the eye the woods close to a roof of crowns. They
+  // come one by one, in the order in which each stands in thinner woods.
+  float woods=biome.w*smoothstep(320.,1150.,range);
+  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+  if(woods>.015){
+    vec3 even=normalize(side.xyz);
+    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
+    vec3 crowns=wood.hue*(.22+.8*smoothstep(.08,.85,wood.depth));
+    crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
+    // Litter and shrubs under the trees.
+    ground=mix(ground,ground*vec3(.62,.66,.6),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,crowns,wood.cover);
+    grad=mix(grad,-wood.slope*.8,wood.cover);
+    strength=mix(strength,1.,wood.cover);
+    float bare=1.-wood.cover;
+    rock*=bare;snow*=bare;living*=bare;
+  }
+
 #if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
   vec2 apron=abs(p.xz-apronBounds.xy)-apronBounds.zw;
@@ -393,6 +414,7 @@ void main(){
     vec2 c=crownShade(p.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
     shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   }
+  shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
   float beam=illumination.r*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;

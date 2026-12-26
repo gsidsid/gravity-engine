@@ -93,3 +93,5 @@ On a busy Mac with 100 ships of 256 parts, all damaged, a tick took under 1 ms l
 ## In the flight sandbox
 
 The sandbox ship follows the same rules, which live in [`gravity_assembly::wear`](../crates/assembly/src/wear.rs). Its parts are those of the air model, and they are joined where they touch. `hardware.parts` in a saved flight lists the damage and soot of each part from 0 to 1, with the side that it came from. `hardware.marks` lists where the hull struck the ground. The nose, cabin, pod and drive keep one temperature each and are as strong as their weakest body section. A broken wing or fin still lifts as before.
+
+`vessel/scars.ts` hands the state of each part to the hull shader, and `light/plating.ts` turns it into torn sheets, cracks, lost blocks and soot. `node scripts/tour.mjs OUT --only damage` in `apps/web` takes pictures of a ship in set states.
