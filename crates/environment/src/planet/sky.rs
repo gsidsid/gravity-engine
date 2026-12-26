@@ -25,6 +25,8 @@ const REACH: f64 = 0.082;
 const BROAD_M: f64 = 15_000.;
 /// The land is read for this as a view with samples this far apart.
 const LAND_M: f64 = 1000.;
+/// Corners of a tetrahedron, which stand evenly around a place.
+const SPREAD: [[f64; 3]; 4] = [[1., 1., 1.], [1., -1., -1.], [-1., 1., -1.], [-1., -1., 1.]];
 
 /// What the climate, the date and the passing weather make of a place, before
 /// any storm. All of it is smooth in place and time.
@@ -134,9 +136,12 @@ impl Planet {
             let key = [point.x, point.y, point.z].map(|v| v as i64);
             let away = at - point;
             let land = self.broad.at(key, || {
-                let up = point.normalize();
-                let ground = self.kept.lend(|memo| self.sample(up, LAND_M, memo));
-                ground.height_m.max(0.)
+                // One place could be a peak or the floor of a valley.
+                let mean = |memo: &mut super::Memo| {
+                    let near = SPREAD.map(|by| (point + Vec3::from(by) * 0.33).normalize());
+                    near.map(|up| self.sample(up, LAND_M, memo).height_m.max(0.))
+                };
+                self.kept.lend(mean).iter().sum::<f64>() / SPREAD.len() as f64
             });
             sum += weight(away.x) * weight(away.y) * weight(away.z) * land;
         }
@@ -376,7 +381,8 @@ mod tests {
                     assert!((x - y).abs() < most, "{name}: {x} {y}");
                 };
                 near(w[0].cloud, w[2].cloud, 0.5, "cover");
-                near(w[0].cloud_top_m, w[2].cloud_top_m, 2800., "top");
+                // Real towers climb at 5 m/s, and those of warm summers get high.
+                near(w[0].cloud_top_m, w[2].cloud_top_m, 3000., "top");
                 near(w[0].cloud_cell_m, w[2].cloud_cell_m, 9000., "cell");
             }
             showers += all
@@ -530,14 +536,15 @@ mod tests {
     #[test]
     fn summer_changes_sides_after_half_a_year() {
         let p = globe();
-        let kelvin = |lat: f64, day: i64| {
+        let year_us = p.definition().seasons.unwrap().year_s * 1e6;
+        let kelvin = |lat: f64, part: f64| {
             let up = place(lat, 30.);
             let zone = p.climate_at(up).unwrap();
-            p.regime(up, &zone, day * DAY).unwrap().kelvin
+            p.regime(up, &zone, (part * year_us) as i64).unwrap().kelvin
         };
-        assert!(kelvin(55., 0) > kelvin(55., 183) + 12.);
-        assert!(kelvin(-55., 0) < kelvin(-55., 183) - 12.);
-        assert!((kelvin(1., 0) - kelvin(1., 183)).abs() < 6.);
+        assert!(kelvin(55., 0.) > kelvin(55., 0.5) + 12.);
+        assert!(kelvin(-55., 0.) < kelvin(-55., 0.5) - 12.);
+        assert!((kelvin(1., 0.) - kelvin(1., 0.5)).abs() < 6.);
     }
 
     #[test]

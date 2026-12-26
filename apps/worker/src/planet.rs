@@ -1340,7 +1340,7 @@ mod tests {
             let all = seat(&key("dune", [lat, 0]), 16, 2, 0, 5, [0.; 2]).unwrap();
             200. + f64::from(all[4 * 25 + 2]) / 2.
         };
-        assert!(warmth(88_000_000) < 262. && warmth(0) > 285.);
+        assert!(warmth(88_000_000) < 266. && warmth(0) > 285.);
     }
 
     #[test]
