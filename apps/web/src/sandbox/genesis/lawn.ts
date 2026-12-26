@@ -232,6 +232,27 @@ vec4 chartLevel(vec2 p,int l,float texel){
   ivec2 c=ivec2(i);
   return inside*mix(mix(chartTexel(c,l),chartTexel(c+ivec2(1,0),l),q.x),mix(chartTexel(c+ivec2(0,1),l),chartTexel(c+1,l),q.x),q.y);
 }
+// Tufts smaller than a texel, light tips and dark gaps. They come from the
+// place itself, so they never repeat, and end where a pixel holds several.
+float tuftHash(ivec2 c){
+  uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
+  uint h=(q.x^q.y)*1597334673u;
+  return float((h^(h>>16))&65535u)/65535.;
+}
+float tuftNoise(vec2 p){
+  vec2 i=floor(p),f=p-i;
+  f*=f*(3.-2.*f);
+  ivec2 c=ivec2(i);
+  return mix(mix(tuftHash(c),tuftHash(c+ivec2(1,0)),f.x),mix(tuftHash(c+ivec2(0,1)),tuftHash(c+1),f.x),f.y)-.5;
+}
+float tufts(vec2 p,float footprint){
+  float sum=0.;
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
+  sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
+  sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
+  return max(.25,1.+sum);
+}
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
 ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
