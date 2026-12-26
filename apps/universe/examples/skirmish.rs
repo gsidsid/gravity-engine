@@ -45,7 +45,9 @@ impl Limb {
 }
 fn even(from: f64, to: f64, parts: usize) -> Vec<f64> {
     let step = (to - from) / parts as f64;
-    (0..=parts).map(|i| from + step * i as f64).collect()
+    let inner = (1..parts).map(|i| from + step * i as f64);
+    // The ends are exact, so that no part reaches beyond its limb.
+    std::iter::once(from).chain(inner).chain([to]).collect()
 }
 struct Craft {
     name: &'static str,
