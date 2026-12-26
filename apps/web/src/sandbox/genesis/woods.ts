@@ -73,8 +73,8 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   canopy.forcedInstanceCount = total
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
-  // The cards shrink to nothing at 5560 m.
-  sorter.postMessage({ trees: places, far: 5600 } satisfies Ask, [places.buffer])
+  // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
+  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
   const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
   let sorting = false
   const margin = 0.35
