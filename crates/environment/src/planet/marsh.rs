@@ -75,6 +75,13 @@ pub(super) fn flood(
     }
 }
 
+/// Share of the wet ground at `field` under trees. They take the shallows of
+/// warm swamps in groves a few hundred metres wide, with open marsh between.
+pub(super) fn wood(seed: u32, field: [f64; 3], k: f64, pool_m: f64) -> f64 {
+    let grove = noise(seed ^ 0x3c90_51ad, field.map(|v| v / 560.)).v;
+    0.95 * fade((grove + 0.16) / 0.22) * fade((k - 279.) / 6.) * (1. - fade((pool_m - 0.5) / 0.45))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

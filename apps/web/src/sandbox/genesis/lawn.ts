@@ -563,7 +563,8 @@ export function habitat(
     const rots = 1 - 0.5 * eased((water - 0.5) / 0.4)
     const top = height(x, z)
     // Waves turn the sand of a beach over and take what falls on it.
-    const settled = 1 - beach(data, top, share(5))
+    // Turf drowns where water stands all year.
+    const settled = (1 - beach(data, top, share(5))) * (1 - eased((ground.pool() + 0.2) / 0.16))
     out.set(
       [
         top,

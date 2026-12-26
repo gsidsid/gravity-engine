@@ -45,6 +45,10 @@ export function nursery(data: LandData, company?: Company) {
         const weight = (channel: number, fallback: number) => (biomes ? ground.cover(channel) : fallback)
         const h = elevation(data, a, b)
         if (rand() < beach(data, h, weight(5, 0))) continue
+        // In still water only what lives in water stands, in beds of its own.
+        const pool = ground.pool(),
+          drowned = pool > -0.08
+        if (pool > 0.8) continue
         const rock = ground.rock()
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
@@ -80,7 +84,9 @@ export function nursery(data: LandData, company?: Company) {
           if (company && items !== grasses && rand() < barren(data, east, south)) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
-        const seedlings = clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0))
+        const seedlings =
+          clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0)) *
+          (drowned ? (1 - smooth((pool - 0.25) / 0.45)) * smooth((soil(a * 0.041 + 7.3, b * 0.037) - 0.42) / 0.16) : 1)
         const shrubs = Math.floor(rand() + seedlings * 8.3 * smooth((thicket - 0.351) / 0.418))
         for (let l = 0; l < shrubs; l++) {
           const marsh = shore > 0.1 || wet > 0.225
@@ -103,6 +109,7 @@ export function nursery(data: LandData, company?: Company) {
           )
         }
 
+        if (drowned) continue
         if (company) {
           // Grass leaves cold and dry ground open. What is low and slow lives
           // there: mats where it freezes, tussocks in hollows where it is dry.

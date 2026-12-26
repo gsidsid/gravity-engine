@@ -33,6 +33,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
       )
         continue
       ground.go(x, z)
+      if (ground.pool() > -0.06) continue
       const h = elevation(data, x, z)
       if (biomes && rnd() < beach(data, h, ground.cover(5))) continue
       const slope = Math.max(

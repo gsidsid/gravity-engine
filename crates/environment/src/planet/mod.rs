@@ -614,7 +614,7 @@ impl Planet {
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = self.footing(base, shelf, shape);
         let field = (n * d.radius_m).into();
-        let g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -659,6 +659,8 @@ impl Planet {
             height = wet.height_m;
             slope *= wet.slope;
             pool = wet.pool_m;
+            // Peat and mud bury fallen rock.
+            g.loose *= 1. - fade((pool - marsh::DRY_M) / 0.4);
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         let relief = (base + g.uplift).clamp(0., 1.);
@@ -875,6 +877,16 @@ impl Planet {
                 stand,
                 d.air.layers.is_empty(),
             )
+        };
+        let cover = if pool > marsh::DRY_M {
+            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
+            Cover {
+                forest: cover.forest + wood,
+                riparian: cover.riparian - wood,
+                ..cover
+            }
+        } else {
+            cover
         };
         // Young lava has no soil yet. Rain makes some within an age.
         let cover = if d.globe.is_some() && lava > 0. {

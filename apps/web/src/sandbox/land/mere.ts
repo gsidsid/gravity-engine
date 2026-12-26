@@ -64,12 +64,12 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   float under=max(0.,bed);
   // Rotting leaves on the bed, and the light that comes back from it through
   // brown water.
-  vec3 floor_=mix(vec3(.075,.052,.03),vec3(.16,.12,.07),sat(.5+.8*b.y+.7*c.y));
+  vec3 floor_=mix(vec3(.034,.027,.017),vec3(.085,.068,.043),sat(.5+.8*b.y+.7*c.y));
   if(footing<.06&&under<.6){
     vec4 t=pads(p/.16+.3*c.xy,.55,.05+footing*4.);
-    floor_=mix(floor_,mix(vec3(.05,.03,.016),vec3(.24,.14,.05),t.y),t.x*.8*(1.-smoothstep(.03,.06,footing)));
+    floor_=mix(floor_,mix(vec3(.03,.02,.012),vec3(.13,.085,.04),t.y),t.x*.8*(1.-smoothstep(.03,.06,footing)));
   }
-  m.tone=floor_*exp(-under*vec3(3.6,6.2,11.))+vec3(.0032,.0036,.0024);
+  m.tone=floor_*exp(-(under+.02)*vec3(3.4,4.8,8.))+vec3(.0032,.0036,.0024);
   // Air over open water moves it a little. Between trees it hardly does.
   float open_=smoothstep(.45,1.3,deep)*(1.-.8*shade);
   float blow=windy*(.12+.88*open_)*sat(.6+1.2*a.y);
@@ -84,13 +84,13 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   if(calm>.01){
     vec4 e=swell(oblique*p/31.+2.7);
     float drift=e.x+.55*a.y+.3*b.y+.16*c.y+.08*d.y+.3*shade;
-    float film=smoothstep(-.03,.05,drift-.36+.5*(1.-calm));
+    float film=smoothstep(-.03,.05,drift-.4+.5*(1.-calm));
     // Single leaves of a few millimetres at the feet of the viewer.
     if(footing<.02){
       vec4 s=pads(p/.013,.96,.12);
       film*=mix(1.,.35+.65*s.x*(.7+.6*s.y),1.-smoothstep(.004,.02,footing));
     }
-    vec3 weed=mix(vec3(.085,.15,.022),vec3(.2,.27,.055),sat(.5+.7*c.y+.6*d.x+.5*b.x));
+    vec3 weed=mix(vec3(.06,.095,.02),vec3(.13,.17,.045),sat(.5+.7*c.y+.6*d.x+.5*b.x));
     m.tone=mix(m.tone,weed*(1.+.5*d.y),film);
     m.lean*=1.-film;m.rough=mix(m.rough,.62,film);m.raft=film;
     // Lilies root in deeper water, in companies.
