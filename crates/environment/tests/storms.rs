@@ -43,6 +43,7 @@ fn recipe(weather: Option<Systems>) -> Definition {
             layers: vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)],
         },
         grades: Vec::<Grade>::new(),
+        landform: None,
         weather,
     }
 }

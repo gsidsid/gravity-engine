@@ -97,10 +97,11 @@ vec4 airJet(int i,vec3 p){
   return vec4(v,length(v));
 }
 vec4 airAt(vec3 p){
-  vec3 v=airWind.xyz+airPlace.w*airGust(p);
+  vec3 v=airWind.xyz;
+  if(airPlace.w>.01)v+=airPlace.w*airGust(p);
   for(int i=0;i<${wakeLimit};i++){
     vec4 w=airWake[i],f=airWakeFlow[i];
-    if(w.w<=0.)continue;
+    if(w.w<=0.)break; // filled from the front, so the rest is empty too
     vec3 q=p-w.xyz;
     // Neighbours along the path blend into one tube.
     vec3 n=f.xyz/max(.001,length(f.xyz));
@@ -110,6 +111,7 @@ vec4 airAt(vec3 p){
   }
   float rule=0.;
   for(int i=0;i<${jetLimit};i++){
+    if(airJets[i*3].w<=0.)break;
     vec4 j=airJet(i,p);
     if(j.w<.01)continue;
     float c=j.w/(j.w+length(v)+.001);
@@ -123,7 +125,7 @@ vec4 airAt(vec3 p){
 vec3 airAside(vec3 p){
   for(int i=0;i<${jetLimit};i++){
     vec4 e=airJets[i*3],d=airJets[i*3+1],g=airJets[i*3+2];
-    if(e.w<=0.)continue;
+    if(e.w<=0.)break;
     vec3 q=p-e.xyz;
     float x=dot(q,d.xyz);
     float reach=min(g.y,.5*e.w);
@@ -195,12 +197,14 @@ export class Airflow {
       w: s.gust_m_s,
     })
     this.jets.fill(0)
-    const strong = s.density_kg_m3 > 1e-5 ? [...s.jets].filter((j) => j.thrust_n > 0) : []
+    const strong = [...s.jets].filter((j) => j.thrust_n > 0)
     strong.sort((a, b) => b.thrust_n - a.thrust_n)
     this.density_kg_m3 = s.density_kg_m3
     this.pressure_pa = s.pressure_pa ?? s.density_kg_m3 * 287 * 250
     this.burning = strong.slice(0, jetLimit)
-    this.burning.forEach((j, i) => {
+    // Without air nothing carries the gas along, so the field stays at rest.
+    // `burning` and `presses` still tell what the exhaust does to the ground.
+    if (!this.thin) this.burning.forEach((j, i) => {
       const down = -j.along[1]
       const hit = down > 0.17 ? Math.max(0.5, (j.at[1] - j.ground_m) / down) : 1e6
       this.jets.splice(
@@ -213,11 +217,28 @@ export class Airflow {
     this.trail(s)
   }
 
+  /** Too little air to carry dust, drops or gas along. */
+  get thin() {
+    return !(this.density_kg_m3 > 1e-5)
+  }
+
+  /** Free gas on the ground: how far from the foot of the axis it presses
+   * harder than `pressure_pa`. It spreads as the cosine to the power of `focus`. */
+  presses(j: Jet, pressure_pa: number, focus = 9) {
+    const down = -j.along[1]
+    if (down <= 0.17) return
+    const h = Math.max(0.5, (j.at[1] - j.ground_m) / down)
+    const most = (j.thrust_n * (focus + 1)) / (2 * Math.PI * h * h)
+    if (most <= pressure_pa) return
+    const center: Triple = [j.at[0] + j.along[0] * h, j.ground_m, j.at[2] + j.along[2] * h]
+    return { center, most_pa: most, radius_m: h * Math.sqrt((most / pressure_pa) ** (2 / (focus + 4)) - 1) }
+  }
+
   /** Where a jet strikes the ground, and how far out its wash is faster than
    * `speed_m_s` there. Undefined where it misses or is too weak. */
   scours(j: Jet, speed_m_s: number) {
     const down = -j.along[1]
-    if (down <= 0.17 || !(this.density_kg_m3 > 1e-5)) return
+    if (down <= 0.17 || this.thin) return
     const h = Math.max(0.5, (j.at[1] - j.ground_m) / down)
     const ratio = (1.32 * Math.sqrt(j.thrust_n / this.density_kg_m3)) / (h * speed_m_s)
     if (ratio < 0.266) return // even the fastest wash, at 0.3 h, is slower
@@ -274,6 +295,18 @@ export class Airflow {
       this.wake.splice(i * 4, 4, w.at[0], w.at[1], w.at[2], w.radius)
       this.wakeFlow.splice(i * 4, 4, w.flow[0], w.flow[1], w.flow[2], w.gap)
     })
+  }
+
+  /** Fastest air within reach of the ground, m/s. Leaves there move this fast at most. */
+  get peak() {
+    let most = Math.hypot(this.wind.x, this.wind.z) + this.place.w
+    for (let i = 0; i < jetLimit * 12; i += 12) {
+      const force = this.jets[i + 3], h = this.jets[i + 9]
+      if (force > 0 && h < 1e5) most = Math.max(most, Math.min(this.jets[i + 7], ((1.32 * force) / h) * 3.76))
+    }
+    for (let i = 0; i < wakeLimit * 4; i += 4)
+      if (this.wake[i + 3] > 0) most = Math.max(most, Math.hypot(this.wakeFlow[i], this.wakeFlow[i + 1], this.wakeFlow[i + 2]))
+    return most
   }
 
   bind(m: Bindable) {

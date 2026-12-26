@@ -1,4 +1,4 @@
-use super::{Chart, Kind, Planet, fade, noise, rotate};
+use super::{Chart, FINE_M, Kind, Memo, Planet, fade, noise, rotate};
 use crate::{Air, Atmosphere};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -207,7 +207,8 @@ impl Planet {
             let body = rotate(at.up, -epoch * d.spin_rad_s);
             // Friction slows the wind within 400 m of the actual ground.
             let above = if height < d.relief_m + LAYER_M {
-                (radial - d.radius_m - self.classify(body).0.height_m).max(0.)
+                (radial - d.radius_m - self.classify(body, FINE_M, &mut Memo::default()).0.height_m)
+                    .max(0.)
             } else {
                 height
             };

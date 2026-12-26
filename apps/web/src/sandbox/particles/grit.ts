@@ -75,7 +75,7 @@ void main(){
     gl_FragColor=ink(e*min(1.,pow(max(l,1e-9),-.3))*7.*cover,0.);
     return;
   }
-  gl_FragColor=ink(vTone.rgb*(sunLight*.2+skyLight)*cover,cover);
+  gl_FragColor=body(vTone.rgb*(sunLight*.2+skyLight),cover);
 }`
 
 export function createGrit(scene: Scene) {
@@ -87,7 +87,7 @@ export function createGrit(scene: Scene) {
   })
   blend(material)
   const mesh = new Mesh('Flying grit', scene)
-  mesh.setVerticesData('position', new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), false, 2)
+  mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]))
   mesh.setIndices([0, 1, 2, 0, 2, 3])
   const data = new Float32Array(grainLimit * stride)
   const buffer = new Buffer(scene.getEngine(), data, true, stride, false, true)
@@ -96,6 +96,8 @@ export function createGrit(scene: Scene) {
   mesh.setVerticesBuffer(buffer.createVertexBuffer('tone', 8, 4))
   mesh.material = material
   mesh.isPickable = false
+  // After every shadow, halo and pane that lies in it.
+  mesh.alphaIndex = Infinity
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)
   const live: Grain[] = [], pixel = new Vector2(), sky = new Vector3()
@@ -108,7 +110,7 @@ export function createGrit(scene: Scene) {
     },
     clear: () => void (live.length = 0),
     hide: () => mesh.setEnabled(false),
-    step(dt: number, air: Airflow) {
+    step(dt: number, air: Airflow, gravity = 9.81) {
       const [ox, oy, oz] = air.origin
       turn++
       for (let i = live.length - 1; i >= 0; i--) {
@@ -119,14 +121,14 @@ export function createGrit(scene: Scene) {
           live.pop()
           continue
         }
-        if (g.drag > 0 && (i + turn) % 4 === 0) {
+        if (g.drag > 0 && !air.thin && (i + turn) % 4 === 0) {
           const [x, y, z] = air.at([g.x - ox, g.y - oy, g.z - oz])
           const k = 1 - Math.exp(-4 * dt * g.drag)
           g.vx += (x - g.vx) * k
           g.vy += (y - g.vy) * k
           g.vz += (z - g.vz) * k
         }
-        g.vy -= 9.81 * dt
+        g.vy -= gravity * dt
         g.x += g.vx * dt
         g.y += g.vy * dt
         g.z += g.vz * dt

@@ -242,7 +242,8 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
    effect.setMatrix('cameraWorld',camera.getWorldMatrix())
    effect.setVector3('sun',incoming)
    effect.setFloat2('clipRange',camera.minZ,camera.maxZ)
-   effect.setFloat('altitudeMix',amount)
+   // Heavy snow or dust hides the valley before its own mist can show.
+   effect.setFloat('altitudeMix',light?amount*smooth(.12,1.2,light.frame.haze[2]):amount)
    effect.setVector3('positionLocal',origin)
    const wind=state.wind_m_s
    const seconds=state.seconds
