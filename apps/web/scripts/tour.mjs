@@ -2,8 +2,10 @@
 //
 //   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
 //
-// The views are in tour.json, and those of every biome in biomes.json. `world` is
-// added to the address of the page. `sea` is the height of the sea in the axes of the
+// The views are in tour.json, and those of every biome in biomes.json. `land` is
+// a kind of land and which of its places to use, as in "Swamp 2". The places are in
+// places.json, which `node scripts/places.mjs` finds again when the globe changes.
+// `world` is added to the address of the page. `sea` is the height of the sea in the axes of the
 // ground: such a view turns to the lowest land and stays above the water. `on` names the axes of eye and at: the port (site), the
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
@@ -32,6 +34,14 @@ const wanted = o.only?.split(',')
 const views = JSON.parse(readFileSync(new URL(o.views, import.meta.url))).filter(
   (v) => !wanted || wanted.some((w) => v.name.startsWith(w)),
 )
+const lands = views.some((v) => v.land) && JSON.parse(readFileSync(new URL('places.json', import.meta.url)))
+for (const v of views) {
+  if (!v.land) continue
+  const [kind, nth] = v.land.split(' ')
+  const at = lands[kind]?.[nth - 1]
+  if (!at) throw Error(`${v.name}: the globe has no place ${v.land}`)
+  v.world = `globe=1&at=${at},300`
+}
 const [width, height] = o.size.split('x').map(Number)
 const say = (...words) => {
   console.log(...words)
