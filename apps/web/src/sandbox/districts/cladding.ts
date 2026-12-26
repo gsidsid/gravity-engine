@@ -1,3 +1,4 @@
+import { curve } from '../land/curve'
 import { streets } from './streets'
 // Small details are resolved in metres on the manufactured part. As the eye
 // pulls back, windows and panel joints converge to mean reflectance.
@@ -15,6 +16,7 @@ uniform vec3 sun,mist;
 
 export const vertex =
   varyings +
+  curve +
   `
 attribute vec3 position,normal;
 attribute vec4 color,stamp;
@@ -34,8 +36,11 @@ void main(){
    vertex.xz=mix(vertex.xz,lean,rise*(.037+.287*fract(stamp.z*23.512)));
  }
  vec4 p=finalWorld*vec4(vertex,1.);
- gl_Position=viewProjection*p;
- eye=cameraPosition-p.xyz;
+ // Far buildings sink with the ground they stand on.
+ vec4 sunk=p;
+ sunk.y-=fall(p.xyz);
+ gl_Position=viewProjection*sunk;
+ eye=cameraPosition-sunk.xyz;
  mat3 f=mat3(finalWorld);
  vec3 span=vec3(length(f[0]),length(f[1]),length(f[2]));
  mat3 cofactors=mat3(cross(f[1],f[2]),cross(f[2],f[0]),cross(f[0],f[1]));

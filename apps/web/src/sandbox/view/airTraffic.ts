@@ -242,7 +242,7 @@ const steps=[[0,190],[.3,80],[.9,25],[1.3,0]] as const
 
 /** Craft for the light stage: a livery and a history each, four levels of
  * detail, shadows for the rays, and a place of their own in its memory. */
-function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number,pipeline:Pipeline){
+function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number,pipeline:Pipeline){
  const {grain,finish}=substances(scene),labels=stencils(scene,theme,lanes)
  const paint=new ShaderMaterial('Port • lift craft',scene,lit,{
    attributes:craftAttributes,samplers:[...craftSamplers],uniforms:craftUniforms,
@@ -261,7 +261,8 @@ function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],b
    }
    return set
  }
- const craft=lanes.map((lane,i)=>{
+
+ const build=(lane:AirLane,i:number)=>{
    const scale=scaleOf(lane),look=dress(theme,lane.fleet,lane.seed,i),body=pipeline.motion.claim()
    const node=new TransformNode('Port • '+lane.fleet+' '+i,scene)
    node.parent=root;node.scaling.setAll(scale);node.rotationQuaternion=Quaternion.Identity()
@@ -276,7 +277,9 @@ function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],b
    const pose=new Float32Array(16)
    const drop=pipeline.web.follow(levels[1],pose,()=>1,craftPaint(levels[1],look))
    return {node,lane,levels,look,body,scale,pose,drop,track:routeOf(lane,scale,base)}
- })
+ }
+ const craft:ReturnType<typeof build>[]=[]
+ for(const [i,lane] of lanes.entries()){craft.push(build(lane,i));yield}
  paint.onBindObservable.add(mesh=>{
    const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,scale,body}=craft[i]
    effect?.setFloat('serial',i).setFloat('size',scale).setFloat('body',body)
@@ -307,9 +310,10 @@ function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],b
  }
 }
 
-export function airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number){
+/** Built in pieces. */
+export function* airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number){
  const pipeline=pipelineOf(scene)
- if(pipeline)return litTraffic(scene,root,theme,lanes,base,pipeline)
+ if(pipeline)return yield* litTraffic(scene,root,theme,lanes,base,pipeline)
  const meshTypes=new Map<string,Mesh>(), fog=new Vector3()
  const paint=new ShaderMaterial('Port • lift craft',scene,{vertexSource,fragmentSource},{
     attributes:['position','normal','color','uv','uv2','bent','transfer'],
@@ -323,21 +327,23 @@ export function airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirL
  if(theme==='ice')paint.setVector3('daylight',new Vector3(1,.965,.912))
  else if(theme==='badlands')paint.setVector3('daylight',new Vector3(1,.759,.481))
  else paint.setVector3('daylight',new Vector3(1,.856,.664))
- const craft=lanes.map((lane,i)=>{
+ const craft:{mesh:Mesh;lane:AirLane;track:Flying}[]=[]
+ for(const [i,lane] of lanes.entries()){
     const scale=scaleOf(lane),issue=issueOf(lane,i)
     const key=lane.fleet+issue
     const name='Port • '+lane.fleet+' '+i
     let mesh=meshTypes.get(key)?.clone(name,root,true)
     if(!mesh){
-       mesh=supportCraft(lane.fleet,theme,issue).upload(name,root,scene,paint,true)
+       mesh=yield* supportCraft(lane.fleet,theme,issue).build(name,root,scene,paint,true)
        meshTypes.set(key,mesh)
     }
     mesh.metadata={registration:i,skipRadiance:true}
     mesh.scaling.setAll(scale)
     mesh.rotationQuaternion=Quaternion.Identity()
     mesh.isPickable=false
-    return {mesh,lane,track:routeOf(lane,scale,base)}
- })
+    craft.push({mesh,lane,track:routeOf(lane,scale,base)})
+    yield
+ }
  return {
    routes:craft.map(c=>c.track),
    update(seconds:number,sun:Vector3,haze:readonly [number,number,number],density:number,cloud:number){
