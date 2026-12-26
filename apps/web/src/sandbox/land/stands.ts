@@ -18,6 +18,7 @@ import { gardener, grove, type Near } from '../genesis/grove'
 import { stock, stocked } from '../genesis/stock'
 import { company } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
+import { leaves as foliage } from '../genesis/leafview'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { frost, lawn } from '../genesis/lawn'
@@ -365,22 +366,31 @@ export function* stands(
     laden.push(mat)
     return mat
   }
-  function own(name: string, slots: number, room: number, fine: boolean) {
-    const mesh = new Mesh(name, scene)
-    mesh.isPickable = false
-    mesh.parent = root
-    mesh.alwaysSelectAsActiveMesh = true
-    mesh.metadata = { skipRadiance: true }
+  /** `leaves`: how many a tree holds, and how many are drawn in all. */
+  function own(name: string, slots: number, room: number, fine: boolean, leaves?: readonly [room: number, most: number]) {
+    const blank = (name: string) => {
+      const mesh = new Mesh(name, scene)
+      mesh.isPickable = false
+      mesh.parent = root
+      mesh.alwaysSelectAsActiveMesh = true
+      mesh.metadata = { skipRadiance: true }
+      return mesh
+    }
+    const mesh = blank(name),
+      crown = leaves && blank(name + ' • leaves')
+    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
     const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
-    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!)
+    const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, shown)
     mesh.material = mat
+    if (shown) shown.mesh.material = shown.material
     return plot
   }
   type Plot = ReturnType<typeof grove>
-  // At most 450,000 triangles when every slot is full: 98, 240, 67 and 44.
+  // At most 560,000 triangles when every slot is full: 340 for the leaves of
+  // trees, about 110 for their wood, 67 and 44 for the plants below them.
   const slots = { trees: 8, herbs: 14 }
-  const close20 = hire && own('Grown trees', slots.trees, 6144, true),
-    close55 = hire && own('Grown trees further off', 100, 1200, false),
+  const close20 = hire && own('Grown trees', slots.trees, 6144, true, [32768, 90000]),
+    close55 = hire && own('Grown trees further off', 100, 1200, false, [8192, 80000]),
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
@@ -507,12 +517,10 @@ export function* stands(
         const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
         fine.show([...full])
         coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
-        return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
+        return new Set(list.filter((n) => full.has(n.id) || coarse.has(n.id)).map((n) => n.id))
       }
-      // The shared shapes stand in for trees that are still growing. They are
-      // upright, so not for a felled one.
-      for (const n of share(near, close20, close55, 22, slots.trees))
-        if (!down.has(n.id) && (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs')) for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+      // Its branches stand in for a tree that is still growing.
+      wild?.stand(share(near, close20, close55, 22, slots.trees))
       if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
@@ -551,6 +559,7 @@ export function* stands(
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
+        wild?.stand(new Set())
         herb10?.show([])
         herb40?.show([])
         shelf?.show([], x, y, z, () => 0)

@@ -5,6 +5,10 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
+import { corners, piece, wide } from './leafage'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { spread } from './natives'
 import { stride, type Grown, type Order } from './pack'
 
@@ -13,9 +17,15 @@ import { stride, type Grown, type Order } from './pack'
 // thread grows them. Until one is ready the caller draws its shared stand-in.
 
 export type Near = { id: number; record: ArrayLike<number>; at: number; far: number }
-type Slot = { id: number; quads: number; used: number }
+type Slot = { id: number; quads: number; used: number; leaves?: { count: number; total: number; size: number; bounds: Float32Array }; at?: readonly [number, number, number, number] }
+/** Where the leaves of these trees are drawn. `room`: leaves that a slot holds,
+ * `most`: how many are drawn in all, whatever stands around. */
+export type Foliage = { mesh: Mesh; material: ShaderMaterial; room: number; most: number }
+/** Size of a leaf on the picture, in radians, below which a tree draws fewer
+ * and larger ones. */
+const least = 0.011
 
-export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener) {
+export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots: number, room: number, fine: boolean, world: number, hire: Gardener, foliage?: Foliage) {
   const engine = scene.getEngine()
   const buffer = new Buffer(engine, new Float32Array((slots * room * 4 * stride) / 4), true, stride / 4)
   const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
@@ -34,6 +44,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   const roots = new RawTexture(table, slots, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Grove • roots'
   material.setTexture('roots', roots)
+  const crown = foliage && crowns(scene, foliage, slots, roots)
   const held: Slot[] = Array.from({ length: slots }, () => ({ id: -1, quads: 0, used: 0 }))
   const where = new Map<number, number>()
   const asked = new Map<number, number>()
@@ -44,6 +55,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   let shown = ''
   const list = (ids: readonly number[]) => {
     const parts = ids.map((id) => where.get(id)).filter((i): i is number => i !== undefined && held[i].quads > 0)
+    crown?.draw(parts.map((i) => ({ slot: i, ...held[i], leans: leaning.has(held[i].id) })))
     const key = parts.map((i) => i + ':' + held[i].id).join()
     if (key === shown) return
     shown = key
@@ -85,11 +97,12 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
         asked.set(n.id, oldest)
         const seed = r[k + 6]
         const whole = 72.347 * seed
-        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world }, (g) => {
+        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world, leaves: foliage?.room }, (g) => {
           asked.delete(n.id)
           const old = held[g.slot]
           if (old.id >= 0) where.delete(old.id)
-          held[g.slot] = { id: g.id, quads: g.quads, used: clock }
+          held[g.slot] = { id: g.id, quads: g.quads, used: clock, leaves: g.leaves, at: [r[k], r[k + 1] + 0.55 * r[k + 3], r[k + 2], r[k + 3]] }
+          if (g.leaves && crown) crown.put(g.slot, g.leaves.table)
           where.set(g.id, g.slot)
           for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
           table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
@@ -114,10 +127,105 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
       if (moved) roots.update(table)
     },
     /** Only these are drawn, in this order. */
-    show: list,
+    show(ids: readonly number[]) {
+      list(ids)
+    },
+    /** Leaves drawn at the moment. */
+    leaves: () => crown?.shown() ?? 0,
     dispose() {
       buffer.dispose()
       roots.dispose()
+      crown?.dispose()
+    },
+  }
+}
+
+/** The lists of leaves of a grove, in one table and one draw. */
+function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: number, roots: RawTexture) {
+  const engine = scene.getEngine() as Engine
+  const rows = Math.ceil(room / wide)
+  const table = new RawTexture(new Uint32Array(wide * rows * slots * 4), wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  table.name = 'Grove • leaves'
+  material.setTexture('leafage', table).setTexture('roots', roots)
+  mesh.setVerticesData('position', new Float32Array(piece * 4 * 3))
+  const index: number[] = []
+  for (let q = 0; q < piece; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3)
+  mesh.setIndices(index)
+  const pieces = Math.ceil((slots * room) / piece),
+    sheaves = new Float32Array(pieces * 4)
+  const stream = new Buffer(scene.getEngine(), sheaves, true, 4, false, true)
+  mesh.setVerticesBuffer(stream.createVertexBuffer('sheaf', 0, 4, 4, true))
+  mesh.setEnabled(false)
+  type Tree = { slot: number; count: number; total: number; near: number; bounds: Float32Array; at: NonNullable<Slot['at']>; leans: boolean }
+  let trees: Tree[] = [],
+    shown = 0,
+    share = 1
+  const back = new Matrix(),
+    eye = new Vector3(),
+    many = corners(room)
+  /** Leaves drawn of a tree this far off. */
+  const need = (t: Tree, d: number) => Math.min(t.count, t.total * Math.min(1, ((t.near * share) / d) ** 2))
+  // The view turns between two calls of `draw`, so this runs for each frame.
+  const watch = scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
+    const camera = scene.activeCamera
+    if (!trees.length || !camera) return
+    const world = mesh.getWorldMatrix(),
+      m = world.m
+    world.invertToRef(back)
+    Vector3.TransformCoordinatesToRef(camera.globalPosition, back, eye)
+    const planes = scene.frustumPlanes.map(({ normal: { x, y, z }, d }) => [
+      x * m[0] + y * m[1] + z * m[2],
+      x * m[4] + y * m[5] + z * m[6],
+      x * m[8] + y * m[9] + z * m[10],
+      x * m[12] + y * m[13] + z * m[14] + d,
+    ])
+    const seen = trees.map((t) => {
+      const [x, y, z, height] = t.at,
+        parts: number[] = []
+      for (let p = 0; p * piece < t.count; p++) {
+        const q = p * 4,
+          b = t.bounds,
+          // Wind, the size of a leaf, and ground that is drawn a little off.
+          r = -(b[q + 3] * height + 0.06 * height + 1)
+        const [u, v, w] = [x + b[q] * height, y + (b[q + 1] - 0.55) * height, z + b[q + 2] * height]
+        if (t.leans || planes.every((n) => n[0] * u + n[1] * v + n[2] * w + n[3] > r)) parts.push(p)
+      }
+      return { t, parts, d: Math.max(1, Math.hypot(x - eye.x, y - eye.y, z - eye.z)) }
+    })
+    // Where many stand close together all of them give up the same share. It
+    // follows the view slowly, so leaves do not jump in size as it turns.
+    const held = share
+    let goal = 1
+    for (let i = 0; i < 8; i++) {
+      share = goal
+      const sum = seen.reduce((n, { t, parts, d }) => n + (need(t, d) * parts.length * piece) / Math.max(1, t.count), 0)
+      if (sum <= most) break
+      goal *= Math.sqrt(most / sum) * 0.99
+    }
+    share = shown ? held + (goal - held) * 0.08 : goal
+    let n = 0
+    for (const { t, parts, d } of seen) {
+      const count = Math.ceil(need(t, d) / (many * piece)) * many
+      for (const p of parts) if (p < count && n < pieces) sheaves.set([t.slot, p, t.near * share, t.total], 4 * n++)
+    }
+    shown = n * piece
+    mesh.setEnabled(n > 0)
+    mesh.forcedInstanceCount = n
+    if (n) stream.updateDirectly(sheaves.subarray(0, n * 4), 0, undefined, true)
+  })
+  return {
+    shown: () => shown,
+    put: (slot: number, leaves: Uint32Array) => engine.updateTextureData(table.getInternalTexture()!, leaves, 0, slot * rows, wide, rows),
+    draw(list: { slot: number; leaves?: Slot['leaves']; at?: Slot['at']; leans: boolean }[]) {
+      trees = list.flatMap(({ slot, leaves, at, leans }) => (leaves?.count && at ? [{ slot, at, leans, bounds: leaves.bounds, count: leaves.count, total: leaves.total, near: leaves.size / least }] : []))
+      if (trees.length) return
+      shown = 0
+      mesh.setEnabled(false)
+    },
+    dispose() {
+      scene.onBeforeActiveMeshesEvaluationObservable.remove(watch)
+      table.dispose()
+      stream.dispose()
     },
   }
 }
