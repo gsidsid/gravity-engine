@@ -630,7 +630,10 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
-        let strand = shape.shores.map(|s| s.wear(d.seed, field, height));
+        let strand = shape.shores.map(|s| match d.globe {
+            Some(_) => s.carve(d.seed, field, height, g.height.slope()),
+            None => s.wear(d.seed, field, height),
+        });
         let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.

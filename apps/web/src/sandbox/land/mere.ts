@@ -55,8 +55,8 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   float reach=(1.-smoothstep(.12,.6,bed))*smoothstep(-.2,.02,bed);
   float seen=1.-smoothstep(.15,.6,footing);
   if(reach>.01&&seen>0.){
-    vec4 t=clumps(p/1.35,.5*reach*smoothstep(-.15,.3,a.y+.5*b.y),.45*c.xy+.2*d.xy);
-    m.mound=seen*smoothstep(.0,.12,t.x);
+    vec4 t=clumps(p/.74,.42*reach*smoothstep(-.1,.3,a.y+.5*b.y),.95*c.xy+.55*d.xy);
+    m.mound=seen*smoothstep(.04,.2,t.x+.12*d.y);
     m.lean=-t.yz*.35*m.mound;
     m.water*=1.-m.mound;
   }

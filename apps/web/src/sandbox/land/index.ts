@@ -602,6 +602,7 @@ export function createLand(
       pebbled.dispose()
       crags.dispose()
       growth?.dispose()
+      sunken?.dispose()
       ledger?.texture.dispose()
       open.dispose()
     },

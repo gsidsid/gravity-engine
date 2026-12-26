@@ -3,7 +3,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
-import '@babylonjs/core/Meshes/thinInstanceMesh'
+import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { air, lighting } from './atmosphere.ts'
 import { curve } from './curve.ts'
 import { elevation, clearance, random, smooth, type LandData } from './field.ts'
@@ -268,6 +268,7 @@ export function createDeadwood(
       return mesh
     }),
   )
+  const streams: (Buffer | undefined)[] = []
   let atX = Infinity,
     atZ = Infinity
   function update(eye: { x: number; z: number }) {
@@ -309,20 +310,21 @@ export function createDeadwood(
     }
     meshes.forEach((mesh, k) => {
       const list = lists[k]
+      streams[k]?.dispose()
+      streams[k] = undefined
       mesh.setEnabled(list.length > 0)
       if (!list.length) return
-      mesh.thinInstanceSetBuffer('stand', null)
-      mesh.thinInstanceSetBuffer('site', null)
-      const stand = new Float32Array(list.length / 2),
-        site = new Float32Array(list.length / 2)
-      for (let q = 0; q < list.length / row; q++) {
-        stand.set(list.slice(q * row, q * row + 4), 4 * q)
-        site.set(list.slice(q * row + 4, q * row + 8), 4 * q)
-      }
-      mesh.thinInstanceSetBuffer('stand', stand, 4, true)
-      mesh.thinInstanceSetBuffer('site', site, 4, true)
-      mesh.thinInstanceCount = list.length / row
+      const stream = (streams[k] = new Buffer(scene.getEngine(), Float32Array.from(list), false, row, false, true))
+      mesh.setVerticesBuffer(stream.createVertexBuffer('stand', 0, 4, row, true))
+      mesh.setVerticesBuffer(stream.createVertexBuffer('site', 4, 4, row, true))
+      mesh.forcedInstanceCount = list.length / row
     })
   }
-  return { material, update }
+  return {
+    material,
+    update,
+    dispose() {
+      for (const stream of streams) stream?.dispose()
+    },
+  }
 }

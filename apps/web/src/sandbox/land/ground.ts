@@ -652,7 +652,7 @@ void main(){
     mere.water*=still;mere.mud*=still*(1.-snow);mere.mound*=still;
     // Peat, black where water stands in it.
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
-    ground=mix(ground,mix(vec3(.2,.21,.09),vec3(.36,.33,.17),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
+    ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
     ground=mix(ground,sqrt(mere.tone)*.8,mere.water);
     grad.xz=mix(grad.xz,grad.xz*.5,mere.mud);
     grad.xz+=mere.lean*mere.mound;

@@ -1,0 +1,177 @@
+//! Coasts of a whole globe: cliffs, skerries, tidal flats and dunes besides the
+//! beaches of `shore.rs`.
+//!
+//! What a coast becomes follows from two slow fields of place: how hard its
+//! rock is and how much of the swell reaches it. Hard ground in the open is cut
+//! into cliffs with a bench of rock at the foot. Behind headlands, where the
+//! water is quiet, mud and sand settle almost level, and the tide drains through
+//! creeks. Between them lie beaches, and the wind piles their dry sand into
+//! dunes. Everything is a change of the height above the liquid, so the forms
+//! follow the shore by themselves and any tile can be sampled alone.
+use super::shore::{Shores, Strand};
+use super::{V, mul, noise, ramp};
+
+/// Highest cliff, in metres.
+const CLIFF_M: f64 = 42.;
+/// Height above the liquid beyond which nothing changes.
+const FAR_M: f64 = 6. + 2.6 * CLIFF_M;
+
+/// The slow fields at one place.
+struct Coast {
+    cliff_m: f64,
+    /// Height of the bench of rock at the foot of a cliff.
+    foot_m: f64,
+    /// Height of a rock that stands in the water.
+    skerry_m: f64,
+    bay: f64,
+    quiet: f64,
+    creek_m: f64,
+    dunes_m: [f64; 2],
+}
+
+fn bump(x: f64) -> f64 {
+    let open = (1. - x * x).max(0.);
+    open * open
+}
+
+impl Coast {
+    fn at(shores: &Shores, seed: u32, field: V, slope: f64) -> Self {
+        let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
+        let hard = of(0x2b7d_90c1, 5200.) + 0.35 * of(0x6e02_1fb3, 1100.);
+        let cliff = ramp(hard, 0.05, 0.22);
+        let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
+        let quiet = ramp(calm, 0.06, 0.2) * (1. - cliff) * (1. - ramp(slope, 0.08, 0.2));
+        let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
+        let bay = ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff);
+        // Gullies cut the edge of a cliff back, and hard ribs stand forward.
+        let ragged = of(0x7c44_01e9, 170.) + 0.6 * of(0x13d8_b52f, 47.);
+        let tall = 0.55 + 0.9 * of(0x59ab_37f1, 900.);
+        let rock = of(0x3390_e7ad, 58.) + 0.3 * of(0x68f1_2c0b, 19.);
+        let bed = 1. - of(0x25e6_9d13, 260.).abs() / 0.045;
+        let row = of(0x41d7_6b99, 70.) + 0.5 * of(0x5cc2_0e35, 26.);
+        // Steep land has no room for dunes.
+        let dunes = 7. * bay * (1. - quiet) * (1. - ramp(slope, 0.05, 0.14));
+        Self {
+            cliff_m: CLIFF_M * cliff * tall.clamp(0.25, 1.),
+            foot_m: 0.6 + 2.4 * ramp(ragged, -0.45, 0.45),
+            skerry_m: 15. * cliff * ramp(rock, 0.17, 0.42),
+            bay,
+            quiet,
+            creek_m: 1.3 * quiet * ramp(bed, 0., 1.),
+            dunes_m: [
+                dunes * ramp(row, -0.3, 0.3),
+                0.8 * dunes * ramp(-row, -0.25, 0.35),
+            ],
+        }
+    }
+
+    /// Height over the liquid of land that stood `above` it.
+    fn form(&self, shores: &Shores, above: f64) -> f64 {
+        let level = |share: f64, up: f64, down: f64| {
+            let far = above / if above > 0. { up } else { down };
+            let open = (1. - far * far).max(0.);
+            share * open * open
+        };
+        // Beaches and flats: the same bend, wider and more level where it is quiet.
+        let flat = level(0.72 * self.bay, shores.reach_m, shores.depth_m) * (1. - self.quiet)
+            + level(0.95, 20., shores.depth_m) * self.quiet;
+        let mut h = above * (1. - flat);
+        if self.creek_m > 0. {
+            h -= self.creek_m * bump(h / 1.6);
+        }
+        for (k, dune) in self.dunes_m.into_iter().enumerate() {
+            h += dune * bump((h - 4.6 - 3.8 * k as f64) / 2.1);
+        }
+        if self.cliff_m > 0. {
+            let top = self.foot_m + 2.4;
+            h += self.cliff_m
+                * ramp(above, self.foot_m, top)
+                * (1. - ramp(above, top, top + 2.6 * CLIFF_M));
+            h += self.skerry_m * ramp(above, -7., -3.) * (1. - ramp(above, self.foot_m - 0.6, top));
+        }
+        h
+    }
+}
+
+impl Shores {
+    /// The land at `field` that stood at `height_m` with a slope of `slope`
+    /// before the waves and the wind came.
+    pub fn carve(&self, seed: u32, field: V, height_m: f64, slope: f64) -> Strand {
+        let above = height_m - self.level_m;
+        if !(-self.depth_m..FAR_M).contains(&above) {
+            return Strand {
+                height_m,
+                slope: 1.,
+                sand: 0.,
+            };
+        }
+        let c = Coast::at(self, seed, field, slope);
+        let h = c.form(self, above);
+        let grade = (c.form(self, above + 0.2) - c.form(self, above - 0.2)) / 0.4;
+        let patch = noise(seed ^ 0x77b1_04cd, mul(field, 1. / 23.)).v;
+        let sand = if above > 0. {
+            // Dunes are half bare and half held by grass.
+            let dune = ramp(c.dunes_m[0].max(c.dunes_m[1]), 1., 3.);
+            let beach = 1. - ramp(h + 0.9 * patch, 3.8, 6.5);
+            let held = dune * (0.3 + 0.6 * ramp(patch, -0.15, 0.25));
+            let back = 1. - ramp(above + 4. * patch, 9., 15.);
+            // Plants of the salt marsh take the flats that few tides reach.
+            let shoal = 1. - ramp(h + 0.7 * patch, 0.35, 0.8);
+            beach.max(held * back) * (1. - c.quiet) + shoal * c.quiet
+        } else {
+            1.
+        };
+        Strand {
+            height_m: self.level_m + h,
+            // Rocks in the water are steep, whatever the bed was like.
+            slope: grade.abs().max(if h > 0. && above < 0. { 6. } else { 0. }),
+            sand: sand * ramp(c.bay.max(c.quiet) + 0.25 * patch, 0.2, 0.65),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEA: Shores = Shores {
+        level_m: 12.,
+        reach_m: 24.,
+        depth_m: 14.,
+        beach: 0.62,
+    };
+    fn places() -> impl Iterator<Item = V> {
+        (0..600).map(|i| [f64::from(i) * 397.3, 6.1e6, f64::from(i) * -141.7])
+    }
+
+    #[test]
+    fn heights_have_no_step_and_far_land_stays() {
+        for field in places() {
+            let at = |h: f64| SEA.carve(7, field, h, 0.03).height_m;
+            let mut last = at(-3.);
+            for step in 1..=2600 {
+                let next = at(-3. + f64::from(step) * 0.05);
+                // The steepest cliff rises by 42 m where the land rose by 2.4.
+                assert!((next - last).abs() < 1.6, "{last} to {next}");
+                last = next;
+            }
+            assert_eq!(at(140.), 140.);
+            assert_eq!(at(-4.), -4.);
+        }
+    }
+
+    #[test]
+    fn a_globe_has_every_kind_of_coast() {
+        let (mut cliff, mut flat, mut beach, mut dune) = (0, 0, 0, 0);
+        for field in places() {
+            let at = |h: f64| SEA.carve(7, field, 12. + h, 0.03);
+            cliff += i32::from(at(6.).height_m > 27.);
+            flat += i32::from(at(6.).height_m < 13.5 && at(6.).height_m > 11.);
+            beach += i32::from(at(1.5).sand > 0.6);
+            dune += i32::from((0..40).any(|k| at(4. + 0.4 * f64::from(k)).slope > 2.) && at(1.5).sand > 0.6);
+        }
+        let all = [cliff, flat, beach, dune];
+        assert!(all.iter().all(|&n| n > 40), "{all:?} of 600");
+        println!("{all:?}");
+    }
+}

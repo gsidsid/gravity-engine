@@ -22,6 +22,7 @@ mod impact;
 mod nature;
 mod river;
 mod scarp;
+mod coast;
 mod shore;
 mod volcano;
 use super::globe::Globe;

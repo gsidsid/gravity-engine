@@ -197,7 +197,8 @@ void main(){
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
     if(kind==5&&grounded>.5){
       vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x);
-      seen=mix(seen,near_.rgb,near_.a);
+      // Where the walk leaves the picture, what hides the sky over the water still hides it.
+      seen=mix(seen*smoothstep(.2,.8,meta.b),near_.rgb,near_.a);
     }
     seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
@@ -628,7 +629,7 @@ void main(){
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
-  light+=m.rgb*mirrored*mix(1.,occluded,.8)*(kind==3?.45:1.);
+  light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);

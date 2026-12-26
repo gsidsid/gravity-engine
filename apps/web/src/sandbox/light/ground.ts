@@ -81,7 +81,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     // Water is one surface, whatever the ground under it is like.
     gTone=mere.tone;gRough=mere.rough;gCrease=1.;
     gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
-    gAo=sat(illumination.g*(1.-.35*shade));
+    gAo=sat(illumination.g*(1.-.92*shade));
     if(mere.raft<.5){
       lumenSurface(normalize(mat3(world)*gN),gTone,gRough,.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
       gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
