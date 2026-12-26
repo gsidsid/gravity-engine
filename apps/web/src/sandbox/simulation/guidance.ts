@@ -25,8 +25,9 @@ export function loadProgram(node:Maneuver,automatic:boolean,start?:Tick):Program
  return {node,automatic,left:scale(node.direction,mag(node.dv)),started:false}
 }
 export function stepRate(t:Tick,rate:number,burning:boolean,steering:boolean,p?:Program){
- const turning=mag(t.pose.omega_rad_s)>.0001
  const inAir=airAt(t)
+ // Gusts always move a winged ship a little.
+ const turning=mag(t.pose.omega_rad_s)>(inAir&&inAir.dynamic_pressure_pa>.5?.05:.0001)
  const close=inAir&&t.craft.altitude_m-(inAir.ground_m??0)<3000
  const lining=(steering||p?.automatic)&&pointingError(t,guide(t,p))>.15
  const due=p&&p.node.at-elapsed(t)<=2
