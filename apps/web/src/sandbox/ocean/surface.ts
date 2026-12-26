@@ -3,6 +3,7 @@ import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
 import { footing } from '../land/footing'
 import { bathymetrySource } from './bathymetry'
+import { iceGLSL, iceLook } from './ice'
 import { heightRange, patches, slopeRange } from './cascades'
 import { span } from './wash'
 import { swellCount } from './waves'
@@ -267,41 +268,7 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   }
   return height;
 }
-// Floes: signed distance inside the nearest edge in metres, a number per floe.
-vec2 floes(vec2 p,float size,float gap){
-  vec2 q=p/size,c=floor(q),f=q-c,near=vec2(0.),home=vec2(0.);
-  float best=9.,edge=9.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec2 g=vec2(x,y),h=vec2(hash(c+g),hash(c+g+71.7)),r=g+.12+.76*h-f;
-    float d=dot(r,r);
-    if(d<best){best=d;near=r;home=g;}
-  }
-  for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
-    vec2 g=home+vec2(x,y),r=g+.12+.76*vec2(hash(c+g),hash(c+g+71.7))-f,d=r-near;
-    if(dot(d,d)>1e-5)edge=min(edge,dot(.5*(near+r),normalize(d)));
-  }
-  return vec2(edge*size-gap,hash(c+home+13.1));
-}
-// Ice at a place: depth inside a floe (below 0 is open water), its number.
-vec2 iceAt(vec2 p){
-  float dense=saturate(ice.x+.5*(value(p*.0031)-.5)*(1.-ice.x)*4.*ice.x);
-  vec2 bent=p+vec2(value(p*.09),value(p*.09+31.))*7.+vec2(value(p*.7),value(p*.7+31.))*.9
-    +vec2(value(p*3.1),value(p*3.1+31.))*.22;
-  float gap=mix(16.,.35,sqrt(dense));
-  // Some plates are whole, others have broken up into pieces of any size.
-  vec2 a=floes(bent+14.*vec2(value(p*.021),value(p*.021+57.)),190.,gap*1.6);
-  if(a.y>.42){
-    vec2 b=floes(bent,a.y>.75?27.:58.,a.y>.75?gap*.7:gap);
-    a=vec2(min(a.x,b.x),b.y);
-  }
-  // Broken pieces crowd the leads between the large floes.
-  if(a.x<0.&&dense>.08){
-    vec2 b=floes(bent*mat2(.8,.6,-.6,.8),6.5,mix(2.2,.12,dense));
-    if(b.y>dense)b.x=-1.;
-    a=vec2(b.x,b.y+2.);
-  }
-  return a;
-}
+${iceGLSL}${iceLook}
 // Share of a patch's slope that pixels of this size can still show.
 float resolved(float pixel,float from,float octaves){return saturate(log2(2.2/(pixel*from))/octaves);}
 vec2 rings(vec2 p,float t,float amount){
@@ -539,51 +506,14 @@ void main(){
   float film2=smoothstep(0.,.06,depth);
   float veil=saturate(thick*1.15);
   if(ice.x>0.){
-    // Floes stand out of the water by about a tenth of their thickness. The
-    // eye meets the top first, then the wall below it.
-    float board=ice.y*.13,lean=board/max(.12,v.y);
-    vec2 at=chart+v.xz*lean;
-    vec2 floe=iceAt(at),foot=iceAt(chart);
-    float soft=max(.02,.7*pixel),on=smoothstep(-soft,soft,floe.x),wall=smoothstep(-soft,soft,foot.x)*(1.-on);
-    if(max(on,wall)>.5){
-      bool small=floe.y>1.5;
-      vec2 e=vec2(max(.12,pixel),0.);
-      float bank=value(at*.35)*.55+value(at*1.7)*.2+value(at*7.)*.05*(1.-plain);
-      // The wind carves the snow into low ribs along its way.
-      float ribs=value(vec2(dot(at,down)*.55,dot(at,vec2(-down.y,down.x))*3.1)+2.*value(at*.4));
-      float ridge=pow(1.-abs(2.*value(at*.05+floe.y*9.)-1.),9.);
-      vec2 tilt=vec2(value((at+e)*.35)-value(at*.35),value((at+e.yx)*.35)-value(at*.35))*.16/e.x
-        +vec2(value((at+e)*1.7)-value(at*1.7),value((at+e.yx)*1.7)-value(at*1.7))*.05/e.x;
-      tilt*=1.+5.*ridge;
-      tilt+=vec2(-down.y,down.x)*(ribs-.5)*.34*(1.-smoothstep(.05,.3,pixel));
-      // Snow lies on the old ice; the wind sweeps some of it bare. Rims are wet.
-      float snow=smoothstep(.22,.42,bank+.2*ridge+.25*floe.y*(small?0.:1.))*smoothstep(.05,.9,floe.x);
-      vec3 bare=mix(vec3(.22,.42,.47),vec3(.5,.63,.66),saturate(ice.y*.5+.4*value(at*.9)));
-      // Old snow is grey and packed in places, and rubble piles up along ridges.
-      float worn=.55*value(at*.043+floe.y*31.)+.3*value(at*.19)+.15*value(at*.83);
-      float rubble=smoothstep(.25,.8,ridge)*(1.-smoothstep(.1,.6,pixel));
-      vec3 cap=mix(bare,mix(vec3(.56,.62,.66),vec3(.82,.84,.85),smoothstep(.25,.62,worn)),snow);
-      vec2 lump=vec2(value(at*2.3+floe.y),value(at*2.3+floe.y+41.))-.5;
-      tilt+=lump*1.5*rubble;
-      // Crusts and grains, for an eye that stands on it.
-      float close=1.-smoothstep(.012,.06,pixel);
-      if(close>0.){
-        vec2 crust=vec2(value(at*6.+3.),value(at*6.+77.))+.6*vec2(value(at*23.),value(at*23.+51.))-.8;
-        tilt+=.22*close*crust;cap*=1.-.16*close*value(at*vec2(13.,17.));
-      }
-      cap=mix(cap,bare*1.15,.55*rubble*smoothstep(.45,.7,value(at*1.4+3.)));
-      vec3 flat_=normalize(vec3(-tilt.x*snow,1.,-tilt.y*snow));
-      if(on<=.5){
-        // The wall: clear blue ice, dark where the water wets it.
-        flat_=normalize(vec3(v.x,.35,v.z));cap=bare*vec3(.62,.86,.95);snow=0.;
-      }
-      lumenSurface(flat_,cap,mix(.22,.86,snow),0.,1.,on>.5?1.:.75,1.,0.);
+    Pack pack=seeIce(chart,v,sun,down,pixel);
+    if(pack.on>.5){
+      lumenSurface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.,0.);
       gl_FragColor=vec4(0.);
       return;
     }
     // Under the rim the ice goes on and shines through; brash calms the lead.
-    float under_=saturate(1.+foot.x/(1.2*ice.y+.2));
-    column=mix(column,vec3(.05,.17,.19),.7*under_*under_);
+    column=mix(column,vec3(.05,.17,.19),.7*pack.under*pack.under);
   }
   // The last centimetres dissolve, so the real ground shows through.
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
