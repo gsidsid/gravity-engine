@@ -1,4 +1,4 @@
-import { shellMesh } from '../vessel/upload'
+import { bakeShell, shellBaked, shellMesh } from '../vessel/upload'
 import { railworks } from './railworks/index'
 import { mechanical } from './mechanical'
 import { coolingVents } from './rooftops'
@@ -28,7 +28,7 @@ import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
 import { bend } from '../land/curve'
 import { settlements } from '../light/settlements'
-import { finish, type Slices } from '../view/slices'
+import { finish, inAdvance, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
 
 type Position = [east: number, altitude: number, south: number]
@@ -127,6 +127,7 @@ function* assemble(
   material: ShaderMaterial,
   side: number,
   batch: Batch,
+  shell: ReturnType<typeof shape>,
   world: WorldKey,
   collect: ReturnType<typeof castBuildings>['collect'],
 ): Slices<Refresh | undefined> {
@@ -152,7 +153,6 @@ function* assemble(
       : family === 'apron' || mobile || close
         ? ''
         : ' • ' + catalog(world)[family][alt].name
-  const shell = shape(family, alt, stage, world)
   const mesh = yield* shellMesh(
     shell,
     'District ' + family + ' ' + alt + ' ' + stage + title,
@@ -396,27 +396,42 @@ export function* buildDistricts(
     relight.collect(batch, mesh, matrix)
     finish?.collect(batch, mesh, matrix)
   }
-  for (const batch of batches) {
-    // Terrain paints the actual surveyed stand with the roads. Drawing
-    // the fallback plate as well causes severe flicker from the cockpit.
-    if (
-      guide &&
-      scene.getEngine().version > 1 &&
-      batch.family === 'equipment' &&
-      parts[batch.alt] === fittings.pad
-    ) {
-      batch.lots = batch.lots.filter((lot) => !chartedPad(plan[lot.tile]))
-      if (!batch.lots.length) continue
-    }
-    if (batch.family === 'equipment') {
-      const part = parts[batch.alt]
-      if (part === fittings.lobby) fronts.lobby = batch.lots
-      if (part === fittings.platform) fronts.platform = batch.lots
-      if (part === fittings.service) fronts.service = batch.lots
-    }
-    if (rails?.collect(batch)) continue
-    vents(batch, outlets)
-    const update = yield* assemble(root, material, side, batch, world, collect)
+  const waiting = batches[Symbol.iterator]()
+  // Shapes bake on other threads before their turn comes.
+  const next = inAdvance(
+    () => {
+      for (let step = waiting.next(); !step.done; step = waiting.next()) {
+        const batch = step.value
+        // Terrain paints the actual surveyed stand with the roads. Drawing
+        // the fallback plate as well causes severe flicker from the cockpit.
+        if (
+          guide &&
+          scene.getEngine().version > 1 &&
+          batch.family === 'equipment' &&
+          parts[batch.alt] === fittings.pad
+        ) {
+          batch.lots = batch.lots.filter((lot) => !chartedPad(plan[lot.tile]))
+          if (!batch.lots.length) continue
+        }
+        if (batch.family === 'equipment') {
+          const part = parts[batch.alt]
+          if (part === fittings.lobby) fronts.lobby = batch.lots
+          if (part === fittings.platform) fronts.platform = batch.lots
+          if (part === fittings.service) fronts.service = batch.lots
+        }
+        if (rails?.collect(batch)) continue
+        vents(batch, outlets)
+        const shell = shape(batch.family, batch.alt, batch.stage, world)
+        bakeShell(shell)
+        return { batch, shell }
+      }
+    },
+    ({ shell }) => shellBaked(shell),
+  )
+  for (;;) {
+    const item = yield* next()
+    if (!item) break
+    const update = yield* assemble(root, material, side, item.batch, item.shell, world, collect)
     yield
     if (update) refresh.push(update)
   }

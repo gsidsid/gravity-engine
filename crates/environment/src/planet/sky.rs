@@ -395,9 +395,9 @@ mod tests {
             .build()
             .unwrap();
         assert!(
-            !serde_json::to_string(globe().definition())
+            serde_json::to_string(globe().definition())
                 .unwrap()
-                .contains("\"kinds\"")
+                .contains("\"kinds\":null")
         );
         let ember = Kind::new("ember").unwrap();
         let days = |up: Vec3| {
