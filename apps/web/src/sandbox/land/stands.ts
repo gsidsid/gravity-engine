@@ -5,6 +5,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { castingCrowns, scattering, understory, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
@@ -16,6 +17,7 @@ import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
+import { lawn } from '../genesis/lawn'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
@@ -56,6 +58,12 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
+/** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
+ * shared tussocks, to compare pictures and frame times. */
+export function lawned(scene: Scene, theme: LandData['theme']) {
+  const ask = new URLSearchParams(location.search)
+  return !!pipelineOf(scene) && theme !== 'ice' && !ask.has('shared') && ask.get('lawn') !== 'old'
+}
 export function* stands(
   root: TransformNode,
   data: LandData,
@@ -162,6 +170,11 @@ export function* stands(
   // `?shared` keeps the shared shapes, to compare pictures and frame times.
   const hire = album && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
   const materials: ShaderMaterial[] = []
+  const turf =
+    lawned(scene, data.theme)
+      ? lawn(root, data, climate, common, cover, coverExtent)
+      : undefined
+  if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
@@ -445,12 +458,13 @@ export function* stands(
       angle === null ? 0 : Math.cos(angle * 0.25),
       angle === null ? 0 : Math.sin(angle * 0.25),
     )
+    if (turf) plants.grasses = []
     contacts(traces, plants, a, b, light)
     if (groundLayer) {
       const floor = groundLayer(a, c, b, angle, Math.abs(c - h) < 52)
       floorContacts(traces, floor, a, b, light)
-      brush[0]([floor.near])
-      brush[1]([floor.far])
+      brush[0](turf ? [] : [floor.near])
+      brush[1](turf ? [] : [floor.far])
       brush[2]([floor.bracken])
       brush[3]([floor.roots])
       brush[4]([floor.debris])
@@ -493,6 +507,7 @@ export function* stands(
   }
   return {
     materials,
+    turf,
     cover,
     shadows,
     focus,
@@ -542,6 +557,7 @@ export function* stands(
       }
       approaches(x, y, z)
       ground(x, y, z)
+      turf?.update(x, y, z)
       if (!branches || !grass) return
       const i = Math.round(x / 77),
         j = Math.round(z / 77),
@@ -564,6 +580,7 @@ export function* stands(
       for (const buffer of streams) buffer.dispose()
       clearTimeout(due)
       hire?.dispose()
+      turf?.dispose()
       close20?.dispose()
       close55?.dispose()
       elevation.dispose()

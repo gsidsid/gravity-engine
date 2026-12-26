@@ -15,7 +15,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import type { TileData, TileKey } from './tile'
-import { stands } from './stands'
+import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
 import { maskExtent } from './groundcover'
@@ -180,8 +180,9 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   const nowhere = new Vector4(0, 0, maskExtent, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
+  const charted = lawned(scene, data.theme)
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', ...(charted ? ['chartAt'] : [])]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
@@ -192,6 +193,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
+          ...(charted ? ['#define CHARTED'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -200,6 +202,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         samplers: [
           ...common.samplers,
           'skin',
+          ...(charted ? ['chart'] : []),
           'cover',
           'shadows',
           ...(duff ? ['litter', 'loam'] : []),
@@ -218,6 +221,8 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     slopes.backFaceCulling = false
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
+    // No cover is charted until the plants are there.
+    if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -291,6 +296,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     const grown = yield* stands(root, data, geometry.climate, tile, common)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     growth = grown
+    if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
     growth.materials.forEach(light)
     growth.place(fine)
     if (growth.fastLight)
@@ -306,6 +312,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     for (const material of [slopes, contact]) {
       material.setTexture('cover', growth.cover).setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
+      if (growth.turf) material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }

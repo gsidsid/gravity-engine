@@ -159,7 +159,7 @@ export type Turf = {
   grasses: Species[]
   mosses: Species[]
   herbs: Species[]
-  hold: Map<string, Hold>
+  hold: Map<Species, Map<number, Hold>>
 }
 type Hold = { g: Genome; fresh: P; old: P }
 export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'creeper', 'moss']): Turf {
@@ -178,14 +178,16 @@ export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'cre
 function local(t: Turf, s: Species, x: number, z: number): Hold {
   const i = Math.floor(x / 16),
     j = Math.floor(z / 16)
-  const name = s.id + i + ',' + j
-  let h = t.hold.get(name)
+  let mine = t.hold.get(s)
+  if (!mine) t.hold.set(s, (mine = new Map()))
+  const place = i * 4194304 + j
+  let h = mine.get(place)
   if (!h) {
     const g = individual(s, child(s.key, 999), (i + 0.5) * 16, (j + 0.5) * 16)
     const c = palette(g, child(s.key, 998))
     h = { g, fresh: c.leaf, old: c.old }
-    if (t.hold.size > 4000) t.hold.clear()
-    t.hold.set(name, h)
+    if (mine.size > 400) mine.clear()
+    mine.set(place, h)
   }
   return h
 }
@@ -202,39 +204,48 @@ export type Stand = {
   herby: number
 }
 export function stand(t: Turf, s: Spot, x: number, z: number): Stand {
-  const patch = (k: Key, m: number) => fractal(k, x / m, 0.4, z / m, 3, 0.62)
-  const room = (1 - 0.9 * s.stone) * (1 - 0.85 * s.worn)
-  // Fallen leaves smother what is short, and trees drink first.
-  const under = 1 - 0.8 * rise(s.shed, 0.25, 0.9)
+  const grass = grassAt(t, s, x, z)
+  return { ...grass, ...herbAt(t, s, x, z, grass.grassy), ...mossAt(t, s, x, z, grass.grassy) }
+}
+const patch = (k: Key, x: number, z: number, m: number) =>
+  fractal(child(k, 77), x / m, 0.4, z / m, 3, 0.62)
+/** What stones, wear and fallen leaves leave of the ground. Leaves smother
+ * what is short, and trees drink first. */
+const room = (s: Spot) =>
+  (1 - 0.9 * s.stone) * (1 - 0.85 * s.worn) * (1 - 0.8 * rise(s.shed, 0.25, 0.9))
+function grassAt(t: Turf, s: Spot, x: number, z: number) {
   const gaps = rise(s.moist + 0.5 * damp(t, x, z), -0.06, 0.3)
   let grassy = 0
   const grass = t.grasses.map((q) => {
-    const v = thrives(q.genome, s) * exp(3.4 * patch(child(q.key, 77), 1.9))
+    const fits = thrives(q.genome, s)
+    const v = fits && fits * exp(3.4 * patch(q.key, x, z, 1.9))
     grassy += v
     return v
   })
   // What the place could bear, and what stands there now.
-  const fit = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room * under
-  const cover = fit * gaps
+  const fit = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room(s)
+  return { grass, grassy: fit * gaps, fit }
+}
+function herbAt(t: Turf, s: Spot, x: number, z: number, cover: number) {
   let herby = 0
   const herb = t.herbs.map((q) => {
-    const v = thrives(q.genome, s) * exp(4 * patch(child(q.key, 77), 1.1))
+    const fits = thrives(q.genome, s)
+    const v = fits && fits * exp(4 * patch(q.key, x, z, 1.1))
     herby += v
     return v
   })
+  return { herb, herby: clamp(0.9 * herby) * room(s) * (0.3 + 0.7 * cover) }
+}
+function mossAt(t: Turf, s: Spot, x: number, z: number, cover: number) {
   let mossy = 0
   const wetter = { ...s, soil: Math.max(s.soil, 0.02), slope: s.slope * 0.4 }
   const moss = t.mosses.map((q) => {
-    const v = thrives(q.genome, wetter) * exp(3 * patch(child(q.key, 77), 0.7))
+    const fits = thrives(q.genome, wetter)
+    const v = fits && fits * exp(3 * patch(q.key, x, z, 0.7))
     mossy += v
     return v
   })
   return {
-    grass,
-    grassy: cover,
-    fit,
-    herb,
-    herby: clamp(0.9 * herby) * room * under * (0.3 + 0.7 * cover),
     moss,
     // Moss takes what taller plants and litter leave open.
     mossy:
@@ -333,17 +344,19 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
     thirst: clamp(
       1.05 - 1.5 * s.moist - 0.7 * wet + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
+    // Tussocks, hollows and humps: growth differs over metres as well.
+    tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),
     rich: 0.5 + 0.5 * noise(child(t.key, 7), x / 2.3, 0, z / 2.3),
   }
 }
 const straw: P = [0.56, 0.44, 0.26]
 const greens = (h: Hold, rich: number): P => [
-  h.fresh[0] * mix(1.3, 0.85, rich),
-  h.fresh[1] * mix(1.12, 0.92, rich),
+  h.fresh[0] * mix(1.08, 0.7, rich),
+  h.fresh[1] * mix(1.16, 0.98, rich),
   h.fresh[2] * mix(0.9, 1.1, rich),
 ]
 /** Dead blades on one tuft's square. */
-const thatch = (who: Stand, dry: number, s: Spot, scatter: number) =>
+const thatch = (who: { grassy: number; fit: number }, dry: number, s: Spot, scatter: number) =>
   who.grassy * 5 +
   75 * who.fit * dry * rise(who.grassy + 0.25 + 0.9 * scatter, 0.05, 0.6) * (1 - 0.5 * s.worn)
 
@@ -359,7 +372,7 @@ export function canopy(
   z: number,
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
   const who = stand(t, s, x, z)
-  const { vigour, thirst, rich } = mood(t, s, x, z)
+  const { vigour, thirst, rich, tall } = mood(t, s, x, z)
   const tone: P = [soil[0], soil[1], soil[2]]
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
@@ -390,7 +403,7 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * 0.75 * g.height_m * mix(0.22, 1, vigour * vigour)
+      long += w * 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour)
       wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
     })
     turned /= sum
@@ -462,7 +475,7 @@ export function* grass(
   const k0 = child(t.key, 1)
   const look = (x: number, z: number) => {
     const s = land(x, z)
-    return { s, who: stand(t, s, x, z), how: mood(t, s, x, z), old: patchy(t, x, z) }
+    return { s, who: grassAt(t, s, x, z), how: mood(t, s, x, z), old: patchy(t, x, z) }
   }
   const known = new Map<number, ReturnType<typeof look>>()
   const around = (x: number, z: number) => {
@@ -474,9 +487,16 @@ export function* grass(
     if (!v) known.set(id, (v = look((a + 0.5) * thin.cell, (b + 0.5) * thin.cell)))
     return v
   }
+  // Far off most squares keep no blade at all, which their first draws tell.
+  // `lying` is more than a square ever holds of dead ones.
+  const lying = 120 * (thin?.thatch ?? 1) + 1
   for (let j = j0; j < j1; j++)
     for (let i = i0; i < i1; i++) {
       const k = at(k0, i, j)
+      if (thin && thin.share * lying < 1) {
+        const stays = draw(k, 12) < Math.sqrt(thin.share)
+        if (!stays && draw(child(k, 400), 0) >= thin.share * lying) continue
+      }
       const x = (i + draw(k, 0)) * tuft,
         z = (j + draw(k, 1)) * tuft
       const { s, who, how, old } = around(x, z)
@@ -487,9 +507,10 @@ export function* grass(
       const h = local(t, sp, x, z)
       const g = h.g
       // Rich, moist ground grows long blades, wear and drought keep them short.
-      const { vigour, thirst, rich } = how
+      const { vigour, thirst, rich, tall } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long = 0.75 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
+      const long =
+        0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
@@ -533,8 +554,11 @@ export function* grass(
             way: mix(way0, from, 0.86) + 0.55 * bell(q, 8),
             lean: stem
               ? 0.12 * bell(q, 9)
-              : (g.splay + 0.6 * s.worn + 0.35 * (1 - vigour)) * (0.15 + 1.15 * r) +
-                0.17 * bell(q, 9) +
+              : // Close to upright at the foot. The upper part bends over.
+                (0.55 * g.splay + 0.6 * s.worn + 0.12 * (1 - vigour)) *
+                  (0.15 + 1.15 * r) *
+                  (0.5 + draw(k, 13)) +
+                0.12 * bell(q, 9) +
                 (dead ? 0.35 : 0),
             bend: stem
               ? 0.25
@@ -641,12 +665,13 @@ export function herbs(
       const x = (i + draw(k, 0)) * plot,
         z = (j + draw(k, 1)) * plot
       const f = fine(x, z)
+      const share = clamp(0.012 / Math.max(1e-6, f * 4))
+      if (draw(k, 2) >= 0.5 || draw(k, 5) >= share) continue
       const s = land(x, z)
-      const who = stand(t, s, x, z)
+      const who = herbAt(t, s, x, z, grassAt(t, s, x, z).grassy)
       if (draw(k, 2) >= who.herby * 0.5) continue
       const sp = t.herbs[pick(who.herb, draw(k, 3))]
-      const share = clamp(0.012 / Math.max(1e-6, f * 4))
-      if (!sp || draw(k, 5) >= share) continue
+      if (!sp) continue
       const h = local(t, sp, x, z)
       const vigour =
         clamp(0.35 + 0.6 * s.moist + 0.5 * noise(child(t.key, 5), x / 0.8, 0, z / 0.8)) *
@@ -811,7 +836,7 @@ export function trail(b: Leaf, rows: number, strain: Strain, low: Surface) {
     along: P[] = []
   const step = b.length / rows
   // Short stiff blades give way less than long ones.
-  const give = 2.4 * clamp(b.length / 0.12, 0.12, 1.2)
+  const give = 1.5 * clamp(b.length / 0.12, 0.12, 1.2)
   let [x, y, z] = points[0]
   const [px, py, pz] = strain.push
   for (let i = 0; i < rows; i++) {
@@ -823,9 +848,9 @@ export function trail(b: Leaf, rows: number, strain: Strain, low: Surface) {
       1.5 * strain.load * t
     const way = b.way + b.veer * t
     const s = sin(down)
-    let dx = cos(way) * s + px * give * (0.3 + t),
-      dy = cos(down) + (py - 0.5 * Math.sqrt(px * px + pz * pz)) * give * (0.3 + t) * 0.6,
-      dz = sin(way) * s + pz * give * (0.3 + t)
+    let dx = cos(way) * s + px * give * (0.15 + t),
+      dy = cos(down) + (py - 0.5 * Math.sqrt(px * px + pz * pz)) * give * (0.15 + t) * 0.6,
+      dz = sin(way) * s + pz * give * (0.15 + t)
     const l = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-9)
     dx *= l
     dy *= l
