@@ -11,6 +11,7 @@
     "capture": "node scripts/capture.mjs",
     "probe": "node scripts/worker.mjs probe",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "visual": "vite build --logLevel error && playwright test",
     "bench": "node scripts/bench.mjs",
     "online": "node scripts/online.mjs",

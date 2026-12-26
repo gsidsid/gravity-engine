@@ -1,4 +1,4 @@
-import { fuelFraction } from '../avionics/alerts'
+import { fuelFraction } from '../avionics/telemetry'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import { thermalMap } from './thermalMap'
 import { airAt, pretty, type Tick, type Part } from '../simulation/schema'

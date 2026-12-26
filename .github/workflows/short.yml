@@ -42,11 +42,57 @@ jobs:
           rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      # Reads what the core check on main compiled.
+      # Match the web branch of changed_checks. The client cache on main
+      # already contains wasm-bindgen and the worker dependencies.
+      - id: scope
+        run: |
+          base=$(git merge-base "$BASE" HEAD)
+          if git diff --quiet "$base" -- apps/web/; then
+            echo "suite=core" >> "$GITHUB_OUTPUT"
+          else
+            echo "suite=client" >> "$GITHUB_OUTPUT"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: core
+          shared-key: ${{ steps.scope.outputs.suite }}
           save-if: false
-      - run: cargo install wasm-bindgen-cli --locked --version 0.2.105
+      - if: steps.scope.outputs.suite == 'client'
+        run: cargo install wasm-bindgen-cli --locked --version 0.2.105
       - name: Check what changed
         run: tools/ci.sh changed "$BASE"
+
+  # Into the cockpit and out, a climb and a landing, without a graphics card.
+  flight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            apps/host/package-lock.json
+      - id: built
+        uses: actions/cache@v6
+        with:
+          path: apps/web/src/pkg
+          key: web-engine-release-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
+      - name: Build the engine for the browser
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --locked --version 0.2.105
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - run: npm run smoke --prefix apps/web
