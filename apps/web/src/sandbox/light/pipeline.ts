@@ -273,7 +273,7 @@ export class Pipeline {
         'film',
         filmShader,
         ['pitch', 'bloom', 'frame', 'exposure', 'open', 'raw'],
-        ['source', 'glow', 'whole'],
+        ['source', 'glow', 'glare'],
       ),
     }
     this.hook()
@@ -1034,7 +1034,7 @@ export class Pipeline {
     // So only daylight outside is judged by the view itself.
     const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
     this.open = this.reset ? day : this.open + (day - this.open) * 0.06
-    effect._bindTexture('whole', t.glow[t.glow.length - 1].texture!)
+    effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
     effect.setFloat('open', this.open)
     effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
@@ -1072,6 +1072,7 @@ export class Pipeline {
       effect.setFloat('period', period)
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
+      effect.setFloat('open', this.open)
       effect.setFloat('cabin', frame.cabin)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
@@ -1082,6 +1083,8 @@ export class Pipeline {
       airflowOf(scene).bind(effect)
       effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
       effect._bindTexture('depthMap', this.targets!.depth)
+      const { glow } = this.targets!
+      effect._bindTexture('glare', glow[glow.length - 1].texture!)
     })
   }
 

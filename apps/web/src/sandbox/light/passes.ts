@@ -1,4 +1,4 @@
-import { camera, response, sampling } from './glsl'
+import { camera, opening, response, sampling } from './glsl'
 import { traversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -446,11 +446,12 @@ void main(){
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
   // The paths are few and shared between neighbours, which wears the relief of
   // the ground away. What the sky and the land send to this very slope, against
-  // the plain one below it, brings part of it back.
-  if(kind==1&&!aboard(code)&&skyMips>0.){
+  // the plain one below it, brings part of it back. Far away the steps of the
+  // depth are larger than a pixel, and the plain slope is no longer known.
+  if(kind==1&&!aboard(code)&&skyMips>0.&&depth<2500.){
     if(dot(plain,V)<0.)plain=-plain;
     float gain=(brightness(N)+.02)/(brightness(plain)+.02);
-    if(dot(plain,N)>.3)b.rgb*=clamp(pow(gain,.9),.42,1.9);
+    if(dot(plain,N)>.3)b.rgb*=mix(clamp(pow(gain,.9),.42,1.9),1.,smoothstep(1000.,2500.,depth));
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
@@ -648,17 +649,11 @@ export const filmShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
+  opening +
   String.raw`
-uniform sampler2D source,glow,whole;
+uniform sampler2D source,glow;
 uniform vec2 pitch;
-uniform float bloom,frame,exposure,open,raw;
-// An eye opens under thick cloud and in deep shade, but by less than the light
-// fell, so a dull day still looks dull. Bright views stay as they are.
-float opened(){
-  float sum=0.;
-  for(int y=0;y<4;y++)for(int x=0;x<4;x++)sum+=log(luminance(textureLod(whole,(vec2(x,y)+.5)*.25,0.).rgb)+.004);
-  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,1.9),open);
-}
+uniform float bloom,frame,exposure,raw;
 float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 void main(){
   vec3 e=textureLod(source,vUV,0.).rgb;
