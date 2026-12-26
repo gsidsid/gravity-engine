@@ -9,7 +9,7 @@
 export const cloudsAloft = `
 // The level base of the banks, and a height that none of them passes.
 #define FOOT 1.
-#define CREST 8.5
+#define CREST 5.6
 // How much the clouds of the low sky take over close to the eye. They are the
 // same that a landing ship meets, so none changes its shape on the way down.
 float closeBy=0.;
@@ -67,9 +67,9 @@ float bankOver(vec3 g,Weather w,float seen,out float top){
   if(inside<-2.2)return inside;
   vec4 b=grown(q+(a.arg-.45)*vec3(5.)+9.,26.,seen);
   inside+=mix(.18*b.a+.12*b.r-.161,.32*b.r+.24*b.g-.304,w.heaped)*20.;
-  // Heaps rise like domes, a sheet is level.
+  // Heaps rise like domes, about as high as they are wide. A sheet is level.
   float dome=sqrt(clamp(inside*.3,0.,1.));
-  top+=mix(.25+.9*dome,.15+(1.3+4.6*w.cover)*dome*(.55+.9*b.g),w.heaped);
+  top+=mix(.25+.9*dome,.15+(.8+1.3*w.cover+1.4*smoothstep(1.5,3.5,inside)*w.cover)*dome*(.55+.9*b.g),w.heaped);
   // Close by, the heads have heads of their own.
   float fine=1.-smoothstep(.12,.45,seen);
   if(fine>0.){
@@ -86,10 +86,11 @@ float filled(float inside,float heaped,float seen){
   return smoothstep(-rim*mix(.4,1.,lost),rim,inside)*mix(.16,1.,smoothstep(-.4,2.2,inside));
 }
 // Water at a height over a place.
+float blunt=0.;
 float waterAt(vec3 g,float z,Weather w,float seen){
   if(z>CREST)return 0.;
   float top,inside=bankOver(g,w,seen,top);
-  return filled(inside,w.heaped,seen)*smoothstep(top+.12,top-.25,z)*smoothstep(FOOT-.15,FOOT+.1,z);
+  return filled(inside,w.heaped,seen)*smoothstep(top+.12+.4*blunt,top-.25-blunt,z)*smoothstep(FOOT-.15,FOOT+.1,z);
 }
 vec3 eyeAt;
 // The same on a ray, between the weather at its two ends.
@@ -141,7 +142,9 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   if(max(near.cover,far.cover)<.02)return vec4(0.,0.,0.,1.);
   // Heights smaller than a pixel need no walk.
   int steps=seen>3.5?5:seen>1.?9:14;
-  float step=way/float(steps),shift=cloudShift();
+  float step=way/float(steps),shift=mix(cloudShift(),.5,smoothstep(.05,.3,seen));
+  // The rims are as soft as a step is high, or they show the steps.
+  blunt=min(1.,.6*step*slant);
   float passes=1.,hit=-1.,before=0.,mean=0.;
   Weather w=near;
   for(int i=0;i<steps&&passes>.03;i++){
@@ -179,7 +182,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   }
   float top,inside=bankOver(p*(planetKm/r),w,seen,top);
   // Deep cloud sends back more light than a shallow one.
-  float deep=smoothstep(-.3,2.6,inside);
+  float deep=smoothstep(-.4,3.4,inside)*mix(.62,1.,w.heaped);
   float open=sat((z-FOOT)/max(.3,top-FOOT));
   vec3 beam=sunAt(z,high);
   float day=smoothstep(-.2,.3,high),lit=smoothstep(-.05,.07,high)*sat(.35+.75*high);
@@ -188,7 +191,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   // is whiter than the beam.
   vec3 mild=mix(beam,vec3(dot(beam,vec3(.3,.5,.2))),.55*smoothstep(.02,.3,high));
   vec3 light=mild*lit*(.62*exp(-2.2*wet)+.3*exp(-.35*wet)+silver)+vec3(.06,.088,.13)*day*(.35+.65*open)+vec3(.0005,.0008,.0014);
-  return vec4(light*mix(.17,.285,deep)*(1.-passes),passes);
+  return vec4(light*mix(.1,.27,deep)*(1.-passes),passes);
 }
 // High ice, drawn out by the wind into strands.
 float iceAt(vec3 g,Weather w,float seen){
