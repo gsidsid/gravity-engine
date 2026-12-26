@@ -160,9 +160,11 @@ impl Outline {
     }
     /// Whether this wreck goes along when these craft leave.
     pub fn follows(&self, wreck: u64, ids: &[u64]) -> bool {
-        self.wrecks
-            .get(&wreck)
-            .is_some_and(|(_, ship)| ids.contains(ship))
+        ids.contains(&wreck)
+            || self
+                .wrecks
+                .get(&wreck)
+                .is_some_and(|(_, ship)| ids.contains(ship))
     }
     /// The same craft on their way to the region of `guide`, whose orbit carries them.
     pub fn guided(self, guide: &Self) -> Self {
