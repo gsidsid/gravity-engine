@@ -315,21 +315,14 @@ fn look<A: Adapter>(
     let passing = app.passing.all();
     app.outlines.keep(&open, &passing);
     for passed in &*passing {
-        let Passed {
-            passage,
-            view,
-            sky,
-            ids,
-            ..
-        } = &**passed;
-        let shown = app.outlines.of(&app.adapter, passage, view, *sky)?;
-        between.push(shown.between(ids.clone()));
+        between.push(app.outlines.between(&app.adapter, passed)?);
     }
     if let Some(peers) = &app.peers {
         between.extend(peers.passing());
         between.sort_by_key(|p| p.universe_us);
     }
-    let others: Vec<_> = between.iter().chain(&others).map(|o| o.seen()).collect();
+    let shown = between.iter().chain(&others);
+    let others: Vec<_> = shown.map(|o| o.seen(v.universe_us)).collect();
     let own = v.seen(sky(&region.domain));
     app.adapter.look(own, &others, actor, ahead)
 }
