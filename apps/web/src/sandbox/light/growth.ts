@@ -16,8 +16,9 @@ vec3 lively(float species,float seed){
   return species<4.5?vec3(.9,1.,1.02):vec3(1.12,1.14,1.32);
 }
 // A new pattern each frame, for the later stages to average.
-float grainAt(vec2 pixel,float seconds){
-  return fract(52.9829189*fract(dot(pixel+5.588238*floor(mod(seconds*61.,64.)),vec2(.06711056,.00583715))));
+uniform float tick;
+float grainAt(vec2 pixel){
+  return fract(52.9829189*fract(dot(pixel+5.588238*tick,vec2(.06711056,.00583715))));
 }
 ` +
   String.raw`
@@ -46,7 +47,7 @@ float wander(float x){
   return mix(fract(sin(i*12.9898)*43758.55),fract(sin((i+1.)*12.9898)*43758.55),f)*2.-1.;
 }
 void pose(){
-  float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
+  float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   if(grain>smoothstep(38.,47.,crownAt.z))discard;
   float side=(atan(lookAt.z,lookAt.x)-crownForm.w)/6.2831853*${portrait.sides}.;
   float tilt=asin(clamp(lookAt.y,-1.,1.));
@@ -205,7 +206,7 @@ export const boughs = spliced(({ vertexSource, fragmentSource }) => {
     fragmentSource: splice(fragmentSource, [
       before('uniform sampler2D shoots;', surface + crown + 'uniform vec4 prevailing;\nvarying vec2 bough;varying vec3 bulge;varying float shown;\n'),
       ['step(2.6,scale.y)', '(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.)'],
-      before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;\n '),
+      before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy)>=shown)discard;\n '),
       before(
         'float incidence=dot(n,sun);',
         `vec3 skin=mix(tint*variation,tint*variation*vec3(.47,.67,.384),moss);

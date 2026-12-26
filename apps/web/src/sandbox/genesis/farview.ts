@@ -178,11 +178,13 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     vec2 uv=vec2(corner.w,corner.z*2.-1.);
     position=mid+(across*uv.x+along*uv.y)*half_;
     leafUv=uv*wide_;leafAcross=across;treeNormal=broad?face:normalize(face+.4*toEye);
-    leafForm=vec4(3.,wide_,broad?slim_:.27,broad?0.:1.);leafOwn=vec3(float(h&16383u),1.,0.);
+    leafForm=vec4(3.,wide_,broad?slim_:.27,broad?0.:1.);leafOwn=vec3(float(h&16383u),1.,0.);own.x=leafOwn.x/65535.;
     // More light towards the rim, and most on the side of the sun.
     vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
     float rim=min(1.,length(rel));
-    leafLight=vec4(.16+.3*rim*rim,.42*rel*min(1.,1.2/max(.01,length(rel))));
+    leafLight=vec4(broad?.12+.32*rim*rim:.09+.27*rim*rim,(broad?.42:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
+    // Within a bough the outer and upper sprays shade the others.
+    leafLight*=broad?.6+.45*share_:.3+1.05*share_*share_*(.6+.4*e.w);
     trait=vec4(1.,.6*mix(.85,1.,share_),corner.w*.5+.5,corner.z);
     return;
   }
@@ -272,7 +274,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       // Bunches stand for the leaves of spray.ts that are too small and many.
       // The other side of the same grain as in the grown tree and in the body,
       // so that each pixel shows exactly one of them.
-      ['if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy,prevailing.z);if(grain_<turns.x||grain_>=turns.y)discard;'],
+      ['if(grainAt(gl_FragCoord.xy)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy);if(grain_<turns.x||grain_>=turns.y)discard;'],
     ]),
   }
 })
@@ -379,7 +381,7 @@ float sprays(vec3 p){
 }
 vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
-  float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
+  float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   // A tree made of branches stands here nearer by.
   if(grain<1.-(crownOwn.y>.5?(crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z)):smoothstep(${range(handover.near)},crownAt.z)))discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;

@@ -142,7 +142,7 @@ castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
 const defines = ['#define WOODLAND']
-const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
+const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
@@ -286,10 +286,10 @@ async function shoot(s: Shot) {
     m.addAtIndex(8, ((((f + 0.5) * 0.7548776662) % 1) - 0.5) * (2 / w))
     m.addAtIndex(9, ((((f + 0.5) * 0.569840291) % 1) - 0.5) * (2 / h))
     camera.freezeProjectionMatrix(m)
-    wind.set(0, 0, (s.time ?? 0) + (f + 0.5) / 61, s.wind ?? 0)
+    wind.set(0, 0, s.time ?? 0, s.wind ?? 0)
     air.update({ time_s: s.time ?? 0, origin_m: [0, 0, 0], wind_m_s: [s.wind ?? 0, 0, 0.3 * (s.wind ?? 0)], gust_m_s: 0, density_kg_m3: 1.2, movers: [], jets: s.jet ? [{ at: s.jet, along: [0, -1, 0], thrust_n: 900000, speed_m_s: 2800, radius_m: 0.8, ground_m: land(s.jet[0], s.jet[2]) }] : [] })
     for (const m of materials) {
-      m.setVector3('sun', sun).setVector4('prevailing', wind).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
+      m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
       m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
     }
