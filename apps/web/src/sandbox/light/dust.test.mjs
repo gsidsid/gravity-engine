@@ -78,8 +78,8 @@ test('dust has the colour of the soil', () => {
 
 test('on the globe the ground and not the theme decides what flies', () => {
   const wind = [16, 0, 0]
-  assert.equal(hydrometeors('dune', 300, 0, wind, 0).drift, 0)
-  const drift = (d) => hydrometeors('meadow', 300, 0, wind, d).drift
+  assert.equal(hydrometeors('dune', 300, 0, wind, { dust_kg_m3: 0, lying: 0 }).drift, 0)
+  const drift = (d) => hydrometeors('meadow', 300, 0, wind, { dust_kg_m3: d, lying: 0 }).drift
   assert.equal(drift(1e-7), 0)
   assert.ok(drift(7e-7) > 0.05 && drift(2.9e-6) > drift(7e-7) && drift(1e-3) <= 0.56)
   const tone = toneOf(0.5, 0.63)

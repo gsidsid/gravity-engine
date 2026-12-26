@@ -264,7 +264,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
@@ -946,6 +946,7 @@ export class Pipeline {
     effect.setFloat3('sweepTint', blown[0], blown[1], blown[2])
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
     effect.setArray4('whirls', frame.dust.whirls)
     effect.setArray4('whirlTurn', frame.dust.turns)
     effect.setFloat3('cleared', ...this.cleared())

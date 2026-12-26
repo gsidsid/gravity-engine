@@ -340,8 +340,9 @@ float middleAt(vec2 q,float lod){
   float gap=clamp(1.-cover,.004,.996);
   float c=smoothstep(-.16,.2,place-(.5+.24*(pow(gap,.14)-pow(1.-gap,.14))));
   vec2 bent=q+.35*vec2(fold.g,wide.r);
-  // Waves in the wind set the heaps in rows, more here than there.
-  float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*6.2832/(2.1*cloudCell)+5.*fold.g);
+  // Waves in the wind set the heaps in rows, more here than there. Their distance
+  // stays about a kilometre: if it followed the weather, far rows would slide.
+  float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*5.984+5.*fold.g);
   float grain=heaps(bent,cloudCell,lod)+.16*(row-.5)*smoothstep(.35,.6,wide.g);
   float mackerel=smoothstep(.30,.62,grain-.28*(1.-c))*c;
   float sheet=c*(.62+.5*fold.g+.25*(grain-.4));

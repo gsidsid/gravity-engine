@@ -125,14 +125,14 @@ export function createFallout(scene:Scene,seed:number){
  let blown:number[]=[0,0,0],last=NaN
  return {update(weather:PlanetWeather,temperature:number,eye:Vector3,velocity:readonly number[],sun:Vector3,amount:number,seated=false){
     const {theme,precipitation,wind_m_s:w}=weather
-    const {drift,rain,snow}=hydrometeors(theme,temperature,precipitation,w,weather.dust_kg_m3)
+    const {drift,rain,snow}=hydrometeors(theme,temperature,precipitation,w,weather.local)
     const use=amount>.002&&drift+rain+snow>.002
     const light=pipelineOf(scene)
     if(light){
       field?.front.setEnabled(false)
-      const sky=light.frame.airborne,sand=weather.dust_kg_m3!==undefined?drift>0:theme==='dune'||theme==='badlands'
       // Snow beyond what the clouds send down was lifted from the ground.
       const lifted=Math.max(0,snow-Math.max(0,precipitation-rain))
+      const sky=light.frame.airborne,sand=weather.local?drift>lifted:theme==='dune'||theme==='badlands'
       sky.rain=rain;sky.snow=snow-lifted;sky.drift=drift+lifted
       sky.loose=sand?deposits.sand:deposits.snow
       sky.amount=use?amount:0;sky.seconds=weather.seconds

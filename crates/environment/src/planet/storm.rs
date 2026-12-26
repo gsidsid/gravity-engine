@@ -11,11 +11,7 @@ use super::{Biome, Chart, FINE_M, Planet, fade, noise, rotate, weather::rotate_x
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::{BTreeMap, HashMap},
-    f64::consts::TAU,
-    sync::Mutex,
-};
+use std::{collections::BTreeMap, f64::consts::TAU};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -124,6 +120,14 @@ pub(super) struct Mix {
     pub cloud_top_m: f64,
     pub kind: Option<Kind>,
 }
+
+/// A birthplace never changes, so what the land there allows is worked out once.
+fn spot(origin: Vec3) -> [u64; 3] {
+    [origin.x, origin.y, origin.z].map(f64::to_bits)
+}
+
+/// The kinds of storm that a climate allows at one place and time.
+pub(super) type Odds = [Chance; 4];
 
 struct Traits {
     wind: f64,
@@ -351,7 +355,7 @@ impl Planet {
                 away,
             );
         }
-        if w.biomes.is_empty() {
+        if w.biomes.is_empty() && d.globe.is_none() {
             return;
         }
         let life = (w.lifetime_s * 1e6) as i64;
@@ -399,11 +403,22 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.births.at(origin, || {
-                        self.kept.lend(|memo| self.classify(origin, rough, memo)).1
-                    });
-                    let list = w.biomes.get(&biome);
-                    let chosen = list.into_iter().flatten().find(|c| {
+                    let own;
+                    let list = if d.globe.is_some() {
+                        // On a globe the climate decides, without a table.
+                        let odds = || self.chances(origin, born).ok();
+                        let Some(born) = self.odds.at(spot(origin), odds) else {
+                            continue;
+                        };
+                        own = born;
+                        &own[..]
+                    } else {
+                        let biome = self.births.at(spot(origin), || {
+                            self.kept.lend(|memo| self.classify(origin, rough, memo)).1
+                        });
+                        w.biomes.get(&biome).map_or(&[][..], |v| v)
+                    };
+                    let chosen = list.iter().find(|c| {
                         pick -= c.odds;
                         pick < 0.
                     });
@@ -524,7 +539,16 @@ impl Planet {
     }
 
     /// `height` is above the ground, `altitude` above the reference sphere.
-    pub(super) fn storm_mix(&self, body: Chart, height: f64, altitude: f64, t: i64) -> Mix {
+    /// Dust storms and gales blow `along` the wind of the place, east and south,
+    /// or each its own way without it.
+    pub(super) fn storm_mix(
+        &self,
+        body: Chart,
+        height: f64,
+        altitude: f64,
+        along: Option<[f64; 2]>,
+        t: i64,
+    ) -> Mix {
         let mut m = Mix::default();
         let (mut clear, mut shake, mut worst) = (1., 0., 0.);
         self.each_storm(body.up, 0., t, |s, away| {
@@ -548,8 +572,9 @@ impl Planet {
                     m.wind[2] -= v * e;
                 }
                 Kind::Dust | Kind::Gale => {
-                    m.wind[0] += k.wind * level * s.heading.cos();
-                    m.wind[2] += k.wind * level * s.heading.sin();
+                    let [east, south] = along.unwrap_or([s.heading.cos(), s.heading.sin()]);
+                    m.wind[0] += k.wind * level * east;
+                    m.wind[2] += k.wind * level * south;
                 }
                 Kind::Thunder => {
                     let core = (0.3 * s.radius_m).min(2500.);
@@ -618,7 +643,14 @@ impl Planet {
         };
         let ease = Substance::WATER.fusion_j_kg / rain.fusion_j_kg;
         let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
-        let ground = self.kept.lend(|memo| self.sample(chart.up, FINE_M, memo));
+        // The exact height matters little here, and it is dear at a new place.
+        let spacing = if self.spec.globe.is_some() {
+            250.
+        } else {
+            FINE_M
+        };
+        let ground = self.kept.lend(|memo| self.sample(chart.up, spacing, memo));
+        let given = self.spec.globe.map(|_| ground.height_m);
         let position = chart.up * (self.spec.radius_m + ground.height_m + 2.);
         // The newest sample covers seconds and the oldest many minutes.
         let edge = |k: i64| w.lifetime_s * 2. * (k as f64 / SAMPLES as f64).powi(2);
@@ -633,7 +665,7 @@ impl Planet {
             let hours = (old - new) / 3600.;
             let weight = (4. * (1. - (k as f64 + 0.5) / SAMPLES as f64)).min(1.) * hours;
             let inertial = rotate(position, seconds(at) * self.spec.spin_rad_s);
-            let (air, now) = self.observe(inertial, at)?;
+            let (air, now) = self.observe_over(inertial, at, given)?;
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }
@@ -654,40 +686,6 @@ impl Planet {
         // Fresh snow is ten times as deep as its water.
         left.snow_m = snow_mm * 0.01;
         Ok(left)
-    }
-}
-
-/// The biomes where storms were born. A storm lives for many samples of the
-/// weather, and its birthplace never changes, so the land there is worked out
-/// once. This saves time and never changes an answer.
-#[derive(Default)]
-pub(super) struct Births(Mutex<HashMap<[u64; 3], Biome>>);
-
-impl Births {
-    /// Places to remember before starting afresh.
-    const MOST: usize = 4096;
-
-    fn at(&self, origin: Vec3, look: impl FnOnce() -> Biome) -> Biome {
-        let key = [origin.x, origin.y, origin.z].map(f64::to_bits);
-        let known = self.0.lock().ok().and_then(|all| all.get(&key).copied());
-        // Nobody works under the lock, so threads don't wait for each other.
-        known.unwrap_or_else(|| {
-            let biome = look();
-            if let Ok(mut all) = self.0.lock() {
-                if all.len() >= Self::MOST {
-                    all.clear();
-                }
-                all.insert(key, biome);
-            }
-            biome
-        })
-    }
-}
-
-/// A copy starts without any.
-impl Clone for Births {
-    fn clone(&self) -> Self {
-        Self::default()
     }
 }
 
