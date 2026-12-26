@@ -1,20 +1,31 @@
 import type {Scene} from '@babylonjs/core/scene'
+import {advance,type Slices} from './slices'
 
 /** Seconds over which new scenery takes shape. */
 const fade=.6
+/** Milliseconds of building between two frames. Where a frame takes longer
+ * than that to draw, building takes as long as drawing. */
+const spare=32,most=250
 
-/** Add scenery to a view that is already on screen. Each step builds one part
- * out of sight, in a frame of its own. When all of it can be drawn, `show` runs
+/** Add scenery to a view that is already on screen. It is built out of
+ * sight, a few pieces after each frame. When all of it can be drawn, `show` runs
  * and the picture before it fades away on top. */
-export function reveal(scene:Scene,standing:()=>boolean,steps:(()=>void)[],show:()=>void,fail:(e:unknown)=>void){
+export function reveal(scene:Scene,standing:()=>boolean,work:Slices<void>,show:()=>void,fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas()
- let still:HTMLCanvasElement|undefined,stopped=false,rest=0
+ let still:HTMLCanvasElement|undefined,stopped=false,built=false,rested=performance.now()
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
-     // Let the loading screen lift first, and a frame pass between two steps.
-     if(!standing()||rest-->0||canvas?.dataset.state!=='ready'||!scene.isReady())return
-     const step=steps.shift()
-     if(step){step();rest=1;return}
+     // Let the loading screen lift first.
+     if(!standing()||canvas?.dataset.state!=='ready')return
+     // Asking what is ready also starts the shaders of the newest pieces.
+     const ready=scene.isReady()
+     if(!built){
+       const drawing=performance.now()-rested
+       built=advance(work,Math.min(most,Math.max(spare,drawing)))
+       rested=performance.now()
+       return
+     }
+     if(!ready)return
      scene.onAfterRenderObservable.remove(after)
      // A drawing buffer can only be read in the task that drew it.
      if(canvas.parentElement&&canvas.width){

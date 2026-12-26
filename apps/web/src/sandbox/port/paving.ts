@@ -9,6 +9,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { tau } from '../vessel/geometry'
 import { random } from '../land/field'
+import type { Slices } from '../view/slices'
 import { footprints, vehicles, pavementBounds } from './layout'
 
 const ivory = '#d6d2c4',
@@ -53,13 +54,13 @@ type Point = [number, number]
 
 /** A single sheet stores the unique paint and wear, with the pad receiving
  * the highest texel density. A separate UV set retains metre-scale relief. */
-function paint() {
+function* paint() {
   const c = document.createElement('canvas')
   c.width = c.height = 2048
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   const rng = random(727)
   const list = landingSurface()
-  function zone(world: Rect, atlas: Rect, draw: () => void) {
+  function* zone(world: Rect, atlas: Rect, draw: Slices<void>) {
     const [x, y, w, h] = world,
       [a, b, u, v] = atlas
     ctx.save()
@@ -69,7 +70,7 @@ function paint() {
     ctx.beginPath()
     ctx.rect(x, y, w, h)
     ctx.clip()
-    draw()
+    yield* draw
     ctx.restore()
   }
   function box(x: number, y: number, w: number, h: number, color: string) {
@@ -126,8 +127,9 @@ function paint() {
           )
       }
   }
-  function scuff(x: number, z: number, w: number, h: number, n: number) {
+  function* scuff(x: number, z: number, w: number, h: number, n: number) {
     for (let i = 0; i < n; i++) {
+      if (i % 4096 === 0) yield
       const a = x + w * rng(),
         b = z + h * rng()
       box(
@@ -157,8 +159,9 @@ function paint() {
   }
   // Irregular patches of mineral dust and rubber bloom confined to the
   // actual areas subject to service traffic and heat.
-  function drift(x: number, z: number, sx: number, sz: number, count: number) {
+  function* drift(x: number, z: number, sx: number, sz: number, count: number) {
     for (let i = 0; i < count; i++) {
+      if (i % 64 === 0) yield
       const u = x + sx * rng(),
         v = z + sz * rng()
       const r = 1.8 + rng() ** 2 * 16
@@ -167,7 +170,7 @@ function paint() {
         stain(u + (rng() - 0.5) * r, v + (rng() - 0.5) * r, 0.36 + rng() * r * 0.43, '#27231914')
     }
   }
-  function pad() {
+  function* pad() {
     // Heat-resistant brick panels, ablative replacements, tether sockets
     // and drainage channels surround a heavily used touchdown target.
     arc(0, 0, 44, 6, '#4f514e')
@@ -199,12 +202,14 @@ function paint() {
         )
       }
     }
+    yield
     stain(0, 0, 28, '#221f1ce1')
     for (let i = 0; i < 136; i++) {
       const a = rng() * tau,
         r = rng() ** 1.6 * 20
       stain(r * Math.cos(a), r * Math.sin(a), 2.17 + rng() * 9, '#15140e36')
     }
+    yield
     arc(0, 0, 32.273, 0.32, '#a4a191')
     arc(0, 0, 34.942, 1.39, coal)
     arc(0, 0, 34.924, 0.757, ochre)
@@ -234,7 +239,7 @@ function paint() {
       stain(r * Math.cos(a), r * Math.sin(a), 1.311 + rng() * 4.19, '#2421142b')
     }
   }
-  function shoulder() {
+  function* shoulder() {
     box(-74, -74, 148, 148, '#484846')
     for (const s of [-1, 1]) {
       box(38 * s, -74, 36 * s, 148, '#52524f')
@@ -255,11 +260,11 @@ function paint() {
         box(-73.99, 16.317 * d, 148, 0.185 * d, ivory)
       }
     }
-    drift(-74, -74, 148, 148, 108)
-    pad()
-    scuff(-74, -74, 148, 148, 16911)
+    yield* drift(-74, -74, 148, 148, 108)
+    yield* pad()
+    yield* scuff(-74, -74, 148, 148, 16911)
   }
-  function runway(s: number) {
+  function* runway(s: number) {
     ctx.save()
     if (s < 0) ctx.rotate(Math.PI)
     box(-74, 74, 148, 724, '#494948')
@@ -314,19 +319,21 @@ function paint() {
           z = 219 + rng() * 353
         line(0.31 + rng() * 0.57, '#18171219', [x, z], [x + 0.062, z + 43 + rng() * 74])
       }
-      drift(40 * d, 74, 17 * d, 724, 78)
+      yield* drift(40 * d, 74, 17 * d, 724, 78)
+      yield
     }
     for (let z = 83; z < 652; z += 37.5) box(-0.686, z, 1.372, 19.237, ivory)
     box(-38.761, 763.38, 77.522, 1.92, ivory)
     stencil(s > 0 ? '36' : '18', 0, 693, 22, 25)
-    drift(-38, 74, 76, 724, 169)
-    scuff(-74, 74, 148, 724, 9973)
+    yield* drift(-38, 74, 76, 724, 169)
+    yield* scuff(-74, 74, 148, 724, 9973)
     ctx.restore()
   }
-  function apron(s: number) {
+  function* apron(s: number) {
     ctx.save()
     if (s < 0) ctx.scale(-1, 1)
     slabs(74, -243, 171, 486)
+    yield
     for (let i = 0; i < 9; i++) {
       const z = -226 + i * 56
       stain(151, z, 16 + rng() * 21, '#1d1f2054')
@@ -373,6 +380,7 @@ function paint() {
         [x + 0.71, z + 23 + rng() * 33],
       )
     }
+    yield
     for (const [a, z] of vehicles)
       if (a * s > 0) {
         const x = a * s
@@ -381,8 +389,9 @@ function paint() {
         for (let j = 0; j < 14; j++)
           stain(x + (rng() - 0.5) * 4, z + 4 * rng(), 0.213 + rng() * 0.98, '#1816146a')
       }
-    drift(74, -243, 171, 486, 321)
-    scuff(74, -243, 171, 486, 10051)
+    yield* drift(74, -243, 171, 486, 321)
+    yield* scuff(74, -243, 171, 486, 10051)
+    yield
     // Ground contact is shared by the hard sun and soft sky occlusion.
     for (const [a, z, rx, rz, height] of footprints)
       if (a * s > 0) {
@@ -402,15 +411,17 @@ function paint() {
     for (const d of [-1, 1]) {
       box(74, d * 235, 166, d * 0.726, '#242725')
       box(74, d * 236, 171, d * 7, '#666355')
-      drift(74, d * 235, 171, d * 8, 37)
+      yield* drift(74, d * 235, 171, d * 8, 37)
     }
     ctx.restore()
   }
   for (const { zone: role, world, atlas } of list) {
-    if (role === 'pad') zone(world, atlas, shoulder)
-    if (role === 'runway') zone(world, atlas, () => runway(Math.sign(world[1])))
-    if (role === 'apron') zone(world, atlas, () => apron(Math.sign(world[0])))
+    yield
+    if (role === 'pad') yield* zone(world, atlas, shoulder())
+    if (role === 'runway') yield* zone(world, atlas, runway(Math.sign(world[1])))
+    if (role === 'apron') yield* zone(world, atlas, apron(Math.sign(world[0])))
   }
+  yield
   return { list, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
 }
 
@@ -436,8 +447,9 @@ function concrete(scene: Scene) {
   return texture
 }
 
-export function paving(scene: Scene, root: TransformNode, flux: Flux) {
-  const { list, pixels } = paint()
+export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
+  const { list, pixels } = yield* paint()
+  yield
   const diffuse = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   diffuse.name = 'Apron • runway, threshold and cradle'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
@@ -449,6 +461,7 @@ export function paving(scene: Scene, root: TransformNode, flux: Flux) {
   surface.specularPower = 37
   surface.zOffset = -0.68
   surface.zOffsetUnits = -1
+  yield
   const grit = concrete(scene)
   surface.detailMap.texture = grit
   surface.detailMap.isEnabled = true
