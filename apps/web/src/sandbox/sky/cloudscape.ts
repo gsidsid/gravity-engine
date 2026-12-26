@@ -124,9 +124,9 @@ export type CloudStyle = {
 }
 const styles = {
   calm: { tall: 0.34, span: 0.24, bite: 1.0, water: 24, cover: 0.58 },
-  fair: { tall: 0.62, span: 0.38, bite: 0.85, water: 26, cover: 0.78 },
-  bold: { tall: 1.25, span: 0.6, bite: 0.55, water: 26, cover: 0.95 },
-  towering: { tall: 3, span: 0.9, bite: 0.45, water: 34, cover: 1.15 },
+  fair: { tall: 0.62, span: 0.34, bite: 0.85, water: 26, cover: 0.7 },
+  bold: { tall: 1.25, span: 0.68, bite: 0.55, water: 26, cover: 0.95 },
+  towering: { tall: 3, span: 0.9, bite: 0.45, water: 34, cover: 1.02 },
 } satisfies Record<string, CloudStyle>
 export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
@@ -164,13 +164,15 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   if(profile<=0.||h<=0.||k>=1.2)return 0.;
   // Water condenses at one height, so the lowest part goes straight down to a
   // level base instead of closing to a ball.
-  float low=max(0.,.3-k);
-  q.y+=low*low*1.7*g.y*(cloudBody.y-cloudBody.x);
+  // Large clouds sag and billow below.
+  float heavy=smoothstep(.35,.7,cloudStyle.y),low=max(0.,.3-k);
+  q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
   vec4 n=textureLod(cloudBase,q*vec3(.23,.27,.23)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2)),lod);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
-  float foot=smoothstep(.05*(1.-n.g),.05+.08*n.b,h);
+  float sag=mix(.05,.2,heavy)*(1.-n.g);
+  float foot=smoothstep(sag,sag+.03+.08*n.b,h);
   float d=shape-(1.-min(1.,profile*foot));
   edge=d;
   return d;
@@ -186,7 +188,7 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
     if(t<14.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(6.,14.,t));
-    crease-=.34*(carve-.58)*smoothstep(14.,4.,t);
+    crease-=.34*(carve-.52)*smoothstep(14.,4.,t);
     d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.6,1.9,smoothstep(20.,4.,t));
   }
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t)),0.,1.);
@@ -258,7 +260,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
-      float w=bodyAt(s,hs,ground(s.xz),lod+.5+.4*float(j),edge);
+      // The first steps stay under the same part of the cloud.
+      float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
       before=far;far*=2.3;
     }
