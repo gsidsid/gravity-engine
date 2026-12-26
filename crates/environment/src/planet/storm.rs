@@ -664,8 +664,8 @@ impl Planet {
     }
 
     /// Water and snow that the weather of the last hours has left on open
-    /// ground. Rain and thaw add water. Runoff, wind, dry air, warmth and sun
-    /// take it away. `sun_w_m2` is clear sunlight on level ground now, and
+    /// ground. Rain and thaw add water. Snow melts in warm air, and in frost where
+    /// the sun is strong. Runoff, wind, dry air, warmth and sun take water away. `sun_w_m2` is clear sunlight on level ground now, and
     /// clouds weaken it. The answer depends on place, time and sun alone, so a
     /// paused or replayed frame gets the same one. This samples the weather 32
     /// times. Call it per place, not per ship and tick.
@@ -710,16 +710,23 @@ impl Planet {
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }
-            let warm = (now.temperature_k - rain.melt_k).max(0.);
+            let above = now.temperature_k - rain.melt_k;
+            let speed = now.wind_m_s[0].hypot(now.wind_m_s[2]);
+            let shine = 0.7 * sun_w_m2 * (1. - 0.75 * now.cloud);
+            // Lying snow keeps two fifths of the sunlight. It melts in frost too,
+            // once that is more than it radiates and loses to colder air.
+            let glow = 60. * (rain.melt_k / Substance::WATER.melt_k).powi(4);
+            let held =
+                0.4 * shine - glow * (1. - 0.8 * now.cloud) + (4. + 2. * speed) * above.min(0.);
+            let lit = held.max(0.) * 3600. / rain.fusion_j_kg;
             snow_mm += now.snow_mm_h * weight;
-            let thaw = (0.3 * ease / heavy * warm * hours).min(snow_mm);
+            let thaw = ((0.3 * ease * above.max(0.) + lit) / heavy * hours).min(snow_mm);
             snow_mm -= thaw;
             left.water_mm += now.rain_mm_h * weight + thaw;
             // More than a millimetre runs off or sinks in within minutes.
             left.water_mm =
                 left.water_mm.min(1.) + (left.water_mm - 1.).max(0.) * (-hours / 0.2).exp();
-            let speed = now.wind_m_s[0].hypot(now.wind_m_s[2]);
-            let light = 0.7 * sun_w_m2 * (1. - 0.75 * now.cloud) * 3600. / rain.evaporation_j_kg;
+            let light = shine * 3600. / rain.evaporation_j_kg;
             left.water_mm -=
                 ((drying(&now, &rain, speed) + light) / heavy * hours).min(left.water_mm);
         }
