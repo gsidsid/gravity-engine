@@ -1,10 +1,11 @@
+import { engines } from '../avionics/vehicle.ts'
 import { PODS, type Maneuver, type Tick, type Triple } from './schema.ts'
 import { mainExhaust } from '../avionics/propellant.ts'
 
 export type Step=(from:Tick,dt:number,power:number,nose?:Triple)=>Tick
 export const elapsed=(t:Tick)=>t.craft.state.time_s
 export const stopped=(t?:Tick)=>Boolean(t?.air?.landed||t?.air?.crashed||t?.craft.impact||t?.air?.failed||t?.hardware?.failed)
-export const thrust=(t:Tick,power:number)=>power*(t.hardware?.thrust_fraction??1)*200000
+export const thrust=(t:Tick,power:number)=>power*(t.hardware?.thrust_fraction??1)*engines(t.setup).mainN
 const dry=(t:Tick)=>PODS[t.setup.pod].dry+(t.air?.thermal.coating_kg??t.setup.shield??0)
 export function delivered(start:Tick,end:Tick){
  // The trim manifold and the lift jets cannot pay off a planned axial burn.

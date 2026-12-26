@@ -1,3 +1,4 @@
+import { equipment } from '../avionics/vehicle.ts'
 import { MISSIONS,airAt, type Maneuver, type Request, type Tick, type Triple } from './schema.ts'
 import { add, align, angle, body, local, mag, scale, sub, surfaceVelocity, unit } from './frames.ts'
 import { cutoff, delivered, elapsed, interrupted } from './burn.ts'
@@ -7,14 +8,14 @@ import { selectedStand } from '../berths/operations.ts'
 import { nextCircuit } from '../avionics/orbit.ts'
 import { courseCommand } from '../maneuver/forecast.ts'
 
-export type Program={node:Maneuver,left:Triple,automatic:boolean,started:boolean,wind?:Trim,missed?:boolean}
+export type Program={node:Maneuver,left:Triple,automatic:boolean,started:boolean,wind?:Trim,missed?:boolean,circuit?:{fuel:number,rcs:number,lap:number}}
 export const rates=[.05,.1,.25,.5,1,2,5,10,50,100,500]
 
 export function guide(t:Tick,program?:Program){
  if(program)return program.left
  // A stand overrides the generic mission's cruise objective. A prograde
  // cue in a straight descent points the engine into the sky.
- if(t.setup.vehicle==='kestrel'&&t.systems?.active){
+ if(equipment(t.setup.vehicle).airControl&&t.systems?.active){
    const frame=local(t.craft.state.position_m)
    const stand=selectedStand(t.setup), offset=t.air?.environment?.offset_m
    if(stand&&offset){
@@ -106,11 +107,14 @@ export function advanceProgram(p:Program,before:Tick,after:Tick){
      if(!next)return
      // Budget each new lap conservatively using the checked first lap,
      // which included the intercept. Never loop through a depleted tank.
-     const estimate=p.node.evaluation
+     const estimate=p.circuit??p.node.evaluation
      if(!estimate||after.craft.state.fuel_kg<=estimate.fuel||after.pose.rcs_kg<=estimate.rcs)return
      const at=elapsed(after),duration=next.nodes[1].time-at
-     const node={...p.node,course:next,at,duration,path:{anchor:next.anchor,points:next.points}}
-     return {...p,node,wind:trim(before,after,course,p.wind)}
+     const direction=demand(after,next,p.wind).direction
+     const node={...p.node,point:after.craft.state,direction,course:next,at,duration,evaluation:undefined,
+       path:{anchor:next.anchor,points:next.points}}
+     const circuit={fuel:estimate.fuel,rcs:estimate.rcs,lap:(p.circuit?.lap??1)+1}
+     return {...p,node,circuit,left:direction,wind:trim(before,after,course,p.wind)}
    }
    if(status==='missed'||gateMiss(after,course))return {...p,missed:true}
    const wind=trim(before,after,course,p.wind)
