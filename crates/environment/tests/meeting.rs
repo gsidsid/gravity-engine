@@ -4,7 +4,7 @@ use gravity_environment::{
     column::{Column, Layer},
     planet::{
         Biome, Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Planet, Sand,
-        Shape, VERSION, Volcanoes,
+        Shape, Systems, VERSION, Volcanoes,
     },
 };
 use gravity_spatial::Vec3;
@@ -284,6 +284,42 @@ fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     // The same on every machine. A change here moves every stored world that
     // has these landforms.
     assert_eq!(digest, 15_611_254_784_030_365_443);
+}
+
+/// A planet remembers land between questions about its weather. Neither that
+/// nor the number of askers may show in an answer.
+#[test]
+fn weather_is_the_same_for_a_new_planet_and_for_many_askers() {
+    let mut stormy = MOON.build(7919, MOON.shape()).definition().clone();
+    stormy.weather = Some(Systems::temperate(40_000.));
+    let ask = |p: &Planet, i: u32| {
+        // Places in pairs 40 m apart, so that some land is asked for twice.
+        let q = 2.4 * f64::from(i / 2) + 40. / MOON.nature.radius_m * f64::from(i % 2);
+        let up = Vec3::new(0.8 * q.cos(), 0.8 * q.sin(), 0.6);
+        let ground = p.surface(up).unwrap();
+        let at = up * (MOON.nature.radius_m + ground.height_m + 30.);
+        let t = 5_000_000_000 + i64::from(i) * 250_000;
+        let wet = i
+            .is_multiple_of(8)
+            .then(|| p.ground_weather(up, t, 300.).unwrap());
+        // Debug text has every digit of a number.
+        format!("{ground:?} {:?} {wet:?}", p.observe(at, t).unwrap())
+    };
+    let fresh: Vec<String> = (0..40)
+        .map(|i| ask(&stormy.clone().build().unwrap(), i))
+        .collect();
+    let shared = stormy.build().unwrap();
+    std::thread::scope(|threads| {
+        for first in 0..8 {
+            let (shared, fresh, ask) = (&shared, &fresh, &ask);
+            threads.spawn(move || {
+                for i in 0..40 {
+                    let i = (first * 5 + i * (2 * first + 1)) % 40;
+                    assert_eq!(ask(shared, i), fresh[i as usize], "question {i}");
+                }
+            });
+        }
+    });
 }
 
 #[test]
