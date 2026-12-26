@@ -111,12 +111,12 @@ thread_local! {
 const KEPT: usize = 4096;
 const LEAST_M: f64 = 0.5;
 
-/// Rocks within `reach` of a place of the landing chart: key (low and high 32
-/// bits), east, south and width of each. The caller leaves out those that it
+/// Rocks with their middle in a square of the landing chart: key (low and high
+/// 32 bits), east, south and width of each. The caller leaves out those that it
 /// does not draw, and names the others when it asks for blows.
-pub fn rocks(world: WorldKey, at: [f64; 2], reach: f64) -> Result<Vec<f64>, String> {
+pub fn rocks(world: WorldKey, low: [f64; 2], side: f64) -> Result<Vec<f64>, String> {
     let w = world.resolve()?;
-    let found = stones::lumps(&w, at, reach, LEAST_M)?;
+    let found = stones::lumps(&w, low, side, LEAST_M)?;
     ROCKS.with_borrow_mut(|slot| {
         let fits = |r: &&mut Rocks| r.world == world && r.known.len() < KEPT;
         let kept = match slot.as_mut().filter(fits) {
@@ -233,8 +233,16 @@ fn width(t: &Tree, height: f64) -> f64 {
 
 #[derive(Clone, Copy)]
 enum Thing {
-    Rock(f64),
+    Rock(usize, f64),
     Trunk(usize),
+}
+impl Thing {
+    fn name(self) -> (bool, usize) {
+        match self {
+            Self::Rock(i, _) => (false, i),
+            Self::Trunk(i) => (true, i),
+        }
+    }
 }
 
 pub fn bump(input: &str) -> Result<Option<String>, String> {
@@ -263,14 +271,14 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     ROCKS.with_borrow_mut(|slot| {
         let kept = slot.as_mut().filter(|r| r.world == q.world);
         let kept = kept.ok_or("ask for the rocks of this world first")?;
-        for &[low, high] in &q.rocks {
+        for (i, &[low, high]) in q.rocks.iter().enumerate() {
             let key = u64::from(low) | u64::from(high) << 32;
             let (rock, made) = kept.known.get_mut(&key).ok_or("unknown rock")?;
             if made.is_none() {
                 *made = Some(rock.obstacle()?);
             }
             obstacles.extend(made.clone());
-            things.push(Thing::Rock(rock.width()));
+            things.push(Thing::Rock(i, rock.width()));
         }
         Ok::<_, String>(())
     })?;
@@ -304,14 +312,15 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     };
     let start = path;
     let (mut left, mut turn) = (q.step_s, Vec3::zeros());
-    let (mut hits, mut felled) = (vec![], vec![]);
+    let mut hits: Vec<((usize, (bool, usize)), Hit)> = vec![];
+    let mut felled = vec![];
     for _ in 0..BLOWS {
         let Some(t) = strike::first(&parts, &path, &obstacles) else {
             break;
         };
         let thing = things[t.obstacle];
         let (limit, width_m) = match thing {
-            Thing::Rock(width) => (None, width),
+            Thing::Rock(_, width) => (None, width),
             Thing::Trunk(i) => {
                 let foot = obstacles[t.obstacle].place.translation.vector;
                 let wide = width(&q.trunks[i], t.point.y - foot.y);
@@ -323,15 +332,24 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         let here = path.at(t.fraction);
         let body = |v: Vec3| here.rotation.inverse_transform_vector(&v);
         let trunk = matches!(thing, Thing::Trunk(_));
-        hits.push(Hit {
-            part: t.part,
-            at_m: body(t.point.coords - here.translation.vector),
-            normal: body(t.normal),
-            speed_m_s: t.speed_m_s,
-            energy_j: blow.energy_j * if trunk { SHARE } else { 1. },
-            width_m,
-            kind: if trunk { "trunk" } else { "rock" },
-        });
+        let energy_j = blow.energy_j * if trunk { SHARE } else { 1. };
+        // A part that slides along the same thing feels one hit.
+        let place = (t.part, thing.name());
+        match hits.iter_mut().find(|(known, _)| *known == place) {
+            Some((_, hit)) => hit.energy_j += energy_j,
+            None => hits.push((
+                place,
+                Hit {
+                    part: t.part,
+                    at_m: body(t.point.coords - here.translation.vector),
+                    normal: body(t.normal),
+                    speed_m_s: t.speed_m_s,
+                    energy_j,
+                    width_m,
+                    kind: if trunk { "trunk" } else { "rock" },
+                },
+            )),
+        }
         // What is left of the step goes on with the new motion.
         let rest = left * (1. - t.fraction);
         let away = if t.depth_m > 0.01 && !falls {
@@ -381,7 +399,7 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         velocity_m_s: q.to.velocity_m_s + back(changed),
         attitude_xyzw: [c.x, c.y, c.z, c.w],
         omega_rad_s: omega.map(|v| v.clamp(-20., 20.)),
-        hits,
+        hits: hits.into_iter().map(|(_, hit)| hit).collect(),
         felled,
     };
     serde_json::to_string(&outcome)
@@ -435,14 +453,14 @@ mod tests {
         let mut met = 0;
         for k in 0..40 {
             let place = [f64::from(k) * 60. - 1200., 900.];
-            for r in super::rocks(WORLD, place, 40.).unwrap().as_chunks::<5>().0 {
+            for r in super::rocks(WORLD, place, 60.).unwrap().as_chunks::<5>().0 {
                 let &[low, high, x, z, width] = r;
                 if width < 1.5 {
                     continue;
                 }
                 let key = low as u64 | (high as u64) << 32;
                 let w = WORLD.resolve().unwrap();
-                let rock = stones::lumps(&w, [x, z], 0.1, 1.4).unwrap();
+                let rock = stones::lumps(&w, [x - 0.1, z - 0.1], 0.2, 1.4).unwrap();
                 let rock = rock.iter().find(|r| r.key() == key).unwrap();
                 let drawn = rock.obstacle().unwrap();
                 let face = drawn.shape.compute_aabb(&drawn.place);

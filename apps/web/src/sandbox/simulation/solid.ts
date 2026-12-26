@@ -35,40 +35,59 @@ function chart([x, y, z]: Triple, time_s: number): [number, number] {
   return [((y * c - x * s) * RADIUS) / out, (-z * RADIUS) / out]
 }
 
-type Spot = { x: number; z: number; key: string }
-const cell = 32
-let rocks: (Spot & { list: { key: [number, number]; x: number; z: number; wide: number }[] }) | undefined
-let clear: { key: string; free: ReturnType<typeof offSite> } | undefined
-function rocksNear(world: WorldKey, key: string, x: number, z: number, reach: number) {
-  const a = Math.round(x / cell) * cell,
-    b = Math.round(z / cell) * cell
-  // A step that needs more than its cell asks for just that.
-  const far = Math.max(48, reach + cell * 0.71)
-  if (rocks?.key !== key || rocks.x !== a || rocks.z !== b || far > 48) {
-    if (clear?.key !== key) {
-      const site = world.port ? decodeSite(site_plan(key)) : undefined
-      clear = {
-        key,
-        free: site && offSite({ theme: world.theme as never, seed: world.seed, port: true, districts: site.districts, roads: site.roads }),
-      }
-    }
-    const { free } = clear
-    const rows = solid_rocks(key, a, b, Math.min(100, far))
-    const list = Array.from({ length: rows.length / 5 }, (_, i) => rows.subarray(5 * i, 5 * i + 5))
-    rocks = {
-      key,
-      x: a,
-      z: b,
-      list: list
-        .filter(([, , x, z, wide]) => !free || free(x, z, wide))
-        .map(([low, high, x, z, wide]) => ({ key: [low, high], x, z, wide })),
-    }
+type Rock = { key: [number, number]; x: number; z: number; wide: number }
+/** Side of a square of rocks. One takes about a millisecond to find. */
+const square = 8
+/** No rock reaches further from its middle, or higher. */
+const largest = 4.5
+let rubble: { key: string; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> } | undefined
+function rubbleOf(world: WorldKey, key: string) {
+  if (rubble?.key === key) return rubble
+  const site = world.port ? decodeSite(site_plan(key)) : undefined
+  return (rubble = {
+    key,
+    // The page draws none on sites and roads.
+    free: site && offSite({ theme: world.theme as never, seed: world.seed, port: true, districts: site.districts, roads: site.roads }),
+    squares: new Map(),
+  })
+}
+function find(from: NonNullable<typeof rubble>, i: number, j: number) {
+  const name = i + ' ' + j,
+    known = from.squares.get(name)
+  if (known) return known
+  if (from.squares.size > 4000) from.squares.clear()
+  const rows = solid_rocks(from.key, i * square, j * square, square)
+  const made: Rock[] = []
+  for (let k = 0; k < rows.length; k += 5) {
+    const [low, high, x, z, wide] = rows.subarray(k, k + 5)
+    if (!from.free || from.free(x, z, wide)) made.push({ key: [low, high], x, z, wide })
   }
-  return rocks.list.filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
+  from.squares.set(name, made)
+  return made
+}
+/** The squares around a place, nearest first. */
+function squares(x: number, z: number, reach: number) {
+  const out: [number, number, number][] = []
+  for (let i = Math.floor((x - reach) / square); i * square < x + reach; i++)
+    for (let j = Math.floor((z - reach) / square); j * square < z + reach; j++) {
+      const off = Math.hypot((i + 0.5) * square - x, (j + 0.5) * square - z)
+      if (off < reach + 0.71 * square) out.push([off, i, j])
+    }
+  return out.sort((a, b) => a[0] - b[0])
+}
+/** Finds a square or two on the way ahead, so that no step has to find many. */
+function scout(from: NonNullable<typeof rubble>, x: number, z: number, reach: number) {
+  let left = 2
+  for (const [, i, j] of squares(x, z, reach)) {
+    if (from.squares.has(i + ' ' + j)) continue
+    find(from, i, j)
+    if (!--left) return
+  }
 }
 
 const grown = new Map<string, number[][]>()
-let forest: (Spot & { of: Float32Array; near: number[] }) | undefined
+const cell = 32
+let forest: { x: number; z: number; of: Float32Array; near: number[] } | undefined
 /** Places in the list of the trees whose trunks are near. */
 function treesBy(list: Float32Array, x: number, z: number, reach: number) {
   const a = Math.round(x / cell) * cell,
@@ -77,7 +96,7 @@ function treesBy(list: Float32Array, x: number, z: number, reach: number) {
     const near: number[] = []
     for (let k = 0; k < list.length; k += row)
       if (Math.abs(list[k] - a) < 64 && Math.abs(list[k + 1] - b) < 64 && wooded(list[k + 4], list[k + 5])) near.push(k)
-    forest = { key: '', x: a, z: b, of: list, near }
+    forest = { x: a, z: b, of: list, near }
   }
   // Trunks lean by up to a third of their height.
   return forest.near.filter((k) => Math.hypot(list[k] - x, list[k + 1] - z) < reach + 0.3 * list[k + 5])
@@ -119,7 +138,15 @@ export function collide(s: Step): Bump | undefined {
   const [x, z] = chart(s.from.position_m, s.from.time_s),
     [x1, z1] = chart(s.to.position_m, s.to.time_s)
   const reach = s.reach_m + Math.hypot(x1 - x, z1 - z)
-  const stones = s.over_m < 2 * s.reach_m + 20 ? rocksNear(s.world, key, x, z, reach) : []
+  const from = rubbleOf(s.world, key)
+  const ahead = 1 / step_s
+  scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
+  const stones =
+    s.over_m < s.reach_m + 2 * largest
+      ? squares(x, z, reach + largest)
+          .flatMap(([, i, j]) => find(from, i, j))
+          .filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
+      : []
   const list = s.trees && JSON.stringify(s.trees.world) === key ? s.trees.list : undefined
   const standing = (k: number) => !s.felled.some((f) => f.at[0] === list![k] && f.at[1] === list![k + 1])
   const near = list ? treesBy(list, x, z, reach).filter(standing) : []

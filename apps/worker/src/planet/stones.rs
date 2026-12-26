@@ -630,11 +630,10 @@ impl Lump {
     }
 }
 
-/// The loose rocks at least `least` metres wide within `reach` of a place.
-pub(super) fn lumps(w: &World, at: [f64; 2], reach: f64, least: f64) -> Result<Vec<Lump>, String> {
-    let near = |s: &Stone| (s.centre[0] - at[0]).hypot(s.centre[2] - at[1]) < reach + s.half;
-    let found = around(w, at, reach, least)?;
-    Ok(found.into_iter().filter(near).map(Lump).collect())
+/// The loose rocks at least `least` metres wide with their middle in a square.
+pub(super) fn lumps(w: &World, low: [f64; 2], side: f64, least: f64) -> Result<Vec<Lump>, String> {
+    let found = around(w, low, low.map(|v| v + side), least)?;
+    Ok(found.into_iter().map(Lump).collect())
 }
 
 /// East, south and radius of the loose rocks at least `least` metres wide
@@ -647,17 +646,13 @@ pub(super) fn boulders(
 ) -> Result<Vec<[f64; 3]>, String> {
     let near = |c: &[f64; 3]| (c[0] - at[0]).hypot(c[1] - at[1]) < reach + c[2];
     let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
-    let found = around(w, at, reach, least)?;
+    // The middle of a rock may lie outside, with its side within reach.
+    let far = reach + LARGEST_M / 2.;
+    let found = around(w, at.map(|v| v - far), at.map(|v| v + far), least)?;
     Ok(found.iter().map(round).filter(near).collect())
 }
 
-/// All that may be within `reach`, and some more.
-fn around(
-    w: &World,
-    [east, south]: [f64; 2],
-    reach: f64,
-    least: f64,
-) -> Result<Vec<Stone>, String> {
+fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<Stone>, String> {
     let Some(patch) = w.land.as_ref() else {
         return Ok(vec![]);
     };
@@ -669,9 +664,6 @@ fn around(
     let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
         return Ok(vec![]);
     };
-    // The middle of a rock may lie outside, with its side within reach.
-    let far = reach + LARGEST_M / 2.;
-    let (low, high) = ([east - far, south - far], [east + far, south + far]);
     Ok(rubble.lying(nest, &land, low, high, least))
 }
 
