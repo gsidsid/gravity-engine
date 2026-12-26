@@ -71,7 +71,7 @@ export function createLand(
   patch.setEnabled(false)
   type Shape = Pick<
     typeof geometry,
-    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'climate' | 'indices'
+    'position' | 'normal' | 'uv' | 'grass' | 'mineral' | 'earth' | 'state' | 'climate' | 'indices'
   >
   function bind(mesh: Mesh, source: Shape) {
     mesh.setVerticesData('position', source.position)
@@ -79,6 +79,8 @@ export function createLand(
     mesh.setVerticesData('climate', source.climate, false, 4)
     mesh.setVerticesData('pasture', source.grass, false, 4)
     mesh.setVerticesData('arid', source.mineral, false, 4)
+    mesh.setVerticesData('earth', source.earth, false, 4)
+    mesh.setVerticesData('state', source.state, false, 4)
     mesh.setVerticesData('uv', source.uv)
     mesh.setIndices(source.indices)
   }
@@ -301,7 +303,7 @@ export function createLand(
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
-        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid'],
+        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
         uniforms,
         samplers: [
           ...common.samplers,
@@ -329,7 +331,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
-    slopes.setVector2('lay', new Vector2(...prevailing(data.theme)))
+    slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)

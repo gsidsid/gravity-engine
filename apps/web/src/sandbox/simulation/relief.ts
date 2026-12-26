@@ -3,7 +3,7 @@ import type { Region } from './survey.ts'
 import type { Place } from './worlds.ts'
 import { coordinate, grid, heightAt } from '../terrain/height.ts'
 
-export type Elevations = Pick<Region,'east'|'south'|'vertices'>
+export type Elevations = Pick<Region,'east'|'south'|'vertices'>&Partial<Pick<Region,'wind'>>
 
 // Fractional index in an increasing, possibly nonuniform, surface grid.
 // Outside coverage there is no return, never a wall clamped to the last row.
