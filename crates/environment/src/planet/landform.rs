@@ -222,6 +222,8 @@ const OCTAVES: usize = 6;
 const REACH: f64 = 1.17;
 /// Patches to remember before starting afresh.
 const REMEMBER: usize = 1 << 16;
+/// Patches that a memo may hold between single queries.
+const LIGHT: usize = 1 << 14;
 
 /// One patch of waves. Its direction and strength hold for all of it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -256,6 +258,12 @@ pub struct Memo {
     /// The patches around the last place, by octave. Samples come in rows, so
     /// most need no search.
     near: [Around; OCTAVES],
+}
+impl Memo {
+    /// Small enough to keep between queries. A planet keeps a few of them.
+    pub(super) fn is_light(&self) -> bool {
+        self.all.len() <= LIGHT
+    }
 }
 #[derive(Debug, Default)]
 struct Around {
