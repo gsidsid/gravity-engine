@@ -167,11 +167,11 @@ mod tests {
             };
             key.resolve().unwrap()
         };
-        let (summer, winter) = (on(0), on(548));
+        let (summer, winter) = (on(0), on(78));
         let up = summer.seat.unwrap().up;
         let r = up * 1_003_000.;
         let of = |w: &super::super::World| {
-            let t = (0..20).map(|i| i * 5 * 28_800_000_000);
+            let t = (0..20).map(|i| i * 28_800_000_000);
             t.map(|t| w.observe(r, t).unwrap().0.temperature_k)
                 .sum::<f64>()
                 / 20.
