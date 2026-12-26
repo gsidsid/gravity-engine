@@ -53,12 +53,12 @@ varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
 varying vec4 rest;
-flat varying float lava;
+flat varying float lava,frozen;
 void main(){
   Stone s=read();
   vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
   facing=turned(s.turn,normal);
-  local=p;skin=paint;lava=step(2.5,s.name.z);
+  local=p;skin=paint;frozen=step(3.5,s.name.z);lava=step(2.5,s.name.z)-frozen;
   // The flat picture of the side that this triangle belongs to.
   int axis=int(chart+.5)>>1,u=(axis+1)%3,v=(axis+2)%3;
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
@@ -93,7 +93,7 @@ varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
 varying vec4 rest;
-flat varying float lava;
+flat varying float lava,frozen;
 void main(){
 #ifdef GLOBE
   settle(soil,arid);
@@ -129,10 +129,18 @@ void main(){
     tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
     relief=mix(relief,step_.b,.35*wide);
   }
+  // Towers of a glacier: white grains where the sun has eaten the surface, clear
+  // blue where a side broke off lately, and a pale layer for every winter.
+  if(frozen>.5){
+    float layer=texture2D(grit,vec2(dot(inBox*sides,vec3(.09,.31,.05)),.37+.02*side.x)).b;
+    float crust=sat(.05+.8*n.y+1.3*(relief-.5)+1.4*(layer-.5)+.05*rest.x*rest.z);
+    tone=mix(vec3(.12,.29,.42),vec3(.58,.65,.70),crust)*(.62+.6*relief)*(.8+.35*layer);
+    rough=mix(.3,.75,crust);
+  }else
   // Lava keeps its black. Its rough skin holds light in countless pits.
   tone=lava>.5?tone*.8:belong(tone);
   // Wet land bleaches the rust out of a stone and lets moss grow on its top.
-  float damp=smoothstep(.45,.85,rest.w);
+  float damp=smoothstep(.45,.85,rest.w)*(1.-frozen);
   tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
   tone=mix(tone,vec3(.13,.17,.07)*(.6+.7*relief),.75*damp*smoothstep(.35,.9,n.y+.5*(relief-.5)));
 
@@ -140,20 +148,22 @@ void main(){
   float dry=sat(1.3-1.6*rest.w)*(1.-.8*lava);
   vec3 earth=mix(mix(soilLow,soilHigh,sat(.8-.6*rest.w)),vec3(.22,.21,.2),lava)*(.68+.24*relief);
   // In snow the foot is drifted in, higher around a wide stone.
-  float drift=smoothstep(.15,.5,rest.y);
+  float drift=max(frozen,smoothstep(.15,.5,rest.y));
   earth=mix(earth,vec3(.86,.89,.92),drift);
   float high=min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
   float dust=(1.-drift)*(.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry);
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
-  float clear=smoothstep(-.02,.5,rest.x);
+  // Towers stand so close that little light falls between them.
+  float clear=smoothstep(-.02,mix(.5,.75,frozen),rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*drift*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
+  hold=max(hold,frozen);
   vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
-  float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
+  float ao=illumination.g*(1.-.5*shaded)*mix(mix(.4,.15,frozen),1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
   float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
   vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
   // A low sun is drawn redder than it is, for the sake of level ground that it
