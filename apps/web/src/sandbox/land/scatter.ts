@@ -16,6 +16,7 @@ import {
   floored,
   elevation,
   hollow,
+  lush,
   thirst,
   type LandData,
 } from './field.ts'
@@ -243,7 +244,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.53 * noise(X * 0.017 + Z * 0.011, Z * 0.031) +
           0.29 * noise(X * 0.071, Z * 0.048) +
           0.18 * noise((X - Z) * 0.008, Z * 0.009)
-        const cohorts = smooth((ridge - 0.317) / 0.381)
+        const rich = lush(kelvin, moist) * read.cover(1),
+          thick = rich * (1 - smooth((d - 350) / 900))
+        const cohorts = 1 - (1 - smooth((ridge - 0.317) / 0.381)) * (1 - 0.7 * rich)
         const alive = smooth((kelvin - 252) / 12) * bare
         const bush = alive * (1 - smooth((d - 980) / 2260)) * 2.3 * smooth((ridge - 0.471) / 0.226)
         // Where trees could stand and few do, shrubs and saplings have the light.
@@ -265,11 +268,11 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
         const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * smooth((kelvin - 276.5) / 4) * (0.0012 + 0.055 * group)
         const scrub =
-          life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin)
+          life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin + 1.1 * thick)
         const density =
           life *
-          (0.66 * stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
-        let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall
+          (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
+        let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall, below: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
         const start = lot(seed + 47, i, j, 0),
@@ -320,7 +323,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
             const own = lot(seed + 101, Math.round(xx * 8), Math.round(zz * 8), 0)
             const around = Math.floor(own() * own() * 4.4 * (1 - 0.55 * stand))
             low ??= rivals(site(stand), 'low')
-            const woody = low.filter((r) => !natives[r.species].tree)
+            const woody = (below ??= low.filter((r) => !natives[r.species].tree))
             for (let q = 0; q < around; q++) {
               const way = 6.283185 * own(),
                 off = 0.35 + 0.035 * height * (0.6 + 1.1 * own()),
@@ -346,13 +349,22 @@ export function* scattering(data: LandData, climate: Float32Array) {
             const childX = xx + Math.cos(bearing) * away,
               childZ = zz + Math.sin(bearing) * away
             const young = rand() < 0.32 + 0.36 * birth
-            const specimen = young ? (rand() < 0.22 ? 3 : kind) : 4
+            // Seedlings of the wood itself, or what else lives in its shade.
+            const specimen = young ? kind : settle((below ??= (low ??= rivals(site(stand), 'low')).filter((r) => !natives[r.species].tree)), seed, childX, childZ)
+            const pick = rand()
             const age = young ? 0.194 + 0.152 * birth + 0.166 * rand() : 0.082 + 0.059 * rand()
             const shape = rand()
             const [here, down] = owner.to(childX, childZ)
             if (clearance(data, here, down) < 3 || !read.go(here, down)) continue
             if (read.trees(climate) < 0.14) continue
-            emit(childX, childZ, Math.min(age * height, young ? 8.4 : 2.2), specimen, shape)
+            if (specimen < 0) continue
+            emit(
+              childX,
+              childZ,
+              young ? Math.min(age * height, 8.4) : heightOf(specimen, pick, seed, childX, childZ),
+              specimen,
+              shape,
+            )
           }
         }
       }

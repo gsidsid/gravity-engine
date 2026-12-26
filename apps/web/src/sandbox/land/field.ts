@@ -157,6 +157,10 @@ export const floored = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>) =>
   !!globe || theme === 'alpine' || theme === 'meadow'
 /** Share of what could grow here that does. A desert is bare, but for a rare
  * plant that lives on dew, and for places where the little rain runs together. */
+/** Where neither cold nor drought ever stops growth, 1. Such woods have no
+ * gaps for long, and every height below the crowns is filled. */
+export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
+
 export function sown(data: LandData, x: number, z: number, ground: Soil, desert = ground.cover(5)) {
   // Dried clay seals itself and cracks the roots, and ice has no soil at all.
   const soil = (1 - smooth(ground.pan() / 0.5)) * (1 - ground.ice())

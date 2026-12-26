@@ -179,7 +179,7 @@ export const founders = {
     green: 0.3, dark: 0.5, turned: 0.2, bark: 0.6, warm_k: 299, width_k: 8, wet: 1, shade: 0.85, root_m: 0.12, wood: 0.35,
   }),
   taro: founder({ // heart-shaped blades on long stalks from the ground
-    height_m: 0.2, stout: 0.12, units: 5, stems: 1, splay: 0.6, orders: 0, leaves: 1, holds: 0.8, leaf_m: 0.8, lean: 0.4, slim: 0.38, widest: 0.27, tip: 1.2, heart: 1, stalk: 1.2, curl: 0.45, fold: 0.22, ripple: 0.1, gloss: 0.45,
+    height_m: 0.2, stout: 0.12, units: 5, stems: 1, splay: 0.6, orders: 0, leaves: 1, holds: 0.8, leaf_m: 0.8, lean: 0.4, slim: 0.38, widest: 0.27, tip: 1.2, heart: 1, stalk: 1.2, curl: 0.45, fold: 0.22, ripple: 0.1, gloss: 0.2,
     green: 0.35, dark: 0.65, turned: 0.4, warm_k: 299, width_k: 9, wet: 1, shade: 0.9, root_m: 0.08, wood: 0.1,
   }),
   rattan: founder({ // a palm that never lifts its stem: long arching leaves from the ground

@@ -1,4 +1,4 @@
-import { beach, clearance, clamp, lattice, random, smooth, elevation, type LandData } from './field.ts'
+import { beach, clearance, clamp, lattice, random, smooth, lush, elevation, type LandData } from './field.ts'
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
@@ -91,7 +91,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         if (!company) ferns.push(x, h, z, tall, u0, v0, own, gold)
         else if (kind >= 0) {
           // Where winter never stops them, leaves fill every place below the trees.
-          const full = 0.4 + 0.6 * smooth((ground.kelvin() - 290) / 8) * smooth((wet - 0.55) / 0.3) * woods
+          const full = 0.4 + 0.6 * lush(ground.kelvin(), wet) * woods
           if (own < full) ferns.push(x, h, z, company.height(kind, own / full, x, z), u0, v0, (own * 97) % 1, kind)
         }
       }
