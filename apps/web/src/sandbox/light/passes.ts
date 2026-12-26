@@ -79,7 +79,9 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 outgoing=body*(sunLight*facing*lit*.3183+around);
   if(m.metal>.2||m.rough<.3){
     vec3 r=reflect(d,n);
-    float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
+    // Rounding can put a head-on hit above one, and a power of less than nothing
+    // has no value. The smoothing would spread that into a dark square.
+    float f=.04+.96*pow(1.-clamp(-dot(d,n),0.,1.),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
   return outgoing+m.glow*kindled;
@@ -557,12 +559,12 @@ void main(){
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
-  float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   vec3 H=normalize(V+sunward);
-  float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
+  float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the
   // surface; here the lobe only has the sun's own width added.
   a2=max(a2,2.2e-5);

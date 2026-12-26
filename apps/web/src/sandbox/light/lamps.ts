@@ -23,7 +23,7 @@ uniform vec3 lampColor[${lampLimit}];
 uniform float lamps;
 vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
   vec3 sum=vec3(0.);
-  float nv=max(.02,dot(N,V)),a=rough*rough;
+  float nv=clamp(dot(N,V),.02,1.),a=rough*rough;
   vec3 R=reflect(-V,N);
   for(int i=0;i<${lampLimit};i++){
     if(float(i)>=lamps)break;
@@ -48,7 +48,7 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     S+=off*clamp(radius/max(length(off),1e-4),0.,1.);
     float sd=max(length(S),1e-3);S/=sd;
     vec3 H=normalize(S+V);
-    float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),sl=max(0.,dot(N,S));
+    float nh=max(0.,dot(N,H)),vh=clamp(dot(V,H),0.,1.),sl=max(0.,dot(N,S));
     float wide=clamp(a+radius/(2.*sd),0.,1.),a2=max(1e-5,a*a),spread=a/max(a,wide);
     float dd=nh*nh*(a2-1.)+1.;
     float lobe=a2/(3.14159*dd*dd)*spread*.5/max(1e-4,sl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(sl*sl*(1.-a2)+a2));
