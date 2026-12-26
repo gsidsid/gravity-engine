@@ -77,6 +77,23 @@ float open(vec3 site){
   }
   return s*.25;
 }
+// The same for rain on a face with normal n. A hull that climbs away from here is
+// no roof, and water clings to it for a while where it turns under.
+float rained(vec3 site,vec3 n){
+  vec2 cell=plan.zw/vec2(textureSize(roof,0));
+  float side=length(n.xz);
+  if(side>.05)site.xz+=n.xz/side*(min(1.,side*1.5)*(.35+.6*max(cell.x,cell.y))+1.6*max(0.,-n.y));
+  vec2 climb=-n.xz/max(n.y,.3);
+  float s=0.;
+  for(int i=0;i<4;i++){
+    vec2 d=(vec2(i&1,i>>1)-.5)*cell*1.2,uv=(site.xz+d-plan.xy)/plan.zw;
+    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){s+=1.;continue;}
+    float over=textureLod(roof,uv,0.).r-site.y-max(0.,dot(climb,d));
+    float loose=.35*length(climb)*max(cell.x,cell.y);
+    s+=1.-smoothstep(.25+loose,.9+2.*loose,over);
+  }
+  return s*.25;
+}
 `
 /** Rewrites normal, colour, roughness, and the share of light of every surface
  * the weather reached, whatever material drew it. Later stages read the result. */
@@ -290,7 +307,7 @@ void main(){
     if(sheet==4)open_=mix(1.,open_,smoothstep(2.5,6.,-gap));
     shade*=smoothstep(.05,.5,open_);
   }
-  float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
+  float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
   float wetness=ship?chill.z:fall.x;
   if(wetness>.01&&reach>0.){
     float level=smoothstep(.9,.985,n.y);
