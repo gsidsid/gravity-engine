@@ -181,12 +181,9 @@ export function* stands(
   const windy: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent, patches)
+      ? lawn(root, data, climate, common, cover, coverExtent, terrain, patches)
       : undefined
-  if (turf) {
-    materials.push(...turf.materials)
-    for (const m of turf.materials) m.setTexture('terrain', terrain)
-  }
+  if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
