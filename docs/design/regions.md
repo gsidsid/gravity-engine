@@ -204,10 +204,11 @@ Passages and the fence of a journal already work between processes that share a 
 that takes part.
 
 - Each machine asks every other one for the outlines of its regions, 20 times a second. An
-  `Outline` holds what another region may know of a craft: place, speed, beacon, frame and
-  whether it stands on the ground, in 67 bytes, and the damage of a craft that was ever
-  harmed. `Adapter::look` alone reads it, and no pilot ever gets one, because it also holds
-  what they can't see.
+  `Outline` holds what another region may know of a craft: place, speed, how it is turned
+  and turns, size, beacon, frame and whether it stands on the ground, in 127 bytes. It
+  also has the damage of each craft that was ever harmed, all wrecks and the debris of the
+  last second. `Adapter::look` alone reads it, and no pilot ever gets one, because it also
+  holds what they can't see.
 - At most three reports are on their way to a machine. A slow connection gets fewer, and
   never a queue of old ones.
 - The sky's machine also tells the time of the universe. The others follow it and add

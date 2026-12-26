@@ -8,10 +8,10 @@
 use crate::damage::{Blow, Level, Mark, Record, Wear};
 use crate::hull::{Compiled, Hull, Lump};
 use crate::rig::Hardware;
-use crate::{Damaged, FRAME, Space, tell};
+use crate::{FRAME, Space, tell};
 use gravity_authority::Emit;
 use gravity_contact::Placed;
-use gravity_dynamics::{Body, coast};
+use gravity_dynamics::{Body, attractor::Attractor, coast};
 use gravity_fleet::Ship;
 use gravity_spatial::{Motion, Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
@@ -49,10 +49,17 @@ pub struct Wreck {
     pub body: Body,
     pub orientation: Rotation,
     pub spin: Vec3,
+    /// The center of mass in the frame of the design.
+    pub center_m: Point,
+    /// It has no part farther than this from its center of mass.
+    pub radius_m: f64,
+    /// A number to show to others. Its own number would tell them how many wrecks
+    /// this world has had.
+    pub handle: u64,
     /// False while it waits for its contact shape. It coasts until then.
     pub solid: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Why {
     /// Too small, too fast or too broken to stay solid.
@@ -64,7 +71,7 @@ pub enum Why {
 }
 /// Everything that left one ship or wreck at one instant, as a single body. Each
 /// part keeps the place it had in the design, seen from `center_m`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Debris {
     /// The ship or wreck it came from.
     pub from: u64,
@@ -154,7 +161,7 @@ impl Wreckage {
         self.shed.dry_kg += dry_kg;
         self.shed.fuel_mg += debris.fuel_mg;
         self.shed.cargo_mg += debris.cargo_mg;
-        debris.seed = mix(mix(debris.from) ^ debris.at_us as u64);
+        debris.seed = imprint(&debris.body, debris.spin, debris.at_us);
         self.debris.push(debris);
     }
     /// Take out the wrecks of this company, for a region that it enters. A wreck and its
@@ -241,6 +248,8 @@ impl Wreckage {
                     .iter()
                     .all(|m| w.parts.binary_search(&m.part).is_ok())
                 && w.body.mass_kg.is_finite()
+                && w.center_m.coords.norm().is_finite()
+                && w.radius_m.is_finite()
                 && w.body.r_m.norm().is_finite()
                 && w.body.v_m_s.norm().is_finite()
                 && w.spin.norm().is_finite()
@@ -266,6 +275,11 @@ fn mix(x: u64) -> u64 {
     let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
+}
+/// A number made only from what every viewer sees, so it gives nothing else away.
+fn imprint(body: &Body, spin: Vec3, at_us: i64) -> u64 {
+    let state = body.r_m.iter().chain(&body.v_m_s).chain(&spin);
+    state.fold(mix(at_us as u64), |h, x| mix(h ^ x.to_bits()))
 }
 
 impl Wreck {
@@ -346,7 +360,7 @@ impl<W: Wear> Space<W> {
                 .is_some_and(|d| d.wreckage.wrecks.contains_key(&id))
     }
     fn place(&mut self, id: u64, body: Body, turn: Rotation, spin: Vec3) -> Result<(), String> {
-        let origin = self.reference.at(self.island.at_us())?;
+        let origin = self.origin(self.island.at_us())?;
         let (hardware, parts) = match self.wear.damage() {
             Some(d) if self.is_wreck(id) => {
                 let w = &d.wreckage.wrecks[&id];
@@ -477,7 +491,7 @@ impl<W: Wear> Space<W> {
             // Its outline follows in turn. Its mass has to be right at once.
             let shape = self.island.shape(id)?;
             self.island.remove(id)?;
-            let origin = self.reference.at(out.at())?;
+            let origin = self.origin(out.at())?;
             self.island.insert(
                 id,
                 Placed {
@@ -497,6 +511,12 @@ impl<W: Wear> Space<W> {
             )?;
         }
         Ok(())
+    }
+    /// Where the center of mass of a ship is in the frame of its design, with its load.
+    /// A restored world knows it after its first tick.
+    pub fn center_of_mass(&self, id: u64) -> Option<Point> {
+        self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        self.whole(id).ok().map(|w| w.center_m)
     }
     fn whole(&self, id: u64) -> Result<Whole, String> {
         let rig = &self.rigs[&id];
@@ -596,6 +616,9 @@ impl<W: Wear> Space<W> {
                     body,
                     orientation: whole.turn,
                     spin: whole.spin,
+                    center_m: hull.dry.local_com,
+                    radius_m: hull.bound_m,
+                    handle: imprint(&body, whole.spin, at_us),
                     solid: false,
                 },
             );
@@ -631,7 +654,7 @@ impl<W: Wear> Space<W> {
         let wreckage = &mut self.wear.damage_mut().ok_or("no wreckage")?.wreckage;
         let w = wreckage.wrecks.remove(&id).ok_or("unknown wreck")?;
         wreckage.waiting.retain(|&k| k != id);
-        let hull = self.hulls.remove(&id).ok_or("unprepared wreck")?;
+        self.hulls.remove(&id);
         if w.solid {
             self.island.remove(id)?;
         }
@@ -642,7 +665,7 @@ impl<W: Wear> Space<W> {
             at_us,
             parts: w.parts,
             body: w.body,
-            center_m: hull.dry.local_com,
+            center_m: w.center_m,
             orientation: w.orientation,
             spin: w.spin,
             fuel_mg: 0,
@@ -724,12 +747,18 @@ impl<W: Wear> Space<W> {
     /// Move the wrecks that still wait for a shape.
     pub(crate) fn coast_wrecks(&mut self, dt_s: f64) -> Result<(), String> {
         let mu = self.reference.mu;
+        let from = self.island.at_us();
+        let body = self.wear.body().cloned();
         let Some(all) = self.wear.damage_mut() else {
             return Ok(());
         };
         for w in all.wreckage.wrecks.values_mut().filter(|w| !w.solid) {
-            let (r, v) = coast(mu, w.body.r_m.into(), w.body.v_m_s.into(), dt_s)?;
-            (w.body.r_m, w.body.v_m_s) = (r.into(), v.into());
+            if let Some(body) = &body {
+                w.body = body.coast(from, w.body, dt_s)?;
+            } else {
+                let (r, v) = coast(mu, w.body.r_m.into(), w.body.v_m_s.into(), dt_s)?;
+                (w.body.r_m, w.body.v_m_s) = (r.into(), v.into());
+            }
             w.orientation = Rotation::from_scaled_axis(w.spin * dt_s) * w.orientation;
             w.orientation.renormalize();
         }
@@ -737,7 +766,7 @@ impl<W: Wear> Space<W> {
     }
 }
 
-impl Damaged {
+impl<W: Wear> Space<W> {
     /// Take a lost ship out of the world, so that its pilot can have another. What
     /// is left of its hull stays behind as wreckage. Call it between ticks.
     pub fn scrap(&mut self, id: u64) -> Result<Ship, String> {
@@ -760,8 +789,9 @@ impl Damaged {
             .checked_sub(fuel)
             .and_then(|f| f.checked_sub(v.spent_mg()))
             .ok_or("fuel endowment underflow")?;
+        let damage = self.wear.damage().ok_or("no damage record")?;
         let exhaust = v.engine.exhaust_m_s;
-        let record = match self.wear.ship(id) {
+        let record = match damage.ship(id) {
             Some(r) => r.clone(),
             None => Record::new(design.len(), exhaust),
         };
@@ -774,7 +804,8 @@ impl Damaged {
         let ship = self.fleet.ships.remove(&id).unwrap();
         self.rigs.remove(&id);
         self.hulls.remove(&id);
-        self.wear.ships.remove(&id);
+        let all = self.wear.damage_mut().ok_or("no damage record")?;
+        all.ships.remove(&id);
         let gone = record.attached();
         let sound = |i: u16| !record.is_away(i as usize) && !record.parts[i as usize].destroyed();
         // Nothing on the ground flies on.
@@ -794,8 +825,9 @@ impl Damaged {
             (fuel, cargo),
             at_us,
         )?;
-        self.wear.wreckage.waiting.retain(|&k| k != id);
-        for w in self.wear.wreckage.wrecks.values_mut() {
+        let all = self.wear.damage_mut().ok_or("no damage record")?;
+        all.wreckage.waiting.retain(|&k| k != id);
+        for w in all.wreckage.wrecks.values_mut() {
             w.ship = w.ship.filter(|&ship| ship != id);
         }
         self.make_room(at_us)?;
@@ -806,7 +838,7 @@ impl Damaged {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Physical, fixture, rig::beam};
+    use crate::{Damaged, Physical, fixture, rig::beam};
     use gravity_authority::{Domain, Model};
     use gravity_fleet::Access;
     use nalgebra::Matrix3;

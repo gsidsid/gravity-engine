@@ -245,6 +245,7 @@ pub fn survey_among(
                     valid_until_us: observation.valid_until,
                     frame: ship.frame.clone(),
                     uncertainty_m: 0.001,
+                    ..Default::default()
                 },
             ),
         );

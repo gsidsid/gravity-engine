@@ -9,6 +9,7 @@
 //! The rules depend on what a part does, never on the kind of ship.
 use crate::breakup::Wreckage;
 use crate::rig::{Hardware, Rig};
+use gravity_dynamics::irregular::Irregular;
 use gravity_spatial::{Point, Vec3};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -190,12 +191,22 @@ pub struct Damage {
 }
 
 /// What a world keeps about damage: nothing, or [`Damage`].
-pub trait Wear: Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static {
+pub trait Wear: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn damage(&self) -> Option<&Damage>;
     fn damage_mut(&mut self) -> Option<&mut Damage>;
+    /// The same kind of record for a new region or a passage, without any harm in it.
+    /// An error where craft cannot cross between regions.
+    fn empty() -> Result<Self, String>;
+    /// The primary, if it is not round.
+    fn body(&self) -> Option<&Irregular> {
+        None
+    }
 }
 /// Takes no bytes in a save.
 impl Wear for () {
+    fn empty() -> Result<Self, String> {
+        Ok(())
+    }
     fn damage(&self) -> Option<&Damage> {
         None
     }
@@ -204,6 +215,9 @@ impl Wear for () {
     }
 }
 impl Wear for Damage {
+    fn empty() -> Result<Self, String> {
+        Ok(Self::default())
+    }
     fn damage(&self) -> Option<&Damage> {
         Some(self)
     }

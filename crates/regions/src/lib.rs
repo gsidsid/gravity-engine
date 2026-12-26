@@ -124,6 +124,21 @@ pub struct Occluder {
     pub center_m: V,
     pub radius_m: f64,
 }
+impl Occluder {
+    /// Whether it blocks the straight line between two points.
+    pub fn hides(&self, from: V, to: V) -> bool {
+        let ray = to - from;
+        let delta = self.center_m - from;
+        let f = if ray.norm() > 0. {
+            (delta.dot(&ray) / ray.norm_squared()).clamp(0., 1.)
+        } else {
+            0.
+        };
+        // Range and radius are at most 1e16 m, so a body whose arithmetic
+        // overflows is too far to block. Infinity and NaN both compare false.
+        (delta - ray * f).norm() <= self.radius_m
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Receiver {
     pub observer: Id,
@@ -204,17 +219,8 @@ impl Receiver {
             if flux_w_m2 < self.threshold_w_m2 {
                 continue;
             }
-            // Range and radius are at most 1e16 m, so a body whose arithmetic
-            // overflows is too far to block. Infinity and NaN both compare false.
-            if blocking.iter().any(|b| {
-                let delta = b.center_m - self.position_m;
-                let f = if distance_m > 0. {
-                    (delta.dot(&ray) / ray.norm_squared()).clamp(0., 1.)
-                } else {
-                    0.
-                };
-                (delta - ray * f).norm() <= b.radius_m
-            }) {
+            let blocked = |b: &Occluder| b.hides(self.position_m, source.position_m);
+            if blocking.iter().any(blocked) {
                 continue;
             }
             hits.push(Detection {
