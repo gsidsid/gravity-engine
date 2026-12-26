@@ -268,7 +268,7 @@ export function createLand(
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
-  const charted = lawned(scene, data.theme)
+  const charted = lawned(scene, geometry.climate)
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
