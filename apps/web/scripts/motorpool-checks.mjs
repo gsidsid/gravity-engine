@@ -32,7 +32,9 @@ const { frames, steerLock } = await import('../src/sandbox/motorpool/chassis.ts'
 const { phases, writeDrive, unpackBrake } = await import('../src/sandbox/motorpool/traction.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
-const { traffic, contact, timetable, assignVehicle, assignedRole } =
+const { contact } = await import('../src/sandbox/port/beams.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
+const { traffic, timetable, assignVehicle, assignedRole } =
   await import('../src/sandbox/port/traffic.ts')
 hooks.deregister()
 
@@ -229,7 +231,7 @@ test('the Babylon fleet changes detail in place, reuses close meshes and tracks 
       }
       expected.push({ name, tracks, radius: detail.radius })
     }
-    yard.build(root, { material: null, apron: null, street: null })
+    const standing = raiseAtOnce(yard, root, { material: null, apron: null, street: null })
     root.position.set(-37, 15, -53)
     root.rotation.y = 0.36
     const transform = root.computeWorldMatrix(true)
@@ -259,7 +261,7 @@ test('the Babylon fleet changes detail in place, reuses close meshes and tracks 
       const eyeAt = new Vector3(...point.slice(0, 3))
       eye.position.copyFrom(Vector3.TransformCoordinates(eyeAt, transform))
       eye.getViewMatrix(true)
-      yard.update(when)
+      standing.update(when)
       spots.update(when)
       let total = 0
       for (const { name, tracks, radius } of expected) {
@@ -600,11 +602,11 @@ test('a parked instance in a moving batch cannot inherit an active neighbour aft
     const body = (g) => g.box(0x333333, [0, 1, 0], [2, 2, 5])
     yard.motion('mixed lot', body, track, park)
     yard.detail('mixed lot', body, 8)
-    yard.build(root, { material: null, apron: null, street: null })
+    const standing = raiseAtOnce(yard, root, { material: null, apron: null, street: null })
     for (const x of [0, 25, 125, 0]) {
       eye.position.set(x, 1, 0)
       eye.getViewMatrix(true)
-      yard.update(3)
+      standing.update(3)
       const far = scene.getMeshByName('mixed lot • launch facilities')
       const near = scene.getMeshByName('mixed lot • close • launch facilities')
       const parked = x === 25 ? near : far

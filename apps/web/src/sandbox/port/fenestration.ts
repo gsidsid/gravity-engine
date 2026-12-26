@@ -2,10 +2,6 @@
 // actual installed dimensions, including scale on rotated and repeated wings,
 // before allocating window bays or cutting a louvre. All extrusion dimensions
 // are in metres. The final column cannot overshoot a corner.
-import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { add, mul, dot, unit, sub, cross, type V } from '../vessel/geometry'
 import { tile, Works, carbon, steel, aluminium, cream, oxide } from './kit'
 
@@ -53,7 +49,7 @@ export function bays(w:number,h:number,id:number){
 // Draws are by manufactured section, independent of how many windows are
 // visible. Steel channels, outside caps and rubber breaks have different
 // cross-sections. In profile even a thin dark line has an actual return.
-const parts = {
+export const parts = {
   jamb(g:Works) {
     g.box(carbon,[0,0,.16],[.99,1,.32])
     g.box(0x5b6265,[0,0,.545],[.5,1,.65])
@@ -116,7 +112,7 @@ const parts = {
     g.pipe(0x262c2d,[0,0,.53],[0,0,.54],.17,6)
   },
 }
-type Part=keyof typeof parts
+export type Part=keyof typeof parts
 type Fit=(part:Part,x:number,y:number,offset:number,w:number,h:number,depth:number)=>void
 
 export function fittings(face:Opening,distance:number,fit:Fit){
@@ -172,81 +168,5 @@ export function fittings(face:Opening,distance:number,fit:Fit){
     for(let j=0;j<=bays;j++)fit('jamb',(w-.22)*(j/bays-.5),0,.01,.207,h,.285)
     const n=Math.max(1,Math.round(h/6.05))
     for(let i=1;i<=n;i++)fit('ledge',0,-y+(h-.18)*i/n,.013,w,.161,.422)
-  }
-}
-
-export class Fronts {
-  private survey:Opening[]=[]
-  collect(source:Elevation[],matrices?:Float32Array){
-    if(!source.length)return
-    for(let i=0;i<(matrices?.length??1);i+=16)
-      for(const wall of source)this.survey.push(measuredFace(wall,matrices,i))
-  }
-  build(root:TransformNode,material:StandardMaterial){
-    if(!this.survey.length||!material)return
-    const scene=root.getScene(), world=Matrix.Identity(), eye=new Vector3(), prior=new Vector3(Infinity,0,0)
-    const stock=new Map<Part,{mesh:Mesh, data:Float32Array, count:number}>()
-    const radius=155
-    const frames=this.survey.map(face=>({face, distance:0}))
-    function cull(f:Opening){
-      const v:V=[eye.x-f.center[0],eye.y-f.center[1],eye.z-f.center[2]]
-      const face=dot(v,f.normal)
-      if(face< -4||face>radius)return Infinity
-      return Math.hypot(Math.max(0,Math.abs(dot(v,f.side))-f.width/2),Math.max(0,Math.abs(dot(v,f.up))-f.height/2),face)
-    }
-    const near:typeof frames=[]
-    return ()=>{
-      if(!scene.activeCamera)return
-      root.getWorldMatrix().invertToRef(world)
-      Vector3.TransformCoordinatesToRef(scene.activeCamera.globalPosition,world,eye)
-      if(Vector3.DistanceSquared(eye,prior)<1)return
-      prior.copyFrom(eye)
-      near.length=0
-      for(const row of frames){
-        row.distance=cull(row.face)
-        if(row.distance<radius)near.push(row)
-      }
-      if(!near.length&&!stock.size)return
-      near.sort((a,b)=>a.distance-b.distance)
-      for(const part of stock.values())part.count=0
-      let remaining=3900
-      for(const {face,distance} of near){
-        if(remaining<=0)break
-        const {center,side,up,normal}=face
-        fittings(face,distance,(kind,x,y,z,w,h,d)=>{
-          if(remaining--<=0)return
-          let part=stock.get(kind)
-          if(!part){
-            const unit=new Works()
-            parts[kind](unit)
-            const mesh=unit.upload(material,root,'Architecture • '+kind+' • close')
-            mesh.receiveShadows=true
-            mesh.alwaysSelectAsActiveMesh=true
-            mesh.metadata={gravityMobile:true,skipRadiance:true}
-            stock.set(kind,part={mesh,data:new Float32Array(0),count:0})
-          }
-          const i=(part.count++)*16
-          if(i>=part.data.length){
-            const bigger=new Float32Array(Math.max(16*32,part.data.length*2))
-            bigger.set(part.data)
-            part.mesh.thinInstanceSetBuffer('matrix',bigger,16,false)
-            part.data=bigger
-          }
-          const a=part.data
-          for(let j=0;j<3;j++){
-            a[i+j]=w*side[j]
-            a[i+4+j]=h*up[j]
-            a[i+8+j]=d*normal[j]
-            a[i+12+j]=center[j]+side[j]*x+up[j]*y+normal[j]*z
-          }
-          a[i+15]=1
-        })
-      }
-      for(const {mesh,count} of stock.values()){
-        mesh.isVisible=!!count
-        mesh.thinInstanceCount=count
-        if(count)mesh.thinInstanceBufferUpdated('matrix')
-      }
-    }
   }
 }

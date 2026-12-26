@@ -24,7 +24,7 @@ const hooks = registerHooks({
 })
 const { solarField, exchanges, bay } = await import('../src/sandbox/copper/exchange.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
-const { planTerminal } = await import('../src/sandbox/copper/index.ts')
+const { planTerminal } = await import('../src/sandbox/copper/planning.ts')
 const { planCopper, plates, layout, circuits, workfaces, laneDistance, apronLevel } =
   await import('../src/sandbox/copper/plan.ts')
 const { loadingDocks } = await import('../src/sandbox/copper/transit.ts')
