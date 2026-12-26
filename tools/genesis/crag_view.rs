@@ -190,8 +190,8 @@ fn march(c: &Scene, from: P, d: P, start: f64, far: f64, px: f64, most: usize) -
             return None;
         }
     }
-    let f = c.solid(add(from, d, t), px * t);
-    (f.field < px * t * 8.).then_some((t, f))
+    // Still creeping along a surface: not free, or light leaks into cracks.
+    Some((t, c.solid(add(from, d, t), (px * t).max(0.002))))
 }
 
 fn main() {
@@ -395,7 +395,7 @@ fn main() {
                 }
                 let nl = dot(n, sun).max(0.);
                 let lit = nl > 0.
-                    && march(&c, add(p, nb, e * 3. + 0.004), sun, e * 2., 1500., px * 0.4, 110)
+                    && march(&c, add(p, nb, e * 3. + 0.004), sun, e * 2., 1500., px * 0.4, 240)
                         .is_none();
                 let v = if lit { nl } else { 0. };
                 let amb = open * (0.62 + 0.38 * n[1]) * 0.95;

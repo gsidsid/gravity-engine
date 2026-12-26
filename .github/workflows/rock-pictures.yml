@@ -21,13 +21,13 @@ jobs:
       - if: matrix.scene == 'mountain'
         run: |
           tools/genesis/crag.sh
-          for view in mount wall ledge near; do
+          for view in ledge near wall; do
             timeout 600 target/genesis/crag/view target/genesis/$view.ppm 960 540 $view 7 &&
               python3 tools/genesis/png.py target/genesis/$view.ppm target/genesis/$view.png || true
           done
       - if: matrix.scene == 'cliff'
         run: |
-          for view in mid near foot; do
+          for view in mid near; do
             timeout 900 tools/genesis/draw.sh rock $view 960 540 7 && mv target/genesis/$view.png target/genesis/$view-7.png || true
           done
           rustc --edition 2024 -O crates/environment/examples/rock_honest.rs -o target/genesis/honest && target/genesis/honest 20000 trace

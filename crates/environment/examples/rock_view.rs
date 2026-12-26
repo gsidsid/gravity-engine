@@ -12,8 +12,10 @@ fn add(a: P, b: P, t: f64) -> P {
 }
 fn march(c: &Cliff, o: P, d: P, t0: f64, far: f64, px: f64, steps: usize) -> Option<(f64, Found)> {
     let mut t = t0;
+    let mut last = None;
     for _ in 0..steps {
         let f = c.solid(add(o, d, t), (px * t).max(0.002));
+        last = Some((t, f));
         if f.field < (px * t * 0.6).max(0.0007) {
             return Some((t, f));
         }
@@ -22,7 +24,8 @@ fn march(c: &Cliff, o: P, d: P, t0: f64, far: f64, px: f64, steps: usize) -> Opt
             return None;
         }
     }
-    None
+    // Still creeping along a surface: not free, or light leaks into cracks.
+    last
 }
 fn main() {
     let a: Vec<String> = std::env::args().collect();

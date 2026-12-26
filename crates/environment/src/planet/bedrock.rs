@@ -437,13 +437,6 @@ impl Breaks<'_> {
     fn wall(&self, p: P, s: f64, facing: P, big: f64, fine: f64) -> Found {
         let k = self.key;
         let weak = (self.sound)([p[0], s, p[2]]);
-        // A crack that runs along the face lies hidden behind a slab.
-        let hidden = [
-            facing[0] * self.across[0][0] + facing[2] * self.across[0][1],
-            facing[0] * self.across[1][0] + facing[2] * self.across[1][1],
-            facing[1],
-        ]
-        .map(|x| 4. * rise(x.abs(), 0.55, 0.85));
         let q = [
             p[0] * self.across[0][0] + p[2] * self.across[0][1],
             p[0] * self.across[1][0] + p[2] * self.across[1][1],
@@ -461,6 +454,34 @@ impl Breaks<'_> {
             q[1] - 0.8 * lean + 1.5 * bend(3, 19.) + 0.34 * bend(4, 3.9) + 0.07 * bend(5, 0.8),
             q[2] + 0.75 * bend(6, 21.) + 0.2 * bend(7, 3.1) + 0.05 * bend(8, 0.6),
         ];
+        // A crack that runs along the face lies hidden behind a slab. Strain has
+        // bent it, so its true direction counts. Few places need to know it.
+        let along = |axis: usize| {
+            let at = |t: f64| {
+                let s = s + facing[1] * t;
+                let p: P = std::array::from_fn(|i| p[i] + facing[i] * t);
+                let big = |i: i64, size: f64| {
+                    noise(child(k, 200 + i), [p[0] / size, p[1] / size, p[2] / size])
+                };
+                let lean = 13. * noise(child(k, 210), [p[0] / 150., s / 90., p[2] / 150.]);
+                match axis {
+                    2 => s + 0.75 * big(6, 21.) + 0.2 * big(7, 3.1),
+                    0 => {
+                        p[0] * self.across[0][0]
+                            + p[2] * self.across[0][1]
+                            + lean
+                            + 1.5 * big(0, 17.)
+                            + 0.34 * big(1, 3.4)
+                    }
+                    _ => {
+                        p[0] * self.across[1][0] + p[2] * self.across[1][1] - 0.8 * lean
+                            + 1.5 * big(3, 19.)
+                            + 0.34 * big(4, 3.9)
+                    }
+                }
+            };
+            (at(0.4) - at(-0.4)).abs() / 0.8
+        };
         let own = [self.piece(0, q), self.piece(1, q), self.piece(2, q)];
         let u = (self.layer)(s).1;
         let sum = own[0].off + own[1].off + own[2].off;
@@ -480,7 +501,9 @@ impl Breaks<'_> {
             for axis in 0..3 {
                 let (down, up) = (q[axis] - o.lo[axis], o.hi[axis] - q[axis]);
                 let to = down.min(up);
-                slit = slit.min(to + hidden[axis]);
+                if to < slit && o.open > fine * 0.3 && to < o.open + d.abs() / 14. {
+                    slit = slit.min(to + 4. * rise(along(axis), 0.6, 0.85))
+                }
                 if to < gap {
                     next = gap;
                     gap = to
@@ -546,14 +569,17 @@ impl Breaks<'_> {
         // edges, larger ones where the rock is sound.
         // Some slabs split clean and others tore.
         let torn = 0.25 + 1.1 * draw(own[1].id, 11) * draw(own[1].id, 12);
+        // Most of a face is one plane. Only here and there a piece is off.
+        let chip = |v: f64| v - v.clamp(-0.27, 0.27);
         if d.abs() < 0.6 {
             let q = [p[0], s * 1.25, p[2]];
             d -= g
-                * (4.2 * facet(child(k, 70), q, 1.3) + 1.9 * facet(child(k, 71), q, 0.41))
+                * (5. * chip(facet(child(k, 70), q, 1.3))
+                    + 2.6 * chip(facet(child(k, 71), q, 0.41)))
                 * (0.3 + 0.5 * weak)
                 * torn;
             if fine < 0.03 {
-                d -= g * 0.8 * facet(child(k, 72), q, 0.13);
+                d -= g * chip(facet(child(k, 72), q, 0.13));
             }
         }
         // Shell-shaped scars where flakes left: flat inside, a sharp rim.
@@ -670,7 +696,7 @@ impl Cliff {
             key,
             height_m,
             units,
-            dip: [0.05 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)],
+            dip: [0.14 * (draw(key, 5) - 0.5), 0.03 * draw(key, 6)],
             across,
             rest,
             debris_m,
@@ -699,7 +725,7 @@ impl Cliff {
             .map(|c| {
                 let s = cliff.level([c[0], c[2], 0.]);
                 let n = cliff.unit_at(s);
-                cliff.front(c[0], c[2], cliff.out(n, s)).0
+                cliff.front(c[0], c[2], cliff.out(n, s, c[0])).0
             })
             .collect();
         for (c, z) in cliff.chutes.iter_mut().zip(feet) {
@@ -710,17 +736,23 @@ impl Cliff {
     /// Height within the pile of beds, which are tilted and gently warped.
     fn level(&self, p: P) -> f64 {
         p[1] - p[0] * self.dip[0] - p[2] * self.dip[1]
-            + 1.6 * noise(child(self.key, 7), [p[0] / 210., 0.5, p[2] / 210.])
+            + 3.2 * noise(child(self.key, 7), [p[0] / 210., 0.5, p[2] / 210.])
+            + 0.7 * noise(child(self.key, 6), [p[0] / 47., 0.5, p[2] / 47.])
     }
     pub fn unit_at(&self, s: f64) -> usize {
         self.units
             .partition_point(|u| u.top <= s)
             .min(self.units.len() - 1)
     }
-    /// How far a layer's face stands out at level `s`.
-    fn out(&self, n: usize, s: f64) -> f64 {
+    /// How far a layer's face stands out at level `s` and at `x` along the wall.
+    /// Each layer has worn back by its own amount in each place, so ledges
+    /// begin, end and turn into roofs along the wall.
+    fn out(&self, n: usize, s: f64, x: f64) -> f64 {
         let u = &self.units[n];
-        u.reach + (u.top.min(self.height_m) - s.min(self.height_m)).max(0.) * u.lean
+        let most = (0.55 * (u.top - u.base)).min(5.);
+        u.reach
+            + (u.top.min(self.height_m) - s.min(self.height_m)).max(0.) * u.lean
+            + most * noise(child(u.key, 74), [x / 52., 0.5, 0.5])
     }
     /// Where the wall stands at `x` along it and height `y`, and its two
     /// nearest flat-sided corners.
@@ -772,8 +804,8 @@ impl Cliff {
         let k = self.key;
         let u = &self.units[n];
         let lean = u.lean;
-        let out = self.out(n, s);
         let x = p[0];
+        let out = self.out(n, s, x);
         let (mut face, blocks) = self.front(x, p[1], out);
         // Master cracks run through every layer and widen into chimneys.
         let along = x + 0.35 * p[2] + 5. * noise(child(k, 15), [x / 70., p[1] / 95., 0.]);
@@ -803,14 +835,14 @@ impl Cliff {
             if s - top > -big + 4. {
                 break;
             }
-            beside(s - top, self.out(m, top) - out)
+            beside(s - top, self.out(m, top, x) - out)
         }
         for m in n + 1..self.units.len() {
             let base = self.units[m].base;
             if base - s > -big + 4. {
                 break;
             }
-            beside(base - s, self.out(m, base) - out)
+            beside(base - s, self.out(m, base, x) - out)
         }
         (big, room)
     }
