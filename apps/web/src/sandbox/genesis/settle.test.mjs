@@ -79,6 +79,11 @@ test('species numbers in plant records never move', () => {
       'moss',
       'reindeerlichen',
       'dwarfwillow',
+      'kapok',
+      'wormwood',
+      'dogrose',
+      'ginger',
+      'taro',
     ],
   )
 })
@@ -149,6 +154,23 @@ test('warmth and water decide what can grow', () => {
   for (const k of [235, 260, 282, 300])
     for (const room of ['tall', 'low', 'wet'])
       for (const id of ['lantern', 'methanereed']) assert.ok(!names(rivals(site(k, 0.5), room)).has(id))
+})
+
+test('each climate has trees and small plants of its own', () => {
+  const most = (kelvin, moist, room, shade = 0) =>
+    rivals(site(kelvin, moist, { shade, rock: 0.05 }), room)
+      .filter((r) => room === 'tall' || !natives[r.species].tree)
+      .slice(0, 6)
+      .map((r) => natives[r.species].id)
+  // From the last trees in the cold, over taiga and mixed woods, to rainforest
+  assert.deepEqual(most(271, 0.4, 'tall'), ['larch'])
+  assert.ok(most(281, 0.6, 'tall').includes('spruce') && !most(281, 0.6, 'tall').includes('oak'))
+  assert.ok(['oak', 'maple', 'aspen'].every((id) => most(290, 0.5, 'tall').includes(id)))
+  assert.ok(['kapok', 'palm'].every((id) => most(304, 0.7, 'tall').includes(id)))
+  // Tundra, cold steppe, the floor of a rainforest
+  assert.ok(most(268, 0.4, 'low').every((id) => natives.find((n) => n.id === id).genome.height_m < 0.2))
+  assert.equal(most(284, 0.15, 'low')[0], 'wormwood')
+  assert.deepEqual(new Set(most(303, 0.75, 'low', 0.8).slice(0, 2)), new Set(['ginger', 'taro']))
 })
 
 test('kinds grow in patches, and the same place always has the same one', () => {

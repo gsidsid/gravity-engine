@@ -20,6 +20,7 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
+import {takeTurns} from './compile'
 import {askForCopies} from './rehearse'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
@@ -103,6 +104,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true
+ takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
  scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
