@@ -5,7 +5,7 @@ import { transfer, type Relief } from './relief'
 import { surveyFace, type Elevation } from './fenestration'
 import type { Flux, Site } from './irradiance'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
-import { PortFinish } from './finish'
+import { plainFacades, PortFinish } from './finish'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -739,8 +739,8 @@ export class Works {
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
     if (this.relief) transfer(mesh, this.relief)
+    const tags = mesh.getVerticesData('uv')!
     if (this.uniforms.length || this.smallEquipment) {
-      const tags = mesh.getVerticesData('uv')!
       if (this.smallEquipment)
         for (let i = 0; i < tags.length; i += 2)
           if (tags[i] < 0) {
@@ -760,6 +760,7 @@ export class Works {
     const secondary = mesh.getVerticesData('uv2')!
     let panel: Float32Array | undefined
     let optical = 0
+    let plain = this.faces.length > 0 && !pavement && !this.relief
     for (let i = 0; i < paint.length; i += 4) {
       const q = (i / 4) * 3
       const x = local[q],
@@ -769,6 +770,9 @@ export class Works {
         (0.56 + 0.44 * paint[i + 3]) * (pavement ? 1 : 0.78 + 0.22 * Math.min(1, Math.max(0, y / 4.77)))
       for (let j = 0; j < 3; j++) paint[i + j] *= light
       paint[i + 3] = 1
+      // Ordinary sheet UVs are nonnegative, bare metal uses -1. Lower
+      // values tag moving equipment, crew, vehicles or custom pavement.
+      if (plain && tags[i / 2 + 1] < -1) plain = false
       const stock = secondary[i / 2 + 1]
       if (stock === 75) {
         optical++
@@ -784,6 +788,8 @@ export class Works {
       secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
     }
     if (this.faces.length && !pavement) {
+      // A preexisting panel carries special stock, never plain glazing.
+      if (plain && !panel) plainFacades.add(mesh)
       panel ??= new Float32Array(paint.length)
       for (const { at, id, p, normal } of this.faces) {
         const side = dot(cross(sub(p[1], p[0]), sub(p[0], p[3])), normal) < 0 ? -1 : 1

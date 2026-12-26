@@ -27,11 +27,22 @@ import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { halls, storage } from './layout'
 
+// Only the builder can certify an entire facade. Unknown meshes, clones
+// and mixed batches keep the full set of finishing and animation paths.
+export const plainFacades = new WeakSet<AbstractMesh>()
+const coordinates = String.raw`
+  varying vec3 siteP, siteN;
+  #ifndef PLAIN_FACADE
+    varying vec3 componentP;
+  #endif
+`
+const fittings = (code: string) => `\n#ifndef PLAIN_FACADE\n${code}\n#endif\n`
+
 // Object-space lighting keeps the reflection capture and camera-relative
 // scene in agreement. The site still uses Babylon's light loop, sun PCF,
 // fog, relief normal and standard texture pipeline.
 const functions = String.raw`
-  varying vec3 siteP, siteN, componentP;
+  ${coordinates}
   #ifdef MOTOR_TRACTION
     varying vec2 motorLights;
   #endif
@@ -155,7 +166,7 @@ const metal = String.raw`
   color.rgb+=vault*(.177*fresnel)+horizon*(.012+polished*(.129+.69*fresnel));
   float rim=pow(max(0.,facing),2.6);
   color.rgb+=vec3(.064,.071,.079)*rim*clamp(1.27-stain,.0,1.);
-  #ifdef DIFFUSE
+  #if defined(DIFFUSE) && !defined(PLAIN_FACADE)
     // The small field equipment and suits use component-space coordinates,
     // so the coating stays attached under motion, local turns and seeks.
     if(vDiffuseUV.y< -1.76 && vDiffuseUV.y> -3.45){
@@ -313,7 +324,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, PLAIN_FACADE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -352,14 +363,16 @@ export class PortFinish extends MaterialPluginBase {
         (t) => t.name === routeMapName && Array.isArray(t.metadata?.districts),
       )
     }
+    const motor = mesh.isVerticesDataPresent('motorPhase')
     Object.assign(defines, {
+      PLAIN_FACADE: !this.surfaces && this.name === 'PortMetal' && !motor && plainFacades.has(mesh),
       LUMEN: !!this.surfaces,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
       PORT_STYLE: this.style,
-      MOTOR_TRACTION: mesh.isVerticesDataPresent('motorPhase'),
+      MOTOR_TRACTION: motor,
     })
   }
   override getSamplers(samplers: string[]) {
@@ -448,7 +461,7 @@ export class PortFinish extends MaterialPluginBase {
     if (stage === 'vertex')
       return {
         CUSTOM_VERTEX_DEFINITIONS: (this.surfaces ? portVertex.definitions : '') + String.raw`
-          varying vec3 siteP,siteN,componentP;
+          ${coordinates}
           #ifdef PORT_FACE
             attribute vec4 portFace;
             varying vec4 fitted;
@@ -465,7 +478,7 @@ export class PortFinish extends MaterialPluginBase {
         CUSTOM_VERTEX_UPDATE_POSITION:
           rotateDrive +
           String.raw`
-          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL)
+          #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && !defined(PLAIN_FACADE)
           if(uv.y < -1.87 && uv.y > -3.45){
             float phase=world3.x*.751+world3.z*.523;
             float scan=sin(phase+.987*portTime);
@@ -489,7 +502,9 @@ export class PortFinish extends MaterialPluginBase {
           #endif
         `,
         CUSTOM_VERTEX_MAIN_END: String.raw`
-      componentP=position;
+      #ifndef PLAIN_FACADE
+        componentP=position;
+      #endif
       #ifdef PORT_FACE
         fitted=portFace;
         installedUp=normalize(finalWorld[1].xyz);
@@ -543,10 +558,10 @@ export class PortFinish extends MaterialPluginBase {
           : this.name === 'PortStreet'
             ? street + (site ? '' : access + yardDeposit)
             : chamber(site?.name) + metal +
-              (site ? '' : rangeSpill + resurfacing) +
+              (site ? '' : rangeSpill + fittings(resurfacing)) +
               (site?.roof ?? roofDeposit) +
               (site?.wash ?? '') +
-              fittedGlass + finishedStock + vehicleFinish) +
+              fittedGlass + fittings(finishedStock + vehicleFinish)) +
         (regional ? feeder : '') +
         lightField(site) + illuminate + (site ? lockLight : '') +
         (deck || site ? '' : movingSpill),
