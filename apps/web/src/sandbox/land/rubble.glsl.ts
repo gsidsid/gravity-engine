@@ -1,4 +1,5 @@
 import { lighting, air } from './atmosphere.ts'
+import { palette } from './palette.ts'
 
 const stoneOf = `
 attribute vec3 position,normal;
@@ -40,7 +41,7 @@ varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
-varying vec2 rest;
+varying vec4 rest;
 void main(){
   Stone s=read();
   vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
@@ -51,21 +52,21 @@ void main(){
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
   along=turned(s.turn,a);across=turned(s.turn,b);
   side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
-  // Height over the ground in widths, and snow on the land around.
-  rest=vec2(dot(p-s.foot,s.up)/s.name.w,s.air.x);
+  // Height over the ground in widths, snow around, the width, water around.
+  rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
   seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
   illuminate(p,s.air.zw);
   gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
 }
 `,
-  fragmentSource: `${air}
+  fragmentSource: `${air}${palette}
 uniform sampler2D cover,grit;
 uniform float extent;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
-varying vec2 rest;
+varying vec4 rest;
 void main(){
   float range=length(seenFrom);
   vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
@@ -74,6 +75,13 @@ void main(){
   vec2 lean=(fine.rg-.5)*.9+(coarse.rg-.5)*1.1;
   n=normalize(n+along*lean.x+across*lean.y);
   float relief=.55*fine.b+.45*coarse.b;
+
+  // Earth of the place: washed against the foot, dry dust on top and in pits.
+  float dry=sat(1.3-1.6*rest.w);
+  vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.9+.2*relief);
+  float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
+  float dust=.42*dry*smoothstep(.25,.95,round.y)*(1.15-.7*relief)+.16*dry;
+  tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
