@@ -31,6 +31,7 @@ import {
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
+import { deposits } from './matter'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
@@ -868,9 +869,11 @@ export class Pipeline {
     effect.setFloat4('airMass', ...frame.haze)
     const { airborne: loft } = frame,
       [wx, , wz] = frame.weather.wind,
-      gale = Math.hypot(wx, wz)
+      gale = Math.hypot(wx, wz),
+      // Snow drifts only where some lies. Sand comes from far away.
+      stock = loft.loose !== deposits.snow || frame.weather.snowDepth > 0.005
     effect.setMatrix('toSite', this.toSite)
-    effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 ? loft.drift * loft.amount : 0, gale)
+    effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 && stock ? loft.drift * loft.amount : 0, gale)
     effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
     effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
     effect.setFloat('view', this.view)

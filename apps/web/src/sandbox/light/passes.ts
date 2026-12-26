@@ -347,9 +347,10 @@ vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
   float px=d*.0012/max(.03,abs(rise)/max(d,.01));
   float gust=smoothed(vec2(a*.017,c*.031)+3.)*.6+smoothed(vec2(a*.05,c*.11)+8.)*.4;
   float fine=smoothed(vec2(a*.32,c*2.6)),wide=smoothed(vec2(a*.09,c*.62)+5.);
-  float thread=mix(.5,fine,1.-smoothstep(.1,.5,px))*.45+wide*.55;
-  float dense=smoothstep(.36,.7,thread)*smoothstep(.3,.65,gust)+.10;
-  float lost=1.-exp(-path*sweep.z*.55*dense);
+  float thread=mix(.5,fine,1.-smoothstep(.1,.5,px))*.28+wide*.42+smoothed(vec2(a*.03,c*.21)+13.)*.3;
+  // Each streamer fades out to both sides, and the sheet never quite ends.
+  float dense=smoothstep(.22,.86,thread);dense=dense*dense*(.35+1.3*smoothstep(.25,.75,gust))+.06;
+  float lost=1.-exp(-path*sweep.z*.5*dense);
   float toward=max(0.,dot(normalize(P-eye),sunward));
   vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
   return mix(light,glow,lost);
