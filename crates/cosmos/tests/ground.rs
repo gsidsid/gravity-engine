@@ -73,12 +73,54 @@ fn other_star_systems_get_ground_too() {
         for body in &made.bodies {
             if matches!(body.climate, Climate::Airless | Climate::Thin) {
                 let built = made.ground(body).and_then(|d| d.build());
-                built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                let planet = built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                let top = 0.7 * planet.definition().relief_m;
+                let pressed = around(60)
+                    .filter(|up| planet.surface(*up).unwrap().height_m > top)
+                    .count();
+                assert!(pressed < 18, "{seed} {}: {pressed} of 60", body.name);
                 done += 1;
             }
         }
     }
     assert!(done > 40, "{done}");
+}
+
+#[test]
+fn dunes_lie_on_the_land_and_do_not_lift_it() {
+    let made = sol();
+    let mars = planet(&made, "Mars").definition().clone();
+    let mut bare = mars.clone();
+    bare.landform.as_mut().unwrap().dunes = None;
+    let (mars, bare) = (mars.build().unwrap(), bare.build().unwrap());
+    let mut all = vec![];
+    for up in around(4000) {
+        let s = mars.surface(up).unwrap();
+        if s.soil.sand > 0.1 {
+            all.push(s.height_m - bare.surface(up).unwrap().height_m);
+        }
+    }
+    all.sort_by(f64::total_cmp);
+    let at = |part: f64| all[(part * all.len() as f64) as usize];
+    println!(
+        "{} places, {:.0} {:.0} {:.0} m",
+        all.len(),
+        at(0.02),
+        at(0.5),
+        at(0.98)
+    );
+    assert!(all.len() > 50 && at(0.02) > -120. && at(0.98) < 250.);
+}
+
+#[test]
+fn a_very_small_scale_works() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    set.scale.bodies = 0.003;
+    let made = set.make().unwrap();
+    for name in ["Moon", "Europa", "Mercury"] {
+        planet(&made, name);
+    }
 }
 
 #[test]
@@ -124,7 +166,35 @@ fn a_moon_is_all_craters_and_has_room_to_land() {
     assert!(share(0.087) > 0.35 && share(0.577) > 0.94);
     // Io makes new ground faster than craters fall.
     let io = planet(&made, "Io").definition().landform.unwrap();
-    assert!(io.impacts.is_none() && io.volcanoes.is_some());
+    assert!(io.impacts.unwrap().share == 0. && io.volcanoes.is_some());
+}
+
+/// Lava plains are dark, level and younger than the highlands around them.
+#[test]
+fn the_moon_has_dark_plains_among_worn_highlands() {
+    let made = sol();
+    let moon = planet(&made, "Moon");
+    let (mut plains, mut lands, mut bright) = (vec![], vec![], 0);
+    for up in around(3000) {
+        let s = moon.surface(up).unwrap();
+        let steep = slope(&moon, up, s, 16.).atan().to_degrees();
+        if s.soil.pale < 0.3 {
+            plains.push(steep);
+        } else {
+            lands.push(steep);
+        }
+        bright += usize::from(s.soil.pale > 0.7);
+    }
+    let middle = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let share = plains.len() as f64 / 3000.;
+    let (low, high) = (middle(&mut plains), middle(&mut lands));
+    println!("plains {share:.2}, slopes {low:.1}° and {high:.1}°, {bright} in rays");
+    assert!((0.1..0.3).contains(&share) && bright > 3);
+    // Measured over 17 m: 2.0° and 7.5° (Rosenburg and others, 2011).
+    assert!((1. ..4.).contains(&low) && (4. ..11.).contains(&high));
 }
 
 #[test]
@@ -144,6 +214,20 @@ fn mars_is_dry_dusty_and_neither_white_nor_green() {
         dusty += usize::from(s.biome == Biome::Dune);
     }
     assert!(dusty > 900, "{dusty}");
+    // Ice lies on both poles and nowhere else, and it is not a step.
+    for z in [-1., 1.] {
+        let soil = mars.surface(Vec3::new(0., 0., z)).unwrap().soil;
+        assert!(soil.pale > 0.85 && soil.iron < 0.1, "{soil:?}");
+        let mut last = None;
+        for i in 0..40_000 {
+            let a = f64::from(i) * 1e-5;
+            let s = mars.surface(Vec3::new(a.sin(), 0., z * a.cos())).unwrap();
+            let rise = last.map_or(0., |h: f64| (s.height_m - h).abs());
+            assert!(rise < 12., "{rise} m in 5 m at {i}");
+            last = Some(s.height_m);
+        }
+    }
+    assert!(mars.surface(Vec3::x()).unwrap().soil.iron > 0.7);
     // The air at the ground is that of the body, not that of the lowest pit.
     let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
     let mean = around(400)
@@ -194,4 +278,45 @@ fn thin_air_is_in_balance() {
     };
     let share = at(12_000.) / ground.density_kg_m3;
     assert!((0.28..0.42).contains(&share), "{share}");
+}
+
+#[test]
+fn a_cap_of_any_width_ends_without_a_cliff() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mut spec = made.ground(body).unwrap();
+    for cap in [0.5, 0.7, 0.957] {
+        let land = spec.landform.as_mut().unwrap();
+        // Gullies have rare steps of their own, on worlds without caps too.
+        land.erosion = 0.;
+        land.impacts.as_mut().unwrap().history.as_mut().unwrap().cap = cap;
+        let planet = spec.clone().build().unwrap();
+        let mut memo = Memo::default();
+        // From one pole to the other along some meridians, two metres apart at
+        // the places where the height changes most.
+        for lon in 0..12 {
+            let (s, c) = (f64::from(lon) * 0.52 + 0.1).sin_cos();
+            let mut at = |t: f64| {
+                let (z, r) = t.sin_cos();
+                let n = Vec3::new(r * c, r * s, z);
+                planet.view(n, 0., &mut memo).unwrap().height_m
+            };
+            let half = std::f64::consts::FRAC_PI_2;
+            let step = 2. * half / 600.;
+            for i in 0..600 {
+                let mut low = f64::from(i) * step - half;
+                let mut wide = step;
+                // Halve towards the steeper side.
+                for _ in 0..24 {
+                    wide *= 0.5;
+                    let [a, b, c] = [low, low + wide, low + 2. * wide].map(&mut at);
+                    if (c - b).abs() > (b - a).abs() {
+                        low += wide;
+                    }
+                }
+                let jump = (at(low + wide) - at(low)).abs();
+                assert!(jump < 0.3, "cap {cap}: {jump} m at {low}, line {lon}");
+            }
+        }
+    }
 }

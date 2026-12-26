@@ -15,6 +15,8 @@ export type Site = {
   shade: number
   /** Depth of still water, metres. Below 0 how far the ground is from it. */
   pool?: number
+  /** Share of the ground around that is marsh, 0 to 1. */
+  marsh?: number
 }
 /** `lead` is what `well` counts for when a place is settled. */
 type Rival = { species: number; well: number; lead: number }
@@ -71,7 +73,12 @@ export function rivals(at: Site, room: Room): Rival[] {
     const wades = tree && genome.wet > 0.92 ? 0.03 + 0.97 * rise(at.pool ?? -0.5, -0.35, 0) : 1
     // Leaves made for the dark scorch and dry out in the open.
     const burnt = tree ? 0 : 0.9 * rise(genome.shade, 0.7, 0.9) * (1 - rise(at.shade, 0.05, 0.5))
-    const well = ((1 - burnt) * wades * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
+    // Waterside plants of the open are overgrown too. Rain alone makes no marsh.
+    const waterside = tree ? 0 : rise(genome.wet, 0.8, 0.85) * (1 - rise(genome.shade, 0.55, 0.75))
+    const drowned = 1 - waterside * 0.97 * (1 - rise(at.marsh ?? 1, 0.15, 0.6))
+    // Large soft leaves wilt in the dry months of land that is only half wet.
+    const wilted = tree ? 0 : rise(genome.wet, 0.8, 0.95) * (1 - rise(place.moist, 0.56, 0.72))
+    const well = ((1 - burnt) * (1 - 0.98 * wilted) * wades * drowned * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
     if (well <= least) continue
     best = Math.max(best, well)
     out.push({ species, well, lead: 0 })
@@ -82,23 +89,26 @@ export function rivals(at: Site, room: Room): Rival[] {
   return list
 }
 
-/** Patches of every kind: numbers from 0 to 1 on a lattice, eased between. */
+/** Patches of a kind: numbers from 0 to 1 on a lattice, eased between. They are
+ * drawn when the kind first competes. */
 const size = 128
-const fields = new Map<number, Float32Array>()
+type Patches = { key: Key; kinds: (Float32Array | undefined)[] }
+const fields = new Map<number, Patches>()
 function patchesOf(seed: number) {
   let f = fields.get(seed)
   if (f) return f
-  f = new Float32Array(size * size * natives.length)
-  const key = child(root(seed), 97)
-  for (let s = 0, k = 0; s < natives.length; s++) {
-    const own = child(key, s)
-    for (let i = 0; i < size * size; i++) f[k++] = draw(own, i)
-  }
   // One site is planted at a time: its trees by the seed of the world, and what
   // stands between them by its own.
   if (fields.size > 1) fields.clear()
+  f = { key: child(root(seed), 97), kinds: [] }
   fields.set(seed, f)
   return f
+}
+function drawn(f: Patches, species: number) {
+  const own = child(f.key, species),
+    out = new Float32Array(size * size)
+  for (let i = 0; i < out.length; i++) out[i] = draw(own, i)
+  return (f.kinds[species] = out)
 }
 /** Where a point lies between four places of the lattice. All kinds use the same. */
 type Spot = { a: number; b: number; c: number; d: number; u: number; v: number }
@@ -118,9 +128,9 @@ function spot(to: Spot, x: number, z: number) {
   to.u = u * (u * (3 - 2 * u))
   to.v = v * (v * (3 - 2 * v))
 }
-function patch(f: Float32Array, species: number, { a, b, c, d, u, v }: Spot) {
-  const at = species * size * size
-  return (f[at + a] * (1 - u) + f[at + b] * u) * (1 - v) + (f[at + c] * (1 - u) + f[at + d] * u) * v
+function patch(f: Patches, species: number, { a, b, c, d, u, v }: Spot) {
+  const of = f.kinds[species] ?? drawn(f, species)
+  return (of[a] * (1 - u) + of[b] * u) * (1 - v) + (of[c] * (1 - u) + of[d] * u) * v
 }
 const wide: Spot = { a: 0, b: 0, c: 0, d: 0, u: 0, v: 0 },
   near: Spot = { ...wide }
