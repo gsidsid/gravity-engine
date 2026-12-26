@@ -1,5 +1,5 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {emptySeat,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
@@ -32,8 +32,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
- let heights=new Float32Array(land?seating.rows**2:0)
- let unseated=heights.length,moved=false,closed=false,bare=tops.length,covered=false
+ let seat=emptySeat(land?seating.rows**2:0)
+ let unseated=seat.heights.length,moved=false,closed=false,bare=tops.length,covered=false
 
  function hand(){
    for(let deep=0;deep<(blind?ahead:1);deep++)hands.forEach((h,i)=>{
@@ -95,10 +95,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    else if(reply.kind==='ground'){geometry=reply.geometry;pass()}
    else if(reply.kind==='paint'){paint=reply.paint;pass()}
    else if(reply.kind==='seat'){
-     heights.set(reply.heights,reply.from*seating.rows)
+     seat.heights.set(reply.heights,reply.from*seating.rows)
+     seat.cover.set(reply.cover,12*reply.from*seating.rows)
      unseated-=reply.heights.length
      if(unseated)return
-     receive({kind:'seat',from:0,heights})
+     receive({kind:'seat',from:0,...seat})
      if(!moved)retire()
    }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
    else receive(reply)
@@ -152,7 +153,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     if(closed||missing||unseated)throw Error('A survey is still under way')
     world=chart
     moved=true;region=undefined;missing=bands
-    heights=new Float32Array(land?seating.rows**2:0);unseated=heights.length
+    seat=emptySeat(land?seating.rows**2:0);unseated=seat.heights.length
     survey(at);hand()
   },
   ask(q:SurveyRequest){

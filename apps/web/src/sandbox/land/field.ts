@@ -29,8 +29,8 @@ export type LandData = {
   place?: Place
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
-  /** Heights every `step` metres in a square around that middle, in rows. */
-  seat?: { step: number; heights: Float32Array }
+  /** Heights, and what `reading.ts` tells of the ground, every `step` metres in a square around that middle, in rows. */
+  seat?: { step: number; heights: Float32Array; cover?: Uint8Array }
 }
 
 /** Height above the water up to which bare sand is a beach and not a dune. */
@@ -266,6 +266,10 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
   }
 }
 
+/** Share of tree cover that the eight covers of a place allow. */
+export const wooded = (cover: (channel: number) => number) =>
+  clamp(0.186 * cover(0) + 1.23 * cover(1) + 0.72 * cover(2) + 0.067 * cover(4))
+
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes } = data
   const n = axis.length
@@ -283,7 +287,7 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
-  const wooded = woodland(data)
+  const share = woodland(data)
   let head = 0
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -371,16 +375,11 @@ export function grid(data: LandData) {
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
         const woods = biomes
-          ? clamp(
-              0.186 * grass[4 * k] +
-                1.23 * grass[4 * k + 1] +
-                0.72 * grass[4 * k + 2] +
-                0.067 * mineral[4 * k],
-            )
+          ? wooded((c) => biomes[8 * k + c])
           : theme === 'dune' || theme === 'badlands'
             ? 0
             : 1
-        woodland = wooded(x, z, h, up, wet, rock, woods)
+        woodland = share(x, z, h, up, wet, rock, woods)
       }
       climate[k * 4] = wet
       climate[k * 4 + 1] = rock
@@ -442,7 +441,7 @@ export function castShadows(
 // Local barycentric interpolation matches the deck solver, including the
 // upper half of a saddle cell where bilinear interpolation would float roots.
 export function triangle(
-  values: Float32Array,
+  values: Float32Array | Uint8Array,
   n: number,
   k: number,
   x: number,
