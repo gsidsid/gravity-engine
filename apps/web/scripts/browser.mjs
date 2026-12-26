@@ -69,20 +69,22 @@ export async function runBrowser(
         console.error(m.text())
       }
     })
-    await context.tracing.start({ snapshots: true, screenshots: true })
+    // Rendering a trace filmstrip of each WebGL frame is expensive. Record
+    // it on diagnostic runs only. Screenshots and errors are always kept.
+    const trace = process.env.GRAVITY_TRACE === '1'
+    if (trace) await context.tracing.start({ snapshots: true, screenshots: true })
     try {
       await callback({ page, url, start, browser, context, errors })
       if (errors.length) throw Error(JSON.stringify(errors))
     } catch (e) {
       // Saving evidence can fail too. Report that, but throw the original error.
       const note = (problem) => console.error('Evidence not saved: ' + problem.message)
-      await context.tracing.stop({ path: failureDir + '/failure.zip' }).catch(note)
+      if (trace) await context.tracing.stop({ path: failureDir + '/failure.zip' }).catch(note)
       await page.screenshot({ path: failureDir + '/failure.png' }).catch(note)
       throw e
     }
   } finally {
-    await browser?.close()
-    await server.close()
+    await Promise.all([browser?.close(), server.close()])
   }
 }
 export async function contextRecovery(page, whileLost) {
