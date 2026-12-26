@@ -3,8 +3,9 @@ import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,suppor
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,haven,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground,type Haven} from './schema.ts'
+import {attitudeOn,directionOn,reseat,vectorOn} from './stations.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
-import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
+import {add,cross,spin,angle,body,direction,dot,initialPose,local,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
@@ -120,6 +121,13 @@ function havenOf(t:Tick):Haven|null|undefined{
  }
  return nearest.haven
 }
+/** The first attitude of a flight, on any chart. */
+function worldPose(setup:Setup,s:State,landing:boolean,entry:boolean):Pose{
+ if(!setup.place)return initialPose(s,landing,entry)
+ const [vx,vy,vz]=local(s.position_m).project(surfaceVelocity(s)),r:Triple=[mag(s.position_m),0,0]
+ const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[vy,vx,-vz])},landing,entry)
+ return {...pose,attitude_xyzw:attitudeOn(setup.place,pose.attitude_xyzw)}
+}
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
@@ -134,15 +142,15 @@ function make(setup:Setup):Tick {
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
-   const up=unit([RADIUS,east,-south])
+   const up=directionOn(setup.place,east,south)
    const survey={...craft.state,position_m:scale(up,RADIUS+3400)}
    const datum=atmosphere(setup,survey,up,0,0).ground_m??0
    const position_m=scale(up,RADIUS+datum+height)
-   const velocity_m_s=add(cross([0,0,spin],position_m),[vy,vx,-vz])
+   const velocity_m_s=add(cross([0,0,spin],position_m),vectorOn(setup.place,[vx,vy,vz]))
    craft=solve(setup,{...craft.state,position_m,velocity_m_s})
  }
  const systems=setup.vehicle?installed(setup.vehicle,!!world||land,!!arrival||land||setup.mission==='ocean'||setup.mission==='forest'||setup.mission==='dustport'):undefined
- const pose=systems?.active?horizonPose(craft.state):initialPose(craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
+ const pose=systems?.active?horizonPose(craft.state):worldPose(setup,craft.state,!!arrival||MISSIONS[setup.mission].aim==='radial-out',entry||!!world)
  const kit=systems&&setup.vehicle?support(setup.vehicle,pose,systems):undefined
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
@@ -283,7 +291,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  let systems=t.systems
  let actuators:Nozzles|undefined
  let mainImpulse=0
- const {setup,craft,pose,station}=t
+ const {craft,pose,station}=t
+ let setup=t.setup
  const fit=equipment(setup.vehicle)
  const {mainN,liftN,trimN,trimExhaust}=fit.engines
  if(t.hardware?.failed||t.air?.landed||t.air?.crashed||t.air?.failed||craft.impact)return t
@@ -297,6 +306,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const frame=airframeOf(setup.hull)
  do{
   const previous=turn,initial=next.state,reading=air
+  setup=reseat(setup,initial,next.altitude_m)
   q.throttle=command.throttle*(parts?.thrust_fraction??1)
   q.axes=command.axes
   q.assist=command.assist

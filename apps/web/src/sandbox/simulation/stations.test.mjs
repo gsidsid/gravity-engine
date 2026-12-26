@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { body, initialPose, local, mag, scale, sub } from './frames.ts'
+import { RADIUS } from './schema.ts'
+import { attitudeOn, directionOn, nearestStation, offsetOn, reseat, seatOf, vectorOn } from './stations.ts'
+
+const near = (a, b, e = 1e-6) => assert.ok(mag(sub(a, b)) < e, `${a} is not ${b}`)
+const places = [[0, 0], [-73_090_000, -91_280_000], [33_500_000, 179_990_000], [89_999_000, 12_000_000]]
+
+test('every place on the planet is close to a station of the grid', () => {
+  for (let i = 0; i < 4000; i++) {
+    const z = 1 - (2 * (i + 0.5)) / 4000,
+      a = i * 2.399963
+    const d = [Math.sqrt(1 - z * z) * Math.cos(a), Math.sqrt(1 - z * z) * Math.sin(a), z]
+    const place = nearestStation(d)
+    assert.ok(Math.abs(place[0]) <= 90e6 && Math.abs(place[1]) <= 180e6 && place.every(Number.isInteger))
+    const away = Math.hypot(...offsetOn(place, { position_m: scale(d, RADIUS), time_s: 0 }))
+    assert.ok(away < 7200, `${place} is ${away} m away`)
+    assert.deepEqual(nearestStation(seatOf(place).up), place)
+  }
+})
+
+test('a chart gives back the place that it was asked for, on a planet that turns', () => {
+  for (const place of places) {
+    const d = directionOn(place, 5200, -7100)
+    assert.ok(Math.hypot(...sub([...offsetOn(place, { position_m: scale(d, 6.4e6), time_s: 0 }), 0], [5200, -7100, 0])) < 1e-5)
+  }
+  const still = offsetOn([33_500_000, 0], { position_m: [6e6, 1000, 3.9e6], time_s: 0 })
+  const c = Math.cos(7.292115e-5 * 900),
+    s = Math.sin(7.292115e-5 * 900)
+  const later = offsetOn([33_500_000, 0], { position_m: [6e6 * c - 1000 * s, 6e6 * s + 1000 * c, 3.9e6], time_s: 900 })
+  assert.ok(Math.hypot(still[0] - later[0], still[1] - later[1]) < 1e-5)
+})
+
+test('an attitude keeps its heading and tilt at another station', () => {
+  const state = { position_m: [6.4e6, 0, 0], velocity_m_s: [-6, 500, 30], time_s: 0, fuel_kg: 1 }
+  const pose = initialPose(state, false, true)
+  for (const place of places) {
+    const there = { ...pose, attitude_xyzw: attitudeOn(place, pose.attitude_xyzw) }
+    const h = local([1, 0, 0]),
+      flat = h.project(body(pose).nose)
+    near(body(there).nose, vectorOn(place, flat))
+    near(body(there).roof, vectorOn(place, h.project(body(pose).roof)))
+  }
+})
+
+test('a flight changes its chart once it is far, and comes back to its port', () => {
+  const setup = { mission: 'spaceport', pod: 'survey', fuel: 1 }
+  const at = (east) => ({ position_m: scale(directionOn(undefined, east, 0), RADIUS + 500), velocity_m_s: [0, 0, 0], time_s: 0 })
+  assert.equal(reseat(setup, at(13000), 500), setup)
+  const away = reseat(setup, at(15000), 500)
+  assert.ok(away.place)
+  assert.equal(reseat(away, at(15500), 500), away)
+  assert.equal(reseat(away, at(9000), 500).place, undefined)
+  assert.equal(reseat(setup, at(90000), 60000), setup)
+  assert.equal(reseat({ mission: 'station' }, at(90000), 500).place, undefined)
+})

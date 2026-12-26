@@ -52,7 +52,7 @@ impl World {
         if east.abs().max(south.abs()) >= CELL_M * f64::from(HALF) {
             return None;
         }
-        let up = Vec3::new(self.planet.definition().radius_m, east, -south);
+        let up = self.on_planet(Vec3::new(self.planet.definition().radius_m, east, -south));
         let ground = self.support(up, 0.).ok()?;
         Some(Spot {
             height: ground.height,

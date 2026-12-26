@@ -1,5 +1,6 @@
 import {apronDatum,selectedStand} from '../berths/operations.ts'
 import {worldFor} from './worlds.ts'
+import {offsetOn,seatOf} from './stations.ts'
 import { RADIUS, type Knot, type State, type NodeSpec, type Tick, type Track, type Triple, type Reply } from './schema.ts'
 import { add, body, clamp, cross, dot, local, mag, scale, spin, sub, surfaceVelocity, unit, zero } from './frames.ts'
 
@@ -19,7 +20,7 @@ export type Anchor = {kind:Track['kind']; state:State}
 export const anchorFor=(t:Tick):Anchor=>({kind:reference(t),state:t.craft.state})
 export function relativeFrame(start:Tick,anchor:Anchor=anchorFor(start)){
  const {kind,state:s}=anchor
- const ground=start.setup.mission==='landing'||worldFor(start.setup)?spinZ([1,0,0],spin*s.time_s):unit(s.position_m)
+ const ground=start.setup.mission==='landing'||worldFor(start.setup)?spinZ(seatOf(start.setup.place).up,spin*s.time_s):unit(s.position_m)
  function basis(t:Tick){
   if(kind==='station')return local(t.station.state.position_m)
   if(kind==='surface')return local(spinZ(ground,spin*(elapsed(t)-s.time_s)))
@@ -30,7 +31,8 @@ export function relativeFrame(start:Tick,anchor:Anchor=anchorFor(start)){
    if(kind==='surface'){
      const [x,,z]=plane.project(r)
      if(t.air?.environment&&worldFor(t.setup)){
-       const [east,south]=t.air.environment.offset_m
+       // A trial may change to another chart on its way. Its track stays on one.
+       const [east,south]=t.setup.place===start.setup.place?t.air.environment.offset_m:offsetOn(start.setup.place,t.craft.state)
        return [east,t.craft.altitude_m,south]
      }
      return [x,t.craft.altitude_m,z]
