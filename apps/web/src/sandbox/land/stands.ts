@@ -206,6 +206,8 @@ export function* stands(
   const materials: ShaderMaterial[] = []
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
+  /** Shapes that carry snow but do not bend with the airflow. */
+  const dusted: ShaderMaterial[] = []
   const turf =
     lawned(scene, climate, data.theme)
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
@@ -236,7 +238,8 @@ export function* stands(
     const plain = pipelineOf(scene) ? lit(drawn) : drawn
     const own = index === 0 && hire
     const airy = !own && (index >= 9 || !!traits)
-    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : plain
+    const snowed = index > 0 && !!pipelineOf(scene)
+    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
@@ -245,12 +248,13 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
     if (airy) windy.push(mat)
+    if (snowed) dusted.push(mat)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
     mat
@@ -709,6 +713,7 @@ export function* stands(
         wild.update(x, y, z, lens.getDirection(ahead), cone)
       }
       for (const mat of windy) airflowOf(scene).bind(mat)
+      for (const mat of dusted) canopyOf(scene).bind(mat)
       for (const mat of laden) {
         canopyOf(scene).bind(mat)
         airflowOf(scene).bind(mat)
