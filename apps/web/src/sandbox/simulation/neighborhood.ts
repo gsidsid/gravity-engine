@@ -1,3 +1,4 @@
+import {apronDatum,selectedStand} from '../berths/operations.ts'
 import {worldFor} from './worlds.ts'
 import { RADIUS, type Knot, type State, type NodeSpec, type Tick, type Track, type Triple, type Reply } from './schema.ts'
 import { add, body, clamp, cross, dot, local, mag, scale, spin, sub, surfaceVelocity, unit, zero } from './frames.ts'
@@ -92,7 +93,7 @@ export function neighborhood(start:Tick,spec:NodeSpec,revision:number,advance:St
  const at=spec.at??now+spec.delay
  const late=at<now-1e-6
  const ignition=clamp(at,now,now+span)
- const knot=(t:Tick):Knot=>({p:frame.position(t),time:elapsed(t)})
+ const knot=(t:Tick):Knot=>({p:frame.position(t),v:frame.velocity(t),time:elapsed(t)})
  const coast=[knot(start)],initial=frame.kind==='surface'?undefined:body(start.pose).nose
  const stride=span/(frame.kind==='station'?64:40)
  function trace(from:Tick,to:number,out:Knot[],nose:Triple|undefined=initial){
@@ -127,7 +128,10 @@ export function neighborhood(start:Tick,spec:NodeSpec,revision:number,advance:St
    track.closest=nearest(planned.length>1?[...prefix,...planned]:coast)
  }else if(frame.kind==='surface'){
    if(start.setup.mission==='landing')track.target=zero
-   else if(worldFor(start.setup)?.port)track.target=[0,180,0]
+   else if(worldFor(start.setup)?.port){
+     const stand=selectedStand(start.setup)
+     track.target=[stand?.x??0,apronDatum+(stand?.deck??0),stand?.z??0]
+   }
  }
  if(stopped(finish))track.end=finish.air?.landed?'contact':'failure'
  return {kind:'forecast',revision,track,craft:thrust.craft,range:thrust.range,

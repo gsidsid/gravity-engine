@@ -142,7 +142,7 @@ pub fn control() -> (Control, Orders) {
 }
 impl Control {
     /// Gives these entities of the sky a region of their own and returns its name. It
-    /// fails, and changes nothing, while one of them is in contact.
+    /// fails, and changes nothing, while one of them touches a craft that would stay.
     pub async fn split(&self, ids: Vec<u64>) -> Result<String> {
         let (tx, rx) = oneshot::channel();
         self.0
@@ -304,7 +304,9 @@ impl<A: Adapter> Hub<A> {
         ids.dedup();
         let sky = self.sky();
         let view = sky.view.borrow().clone();
-        view.state.may_depart(&ids).map_err(anyhow::Error::msg)?;
+        view.state
+            .may_depart(&ids, false)
+            .map_err(anyhow::Error::msg)?;
         let model = view.state.model.region(view.state.now, &ids);
         let world = Domain::new(
             view.state.now,
@@ -406,6 +408,15 @@ pub(super) async fn opening<M: Model>(journal: &Journal<M>, lag_us: i64) -> Resu
         rate: 1.,
     })
 }
+/// Lets the sky go first when there are more regions than processors. On Linux this is
+/// about the calling thread alone, and no rights are needed to ask for less. Elsewhere it
+/// would slow the whole server, so all threads stay equal there.
+fn step_back() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = rustix::process::nice(5) {
+        tracing::warn!("a region runs with the priority of the sky: {error}");
+    }
+}
 /// Runs the writer of one region on a thread of its own.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn<M: Model>(
@@ -422,6 +433,9 @@ pub(super) fn spawn<M: Model>(
     Ok(std::thread::Builder::new()
         .name("gravity-writer".into())
         .spawn(move || {
+            if !post.sky {
+                step_back();
+            }
             // Pilots learn that the writer ended when the last sender is gone. Log the
             // cause first, because the process may not live long after that.
             let last = publish.clone();

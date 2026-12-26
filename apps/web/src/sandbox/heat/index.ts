@@ -30,7 +30,11 @@ export function createHeat(scene: Scene, root: TransformNode) {
   registerReveal(root, coating.material)
   const hardware = entryShield().upload('Kestrel • ablative shield', root, scene, coating.material)
   const stream = new TransformNode('Kestrel • entry wind frame', scene)
-  stream.parent = root
+  // The vessel's exterior is culled at the pilot eyepoint. Keep the
+  // existing shock geometry alive there, with the same motion and phase.
+  const mount = new TransformNode('Entry • body pose', scene)
+  mount.rotationQuaternion = Quaternion.Identity()
+  stream.parent = mount
   const orientation = Quaternion.Identity()
   stream.rotationQuaternion = orientation
   const plasma = flow(scene, stream)
@@ -50,6 +54,7 @@ export function createHeat(scene: Scene, root: TransformNode) {
     shield: number,
     failed: boolean,
     velocity: Vector3,
+    cockpit = 0,
   ) {
     const power = fraction(heat),
       remaining = fraction(shield)
@@ -57,7 +62,9 @@ export function createHeat(scene: Scene, root: TransformNode) {
     hardware.setEnabled(remaining > 0)
     if (remaining > 0) coating.update(power, Number.isFinite(skinK) ? skinK : 0, remaining, failed)
     if (power > 0 || failed) {
-      root.computeWorldMatrix(true).invertToRef(inverse)
+      const body = root.computeWorldMatrix(true)
+      body.decompose(mount.scaling, mount.rotationQuaternion!, mount.position)
+      body.invertToRef(inverse)
       Vector3.TransformNormalToRef(velocity, inverse, wind)
       const len = wind.length()
       if (Number.isFinite(len) && len > 1e-8) wind.scaleInPlace(1 / len)
@@ -73,7 +80,8 @@ export function createHeat(scene: Scene, root: TransformNode) {
       wind.scaleToRef(fore + 0.49 - 1.571 * length, stream.position)
     }
     const visible = visibility(root)
-    plasma.update(phase, power * visible, failed && visible > 0)
+    const coverage = cockpit > 0 ? 1 : visible
+    plasma.update(phase, power * coverage, failed && coverage > 0, cockpit > 0)
     fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)
@@ -81,7 +89,7 @@ export function createHeat(scene: Scene, root: TransformNode) {
     update,
     dispose() {
       hardware.dispose()
-      stream.dispose()
+      mount.dispose()
       fragments.dispose()
       plasma.dispose()
       coating.dispose()

@@ -1,9 +1,9 @@
+import { runRail, lines } from '../dispatch/rail'
 import { retaining, quayside, placeReceiving } from './rangePortals'
 import { type V } from '../vessel/geometry'
 import { Works, steel, aluminium, concrete, cream, oxide, safety, carbon, blue, tile } from './kit'
 import {
   type Yard,
-  type Motion,
   type Pose,
   terraces,
   slab,
@@ -267,28 +267,33 @@ export function terrainBlocks(y: Yard) {
   y.order('Deck plates', plating, ...plates)
 }
 
-function guideway(g: Works) {
+function guideway(g: Works, bridge = false) {
   // A covered freight shuttle on two parallel rails with a lower utility
   // cable tray. Heat exchangers sit between each pair of portal supports.
   for (const s of [-1, 1]) {
     const x = s * 7.891
-    truss(g, [x, 45.367, -50], [x, 45.367, 50], [0, 8.244, 0], 11, 0.69)
+    if (!bridge) truss(g, [x, 45.367, -50], [x, 45.367, 50], [0, 8.244, 0], 11, 0.69)
     g.box(steel, [x, 54.216, 0], [1.617, 1.679, 100])
     g.box(aluminium, [x, 55.166, 0], [2.137, 0.329, 100])
+    if (bridge) {
+      g.box(steel, [x, 51.883, 0], [1.521, 3.123, 100])
+      g.box(oxide, [x * 0.731, 51.391, 0], [1.158, 1.963, 100])
+      continue
+    }
     g.box(oxide, [x, 46.164, 0], [1.212, 0.769, 100])
     g.pipe(blue, [x * 0.716, 47.7, -50], [x * 0.716, 47.7, 50], 1.246, 8)
     g.beam(zinc, [x, 48.07, -2.814], [x * 0.36, 4.13, -2.814], 2.292, 3.983)
     g.beam(armour, [x * 0.39, 27.02, -2.814], [x * 0.96, 46.142, 17.826], 1.71, 3.572)
   }
   g.box(carbon, [0, 54.127, 0], [15.143, 0.721, 100])
-  g.box(armour, [0, 44.781, 0], [15.941, 1.379, 100])
+  if (!bridge) g.box(armour, [0, 44.781, 0], [15.941, 1.379, 100])
   for (const a of [-1, 1])
     for (const s of [-1, 1]) {
       const x = a * 3.79 + s * 1.859
       g.box(aluminium, [x, 54.661, 0], [0.331, 0.35, 100])
     }
-  g.box(steel, [0, 39.46, -2.814], [6.63, 11.318, 9.11])
-  g.box(concrete, [0, 3.831, -2.814], [11.81, 7.992, 12.61], 1.049)
+  if (!bridge) g.box(steel, [0, 39.46, -2.814], [6.63, 11.318, 9.11])
+  if (!bridge) g.box(concrete, [0, 3.831, -2.814], [11.81, 7.992, 12.61], 1.049)
   for (let j = -2; j <= 2; j++) {
     for (const s of [-1, 1]) {
       g.face(tile.orange, s * 8.742, 54.287, 19.33 * j, 7.172, 0.34, s)
@@ -297,50 +302,24 @@ function guideway(g: Works) {
   }
 }
 
-function convoy(g: Works) {
-  for (let i = -1; i <= 1; i++) {
-    const z = i * 23.119
-    slab(g, steel, [0, 0.77, z], [5.984, 1.479, 22.84], 0.684)
-    course(
-      g,
-      concrete,
-      [0, 0, z],
-      [0.82, 2.734, 11.115, 0.51],
-      [2.168, 2.912, 11.322, 0.72],
-      [4.18, 2.774, 11.074, 0.75],
-      [4.84, 2.153, 10.767, 0.81],
-    )
-    slab(g, blue, [0, 4.248, z], [5.634, 0.462, 22.49], 0.646)
-    for (const s of [-1, 1]) {
-      g.box(carbon, [0, 0.231, z + s * 7.6], [4.718, 0.471, 5.08])
-      g.box(steel, [0, 4.846, z + s * 7.774], [3.243, 0.638, 4.871])
-      facade(g, tile.glazing, [0, 3.313, z + s * 11.331], 4.026, 1.572, 'z', s)
-      for (const k of [-8.66, 8.66])
-        g.face(tile.service, 2.941 * s, 2.417, z + k, 1.943, 2.746, s, 0xd6a055)
-    }
-    for (const s of [-1, 1]) {
-      g.face(tile.ribbon, s * 2.859, 2.968, z, 20.298, 1.591, s)
-      g.face(tile.orange, s * 2.871, 1.839, z, 20.301, 0.147, s)
-    }
-    g.roof(tile.vent, 0, 4.814, z, 3.79, 12.689)
-  }
-  for (const s of [-1, 1])
-    for (const k of [-1, 1]) {
-      g.lamp([s * 2.38, 2.147, k * 34.641], k > 0 ? running : 0xdf491b, 6.21)
-      g.lamp([s * 2.921, 4.132, k * 11.79], arc, 3.43)
-    }
-}
-
 export function railways(y: Yard) {
   const guides: Pose[] = [],
-    trains: Motion[] = []
+    spans: Pose[] = []
   for (const [j, [x, z, u, v, h]] of districts.links.entries()) {
     const wide = u > v
     const n = Math.ceil((Math.max(u, v) * 2) / 100),
       length = (Math.max(u, v) * 2 - 1.411) / n
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5 - n * 0.5) * length
-      guides.push([
+      // Keep the trailing utility truss and column out of the lower
+      // train's swept section wherever two lines cross at grade separation.
+      const bridge = lines.some((other) =>
+        other.index !== j && other.east !== wide && other.bed < h - 8 &&
+        Math.abs((wide ? other.x - x : other.z - z) - t) < length * 0.5 + 9 &&
+        Math.abs((wide ? z : x) - other.centre) < other.extent + 9,
+      )
+      const target = bridge ? spans : guides
+      target.push([
         x + (wide ? t : 0),
         0,
         z + (wide ? 0 : t),
@@ -350,25 +329,8 @@ export function railways(y: Yard) {
         length / 100,
       ])
     }
-    // Bidirectional local service. Ease out of the platforms, coast at
-    // line speed and dwell at each end before the unattended return.
-    const span = Math.max(u, v) - 55
-    for (const s of [-1, 1]) {
-      const count = span > 740 ? 3 : 2
-      const d = (2 * span) / count
-      for (let k = 0; k < count; k++) {
-        const center = (k + 0.5 - count / 2) * d
-        const amplitude = d * 0.5 - 22.11
-        const phase = j * 2.941 + s * 1.641
-        const rate = 24.4 / amplitude
-        trains.push((t) => {
-          const w = Math.sin(t * rate + phase)
-          const f = center + amplitude * Math.max(-1, Math.min(1, w * 1.058))
-          return [x + (wide ? f : s * 3.792), h - 7.531, z + (wide ? -s * 3.792 : f), wide ? 1 : 0]
-        })
-      }
-    }
   }
   y.order('Freight maglev', guideway, ...guides)
-  y.motion('Express shuttles', convoy, ...trains)
+  y.order('Freight maglev overpass', (g) => guideway(g, true), ...spans)
+  runRail(y, false)
 }

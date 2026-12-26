@@ -22,9 +22,9 @@ version. Read the checks in its commit message before you rely on it.
 4. Lost time is not given back. A returning ship is carried along its orbit to the time of
    the universe. Its fuel, heat, power and cooldowns continue where they were.
 5. Regions follow interaction, not place. Watching a fight does not join it.
-6. Nothing enters or leaves a contact in progress. The contact solver restarts at a
-   crossing, which changed the later course by 1.3 to 4.3 m in a test. Apart from contacts
-   the difference was 3e-11 m after a loss of 60 s.
+6. A contact is never cut. All craft that touch leave together, into a new region, and their
+   solver goes with them. So a fight that surprises the server can still leave. Nobody
+   returns or changes regions during a contact, because two solvers can't be joined.
 7. What a region tells outsiders must not reveal hidden ships. Its speed is shown in steps
    of 5 percent.
 
@@ -96,11 +96,16 @@ Three fights of 40 ships at once, with everything on the same cores:
 | --- | --- | --- |
 | 4 | 80 to 86% | 100% |
 | 2 | 43 to 47% | 100% |
-| 1 | 13 to 14% | 77% |
+| 1 | 11 to 14% | 99 to 100% |
 
-With one core for three slow fights, the sky waits for the processor like everybody else.
-Its thread has no precedence yet. The fights then run at about 80% of what their own passes
-allow, because the time a thread waits before its pass also makes it late.
+On Linux the threads of regions run at a lower priority (`nice` 5) than that of the sky.
+Without it, the sky ran at 77% on one core. Lowering needs no rights, and raising the sky
+would. On macOS the call would slow the whole server, so all threads are equal there. On one
+core the fights run at about 80% of what their own passes allow, because the time a thread
+waits before its pass also makes it late.
+
+Each periodic report of a writer names its `domain`, its `speed` since the last report and
+the time of whole passes (`pass_us`).
 
 A new arrival waits only while a tick of the region takes more than half of the 2 s after
 which connections are dropped.
@@ -128,9 +133,20 @@ certain only when it is too late to leave, so a group has to leave while it appr
   far. A docking that fits stays in the sky.
 - Merge a region back when nothing in it is in contact or about to be.
 - Wait between the two, so that a group on the edge does not go back and forth.
-- To test: a group that is already in contact might leave by copying the whole region, solver
-  included, and removing everybody else from the copy. If the course then stays the same as
-  without the split, rule 6 is needed only for merging.
+- A group that is already in contact leaves by copy. The cargo holds the solver without
+  everybody else. The new region has its own orbit through the centre of the group, and the
+  solver is shifted to it.
+
+The course after such a split is not the one without it. The solver goes through contacts in
+the order of a list, which changes when others leave it, and a burn elsewhere no longer
+divides the tick. In tests of ten seconds beside other contacts the two were up to 4 m apart.
+Neither is more right: a change of 1e-12 m/s grew to 0.2 m in one of these fights. What holds
+is that nothing jumps, momentum and stocks balance, and replay and restart are exact.
+
+For this the contact has to enter a new region at the tick it left. The region must stand
+still until its cargo comes and then run its empty ticks up to that moment. The server doesn't
+wait yet. An arrival is never refused because of a contact: at another tick, or in a region
+that has held craft before, the solver of the group begins anew from the same motion.
 
 ## Several machines
 
