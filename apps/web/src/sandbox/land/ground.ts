@@ -401,7 +401,8 @@ void main(){
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
 #endif
-  grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow);
+  // Gravel covers the ledges under it.
+  grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow)*(1.-.7*pebbles);
   n=normalize(n+grad-dot(n,grad)*n);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
   hollow*=1.-.5*joint;

@@ -517,7 +517,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     }
     const open=planetScene?.ground,seen=planetScene?.weather
     frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
-    thicknessOf(scene).value=thicknessFor(frame.haze)
+    thicknessOf(scene).value=thicknessFor(frame.haze,scene.fogColor)
     // Lamps shine through the same air. Drops and flakes throw light ahead,
     // fine dust and thin haze more to the sides.
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
