@@ -438,6 +438,10 @@ void main(){
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+#ifdef SHORE
+    // Waves bury stones in the sand of a beach and leave a few patches of them.
+    share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
+#endif
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
       // Pieces of one rock differ in light and in rust.

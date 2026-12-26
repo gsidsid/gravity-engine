@@ -26,8 +26,6 @@ export type LandData = {
   seat?: { step: number; heights: Float32Array }
 }
 
-/** Height of the ground as drawn. The survey axis widens away from the site,
- * so whatever stands on the ground asks the even grid where there is one. */
 /** Height above the water up to which bare sand is a beach and not a dune. */
 const strandTop = 9
 /** Share of a place that waves keep bare: their reach on any shore, and the
@@ -42,6 +40,8 @@ export function beach(data: LandData, h: number, desert: number) {
   )
 }
 
+/** Height of the ground as drawn. The survey axis widens away from the site,
+ * so whatever stands on the ground asks the even grid where there is one. */
 export function elevation(data: LandData, x: number, z: number) {
   const { seat, axis, south = axis, vertices } = data
   if (seat) {
