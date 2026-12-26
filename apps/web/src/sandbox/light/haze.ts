@@ -29,6 +29,20 @@ export type Air = {
   forward: number
 }
 
+const thickness = new WeakMap<Scene, { value: number }>()
+/** Share of light that ground air takes per metre, as in throughAir. Decals that
+ * are drawn after the haze must fade by it themselves. */
+export function thicknessOf(scene: Scene) {
+  let air = thickness.get(scene)
+  if (!air) thickness.set(scene, (air = { value: 0 }))
+  return air
+}
+/** From the numbers that the frame carries: on or off, wetness, sight in kilometres. */
+export function thicknessFor([on, wet, sight]: readonly number[]) {
+  const t = Math.max(0, Math.min(1, (sight - 4) / 16)), clear = t * t * (3 - 2 * t)
+  return on * (0.072 + (3.9 + (1.35 - 3.9) * clear) / sight + 0.09 * wet) * 0.001
+}
+
 /** Light on level ground under a clear or covered sky, lux. Clear sky after the
  * IES daylight formulas, cloud after Kasten and Czeplak, twilight as a fall of
  * a factor of ten for each 2.8 degrees below the horizon. */

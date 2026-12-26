@@ -130,10 +130,11 @@ function vestibule(g: Works) {
       }
     }
   }
+  // The end wall is as flat an arch as the vault and stays under its shell.
   const section: [V, V, V] = [
     [1, 0, 0],
     [0, 0, 1],
-    [0, 1, 0],
+    [0, 69 / 102, 0],
   ]
   g.g.turn(
     coat(c.shadow),
@@ -157,7 +158,11 @@ function vestibule(g: Works) {
     g.beam(c.slate, [103, 0.01, z], [103, h, z], 1.772, 1.149)
     g.face(tile.ribbon, 102.74, h - 9, z, 22, 5.92, -1)
     g.lamp([102.57, h - 11, z], c.remote, 3.16)
+    g.beam(c.slate, [116, 0.01, z], [116, h, z], 1.772, 3.149)
+    g.face(tile.ribbon, 115.14, h - 9, z, 20, 5.92, 1)
   }
+  g.face(tile.cladding, 115.08, 30, 0, 156, 26, 1)
+  g.box(c.zinc, [116, 44, 0], [2.4, 1.6, 150])
   // Split pressure seal at the aperture.
   const face: Section = (t, d, r) => crown(t, -127 + d, r)
   skin(
