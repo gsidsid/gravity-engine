@@ -134,7 +134,7 @@ function havenOf(t:Tick):Haven|null|undefined{
 }
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
- if(!validWorld(setup)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
+ if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
  const fixed=solve({mission:'station',pod:'freight',fuel:1})
@@ -145,7 +145,7 @@ function make(setup:Setup):Tick {
  if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
-   const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission)
+   const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
    const up=unit([RADIUS,east,-south])
    const survey={...craft.state,position_m:scale(up,RADIUS+3400)}
    const datum=atmosphere(setup,survey,up,0,0).ground_m??0
@@ -473,7 +473,7 @@ function apply(q:Request):Reply {
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...shield!==undefined?{shield}:{}}
+   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...shield!==undefined?{shield}:{}}
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)

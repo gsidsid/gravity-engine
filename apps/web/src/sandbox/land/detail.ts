@@ -59,7 +59,7 @@ export function refine(
     throw new RangeError('Invalid surface detail dimensions')
   const nested = n === 257 && east[1] - east[0] === 4 && east[129] - east[128] === 0.25
   const xs = samples(data.axis, east),
-    zs = samples(data.axis, south)
+    zs = samples(data.south ?? data.axis, south)
   const position = new Float32Array(n * n * 3),
     normal = new Float32Array(n * n * 3)
   const uv = new Float32Array(n * n * 2),

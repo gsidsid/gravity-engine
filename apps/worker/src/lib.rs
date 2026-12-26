@@ -61,8 +61,14 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
 /// Some rows of the contact survey, for workers that share it.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
-pub fn landscape_share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
-    planet::share(input, part, parts)
+pub fn landscape_share(
+    input: &str,
+    part: u32,
+    parts: u32,
+    east: f64,
+    south: f64,
+) -> Result<Vec<u8>, String> {
+    planet::share(input, part, parts, [east, south])
 }
 
 /// Heights on an even grid, for whatever stands on the ground.
@@ -74,8 +80,10 @@ pub fn ground_seat(
     half: u32,
     from: u32,
     to: u32,
+    east: f64,
+    south: f64,
 ) -> Result<Vec<f32>, String> {
-    planet::seat(input, stride, half, from, to)
+    planet::seat(input, stride, half, from, to, [east, south])
 }
 
 /// One tile of the ground to draw, on the vertices that contact uses.
@@ -90,6 +98,13 @@ pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, St
 #[wasm_bindgen]
 pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     planet::stones(input, level, x, z)
+}
+
+/// Colour and share of the gravel around a place.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::gravel(input, x, z)
 }
 
 /// The rocks that those stones are made of, as names joined by commas.

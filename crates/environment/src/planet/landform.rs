@@ -261,6 +261,9 @@ pub struct Shape {
     pub dunes: Option<Dunes>,
     #[serde(default)]
     pub rivers: Option<Rivers>,
+    /// No liquid fills the lowest land, so basins keep a floor of their own.
+    #[serde(default)]
+    pub drained: bool,
 }
 
 impl Shape {
@@ -520,7 +523,7 @@ impl Land<'_> {
         // A hill lower than a mountain has crests of its own size. On high
         // ground the main crests and their spurs take over.
         let low = chain.fade(0.3, 0.9).scale(-1.).shift(1.);
-        let hill = chain.fade(0., 0.3).times(low);
+        let hill = chain.fade(0.07, 0.3).times(low);
         let rib = b.rib.soft_abs(round * RIB / FOLD);
         let up = chain
             .plus(hill.times(rib.scale(-RIBBED).shift(0.15 * RIBBED)))
@@ -539,7 +542,7 @@ impl Land<'_> {
                     .scale(0.5),
             )
             .scale(keen);
-        let edge = rib.blade(BLADE * RIB / FOLD).scale(0.3 * keen);
+        let edge = rib.blade(BLADE * RIB / FOLD).scale(0.12 * keen);
         let up = up
             .plus(up.fade(0.15, 0.5).times(blade))
             .plus(hill.times(edge))
@@ -723,6 +726,9 @@ impl Land<'_> {
         let deep = 0.24 * worn * up.v.min(0.25) * 4.;
         let keen = 0.9 * (1. - self.shape.wear);
         let round = 0.004 + 0.05 * self.shape.wear;
+        // Low hills show their gullies less from afar, so all but the smallest
+        // are cut deeper there.
+        let keener = 0.1 * (1. - ramp(up.v, 0.3, 0.7));
         let mut share = 1.;
         for octave in 0..octaves {
             let wave = self.wave(octave);
@@ -734,7 +740,10 @@ impl Land<'_> {
             // alone, so level ground keeps its height.
             let more = if ridged {
                 let tall = ((up.v - 0.1) * self.relief_m / (0.65 * wave)).clamp(0., 1.);
-                (0.24 * worn * tall * (2. - tall) - deep).max(0.) * wide * wave * share
+                ((0.24 + keener * ramp(wave, 60., 200.)) * worn * tall * (2. - tall) - deep).max(0.)
+                    * wide
+                    * wave
+                    * share
             } else {
                 0.
             };

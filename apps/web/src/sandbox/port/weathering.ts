@@ -4,13 +4,54 @@ const { west, east, north, south } = pavementBounds
 // nearly the same prevailing direction. Use a wind-aligned coordinate for
 // long drifts, then break the crests with shorter crosswind ripples. Fade
 // the small detail explicitly when its wavelength drops below a pixel.
-export const deposits = String.raw`
+export const siteNoise = String.raw`
+  float siteHash(vec2 p) {
+    vec3 a=fract(p.xyx*.1031);
+    a+=dot(a,a.yzx+33.33);
+    return fract((a.x+a.y)*a.z);
+  }
+  float siteNoise(vec2 p) {
+    vec2 i=floor(p), u=fract(p);
+    u=u*u*(3.-2.*u);
+    return mix(mix(siteHash(i),siteHash(i+vec2(1.,0.)),u.x),
+              mix(siteHash(i+vec2(0.,1.)),siteHash(i+vec2(1.)),u.x),u.y);
+  }`
+
+/** Whether a rectangle of deck stays clear of the broken outline below. Rays
+ * can't see where the shader drops a pixel, so the outer deck must stay out of
+ * their way, or it hides the sky from the lower ground beside it. */
+export const wholeDeck = (x: number, z: number, halfX: number, halfZ: number) =>
+  Math.min(x - halfX - west, east - x - halfX, z - halfZ - north, south - z - halfZ) > 110
+
+// The broken outline of the pavement, in metres inside it. The deck stops
+// where this is zero and the ground lays its gravel from there, so both must
+// ask the same function. Grain holds sweep, hump, notch and cut.
+export const yardOutline = String.raw`
   float siteBand(vec2 p,float footprint){
     return mix(siteNoise(p),.5,smoothstep(.19,.83,footprint));
   }
   vec2 siteWind(vec2 p){
     return vec2(.917*p.x+.399*p.y,.917*p.y-.399*p.x);
   }
+  float yardReach(vec2 p,float pixel,out vec4 grain){
+    vec2 w=siteWind(p);
+    float sweep=siteNoise(w*vec2(.0046,.0121));
+    float hump=siteBand(w*vec2(.0183,.0707)+1.53*sweep,pixel*.0707);
+    float notch=siteBand(p*.168,pixel*.168);
+    float cut=siteBand(w*vec2(.137,.763)+1.761*hump,pixel*.763);
+    grain=vec4(sweep,hump,notch,cut);
+    vec2 mid=vec2(${(east + west) / 2}.,${(south + north) / 2}.);
+    vec2 halfSize=vec2(${(east - west) / 2}.,${(south - north) / 2}.);
+    vec2 border=abs(p-mid)-halfSize+292.;
+    float inside=292.-(min(max(border.x,border.y),0.)+length(max(border,vec2(.0))));
+    return inside-9.-74.*sweep*sweep-25.*hump-13.*notch-3.*cut;
+  }`
+
+export const deposits =
+  yardOutline +
+  String.raw`
+  // How much of the deck lies under the gravel at its edge.
+  float siteMargin=0.;
   vec3 sitePowder(vec3 direct,float crystals){
     bool frozen=portClimate==1.;
     vec3 albedo=frozen?vec3(.613,.756,.862):
@@ -92,22 +133,17 @@ export const access = String.raw`
 export const yardDeposit = String.raw`
   {
     float pixel=length(fwidth(p));
-    vec2 w=siteWind(p);
-    float sweep=siteNoise(w*vec2(.0046,.0121));
-    float hump=siteBand(w*vec2(.0183,.0707)+1.53*sweep,pixel*.0707);
-    float notch=siteBand(p*.168,pixel*.168);
-    float cut=siteBand(w*vec2(.137,.763)+1.761*hump,pixel*.763);
+    vec4 grain;
+    float reach=yardReach(p,pixel,grain);
+    float sweep=grain.x,hump=grain.y,notch=grain.z,cut=grain.w;
     float gritty=siteBand(p*2.365,pixel*2.365);
-    vec2 mid=vec2(${(east + west) / 2}.,${(south + north) / 2}.);
-    vec2 halfSize=vec2(${(east - west) / 2}.,${(south - north) / 2}.);
-    vec2 border=abs(p-mid)-halfSize+292.;
-    float inside=292.-(min(max(border.x,border.y),0.)+length(max(border,vec2(.0))));
-    float reach=inside-9.-74.*sweep*sweep-25.*hump-13.*notch-3.*cut;
     float groundLevel=1.-smoothstep(.052,.084,siteP.y);
     if(groundLevel>.999&&reach<0.)discard;
     float outskirts=1.-smoothstep(-20.,185.,reach);
     float margin=(1.-smoothstep(-6.,63.,reach))*groundLevel;
     float grains=.373*cut+.342*notch+.285*gritty;
+    // Gravel spills over the concrete in tongues, thinner towards the yards.
+    siteMargin=groundLevel*(1.-smoothstep(-.12,.12,reach/55.-.95*grains-.1));
     float dark=1.-smoothstep(1.,7.,abs(reach-4.));
     float height=.44*sweep+.37*hump+.28*grains;
     float pack=height+.782*outskirts+ridge*.489-cleared*.476;

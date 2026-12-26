@@ -291,7 +291,7 @@ test('young trees follow established groves without leaving their own surveyed f
   // Species 3 seeds itself among the others, so it says nothing about them.
   const tree = (t) => t[7] < 3 || (t[7] >= grown && natives[t[7]].tree)
   const adults = grove.filter((t) => (tree(t) || t[7] === 3) && t[3] > 9)
-  const young = grove.filter((t) => tree(t) && t[3] < 3.18)
+  const young = grove.filter((t) => tree(t) && t[3] < 4)
   assert.ok(adults.length > 170 && young.length > 7)
   const map = { east: axis, south: axis, vertices }
   for (const [x, h, z] of young) {
