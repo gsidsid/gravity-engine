@@ -1,5 +1,12 @@
 import { approach } from '../sky/approach'
-import { clouds, cloudSamplers, cloudStyle, cloudUniforms, createCloudscape } from '../sky/cloudscape'
+import {
+  clouds,
+  cloudSamplers,
+  cloudStyle,
+  cloudUniforms,
+  createCloudscape,
+  setCloudCover,
+} from '../sky/cloudscape'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -475,11 +482,15 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
+  const body = new Vector4()
+  const style = new Vector4()
+  const lens = new Vector3()
   const scape = engine.version > 1 ? createCloudscape(scene) : undefined
   if (scape) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
+    setCloudCover(scene, { map: scape.map, body, style, lens })
   }
   shader.setFloat('grain', 0.006)
   sky.material = shader
@@ -499,8 +510,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const column = new Vector4()
   const deck = new Vector4()
   const origin = new Vector2()
-  const body = new Vector4()
-  const style = new Vector4()
   let count = 0
   return (
     eye: Vector3,
@@ -554,7 +563,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           ? advection.set(...travel).scaleInPlace(0.001)
           : advection.set(...wind).scaleInPlace(seconds * 0.001),
       )
-    }
+      lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
+    } else body.z = 0
     sky.position.copyFrom(eye)
     shader
       .setFloat('site', site ? 1 : 0)

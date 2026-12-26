@@ -7,6 +7,7 @@ import { hotSkin } from './shroud'
 import { COARSE } from './haze'
 import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
+import { cloudGround } from '../sky/shade'
 
 const head = `
 precision highp float;
@@ -307,6 +308,7 @@ export const shadeShader =
   hotSkin +
   lampsGLSL +
   snowNoise +
+  cloudGround +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
@@ -317,6 +319,7 @@ uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
 uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
 uniform float fogDensity,view;
+uniform vec3 cloudLens;  // the eye in the chart of the clouds, km
 // Light lost and gained between the lens and a surface. Haze thins with
 // height, so a summit stays clearer than the valley floor below it. Blue is
 // scattered out first, and haze near the sun glows.
@@ -433,6 +436,7 @@ void main(){
   float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
+  if(sun>0.)sun*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
   // Specular antialiasing by the normal's screen-space spread is done by the

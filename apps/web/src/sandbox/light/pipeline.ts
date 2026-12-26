@@ -33,6 +33,7 @@ import { frostShader, grainShader, outlineShader, settleShader, skylineShader, S
 import { light, type Lamp } from './lamps'
 import { deposits } from './matter'
 import { Flakes, stillSky, type Airborne } from './flakes'
+import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
 import { canopyOf } from './canopy'
@@ -254,8 +255,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
         'supersampling',
@@ -910,6 +911,13 @@ export class Pipeline {
     effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
     effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
     effect.setFloat('view', this.view)
+    const cover = cloudCoverOf(this.scene)
+    effect._bindTexture('cloudMap', cover?.map.getInternalTexture() ?? engine.emptyTexture)
+    if (cover) {
+      effect.setVector4('cloudBody', cover.body)
+      effect.setVector4('cloudStyle', cover.style)
+      effect.setVector3('cloudLens', cover.lens)
+    } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)

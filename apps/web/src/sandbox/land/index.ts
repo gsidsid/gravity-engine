@@ -1,3 +1,4 @@
+import { cloudCoverOf } from '../sky/cloudscape'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
 import { routes, bins } from '../districts/routes'
@@ -115,12 +116,10 @@ export function createLand(
   tile.name = 'Basin • mineral relief'
   tile.wrapU = tile.wrapV = Texture.WRAP_ADDRESSMODE
   tile.anisotropicFilteringLevel = 4
-  const volume = scene
-    .getMaterialByName('Horizon')
-    ?.getActiveTextures()
-    .find((t) => t.is3D)
+  // The light stage shades every pixel under a cloud. Without it the ground does so.
+  const cover = pipelineOf(scene) ? undefined : cloudCoverOf(scene)
   const defines: string[] = []
-  if (volume) defines.push('#define CLOUDS')
+  if (cover) defines.push('#define CLOUDS')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
   if (data.theme === 'dune' || data.theme === 'badlands') defines.push('#define DESERT')
   if (data.theme === 'alpine' || data.theme === 'meadow') defines.push('#define WOODLAND')
@@ -144,9 +143,10 @@ export function createLand(
       'prevailing',
       'climateAir',
       'viewDistance',
+      ...(cover ? ['cloudBody', 'cloudStyle'] : []),
       ...(forestFloor ? ['crownFrame'] : []),
     ],
-    samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
+    samplers: ['exposure', ...(cover ? ['cloudMap'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   let guide: RawTexture | undefined
   if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
@@ -303,7 +303,11 @@ export function createLand(
   function light(material: ShaderMaterial) {
     materials.push(material)
     material.setTexture('exposure', exp).setVector3('mist', sky)
-    if (volume) material.setTexture('bank', volume)
+    if (cover)
+      material
+        .setTexture('cloudMap', cover.map)
+        .setVector4('cloudBody', cover.body)
+        .setVector4('cloudStyle', cover.style)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
   light(slopes)
