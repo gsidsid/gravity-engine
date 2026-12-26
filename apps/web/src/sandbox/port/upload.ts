@@ -2,7 +2,7 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { cross, dot, sub } from '../vessel/geometry'
-import { bakeShell, shellMesh } from '../vessel/upload'
+import { bakeShell, installShell, shellBuffers } from '../vessel/upload'
 import { finish } from '../view/slices'
 import type { Works } from './kit'
 import { plainFacades } from './finish'
@@ -35,18 +35,10 @@ export function* worksMesh(
   // Complete finish tags and placement buffers in the same slice as mesh
   // creation. The renderer may see the mesh at the very next pause.
   yield
-  const mesh = yield* shellMesh(
-    works.g,
-    name + (pavement ? ' • pavement' : ' • launch facilities'),
-    root,
-    scene,
-    m,
-  )
-  const local = mesh.getVerticesData('position')!
+  const data = yield* shellBuffers(works.g)
+  const { position: local, color: paint, uv: tags, uv2: secondary } = data
+  // Restore metres from the original doubles, not the rounded bake positions.
   for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
-  mesh.setVerticesData('position', local)
-  if (works.relief) transfer(mesh, works.relief)
-  const tags = mesh.getVerticesData('uv')!
   if (works.uniforms.length || works.smallEquipment) {
     if (works.smallEquipment)
       for (let i = 0; i < tags.length; i += 2)
@@ -61,10 +53,7 @@ export function* worksMesh(
         tags[i * 2 + 1] = group
       }
     works.uniforms.length = 0
-    mesh.setVerticesData('uv', tags)
   }
-  const paint = mesh.getVerticesData('color')!
-  const secondary = mesh.getVerticesData('uv2')!
   let panel: Float32Array | undefined
   let optical = 0
   let plain = !pavement && !works.relief
@@ -94,6 +83,8 @@ export function* worksMesh(
     secondary[i / 2] = (horizontal ? x : x * 0.849 + z * 0.749) / 17.3
     secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
   }
+  const mesh = installShell(data, name + (pavement ? ' • pavement' : ' • launch facilities'), root, scene, m)
+  if (works.relief) transfer(mesh, works.relief)
   // Special stock and hardware need the full finish even without windows.
   if (plain && !panel) plainFacades.add(mesh)
   if (works.faces.length && !pavement) {
@@ -116,8 +107,6 @@ export function* worksMesh(
     mesh.hasVertexAlpha = true
   }
   if (panel) mesh.setVerticesData('portFace', panel, false, 4)
-  mesh.setVerticesData('uv2', secondary)
-  mesh.setVerticesData('color', paint)
   mesh.isPickable = false
   // Mesh buffers now own the coordinates, indices and finish data. Keep
   // the lamp list for the optical pass without pinning authoring arrays.

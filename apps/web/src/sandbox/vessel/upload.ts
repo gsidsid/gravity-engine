@@ -1,4 +1,4 @@
-import { finish } from '../view/slices'
+import { type Built, finish } from '../view/slices'
 import { bakeSlices } from './occlusion'
 import { collect, order, type Ticket } from './bakery'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -35,6 +35,12 @@ export function* shellMesh(
   mat: Material,
   hardware = false,
 ) {
+  return installShell(yield* shellBuffers(shell, hardware), name, parent, scene, mat)
+}
+
+/** Lighting uses the original doubles. Finish the single-precision draw
+ * buffers on the CPU before creating any WebGL buffers or mesh bounds. */
+export function* shellBuffers(shell: Shell, hardware = false) {
   const { pos, norm, tint, finish, uv, plate } = shell.content()
   if (pos.length > large) bakeShell(shell, hardware)
   const ticket = baking.get(shell)
@@ -43,19 +49,39 @@ export function* shellMesh(
   const light = baked
     ? baked.light
     : yield* bakeSlices(pos, shell.idx, norm, tint, 30, hardware ? 'srgb' : undefined)
+  return {
+    position: new Float32Array(pos),
+    normal: new Float32Array(norm),
+    color: new Float32Array(tint),
+    uv: new Float32Array(uv),
+    uv2: new Float32Array(finish),
+    plate: hardware ? new Float32Array(plate) : undefined,
+    indices: shell.idx,
+    light,
+  }
+}
+
+export function installShell(
+  data: Built<typeof shellBuffers>,
+  name: string,
+  parent: TransformNode,
+  scene: Scene,
+  mat: Material,
+) {
+  const { position, normal, color, uv, uv2, plate, light, indices } = data
   const mesh = new Mesh(name, scene)
   mesh.parent = parent
-  mesh.setVerticesData('position', new Float32Array(pos))
-  mesh.setVerticesData('normal', new Float32Array(norm))
-  mesh.setVerticesData('color', new Float32Array(tint))
-  mesh.setVerticesData('uv', new Float32Array(uv))
-  mesh.setVerticesData('uv2', new Float32Array(finish))
-  if (hardware) mesh.setVerticesData('plate', new Float32Array(plate), false, 3)
+  mesh.setVerticesData('position', position)
+  mesh.setVerticesData('normal', normal)
+  mesh.setVerticesData('color', color)
+  mesh.setVerticesData('uv', uv)
+  mesh.setVerticesData('uv2', uv2)
+  if (plate) mesh.setVerticesData('plate', plate, false, 3)
   if (light) {
     mesh.setVerticesData('bent', light.bent, false, 3)
     mesh.setVerticesData('transfer', light.transfer, false, 3)
   }
-  mesh.setIndices(shell.idx)
+  mesh.setIndices(indices)
   mesh.material = mat
   return mesh
 }

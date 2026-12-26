@@ -25,6 +25,7 @@ const hooks = registerHooks({
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
+const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
 const { concourse, surveyConcourse, concoursePlan, concourseRail, concourseFloor, foundations } =
   await import('../src/sandbox/metropolis/concourse/index.ts')
 const { intercityPlan, railHeight, deckHalf } =
@@ -37,6 +38,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 
 const local = {x:0,z:0,turn:0,base:0,seed:641,links:[true,true]}
@@ -48,6 +50,31 @@ function station(site,level) {
  return [...yard.parts()]
 }
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b)
+
+test('The terminal uploads its final metre bounds and equipment tags once', t => {
+  const engine = new NullEngine()
+  t.after(() => engine.dispose())
+  const scene = new Scene(engine)
+  const root = new TransformNode('platform', scene)
+  const material = new StandardMaterial('housing', scene)
+  const works = new Works()
+  works.articulated(-1.82, () => works.box(0x89ca34, [842, -14, 23], [4, 2, 6]))
+  const channels = new Map()
+  const write = Mesh.prototype.setVerticesData
+  t.mock.method(Mesh.prototype, 'setVerticesData', function (kind, data, ...args) {
+    assert.ok(!channels.has(kind), 'duplicate upload of ' + kind)
+    channels.set(kind, data.slice())
+    return write.call(this, kind, data, ...args)
+  })
+  const mesh = uploadWorks(works, material, root, 'platform')
+  for (const kind of ['position', 'normal', 'color', 'uv', 'uv2']) {
+    assert.ok(channels.has(kind))
+    assert.deepEqual(channels.get(kind), mesh.getVerticesData(kind))
+  }
+  const box = mesh.getBoundingInfo().boundingBox
+  assert.deepEqual(box.center.asArray(), [842, -14, 23])
+  channels.get('uv').forEach((value, i) => close(value, i % 2 ? -1.82 : .09))
+})
 
 test('Malformed surveys are rejected atomically, even when the first site was valid',()=>{
  const site={...local,design:'arcade'}
