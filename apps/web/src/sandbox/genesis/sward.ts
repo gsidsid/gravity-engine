@@ -650,7 +650,10 @@ export function* grass(
             drop: broken ? 0.8 + 1.2 * draw(q, 14) : 0,
             twist: 1.1 * bell(q, 15),
             length,
-            width: (stem ? 0.0016 : wide0 * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
+            width:
+              (stem
+                ? 0.0016
+                : wide0 * mix(1, 0.62, meadow) * (0.65 + 0.7 * draw(q, 16)) * (dead ? 0.7 : 1)) * swell,
             fold: clamp(g.fold + 0.2 * bell(q, 17)),
             kind: stem ? 1 : 0,
             fresh,
