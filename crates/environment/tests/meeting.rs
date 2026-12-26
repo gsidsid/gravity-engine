@@ -18,6 +18,7 @@ struct World {
     lapse_k_per_km: f64,
     relief_m: f64,
     range_m: f64,
+    sea: f64,
 }
 /// Water, volcanoes like those above a sinking plate, and valley glaciers.
 const EARTH: World = World {
@@ -46,6 +47,7 @@ const EARTH: World = World {
     lapse_k_per_km: 6.5,
     relief_m: 9000.,
     range_m: 14_000.,
+    sea: 0.,
 };
 /// Dry, with craters of every size and dunes of a kilometre.
 const MARS: World = World {
@@ -74,6 +76,7 @@ const MARS: World = World {
     lapse_k_per_km: 2.5,
     relief_m: 26_000.,
     range_m: 20_000.,
+    sea: 0.,
 };
 /// A moon where all of it is crowded together and stands steep.
 const MOON: World = World {
@@ -102,6 +105,21 @@ const MOON: World = World {
     lapse_k_per_km: 2.5,
     relief_m: 6000.,
     range_m: 9000.,
+    sea: 0.,
+};
+
+/// The wet world with a sea. Its coast runs through mountains.
+const COAST: World = World { sea: 0.4, ..EARTH };
+/// No air, so no sand and no plants, but ice, craters and volcanoes.
+const BARE: World = World {
+    nature: Nature {
+        radius_m: 1.2e6,
+        gravity_m_s2: 0.62,
+        air_kg_m3: 0.,
+        liquid: 0.,
+        age: 0.6,
+    },
+    ..MOON
 };
 
 impl World {
@@ -118,9 +136,12 @@ impl World {
         Shape {
             volcanoes: Volcanoes::of(self.nature, self.magma).unwrap(),
             glaciers: Glaciers::of(cold, self.relief_m).unwrap(),
-            dunes: Dunes::of(self.sand, self.nature.radius_m),
+            dunes: Dunes::of(self.sand, self.nature.radius_m).filter(|_| self.airy()),
             ..Shape::of(self.nature).unwrap()
         }
+    }
+    fn airy(&self) -> bool {
+        self.nature.air_kg_m3 > 0.
     }
     fn build(&self, seed: u32, shape: Shape) -> Planet {
         let knot = |height_m, density_kg_m3| Layer {
@@ -136,7 +157,7 @@ impl World {
             spin_rad_s: 0.,
             relief_m: self.relief_m,
             range_m: self.range_m,
-            sea_fraction: 0.,
+            sea_fraction: self.sea,
             seed,
             climate: Climate {
                 seed: 5,
@@ -151,7 +172,11 @@ impl World {
                 mixing_height_m: 9000.,
             },
             air: Column {
-                layers: vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)],
+                layers: if self.airy() {
+                    vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)]
+                } else {
+                    vec![]
+                },
             },
             grades: vec![],
             landform: Some(shape),
@@ -184,10 +209,10 @@ fn volcano(with: &Planet, without: &Planet) -> Vec3 {
 /// Walks lines around a volcano on a world that has every landform.
 fn walk(world: &World, seeds: [u32; 2]) {
     let shape = world.shape();
-    assert!(shape.volcanoes.is_some() && shape.glaciers.is_some() && shape.dunes.is_some());
-    assert!(shape.impacts.is_some());
+    assert!(shape.volcanoes.is_some() && shape.glaciers.is_some());
+    assert!(shape.dunes.is_some() == world.airy() && shape.impacts.is_some());
     let radius_m = world.nature.radius_m;
-    let (mut ice, mut sand) = (0, 0);
+    let (mut ice, mut sand, mut sea) = (0, 0, 0);
     let mut slopes = vec![];
     for seed in seeds {
         let p = world.build(seed, shape);
@@ -207,6 +232,7 @@ fn walk(world: &World, seeds: [u32; 2]) {
                 assert!((s.cover.layers().iter().sum::<f64>() - 1.).abs() < 1e-12);
                 ice += i32::from(s.biome == Biome::Glacier);
                 sand += i32::from(s.cover.desert > 0.8);
+                sea += i32::from(s.biome == Biome::Ocean);
                 s.height_m
             };
             let step = (8. * world.range_m).min(0.5 * radius_m) / 1500.;
@@ -236,7 +262,8 @@ fn walk(world: &World, seeds: [u32; 2]) {
             }
         }
     }
-    assert!(ice > 500 && sand > 100, "{ice} {sand}");
+    assert!(ice > 500 && (sand > 100 || !world.airy()), "{ice} {sand}");
+    assert!(sea > 500 || world.sea == 0., "{sea}");
     slopes.sort_by(f64::total_cmp);
     let part = |k: usize| slopes[(slopes.len() - 1) * k / 1000];
     // Walls of rock stand up to 3 or so. The edge of the ice on a steep wall is
@@ -262,6 +289,74 @@ fn landforms_meet_without_steps_on_a_small_moon() {
 }
 
 #[test]
+fn landforms_meet_without_steps_on_a_coast() {
+    walk(&COAST, [15_838, 7919]);
+}
+#[test]
+fn landforms_meet_without_steps_on_a_world_without_air() {
+    walk(&BARE, [7919, 15_838]);
+}
+
+/// Places all over a world.
+fn places() -> impl Iterator<Item = Vec3> {
+    (0..4000).map(|i| {
+        let q = 2.399_963_229_728_653 * f64::from(i);
+        let z = 1. - (2. * f64::from(i) + 1.) / 4000.;
+        let r = (1. - z * z).sqrt();
+        Vec3::new(r * q.cos(), r * q.sin(), z)
+    })
+}
+
+#[test]
+fn ice_and_sand_end_at_the_sea_and_sand_at_the_woods() {
+    let shape = COAST.shape();
+    let with = COAST.build(7919, shape);
+    let without = COAST.build(
+        7919,
+        Shape {
+            glaciers: None,
+            dunes: None,
+            ..shape
+        },
+    );
+    let (mut a, mut b) = (Memo::default(), Memo::default());
+    let (mut sea, mut sand, mut wet) = (0, 0, 0);
+    for up in places() {
+        let s = with.view(up, 8., &mut a).unwrap();
+        let plain = without.view(up, 8., &mut b).unwrap();
+        sand += i32::from(s.biome == Biome::Dune && s.cover.desert > plain.cover.desert + 0.3);
+        if s.height_m == 0. && plain.height_m == 0. {
+            sea += 1;
+            // Snow and stone. The plants may differ, as valley beds are wetter.
+            for (a, b) in s.cover.layers().iter().zip(plain.cover.layers()).skip(6) {
+                assert!((a - b).abs() < 0.25, "{s:?} {plain:?}");
+            }
+            assert!(matches!(s.biome, Biome::Ocean | Biome::SeaIce));
+        } else if s.height_m > 0. && s.moisture > 0.33 && s.cover.desert > 0.5 {
+            // Too wet for a desert, so this is blown sand.
+            wet += 1;
+            assert_eq!(s.biome, Biome::Dune);
+        }
+    }
+    // Where it rains enough, plants hold the soil down.
+    assert!(sea > 500 && sand > 40 && wet < 6, "{sea} {sand} {wet}");
+}
+
+#[test]
+fn ice_is_a_glacier_without_air_too() {
+    let p = BARE.build(7919, BARE.shape());
+    let mut memo = Memo::default();
+    let mut ice = 0;
+    for s in places().map(|up| p.view(up, 8., &mut memo).unwrap()) {
+        // Nothing else is white there.
+        let white = s.cover.snow > 0.5;
+        assert!(!white || s.biome == Biome::Glacier, "{s:?}");
+        ice += i32::from(white);
+    }
+    assert!(ice > 100, "{ice}");
+}
+
+#[test]
 fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     let mut digest = 0xcbf2_9ce4_8422_2325_u64;
     for world in [EARTH, MARS, MOON] {
@@ -283,7 +378,7 @@ fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     }
     // The same on every machine. A change here moves every stored world that
     // has these landforms.
-    assert_eq!(digest, 15_611_254_784_030_365_443);
+    assert_eq!(digest, 17_631_913_433_858_091_106);
 }
 
 #[test]

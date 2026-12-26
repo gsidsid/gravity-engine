@@ -478,7 +478,7 @@ impl Glaciers {
     }
 
     /// Depth of a large glacier in its coldest age.
-    fn deep(&self, land: &Land) -> f64 {
+    pub(super) fn deep(&self, land: &Land) -> f64 {
         // Neither the relief nor the distance between valleys leaves room for
         // more.
         (self.flow_m / GRADE)
@@ -863,13 +863,14 @@ impl Glaciers {
 
     /// Lay ice and rubble on the finished rock. `lean` is the
     /// slope that `carve` left. It has no edges and no craters, whose slopes
-    /// turn within metres.
+    /// turn within metres. `clear` is 0 where something has buried the floor.
     pub(super) fn cover(
         &self,
         land: &Land,
         c: &Carved,
         rock: Grad,
         lean: V,
+        clear: f64,
         spacing: f64,
     ) -> Cover {
         let field = c.field;
@@ -895,11 +896,12 @@ impl Glaciers {
         // Nothing on the rock shows through deep ice.
         let bare = 1. - ramp(ice.v - rock.v, 0.1 * deep, 0.3 * deep);
         // Rubble stays on the floor and at the foot of the wall.
-        let holds = troughs.iter().fold(0.0_f64, |s, t| {
-            let near = 1. - ramp(t.off.v, 1.1 * t.half, 1.7 * t.half);
-            let sunk = if t.main { t.share } else { t.sunk.v };
-            s.max(near * sunk)
-        });
+        let holds = clear
+            * troughs.iter().fold(0.0_f64, |s, t| {
+                let near = 1. - ramp(t.off.v, 1.1 * t.half, 1.7 * t.half);
+                let sunk = if t.main { t.share } else { t.sunk.v };
+                s.max(near * sunk)
+            });
         // Each time the ice stood still it left a ridge around itself.
         let stands = [(0.12, 1.2, 1.), (0.4, 1.1, 0.7), (0.95, 1.05, 0.85)];
         for (i, (back, full, size)) in stands.into_iter().enumerate() {
