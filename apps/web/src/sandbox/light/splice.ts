@@ -55,7 +55,7 @@ vec3 natural(vec3 c){
 // third of the light; pale sandstone stays as it is.
 vec3 weathered(vec3 c){
   float g=max(dot(c,vec3(.25,.6,.15)),1e-3);
-  return c*(1.5*g+.05)/((1.+1.1*g)*g);
+  return c*max(1.,(1.5*g+.05)/((1.+1.1*g)*g));
 }
 void grow(){
   gTone*=1.-.3*climateAir.y;
