@@ -512,7 +512,20 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
         // Height of a point of the stone above the slope it lies on.
         let up: P = axes.map(|a| dot(a, ground.normal));
         let foot = (c[1] - ground.height) * ground.normal[1];
-        let deep = -0.1 - 0.06 * stone.half;
+        // Under a wide stone the ground bends away from the slope at its middle.
+        let bend = if stone.half > 0.3 {
+            [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]]
+                .map(|w| w.map(|v: f64| v * stone.half))
+                .iter()
+                .fold(0_f64, |most, w| {
+                    let flat = ground.height
+                        - (w[0] * ground.normal[0] + w[1] * ground.normal[2]) / ground.normal[1];
+                    most.max(flat - land.height(c[0] + w[0], c[2] + w[1]))
+                })
+        } else {
+            0.
+        };
+        let deep = -0.1 - 0.06 * stone.half - 1.4 * bend;
         let place = |v: &Vertex| v.position.map(|v| v - size);
         let over = |q: P| dot(q, up) + foot;
         let top = m

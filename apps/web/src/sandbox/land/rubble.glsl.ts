@@ -107,8 +107,16 @@ void main(){
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
 
-  // Half way to the colours of the ground, so that kinds of rock stay apart.
-  tone=mix(tone,belong(tone),.5);
+  // The faces of a wide stone are not plain: broken steps, stains and lichen.
+  float wide=smoothstep(.35,1.6,rest.z);
+  if(wide>0.){
+    vec4 step_=texture2D(grit,side.yx*.17+.6),stain=texture2D(grit,side*.047+.2);
+    n=normalize(n+wide*(along*((step_.r-.5)*1.1+(stain.r-.5)*1.2)+across*((step_.g-.5)*1.1+(stain.g-.5)*1.2)));
+    tone*=1.+wide*(.9*(step_.b-.5)+1.1*(stain.b-.5));
+    tone*=1.-.42*wide*smoothstep(.54,.66,.6*stain.b+.4*step_.b);
+    relief=mix(relief,step_.b,.35*wide);
+  }
+  tone=belong(tone);
   // Wet land bleaches the rust out of a stone and lets moss grow on its top.
   float damp=smoothstep(.45,.85,rest.w);
   tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
