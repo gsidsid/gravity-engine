@@ -1307,6 +1307,7 @@ dependencies = [
 name = "gravity-environment"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "gravity-contact",
  "gravity-dynamics",
  "gravity-spatial",

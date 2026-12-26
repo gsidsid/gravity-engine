@@ -340,10 +340,7 @@ impl Places {
             let cell = |v: f64| (v * CELLS).floor() as i32;
             self.cells.get(&[cell(n.x), cell(n.y), cell(n.z)])
         };
-        found
-            .into_iter()
-            .flatten()
-            .map(|&i| &self.all[i as usize])
+        found.into_iter().flatten().map(|&i| &self.all[i as usize])
     }
 
     /// All that a place decides here, with how much it counts.
