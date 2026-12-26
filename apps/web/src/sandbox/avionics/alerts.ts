@@ -1,4 +1,4 @@
-import { PODS, airAt, type Tick } from '../simulation/schema.ts'
+import { airAt, dryOf, type Tick } from '../simulation/schema.ts'
 import { equipment } from './vehicle.ts'
 import { clearance, fuelFraction } from './telemetry.ts'
 import { clamp } from '../simulation/frames.ts'
@@ -72,7 +72,7 @@ export function flightMonitor(policy = standardAlerts) {
       const timeToGo = h / Math.max(.01, closing)
       const lateGear = fit.gear && gear < 1 &&
         (!t.systems?.switches.down || timeToGo < (1 - gear) * fit.gear.travelS + .4)
-      const mass = PODS[t.setup.pod].dry + (t.setup.shield ?? 0) + t.craft.state.fuel_kg
+      const mass = dryOf(t.setup, t.hardware) + (t.setup.shield ?? 0) + t.craft.state.fuel_kg
       const rated = fit.airControl ? fit.engines.liftN : fit.engines.mainN
       const braking = Math.max(1, rated * (t.hardware?.thrust_fraction ?? 1) / mass - 9.81)
       const stop = closing * (.8 + closing / (2 * braking))

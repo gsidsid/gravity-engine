@@ -181,14 +181,14 @@ async function survey(flight) {
   }
 }
 
-/** Runs in the page: a ship in a set condition. `parts` holds [damage, soot, side] by the
- * place of the part in `partsOf`, 0 to 1. `rest` is the same for all others. */
+/** Runs in the page: a ship in a set condition. `parts` holds [damage, soot, side, bend,
+ * number of the piece it left with] by the place of the part in `partsOf`, 0 to 1. `rest` is the same for all others. */
 function stage() {
   window.staged = ({ rest = [0, 0], parts = {}, marks = [] }) => ({
     hardware: {
       parts: Array.from({ length: 17 }, (_, i) => {
-        const [damage, soot, from = [0, -1, 0]] = parts[i] ?? rest
-        return { damage, soot, from }
+        const [damage, soot, from = [0, -1, 0], bend, away] = parts[i] ?? rest
+        return { damage, soot, from, bend, away }
       }),
       marks: marks.map(([x, y, z, size_m]) => ({ part: 0, at_m: [x, y, z], way: [0, 1, 0], size_m })),
     },

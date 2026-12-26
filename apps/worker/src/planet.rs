@@ -7,7 +7,7 @@ mod settlement;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
+    Climate, Definition, Memo, Patch, Planet, Shape, Shores, Storm, Systems, VERSION,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -122,6 +122,16 @@ impl WorldKey {
             rivers: None,
             // Too dry or too cold for open water.
             drained: self.sea_level_m().is_none(),
+            // Reeds and mud hold the edge of a marsh. Elsewhere waves reach it.
+            shores: self
+                .sea_level_m()
+                .filter(|_| self.theme != Theme::Marsh)
+                .map(|level_m| Shores {
+                    level_m,
+                    reach_m: 24.,
+                    depth_m: 14.,
+                    beach: 0.62,
+                }),
         })
     }
     /// Mean level of open water, for the worlds that have some.
