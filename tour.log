@@ -1,0 +1,16 @@
+meadow ready after 27.8 s
+meadow has no light map
+show-meadow median 99.9 ms, best 88.2 ms, load 44
+tree-maple-near median 104.4 ms, best 93.5 ms, load 50
+tree-maple median 128.9 ms, best 117.7 ms, load 58
+tree-maple-far median 103.2 ms, best 96.5 ms, load 53
+tree-oak median 137.0 ms, best 116.5 ms, load 54
+tree-oak-bark median 130.4 ms, best 116.9 ms, load 63
+forest ready after 23.6 s
+forest has no light map
+show-forest median 151.3 ms, best 116.8 ms, load 46
+show-forest-floor median 138.4 ms, best 108.8 ms, load 40
+tree-spruce-near median 175.6 ms, best 154.4 ms, load 73
+tree-spruce median 182.8 ms, best 142.2 ms, load 83
+tree-spruce-far median 153.3 ms, best 134.1 ms, load 72
+tree-birch median 153.6 ms, best 133.6 ms, load 62
