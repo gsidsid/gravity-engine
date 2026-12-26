@@ -1,7 +1,10 @@
 //! The reference flight's planet recipes. Resolved surfaces are immutable.
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
+mod aloft;
+mod body;
 mod haven;
+mod home;
 mod roads;
 mod settlement;
 mod solid;
@@ -53,7 +56,7 @@ pub(crate) struct WorldKey {
 /// Turns the axes of a chart, up, east and north at its station, into those of
 /// the planet.
 #[derive(Clone, Copy)]
-struct Seat {
+pub(crate) struct Seat {
     up: Vec3,
     east: Vec3,
     north: Vec3,
@@ -101,7 +104,7 @@ thread_local! {
     static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
 
-const RADIUS_M: f64 = 6_371_000.;
+const RADIUS_M: f64 = crate::pull::Pull::OLDER.r;
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
 const CELL_M: f64 = 8.;
 /// Cells from the site to the edge of the landing patch, 20.544 km.
@@ -210,7 +213,9 @@ impl WorldKey {
     }
     fn recipe(self) -> Result<Definition, String> {
         if self.globe {
-            return terra(self.seed, crate::descent::atmosphere());
+            let mut planet = terra(self.seed, crate::descent::atmosphere())?;
+            planet.places = home::places()?.to_vec();
+            return Ok(planet);
         }
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
             match self.theme {
@@ -244,22 +249,19 @@ impl WorldKey {
             version: VERSION,
             seed: self.seed,
             radius_m: RADIUS_M,
-            spin_rad_s: 7.292115e-5,
+            spin_rad_s: crate::pull::Pull::OLDER.spin,
             relief_m,
             range_m,
             sea_fraction: if sea { 1. } else { 0.23 },
             climate,
             air: crate::descent::atmosphere(),
-            grades: if !self.port {
-                vec![]
-            } else {
-                vec![settlement::hub(self.theme)]
-            },
+            grades: vec![],
             landform,
             roads: None,
             weather: Some(Systems::temperate(40_000.)),
             medium: None,
             globe: None,
+            places: vec![],
         })
     }
 
@@ -274,10 +276,10 @@ impl WorldKey {
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
             }
-            if self.globe && (self.port || self.town || self.theme == Theme::Ocean) {
-                return Err("the globe has only wild land".into());
+            if self.globe && self.theme == Theme::Ocean {
+                return Err("the globe has no world of open sea".into());
             }
-            if self.port && self.place.is_some() {
+            if self.port && !self.globe && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
             }
             if self.town && (self.port || self.place.is_none()) {
@@ -286,21 +288,41 @@ impl WorldKey {
             let seat = self.place.map(Seat::new).transpose()?;
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe()?;
-            let (facilities, planet) = if self.town {
-                let port = Self {
+            // On the globe the land around a port is level from wherever it is
+            // seen, whatever the flight is.
+            let port = if self.globe {
+                let up = seat.map_or(Vec3::x(), |s| s.up);
+                home::port_near(up, recipe.radius_m)?.map(|p| Self {
+                    theme: p.layout,
+                    port: true,
+                    town: false,
+                    place: Some(p.at),
+                    ..self
+                })
+            } else {
+                (self.port || self.town).then_some(Self {
                     port: true,
                     town: false,
                     place: None,
                     ..self
-                };
-                let planet = port.resolve()?.planet.definition().clone().build()?;
-                let site = settlement::Site::design(self, &mut recipe, &axis, None)?;
-                (site, planet)
-            } else {
-                let laid = LAID.take().filter(|(key, _)| *key == self);
-                let laid = laid.map(|(_, roads)| roads);
-                let site = settlement::Site::design(self, &mut recipe, &axis, laid)?;
-                (site, recipe.build()?)
+                })
+            };
+            if self.port && port != Some(self) {
+                return Err("no spaceport of this kind stands here".into());
+            }
+            let (facilities, planet) = match port {
+                Some(port) if self.port => {
+                    let plan = settlement::Plan::of(port)?;
+                    let laid = LAID.take().filter(|(key, _)| *key == self);
+                    let laid = laid.map(|(_, roads)| roads);
+                    let site = settlement::Site::design(&plan, &mut recipe, &axis, laid)?;
+                    (site, recipe.build()?)
+                }
+                Some(port) => {
+                    let planet = port.resolve()?.planet.definition().clone().build()?;
+                    (settlement::Site::none(), planet)
+                }
+                None => (settlement::Site::none(), recipe.build()?),
             };
             let land = if self.theme == Theme::Ocean {
                 None
@@ -584,12 +606,12 @@ impl World {
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level
     // and the wind, east and south. The aligned double arrays precede the two
-    // packed float textures, and eight bytes of soil for each vertex come last.
+    // packed float textures, and twelve bytes of soil for each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 56 * surface.len());
+    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 60 * surface.len());
     out.extend(
-        [2, east.len() as u32, count as u32, 8]
+        [3, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -723,18 +745,20 @@ fn unit(v: f64) -> u8 {
 }
 
 /// What the ground is made of: rust red iron, paleness, grain and depth of soil,
-/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K.
-fn earth(s: &Soil) -> [u8; 8] {
+/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K, then
+/// young lava, how blocky it is, loose cinders and warm ground.
+fn earth(s: &Soil) -> [u8; 12] {
     let yearly = (s.yearly_k - 200.) / 127.5;
     [
-        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly,
+        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly, s.lava, s.rough, s.ash,
+        s.heat,
     ]
     .map(unit)
 }
 
 /// What plants ask of the ground.
-fn growth(s: &Surface) -> [u8; 20] {
-    let mut out = [0; 20];
+fn growth(s: &Surface) -> [u8; 24] {
+    let mut out = [0; 24];
     out[0] = unit(s.moisture);
     out[1] = unit(s.rock);
     out[2] = unit((s.temperature_k - 200.) / 127.5);
@@ -745,8 +769,8 @@ fn growth(s: &Surface) -> [u8; 20] {
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come twenty bytes for each vertex:
-/// moisture, bare rock, temperature above 200 K, zero, eight covers and eight of
+/// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
+/// moisture, bare rock, temperature above 200 K, zero, eight covers and twelve of
 /// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
@@ -767,7 +791,7 @@ pub fn seat(
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
     let mut out = Vec::with_capacity(24 * count);
-    let mut ground = Vec::with_capacity(20 * count);
+    let mut ground = Vec::with_capacity(24 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
@@ -804,7 +828,7 @@ const TOP: u8 = 6;
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
 /// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
 /// of the range's height, scarp face, fallen rock, zero (4 x u8), and `earth`
-/// (8 x u8).
+/// (12 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
         return Err("invalid ground tile".into());
@@ -937,11 +961,18 @@ pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
             t * (80000. + 456000. * t * t)
         })
         .collect();
+    // Each sample leaves out what the ones beside it are too far away to show.
+    let gap = |v: f64| {
+        let t = (v.abs() / 80000.).min(1.);
+        (80000. + 1368000. * t * t) / 96.
+    };
+    let mut memo = Memo::default();
     let mut samples = Vec::with_capacity(axis.len() * axis.len());
     for &south in &axis {
         for &east in &axis {
             let ray = Vec3::new(radius, east, -south).normalize();
-            samples.push(w.planet.surface(w.on_planet(ray))?);
+            let spacing = gap(east).max(gap(south));
+            samples.push(w.planet.view(w.on_planet(ray), spacing, &mut memo)?);
         }
     }
     Ok(encode(&w, &axis, &axis, &samples))
@@ -1113,54 +1144,32 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     solid::bump(input)
 }
 
-/// South-first equirectangular albedo in sRGB. The surface materials blend
-/// continuously at the same coordinates used for sampled landing patches.
-pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
-    if !(32..=1024).contains(&width) || !width.is_power_of_two() {
-        return Err("invalid planet atlas resolution".into());
-    }
-    let w = read(input)?;
-    let mut out = Vec::with_capacity((width * width * 2) as usize);
-    use std::f64::consts::{PI, TAU};
-    let palette: [[f64; 3]; 8] = [
-        [128., 142., 78.],
-        [57., 82., 49.],
-        [66., 103., 70.],
-        [157., 144., 87.],
-        [126., 97., 66.],
-        [200., 157., 99.],
-        [215., 225., 228.],
-        [114., 106., 101.],
-    ];
-    let water = w.key.sea_level_m().unwrap_or(0.);
-    let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
-    let mut memo = w.memo.borrow_mut();
-    let lon: Vec<_> = (0..width)
-        .map(|x| ((f64::from(x) + 0.5) * TAU / f64::from(width) - PI).sin_cos())
-        .collect();
-    for y in 0..width / 2 {
-        let (z, r) = ((f64::from(y) + 0.5) * TAU / f64::from(width) - PI / 2.).sin_cos();
-        for &(s, c) in &lon {
-            let p = w
-                .planet
-                .view(Vec3::new(r * c, r * s, z), pixel, &mut memo)?;
-            let submerged = p.height_m <= water;
-            let mut color = [0.; 3];
-            let deep = p.moisture * 0.4 + p.rock * 0.2;
-            if submerged && p.temperature_k > 271. {
-                color = [14. + deep * 11., 39. + deep * 56., 66. + deep * 59.];
-            } else {
-                for (row, mix) in palette.iter().zip(p.cover.layers()) {
-                    for i in 0..3 {
-                        color[i] += row[i] * mix;
-                    }
-                }
-            }
-            out.extend(color.map(|v| v.round().clamp(0., 255.) as u8));
-            out.push(255);
-        }
-    }
-    Ok(out)
+/// Rows of the chart of the whole planet, `aloft::SAMPLE` bytes a sample.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_rows(world: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    aloft::whole(world, width, from, end)
+}
+/// Rows of the chart of another body in the sky, from its file in `worlds`.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn body_rows(name: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    body::rows(name, width, [from, end])
+}
+/// One tile of the planet from above, `aloft::TILE` samples to a side.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_tile(world: &str, face: u32, level: u32, x: i32, y: i32) -> Result<Vec<u8>, String> {
+    aloft::tile(world, [face, level], [x, y])
+}
+/// Weather of the whole planet at a time, for rows of a chart: four bytes a
+/// sample, how much is under cloud, how heaped it is, high ice, and a full one.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_sky(
+    world: &str,
+    width: u32,
+    from: u32,
+    end: u32,
+    seconds: f64,
+) -> Result<Vec<u8>, String> {
+    aloft::sky(world, width, [from, end], seconds)
 }
 
 #[cfg(test)]
@@ -1213,8 +1222,8 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 20 * a, 4 * row * row + 20 * b);
-                    assert_eq!(here[a..a + 20], moved[b..b + 20]);
+                    let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
+                    assert_eq!(here[a..a + 24], moved[b..b + 24]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());

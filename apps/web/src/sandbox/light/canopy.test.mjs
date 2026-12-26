@@ -52,3 +52,13 @@ test('snow seen falling is not counted again when the depth moves on by a step',
   }
   assert.ok(Math.abs(a.laden.x - b.laden.x) < 0.01, a.laden.x + ' ' + b.laden.x)
 })
+test('plants lose their snow no later than the ground, whatever the size of the steps', () => {
+  const melt = (steps) => {
+    const c = new Canopy(), was = (c.update(calm, deposits.snow, 0), c.laden.x), left = []
+    for (let i = 1; i <= steps; i++) { c.update({ ...calm, time_s: i / steps, depth_m: 0.2 * (1 - i / steps) }, deposits.snow, 0); left.push(c.laden.x / was) }
+    return left
+  }
+  const fine = melt(100), rough = melt(4)
+  assert.ok(fine.every((v, i) => v <= 1 - (i + 1) / 100 + 1e-9))
+  assert.ok(Math.abs(fine[49] - rough[1]) < 0.001 && fine.at(-1) === 0)
+})

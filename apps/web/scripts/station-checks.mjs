@@ -7,7 +7,7 @@ import { add, initialPose, mag, scale, sub, surfaceVelocity } from '../src/sandb
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { attitudeOn, between, directionOn, nearestStation, offsetOn, plots, shares, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
-import { solve } from './landing.mjs'
+import { older, solve } from './landing.mjs'
 
 const replies = []
 const old = globalThis.self
@@ -40,7 +40,7 @@ for (const [mission, place] of [
   ['dune', [-71000000, 179990000]],
 ])
   test(`${mission} ${place ?? 'home'}: a fast ship changes charts and feels nothing`, async (t) => {
-    const setup = { ...preset(mission), ...(place ? { place } : {}) }
+    const setup = { ...older(mission), ...(place ? { place } : {}) }
     let last = await launch(setup, [0, 0], 30000, [1500, -200, 700])
     const charts = new Set()
     let [jump, turn] = [0, 0]
@@ -78,15 +78,15 @@ test('a ship leaves its port and finds it again', async () => {
   const setup = preset('spaceport')
   await launch(setup, [18500, 0], 20000, [-900, 0, 0])
   let next = await fly(0.1)
-  assert.ok(next.setup.place, 'still on the chart of the port')
+  assert.notDeepEqual(next.setup.place, setup.place, 'still on the chart of the port')
   assert.ok(validSave(saveFrame(next)))
-  for (let i = 0; i < 40 && next.setup.place; i++) next = await fly(0.5)
-  assert.equal(next.setup.place, undefined)
+  for (let i = 0; i < 40 && !worldFor(next.setup).port; i++) next = await fly(0.5)
+  assert.deepEqual(next.setup.place, setup.place)
   assert.equal(worldFor(next.setup).port, true)
 })
 
 test('a ship close to the ground keeps the ground under it', async () => {
-  const setup = preset('meadow')
+  const setup = older('meadow')
   const ground = solve(worldFor(setup), (await launch(setup, [9000, 1000], 9000, [0, 0, 0])).craft.state).ground_m
   // The setup of a save is kept until a command moves the ship.
   const save = saveFrame(await send({ kind: 'reset', setup }))
@@ -99,7 +99,7 @@ test('a ship close to the ground keeps the ground under it', async () => {
 
 test('a flight that begins anywhere is the same flight', async () => {
   const at = (place) =>
-    send({ kind: 'reset', setup: { ...preset('meadow'), ...(place ? { place } : {}) } })
+    send({ kind: 'reset', setup: { ...older('meadow'), ...(place ? { place } : {}) } })
   const [a, b] = [await at(), await at([39732488, -161760629])]
   const east = (t) => {
     const v = surfaceVelocity(t.craft.state)

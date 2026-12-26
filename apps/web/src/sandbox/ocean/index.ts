@@ -27,6 +27,7 @@ import { createSpray } from './spray'
 import { airflowOf, airUniforms } from '../particles/airflow'
 import { pipelineOf } from '../light/pipeline'
 import * as traced from './surface'
+import { bend } from '../land/curve'
 import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
 import { surveyCoast } from './coast'
@@ -301,6 +302,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ? { vertexSource: traced.vertexSource, fragmentSource: traced.fragmentSource }
       : { vertexSource, fragmentSource },
     {
+      defines: [bend()],
       attributes: ['position'],
       uniforms: [
         'world',

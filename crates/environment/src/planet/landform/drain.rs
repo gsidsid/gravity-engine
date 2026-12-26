@@ -40,6 +40,12 @@ const LOW: f64 = 0.06;
 const CUT: f64 = 0.75;
 /// Blocks to remember before starting afresh.
 const REMEMBER: usize = 1 << 14;
+/// Valleys to remember, about 60 MB. A map of the whole planet meets new ones at
+/// every place, and would fill the memory long before it has that many blocks.
+const HELD: usize = 1 << 18;
+/// Mean height of land over the floors of the largest valleys, by the rise of its
+/// flanks over the size of such a valley.
+const MEAN: f64 = 0.138;
 /// Pieces that are worth keeping between single queries.
 const LIGHT: usize = 1 << 16;
 
@@ -126,6 +132,9 @@ pub(super) struct Network {
     side: [Map<Cell, Option<Valley>>; LEVELS],
     held: usize,
     views: Vec<View>,
+    /// Distance in metres between the places that are asked for. Rivers, glaciers
+    /// and dunes on the way there read the land at wider spacings of their own.
+    pub(super) asked_m: f64,
 }
 impl Network {
     pub(super) fn is_light(&self) -> bool {
@@ -466,10 +475,29 @@ pub(super) fn high(
     [round, worn]: [f64; 2],
     spacing: f64,
 ) -> High {
-    if net.blocks.len() >= REMEMBER {
-        *net = Network::default();
+    if net.blocks.len() >= REMEMBER || net.held >= HELD {
+        *net = Network {
+            asked_m: net.asked_m,
+            ..Network::default()
+        };
     }
     let mut lie = lie(land, at);
+    // From far above even the largest valleys are smaller than a sample. Working
+    // them out would cost most of all there, since no two samples share any.
+    // What only reads the land coarsely on its own account gets it whole, or
+    // dunes would move with the height of the eye.
+    let seen = 1. - ramp(spacing.min(net.asked_m) / size(land, 0), 0.24, 0.36);
+    let mean = Grad {
+        v: lie.base.v + lie.steep.v * MEAN * size(land, 0),
+        g: add(lie.base.g, mul(lie.steep.g, MEAN * size(land, 0))),
+    };
+    if seen == 0. {
+        return High {
+            sharp: mean,
+            worn: mean,
+            flank: 0.,
+        };
+    }
     let levels = (0..LEVELS)
         .take_while(|l| *l == 0 || size(land, *l) > spacing)
         .count();
@@ -512,6 +540,14 @@ pub(super) fn high(
         join(&views, worn, &lie).0
     };
     net.views = views;
+    if seen < 1. {
+        let part = |q: Grad| mean.scale(1. - seen).plus(q.scale(seen));
+        return High {
+            sharp: part(sharp),
+            worn: part(worn),
+            flank: flank * seen,
+        };
+    }
     High { sharp, worn, flank }
 }
 
@@ -538,6 +574,7 @@ mod tests {
     fn land(radius_m: f64, seed: u32) -> Land<'static> {
         Land {
             globe: None,
+            places: Box::leak(Box::default()),
             seed,
             range_m: 7100.,
             relief_m: 3100.,
@@ -567,6 +604,42 @@ mod tests {
                 assert_eq!((a.sharp.v, a.sharp.g), (b.sharp.v, b.sharp.g));
                 assert_eq!((a.worn.v, a.worn.g), (b.worn.v, b.worn.g));
             }
+        }
+    }
+
+    #[test]
+    fn land_from_far_above_keeps_its_height_and_costs_no_memory() {
+        for land in [land(6_371_000., 7), land(60_000., 40)] {
+            let mut net = Network::default();
+            let mut wide = Network {
+                asked_m: 1e4,
+                ..Network::default()
+            };
+            let (mut near, mut far, mut rise) = (0., 0., 0.);
+            for i in 0..4000_i32 {
+                let at = spot(
+                    &land,
+                    f64::from(i * 7919 % 50_021),
+                    f64::from(i * 733 % 49_999),
+                );
+                near += high(&land, &mut net, at, ROUND, 0.).sharp.v / 4000.;
+                far += high(&land, &mut wide, at, ROUND, 1e4).sharp.v / 4000.;
+                rise += lie(&land, at).steep.v * size(&land, 0) / 4000.;
+            }
+            println!("{near} {far} {rise} {}", MEAN + (near - far) / rise);
+            assert!((near - far).abs() < 0.01, "{near} {far}");
+            // Apart from this one, no sample shares a valley with another.
+            let mut most = 0;
+            net.asked_m = 900.;
+            for i in 0..3000 {
+                let q = f64::from(i) * 2.4;
+                let z = 1. - (2. * f64::from(i) + 1.) / 3000.;
+                let c = (1. - z * z).sqrt();
+                let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
+                high(&land, &mut net, at, ROUND, 900.);
+                most = most.max(net.held);
+            }
+            assert!(most < 2 * HELD, "{most}");
         }
     }
 

@@ -574,6 +574,16 @@ impl Glaciers {
         if dot(gap, gap) > 0.25 * size * size {
             return None;
         }
+        if let Some(globe) = land.globe {
+            // Low country holds no bowl. The form of the land costs far more
+            // than this look at how high it can be.
+            let past = Self::snow_line(land, self.past_m, mul(at, 1. / land.radius_m));
+            let gain = globe.gain(land.seed, land.radius_m, at);
+            let most = 1.2 * land.places.gain(at, land.radius_m, gain).v;
+            if most * land.relief_m < past - 0.22 * land.relief_m {
+                return None;
+            }
+        }
         let mut ground = |at: V| {
             let n = mul(at, 1. / land.radius_m);
             let past = Self::snow_line(land, self.past_m, n);

@@ -18,7 +18,7 @@ The first prints our solar system as a table. The second makes a system with a p
 | Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
-| World | One `Body` | Ground, rocks, biomes, plants, weather, places worth building on | Next. The home planet has its own, see [one planet with every climate](design/biomes.md) |
+| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
 | Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
@@ -57,6 +57,7 @@ The exception is then listed in `Body::exceptions`. A changed body never changes
 - **Air.** Escape speed to the fourth power over the light that strips air, after the cosmic shoreline of Zahnle and Catling, [2017](https://arxiv.org/abs/1702.03386). The two thresholds are fitted to our solar system: Mars and Ganymede lie between them, Titan and Triton above, the Moon and Mercury below.
 - **Warmth.** One layer of infrared depth, fitted to Venus, Mars and Titan. Where there are seas, rain and volcanoes hold carbon dioxide at the level that keeps them liquid, up to 7 bar.
 - **Spin.** The time in which tides stop a body, against the age of the star. An orbit with an eccentricity over 0.1 gives three turns in two orbits, as Mercury.
+- **Tilt and seasons.** Most axes lean a little, and one planet in ten was knocked over by a late blow, unless `tilt_deg` says otherwise. Tides stand the others upright. A moon near its planet leans as the planet does, a far one follows the orbit around the star (Laplace). `Seasons::light` gives the sunlight by latitude and time of the year, and `yearly` its mean, from tilt, `eccentricity` and `near_phase`. The warmth of equator and poles follows from it. Beyond 54 degrees of tilt the poles are the warmer ones.
 - **Heat from below.** What is left from the start by mass and age, plus tides. Io comes out active and the Moon dead.
 
 They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 10 of the 13. Io is 12% off, Triton and Pluto about 20%.
@@ -76,10 +77,75 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
+## Ground
+
+`Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
+
+| Process | Follows from |
+| --- | --- |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
+| Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
+| Bright rays | Young craters without wind or frost |
+| Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
+| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton. Each is a line of its own with two ends |
+| Dimples | A net of ridges around hollows, where the body is colder than 65 K and still warm inside. Large moons that run backwards were caught, which melted them not long ago: Triton |
+| Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
+| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 191.5 K. Wind that carries dust cuts troughs into it: at one pole they wind around it and a canyon cuts in, at the other a smaller cap has a few wide ones side by side. Loose frost and dark sand lie around the ice. Air too thin for that, as on Triton, leaves pinkish frost with a ragged edge and dark streaks |
+| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
+| Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
+| Old gullies | Thin air on a rocky body that could keep water |
+| Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |
+
+- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and large bodies look round from orbit. On small moons the craters are deep against the radius, as they are in truth.
+- Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
+- A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
+- Air under 1 Pa counts as none.
+- Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
+- Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
+- Not there yet: dry river valleys, beds of rock, thick air and seas.
+
+```sh
+cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm
+```
+
+draws the body and windows of 150, 20 and 3 km, and prints the definition.
+
+## Points of interest
+
+`Made::interests` surveys a finished body and proposes places as entries for the [list of places](design/places.md), with the kind `interest`. `interest::survey` does the same for any planet, the home planet too.
+
+| Purpose | Looks for |
+| --- | --- |
+| `spaceport` | Wide level ground near the equator |
+| `base` | Level ground with many kinds of ground in reach |
+| `industry` | Level ground beside something rare on that planet |
+| `city` | Mild, level land by water and growth, under air |
+| `sight` | The highest and lowest place, the greatest wall, the hearts of rare land |
+
+Each entry has a score, the height, the slope and what is in reach: water, ice, sand, sulfur, iron, basalt, fresh rock, growth. Ores are not known yet, so `finds` tells what the ground looks like from orbit. A new purpose is one more case in `crates/cosmos/src/interest.rs`.
+
+```sh
+cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
+```
+
+## Ice
+
+`planet/polar.rs` in `gravity-environment` turns warmth into ice: `pack` on the sea and `sheet` on land. The factory, the maps and the sea all ask these two, and none of them knows a latitude. The warmth comes from `Body::equator_k`, `pole_k` and `Seasons::warmth`, and those from star, distance, tilt and air. Closer to its star the Earth has less ice. A planet on its side has it around the equator.
+
+## The Moon in the game
+
+`worlds/moon.json` holds the size, the orbit and the ground of the Moon, as the factory makes them. The page draws it in the sky from that file: `aloft/orbit.ts` says where it is, `aloft/moon.ts` maps and lights it. After a change to the factory, write the file again:
+
+```sh
+cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
+```
+
+A ship cannot fly there yet, and the Moon does not pull on it.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
-- One star. No pairs of stars, no moons of moons, no drawing yet.
+- One star. No pairs of stars, no moons of moons. Only the Moon is drawn in the game.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
-- Tests: `cargo test --release -p gravity-cosmos --test factory`.
+- Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.

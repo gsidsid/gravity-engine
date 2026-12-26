@@ -1,0 +1,356 @@
+//! From a body of the factory to ground that a ship can stand on.
+use gravity_cosmos::factory::{AirSettings, Climate, Gas, Made, Settings, Wish};
+use gravity_environment::planet::{Biome, Memo, Planet, Surface};
+use gravity_spatial::Vec3;
+
+fn sol() -> Made {
+    let text = include_bytes!("../../../examples/systems/sol.json");
+    Settings::read(text).unwrap().make().unwrap()
+}
+fn planet(made: &Made, name: &str) -> Planet {
+    let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+    made.ground(body).unwrap().build().unwrap()
+}
+/// `n` places spread evenly over the sphere.
+fn around(n: usize) -> impl Iterator<Item = Vec3> {
+    (0..n).map(move |i| {
+        let z = 1. - (2. * i as f64 + 1.) / n as f64;
+        let (s, c) = (i as f64 * 2.399_963).sin_cos();
+        Vec3::new(c, s, 0.) * (1. - z * z).sqrt() + Vec3::z() * z
+    })
+}
+fn slope(planet: &Planet, up: Vec3, at: Surface, step: f64) -> f64 {
+    let east = Vec3::z().cross(&up).normalize();
+    let mut memo = Memo::default();
+    let rise = |d: Vec3, memo: &mut Memo| {
+        let p = (up + d * (step / planet.definition().radius_m)).normalize();
+        (planet.view(p, 8., memo).unwrap().height_m - at.height_m) / step
+    };
+    rise(east, &mut memo).hypot(rise(up.cross(&east), &mut memo))
+}
+
+#[test]
+fn every_airless_and_thin_body_gets_ground_and_the_others_say_no() {
+    let made = sol();
+    let mut done = 0;
+    for body in &made.bodies {
+        let ground = made.ground(body);
+        if !matches!(body.climate, Climate::Airless | Climate::Thin) {
+            assert!(ground.unwrap_err().contains(&body.name));
+            continue;
+        }
+        done += 1;
+        let at = made.placed(body);
+        let ground = ground.unwrap();
+        assert_eq!(ground.radius_m, at.radius_m);
+        assert_eq!(ground.air.layers.is_empty(), body.air.is_none());
+        // The same settings give the same ground, from a file too.
+        let text = serde_json::to_string(&ground).unwrap();
+        let again = serde_json::to_string(&made.ground(body).unwrap()).unwrap();
+        assert_eq!(text, again);
+        let planet = ground.build().unwrap();
+        let relief_m = planet.definition().relief_m;
+        let mut pressed = 0;
+        for up in around(100) {
+            let s = planet.surface(up).unwrap();
+            assert!((0.0..=relief_m).contains(&s.height_m), "{}", body.name);
+            // From here up, heights bend towards the limit.
+            pressed += usize::from(s.height_m > 0.7 * relief_m);
+        }
+        println!("{} {pressed}%", body.name);
+        assert!(pressed < 30, "{}: {pressed}%", body.name);
+    }
+    assert!(done >= 18, "{done}");
+}
+
+#[test]
+fn other_star_systems_get_ground_too() {
+    let mut done = 0;
+    for seed in 0..25 {
+        let made = Settings::generate("Test", seed, Wish::default())
+            .and_then(|s| s.make())
+            .unwrap();
+        for body in &made.bodies {
+            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+                let built = made.ground(body).and_then(|d| d.build());
+                let planet = built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                let top = 0.7 * planet.definition().relief_m;
+                let pressed = around(60)
+                    .filter(|up| planet.surface(*up).unwrap().height_m > top)
+                    .count();
+                assert!(pressed < 18, "{seed} {}: {pressed} of 60", body.name);
+                done += 1;
+            }
+        }
+    }
+    assert!(done > 40, "{done}");
+}
+
+#[test]
+fn dunes_lie_on_the_land_and_do_not_lift_it() {
+    let made = sol();
+    let mars = planet(&made, "Mars").definition().clone();
+    let mut bare = mars.clone();
+    bare.landform.as_mut().unwrap().dunes = None;
+    let (mars, bare) = (mars.build().unwrap(), bare.build().unwrap());
+    let mut all = vec![];
+    for up in around(4000) {
+        let s = mars.surface(up).unwrap();
+        if s.soil.sand > 0.1 {
+            all.push(s.height_m - bare.surface(up).unwrap().height_m);
+        }
+    }
+    all.sort_by(f64::total_cmp);
+    let at = |part: f64| all[(part * all.len() as f64) as usize];
+    println!(
+        "{} places, {:.0} {:.0} {:.0} m",
+        all.len(),
+        at(0.02),
+        at(0.5),
+        at(0.98)
+    );
+    assert!(all.len() > 50 && at(0.02) > -120. && at(0.98) < 250.);
+}
+
+#[test]
+fn a_very_small_scale_works() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    set.scale.bodies = 0.003;
+    let made = set.make().unwrap();
+    for name in ["Moon", "Europa", "Mercury"] {
+        planet(&made, name);
+    }
+}
+
+#[test]
+fn a_trace_of_air_on_a_small_body_is_no_trouble() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    for pressure_pa in [0.002, 0.05, 0.9, 1.1, 40.] {
+        for planet in &mut set.planets {
+            for moon in &mut planet.moons {
+                if ["Mimas", "Miranda", "Charon", "Moon"].contains(&moon.name.as_str()) {
+                    let gases = [(Gas::Nitrogen, 1.)].into();
+                    moon.air = Some(AirSettings { pressure_pa, gases });
+                    moon.because = Some("a test".into());
+                }
+            }
+        }
+        let made = set.make().unwrap();
+        for body in &made.bodies {
+            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+                let built = made.ground(body).and_then(|d| d.build());
+                built.unwrap_or_else(|e| panic!("{pressure_pa} Pa: {e}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_moon_is_all_craters_and_has_room_to_land() {
+    let made = sol();
+    let moon = planet(&made, "Moon");
+    let shape = moon.definition().landform.unwrap();
+    assert!(shape.impacts.unwrap().share > 0.8);
+    assert!(shape.volcanoes.is_none() && shape.dunes.is_none() && shape.erosion == 0.);
+    let slopes: Vec<_> = around(1500)
+        .map(|up| {
+            let s = moon.surface(up).unwrap();
+            assert_eq!(s.biome, Biome::Basalt);
+            slope(&moon, up, s, 16.)
+        })
+        .collect();
+    let share = |most: f64| slopes.iter().filter(|s| **s < most).count() as f64 / 1500.;
+    println!("below 5°: {:.2}, 30°: {:.2}", share(0.087), share(0.577));
+    assert!(share(0.087) > 0.35 && share(0.577) > 0.94);
+    // Io makes new ground faster than craters fall.
+    let io = planet(&made, "Io").definition().landform.unwrap();
+    assert!(io.impacts.unwrap().share == 0. && io.volcanoes.is_some());
+}
+
+/// Lava plains are dark, level and younger than the highlands around them.
+#[test]
+fn the_moon_has_dark_plains_among_worn_highlands() {
+    let made = sol();
+    let moon = planet(&made, "Moon");
+    let (mut plains, mut lands, mut bright) = (vec![], vec![], 0);
+    for up in around(3000) {
+        let s = moon.surface(up).unwrap();
+        let steep = slope(&moon, up, s, 16.).atan().to_degrees();
+        if s.soil.pale < 0.3 {
+            plains.push(steep);
+        } else {
+            lands.push(steep);
+        }
+        bright += usize::from(s.soil.pale > 0.7);
+    }
+    let middle = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let share = plains.len() as f64 / 3000.;
+    let (low, high) = (middle(&mut plains), middle(&mut lands));
+    println!("plains {share:.2}, slopes {low:.1}° and {high:.1}°, {bright} in rays");
+    assert!((0.1..0.3).contains(&share) && bright > 3);
+    // Measured over 17 m: 2.0° and 7.5° (Rosenburg and others, 2011).
+    assert!((1. ..4.).contains(&low) && (4. ..11.).contains(&high));
+}
+
+#[test]
+fn mars_is_dry_dusty_and_neither_white_nor_green() {
+    let made = sol();
+    let mars = planet(&made, "Mars");
+    let shape = mars.definition().landform.unwrap();
+    assert!(shape.dunes.is_some() && shape.volcanoes.is_some() && shape.impacts.is_some());
+    let mut dusty = 0;
+    for up in around(1500) {
+        let s = mars.surface(up).unwrap();
+        assert!(matches!(s.biome, Biome::Dune | Biome::Basalt), "{s:?}");
+        let c = s.cover;
+        assert!(c.snow + c.forest + c.meadow + c.steppe + c.scrub + c.riparian < 1e-9);
+        assert!((c.desert + c.stone - 1.).abs() < 1e-9);
+        assert_eq!(s.moisture, 0.);
+        dusty += usize::from(s.biome == Biome::Dune);
+    }
+    assert!(dusty > 900, "{dusty}");
+    // Ice lies on both poles and nowhere else, and it is not a step.
+    for z in [-1., 1.] {
+        let soil = mars.surface(Vec3::new(0., 0., z)).unwrap().soil;
+        assert!(soil.pale > 0.7 && soil.iron < 0.2, "{soil:?}");
+        let mut last = None;
+        for i in 0..40_000 {
+            let a = f64::from(i) * 1e-5;
+            let s = mars.surface(Vec3::new(a.sin(), 0., z * a.cos())).unwrap();
+            let rise = last.map_or(0., |h: f64| (s.height_m - h).abs());
+            assert!(rise < 12., "{rise} m in 5 m at {i}");
+            last = Some(s.height_m);
+        }
+    }
+    assert!(mars.surface(Vec3::x()).unwrap().soil.iron > 0.7);
+    // The air at the ground is that of the body, not that of the lowest pit.
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mean = around(400)
+        .map(|up| {
+            let height = mars.surface(up).unwrap().height_m;
+            let at = up * (mars.definition().radius_m + height);
+            mars.observe(at, 0).unwrap().0.density_kg_m3
+        })
+        .sum::<f64>()
+        / 400.;
+    let whole = body.air.as_ref().unwrap().density_kg_m3;
+    assert!((mean / whole - 1.).abs() < 0.12, "{mean} of {whole}");
+    // Somewhere on the planet a dust storm blows, and nothing rains.
+    let storms: Vec<_> = around(400)
+        .map(|up| {
+            let height = mars.surface(up).unwrap().height_m + 300.;
+            mars.observe(up * (mars.definition().radius_m + height), 0)
+        })
+        .map(|o| o.unwrap().1)
+        .collect();
+    println!(
+        "dust {:?}",
+        storms.iter().map(|w| w.dust_kg_m3).fold(0., f64::max)
+    );
+    assert!(storms.iter().any(|w| w.dust_kg_m3 > 1e-5));
+    assert!(
+        storms
+            .iter()
+            .all(|w| w.rain_mm_h + w.snow_mm_h + w.cloud == 0.)
+    );
+}
+
+#[test]
+fn thin_air_is_in_balance() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let column = made.column(body, 0.);
+    column.validate().unwrap();
+    let ground = column.layers[0];
+    let air = body.air.as_ref().unwrap();
+    assert!((ground.density_kg_m3 / air.density_kg_m3 - 1.).abs() < 1e-9);
+    // Viking measured about a third of the ground density 12 km up.
+    let at = |h: f64| {
+        let i = column.layers.iter().rposition(|l| l.height_m <= h).unwrap();
+        let (a, b) = (column.layers[i], column.layers[i + 1]);
+        let t = (h - a.height_m) / (b.height_m - a.height_m);
+        a.density_kg_m3 * (b.density_kg_m3 / a.density_kg_m3).powf(t)
+    };
+    let share = at(12_000.) / ground.density_kg_m3;
+    assert!((0.28..0.42).contains(&share), "{share}");
+}
+
+#[test]
+fn a_cap_of_any_width_ends_without_a_cliff() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mut spec = made.ground(body).unwrap();
+    for (cap, cut) in [(0.5, 0.), (0.7, 1.), (0.957, 1.)] {
+        let land = spec.landform.as_mut().unwrap();
+        // Gullies have rare steps of their own, on worlds without caps too.
+        land.erosion = 0.;
+        let history = land.impacts.as_mut().unwrap().history.as_mut().unwrap();
+        (history.cap, history.cut) = (cap, cut);
+        let planet = spec.clone().build().unwrap();
+        let mut memo = Memo::default();
+        // From one pole to the other along some meridians, two metres apart at
+        // the places where the height changes most.
+        for lon in 0..12 {
+            let (s, c) = (f64::from(lon) * 0.52 + 0.1).sin_cos();
+            let mut at = |t: f64| {
+                let (z, r) = t.sin_cos();
+                let n = Vec3::new(r * c, r * s, z);
+                planet.view(n, 0., &mut memo).unwrap().height_m
+            };
+            let half = std::f64::consts::FRAC_PI_2;
+            let step = 2. * half / 600.;
+            for i in 0..600 {
+                let mut low = f64::from(i) * step - half;
+                let mut wide = step;
+                // Halve towards the steeper side.
+                for _ in 0..24 {
+                    wide *= 0.5;
+                    let [a, b, c] = [low, low + wide, low + 2. * wide].map(&mut at);
+                    if (c - b).abs() > (b - a).abs() {
+                        low += wide;
+                    }
+                }
+                let jump = (at(low + wide) - at(low)).abs();
+                assert!(jump < 0.3, "cap {cap}: {jump} m at {low}, line {lon}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_moon_caught_from_elsewhere_has_young_ground() {
+    let made = sol();
+    let body = |name: &str| made.bodies.iter().find(|b| b.name == name).unwrap();
+    let history = |name: &str| {
+        let ground = made.ground(body(name)).unwrap();
+        ground.landform.unwrap().impacts.unwrap().history.unwrap()
+    };
+    // Triton runs backwards around Neptune. Pluto, as cold and as large, was
+    // never caught.
+    assert!(body("Triton").craters < 0.3 * body("Pluto").craters);
+    assert!(history("Triton").dimple_m > 0. && history("Pluto").dimple_m == 0.);
+    // Winds cut the ice of Mars, those of Triton are too thin.
+    assert!(history("Triton").cap < 1. && history("Triton").cut == 0.);
+    assert!(history("Mars").cap < 1. && history("Mars").cut == 1.);
+}
+
+#[test]
+fn the_moon_of_the_game_is_the_one_of_the_factory() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
+    let file: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../worlds/moon.json")).unwrap();
+    // If this fails, write the file anew: examples/planet.rs says how.
+    let near = |a: &serde_json::Value, b: f64| (a.as_f64().unwrap() / b - 1.).abs() < 1e-9;
+    let at = made.placed(body);
+    assert!(near(&file["radius_m"], at.radius_m));
+    assert!(near(&file["orbit"]["radius_m"], at.distance_m));
+    assert!(near(&file["orbit"]["period_s"], at.orbit_s));
+    let ground = serde_json::to_value(made.ground(body).unwrap()).unwrap();
+    assert_eq!(file["definition"]["landform"], ground["landform"]);
+}

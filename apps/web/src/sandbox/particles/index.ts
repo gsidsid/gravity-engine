@@ -12,6 +12,7 @@ import { Loose } from './loose'
 import { createLayer } from './layer'
 import { createPuffs } from './puffs'
 import { createSwept } from './swept'
+import { lingers, ventsAround, white, type Vent } from './vents'
 
 // Everything the ship stirs up. `feed` runs before the ship is drawn and tells
 // the shared airflow what blows. `draw` runs once the camera is set, moves the
@@ -48,6 +49,8 @@ export type Surroundings = {
   /** Height of the surface on the chart, and what covers it. */
   heightAt(east: number, south: number): number
   groundAt(east: number, south: number): Ground
+  /** Share of warm ground that lets steam out, on worlds that have some. */
+  heatAt?(east: number, south: number): number
 }
 
 const exits = { x: -12, radius: 1.57 }
@@ -74,6 +77,7 @@ function build(scene: Scene, ship: TransformNode) {
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
   const loose = new Loose(), layer = createLayer(scene), swept = layer && createSwept(scene)
+  let vents: Vent[] = [], sought: readonly [number, number] | undefined, full = true
   const owed = { wash: 0, grains: 0, wake: 0, smoke: 0, chips: 0 }
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const between = (a: number, b: number) => a + (b - a) * rand()
@@ -106,6 +110,8 @@ function build(scene: Scene, ship: TransformNode) {
     if (jump) {
       unrest = 0.15 * Math.hypot(...mean)
       puffs.clear()
+      sought = undefined
+      full = false
       grit.clear()
       loose.clear()
       layer?.clear()
@@ -285,6 +291,35 @@ function build(scene: Scene, ship: TransformNode) {
     }
   }
 
+  /** Steam out of warm volcanic ground. `aged` parcels fill the columns at once. */
+  function fume(s: Surroundings) {
+    if (!s.heatAt || air.thin) return
+    const [ox, , oz] = s.origin_m
+    if (!sought || Math.hypot(ox - sought[0], oz - sought[1]) > 45) {
+      vents = ventsAround(ox, oz, s.heatAt, s.heightAt)
+      sought = [ox, oz]
+    }
+    if (!vents.length) return
+    const stay = lingers(s.temperature_k)
+    const breathe = (v: Vent, aged: number) => {
+      const size = between(0.5, 1.1) * (0.5 + 1.1 * v.force), life = between(7, 13) * stay, rise = 1.6 + 2.6 * v.force
+      const drift = Math.max(0, aged - 0.6), wide = size + 0.42 * aged
+      puffs.add({
+        x: v.x + between(-0.4, 0.4) + mean[0] * drift * 0.8, y: v.y + 0.2 + rise * Math.min(aged, 2 + 0.35 * aged), z: v.z + between(-0.4, 0.4) + mean[2] * drift * 0.8,
+        vx: aged ? mean[0] * 0.8 : 0, vy: aged ? rise * 0.4 : rise, vz: aged ? mean[2] * 0.8 : 0,
+        age: aged, life, size: wide, spread: between(0.3, 0.55), matter: between(3.5, 7) * (0.4 + v.force) * stay,
+        tone: shaded(white), lift: rise, seed: rand(), floor: v.y,
+      })
+    }
+    // A vent breathes in slow gusts, each in its own time.
+    for (const v of vents) {
+      const gust = 0.75 + 0.5 * Math.sin(clock * (0.31 + 0.2 * v.force) + v.x)
+      if (rand() < dt * 2.6 * gust * (0.5 + 0.7 * v.force)) breathe(v, 0)
+      if (!full) for (let a = 0.4; a < 8 * stay; a += 0.42) breathe(v, a)
+    }
+    full = true
+  }
+
   /** A fast low pass drags spray, dust or snow up behind the ship. */
   function dragged(s: Surroundings) {
     const [vx, , vz] = s.velocity_m_s, speed = Math.hypot(vx, vz)
@@ -364,6 +399,7 @@ function build(scene: Scene, ship: TransformNode) {
         // The exhaust is water vapour, which turns white over cold ground.
         const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20))
         layer?.step(dt, air, air.burning.some((j) => j.ground_m > -1e5 && !!air.scours(j, 6)), cold, s.heightAt, s.groundAt)
+        fume(s)
         if (!s.ended) dragged(s)
       }
       if (s.failed && !s.ended) shed(s)

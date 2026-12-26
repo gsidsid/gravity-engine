@@ -16,7 +16,7 @@ use super::{
 use crate::column::Column;
 use serde::{Deserialize, Serialize};
 
-type V = [f64; 3];
+pub(super) type V = [f64; 3];
 
 /// Shares of the land, 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -58,6 +58,9 @@ pub struct Zone {
 pub struct Soil {
     /// Grey to rust red.
     pub iron: f64,
+    /// Yellow sulfur around volcanoes.
+    #[serde(default)]
+    pub sulfur: f64,
     /// Dark basalt or peat to white salt, lime or quartz.
     pub pale: f64,
     /// Clay, silt, sand, gravel.
@@ -72,6 +75,18 @@ pub struct Soil {
     pub sand: f64,
     /// Mean temperature of the year, in kelvin.
     pub yearly_k: f64,
+    /// Lava and cinders that no soil covers yet.
+    #[serde(default)]
+    pub lava: f64,
+    /// Lava as smooth skin with ropes, or broken into blocks.
+    #[serde(default)]
+    pub rough: f64,
+    /// Loose cinders and ash.
+    #[serde(default)]
+    pub ash: f64,
+    /// Warm ground with steam and sulfur.
+    #[serde(default)]
+    pub heat: f64,
 }
 
 impl Soil {
@@ -80,6 +95,7 @@ impl Soil {
         let of = |f: fn(&Self) -> f64| part(f(&a), f(&b), f(&c));
         Self {
             iron: of(|s| s.iron),
+            sulfur: of(|s| s.sulfur),
             pale: of(|s| s.pale),
             grain: of(|s| s.grain),
             depth: of(|s| s.depth),
@@ -87,6 +103,10 @@ impl Soil {
             ice: of(|s| s.ice),
             sand: of(|s| s.sand),
             yearly_k: of(|s| s.yearly_k),
+            lava: of(|s| s.lava),
+            rough: of(|s| s.rough),
+            ash: of(|s| s.ash),
+            heat: of(|s| s.heat),
         }
     }
 }
@@ -125,13 +145,14 @@ pub enum Region {
     ClayPan,
     RedBeds,
     LavaField,
+    AshField,
 }
 
 fn scale(p: V, k: f64) -> V {
     [p[0] * k, p[1] * k, p[2] * k]
 }
 /// Noise with waves of about `length` metres.
-fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
+pub(super) fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
     let k = 1. / length;
     let q = noise(seed ^ salt.wrapping_mul(0x9e37_79b1), scale(field, k));
     Grad {
@@ -156,15 +177,19 @@ impl Globe {
             .plus(wave(seed, 2, field, 0.1 * radius_m).scale(0.3))
             .soft_abs(0.02)
             .fade(0.12 + 0.3 * self.ranges, 0.02);
-        // A belt has high groups and low gaps.
-        let group = wave(seed, 3, field, 95_000.).fade(-0.45, 0.25);
-        let hills = wave(seed, 4, field, 260_000.)
+        let hills = wave(seed, 4, field, 0.13 * radius_m)
             .plus(wave(seed, 5, field, 38_000.).scale(0.35))
-            .fade(0.05, 0.6);
+            .fade(0.05, 0.6)
+            .scale(0.14)
+            .plus(level(0.03));
+        if belt.v == 0. {
+            return hills;
+        }
+        // A belt has high groups and low gaps.
+        let group = wave(seed, 3, field, 0.06 * radius_m).fade(-0.45, 0.25);
         belt.times(group.scale(0.65).plus(level(0.35)))
             .scale(0.93)
-            .plus(hills.scale(0.14))
-            .plus(level(0.03))
+            .plus(hills)
     }
 
     /// From the warmest to the coldest plain, 0 to 1.
@@ -181,12 +206,12 @@ impl Globe {
         let s = (field[2] / radius_m).abs();
         // Air rises and rains at the equator, sinks dry at the tropics, and
         // rains again where it meets the cold.
-        let belt = 0.88 - 0.62 * fade(s / 0.42) + 0.4 * fade((s - 0.45) / 0.33)
+        let belt = 0.88 - 0.55 * fade(s / 0.42) + 0.4 * fade((s - 0.45) / 0.33)
             - 0.4 * fade((s - 0.84) / 0.13);
-        let own = 0.42 * wave(seed, 8, field, 0.33 * radius_m).v
+        let own = 0.46 * wave(seed, 8, field, 0.33 * radius_m).v
             + 0.24 * wave(seed, 9, field, 0.075 * radius_m).v
-            + 0.13 * wave(seed, 10, field, 120_000.).v
-            + 0.07 * wave(seed, 11, field, 24_000.).v;
+            + 0.13 * wave(seed, 10, field, 0.026 * radius_m).v
+            + 0.07 * wave(seed, 11, field, 0.009 * radius_m).v;
         belt + own - 0.28 * fade((shelf - 0.05) / 0.3)
     }
 
@@ -206,19 +231,15 @@ impl Globe {
 
     /// How much sand a dry place could gather.
     pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 14, field, 0.07 * radius_m).v + 0.4 * wave(seed, 15, field, 90_000.).v;
+        let at = wave(seed, 14, field, 0.07 * radius_m).v
+            + 0.4 * wave(seed, 15, field, 0.025 * radius_m).v;
         fade((at + 1.4 * self.sand - 0.55) / 0.3)
-    }
-
-    /// How much young lava there is.
-    pub(super) fn fiery(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 16, field, 0.12 * radius_m).v + 0.3 * wave(seed, 17, field, 150_000.).v;
-        fade((at + self.fire - 0.72) / 0.18)
     }
 
     /// How much of the rock lies in soft red beds.
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
-        let at = wave(seed, 18, field, 0.08 * radius_m).v + 0.4 * wave(seed, 19, field, 130_000.).v;
+        let at = wave(seed, 18, field, 0.08 * radius_m).v
+            + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
         fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
@@ -226,7 +247,7 @@ impl Globe {
     pub(super) fn iron(self, seed: u32, radius_m: f64, field: V) -> f64 {
         fade(
             0.42 + 0.9 * wave(seed, 20, field, 0.09 * radius_m).v
-                + 0.3 * wave(seed, 21, field, 60_000.).v,
+                + 0.3 * wave(seed, 21, field, 0.03 * radius_m).v,
         )
     }
 
@@ -308,14 +329,14 @@ impl super::Surface {
             Glacier
         } else if most(c.snow) {
             SnowField
+        } else if most(s.lava) {
+            if most(s.ash) { AshField } else { LavaField }
         } else if most(s.sand) {
             SandSea
         } else if most(s.pan) {
             ClayPan
         } else if most(c.stone) {
-            if s.pale < 0.12 {
-                LavaField
-            } else if s.iron > 0.6 && m < 0.35 {
+            if s.iron > 0.6 && m < 0.35 {
                 RedBeds
             } else if most(self.loose) {
                 Scree
@@ -370,15 +391,19 @@ impl super::Surface {
     }
 }
 
-/// Radius of the Earth.
-const RADIUS_M: f64 = 6_371_000.;
+/// Between a small friendly planet and the Earth. All that is as large as a
+/// climate or a continent follows it. Single mountains and dunes do not.
+pub const RADIUS_M: f64 = 1_000_000.;
+pub const GRAVITY_M_S2: f64 = 9.81;
+/// One turn in eight hours.
+pub const SPIN_RAD_S: f64 = std::f64::consts::TAU / 28_800.;
 /// Mean level of its sea above the zero of heights.
 pub const SEA_M: f64 = 12.;
 
-/// A globe of the size, gravity and warmth of the Earth.
+/// A globe with the gravity, air and warmth of the Earth.
 pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
     let relief_m = 3900.;
-    let gravity_m_s2 = 9.81;
+    let gravity_m_s2 = GRAVITY_M_S2;
     let climate = Climate {
         seed: seed ^ 0x3f01_8f92,
         equator_k: 303.5,
@@ -405,15 +430,15 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         },
     )?
     .map(|v| Volcanoes {
-        largest_m: v.largest_m.min(22_500.),
-        height_m: v.height_m.min(0.5 * relief_m),
+        largest_m: v.largest_m.min(40_000.),
+        height_m: v.height_m.min(0.6 * relief_m),
         ..v
     });
     Ok(Definition {
         version: VERSION,
         seed,
         radius_m: RADIUS_M,
-        spin_rad_s: 7.292115e-5,
+        spin_rad_s: SPIN_RAD_S,
         relief_m,
         range_m: 7100.,
         sea_fraction: 0.44,
@@ -471,5 +496,6 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         }),
         medium: None,
         globe: Some(Globe::default()),
+        places: vec![],
     })
 }

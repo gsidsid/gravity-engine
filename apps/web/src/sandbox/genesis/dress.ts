@@ -20,7 +20,7 @@ import {
 import type { Genome } from './genome.ts'
 import { plates } from './bark.ts'
 import { feet } from './feet.ts'
-import { leafletOf } from './leaf.ts'
+import { edgeOf, leafletOf } from './leaf.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -82,9 +82,13 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     fine = o.fine
   const wide = Math.max(1e-4, plant.radius)
 
+  // A club and the stalk that carries it go together: the tallest have room.
+  const clubs = new Map(plant.axes.filter((x) => x.part === 'cob' && x.stem).map((x) => [x.stem!, x]))
+  const carried = [...clubs].sort((a, b) => b[1].points[0][1] - a[1].points[0][1])
+
   // Stems, the thickest first
   const stems = plant.axes
-    .filter((x) => x.radii.length > 1)
+    .filter((x) => x.radii.length > 1 && x.part !== 'tassel' && !clubs.has(x) && x.part !== 'cob')
     .map((x) => ({
       x,
       long: size(add(x.points[x.points.length - 1], x.points[0], -1)),
@@ -112,6 +116,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
   const total = () => stems.reduce((sum, x) => sum + wish(x, ease).sides * wish(x, ease).steps, 0)
   while (ease > 0.12 && total() > share) ease *= 0.8
   const green = juicy || g.wood < 0.3 || g.joint > 0.5
+  for (const [stalk, club] of carried.slice(0, Math.ceil(o.quads / (fine ? 80 : 30)))) {
+    tube(stalk, 1, 3, fine ? 3 : 2)
+    tube(club, 1, fine ? 6 : 4, fine ? 5 : 3)
+  }
   for (const x of stems) {
     const { sides, steps } = wish(x, ease)
     if (out.quads() + sides * steps > share) break
@@ -138,11 +146,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const rooted = wood && s.tree && s.form === 'boughs' && x.order === 0 && g.stems < 2 && steps > 1
     for (let m = rooted ? 1 : 0; m <= steps; m++) {
       // Rings crowd towards the round top of a swollen stem.
-      const at = juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
+      const at = cob ? clamp(0.5 - 0.5 * cos((m / steps) * 3.14159265)) : juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
       const i = m === steps ? n : Math.round(at * n)
       const way = unit(add(x.points[Math.min(n, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, way, -dot(a, way)))
       const b = cross(way, a)
+      const round = cob ? Math.sqrt(Math.max(0.03, 1 - pow(Math.abs(2 * at - 1), 6))) : 1
       const flare =
         !juicy && x.order === 0 && !x.part && i < 3 && g.stems < 2 ? 1 + 0.5 * (1 - i / 3) : 1
       const slope = juicy
@@ -156,7 +165,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       const now: { p: P; n: P }[] = []
       // The foot goes into the ground, which may slope, and parts into roots.
       const first = m === 0 && x.order === 0 && !x.part
-      const middle = first ? add(x.points[0], way, -sunk * x.radii[0]) : x.points[i]
+      const j = Math.min(n - 1, Math.floor(at * n))
+      const middle = first
+        ? add(x.points[0], way, -sunk * x.radii[0])
+        : cob
+          ? add(x.points[j], add(x.points[j + 1], x.points[j], -1), at * n - j)
+          : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides,
           c = cos(t),
@@ -178,6 +192,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
             e,
             Math.max(x.radii[i], juicy ? 0 : 0.0006 * H) *
               flare *
+              round *
               (1 + 0.6 / (sides * sides)) *
               (first && wood ? 1.1 + 0.3 * bell(x.key, 40 + (k % sides)) : 1),
           ),
@@ -316,7 +331,15 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       tone: tone * (0.84 + 0.28 * t),
     }))
   }
-  type Row = { p: P; across: P; half: number; n: P; tone: number }
+  type Row = {
+    p: P
+    across: P
+    half: number
+    n: P
+    tone: number
+    /** Where its edges lie across the leaf, 0 to 1 where nothing is said. */ from?: number
+    to?: number
+  }
   function ribbon(
     rows: number,
     show: number,
@@ -330,10 +353,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       const b = at((i + 1) / rows),
         t0 = i / rows,
         t1 = (i + 1) / rows
-      put(add(a.p, a.across, -a.half), a.n, show, a.tone, 0, t0, own, count, width)
-      put(add(a.p, a.across, a.half), a.n, show, a.tone, 1, t0, own, count, width)
-      put(add(b.p, b.across, b.half), b.n, show, b.tone, 1, t1, own, count, width)
-      put(add(b.p, b.across, -b.half), b.n, show, b.tone, 0, t1, own, count, width)
+      put(add(a.p, a.across, -a.half), a.n, show, a.tone, a.from ?? 0, t0, own, count, width)
+      put(add(a.p, a.across, a.half), a.n, show, a.tone, a.to ?? 1, t0, own, count, width)
+      put(add(b.p, b.across, b.half), b.n, show, b.tone, b.to ?? 1, t1, own, count, width)
+      put(add(b.p, b.across, -b.half), b.n, show, b.tone, b.from ?? 0, t1, own, count, width)
       a = b
     }
   }
@@ -349,10 +372,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       ? 0
       : plant.leaves.reduce((n, l) => n + Number(l.kind === 'leaf'), 0)
   const left = 0.7 * (o.quads - out.quads()),
-    tufted = blades > 3 * left && g.leaf_m < 0.5 * H,
+    tufted = blades > 3 * left && g.leaf_m < 0.13 * H,
     tuft = Math.min(mat ? 5 : 3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
   for (const l of boughs ? [] : plant.leaves) {
     if (l.kind === 'petal' || l.kind === 'disc') continue
+    // The seeds of a loose head are in the pictures of its branches.
+    if (l.kind === 'seed' && g.plume > 0.25) continue
     if (l.kind === 'seed') {
       parts.push({
         cost: 1,
@@ -370,19 +395,26 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     if (l.kind !== 'leaf') continue
     const large = l.length / H
-    const bends = !mat && Math.abs(g.curl) > 0.25 && large > 0.12
+    const bends = !mat && Math.abs(g.curl) > 0.25 && large > (fine ? 0.05 : 0.12)
     if (tufted) {
       // As many cards as fit, all alike, so none has to grow wider.
       if (draw(l.key, 98) < left / blades) parts.push({ cost: 1, key: l.key, draw: () => bunch(l) })
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : Math.round(4 + 5 * Math.min(1, l.length / 1.6))) : g.slim > 0.22 && !divided ? 4 : 2) : fine && !mat ? 2 : 1
-      const folds = !divided && fine && g.fold > 0.2 && large > 0.2
+      // Where only few of the leaves have room, more of them count for more than
+      // a fine bend in each.
+      const scarce = blades > left
+      const bent = !fine
+        ? g.slim > 0.22 && !divided ? 4 : 2
+        : divided ? 5 : scarce ? 2 : large > 0.12 ? Math.round(4 + 5 * Math.min(1, l.length / 1.6)) : 3
+      const rows = l.open !== undefined ? 2 : bends ? bent : fine && !mat ? 2 : 1
+      const folds = !divided && !scarce && fine && g.fold > 0.2 && large > 0.2
       parts.push({
         cost: rows * (folds ? 2 : 1) + ((divided && g.stalk > 0.3) || nods ? 1 : 0),
         key: l.key,
-        draw: (w) => long(l, rows, folds, w),
+        // A blade of grass must stay one, however few there are.
+        draw: (w) => long(l, rows, folds, g.slim < 0.06 ? Math.min(1.7, w) : w),
       })
     }
   }
@@ -443,6 +475,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       (divided ? Math.min(1.25, wider) : wider)
     // Leaflets on both sides. A twice divided leaf has fewer and wider ones.
     const count = divided ? Math.max(3, g.leaflets / 2) * (l.open ? 0.6 : 1) : 0
+    // Across a broad blade counts its true width, so veins run straight through
+    // the seams between two cards of different widths.
+    const broad = !divided && g.slim > 0.105
     const row = (t: number, sideways: number): Row => {
       const i = Math.round(t * rows),
         { way, face } = ways[i]
@@ -463,6 +498,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
         half: half * w * (sideways ? 0.5 : 1),
         n,
         tone,
+        ...(broad && {
+          from: sideways > 0 ? 0 : sideways < 0 ? 1 - w : 0.5 - 0.5 * w,
+          to: sideways > 0 ? w : sideways < 0 ? 1 : 0.5 + 0.5 * w,
+        }),
       }
     }
     const show = (divided ? shows.frond : shows.strap) + aged(l.age)
@@ -539,6 +578,35 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     for (const p of list) if (keep >= 1 || draw(p.key, 99) < keep) p.draw(wider)
   }
   place(bloom, Math.min(o.quads * 0.25, out.left()))
+  // A loose seed head is a few cards around the end of its stem, which nods.
+  const plumes = new Map<Axis, Axis[]>()
+  for (const x of plant.axes)
+    if (x.part === 'tassel' && x.stem) plumes.set(x.stem, [...(plumes.get(x.stem) ?? []), x])
+  // The tallest stems carry them when there is no room for all.
+  const crowned = [...plumes].sort((a, b) => b[1][0].points[0][1] - a[1][0].points[0][1])
+  for (const [stem, list] of crowned.slice(0, Math.ceil((0.16 * o.quads) / (fine ? 4 : 2))))
+    plume(stem, list, 2, fine ? 2 : 1)
+  function plume(stem: Axis, list: Axis[], cards: number, rows: number) {
+    const foot = list[0].points[0],
+      top = stem.points[stem.points.length - 1],
+      way = unit(add(top, foot, -1)),
+      long = 1.15 * size(add(top, foot, -1)),
+      // Every head leans its own way, but most lean with the wind.
+      lean = unit([0.6 + bell(stem.key, 31), 0, 0.3 + bell(stem.key, 32)]),
+      nod = (0.2 + 0.35 * draw(stem.key, 33)) * long
+    const at = (t: number) => add(add(add(foot, way, long * t), lean, nod * t * t), [0, 1, 0], -0.45 * nod * t * t)
+    for (let i = 0; i < cards; i++) {
+      const side = turn(beside(way), way, (Math.PI * (i + draw(stem.key, 34))) / cards)
+      ribbon(rows, shows.seed, Math.floor(draw(stem.key, 35 + i) * 65535), 15 + 7 * draw(stem.key, 40 + i), 1, (t) => ({
+        p: at(t),
+        across: side,
+        half: 0.24 * long,
+        // One soft body, so its cards are lit alike.
+        n: unit(add(way, lean, 0.5)),
+        tone: 0.92 + 0.16 * draw(stem.key, 3),
+      }))
+    }
+  }
   place(parts, out.left() * 0.98)
   if (juicy && g.spines > 0.1) spines(out.left() * 0.95)
   /** Cushions of spines that stand out from the outline. The skin between them
@@ -593,13 +661,13 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 }
 /** Half width of a simple leaf at a share of its length, 1 at the widest. */
 function outline(g: Genome, t: number) {
-  const m = g.widest,
+  const [m, power] = edgeOf(g),
     low = t / m,
     high = (1 - t) / (1 - m)
   return Math.max(
     0.02,
     t < m
       ? pow(Math.max(0.08, 1 - (1 - low) * (1 - low)), 0.6)
-      : pow(1 - (1 - high) * (1 - high), 0.5 * g.tip + 0.12 * g.tip * g.tip),
+      : pow(1 - (1 - high) * (1 - high), power),
   )
 }

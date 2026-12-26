@@ -1216,6 +1216,7 @@ dependencies = [
  "anyhow",
  "bincode",
  "gravity-dynamics",
+ "gravity-environment",
  "gravity-regions",
  "gravity-runtime",
  "gravity-spatial",
@@ -1307,6 +1308,7 @@ dependencies = [
 name = "gravity-environment"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "gravity-contact",
  "gravity-dynamics",
  "gravity-spatial",

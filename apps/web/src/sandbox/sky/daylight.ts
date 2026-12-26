@@ -1,3 +1,5 @@
+import { RADIUS } from '../simulation/body.ts'
+
 // Skylight on level ground by the height of the sun in degrees, as a share of
 // a clear morning. From measured clear-sky illuminance, down to nautical dusk.
 const skyShare: readonly (readonly [number, number])[] = [
@@ -16,7 +18,7 @@ const skyShare: readonly (readonly [number, number])[] = [
 export function daylight(sunUp: number, cloud: number, precipitation: number, sightKm: number) {
   const turbidity = Math.min(0.48, Math.max(0.004, 3.912 / Math.max(0.3, sightKm) - 0.012))
   // The path through a curved layer of air, in kilometres of ground density.
-  const path = (e: number, layer: number) => layer / Math.sqrt(e * e + layer / 6371)
+  const path = (e: number, layer: number) => layer / Math.sqrt(e * e + (layer * 1000) / RADIUS)
   const loss = (e: number, c: number) => c * path(e, 8) + turbidity * path(e, 1.24)
   // The disc sinks behind the horizon over half a degree.
   const seen = Math.min(1, Math.max(0, (sunUp + 0.012) / 0.012))

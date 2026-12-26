@@ -46,6 +46,8 @@ export function scatter(data: LandData, climate: Float32Array) {
 /** Side of the squares of ground that plants are drawn by lot in. They lie on
  * the site's own grid, so a survey around another place finds the same plants. */
 const plotSide = 32
+/** Side of a square of undergrowth. */
+export const bedSide = plotSide / 2
 const lot = (seed: number, i: number, j: number, k: number) =>
   random(
     seed ^
@@ -204,7 +206,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.1 * read.cover(3) +
           0.55 * read.cover(1) * smooth((moist - 0.55) / 0.25)
         /** What a root finds here. */
-        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade })
+        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade, marsh: read.cover(2) })
         const sparse = 1 - smooth((d - 1840) / 4150)
         if (
           kelvin > 270 &&
@@ -277,7 +279,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const density =
           life *
           (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
-        let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall, below: typeof tall
+        let tall: ReturnType<typeof rivals> | undefined, roof: typeof tall, low: typeof tall, shrub: typeof tall, below: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
         const start = lot(seed + 47, i, j, 0),
@@ -292,7 +294,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const xx = (i + first()) * plotSide + Math.cos(way) * off,
             zz = (j + first()) * plotSide + Math.sin(way) * off
           if (!mine(xx, zz)) continue
-          const height = 0.46 + rand() * 1.79
+          // In short summers most stay as low as the snow that shelters them.
+          const reach = rand(),
+            cool = 1 - smooth((kelvin - 272) / 12)
+          const height = (0.46 + reach * 1.79) * (1 - cool * (0.92 - 0.75 * reach ** 3))
           low ??= rivals(site(stand), 'low')
           shrub ??= shrubby(low)
           if (!shrub.length) continue
@@ -313,7 +318,17 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const species =
             0.41 * grove + 0.59 * noise((X + u * 15) / 42, (Z + v * 19) / 37) + 0.347 * (rand() - 0.5)
           const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
-          const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
+          // Where it is warm and wet a gap closes fast. The tallest kinds make a
+          // roof over all of the wood, and what stands below bears their shade.
+          const high = rich > 0 && lot(seed + 107, i, j, t)() < 0.17 * rich
+          if (high && !roof) {
+            const all = rivals(site(), 'tall')
+            const lead = Math.max(...all.map((r) => r.lead))
+            const fit = all.filter((r) => r.lead > lead - 2.5),
+              top = Math.max(...fit.map((r) => natives[r.species].genome.height_m))
+            roof = fit.filter((r) => natives[r.species].genome.height_m > 0.6 * top)
+          }
+          const won = settle(high ? roof! : (tall ??= rivals(site(0.9 * rich), 'tall')), seed, xx, zz, was)
           // No tree that is known lives here.
           if (won < 0) continue
           const kind = won
@@ -389,70 +404,70 @@ export function* scattering(data: LandData, climate: Float32Array) {
 // Mid-distance clumps follow broad moisture streaks, with a short reach
 // downwind. Sample every off-centre stem on its own triangle. A cluster can
 // straddle a grid edge without the lattice outline showing through.
-/** `dead`: with the shared clumps of dry scrub, where no grown shrubs stand. */
-export function understory(data: LandData, x: number, z: number, span: number, dead = true) {
+/** Records of a square of `bedSide` metres, by its column and row. `dead`: with
+ * the shared clumps of dry scrub, where no grown shrubs stand. */
+export function undergrowth(data: LandData, dead = true) {
   const { theme, seed, sea = -Infinity } = data
-  const list: number[] = [],
-    noise = lattice(seed + 539),
+  const noise = lattice(seed + 539),
     read = reading(data),
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
-  if (floor) banks(data, x, z, span, list)
-  const side = plotSide / 2
-  for (let j = Math.floor((z - span) / side); j <= (z + span) / side; j++)
-    for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
-      if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
-      const rand = lot(seed + 11, i, j, 0)
-      const life = sown(
-        data,
-        (i + 0.5) * side,
-        (j + 0.5) * side,
-        read.cover(5),
-        read.moist(),
-        read.laid(),
-      )
-      const dry = parched(data, read.moist())
-      if (dry && !dead) continue
-      const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
-      const count = Math.min(100, Math.floor(rand() + side * side * density))
-      for (let q = 0; q < count; q++) {
-        const x0 = (i + rand()) * side,
-          z0 = (j + rand()) * side
-        const warp = noise(x0 * 0.031, z0 * 0.047) * 13
-        const patch =
-          0.48 * noise((x0 + warp) * 0.011, z0 * 0.022) +
-          0.32 * noise(z0 * 0.103, (x0 + z0) * 0.071) +
-          0.2 * rand()
-        const belt = smooth((patch - 0.362) / 0.32)
-        if (rand() > belt) continue
-        const short = thirst(read.moist())
-        if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
-        const drySeason = dry || ((data.globe || theme !== 'marsh') && rand() < 0.128)
-        const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
-        const reach = 0.628 + rand() * 2.17
-        const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))
-        const rotation = rand() * 6.2832,
-          c = Math.cos(rotation),
-          s = Math.sin(rotation)
-        for (let p = 0; p < population; p++) {
-          const angle = rand() * 6.2832,
-            r = rand() * reach
-          const east = Math.cos(angle) * r,
-            south = Math.sin(angle) * r * 0.441
-          const a = x0 + east * c + south * s,
-            b = z0 + east * s - south * c
-          if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
-          const h = elevation(data, a, b)
-          if (h > 1720 || h < sea - 0.4) continue
-          if (seeded(seed, a, b) < Math.max(barren(data, a, b, read.cover(7)), frosted(read, land, a, b))) continue
-          if (seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
-          const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
-          list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
-        }
+  const low = floor ? banks(data) : undefined
+  return (i: number, j: number) => {
+    const list: number[] = []
+    low?.(i, j, list)
+    if (!read.go((i + 0.5) * bedSide, (j + 0.5) * bedSide)) return list
+    const rand = lot(seed + 11, i, j, 0)
+    const life = sown(
+      data,
+      (i + 0.5) * bedSide,
+      (j + 0.5) * bedSide,
+      read.cover(5),
+      read.moist(),
+      read.laid(),
+    )
+    const dry = parched(data, read.moist())
+    if (dry && !dead) return list
+    const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
+    const count = Math.min(100, Math.floor(rand() + bedSide * bedSide * density))
+    for (let q = 0; q < count; q++) {
+      const x0 = (i + rand()) * bedSide,
+        z0 = (j + rand()) * bedSide
+      const warp = noise(x0 * 0.031, z0 * 0.047) * 13
+      const patch =
+        0.48 * noise((x0 + warp) * 0.011, z0 * 0.022) +
+        0.32 * noise(z0 * 0.103, (x0 + z0) * 0.071) +
+        0.2 * rand()
+      const belt = smooth((patch - 0.362) / 0.32)
+      if (rand() > belt) continue
+      const short = thirst(read.moist())
+      if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
+      const drySeason = dry || ((data.globe || theme !== 'marsh') && rand() < 0.128)
+      const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
+      const reach = 0.628 + rand() * 2.17
+      const population = 2 + Math.floor(rand() * ((floor ? 5 : 8) + (floor ? 9 : 14) * belt))
+      const rotation = rand() * 6.2832,
+        c = Math.cos(rotation),
+        s = Math.sin(rotation)
+      for (let p = 0; p < population; p++) {
+        const angle = rand() * 6.2832,
+          r = rand() * reach
+        const east = Math.cos(angle) * r,
+          south = Math.sin(angle) * r * 0.441
+        const a = x0 + east * c + south * s,
+          b = z0 + east * s - south * c
+        if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
+        const h = elevation(data, a, b)
+        if (h > 1720 || h < sea - 0.4) continue
+        if (seeded(seed, a, b) < Math.max(barren(data, a, b, read.cover(7)), frosted(read, land, a, b))) continue
+        if (seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
+        const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
+        list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
       }
     }
-  return list
+    return list
+  }
 }
 
 // Project the trees from their actual root positions. Rasterize a continuous,
@@ -519,39 +534,37 @@ export function* castingCrowns(
 // Low grass between the taller colonies. Jittered, terrain-anchored clumps
 // share one instanced draw with the understory. Each world cell owns its
 // seed, separate from the survey grid and the camera's active window.
-function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
+function banks(data: LandData) {
   const read = reading(data)
   const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
-  const pitch = 1.48,
-    limit = Math.min(231, span)
-  for (let j = Math.floor((z - limit) / pitch); j <= (z + limit) / pitch; j++)
-    for (let i = Math.floor((x - limit) / pitch); i <= (x + limit) / pitch; i++) {
-      const seed = random(data.seed ^ Math.imul(i, 0xc01adc71) ^ Math.imul(j, 0xa038b9ef))
-      const east = (i + seed()) * pitch,
-        south = (j + seed()) * pitch
-      if (
-        (east - x) ** 2 + (south - z) ** 2 > limit * limit ||
-        clearance(data, east, south) < 2.1 ||
-        !read.go(east, south)
-      )
-        continue
-      const h = elevation(data, east, south)
-      if (seed() < beach(data, h, read.cover(5))) continue
-      const rock = read.rock()
-      const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
-      const bend = field(east * 0.014, south * 0.021) * 6.83
-      const streak =
-        0.53 * field((east - south * 0.49) * 0.119, south * 0.061 + bend) +
-        0.37 * field(south * 0.037, east * 0.024) +
-        0.1 * seed()
-      const density = smooth((streak - 0.284) * 2.68)
-      const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
-      // Clumps crowd in patches with open ground between, large ones in the middle.
-      if (seed() > 1.4 * vitality * density * density) continue
-      if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
-      const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
-      list.push(east, h, south, height, read.at.s, read.at.t, seed(), seed() < 0.34 ? 9 : 8)
-    }
+  const pitch = 1.48
+  /** Cells that start in square `k`, along one axis. */
+  const first = (k: number) => Math.ceil((k * bedSide) / pitch)
+  return (column: number, row: number, list: number[]) => {
+    for (let j = first(row); j < first(row + 1); j++)
+      for (let i = first(column); i < first(column + 1); i++) {
+        const seed = random(data.seed ^ Math.imul(i, 0xc01adc71) ^ Math.imul(j, 0xa038b9ef))
+        const east = (i + seed()) * pitch,
+          south = (j + seed()) * pitch
+        if (clearance(data, east, south) < 2.1 || !read.go(east, south)) continue
+        const h = elevation(data, east, south)
+        if (seed() < beach(data, h, read.cover(5))) continue
+        const rock = read.rock()
+        const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
+        const bend = field(east * 0.014, south * 0.021) * 6.83
+        const streak =
+          0.53 * field((east - south * 0.49) * 0.119, south * 0.061 + bend) +
+          0.37 * field(south * 0.037, east * 0.024) +
+          0.1 * seed()
+        const density = smooth((streak - 0.284) * 2.68)
+        const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
+        // Clumps crowd in patches with open ground between, large ones in the middle.
+        if (seed() > 1.4 * vitality * density * density) continue
+        if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
+        const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
+        list.push(east, h, south, height, read.at.s, read.at.t, seed(), seed() < 0.34 ? 9 : 8)
+      }
+  }
 }

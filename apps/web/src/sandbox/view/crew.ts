@@ -1,5 +1,5 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {emptySeat,grain,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {emptySeat,grain,soilBytes,seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
@@ -8,7 +8,7 @@ import {roadsOf} from '../simulation/roadPlan.ts'
 /** Lower goes first. The pictures of rock and soil are one long job that the
  * ground can't be drawn without. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
-const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,atlas:3,seat:4,rubble:5,rocks:5,gravel:3.5}
+const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,seat:4,rubble:5,rocks:5,gravel:3.5}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is
@@ -48,7 +48,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]-(q.kind==='tile'&&q.to===newest?.2:0)
      let best=-1
      queue.forEach((q,k)=>{
-       if(i&&(q.kind==='detail'||q.kind==='atlas'))return
+       if(i&&q.kind==='detail')return
        // The first worker never makes a new tile of ground wait for rock.
        if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
        if(best<0||rank(q)<rank(queue[best]))best=k
@@ -69,13 +69,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    const {data,part}=reply
    if(!region){
      const n=data.east.length
-     region=bands===1?data:{...data,vertices:new Float32Array(4*n*n),biomes:new Float32Array(8*n*n),soils:new Uint8Array(8*n*n)}
+     region=bands===1?data:{...data,vertices:new Float32Array(4*n*n),biomes:new Float32Array(8*n*n),soils:new Uint8Array(soilBytes*n*n)}
    }
    if(bands>1){
      const row=Math.floor(data.east.length*part/bands)*data.east.length
      region.vertices.set(data.vertices,4*row)
      region.biomes.set(data.biomes,8*row)
-     region.soils.set(data.soils,8*row)
+     region.soils.set(data.soils,soilBytes*row)
    }
    if(data.site)region.site=data.site
    if(--missing)return
