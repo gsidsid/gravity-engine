@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn highs_and_lows_grow_with_the_planet() {
-        for radius_m in [6_371_000., 2_000_000., 700_000.] {
+        for radius_m in [6_371_000., 1_000_000., 700_000.] {
             let p = sized(radius_m);
             // Count how often the pressure turns along a circle.
             let at = |k: i32| p.low(place(50., 0.05 * f64::from(k)), 0);
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn weather_has_no_step_from_one_climate_to_the_next() {
-        for radius_m in [6_371_000., 2_000_000.] {
+        for radius_m in [6_371_000., 1_000_000.] {
             let p = sized(radius_m);
             let step = (500. / radius_m).to_degrees();
             // From the pole over every belt to the other pole, 500 m at a time in
