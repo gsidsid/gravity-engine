@@ -436,10 +436,11 @@ impl Planet {
                 d.relief_m * self.footing(base, shelf, shape)
             },
         };
-        let g = land.ground(memo, (n * d.radius_m).into(), spacing);
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = self.footing(base, shelf, shape);
+        let field = (n * d.radius_m).into();
+        let g = land.ground(memo, field, d.relief_m * ground, spacing);
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -661,6 +662,7 @@ mod tests {
             })
             .unwrap(),
             radius_m: 1e6,
+            plain: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;
@@ -670,7 +672,7 @@ mod tests {
             let c = (1. - z * z).sqrt();
             let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
             let light = kept.lend(|memo| {
-                land.ground(memo, at, FINE_M);
+                land.ground(memo, at, 0., FINE_M);
                 memo.is_light()
             });
             heavy += usize::from(!light);

@@ -11,7 +11,9 @@
 //! The river line then bends smoothly through the points. Its bed falls all
 //! the way, the valley blends into the land beside it with a continuous slope,
 //! and width and depth follow from how much water the land upstream sends.
-use super::{Grad, Land, Mixer, V, add, dot, hash, mul, noise, ramp, shown, spread, tangent};
+use super::{
+    Grad, Land, Mixer, Nature, V, add, dot, hash, mix, mul, noise, ramp, shown, spread, tangent,
+};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -42,11 +44,13 @@ const SEEK: f64 = 24.;
 const WIDE: f64 = 2.2;
 /// Cells of land whose water makes the first stream, and a full one. Smaller
 /// ones are left to the gullies.
-const SPRING: [f64; 2] = [8., 60.];
+const SPRING: [f64; 2] = [8., 50.];
 /// Straight pieces for each bend.
 const PARTS: usize = 4;
 /// Points to remember before starting afresh.
 const REMEMBER: usize = 1 << 18;
+/// Points in a network that is worth keeping between single queries.
+const LIGHT: usize = 1 << 15;
 const YEAR_S: f64 = 31_557_600.;
 
 type Id = u32;
@@ -88,8 +92,10 @@ struct Piece {
     bed: [f64; 2],
     /// Depth of that below the land.
     sunk: [f64; 2],
-    /// Cells of land upstream.
-    area: [f64; 2],
+    /// 0 for a rill that the gullies already show, 1 for a full stream.
+    strong: [f64; 2],
+    /// Width of the water.
+    width: [f64; 2],
 }
 /// The values of a piece at one point of the line.
 #[derive(Clone, Copy)]
@@ -97,7 +103,8 @@ struct Stop {
     at: V,
     bed: f64,
     sunk: f64,
-    area: f64,
+    strong: f64,
+    width: f64,
 }
 impl Stop {
     fn mean(self, o: Self, k: f64) -> Self {
@@ -106,7 +113,15 @@ impl Stop {
             at: add(self.at, mul(add(o.at, mul(self.at, -1.)), k)),
             bed: m(self.bed, o.bed),
             sunk: m(self.sunk, o.sunk),
-            area: m(self.area, o.area),
+            strong: m(self.strong, o.strong),
+            width: m(self.width, o.width),
+        }
+    }
+    /// Points on the curve from here to `end` that turns at `by`.
+    fn bend(self, by: Self, end: Self, line: &mut Vec<Self>) {
+        for part in 1..=PARTS {
+            let k = part as f64 / PARTS as f64;
+            line.push(self.mean(by, k).mean(by.mean(end, k), k));
         }
     }
     fn to(self, o: Self) -> Piece {
@@ -117,7 +132,8 @@ impl Stop {
             inverse: 1. / dot(along, along).max(1e-9),
             bed: [self.bed, o.bed - self.bed],
             sunk: [self.sunk, o.sunk - self.sunk],
-            area: [self.area, o.area - self.area],
+            strong: [self.strong, o.strong - self.strong],
+            width: [self.width, o.width - self.width],
         }
     }
 }
@@ -131,6 +147,12 @@ pub struct Network {
     /// Blocks whose hollows have all found their way out.
     sought: HashSet<Cell, BuildHasherDefault<Mixer>>,
     pieces: Map<Cell, Box<[Piece]>>,
+}
+
+impl Network {
+    pub(super) fn is_light(&self) -> bool {
+        self.points.len() <= LIGHT
+    }
 }
 
 /// What the rivers do at one place.
@@ -233,7 +255,7 @@ impl<F: FnMut(V) -> f64> Search<'_, F> {
         }
         id
     }
-    /// The points within one step, by address.
+    /// The points beside one, in the order of their cells.
     fn near(&mut self, id: Id) -> Box<[Id]> {
         let p = &self.net.points[id as usize];
         if let Some(near) = &p.near {
@@ -260,7 +282,20 @@ impl<F: FnMut(V) -> f64> Search<'_, F> {
                 }
             }
         }
-        let near: Box<[Id]> = near.into();
+        // Two points are neighbours if no third one lies in the circle between
+        // them. Lines between such neighbours never cross, nor may rivers.
+        let all: Vec<_> = near.iter().map(|o| self.at(*o)).collect();
+        let near: Box<[Id]> = near
+            .into_iter()
+            .zip(&all)
+            .filter(|(_, o)| {
+                all.iter().all(|k| {
+                    let back = mul(*k, -1.);
+                    k == *o || dot(add(at, back), add(**o, back)) >= 0.
+                })
+            })
+            .map(|(id, _)| id)
+            .collect();
         let own = self.key(id);
         let mut best = (0., NONE);
         for &o in &near {
@@ -432,7 +467,8 @@ impl<F: FnMut(V) -> f64> Search<'_, F> {
             at: p.at,
             bed,
             sunk: p.high - bed,
-            area,
+            strong: ramp(area, SPRING[0], SPRING[1]),
+            width: self.wide * area.sqrt(),
         }
     }
     /// The pieces that reach into a block of cells.
@@ -460,19 +496,25 @@ impl<F: FnMut(V) -> f64> Search<'_, F> {
                     let Some(next) = self.next(id) else { continue };
                     let (a, b) = (self.stop(id), self.stop(next));
                     let half = a.mean(b, 0.5);
-                    let mut line = vec![half];
-                    let first = |s: &mut Self, f: Id| s.flow(f).0 < SPRING[0];
-                    if self.feeders(id).into_iter().all(|f| first(self, f)) {
-                        // It rises from nothing, however much land feeds it.
-                        let area = SPRING[0];
-                        line.insert(0, Stop { area, ..a });
+                    let mut line = Vec::with_capacity(2 * PARTS + 2);
+                    let mut springs = self.feeders(id);
+                    springs.sort_by(|x, y| self.flow(*y).0.total_cmp(&self.flow(*x).0));
+                    match springs.first() {
+                        // A stream starts here. It rises from nothing on the
+                        // way from the largest rill, however much land is there.
+                        Some(&f) if self.flow(f).0 < SPRING[0] => {
+                            let top = Stop {
+                                strong: 0.,
+                                ..self.stop(f)
+                            };
+                            line.push(top);
+                            top.bend(a, half, &mut line);
+                        }
+                        _ => line.push(half),
                     }
                     if let Some(last) = self.next(next) {
                         let end = b.mean(self.stop(last), 0.5);
-                        for part in 1..=PARTS {
-                            let k = part as f64 / PARTS as f64;
-                            line.push(half.mean(b, k).mean(b.mean(end, k), k));
-                        }
+                        half.bend(b, end, &mut line);
                     } else {
                         line.push(b);
                     }
@@ -495,6 +537,60 @@ impl<F: FnMut(V) -> f64> Search<'_, F> {
 /// Cells along a side of a block of pieces.
 const BLOCK: i64 = 2;
 
+/// Three waves at once, on one lattice, for a shift in any direction.
+fn sway(seed: u32, p: V) -> [Grad; 3] {
+    let f = p.map(f64::floor);
+    let c = f.map(|x| x as i64);
+    let r: V = std::array::from_fn(|a| p[a] - f[a]);
+    let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
+    let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
+    let mut out = [Grad::default(); 3];
+    for corner in 0..8_i64 {
+        let o = [corner & 1, (corner >> 1) & 1, corner >> 2];
+        let mut h = hash(seed, c[0] + o[0], c[1] + o[1], c[2] + o[2]);
+        let at: V = std::array::from_fn(|a| r[a] - o[a] as f64);
+        let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
+        let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
+        let all = 1.35 * w[0] * w[1] * w[2];
+        let turn = mul(
+            [e[0] * w[1] * w[2], w[0] * e[1] * w[2], w[0] * w[1] * e[2]],
+            1.35,
+        );
+        for q in &mut out {
+            let g = spread(h);
+            h = mix(h ^ 0x9e37_79b9);
+            let value = dot(g, at);
+            q.v += value * all;
+            q.g = add(q.g, add(mul(g, all), mul(turn, value)));
+        }
+    }
+    out
+}
+/// Weighted means of a few values.
+struct Mean<const N: usize> {
+    total: Grad,
+    sums: [Grad; N],
+}
+impl<const N: usize> Default for Mean<N> {
+    fn default() -> Self {
+        Self {
+            total: Grad::default(),
+            sums: [Grad::default(); N],
+        }
+    }
+}
+impl<const N: usize> Mean<N> {
+    fn take(&mut self, w: Grad, all: [Grad; N]) {
+        self.total = self.total.plus(w);
+        for (sum, x) in self.sums.iter_mut().zip(all) {
+            *sum = sum.plus(w.times(x));
+        }
+    }
+    fn get(&self) -> [Grad; N] {
+        self.sums.map(|sum| over(sum, self.total))
+    }
+}
+const ONE: Grad = Grad { v: 1., g: [0.; 3] };
 /// Square root of a value that is never negative, with its slope.
 fn root(x: Grad) -> Grad {
     let r = (x.v + 1e-6).sqrt();
@@ -518,25 +614,23 @@ fn within(d: Grad, from: Grad, to: Grad) -> Grad {
     );
     t.fade(0., 1.).scale(-1.).shift(1.)
 }
-/// The greatest of several shares, rounded, from their third and fourth
-/// powers. It is zero where all of them are.
-#[derive(Clone, Copy, Default)]
-struct Most([Grad; 2]);
-impl Most {
-    fn take(&mut self, x: Grad) {
-        let cube = x.times(x).times(x);
-        self.0 = [self.0[0].plus(cube), self.0[1].plus(cube.times(x))];
-    }
-    fn get(self) -> Grad {
-        if self.0[0].v > 1e-30 {
-            over(self.0[1], self.0[0])
-        } else {
-            Grad::default()
-        }
-    }
-}
-
 impl Rivers {
+    /// The rivers of a world, if anything rains and runs there. An author may
+    /// change both numbers.
+    pub fn of(nature: Nature) -> Result<Option<Self>, String> {
+        nature.check()?;
+        if nature.flow() == 0. {
+            return Ok(None);
+        }
+        // The same water runs slower under low gravity, in a wider bed. The
+        // speed goes with the root of it, and width with the root of that.
+        let slow = (9.81 / nature.gravity_m_s2).sqrt().sqrt();
+        Ok(Some(Self {
+            runoff_m: (1.4 * nature.flow() * nature.flow()).max(1e-3),
+            width_m: (4.8 * slow).min(60.),
+        }))
+    }
+
     pub(super) fn validate(&self) -> bool {
         (1e-4..=100.).contains(&self.runoff_m) && (0.1..=100.).contains(&self.width_m)
     }
@@ -544,20 +638,19 @@ impl Rivers {
     /// Bends that the line takes between its points, and their slopes.
     fn bend(land: &Land, field: V) -> [Grad; 3] {
         let size = CELL * land.range_m;
-        std::array::from_fn(|a| {
-            let wave = |salt: u32, long: f64, high: f64| {
-                let k = 1. / (long * size);
-                let salt = salt.wrapping_mul(2 * a as u32 + 1);
-                let q = noise(land.seed ^ salt, mul(field, k));
-                Grad {
-                    v: q.v * high * size,
-                    g: mul(q.g, k * high * size),
-                }
-            };
-            wave(0x2d51_a90b, 2.3, 0.24)
-                .plus(wave(0x6a09_13c7, 0.8, 0.07))
-                .plus(wave(0x3c4f_77d1, 0.33, 0.025))
-        })
+        let wave = |salt: u32, long: f64, high: f64| {
+            let k = 1. / (long * size);
+            sway(land.seed ^ salt, mul(field, k)).map(|q| Grad {
+                v: q.v * high * size,
+                g: mul(q.g, k * high * size),
+            })
+        };
+        let (wide, fine) = (wave(0x2d51_a90b, 2.1, 0.24), wave(0x6a09_13c7, 0.7, 0.07));
+        let all: [Grad; 3] = std::array::from_fn(|a| wide[a].plus(fine[a]));
+        // Along the ground only. A shift up or down would count as distance.
+        let n = mul(field, 1. / dot(field, field).sqrt());
+        let up = (0..3).fold(Grad::default(), |sum, a| sum.plus(all[a].scale(n[a])));
+        std::array::from_fn(|a| all[a].plus(up.scale(-n[a])))
     }
 
     /// The river near a place. `form` gives the height of the land elsewhere,
@@ -598,9 +691,55 @@ impl Rivers {
             net.pieces.insert(key, found);
         }
         let n = mul(field, 1. / dot(field, field).sqrt());
-        let [mut floor, mut channel, mut near] = [Most::default(); 3];
-        let [mut total, mut bed, mut deep] = [Grad::default(); 3];
+        // Every piece near enough takes part in one mean, and the nearest
+        // counts most by far. So nothing jumps where one gives way to another.
+        let (mut line, mut heights) = (Mean::default(), Mean::default());
         let wide = WIDE * size;
+        for p in &net.pieces[&key] {
+            let from = add(place, mul(p.a, -1.));
+            let t = dot(from, p.along) * p.inverse;
+            let part = t.clamp(0., 1.);
+            let d = tangent(n, add(from, mul(p.along, -part)));
+            let square = dot(d, d);
+            if square >= wide * wide {
+                continue;
+            }
+            let square = Grad {
+                v: square,
+                g: mul(d, 2.),
+            };
+            let slip = mul(p.along, p.inverse);
+            // Level at both ends, so that no slope jumps between pieces.
+            let eased = |v: [f64; 2]| Grad {
+                v: v[0] + v[1] * part * part * (3. - 2. * part),
+                g: mul(slip, v[1] * 6. * part * (1. - part)),
+            };
+            // Beyond its ends a piece runs on straight.
+            let run = Grad {
+                v: p.bed[0] + p.bed[1] * t,
+                g: mul(slip, p.bed[1]),
+            };
+            let edge = square.scale(-1. / (wide * wide)).shift(1.);
+            let edge = edge.times(edge);
+            // The line is sharp, or the channel would come and go along it.
+            // Heights mix over a few metres, where two rivers run together.
+            let weight = |least: f64| {
+                let close = over(ONE.scale(least), square.shift(least));
+                let close = close.times(close);
+                close.times(close).times(edge)
+            };
+            line.take(
+                weight(4e-6 * size * size),
+                [square, eased(p.strong), eased(p.width)],
+            );
+            heights.take(weight(2.5e-3 * size * size), [run, eased(p.sunk)]);
+        }
+        if line.total.v < 1e-40 {
+            return Valley::default();
+        }
+        let [square, strong, width] = line.get();
+        let [bed, sunk] = heights.get();
+        let far = root(square);
         // Hard and weak rock take turns along the walls.
         let ragged = {
             let part = |salt: u32, long: f64, high: f64| {
@@ -612,75 +751,29 @@ impl Rivers {
                 }
             };
             part(0x1b87_3593, 1.1, 0.7)
-                .plus(part(0x52dc_e729, 0.4, 0.5))
-                .plus(part(0x38b3_4ae5, 0.15, 0.22))
+                .plus(part(0x52dc_e729, 0.3, 0.55))
                 .shift(1.)
                 .soft_floor(0.3)
         };
-        for p in &net.pieces[&key] {
-            let from = add(place, mul(p.a, -1.));
-            let t = dot(from, p.along) * p.inverse;
-            let part = t.clamp(0., 1.);
-            let d = tangent(n, add(from, mul(p.along, -part)));
-            let square = dot(d, d);
-            if square >= wide * wide {
-                continue;
-            }
-            let far = root(Grad {
-                v: square,
-                g: mul(d, 2.),
-            });
-            let slip = mul(p.along, p.inverse);
-            // Level at both ends, so that no slope jumps between pieces.
-            let eased = |v: [f64; 2]| Grad {
-                v: v[0] + v[1] * part * part * (3. - 2. * part),
-                g: mul(slip, v[1] * 6. * part * (1. - part)),
-            };
-            let area = eased(p.area);
-            // Cubic metres in a second.
-            let water = area.scale(size * size * self.runoff_m / YEAR_S);
-            let width = root(water).scale(self.width_m);
-            // Half the width of ground that the river has levelled, and the
-            // foot of the slope beside it.
-            let level = width.scale(2.5).shift(6.);
-            let foot = level
-                .scale(3.)
-                .plus(eased(p.sunk).scale(3.))
-                .shift(0.35 * size)
-                .times(ragged)
-                .plus(level);
-            // Rounded towards the greatest reach.
-            let foot = over(foot.scale(wide), foot.shift(wide));
-            let strong = area.fade(SPRING[0], SPRING[1]);
-            let any = within(far, level, Grad::shift(Grad::default(), wide));
-            floor.take(within(far, level, foot).times(strong));
-            near.take(any.times(strong));
-            let half = width.scale(0.5);
-            let shown = shown(2. * width.v, spacing);
-            channel.take(
-                within(far, half.scale(0.6), half.scale(1.3))
-                    .times(strong)
-                    .scale(shown),
-            );
-            // The nearest piece counts most by far.
-            let close = Grad { v: 1., g: [0.; 3] };
-            let close = over(close, over(far.times(far), level.times(level)).shift(1.));
-            let w = any.times(any).times(close.times(close));
-            total = total.plus(w);
-            // Beyond its ends a piece runs on straight.
-            let run = Grad {
-                v: p.bed[0] + p.bed[1] * t,
-                g: mul(slip, p.bed[1]),
-            };
-            bed = bed.plus(w.times(run));
-            // About a metre for a river of 20 m, three for one of 100 m.
-            deep = deep.plus(w.times(root(width.times(root(width))).scale(0.11)));
-        }
-        if total.v < 1e-30 {
-            return Valley::default();
-        }
-        let bed = over(bed, total);
-        let deep = over(deep, total);
+        // Half the width of ground that the river has levelled, and the foot
+        // of the slope beside it.
+        let level = width.scale(2.5).shift(6.);
+        let foot = level
+            .scale(3.)
+            .plus(sunk.scale(3.))
+            .shift(0.35 * size)
+            .times(ragged)
+            .plus(level);
+        // Rounded towards the greatest reach.
+        let foot = over(foot.scale(wide), foot.shift(wide));
+        let floor = within(far, level, foot).times(strong);
+        let near = within(far, level, ONE.scale(wide)).times(strong);
+        let half = width.scale(0.5);
+        let wet = within(far, half.scale(0.6), half.scale(1.3))
+            .times(strong)
+            .scale(shown(2. * width.v, spacing));
+        // About a metre for a river of 20 m, three for one of 100 m.
+        let deep = root(width.times(root(width))).scale(0.11);
         // All of this was found at the bent place.
         let back = |x: Grad| Grad {
             v: x.v,
@@ -690,12 +783,12 @@ impl Rivers {
                 .fold(x.g, |g, (a, b)| add(g, mul(b.g, x.g[a]))),
         };
         Valley {
-            floor: back(floor.get().scale(seen)),
+            floor: back(floor.scale(seen)),
             bed: back(bed),
-            channel: back(channel.get().times(deep)),
+            channel: back(wet.times(deep)),
             water_m: bed.v - 0.25 * deep.v,
-            wet: channel.get().v,
-            near: near.get().v * seen,
+            wet: wet.v,
+            near: near.v * seen,
         }
     }
 }
@@ -703,90 +796,150 @@ impl Rivers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::planet::landform::{Memo, Shape};
+
+    fn land(radius_m: f64, relief_m: f64, range_m: f64, seed: u32) -> Land<'static> {
+        let shape = Shape {
+            wear: 0.3,
+            erosion: 0.8,
+            gully_m: 0.3 * range_m,
+            strata_m: 0.,
+            impacts: None,
+            scarps: None,
+            glaciers: None,
+            volcanoes: None,
+            dunes: None,
+            rivers: Some(Rivers {
+                runoff_m: 0.6,
+                width_m: 4.8,
+            }),
+        };
+        Land {
+            seed,
+            range_m,
+            relief_m,
+            shape,
+            radius_m,
+            plain: &|_| 100.,
+        }
+    }
+    /// Earth, a moon with methane rain, and one that is only a few ranges
+    /// around.
+    fn lands() -> [Land<'static>; 3] {
+        [
+            land(6.371e6, 3000., 7000., 7),
+            land(2.575e6, 900., 9000., 21),
+            land(6e4, 1200., 5000., 3),
+        ]
+    }
+    fn valley(land: &Land, memo: &mut Memo, at: V) -> Valley {
+        let mut net = std::mem::take(&mut memo.rivers);
+        let form = |at: V| land.rough(memo, at, CELL * land.range_m).height.v + 100.;
+        let out = land
+            .shape
+            .rivers
+            .unwrap()
+            .valley(land, &mut net, at, 0., form);
+        memo.rivers = net;
+        out
+    }
+    /// A place near the corner of three faces of the cube.
+    fn place(land: &Land, x: f64, y: f64) -> V {
+        let q = [
+            0.6 * land.radius_m - x - y,
+            0.6 * land.radius_m + x,
+            0.6 * land.radius_m + y,
+        ];
+        mul(q, land.radius_m / dot(q, q).sqrt())
+    }
+
     #[test]
-    fn stats() {
-        for (relief_m, range_m, wear) in [
-            (3100., 7100., 0.15),
-            (1230., 5800., 0.8),
-            (2050., 4700., 0.3),
-        ] {
-            let land = Land {
-                seed: 7,
-                range_m,
-                relief_m,
-                radius_m: 6.371e6,
-                plain: &|_| 0.,
-                shape: super::super::Shape {
-                    wear,
-                    erosion: 0.85,
-                    gully_m: 2400.,
-                    strata_m: 0.,
-                    impacts: None,
-                    scarps: None,
-                    glaciers: None,
-                    volcanoes: None,
-                    dunes: None,
-                    rivers: None,
-                },
-            };
-            let mut net = Network::default();
-            let t = std::time::Instant::now();
-            let size = CELL * range_m;
-            let mut s = Search {
-                land: &land,
-                net: &mut net,
-                size,
-                wide: 0.05,
-                form: |at| {
-                    let b = land.base(at);
-                    80. + relief_m * land.form(&b, land.round()).v
-                },
-            };
-            let mut ids = vec![];
-            let n = (20_500. / size) as i64;
-            for j in -n..=n {
-                for k in -n..=n {
-                    let at = [land.radius_m, j as f64 * size, k as f64 * size];
-                    let c = (mul(at, land.radius_m / dot(at, at).sqrt() / size))
-                        .map(|x| x.floor() as i64);
-                    for i in -1..=1 {
-                        let id = s.point([c[0] + i, c[1], c[2]]);
-                        if id != NONE {
-                            ids.push(id);
-                        }
+    fn water_runs_down_to_an_end_and_never_in_a_circle() {
+        for land in lands() {
+            let mut memo = Memo::default();
+            for i in 0..3 {
+                let x = 0.7 * land.range_m * f64::from(i);
+                valley(&land, &mut memo, place(&land, x, 0.4 * x));
+            }
+            let points = &memo.rivers.points;
+            let (mut joined, mut ends) = (0, 0);
+            for (i, p) in points.iter().enumerate() {
+                let Some((area, bed)) = p.flow else { continue };
+                assert!(area >= 1. && bed <= p.high);
+                let mut at = i;
+                let mut steps = 0;
+                // A point beyond the known part has no next one yet.
+                while let Some(next) = points[at].next {
+                    let Some(next) = next else {
+                        ends += 1;
+                        break;
+                    };
+                    let next = next as usize;
+                    if let (Some(a), Some(b)) = (points[at].flow, points[next].flow) {
+                        assert!(b.0 > a.0 && b.1 <= a.1, "water runs up");
+                        joined += 1;
                     }
+                    at = next;
+                    steps += 1;
+                    assert!(steps < points.len(), "water runs in a circle");
                 }
             }
-            println!(
-                "{range_m}: {} points, one per {:.2}",
-                ids.len(),
-                (2 * n + 1).pow(2) as f64 / ids.len() as f64
-            );
-            let mut area = vec![];
-            let mut ends = 0;
-            let mut deep = vec![];
-            let mut pits = 0;
-            for id in &ids {
-                let (a, b) = s.flow(*id);
-                area.push(a);
-                let h = s.key(*id).0;
-                deep.push(h - b);
-                ends += s.next(*id).is_none() as i32;
-                pits += s.net.points[*id as usize].down.is_none() as i32;
+            assert!(joined > 1000, "{joined} {ends}");
+        }
+    }
+
+    #[test]
+    fn slopes_are_exact_and_do_not_jump() {
+        for land in lands() {
+            let mut memo = Memo::default();
+            let (mut seen, mut channels) = (0, 0);
+            for x in [0., 1., 2., 3., 4.] {
+                let x = x * land.range_m;
+                valley(&land, &mut memo, place(&land, x, 0.3 * x));
             }
-            println!(
-                "  {:?}, known {}, pits {pits}, ends {ends}, way {}",
-                t.elapsed(),
-                s.net.points.len(),
-                s.net.ways.len()
-            );
-            area.sort_by(f64::total_cmp);
-            deep.sort_by(f64::total_cmp);
-            for q in [500, 900, 990, 999, 1000] {
-                let i = (area.len() - 1) * q / 1000;
-                print!("  {q}: {:.0} cells {:.0} m;", area[i], deep[i]);
+            let large: Vec<_> = memo
+                .rivers
+                .points
+                .iter()
+                .filter_map(|p| {
+                    let (area, _) = p.flow?;
+                    (area > 60.).then_some(p.at)
+                })
+                .collect();
+            let size = CELL * land.range_m;
+            for i in 0..200 * large.len() {
+                // Short lines across the rivers.
+                let t = (i % 200) as f64 * 0.007 - 0.7;
+                let middle = large[i / 200];
+                let across = tangent(mul(middle, 1. / land.radius_m), [0.5, 0.2, -0.7]);
+                let long = land.radius_m * dot(across, across).sqrt();
+                let at = add(middle, mul(across, t * size * land.radius_m / long));
+                let at = mul(at, land.radius_m / dot(at, at).sqrt());
+                let v = valley(&land, &mut memo, at);
+                if v.near == 0. {
+                    continue;
+                }
+                seen += 1;
+                channels += i32::from(v.wet > 0.5);
+                let height = v.bed.v - 10.;
+                let parts = |v: &Valley| [v.floor, v.floor.times(v.bed.shift(-height)), v.channel];
+                let e = tangent(mul(at, 1. / land.radius_m), [0.3, -0.8, 0.5]);
+                let e = mul(e, 1. / dot(e, e).sqrt());
+                let h = 1e-4;
+                let [a, b] = [-h, h].map(|h| parts(&valley(&land, &mut memo, add(at, mul(e, h)))));
+                for (k, now) in parts(&v).into_iter().enumerate() {
+                    let rise = (b[k].v - a[k].v) / (2. * h);
+                    assert!(
+                        (rise - dot(now.g, e)).abs() < 5e-3,
+                        "part {k} at {t}: {rise} {now:?} {a:?} {b:?} {}",
+                        land.radius_m
+                    );
+                    // It does not jump within a fifth of a millimetre.
+                    let turn = add(b[k].g, mul(a[k].g, -1.));
+                    assert!(dot(turn, turn).sqrt() < 1e-2, "part {k} at {t}: {turn:?}");
+                }
             }
-            println!();
+            assert!(seen > 1000 && channels > 20, "{seen} {channels}");
         }
     }
 }

@@ -292,7 +292,7 @@ pub struct Memo {
 impl Memo {
     /// Small enough to keep between queries. A planet keeps a few of them.
     pub(super) fn is_light(&self) -> bool {
-        self.all.len() <= LIGHT && self.paths.is_light()
+        self.all.len() <= LIGHT && self.paths.is_light() && self.rivers.is_light()
     }
 }
 #[derive(Debug, Default)]
@@ -658,8 +658,8 @@ impl Land<'_> {
     }
 
     /// The ground at `field`, a place on the sphere in metres, for a view with
-    /// samples `spacing` metres apart.
-    pub fn ground(&self, memo: &mut Memo, field: V, spacing: f64) -> Ground {
+    /// samples `spacing` metres apart. `plain` is the height of the plain there.
+    pub fn ground(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Ground {
         let s = self.shape;
         let Rough {
             base,
@@ -673,7 +673,6 @@ impl Land<'_> {
         let carved = s.glaciers.as_ref().zip(carved);
         let up = self.form(&base, self.round());
         let mut valley = river::Valley::default();
-        let mut plain = 0.;
         if let Some(rivers) = &s.rivers {
             let mut net = std::mem::take(&mut memo.rivers);
             let wide = river::CELL * self.range_m;
@@ -681,7 +680,6 @@ impl Land<'_> {
             valley = rivers.valley(self, &mut net, field, spacing, form);
             memo.rivers = net;
             if valley.near > 0. {
-                plain = (self.plain)(field);
                 let gap = valley.bed.shift(-plain).plus(height.scale(-1.));
                 let mut by = gap.times(valley.floor);
                 by.g = tangent(base.n, by.g);
