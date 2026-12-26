@@ -151,6 +151,10 @@ impl Record {
         let loose = |(i, p): (usize, &Level)| p.destroyed() && !self.is_away(i);
         self.parts.iter().enumerate().any(loose) && self.held() > 1
     }
+    /// The same marks on a clock that is `by_us` ahead.
+    pub(crate) fn shift(&mut self, by_us: i64) {
+        self.marks.iter_mut().for_each(|m| m.at_us += by_us);
+    }
     /// Share of the engine that still works. The engine is where its heat goes.
     pub fn engine(&self, def: &Hardware) -> f64 {
         let parts = self.parts.iter().zip(&def.engine_heat_fraction).enumerate();
@@ -186,7 +190,7 @@ pub struct Damage {
 }
 
 /// What a world keeps about damage: nothing, or [`Damage`].
-pub trait Wear: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
+pub trait Wear: Clone + Default + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn damage(&self) -> Option<&Damage>;
     fn damage_mut(&mut self) -> Option<&mut Damage>;
 }

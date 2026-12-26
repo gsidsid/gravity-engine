@@ -15,6 +15,11 @@ pub struct Publisher {
     offered: VecDeque<(u64, Sections)>,
 }
 impl Publisher {
+    /// The next frame is complete, and none before it counts any more.
+    pub fn restart(&mut self) {
+        self.baseline = None;
+        self.offered.clear();
+    }
     pub fn ack(&mut self, ack: &wire::Ack) {
         if ack.missing_base {
             self.baseline = None;
@@ -143,6 +148,12 @@ impl Replica {
             foresight: Some(rules),
             ..Self::resume(last_event)
         }
+    }
+    /// Another region began to send, whose clock may be behind.
+    pub fn restart(&mut self) {
+        self.bases.clear();
+        self.partial = None;
+        self.tick = 0;
     }
     pub fn forget_bases(&mut self) {
         self.bases.clear();

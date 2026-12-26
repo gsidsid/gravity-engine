@@ -97,3 +97,46 @@ fn an_authored_world_keeps_its_identity() {
     assert_eq!(app.rules(), format!("{DAMAGE_RULES}.workshop.1.{genesis}"));
     assert_eq!(app.content(), genesis);
 }
+
+/// A big fight changes the damage of many ships at once. It must not push out where they are.
+#[test]
+fn damage_of_others_waits_for_room() {
+    let app = Worn::new(Combined::new(false));
+    let world = collision(&app, 3.);
+    let view = app.survey(&world, 3).unwrap();
+    let rules = app.foresight();
+    let (key, now) = view.iter().find(|(k, _)| k.starts_with("damage.")).unwrap();
+    let contact = key.replace("damage", "contact");
+    let error = |shown: Option<&_>, new: &_| rules.error(key, shown, new, &view);
+
+    // First the ship, then its damage, both without going past the room.
+    let first = error(None, now);
+    assert!(first < rules.error(&contact, None, &view[&contact], &view));
+    assert!(first > 1e6 && first.is_finite());
+
+    let mut old = ShipDamage::decode(now.data.as_slice()).unwrap();
+    let hit = 4 * old.marks[0].part as usize;
+    let level = u16::from_le_bytes([old.levels[hit], old.levels[hit + 1]]);
+    let send = |d: &ShipDamage| gravity_transport::payload(DAMAGE, d);
+    let with = |level: u16| {
+        let mut d = old.clone();
+        d.levels[hit..hit + 2].copy_from_slice(&level.to_le_bytes());
+        send(&d)
+    };
+    let (same, close, far) = (with(level), with(level - 300), with(level - 3000));
+    assert_eq!(error(Some(&same), now), 0.);
+    assert!(error(Some(&close), now) < 1., "nobody sees this");
+    assert!(error(Some(&far), now) > 1.);
+    old.marks.clear();
+    let unmarked = send(&old);
+    assert!(error(Some(&unmarked), now) > 1.);
+    old.lost = true;
+    let lost = send(&old);
+    assert!(error(Some(&lost), now) >= 1e6);
+
+    let own = app.survey(&world, 1).unwrap();
+    assert_eq!(
+        rules.error("damage", None, &own["damage"], &own),
+        f64::INFINITY
+    );
+}

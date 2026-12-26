@@ -4,6 +4,9 @@ pub mod breakup;
 pub mod damage;
 mod hull;
 mod manifest;
+mod outside;
+pub use manifest::Way;
+pub use outside::Region;
 pub mod rig;
 pub mod traffic;
 use damage::{BEAT_US, Blow, Damage, Wear};
@@ -120,6 +123,9 @@ impl Physical {
     /// The same world from now on with damage by degrees. No earlier hit was
     /// recorded, so every part starts sound. Lost ships stay lost.
     pub fn with_damage(self) -> Damaged {
+        self.wearing()
+    }
+    fn wearing<W: Wear>(self) -> Space<W> {
         Space {
             fleet: self.fleet,
             reference: self.reference,
@@ -135,7 +141,7 @@ impl Physical {
             hulls: self.hulls,
             incident: self.incident,
             failures: self.failures,
-            wear: Damage::default(),
+            wear: W::default(),
         }
     }
 }
@@ -817,6 +823,28 @@ impl<W: Wear> Model for Space<W> {
     }
     fn neutral(value: &Manual) -> bool {
         Fleet::neutral(value)
+    }
+    fn members(&self) -> Vec<u64> {
+        // Ships have the lower numbers, so these stay in order.
+        let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks().keys());
+        let ships = self.rigs.keys();
+        ships.chain(wrecks.into_iter().flatten()).copied().collect()
+    }
+    fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
+        self.along(now, self.centre(ids)?)
+    }
+    fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        let load = self.load(ids, guide)?;
+        let owners = load.owners();
+        Ok((
+            bincode::serialize(&load).map_err(|e| e.to_string())?,
+            owners,
+        ))
+    }
+    fn admit(&mut self, body: &[u8], left: i64, now: i64) -> Result<(), String> {
+        self.compile()?;
+        let load = bincode::deserialize(body).map_err(|e| e.to_string())?;
+        self.unload(load, left, now)
     }
     fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Result<(), String> {
         if phase == Phase::Invalidate {

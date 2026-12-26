@@ -15,7 +15,7 @@ use gravity_dynamics::{Body, coast};
 use gravity_fleet::Ship;
 use gravity_spatial::{Motion, Point, Rotation, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Solid pieces of one ship at a time, with the ship itself.
 pub const PIECES: usize = 8;
@@ -91,22 +91,45 @@ pub struct Shed {
     pub fuel_mg: u64,
     pub cargo_mg: u64,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Wreckage {
     pub(crate) wrecks: BTreeMap<u64, Wreck>,
     /// Ships and wrecks that wait for a contact shape, first come first served.
     waiting: VecDeque<u64>,
-    made: u64,
+    /// The number of the next wreck. Each group of craft that leaves the first region
+    /// takes a new block of numbers along, so no two regions ever give out the same.
+    /// 0 is a region that waits for its first group.
+    next: u64,
+    /// How many blocks this region has given away.
+    blocks: u64,
     shed: Shed,
     #[serde(skip)]
     debris: Vec<Debris>,
+}
+/// Numbers in one block.
+const BLOCK: u64 = 1 << 32;
+fn block(id: u64) -> u64 {
+    (id - FIRST_WRECK) / BLOCK
+}
+impl Default for Wreckage {
+    fn default() -> Self {
+        Self {
+            wrecks: BTreeMap::new(),
+            waiting: VecDeque::new(),
+            next: FIRST_WRECK,
+            blocks: 0,
+            shed: Shed::default(),
+            debris: vec![],
+        }
+    }
 }
 /// Debris is a message, not a part of the world.
 impl PartialEq for Wreckage {
     fn eq(&self, other: &Self) -> bool {
         self.wrecks == other.wrecks
             && self.waiting == other.waiting
-            && self.made == other.made
+            && self.next == other.next
+            && self.blocks == other.blocks
             && self.shed == other.shed
     }
 }
@@ -133,6 +156,70 @@ impl Wreckage {
         debris.seed = mix(mix(debris.from) ^ debris.at_us as u64);
         self.debris.push(debris);
     }
+    /// Take out these wrecks, for a region that these ships enter. A wreck and its ship
+    /// that part no longer count as pieces of one ship. `all` means that no ship stays.
+    pub(crate) fn part(&mut self, wrecks: &BTreeSet<u64>, ships: &[u64], all: bool) -> Self {
+        let first = self.is_first();
+        let mut gone = Self::elsewhere();
+        if first {
+            self.blocks += 1;
+            gone.next = FIRST_WRECK + self.blocks * BLOCK;
+        }
+        // Those that had a shape get one there before those that still wait for it.
+        let solid = wrecks.iter().filter(|id| self.wrecks[id].solid);
+        let still = self.waiting.iter().filter(|id| wrecks.contains(id));
+        gone.waiting = solid.chain(still).copied().collect();
+        self.waiting
+            .retain(|id| !wrecks.contains(id) && !ships.contains(id));
+        for (id, mut w) in std::mem::take(&mut self.wrecks) {
+            let goes = wrecks.contains(&id);
+            w.ship = w.ship.filter(|ship| ships.contains(ship) == goes);
+            let list = if goes {
+                &mut gone.wrecks
+            } else {
+                &mut self.wrecks
+            };
+            list.insert(id, w);
+        }
+        if !first && all && self.wrecks.is_empty() {
+            // Nobody may be left to ask this region what was lost in it.
+            gone.shed = std::mem::take(&mut self.shed);
+        }
+        gone
+    }
+    /// The wrecks of a load, in the order in which they get their shapes.
+    pub(crate) fn unpack(&mut self) -> Vec<(u64, Wreck)> {
+        let order = std::mem::take(&mut self.waiting);
+        let next = |id| Some((id, self.wrecks.remove(&id)?));
+        order.into_iter().filter_map(next).collect()
+    }
+    /// For a region beside the first one.
+    pub(crate) fn elsewhere() -> Self {
+        Self {
+            next: 0,
+            ..Self::default()
+        }
+    }
+    fn is_first(&self) -> bool {
+        self.next != 0 && block(self.next) == 0
+    }
+    /// What comes along with an arrival besides the wrecks.
+    pub(crate) fn join(&mut self, load: &Self) {
+        if load.next != 0 && !self.is_first() {
+            self.next = load.next;
+        }
+        self.shed.parts += load.shed.parts;
+        self.shed.dry_kg += load.shed.dry_kg;
+        self.shed.fuel_mg += load.shed.fuel_mg;
+        self.shed.cargo_mg += load.shed.cargo_mg;
+    }
+    fn number(&mut self) -> Result<u64, String> {
+        if self.next == 0 {
+            return Err("a wreck in an empty region".into());
+        }
+        self.next += 1;
+        Ok(self.next - 1)
+    }
     fn wait(&mut self, id: u64) {
         if !self.waiting.contains(&id) {
             self.waiting.push_back(id);
@@ -145,7 +232,8 @@ impl Wreckage {
         ship: impl Fn(u64) -> bool,
     ) -> Result<(), String> {
         let sound = |(&id, w): (&u64, &Wreck)| {
-            (FIRST_WRECK..FIRST_WRECK + self.made).contains(&id)
+            id >= FIRST_WRECK
+                && (self.next == 0 || block(id) != block(self.next) || id < self.next)
                 && w.solid == active(id)
                 && w.solid != self.waiting.contains(&id)
                 && !w.parts.is_empty()
@@ -161,7 +249,7 @@ impl Wreckage {
                 && w.spin.norm().is_finite()
                 && (w.orientation.quaternion().norm() - 1.).abs() < 1e-9
         };
-        if self.made > FIRST_WRECK - 1
+        if (1..FIRST_WRECK).contains(&self.next)
             || self.wrecks.len() > WRECKS
             || !self.wrecks.iter().all(sound)
             || self.waiting.len() > WRECKS + 128
@@ -491,8 +579,7 @@ impl<W: Wear> Space<W> {
             }
             room -= 1;
             rest.retain(|i| parts.binary_search(i).is_err());
-            let wreck = FIRST_WRECK + wreckage.made;
-            wreckage.made += 1;
+            let wreck = wreckage.number()?;
             wreckage.wait(wreck);
             self.hulls.insert(wreck, hull);
             wreckage.wrecks.insert(
@@ -568,8 +655,23 @@ impl<W: Wear> Space<W> {
         wreckage.throw(debris, w.body.mass_kg);
         Ok(())
     }
-    fn make_room(&mut self, at_us: i64) -> Result<(), String> {
-        let wrecks = &self.wear.damage().unwrap().wreckage.wrecks;
+    /// A wreck from another region waits for its shape here, after those before it.
+    pub(crate) fn enter_wreck(&mut self, id: u64, mut w: Wreck) -> Result<(), String> {
+        let hull = self.compiled[&w.hardware].hull(&w.parts)?;
+        let wreckage = &mut self.wear.damage_mut().ok_or("no wreckage")?.wreckage;
+        wreckage.wait(id);
+        w.solid = false;
+        if wreckage.wrecks.insert(id, w).is_some() {
+            return Err("two wrecks with one number".into());
+        }
+        self.hulls.insert(id, hull);
+        Ok(())
+    }
+    pub(crate) fn make_room(&mut self, at_us: i64) -> Result<(), String> {
+        let Some(all) = self.wear.damage() else {
+            return Ok(());
+        };
+        let wrecks = &all.wreckage.wrecks;
         let over = wrecks.len().saturating_sub(WRECKS);
         if over == 0 {
             return Ok(());
@@ -766,6 +868,71 @@ mod tests {
         let count = world.model.rigs[&1].cells.len();
         let record = world.model.wear.open(1, count, 3_000.);
         parts.iter().for_each(|&i| record.burn_through(i));
+    }
+
+    /// The first region keeps its wrecks and its limit, whatever comes back to it.
+    #[test]
+    fn a_full_sky_takes_back_every_ship() {
+        let mut sky = lone(16, false, Vec3::zeros());
+        destroy(&mut sky, &[7, 8]);
+        let mut sky = sky.propose(&[]).unwrap().0.model;
+        let now = sky.now();
+        let crowd = |world: &mut Damaged, count: usize, born_us: i64| {
+            let all = &mut world.wear.wreckage;
+            let w = all.wrecks.values().next().unwrap().clone();
+            while all.wrecks.len() < count {
+                let id = all.number().unwrap();
+                all.wait(id);
+                all.wrecks.insert(
+                    id,
+                    Wreck {
+                        born_us,
+                        solid: false,
+                        ..w.clone()
+                    },
+                );
+            }
+            world.hulls.clear();
+            world.prepare_hulls().unwrap();
+        };
+        let origin = sky.centre(&[1]).unwrap();
+        let mut near = sky.along(now, origin).unwrap();
+        let kg = |w: &Damaged| {
+            let all = &w.wear.wreckage;
+            let wrecks = all.wrecks.values().map(|w| w.body.mass_kg);
+            let ships = w.fleet.ships.values().map(|s| s.vehicle.dry_kg);
+            all.shed.dry_kg + wrecks.sum::<f64>() + ships.sum::<f64>()
+        };
+        // Older pieces for the sky, once the ship took the first one along.
+        let spare = sky.clone();
+        let load = sky.load(&[1], false).unwrap();
+        near.unload(load, now, now).unwrap();
+        crowd(&mut near, 40, now);
+        let theirs = near.wear.wreckage.wrecks.keys().copied();
+        let theirs = theirs.collect::<Vec<_>>();
+        let (id, w) = spare.wear.wreckage.wrecks.iter().next().unwrap();
+        sky.wear.wreckage.wrecks.insert(
+            id + 1_000,
+            Wreck {
+                solid: false,
+                ..w.clone()
+            },
+        );
+        sky.wear.wreckage.next = id + 1_001;
+        sky.wear.wreckage.wait(id + 1_000);
+        crowd(&mut sky, 40, now - 5);
+        let before = kg(&sky) + kg(&near);
+
+        let load = near.load(&[1], false).unwrap();
+        sky.unload(load, now, now).unwrap();
+        let all = &sky.wear.wreckage;
+        assert_eq!(all.wrecks.len(), WRECKS);
+        // The oldest made room.
+        assert!(theirs.iter().all(|id| all.wrecks.contains_key(id)));
+        let crowded = all.debris(now - 1).filter(|d| d.why == Why::Crowded);
+        assert_eq!(crowded.count(), 80 - WRECKS);
+        assert!((kg(&sky) - before).abs() < 1e-6);
+        gravity_authority::Model::validate(&sky, now).unwrap();
     }
 
     #[test]
