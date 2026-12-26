@@ -64,6 +64,10 @@ export class Shell {
   readonly idx: number[] = []
   readonly norm: number[] = []
   private readonly tint: number[] = []
+  /** Red, green, blue and light from the sky, for each vertex. */
+  get shades(): readonly number[] {
+    return this.tint
+  }
   private readonly finish: number[] = []
   private readonly uv: number[] = []
   /** Length, height and number of the patch a vertex belongs to, for joints
