@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { facing, fitting, LARGEST, plan, room } from './patches.ts'
+import { facing, fitting, KEPT, LARGEST, plan, room } from './patches.ts'
 
 const cube = { box: [1, 1, 1] }
 const far = [3, 9, 4]
@@ -16,7 +16,7 @@ const fill = (p, most = 1e4) => {
   return order
 }
 const apart = (p) => {
-  const all = [...p.held.values()].flatMap((h) => [h.shown, h.next]).filter(Boolean)
+  const all = [...p.held.values()].flatMap((h) => [h.small, h.sharp, h.next]).filter(Boolean)
   for (const [i, a] of all.entries())
     for (const b of all.slice(i + 1))
       assert.ok(
@@ -27,7 +27,7 @@ const apart = (p) => {
 }
 
 test('room is handed out once and joins up again', () => {
-  const r = room(2, 1),
+  const r = room([[0, 0], [1, 0]]),
     whole = r.texels(),
     got = []
   for (const s of [16, 256, 16, 64, 128, 512, 32, 16, 128]) got.push([s, r.take(s)])
@@ -38,12 +38,10 @@ test('room is handed out once and joins up again', () => {
 })
 
 test('the first look is quick, then the largest on screen sharpen first', () => {
-  const p = plan(2, 2, new Map([[1, [cube, cube, cube]]]), () => {})
+  const p = plan(2, 3, new Map([[1, [cube, cube, cube]]]), () => {})
   p.look([see(0, 90), see(1, 500), see(2, 40)])
   const order = fill(p)
-  const sides = order.filter(([s, , side]) => s === 1 && side >= 0 && order[0][1] === 64)
-  assert.ok(sides.length > 0)
-  const sharp = order.findIndex((o) => o[1] > 64)
+  const sharp = order.findIndex((o) => o[1] > KEPT)
   assert.deepEqual([...new Set(order.slice(0, sharp).map((o) => o[0]))], [1, 0, 2])
   assert.equal(order[sharp][0], 1)
   assert.deepEqual([...p.held.values()].map((h) => h.shown.s), [128, 512, 32])
@@ -58,38 +56,53 @@ test('what is shown stays until the sharper one is whole', () => {
   assert.equal(row.s, 64)
   p.look([see(0, 200)])
   for (let c; (c = p.next()); ) {
-    const last = (c.stone.faces & ~c.patch.ready) === 1 << c.side
     assert.equal(row.s, 64)
     p.drawn(c)
-    if (last) break
   }
   assert.equal(row.s, 256)
+  assert.equal(row.ready & p.held.get('1/0').faces, p.held.get('1/0').faces)
 })
 
-test('a full texture gives up what was not seen, and never what matters more', () => {
-  const stones = Array.from({ length: 40 }, () => cube)
-  const p = plan(2, 1, new Map([[1, stones]]), () => {})
-  p.look(stones.map((_, i) => see(i, 200)))
+test('every stone in view gets a surface, however many and however large', () => {
+  // As on a slope of scree: the number falls with the square of the size.
+  const scree = (n) => Array.from({ length: n }, (_, i) => see(i, Math.min(1200, 40 / Math.sqrt((i + 0.5) / n))))
+  const large = (n) => Array.from({ length: n }, (_, i) => see(i, 60 + i))
+  for (const seen of [scree(150), scree(400), large(1000)]) {
+    const p = plan(2, 3, new Map([[1, seen.map(() => cube)]]), () => {})
+    p.look(seen)
+    fill(p, 5e4)
+    const all = [...p.held.values()]
+    assert.equal(all.filter((h) => h.shown && !(h.faces & ~h.shown.ready)).length, seen.length)
+    assert.ok(all.every((h) => h.shown.s >= Math.min(KEPT, h.wants)))
+    assert.equal(all.filter((h) => h.shown.s < h.wants).length, 0)
+    apart(p)
+    // Nothing is drawn again while nothing moves.
+    p.look(seen)
+    assert.equal(p.next(), null)
+  }
+})
+
+test('large stones that come into view never leave others bare', () => {
+  const bare = []
+  const stones = Array(160).fill(cube)
+  const p = plan(2, 3, new Map([[1, stones]]), (h) => !h.shown && bare.push(h.stone))
+  const small = stones.slice(10).map((_, i) => see(i + 10, 150))
+  p.look(small)
   fill(p)
-  // All of them get something, though not the 256 that they ask for.
-  assert.equal(apart(p).filter((o) => o.ready).length, 40)
-  // One that fills the screen takes a whole page. The other page is left alone.
-  p.look([see(0, 900), ...stones.slice(1).map((_, i) => see(i + 1, 100))])
+  p.look([...small, ...Array.from({ length: 10 }, (_, i) => see(i, 1500))])
   fill(p)
-  assert.equal(p.held.get('1/0').shown.s, LARGEST)
-  assert.ok([...p.held.values()].filter((h) => h.shown).length > 15)
+  assert.deepEqual(bare, [])
+  assert.ok(p.held.get('1/0').shown.s >= 256)
   apart(p)
-  // Even a small one gets room from those that are out of sight.
-  const none = stones.findIndex((_, i) => !p.held.get(`1/${i}`)?.shown)
-  p.look([see(none, 50)])
-  fill(p)
-  assert.equal(p.held.get(`1/${none}`).shown.s, 64)
+  // Those out of sight make way for new ones.
+  const all = p.texels()
   p.drop(1)
-  assert.equal(p.spots.texels(), 12 * LARGEST * LARGEST)
+  assert.ok(all < p.texels())
+  assert.equal(p.texels(), 6 * 6 * LARGEST * LARGEST)
 })
 
 test('a patch that goes while it is drawn is not published', () => {
-  const p = plan(1, 1, new Map([[1, [cube]]]), () => {})
+  const p = plan(1, 2, new Map([[1, [cube]]]), () => {})
   p.look([see(0, 60)])
   const c = p.next()
   p.drop(1)

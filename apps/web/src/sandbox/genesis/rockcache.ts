@@ -43,7 +43,7 @@ export function rockCache(
   o: {
     rocks: readonly { make: Make; air: Air }[]
     seed: number
-    /** Pages of 1536 x 1024 texels, across and down. 8 bytes a texel. */
+    /** Pages of 1536 x 1024 texels, across and down, two or more. 8 bytes a texel. */
     pages?: readonly [number, number]
     /** Texels to draw each frame. */
     texels?: number

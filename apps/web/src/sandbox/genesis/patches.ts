@@ -4,11 +4,16 @@
 // A patch holds the six sides of one stone, 3 x 2 square cells of `s` texels.
 // A page holds one patch of the largest size, or four of half that size, and
 // so on down, so freed room always fits something again.
+//
+// Every stone in view keeps a small patch for as long as it is seen. A page is
+// set aside for those. The rest is for a second, sharper patch, whose size
+// follows the size on screen. When that is more than there is room for, all of
+// them shrink alike, so near and far stones stay equally sharp on the screen.
 
 export const LARGEST = 512
 export const SMALLEST = 16
-/** What a stone gets first, so that something shows at once. */
-const QUICK = 64
+/** The size of the patch that every stone keeps. */
+export const KEPT = 32
 
 export type Patch = {
   x: number
@@ -29,21 +34,25 @@ export type Cell = { stone: Held; patch: Patch; side: number }
 export type Held = {
   tile: number
   stone: number
-  /** What the picture uses, and the sharper patch that is being drawn. */
-  shown: Patch | null
+  /** The small patch, the sharper one, and one that is still being drawn. */
+  small: Patch | null
+  sharp: Patch | null
   next: Patch | null
+  /** What the picture uses. */
+  shown: Patch | null
+  /** The size that suits it now. */
+  wants: number
   pixels: number
   /** The sides that the camera can see. */
   faces: number
   asked: number
 }
 
-/** Free places in the texture, for each size. */
-export function room(wide: number, high: number) {
+/** Free places in some pages of the texture, for each size. */
+export function room(pages: readonly (readonly [number, number])[]) {
   const free = new Map<number, [number, number][]>()
   for (let s = LARGEST; s >= SMALLEST; s /= 2) free.set(s, [])
-  for (let j = high - 1; j >= 0; j--)
-    for (let i = wide - 1; i >= 0; i--) free.get(LARGEST)!.push([i * 3 * LARGEST, j * 2 * LARGEST])
+  for (const [i, j] of [...pages].reverse()) free.get(LARGEST)!.push([i * 3 * LARGEST, j * 2 * LARGEST])
   const take = (s: number): [number, number] | null => {
     const spot = free.get(s)!.pop()
     if (spot) return spot
@@ -97,116 +106,197 @@ export function facing(eye: readonly number[], box: readonly number[]) {
 }
 
 export type Tiles = Map<number, readonly { box: readonly [number, number, number] }[]>
-/** Keeps the patches. `show` is told whenever the row of a stone changes. */
+type Room = ReturnType<typeof room>
+/** Keeps the patches, in two pages or more. `show` is told whenever the row of a
+ * stone changes. */
 export function plan(wide: number, high: number, tiles: Tiles, show: (h: Held) => void) {
-  const spots = room(wide, high)
+  const pages = Array.from({ length: wide * high }, (_, i) => [i % wide, Math.floor(i / wide)] as const)
+  if (pages.length < 2) throw new Error('the rock texture needs two pages or more')
+  const aside = Math.max(1, Math.round(pages.length / 6))
+  const low = room(pages.slice(-aside)),
+    main = room(pages.slice(0, -aside))
+  const space = main.texels(),
+    kept = 6 * KEPT * KEPT,
+    homes = low.texels() / kept
+  /** Small patches that found no room in the page set aside. */
+  const guests = new Set<Patch>()
   const held = new Map<string, Held>()
   let now = 0
-  const free = (p: Patch | null) => p && spots.give(p.s, p.x, p.y)
-  const forget = (id: string, h: Held) => {
-    free(h.shown)
-    free(h.next)
-    h.shown = h.next = null
-    held.delete(id)
-    show(h)
+  /** How far sizes shrink to fit, from 1 down. */
+  let part = 1
+  // This frame: stones by size on screen, how far `next` has come with them, and
+  // the smallest patch for which there was no room.
+  let line: Held[] = []
+  let step = 0,
+    at = 0,
+    full = Infinity
+
+  const publish = (h: Held) => {
+    const p = h.sharp ?? h.small
+    if (p !== h.shown) {
+      h.shown = p
+      show(h)
+    }
   }
-  /** Finds room for a patch. A full texture gives up the place whose stones
-   * matter least, and only if all of them matter less than this one. */
-  const place = (s: number, h: Held): Patch | null => {
-    const here = (at: [number, number]) => ({ x: at[0], y: at[1], s, ready: 0 })
-    const spot = spots.take(s)
-    if (spot) return here(spot)
-    // For each place of this size: who is in it, and who of them matters most.
-    const places = new Map<number, { most: Held; ids: Set<string> }>()
-    for (const [id, o] of held)
-      for (const p of [o.shown, o.next]) {
-        if (!p) continue
+  const lose = (h: Held, p: Patch) => {
+    ;(p === h.small && !guests.delete(p) ? low : main).give(p.s, p.x, p.y)
+    if (p === h.small) h.small = null
+    if (p === h.sharp) h.sharp = null
+    if (p === h.next) h.next = null
+  }
+  const forget = (id: string, h: Held) => {
+    for (const p of [h.small, h.sharp, h.next]) if (p) lose(h, p)
+    held.delete(id)
+    publish(h)
+  }
+  const seen = (h: Held) => h.asked === now
+  /** Whether `p` may make way for a patch of `h`, a small one if `small`. */
+  const yields = (o: Held, p: Patch, h: Held, small: boolean) => {
+    if (!seen(o)) return true
+    if (p === o.small) return false
+    if (small) return true
+    return o !== h && (p.s > o.wants || o.pixels * 1.5 < h.pixels)
+  }
+  /** What is lost with `p`: least for what is out of sight for longest. */
+  const worth = (o: Held, p: Patch) =>
+    seen(o) ? (p.s > o.wants ? 1 : 2) + o.pixels / (1 + o.pixels) : -(now - o.asked)
+
+  /** Finds a place, if need be at the cost of patches that may make way. */
+  const place = (from: Room, s: number, h: Held, small: boolean): Patch | null => {
+    const spot = from.take(s)
+    if (spot) return { x: spot[0], y: spot[1], s, ready: 0 }
+    // For each place of this size: who is in it, and the most that is lost.
+    const places = new Map<number, { cost: number; in: [Held, Patch][] }>()
+    for (const o of held.values())
+      for (const p of [o.small, o.sharp, o.next]) {
+        if (!p || (from === low) !== (p === o.small && !guests.has(p))) continue
         const size = Math.max(s, p.s)
         const key = (p.y - (p.y % (2 * size))) * 65536 + p.x - (p.x % (3 * size))
-        const one = places.get(key)
-        if (!one) places.set(key, { most: o, ids: new Set([id]) })
-        else {
-          one.ids.add(id)
-          if (o === h || (one.most !== h && less(one.most, o))) one.most = o
-        }
+        let one = places.get(key)
+        if (!one) places.set(key, (one = { cost: -Infinity, in: [] }))
+        one.in.push([o, p])
+        one.cost = Math.max(one.cost, yields(o, p, h, small) ? worth(o, p) : Infinity)
       }
-    let best: { most: Held; ids: Set<string> } | null = null
+    let best: { cost: number; in: [Held, Patch][] } | null = null
     for (const one of places.values())
-      if (one.most !== h && less(one.most, best ? best.most : h)) best = one
+      if (one.cost < Infinity && (!best || one.cost < best.cost)) best = one
     if (!best) return null
-    for (const id of best.ids) forget(id, held.get(id)!)
-    const freed = spots.take(s)
-    return freed && here(freed)
+    for (const [o, p] of best.in) {
+      // Without its small patch a stone has nothing to fall back on.
+      if (p === o.small) forget(`${o.tile}/${o.stone}`, o)
+      else if (p === o.sharp || p === o.next) lose(o, p)
+      publish(o)
+    }
+    const freed = from.take(s)
+    return freed && { x: freed[0], y: freed[1], s, ready: 0 }
   }
-  // Out of sight for longest goes first, then the smallest on screen.
-  const less = (a: Held, b: Held) =>
-    a.asked !== b.asked ? a.asked < b.asked : a.pixels * 1.5 < b.pixels
+  const missing = (h: Held, p: Patch) => h.faces & ~p.ready
+  const cell = (h: Held, p: Patch): Cell => {
+    const open = missing(h, p)
+    return { stone: h, patch: p, side: 31 - Math.clz32(open & -open) }
+  }
+  const alive = ({ stone: h, patch: p }: Cell) => h.small === p || h.sharp === p || h.next === p
+  /** Shows the sharper patch once all sides that can be seen are drawn. */
+  const settle = (h: Held) => {
+    const p = h.next
+    if (!p || missing(h, p)) return false
+    if (h.sharp) lose(h, h.sharp)
+    h.sharp = p
+    h.next = null
+    publish(h)
+    return true
+  }
+
+  const first = (h: Held): Cell | null => {
+    if (!h.small) {
+      h.small = place(low, KEPT, h, true)
+      if (!h.small) {
+        h.small = place(main, KEPT, h, true)
+        if (h.small) guests.add(h.small)
+      }
+      if (!h.small) return null
+      publish(h)
+    }
+    return missing(h, h.small) ? cell(h, h.small) : null
+  }
+  const turned = (h: Held) => (h.sharp && missing(h, h.sharp) ? cell(h, h.sharp) : null)
+  const detail = (h: Held): Cell | null => {
+    // It may have turned since: then no side is left to draw.
+    settle(h)
+    const p = h.sharp ?? h.small
+    if (!p) return null
+    for (let s = h.wants; s > p.s && !h.next; s /= 2) {
+      // What found no room for a larger stone finds none for this one.
+      if (s >= full) continue
+      h.next = place(main, s, h, false)
+      if (!h.next) full = s
+    }
+    return h.next && cell(h, h.next)
+  }
+
   return {
     held,
-    spots,
+    /** Free texels. */
+    texels: () => low.texels() + main.texels(),
     /** What the camera sees this frame. */
-    look(seen: readonly Seen[]) {
+    look(all: readonly Seen[]) {
       now++
-      for (const v of seen) {
+      line = []
+      step = at = 0
+      full = Infinity
+      for (const v of all) {
         const box = tiles.get(v.tile)?.[v.stone]?.box
         if (!box) continue
         const id = `${v.tile}/${v.stone}`
         let h = held.get(id)
-        if (!h)
-          held.set(
-            id,
-            (h = {
-              tile: v.tile,
-              stone: v.stone,
-              shown: null,
-              next: null,
-              pixels: 0,
-              faces: 0,
-              asked: 0,
-            }),
-          )
+        if (!h) {
+          h = {
+            tile: v.tile,
+            stone: v.stone,
+            small: null,
+            sharp: null,
+            next: null,
+            shown: null,
+            wants: 0,
+            pixels: 0,
+            faces: 0,
+            asked: 0,
+          }
+          held.set(id, h)
+        }
         h.pixels = v.pixels
         h.faces = facing(v.eye, box)
         h.asked = now
+        line.push(h)
       }
+      line.sort((a, b) => b.pixels - a.pixels)
+      // Shrink all alike until they fit. Some slack on both sides, so that sizes
+      // do not go back and forth.
+      const sum = (k: number) => {
+        // Small patches that don't fit in the page set aside live here too.
+        let n = Math.max(0, line.length - homes) * kept
+        for (const h of line) {
+          const s = fitting(h.pixels * k)
+          if (s > KEPT) n += 6 * s * s
+        }
+        return n / space
+      }
+      while (part > 0.02 && sum(part) > 0.85) part *= 0.84
+      while (part < 1 && sum(part / 0.84) < 0.75) part = Math.min(1, part / 0.84)
+      for (const h of line) h.wants = fitting(h.pixels * part)
       // Records without a patch cost nothing to make again.
-      for (const [id, h] of held) if (h.asked < now && !h.shown && !h.next) held.delete(id)
+      for (const [id, h] of held) if (!seen(h) && !h.shown) held.delete(id)
     },
     /** The side to draw next, or null when all that is seen is sharp enough. */
     next(can: (h: Held) => boolean = () => true): Cell | null {
-      const wanted: [number, Held][] = []
-      for (const h of held.values()) {
-        if (h.asked < now || !can(h)) continue
-        const wants = fitting(h.pixels),
-          p = h.next ?? h.shown
-        const open = p ? h.faces & ~p.ready : 0
-        // Nothing yet comes before anything, then large on screen before small.
-        if (!h.shown) wanted.push([1e6 + h.pixels, h])
-        else if (open || h.next) wanted.push([h.pixels, h])
-        else if (wants > h.shown.s) wanted.push([h.pixels * 0.99, h])
-      }
-      wanted.sort((a, b) => b[0] - a[0])
-      for (const [, h] of wanted) {
-        const wants = fitting(h.pixels)
-        let p = h.next ?? h.shown
-        if (!p) {
-          p = place(Math.min(wants, QUICK), h)
-          if (!p) continue
-          h.shown = p
-        } else if (!h.next && !(h.faces & ~p.ready)) {
-          let s = wants
-          let better: Patch | null = null
-          for (; s > p.s && !better; s /= 2) better = place(s, h)
-          if (!better) continue
-          h.next = p = better
+      // Something for every stone, then sides that came into view, then detail.
+      for (; step < 3; step++, at = 0)
+        for (; at < line.length; at++) {
+          const h = line[at]!
+          if (!can(h)) continue
+          const c = [first, turned, detail][step]!(h)
+          if (c) return c
         }
-        const open = h.faces & ~p.ready
-        if (!open) {
-          done(h, p)
-          continue
-        }
-        for (let side = 0; side < 6; side++) if (open & (1 << side)) return { stone: h, patch: p, side }
-      }
       return null
     },
     /** Whether this patch still belongs to its stone. It may go while it is drawn. */
@@ -215,22 +305,11 @@ export function plan(wide: number, high: number, tiles: Tiles, show: (h: Held) =
     drawn(c: Cell) {
       if (!alive(c)) return
       c.patch.ready |= 1 << c.side
-      done(c.stone, c.patch)
+      if (c.patch === c.stone.shown) show(c.stone)
+      else settle(c.stone)
     },
     drop(tile: number) {
       for (const [id, h] of [...held]) if (h.tile === tile) forget(id, h)
     },
-  }
-  function alive(c: Cell) {
-    return c.stone.shown === c.patch || c.stone.next === c.patch
-  }
-  function done(h: Held, p: Patch) {
-    if (p === h.shown) show(h)
-    else if (!(h.faces & ~p.ready)) {
-      free(h.shown)
-      h.shown = p
-      h.next = null
-      show(h)
-    }
   }
 }
