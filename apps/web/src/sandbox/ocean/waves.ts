@@ -1,7 +1,9 @@
+import type { Tick } from '../simulation/schema.ts'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 
 /** East/up/south. Lengths in metres, angles in radians. */
 export type OceanFrame = {
+  tick?: Tick
   time: number
   offset: readonly [number, number]
   clearance: number
@@ -161,25 +163,61 @@ export function createSpectrum() {
   }
 }
 
-// Noncommensurate scales and drift speeds, from cross-swell down to
-// capillary ripples. The wind-driven spectrum is shared by all octaves.
+// Reserve the wind spectrum for ripples at its native scale and finer.
+// Stretching this 43 m tile across a kilometre while running its clock
+// at full speed made the long patterns move almost five times too fast.
 export const bands = [
-  [0.04173, 0.0034],
-  [0.21871, 0.0063],
   [1.07183, 0.0131],
   [2.86491, 0.0253],
+] as const
+export const ripples = [
   [7.63125, 0.0411],
   [20.3821, 0.0643],
 ] as const
 
+const scales = [...bands, ...ripples]
+
+type RippleFrame = Pick<OceanFrame, 'offset' | 'wind' | 'time' | 'tick'>
+
+// Old recordings lack the simulation's prevailing-wind integral. Accumulate
+// motion over each interval so a new gust cannot move an hour of history.
+export function rippleCurrent() {
+  const local = [0, 0, 0]
+  let last = NaN
+  return (state: RippleFrame) => {
+    const travel = state.tick?.air?.environment?.transport_m
+    const dt = state.time - last
+    last = state.time
+    if (travel) return travel
+    if (!(dt >= 0 && dt < 1.5)) local.fill(0)
+    else {
+      local[0] += state.wind[0] * dt
+      local[2] += state.wind[2] * dt
+    }
+    return local
+  }
+}
+
 // Decompose each skew patch coordinate on the CPU, in doubles. The shader
 // only sees fractions and bounded cell identifiers, even at remote sites.
-export function packBands(out: number[], state: Pick<OceanFrame, 'offset' | 'wind' | 'time'>) {
-  const { offset, wind, time } = state
-  for (let i = 0; i < bands.length; i++) {
-    const [scale, current] = bands[i]
-    const x = ((offset[0] - wind[0] * time * current) * scale) / tileMetres
-    const z = ((offset[1] - wind[2] * time * current) * scale) / tileMetres
+export function packBands(
+  out: number[],
+  state: RippleFrame,
+  travel: readonly number[] = state.tick?.air?.environment?.transport_m ?? [0, 0, 0],
+) {
+  const { offset } = state
+  const [east, , south] = travel
+  for (let i = 0; i < scales.length; i++) {
+    const [scale, current] = scales[i]
+    const x = ((offset[0] - east * current) * scale) / tileMetres
+    const z = ((offset[1] - south * current) * scale) / tileMetres
+    // The last vec4 holds the direct periodic coordinates of both fine bands.
+    if (i >= bands.length) {
+      const base = 4 * bands.length + 2 * (i - bands.length)
+      out[base] = x - Math.floor(x)
+      out[base + 1] = z - Math.floor(z)
+      continue
+    }
     const u = x - z / Math.sqrt(3),
       v = (z * 2) / Math.sqrt(3)
     out[4 * i] = u - Math.floor(u)

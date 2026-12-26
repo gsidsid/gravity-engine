@@ -1,3 +1,4 @@
+import { serviceLanes } from '../berths/connections.ts'
 import { occupied, courtyard, receiving, standApproach } from './courtyard.ts'
 import { entrances, type Entrance } from './entrances.ts'
 import type { District } from '../simulation/sites'
@@ -10,7 +11,7 @@ import { aprons, reserve } from '../berths/reserve.ts'
 // ground shader. No separate floating road meshes, artificial heights or
 // crossings through a reserved runway.
 type Point = [number, number]
-type Segment = { a: Point; b: Point; half: number; endHalf: number; offset: number }
+type Segment = { a: Point; b: Point; half: number; endHalf: number; offset: number; service?: number }
 type Terminal = { apron: readonly [number, number, number, number] }
 export const bins = 256
 const metres = 80
@@ -351,7 +352,7 @@ function build(data: LandData, terminal: Terminal) {
   for (const d of data.districts ?? [])
     if (chartedPad(d) && d.pad && d.hub)
       pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
-  for (const line of [...sections, ...courts, ...pads]) {
+  for (const line of [...sections, ...courts, ...pads, ...serviceLanes(data)]) {
     const { a, b } = line
     const margin = line.endHalf < 0 ? line.half + 12 : 46
     const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
@@ -399,8 +400,8 @@ function build(data: LandData, terminal: Terminal) {
     for (const [key, lines] of cells) {
       pixels[key * 4] = at
       pixels[key * 4 + 1] = lines.length
-      for (const { a, b, half, offset, endHalf } of lines) {
-        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, 0], at * 4)
+      for (const { a, b, half, offset, endHalf, service = 0 } of lines) {
+        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, service], at * 4)
         at += 2
       }
     }

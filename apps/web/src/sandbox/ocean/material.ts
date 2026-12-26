@@ -1,10 +1,26 @@
 import { bathymetrySource } from './bathymetry'
-import { bands, swellCount, tileMetres } from './waves'
+import { bands, ripples, swellCount, tileMetres } from './waves'
+
+// The two channels store the pressure trace and the longer-lived foam.
+// Both are on the same advecting sea patch, independent of the camera.
+export const washSource = `
+uniform vec3 washOrigin;
+uniform vec4 washPhase;
+uniform sampler2D washMap;
+vec2 washAt(vec2 p){
+  vec2 q=(washOrigin.xy+p)*washOrigin.z;
+  float edge=max(abs(p.x),abs(p.y))*washOrigin.z;
+  if(seaState.w<=0.||edge>=.4)return vec2(0.);
+  vec2 eddy=texture2D(washMap,(washPhase.xy+p*washOrigin.z)*.5).ba-.5;
+  return texture2D(washMap,q+.5+.029*eddy).rg*(1.-smoothstep(.31,.4,edge));
+}
+`
 
 const shared = `
 precision highp float;
 uniform vec4 swells[${swellCount}];
 uniform vec4 seaState;
+${washSource}
 uniform vec2 airflow;
 uniform vec4 impact;
 uniform vec2 contactPoint;
@@ -31,7 +47,7 @@ attribute vec3 position;
 uniform mat4 worldViewProjection, world;
 void main(){
   vec2 plane=position.xz;
-  float t=seaState.x, r=length(plane);
+  float r=length(plane);
   float y=0.;
   vec2 curl=vec2(0.);
   // Fade geometry where vertex spacing exceeds the wave's Nyquist limit.
@@ -48,9 +64,8 @@ void main(){
   // surface sampled by the solver in the vehicle's landing footprint.
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
-  float wash=seaState.w*exp(-r*.044);
-  float deflect=sin(dot(plane,vec2(.29,.117))-t)+.71*sin(dot(plane,vec2(-.11,.51))+1.15*t);
-  y+=.113*wash*sin(1.64*r+deflect-11.*t)*smoothstep(.0,4.,r);
+  float wash=washAt(plane).r;
+  y+=.068*wash*(sin(dot(plane,vec2(1.21,.87))+washPhase.z)+.51*sin(dot(plane,vec2(-.57,1.65))+washPhase.w))*smoothstep(.0,4.,r);
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   worldPoint=(world*vec4(location,1.)).xyz;
@@ -58,19 +73,22 @@ void main(){
 }`
 
 export const fragmentSource =
+  `#extension GL_OES_standard_derivatives : enable
+` +
   shared +
   `
 ${bathymetrySource}
 uniform vec3 cameraPosition, sun;
 uniform vec3 skyFog, hullAxis;
 uniform vec2 viewport;
-uniform vec4 drift[${bands.length}];
+uniform vec4 drift[${bands.length + 1}];
 uniform float mirrorAmount;
 uniform sampler2D early, late, mirrorMap;
-float swell(vec2 p, out vec2 slope, out float compression) {
+float swell(vec2 p, out vec2 slope, out float compression, out vec4 reach, out vec4 middle) {
   float height=0.;
   slope=vec2(0.);
   compression=0.;
+  reach=vec4(0.);middle=vec4(0.);
   for(int i=0;i<${swellCount};i++){
     vec4 wave=swells[i];
     float angle=dot(wave.xy,p)+wave.w;
@@ -81,7 +99,14 @@ float swell(vec2 p, out vec2 slope, out float compression) {
     float fade=exp(-.165*footprint*footprint);
     float y=wave.z*sin(angle)*fade;
     height+=y;
-    slope+=wave.z*cos(angle)*wave.xy*fade;
+    vec2 gradient=wave.z*cos(angle)*wave.xy*fade;
+    slope+=gradient;
+    // Derive long-range foam and normal modulation from the travelling
+    // swells that support the ship. They share the solver's sqrt(g*k) clock.
+    vec4 component=vec4(gradient,.16*y,1.45*y*k);
+    float shortPart=smoothstep(.095,.37,k);
+    reach+=component*(1.-shortPart);
+    middle+=component*shortPart;
     compression+=y*k;
   }
   return height;
@@ -125,6 +150,20 @@ vec4 spectrum(vec2 uv,vec4 origin){
     w.z*patchSample(f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy);
   return total*inversesqrt(dot(w,w))*(1.-smoothstep(.032,.18,footprint));
 }
+// Very fine, strongly warped wind ripples fit several times under a
+// single larger crest. Keep their phase in chart space. Pixel footprints
+// wider than the texture's resolved energy become a smooth specular lobe.
+vec4 rippleBand(vec2 uv){
+  vec2 dx=dFdx(uv),dy=dFdy(uv);
+  float footprint=dot(dx,dx)+dot(dy,dy);
+  if(footprint>.18)return vec4(0.);
+#ifdef WEBGL2
+  vec4 a=textureGrad(early,uv,dx,dy),b=textureGrad(late,uv,dx,dy);
+#else
+  vec4 a=texture2D(early,uv),b=texture2D(late,uv);
+#endif
+  return (mix(a,b,seaState.y)-vec4(.5019607843))*(1.-smoothstep(.032,.18,footprint));
+}
 float smith(float n,float k){return n/(n*(1.-k)+k);}
 float gloss(vec3 n,vec3 v, float width){
   float nv=max(.01,dot(n,v)), nl=max(0.,dot(n,sun));
@@ -162,28 +201,25 @@ void main(){
   float dist=max(length(toEye),.001);
   vec3 v=toEye/dist;
   vec2 p=location.xz;
-  float radius=length(p);
   float t=seaState.x;
-  float wash=seaState.w*exp(-radius*.04);
+  vec2 churned=washAt(p);
+  float wash=churned.x;
   float age=impact.x;
   float splash=wake(p,age)*impact.y;
   vec2 slope;
   float compression;
-  float level=swell(p,slope,compression);
+  vec4 reach,middle;
+  float level=swell(p,slope,compression,reach,middle);
   vec2 uv=p/${tileMetres}.;
-  vec4 reach=spectrum(uv*${bands[0][0]},drift[0]);
-  vec4 middle=spectrum(uv*${bands[1][0]}+.127*reach.rg,drift[1]);
-  vec4 broad=spectrum(uv*${bands[2][0]}+.116*middle.rg,drift[2]);
-  vec4 shortWave=spectrum(uv*${bands[3][0]}+.146*broad.rg,drift[3]);
-  vec4 ripple=spectrum(uv*${bands[4][0]}+.143*shortWave.rg,drift[4]);
-  vec4 glitter=spectrum(uv*${bands[5][0]}+.151*ripple.rg,drift[5]);
+  vec4 broad=spectrum(uv*${bands[0][0]}+.116*middle.rg,drift[0]);
+  vec4 shortWave=spectrum(uv*${bands[1][0]}+.146*broad.rg,drift[1]);
+  vec4 ripple=rippleBand(uv*${ripples[0][0]}+.171*shortWave.rg+drift[${bands.length}].xy);
+  vec4 glitter=rippleBand(uv*${ripples[1][0]}+.167*ripple.rg+.139*shortWave.rg+drift[${bands.length}].zw);
   vec2 small=broad.rg+.71*shortWave.rg+.59*ripple.rg+.398*glitter.rg;
   vec2 turbulent=middle.rg*.689+.494*reach.rg;
-  slope=slope*mix(.79,.393,smoothstep(45.,721.,dist))+turbulent;
-  vec2 radial=p/max(.01,radius);
+  slope=slope*mix(.83,.42,smoothstep(45.,721.,dist))+.24*turbulent;
   slope+=small*(.827+wash*1.65);
-  float swirl=sin(dot(p,vec2(.29,.117))-t)+.71*sin(dot(p,vec2(-.11,.51))+1.15*t);
-  slope+=radial*.171*wash*cos(radius*1.64+swirl-11.*t);
+  slope+=wash*(.48*middle.rg+.37*glitter.rg);
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
   slope*=(.22+.78*exp(-dist*.00039))*(.6+.4*smoothstep(.015,.131,v.y));
   // The still inland water follows the same long-wave solution but has
@@ -247,17 +283,27 @@ void main(){
   float breakup=saturate(.463+1.06*broad.a+.921*shortWave.b+.516*ripple.a+.37*glitter.a);
   vec2 fetch=airflow/max(.01,length(airflow));
   float curl=dot(turbulent+.46*small,fetch);
-  float steep=.361*compression+.134*broad.a+.091*shortWave.a+.186*middle.a+.244*middle.b;
-  steep+=.203*reach.a+.248*reach.b-.157*curl;
+  float steep=.47*compression+.134*broad.a+.091*shortWave.a+.058*middle.a+.11*middle.b;
+  steep+=.057*reach.a+.084*reach.b-.157*curl;
   float tip=smoothstep(.112-.042*seaState.z,.31,steep);
   float caps=tip*smoothstep(.296,.753,breakup)*exp(-dist*.00054);
-  float turbulence=wash*smoothstep(.16,.9,breakup)*1.86;
+  float turbulence=0.;
+  if(churned.y+wash>.001){
+    // Advect channels of froth with the slower surface current. Small
+    // undulations tear the edges, leaving an open network of bubbles.
+    vec2 cell=washPhase.xy+p*washOrigin.z;
+    vec2 trail=texture2D(washMap,cell*2.+.027*turbulent).ba;
+    float grain=texture2D(washMap,cell*5.+.015*trail).b;
+    float pores=.68*trail.x+.32*grain;
+    float film=churned.y*(.29+.79*pores)+.58*wash;
+    turbulence=film*(.34+1.03*breakup)+.151*wash*trail.y;
+  }
   float wet=impact.y*exp(-age*.32);
   float len=max(.01,dot(contactPoint,contactPoint));
   float h=clamp(dot(p,contactPoint)/len,0.,1.);
   float wakeWidth=3.1+2.37*age+breakup*6.4;
   float churn=wet*exp(-length(p-h*contactPoint)/wakeWidth);
-  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+churn*.66+.42*(breakup-.5));
+  float lace=smoothstep(.035,.88,splash*(.715+.51*breakup+middle.b*.67)+turbulence+churn*.66);
   // Spent wavelets wash up in patches on shallow shelves. Use measured
   // depth, shoal refraction, and a phase in shore coordinates so that
   // moving the camera doesn't drag a painted line along the water.
@@ -269,7 +315,7 @@ void main(){
   color*=1.-.16*inlet*exp(-depthM*3.);
   vec3 froth=mix(vec3(.37,.596,.645),vec3(.972,.97,.883),saturate(.35+.61*nl+.5*breakup));
   color=mix(color,froth*(1.-.34*shadow),foam);
-  color+=vec3(.02,.181,.166)*(wash+.7*churn)*(.53+.9*breakup);
+  color+=vec3(.013,.112,.095)*(wash+.62*churn+.42*churned.y)*(.53+.9*breakup)*(1.-foam);
   float fog=1.-exp(-dist*dist*.00015*.00015);
   color=mix(color,mix(skyFog,vec3(.492,.557,.485),inlet),fog);
   gl_FragColor=vec4(color,1.);

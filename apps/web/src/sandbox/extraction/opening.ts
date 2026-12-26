@@ -17,11 +17,11 @@ export function opening(bay: Stand, open: number, rate: number) {
   const end = c ? c.v + 11 : 65.1
   const speed = (c ? c.u + 16 : 67.5) * rate
   const energy = Math.sqrt(clamp(speed / (c ? 19 : 6)))
-  return { edge, spacing, last, outside, sill, step, end, energy, scale: c ? 4.15 : 1 }
+  return { edge, spacing, last, outside, sill, step, end, energy, speed, scale: c ? 4.15 : 1 }
 }
 
 export const spindrift = `
-uniform vec4 seams,rails,drift;
+uniform vec4 seams,rails,drift,advection,airflow;
 uniform vec4 warning[4];
 
 // A moving beacon cuts through the lifted deposit. Sample only the
@@ -51,97 +51,109 @@ vec3 glare(vec3 q){
   return red+vec3(.79,.366,.083)/(1.+gap*(tall?.041:.21));
 }
 
-// A thin ejecta source anchored to a moving roof edge. At height the
-// sheet widens and rolls outward. There is no density under the leaf.
-float roll(float x,float h,float width,float height){
-  float d=(x-.14*h)/(width+.436*max(h,0.));
-  float y=h/height;
-  return smoothstep(-.1,1.5,h)*exp(-d*d-y*y);
+// Backtrace to a narrow strip of snow or dust on the moving seal. Older
+// material trails the leaf. Its spread is greatest along the crosswind.
+float sheet(float dx,float h,float rise,float width,float travel) {
+  if(h<=0.)return 0.;
+  float age=h/(rise+1.);
+  float x=(dx+travel*min(1.21,age))/(width+h*.63);
+  return smoothstep(0.,.49,h)*exp(-x*x-1.3*age*age);
 }
 
 vec2 ejecta(vec3 p){
   float scale=rails.w;
   float y=p.y/scale;
-  vec2 a=abs(p.xz);
-  // Keep the clear flight corridor and everything below the roof dry,
-  // even in crosswind. Above the rails a small amount can blow past.
-  float limit=max(a.x-seams.x,a.y-rails.z)/scale;
-  if(limit< -2.-.74*y||y<=0.)return vec2(0.);
-  float sec=thrust.x/sqrt(scale);
-  vec2 q=p.xz/scale-drift.xy*(y*.047);
-  // The bottom breaks free with the bogie. Higher, older wisps shear
-  // against the prevailing wind and run ahead of the train.
-  vec2 moving=q-vec2(sign(q.x)*seams.x/scale,0.);
-  // Shear the sampling axes so a repetition of the small periodic
-  // field cannot line up along either 1.7 km guide rail.
-  vec3 at=vec3(moving.x+.374*moving.y,y-sec*6.72+.141*moving.x,moving.y-.261*moving.x)*.0117;
-  vec4 gust=textureLod(turbulence,at,0.);
-  vec4 curl=textureLod(turbulence,at.yzx*3.719+.351*gust.gbr+vec3(.0,-.073*sec,.0),0.);
-  vec2 shear=(gust.gb-.5)*(.57*y+3.17)+(curl.ga-.5)*3.93;
-  vec2 origin=abs(q+shear);
-  float strength=clamp(.535*gust.r+.317*curl.r+.21*curl.a,0.,1.);
-  float height=(3.47+21.*gust.r)*(1.+.71*gust.a)*(.29+.71*drift.z);
-  float x=origin.x-seams.x/scale,z=origin.y-rails.z/scale;
-  float pitch=seams.y/scale;
-  float last=seams.z;
-  float rise=rails.y/scale;
-  float rim=roll(x,y,5.37,height);
-  float gallery=roll(x-pitch,y-rise,3.59,.84*height);
-  if(last>1.)gallery+=roll(x-pitch*2.,y-2.*rise,3.08,height*.76);
-  float farEdge=origin.x-seams.w/scale;
-  float tail=roll(farEdge,y-rise*last,3.52,height*.72);
-  float ribbon=(rim+gallery*.68+tail)*(1.-smoothstep(-1.,7.,z));
-  // Bogies scrape deposits from the transverse tracks. The raised end
-  // housings throw a taller cross-plume that spills beyond the apron.
-  float carriage=roll(z,y,4.8,height*1.28)*smoothstep(-5.,5.,x)*(1.-smoothstep(0.,12.,farEdge));
-  float shearLayer=smoothstep(.241,.738,strength)*(.26+1.212*curl.b);
-  float edge=limit+y*(.12+.56*(gust.b-.5));
-  float density=(ribbon+1.74*carriage)*shearLayer*smoothstep(-1.82-.31*y,.73+.08*y,edge);
-  density*=1.-smoothstep(34.,43.,y-seams.z*rise);
-  // Greater penetration of skylight through the upper fragments.
-  float skylight=.372+.45*smoothstep(1.,19.,y)+.31*gust.g+.18*(1.-density);
-  return vec2(max(0.,density),max(.2,skylight));
+  float top=seams.z*rails.y/scale;
+  if(y<=0.||y>top+29.)return vec2(0.);
+  // Scale the speed with the square root of length, without scaling
+  // weather or granting the larger doors a kilometre-high cloud.
+  float root=sqrt(scale);
+  float clock=thrust.x/root;
+  vec2 drifted=(p.xz-.62*advection.xy)/scale;
+  vec2 current=airflow.xy/root;
+  drifted-=current*dot(current,drifted)/(.79*dot(current,current)+51.)*.41;
+  vec3 at=vec3(drifted.x+.417*drifted.y,.34*y-clock*1.27,drifted.y-.237*drifted.x);
+  vec4 wind=textureLod(turbulence,at*vec3(.0059,.0183,.0073),0.);
+  float gust=.53+.65*advection.z;
+  float eddy=wind.g-.5;
+  float above=max(.0,y-top*.49);
+  float age=root*min(2.32,y*.083+above*.114)*(.76+.37*wind.a);
+  vec2 q=(p.xz-airflow.xy*(age*.823))/scale;
+  vec2 jitter=vec2(eddy,wind.b-.5)*gust*(2.28+.655*above);
+  vec2 origin=q+jitter;
+  vec2 rim=abs(origin)-vec2(seams.x,rails.z)/scale;
+  float pitch=seams.y/scale, rise=rails.y/scale;
+  float tail=abs(origin.x)-seams.w/scale;
+  float lag=min(11.,airflow.w/root*.83);
+  // The aperture is dry below the moving seal. Some dust can cross it
+  // above the rail and trail downwind. The width of that strip is finite.
+  float dry=max(rim.x+lag,rim.y);
+  if(dry< -5.-y||rim.y>8.+y||tail>8.+y)return vec2(0.);
+  vec3 filaments=vec3(at.x+.37*at.z,at.y-.31*clock,at.z-.27*at.x);
+  filaments.y+=1.03*y;
+  vec4 curl=textureLod(turbulence,filaments*vec3(.019,.033,.023)+.263*wind.brg,0.);
+  vec2 noise=(curl.ga-.5)*(1.81+.234*above)*gust;
+  rim+=noise;
+  tail+=noise.x;
+  float riseWind=1.+.064*airflow.z+.28*eddy;
+  float height=(4.64+10.74*wind.r+3.79*curl.b)*(.45+.55*drift.z)*riseWind;
+  // A faster drag near the leading seal, a lower wake in the lee of
+  // each nested panel. Only distances to the geometry are mirrored.
+  float apron=sheet(rim.x,y,height,2.78,lag);
+  float overlaps=sheet(rim.x-pitch,y-rise,.71*height,2.29,.45*lag);
+  if(seams.z>1.)overlaps+=sheet(rim.x-2.*pitch,y-2.*rise,.62*height,2.1,.29*lag);
+  float rear=sheet(tail,y-rise*seams.z,.63*height,2.17,.31*lag);
+  float edge=(apron+.61*overlaps+.48*rear)*(1.-smoothstep(-1.,5.,rim.y));
+  float track=sheet(rim.y,y,height*1.29,3.5,0.)*smoothstep(-7.,3.,rim.x)*(1.-smoothstep(.0,9.,tail));
+  float grains=.54*wind.a+.27*wind.r+.37*curl.r-.12;
+  float release=mix(.197,1.18,smoothstep(.17,.878,grains));
+  float stream=1.+.32*dot(airflow.xy/max(1.,length(airflow.xy)),vec2(eddy,curl.g-.5));
+  // Widening turbulent wake behind the concentrated lip. The launch
+  // speed across the stack decreases with each successive carriage.
+  float sweep=sheet(rim.x+.62*lag,y,height*1.26,5.3,.7*lag);
+  float mantle=sweep*(1.-smoothstep(-2.,8.,rim.y));
+  float density=(edge+.49*mantle+1.39*track)*release*stream*(.57+.78*curl.a);
+  density*=smoothstep(-5.-y,-.43*y,dry)*(1.-smoothstep(19.,29.,y-top));
+  float skylight=.61+.26*smoothstep(0.,8.,y)+.25*(wind.g-.4)-.11*min(1.,density);
+  return vec2(max(0.,density)*advection.w,skylight);
 }
 
 vec4 outside(vec3 base,vec3 ray,float stopM){
   float scale=rails.w;
   vec3 origin=eye-vec3(0.,rails.x,0.);
-  vec3 dimensions=vec3(seams.w+47.*scale,22.*scale+seams.z*rails.y*.5,rails.z+47.*scale);
+  // Only the opening and a short downwind runout can contain material.
+  vec2 margin=scale*vec2(24.)+min(abs(airflow.xy),vec2(35.))*sqrt(scale)*1.74;
+  vec3 dimensions=vec3(seams.w+margin.x,14.5*scale+seams.z*rails.y*.5,rails.z+margin.y);
   vec2 interval=segment(origin-vec3(0.,dimensions.y,0.),ray,dimensions);
   float begin=max(interval.x,0.),end=min(stopM,interval.y);
   if(end<=begin)return vec4(0.,0.,0.,1.);
   float jitter=fract(phaseShift+52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-  int steps=end-begin>126.*scale?24:14;
+  int steps=end-begin>98.*scale?22:14;
   float dt=(end-begin)/float(steps);
   float sunlit=smoothstep(-.04,.17,sun.y);
   float mu=max(0.,dot(ray,sun));
-  float phase=.114*pow(mu,3.)+.442*pow(mu,22.);
-  vec3 mineral=mix(vec3(.836,.561,.349),vec3(.859,.924,.982),room.w);
-  vec3 light=mineral*mix(vec3(.228,.291,.379),vec3(.96,.965,.954),sunlit);
-  // A short sunward trace catches the cloud shadow on the cladding.
-  // Only receiving roof surfaces participate, never the flight deck or sky.
+  float phase=.1*pow(mu,3.)+.329*pow(mu,19.);
+  vec3 mineral=mix(vec3(.863,.652,.481),vec3(.871,.933,.974),room.w);
+  vec3 light=mineral*mix(vec3(.183,.24,.321),vec3(.927,.913,.892),sunlit);
   vec3 receiver=origin+ray*stopM;
-  vec3 loss=vec3(0.);
+  float shadow=0.;
   if(sunlit>0.&&receiver.y>=-.6&&receiver.y<=rails.y*seams.z+8.){
-    float shadow=ejecta(receiver+sun*(5.5*scale)).x;
-    shadow+=.62*ejecta(receiver+sun*(13.*scale)).x;
-    loss=base*vec3(.39,.33,.29)*min(1.,shadow)*sunlit*drift.z;
+    shadow=ejecta(receiver+sun*(3.3*scale)).x+.46*ejecta(receiver+sun*(8.*scale)).x;
   }
   vec3 glow=vec3(0.);
   float T=1.;
-  for(int i=0;i<24;i++){
+  for(int i=0;i<22;i++){
     if(i>=steps)break;
     vec3 q=origin+ray*(begin+(float(i)+jitter)*dt);
     vec2 amount=ejecta(q);
-    if(amount.x<=.0007)continue;
-    float opacity=1.-exp(-.216*dt*amount.x*drift.z/scale);
+    if(amount.x<.0007)continue;
+    float opacity=1.-exp(-.124*dt*amount.x*drift.z/scale);
     vec3 color=light*amount.y+vec3(1.,.881,.731)*phase*sunlit;
-    color=min(color,vec3(.801))+.173*(1.-exp(-max(vec3(0.),color-.801)*5.78));
-    color+=glare(q);
+    color+=glare(q)*(.71-.36*sunlit);
     glow+=T*opacity*color;
     T*=1.-opacity;
-    if(T<.008)break;
+    if(T<.044)break;
   }
-  return vec4(glow-loss*T,T);
+  return vec4(glow,T*exp(-.104*shadow*sunlit*drift.z));
 }
 `
