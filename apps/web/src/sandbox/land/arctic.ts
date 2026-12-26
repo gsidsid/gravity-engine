@@ -160,7 +160,7 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
     if(close_<=0.)break;
     vec4 b=clumps((p-in_*(k==0?.12:k==1?.3:k==2?.05:.021))/size,.05+.5*smoothstep(-.05,.35,mid_.y+.4*small.y),vec2(0.));
     // A film of air shows at its rim, and where the sun strikes it.
-    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*smoothstep(.32,.0,length(b.yz-.55*sun.xz));
+    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*(1.-smoothstep(0.,.32,length(b.yz-.55*sun.xz)));
     white+=close_*(1.-smoothstep(.02,.05,px))*(k==0?.12:k==1?.22:.5)*smoothstep(.0,.12+px/size,b.x)*glow*(.4+.6*b.w);
   }
   // Rime and blown grains lie in the shallow cups that summer left.
