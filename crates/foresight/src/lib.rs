@@ -44,6 +44,8 @@ const WORK_MJ: f64 = 1e6;
 const SIGNAL: f64 = 0.05;
 /// A part of another ship may be shown this much too whole or too worn, out of 65535.
 const WORN: f64 = 655.;
+/// The same for how black it is, out of 255.
+const CHARRED: f64 = 2.55;
 
 pub fn vector(v: Vector) -> Vec3 {
     let [x, y, z] = v.into();
@@ -217,8 +219,9 @@ fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Opt
     };
     (rest(a) == rest(b)).then(|| moved.max(faster).max(louder))
 }
-/// Damage of another ship. In a large fight much of it changes at once, so it waits for
-/// room like positions do. The own ship's damage is always sent.
+/// Damage of another ship. In a large fight much of it changes at once, and it is many times
+/// larger than a position. So all of it waits until no ship is visibly out of place. The own
+/// ship's damage is always sent.
 fn damage_error(
     shown: Option<&Payload>,
     new: &Payload,
@@ -227,19 +230,38 @@ fn damage_error(
 ) -> Option<f64> {
     let b: ShipDamage = message(new, DAMAGE)?;
     let Some(shown) = shown else {
-        // Right after the ship itself.
-        return Some(contact_error(None, contact?, view)? * 0.5);
+        // Near ones first.
+        return Some(behind(2. + contact_error(None, contact?, view)? / 1e12));
     };
     let a: ShipDamage = message(shown, DAMAGE)?;
     if a.lost != b.lost || a.levels.len() != b.levels.len() {
-        return Some(1e6);
+        return Some(behind(3.));
     }
+    // The same mark may come with another time once the ship changes to another region.
+    let places = |d: ShipDamage| {
+        let mut marks = d.marks;
+        marks.iter_mut().for_each(|m| m.at_us = 0);
+        marks
+    };
     let level = |p: &[u8]| f64::from(u16::from_le_bytes([p[0], p[1]]));
     let parts = a.levels.chunks_exact(4).zip(b.levels.chunks_exact(4));
-    let worn = parts.map(|(a, b)| (level(a) - level(b)).abs() / WORN);
-    // A new mark is a flash and a scar that everyone near should see.
-    let marked = if a.marks == b.marks { 0. } else { 10. };
-    Some(worn.fold(marked, f64::max))
+    let worn = parts.map(|(a, b)| {
+        let black = (f64::from(a[3]) - f64::from(b[3])).abs() / CHARRED;
+        black.max((level(a) - level(b)).abs() / WORN)
+    });
+    let worn = worn.fold(0., f64::max);
+    if places(a) != places(b) {
+        return Some(behind(1.));
+    }
+    Some(if worn > 1. {
+        behind(1. - 1. / worn)
+    } else {
+        worn
+    })
+}
+/// Noticeable, but less urgent than any noticeable error in where something is.
+fn behind(urgency: f64) -> f64 {
+    1. + 1e-6 * urgency
 }
 fn hull_error(shown: Option<&Payload>, new: &Payload) -> Option<f64> {
     let (a, b): (Engineering, Engineering) =

@@ -735,7 +735,7 @@ impl Vehicle {
     /// Re-anchor after isotropic material loss. The caller owns the outgoing
     /// mass, momentum and heat account. No propellant is spent by this edit.
     pub fn shed_dry(&mut self, kg: f64) -> Result<(), String> {
-        if !(kg > 0.) {
+        if kg.is_nan() || kg <= 0. {
             return Err("invalid dry mass loss".into());
         }
         self.keep_dry(self.dry_kg - kg)
