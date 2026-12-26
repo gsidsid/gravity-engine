@@ -35,7 +35,7 @@ const deck = String.raw`
     float grit=siteBand(p*1.75,pixel*1.75);
     float seeds=.373*salt.g+.348*shale+.279*granular;
     float fresh=.211*swell+.196*floe+.236*crust+.189*ridge+.108*grit+.29*seeds-.122;
-    float shine=pow(1.-max(.0,dot(normalW,viewDirectionW)),4.);
+    float shine=pow(1.-clamp(dot(normalW,viewDirectionW),0.,1.),4.);
     vec2 edge=a-vec2(1780.,1440.);
     float border=370.-length(max(vec2(.0),edge))-min(.0,max(edge.x,edge.y));
     // Fields of windblown ice cross the retaining line. Some arcs are

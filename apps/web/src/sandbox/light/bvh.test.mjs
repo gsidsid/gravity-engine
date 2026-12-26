@@ -1,7 +1,7 @@
 // node --test src/sandbox/light/bvh.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTree, traceTree, transformBounds, triangleBounds } from './bvh.ts'
+import { buildTree, linkTree, traceTree, transformBounds, triangleBounds } from './bvh.ts'
 
 function random(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -91,4 +91,26 @@ test('transformed boxes contain the transformed corners', () => {
   const out = new Float32Array(6)
   transformBounds([-1, -2, -3], [1, 2, 3], m, 0, out, 0)
   assert.deepEqual([...out], [3, 4, -2, 7, 8, 16])
+})
+
+test('GPU nodes retain leaf counts beyond 32 MiB and across row boundaries', () => {
+  const texels = new Float32Array(48)
+  const tree = buildTree(new Float32Array(12))
+  for (const first of [0, 8191, 8192, 2097151, 2097152, 2335072, 16777217]) {
+    for (const count of [0, 1, 2, 3, 4]) {
+      for (const stride of [3, 4]) {
+        tree.nodes[3] = -(5 * 8 + count) - 1
+        tree.nodes[7] = -(0 * 8 + count) - 1
+        linkTree(tree, texels, 4, first, stride)
+        for (const k of [19, 23]) {
+          const code = -(texels[k] + 65536 * texels[k + 8]) - 1
+          assert.equal(code >> 3, first + (k === 19 ? 5 * stride : 0))
+          assert.equal(code & 7, count)
+        }
+      }
+    }
+  }
+  tree.nodes[3] = 17001
+  linkTree(tree, texels, 4, 0, 3)
+  assert.equal(texels[19] + 65536 * texels[27], 4 + 4 * 17001)
 })

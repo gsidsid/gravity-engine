@@ -1,7 +1,7 @@
 import { camera } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
-import { snowNoise, snowRead } from './snow'
+import { sheetRead, snowNoise, snowRead } from './snow'
 import { traversal } from './trace'
 
 /** What the weather does to surfaces and to the air in front of the lens.
@@ -117,6 +117,7 @@ layout(location=2) out vec4 outMeta;` +
   shelter +
   snowNoise +
   snowRead +
+  sheetRead +
   String.raw`
 uniform highp sampler2D depthMap;
 uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
@@ -132,8 +133,6 @@ uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;
 uniform vec4 liquid;      // soaked reflectance, gloss
 uniform float ice,most,yard;
-const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
-const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
 // Rings from drops that landed in a cell at different times.
 vec2 rings(vec2 p,float t,float amount){
   vec2 sum=vec2(0.);
@@ -306,12 +305,15 @@ void main(){
         }
       }
       if(sheet==0){
-        ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
-        if(abs(texelFetch(nearBed,t&${sheets.near.size - 1},0).b-pieceCode(floor(site.xz/NEARPIECE)))<.5){
+        // A layer reaches 2.4 m along the view and another 1.6 towards
+        // the sun. Include distortion (up to 3.3 texels), filtering and
+        // its .6-pixel slope samples before accepting an entire footprint.
+        if(holdsSnow(nearTiles,site.xz,NEARPIECE,max(4.5,.3+.6*px))){
+          ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
           sheet=3;skyline=texelFetch(nearHeights,t&${sheets.near.size - 1},0).r;
-        }else{
-          t=ivec2(floor(site.xz/${sheets.wide.texel}));
-          if(abs(texelFetch(wideBed,t&${sheets.wide.size - 1},0).b-pieceCode(floor(site.xz/WIDEPIECE)))<.5){sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;}
+        }else if(holdsSnow(wideTiles,site.xz,WIDEPIECE,max(6.,2.+.6*px))){
+          ivec2 t=ivec2(floor(site.xz/${sheets.wide.texel}));
+          sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;
         }
       }
     }

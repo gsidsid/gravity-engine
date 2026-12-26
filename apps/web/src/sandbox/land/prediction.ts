@@ -1,0 +1,107 @@
+import { RADIUS, spin } from '../simulation/body.ts'
+import { dot, mag, scale, sub, surfaceVelocity } from '../simulation/frames.ts'
+import type { State, Triple } from '../simulation/schema.ts'
+import type { Spot } from '../simulation/survey.ts'
+import { seatOf } from '../simulation/stations.ts'
+import type { Place } from '../simulation/worlds.ts'
+
+type Point = { x: number; y: number; z: number }
+type Square = { x: number; z: number; size: number }
+type Bounds = Square & { low: number; high: number }
+
+/** Differentiate offsetOn in the chart being streamed. Ground speed excludes
+ * both planetary rotation and the wind. Charts near a pole can have very
+ * different bearings even while their ground overlaps. */
+export function chartVelocity(place: Place | undefined, state: State): Triple {
+  const { up, east, north } = seatOf(place)
+  const angle = spin * state.time_s,
+    c = Math.cos(angle),
+    s = Math.sin(angle)
+  const fixed = ([x, y, z]: Triple): Triple => [c * x + s * y, c * y - s * x, z]
+  const p = fixed(state.position_m),
+    v = fixed(surfaceVelocity(state))
+  const height = dot(p, up)
+  if (!(height > 0)) return [0, 0, 0]
+  // A chart coordinate has the form R * (p · east) / (p · up).
+  const planar = sub(v, scale(p, dot(v, up) / height))
+  return [
+    (dot(planar, east) * RADIUS) / height,
+    dot(v, p) / mag(p),
+    (-dot(planar, north) * RADIUS) / height,
+  ]
+}
+
+/** A family behind the eye can wait for one of similar size in front. Use
+ * the most forward corner, so the family under the camera never waits. */
+export function priority(tile: Square, eye: Point, range: number, gaze?: Point) {
+  if (!gaze) return range
+  const x = tile.x - eye.x / tile.size + (gaze.x > 0 ? 1 : 0)
+  const z = tile.z - eye.z / tile.size + (gaze.z > 0 ? 1 : 0)
+  return range + Math.max(0, -x * gaze.x - z * gaze.z)
+}
+
+/** Seconds and metres of the flight worth considering at most. */
+const lead = 18,
+  reach = 12_000
+
+/** First time a moving eye could enter the refinement radius of a block.
+ * At each step, the tangent plane at its nearest point bounds how soon
+ * that can be. This sweeps the whole corridor, including ground crossed
+ * between frames. A grazing miss may be requested slightly early. */
+export function approach(eye: Point, velocity?: Point, ground = 0) {
+  if (!velocity) return
+  const { x, y, z } = velocity
+  const speed = Math.hypot(x, y, z)
+  if (!(speed > 1) || !Number.isFinite(speed)) return
+  // Allow a small margin for incomplete heights on a descent. Stop predicting
+  // past touchdown, especially on a long, steep final approach.
+  const landing = y < 0 ? (Math.max(0, eye.y - ground) + 30) / -y : Infinity
+  const seconds = Math.min(lead, reach / speed, landing)
+  const gap = (v: number, low: number, high: number) => v - Math.max(low, Math.min(high, v))
+  return (tile: Bounds, radius: number) => {
+    const west = tile.x * tile.size,
+      north = tile.z * tile.size
+    let time = 0
+    for (let step = 0; step < 4; step++) {
+      const dx = gap(eye.x + time * x, west, west + tile.size)
+      const dy = gap(eye.y + time * y, tile.low, tile.high)
+      const dz = gap(eye.z + time * z, north, north + tile.size)
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (distance <= radius + 0.25) return time
+      const closing = -(dx * x + dy * y + dz * z)
+      if (!(closing > 0)) return Infinity
+      time += ((distance - radius) * distance) / closing
+      if (time > seconds) return Infinity
+    }
+    return time
+  }
+}
+
+type Coverage = { shown: number; covered: boolean; focused: boolean; settled: boolean }
+
+/** An equally detailed footprint elsewhere is of no use under the camera.
+ * A fully resolved chart may legitimately have fewer tiles than its neighbour. */
+export function canReplace(fresh?: Coverage, current?: Coverage) {
+  return (
+    !!fresh?.covered && fresh.focused && (fresh.settled || fresh.shown >= 0.9 * (current?.shown ?? 0))
+  )
+}
+
+/** Choose a new survey on its own chart. The landing patch around the ship
+ * reaches 4.6 km in each direction. Limit the lead to 3 km, even in a dive.
+ * If the ship is still catching up to the last lead, keep that survey. */
+export function nextSurvey(
+  middle: Spot,
+  east: number,
+  south: number,
+  [x, , z]: Triple,
+  changing: boolean,
+): Spot | undefined {
+  const away = (e: number, s: number) => Math.hypot(e - middle[0], s - middle[1])
+  if (!changing && away(east, south) < 1500) return
+  const seconds = Math.min(8, 3000 / Math.max(1, Math.hypot(x, z)))
+  const place = (v: number, rate: number) =>
+    128 * Math.round(Math.max(-160, Math.min(160, (v + rate * seconds) / 128)))
+  const at: Spot = [place(east, x), place(south, z)]
+  if (changing || away(...at) >= 1500) return at
+}

@@ -26,7 +26,7 @@ import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { Cut } from '../berths/foundations'
 import { footings } from './footings'
-import { cell, quads, type TileData, type TileKey } from './tile'
+import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
@@ -414,14 +414,7 @@ export function createLand(
       scene,
       root,
       slopes,
-      (position) => {
-        const uv = new Float32Array((position.length / 3) * 2)
-        for (let k = 0; 3 * k < position.length; k++) {
-          uv[2 * k] = coordinate[0](position[3 * k])
-          uv[2 * k + 1] = coordinate[1](position[3 * k + 2])
-        }
-        return uv
-      },
+      (position) => tileUV(position, coordinate),
       ask,
       dug,
       ledger,
@@ -601,6 +594,10 @@ export function createLand(
     displayedHeight,
     plant,
     unveil,
+    /** Warm ground while an orbital view still hides the local scenery. */
+    warm(eye: Vector3, velocity: Vector3) {
+      tiles?.update(eye, velocity)
+    },
     /** Choose tiles for a camera in site metres, and for where it will be soon.
      * `pixel` is the angle of one. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {

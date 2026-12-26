@@ -219,7 +219,7 @@ const ground = String.raw`
     cracks=max(0.,.5-aggregate.r)*.319;
     oil*=.31+aggregate.g;
   #endif
-  float sheath=pow(1.-max(0.,dot(normalW,viewDirectionW)),5.);
+  float sheath=pow(1.-clamp(dot(normalW,viewDirectionW),0.,1.),5.);
   color.rgb*=1.037-(.097*oil+.09*(.6-wear)+cracks);
   color.rgb+=vec3(.156,.178,.185)*sheath*(.34+.68*oil);
   if(a.x>51.&&a.x<124.){
@@ -240,7 +240,7 @@ const street = String.raw`
   vec2 p=siteP.xz;
   float pools=siteNoise(p*.0571)+.43*siteNoise(p*.374);
   float damp=smoothstep(.66,1.17,pools);
-  float sheen=pow(1.-max(0.,dot(normalW,viewDirectionW)),4.);
+  float sheen=pow(1.-clamp(dot(normalW,viewDirectionW),0.,1.),4.);
   color.rgb*=.967+.081*(pools-.68)-damp*.207;
   color.rgb+=vec3(.104,.167,.197)*sheen*(.61+damp);
   color.rgb+=vec3(.027,.021,.013)*pools;`

@@ -40,6 +40,10 @@ export class Ledger {
   readonly heights = new Map<number, Piece>()
   readonly beds = new Map<number, Held>()
   readonly sheet: Sheet
+  /** Unwrapped low corner in piece coordinates, then two 18-bit masks for
+   * the six by six inner pieces. Each number fits exactly in a shader float. */
+  readonly tiles: [number, number, number, number] = [0, 0, 0, 0]
+  private complete?: number
   constructor(sheet: Sheet) {
     this.sheet = sheet
   }
@@ -55,22 +59,52 @@ export class Ledger {
     const h = this.beds.get(this.key(p))
     return !!h && h.x === p.x && h.z === p.z && h.bed === bed
   }
+  hide() {
+    this.complete = undefined
+    this.tiles.fill(0)
+  }
   clear() {
+    this.hide()
     this.heights.clear()
     this.beds.clear()
   }
   /** The most useful next steps: nearest first, heights before snow. */
   next(x: number, z: number, bed: number, traces: number, settles: number) {
+    const metres = this.sheet.piece * this.sheet.texel
+    const left = Math.round(x / metres) - 3, top = Math.round(z / metres) - 3
+    // Once full, masking and sorting an unchanged window would cost work
+    // every frame, even on a paused flight.
+    if (this.complete === bed && this.tiles[0] === left && this.tiles[1] === top)
+      return { trace: [], settle: [] }
     const all = wanted(this.sheet, x, z)
     const trace = all.filter((p) => !this.known(p)).slice(0, traces)
-    for (const p of trace) this.heights.set(this.key(p), { x: p.x, z: p.z })
+    for (const p of trace) {
+      const slot = this.key(p)
+      this.beds.delete(slot)
+      this.heights.set(slot, { x: p.x, z: p.z })
+    }
     const around = (p: Piece) => {
       for (let j = -1; j <= 1; j++)
         for (let i = -1; i <= 1; i++) if (!this.known({ x: p.x + i, z: p.z + j })) return false
       return true
     }
-    const settle = all.filter((p) => p.inner && !this.settled(p, bed) && around(p)).slice(0, settles)
+    const supported = all.filter((p) => p.inner && around(p))
+    const settle = supported.filter((p) => !this.settled(p, bed)).slice(0, settles)
     for (const p of settle) this.beds.set(this.key(p), { x: p.x, z: p.z, bed })
+    // Keep the last deposit during a change of depth, but only while the bed
+    // and all the heights that the shader samples still belong to this place.
+    this.tiles[0] = left
+    this.tiles[1] = top
+    this.tiles[2] = this.tiles[3] = 0
+    let ready = 0
+    for (const p of supported) {
+      const held = this.beds.get(this.key(p))
+      if (held?.x !== p.x || held.z !== p.z) continue
+      if (held.bed === bed) ready++
+      const bit = (p.z - top) * 6 + (p.x - left)
+      this.tiles[bit < 18 ? 2 : 3] |= 1 << (bit % 18)
+    }
+    this.complete = ready === 36 ? bed : undefined
     return { trace, settle }
   }
 }

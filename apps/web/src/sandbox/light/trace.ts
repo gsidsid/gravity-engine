@@ -27,7 +27,9 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
     if(at>=0){
       vec4 a=cell(at),b=cell(at+1),c=cell(at+2),e=cell(at+3);
       float ta=slab(a.xyz,b.xyz,ro,inv,hit.t),tb=slab(c.xyz,e.xyz,ro,inv,hit.t);
-      int ra=int(a.w),rb=int(b.w);
+      // Restore the signed references split by linkTree, including the
+      // triangle count of leaves beyond 32 MiB.
+      int ra=int(a.w)+65536*int(c.w),rb=int(b.w)+65536*int(e.w);
       if(ta<FAR&&tb<FAR){
         bool swap=tb<ta;
         if(top<39)stack[top++]=swap?ra:rb;
@@ -37,7 +39,7 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
       if(tb<FAR){at=rb;continue;}
     }else{
       int leaf=-at-1,first=leaf>>3,count=leaf&7;
-      if(solid<0){
+      if(solid<0&&count>0){
         // One solid per top-level leaf.
         vec4 r0=cell(first),r1=cell(first+1),r2=cell(first+2),info=cell(first+3);
         if(top<39)stack[top++]=1000000000;

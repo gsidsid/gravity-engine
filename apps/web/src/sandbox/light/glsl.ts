@@ -42,7 +42,7 @@ layout(location=1) out vec4 lumenNormal;
 layout(location=2) out vec4 lumenBase;
 layout(location=3) out vec4 lumenMeta;
 vec2 lumenOct(vec3 n){
-  n/=abs(n.x)+abs(n.y)+abs(n.z);
+  n/=max(1e-8,abs(n.x)+abs(n.y)+abs(n.z));
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 // kind: 1 opaque, 2 glazing, 3 thin foliage, 4 under snow, 5 a liquid, whose
@@ -65,7 +65,9 @@ export const camera = String.raw`
 uniform vec4 lens;
 uniform vec2 clip;
 uniform mat4 observer;
-float metres(float z){return clip.x*clip.y/(clip.y-z*(clip.y-clip.x));}
+// Equivalent to near*far / (far-z*(far-near)), without losing the
+// near plane to subtraction when the horizon is many kilometres away.
+float metres(float z){return clip.x/(max(0.,1.-z)+z*(clip.x/clip.y));}
 vec3 viewRay(vec2 uv){
   vec2 ndc=uv*2.-1.;
   return vec3((ndc.x+lens.z)*lens.x,(ndc.y+lens.w)*lens.y,-1.);
@@ -82,7 +84,7 @@ vec3 normalOf(vec4 g){
   return octDecode((b.xy*256.+b.zw)/65535.*2.-1.);
 }
 vec2 octEncode(vec3 n){
-  n/=abs(n.x)+abs(n.y)+abs(n.z);
+  n/=max(1e-8,abs(n.x)+abs(n.y)+abs(n.z));
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 `

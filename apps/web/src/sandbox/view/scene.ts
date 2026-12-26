@@ -1,5 +1,5 @@
 import {nativeGlass} from '../presentation/glass'
-import {chartPresentation,traced} from '../presentation'
+import {chartPresentation} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
 import {liftN} from '../flightdeck/regulation'
@@ -102,9 +102,7 @@ const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b
 export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly){
  const {ship, cockpit:deck}=assembly
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
- const params=new URLSearchParams(location.search)
- const modern=traced(params)
- const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ const engine=new Engine(canvas,false,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true
@@ -147,12 +145,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Materials ask for the pipeline while they are created. It needs the
  // ship's pose, which this empty node carries until the ship exists.
  const bay=new TransformNode('bay',scene)
- const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
- canvas.dataset.lighting=lumen?'traced':'hybrid'
- lumen?.setQuality(params.get('quality')??'balanced')
- if(lumen)lumen.view=Number(params.get('buffer')??0)
- // `glow=off` in the address leaves out the light of lamps in the air.
- if(lumen)lumen.haze.on=params.get('glow')!=='off'
+ // One flight renderer. Only devices that cannot allocate its attachments
+ // need the existing direct presentation fallback.
+ const caps=engine.getCaps()
+ const lumen=engine.version>=2&&caps.depthTextureExtension&&caps.textureHalfFloatRender&&
+   caps.textureHalfFloatLinearFiltering&&caps.drawBuffersExtension?new Pipeline(scene,bay):undefined
+ canvas.dataset.lighting=lumen?'hybrid':'compatibility'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
@@ -182,7 +180,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
  const presentation=chartPresentation(host,chart)
- const faces=lumen?undefined:nativeGlass(scene,camera)
+ const faces=nativeGlass(scene,camera)
  let covered=false
  const radar=localPlot(chart,deck.plate,deck.palette,ship.scan)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
@@ -649,7 +647,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
-  if(!ready&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
+  if(!ready&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
     canvas.dataset.state='ready'
     ready=true
   }
@@ -733,7 +731,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   observe(t:Tick){
     if(t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       ready=false;canvas.dataset.state='loading'
-      forceFocus=true;lumen?.cut()
+      forceFocus=true;lumen?.cut();glass?.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
     sample=t

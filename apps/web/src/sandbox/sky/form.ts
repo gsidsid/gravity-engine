@@ -20,7 +20,7 @@ export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
   return styles[name && Object.hasOwn(styles, name) ? (name as keyof typeof styles) : 'billowing']
 }
-export const cloudStyle: CloudStyle = { ...readClouds(globalThis.location?.search ?? '') }
+export const cloudStyle: CloudStyle = { ...styles.billowing }
 
 /** What the weather says about the clouds of a place, beside their amount and
  * height. A field that is missing leaves that part to the style. */

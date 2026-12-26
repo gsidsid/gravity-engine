@@ -1,10 +1,3 @@
-// Forward lighting (`light=classic`) keeps the water, weather and drives at a
-// much lower cost. The traced path stays the default until its look is chosen.
-export function traced(params: URLSearchParams) {
-  const choice = params.get('light')
-  return choice === null || ['traced', 'lumen', 'modern', 'ray'].includes(choice)
-}
-
 export function chartPresentation(host: HTMLElement, chart: HTMLCanvasElement) {
   let visible = false
   let focused = false

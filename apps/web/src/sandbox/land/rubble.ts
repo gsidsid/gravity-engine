@@ -80,7 +80,9 @@ export function unpackRubble(
     high: view.getFloat32(16, true),
     stones,
     vertices,
-    indices: all.slice(0, kept),
+    // The worker transfers this allocation once for stones, vertices and
+    // indices. The compacted tail is unused and need not be copied.
+    indices: all.subarray(0, kept),
     ranges,
     casting,
   }

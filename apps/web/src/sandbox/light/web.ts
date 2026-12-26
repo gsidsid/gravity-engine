@@ -7,7 +7,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
 import type { Slices } from '../view/slices'
-import { buildTree, growTree, transformBounds, triangleBounds, type Tree } from './bvh'
+import { buildTree, growTree, linkTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
 // The first rows are rewritten every frame. Vehicles, cranes, shuttles and
@@ -288,21 +288,6 @@ export class Web {
     else for (let q = 0; q < 6; q++) box[b + q] = m[o + 12 + (q % 3)]
   }
 
-  // Tree references become absolute texel addresses.
-  private static link(tree: Tree, out: Float32Array, at: number, items: number, stride: number) {
-    out.set(tree.nodes, at * 4)
-    for (let i = 0; i < tree.count; i++)
-      for (const side of [3, 7]) {
-        const k = at * 4 + i * 16 + side
-        const v = out[k]
-        if (v >= 0) out[k] = at + v * 4
-        else {
-          const code = -v - 1
-          out[k] = -((items + (code >> 3) * stride) * 8 + (code & 7)) - 1
-        }
-      }
-  }
-
   private pack() {
     let texels = LIVE_ROWS * WIDTH
     const total = this.still.reduce((n, p) => n + p.count(), 0)
@@ -327,11 +312,11 @@ export class Web {
     this.shapes.forEach((s, i) => {
       const at = shapeAt[i],
         tri = at + s.tree.count * 4
-      Web.link(s.tree, data, at, tri, 3)
+      linkTree(s.tree, data, at, tri, 3)
       Web.fill(s, data, tri)
     })
     top.order.forEach((id, i) => data.set(raw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4))
-    Web.link(top, data, this.stillRoot, items, 4)
+    linkTree(top, data, this.stillRoot, items, 4)
     this.texture?.dispose()
     this.data = data
     this.texture = new RawTexture(
@@ -383,7 +368,7 @@ export class Web {
       top.order.forEach((id, i) =>
         this.data.set(this.liveRaw.subarray(id * 16, id * 16 + 16), (items + i * 4) * 4),
       )
-      Web.link(top, this.data, 0, items, 4)
+      linkTree(top, this.data, 0, items, 4)
       this.send(0, top.count * 4)
       this.send(items, n * 4)
     }

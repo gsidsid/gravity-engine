@@ -47,6 +47,36 @@ function rim(k: number) {
   return e === 0 ? i : e === 1 ? i * side + quads : e === 2 ? side * side - 1 - i : (quads - i) * side
 }
 
+/** The survey axes are irregular, but the tile lattice repeats the same
+ * column and row coordinates. Search each axis just once per grid line.
+ * Extra vertices introduced by excavation have individual coordinates. */
+export function tileUV(
+  position: Float32Array,
+  [east, south]: readonly [(x: number) => number, (z: number) => number],
+) {
+  const uv = new Float32Array((position.length / 3) * 2)
+  for (let i = 0; i < side; i++) uv[2 * i] = east(position[3 * i])
+  for (let j = 0; j < side; j++) {
+    const z = south(position[3 * j * side + 2])
+    for (let i = 0; i < side; i++) {
+      const k = 2 * (j * side + i)
+      uv[k] = uv[2 * i]
+      uv[k + 1] = z
+    }
+  }
+  for (let k = 0; k < ring; k++) {
+    const a = 2 * rim(k),
+      b = 2 * (side * side + k)
+    uv[b] = uv[a]
+    uv[b + 1] = uv[a + 1]
+  }
+  for (let k = corners; 3 * k < position.length; k++) {
+    uv[2 * k] = east(position[3 * k])
+    uv[2 * k + 1] = south(position[3 * k + 2])
+  }
+  return uv
+}
+
 /** One list for every tile. Each quad is split like the contact mesh, from
  * its east corner to its south corner. */
 export function tileIndices() {
@@ -84,7 +114,8 @@ float coarser(float level,float away){
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes.byteLength !== 12 + 32 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
+  if (bytes.byteLength !== 12 + 32 * n || view.getUint32(0, true) !== n)
+    throw Error('Unsupported ground tile')
   const low = view.getFloat32(4, true),
     high = view.getFloat32(8, true)
   const position = new Float32Array(3 * corners),
@@ -142,7 +173,8 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state])
+      channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
   return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
 }
@@ -152,36 +184,43 @@ export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 
  * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
  * second vertex is one of that tile, the others lie between two or four. */
 export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
-  const farNormal = new Int8Array(4 * corners),
-    farPasture = new Uint8Array(4 * corners),
-    farArid = new Uint8Array(4 * corners),
-    farState = new Uint8Array(4 * corners)
-  const east = (key.x & 1) * (quads / 2),
-    south = (key.z & 1) * (quads / 2)
-  const at = (j: number, i: number) => 4 * ((south + j) * side + east + i)
-  for (let j = 0; j < side; j++)
-    for (let i = 0; i < side; i++) {
-      const k = 4 * (j * side + i)
-      const a = at(j >> 1, i >> 1),
-        b = at(j >> 1, (i + 1) >> 1),
-        c = at((j + 1) >> 1, i >> 1),
-        d = at((j + 1) >> 1, (i + 1) >> 1)
-      const far = (kind: keyof Covers, n: number) =>
-        parent ? (parent[kind][a + n] + parent[kind][b + n] + parent[kind][c + n] + parent[kind][d + n] + 2) >> 2 : own[kind][k + n]
-      for (let n = 0; n < 4; n++) {
-        farNormal[k + n] = far('normal', n)
-        farPasture[k + n] = far('pasture', n)
-        farArid[k + n] = far('arid', n)
-      }
-      farState[k] = far('climate', 0)
-      farState[k + 1] = far('state', 1)
-      farState[k + 2] = far('state', 2)
+  // Roots, early arrivals and excavated tiles use their own attributes.
+  // Excavation changes the vertex count, so use the actual channel length.
+  const farState = new Uint8Array(own.state.length)
+  if (!parent) {
+    for (let k = 0; k < farState.length; k += 4) {
+      farState[k] = own.climate[k]
+      farState[k + 1] = own.state[k + 1]
+      farState[k + 2] = own.state[k + 2]
       farState[k + 3] = key.level
     }
-  for (let k = 0; k < ring; k++) {
-    const a = 4 * rim(k),
-      b = 4 * (side * side + k)
-    for (const channel of [farNormal, farPasture, farArid, farState]) channel.copyWithin(b, a, a + 4)
+    return { farNormal: own.normal, farPasture: own.pasture, farArid: own.arid, farState }
+  }
+  const farNormal = new Int8Array(4 * corners),
+    farPasture = new Uint8Array(4 * corners),
+    farArid = new Uint8Array(4 * corners)
+  const { normal, pasture, arid, climate, state } = parent
+  const offset = ((key.x & 1) + (key.z & 1) * side) * 2 * quads
+  // Every channel uses the same four addresses. Read the concrete typed
+  // arrays directly, including on the rim. Keep signed rounding identical.
+  for (let q = 0; q < corners; q++) {
+    const index = q < side * side ? q : rim(q - side * side)
+    const i = index % side,
+      j = (index - i) / side
+    const a = offset + 4 * ((i >> 1) + (j >> 1) * side),
+      b = a + 4 * (i & 1),
+      c = a + 4 * (j & 1) * side,
+      d = c + 4 * (i & 1)
+    const k = q * 4
+    for (let n = 0; n < 4; n++) {
+      farNormal[k + n] = (normal[a + n] + normal[b + n] + normal[c + n] + normal[d + n] + 2) >> 2
+      farPasture[k + n] = (pasture[a + n] + pasture[b + n] + pasture[c + n] + pasture[d + n] + 2) >> 2
+      farArid[k + n] = (arid[a + n] + arid[b + n] + arid[c + n] + arid[d + n] + 2) >> 2
+    }
+    farState[k] = (climate[a] + climate[b] + climate[c] + climate[d] + 2) >> 2
+    for (let n = 1; n <= 2; n++)
+      farState[k + n] = (state[a + n] + state[b + n] + state[c + n] + state[d + n] + 2) >> 2
+    farState[k + 3] = key.level
   }
   return { farNormal, farPasture, farArid, farState }
 }

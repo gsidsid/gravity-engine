@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { coarsened, corners, decode, quads, skirt, tileIndices, tileUV, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -78,12 +78,86 @@ test('a tile takes the covers of the coarser one along the rim they share', () =
     [6, 8],
   ]) {
     const k = 4 * (j * side + i)
-    assert.deepEqual([...far.farPasture.slice(k, k + 4)], [0, 1, 2, 3].map((c) => 96 + i / 2 + j + c))
-    assert.deepEqual([...far.farNormal.slice(k, k + 4)], [0, 1, 2, 3].map((c) => i / 2 - j / 2 - c))
+    assert.deepEqual(
+      [...far.farPasture.slice(k, k + 4)],
+      [0, 1, 2, 3].map((c) => 96 + i / 2 + j + c),
+    )
+    assert.deepEqual(
+      [...far.farNormal.slice(k, k + 4)],
+      [0, 1, 2, 3].map((c) => i / 2 - j / 2 - c),
+    )
     assert.equal(far.farState[k + 3], 2)
   }
   const alone = coarsened(key, own)
-  assert.deepEqual([alone.farPasture, alone.farArid, alone.farNormal], [own.pasture, own.arid, own.normal])
+  assert.deepEqual(
+    [alone.farPasture, alone.farArid, alone.farNormal],
+    [own.pasture, own.arid, own.normal],
+  )
+})
+
+test('all four child quadrants, signed normals and skirts use the same rounded parent samples', () => {
+  const parent = decode(packed(), { level: 2, x: -1, z: -1 }, () => 0)
+  for (const [c, kind] of ['normal', 'climate', 'pasture', 'arid', 'state'].entries()) {
+    const bytes = parent[kind]
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.imul(117, i + 13 * c)
+  }
+  const indices = tileIndices()
+  for (const x of [-2, -1])
+    for (const z of [-2, -1]) {
+      const key = { level: 1, x, z }
+      const child = decode(packed(), key, () => 0)
+      const actual = coarsened(key, child, parent)
+      const expected = {
+        farNormal: new Int8Array(corners * 4),
+        farArid: new Uint8Array(corners * 4),
+        farPasture: new Uint8Array(corners * 4),
+        farState: new Uint8Array(corners * 4),
+      }
+      for (let k = 0; k < corners; k++) {
+        const grid = k < side * side ? k : indices[6 * (quads * quads + k - side * side)]
+        const u = ((x + 2) * quads + (grid % side)) / 2
+        const v = ((z + 2) * quads + Math.floor(grid / side)) / 2
+        const read = (a, i) => {
+          const at = (e, s) => a[4 * (s * side + e) + i]
+          const left = Math.floor(u),
+            right = Math.ceil(u),
+            top = Math.floor(v),
+            bottom = Math.ceil(v)
+          return Math.round((at(left, top) + at(right, top) + at(left, bottom) + at(right, bottom)) / 4)
+        }
+        for (let c = 0; c < 4; c++) {
+          expected.farNormal[k * 4 + c] = read(parent.normal, c)
+          expected.farArid[k * 4 + c] = read(parent.arid, c)
+          expected.farPasture[k * 4 + c] = read(parent.pasture, c)
+        }
+        expected.farState.set(
+          [read(parent.climate, 0), read(parent.state, 1), read(parent.state, 2), 1],
+          k * 4,
+        )
+      }
+      assert.deepEqual(actual, expected)
+    }
+})
+
+test('the fast survey lookup matches every grid, skirt and clipped foundation coordinate', () => {
+  const grid = decode(packed(), { level: 2, x: -2, z: 1 }, () => 0)
+  const position = new Float32Array(grid.position.length + 6)
+  position.set(grid.position)
+  position.set([-2048.2, 11, 2024.3, -3012.7, 125, 2511.2], grid.position.length)
+  const x = (v) => Math.atan(v / 100) / Math.PI + 0.5
+  const z = (v) => Math.sin(v / 1000) * 0.5 + 0.5
+  const expected = new Float32Array((position.length / 3) * 2)
+  for (let k = 0; 3 * k < position.length; k++) {
+    expected[2 * k] = x(position[3 * k])
+    expected[2 * k + 1] = z(position[3 * k + 2])
+  }
+  let calls = 0
+  const count = (fn) => (v) => {
+    calls++
+    return fn(v)
+  }
+  assert.deepEqual(tileUV(position, [count(x), count(z)]), expected)
+  assert.equal(calls, 2 * side + 4)
 })
 
 test('trees keep off steep ground, high ground and graded sites', () => {

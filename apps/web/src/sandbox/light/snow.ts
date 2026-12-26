@@ -52,9 +52,23 @@ void main(){
   outColor=vec4(y,0.,0.,1.);
 }`
 
+// See Ledger.tiles. The requested footprint can cross a seam in either
+// direction. Check its rows together, before wrapping any texture coordinate.
+export const sheetRead = String.raw`
+uniform vec4 nearTiles,wideTiles;
+const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
+const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
+int snowRow(vec4 tiles,int row){return int(row<3?tiles.z:tiles.w)>>((row%3)*6);}
+bool holdsSnow(vec4 tiles,vec2 p,float width,float radius){
+  vec2 lo=(p-radius)/width-tiles.xy,hi=(p+radius)/width-tiles.xy;
+  if(min(lo.x,lo.y)<0.||max(hi.x,hi.y)>=6.||radius>=width*.5)return false;
+  if(tiles.z==262143.&&tiles.w==262143.)return true;
+  int columns=(1<<int(lo.x))|(1<<int(hi.x));
+  return (snowRow(tiles,int(lo.y))&snowRow(tiles,int(hi.y))&columns)==columns;
+}
+`
+
 export const snowNoise = String.raw`
-// Names a piece of the world in one number that a half float holds exactly.
-float pieceCode(vec2 piece){vec2 m=mod(piece,32.);return 1.+m.x*32.+m.y;}
 float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
@@ -98,9 +112,9 @@ vec2 lanes(vec2 at,float yard){
 }
 `
 
-/** On the site: thickness on top (r), how trodden (g), which piece of the world
- * this is (b), and thickness at ground level (a), also below roofs, so that a
- * floor stays whole where something hangs above it. On an object: thickness,
+/** On the site: thickness on top (r), how trodden (g), and thickness at
+ * ground level (a), also below roofs, so a floor stays whole where something
+ * hangs above it. On an object: thickness,
  * trodden, and the slope of its form (ba). */
 export const settleShader =
   head +
@@ -112,7 +126,6 @@ export const settleShader =
   String.raw`
 uniform highp sampler2D heights;
 uniform vec4 bed;        // open depth m, yard, object (1) or site (0), wetness of the snow
-uniform vec2 tag;
 uniform vec4 scars[6];   // where wash or wheels removed snow: x, z, radius, share
 uniform vec2 WIND;       // where the wind that lays the snow blows to
 ivec2 mask;
@@ -253,7 +266,7 @@ void main(){
   float h=H(t);
   vec2 g=lean(t,h);
   bool object=bed.z>.5;
-  if(object&&h<-150.){outColor=vec4(0.,0.,tag);return;}
+  if(object&&h<-150.){outColor=vec4(0.);return;}
   // The frame decides the exact edge from the true slope of each pixel.
   float hold=texel>.2?1.:1.-smoothstep(.2,.45,length(g)-limit(at));
   // Snow on a solid came down in gusts, sagged and slid, so it lies in mounds.
@@ -326,7 +339,7 @@ void main(){
     float w=there<-150.?0.:1.-smoothstep(.25,.6,length(q-g));
     form+=q*w;sum+=w;
   }
-  outColor=object?vec4(max(0.,s),crust,form/sum):vec4(s,crust,pieceCode(tag),ground);
+  outColor=object?vec4(max(0.,s),crust,form/sum):vec4(s,crust,0.,ground);
 }`
 
 /** A small tile of snow grain: slope (rg), height (b), facets (a). Read at two
@@ -524,6 +537,8 @@ export class SnowSheets {
   private grain?: RenderTargetWrapper
   private fern?: RenderTargetWrapper
   private root = -1
+  private sourceId?: number
+  private readonly detach: () => void
   private bed = 0
   private depth = 0
   private scarred = ''
@@ -538,6 +553,24 @@ export class SnowSheets {
       ledger: new Ledger(s),
     })
     this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
+    const restored = engine.onContextRestoredObservable.add(() => {
+      this.sourceId = undefined
+      this.clearBeds()
+      this.grain?.dispose()
+      this.fern?.dispose()
+      this.grain = this.fern = undefined
+    })
+    this.detach = () => engine.onContextRestoredObservable.remove(restored)
+  }
+  /** A rebuilt scene may reuse the same numeric root in a different texture. */
+  matches(root: number, texture?: InternalTexture | null) {
+    return this.sourceId !== undefined && this.root === root && this.sourceId === texture?.uniqueId
+  }
+  private clearBeds() {
+    this.pairs.near.ledger.clear()
+    this.pairs.wide.ledger.clear()
+    this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
+    this.coats.clear()
   }
   private target(size: number, type: number, format: number, samplingMode: number, repeat: boolean, label: string, mips = false) {
     const t = this.engine.createRenderTargetTexture(
@@ -574,12 +607,10 @@ export class SnowSheets {
         engine._bindTextureDirectly(gl.TEXTURE_2D, null)
       }
     }
-    if (this.root !== web.root) {
+    if (!this.matches(web.root, web.texture)) {
+      this.sourceId = web.texture.uniqueId
       this.root = web.root
-      this.pairs.near.ledger.clear()
-      this.pairs.wide.ledger.clear()
-      this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
-      this.coats.clear()
+      this.clearBeds()
     }
     // A new depth makes new beds, but not for every flake.
     const scarred = this.scars.map((v) => v.toFixed(1)).join()
@@ -590,13 +621,12 @@ export class SnowSheets {
       this.scarred = scarred
       this.bed++
     }
-    const settle = (from: RenderTargetWrapper, to: RenderTargetWrapper, box: number[], texel: number, object: number, tag: [number, number]) => {
+    const settle = (from: RenderTargetWrapper, to: RenderTargetWrapper, box: number[], texel: number, object: number) => {
       const effect = stage('settle', to)
       effect.setFloat4('piece', box[0], box[1], box[2], box[3])
       effect.setFloat('texel', texel)
       effect._bindTexture('heights', from.texture!)
       effect.setFloat4('bed', this.depth, yard, object, 0)
-      effect.setFloat2('tag', ...tag)
       effect.setFloat2('WIND', this.blow[0], this.blow[1])
       effect.setFloat4('roots', web.root, 0, 0, 1)
       effect._bindTexture('web', web.texture)
@@ -606,7 +636,10 @@ export class SnowSheets {
     for (const name of ['near', 'wide'] as const) {
       const { h, bed, ledger } = this.pairs[name],
         { texel, piece } = ledger.sheet
-      if (name === 'near' && eye.y > 260) continue
+      if (name === 'near' && eye.y > 260) {
+        ledger.hide()
+        continue
+      }
       // After a jump the ground around the lens comes first.
       const rush = ledger.beds.size < 30 || !ledger.settled({ x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }, this.bed) ? 6 : name === 'near' ? 2 : 1
       const work = ledger.next(eye.x, eye.z, this.bed, rush, rush)
@@ -628,7 +661,7 @@ export class SnowSheets {
       }
       for (const p of work.settle) {
         const box = place(p)
-        settle(h, bed, box, texel, 0, [p.x, p.z])
+        settle(h, bed, box, texel, 0)
         draw()
         engine.disableScissor()
       }
@@ -661,7 +694,7 @@ export class SnowSheets {
       }
       if (c.bedKey === this.bed) return
       c.bedKey = this.bed
-      settle(c.h, c.bed, [...coat.low, 0, 0], texel, 1, [0, 0])
+      settle(c.h, c.bed, [...coat.low, 0, 0], texel, 1)
       draw()
     }
     if (ship) own('ship', ship)
@@ -677,6 +710,8 @@ export class SnowSheets {
   }
   /** What the mesh of deep snow reads. */
   lend(effect: Effect) {
+    effect.setFloat4('nearTiles', ...this.pairs.near.ledger.tiles)
+    effect.setFloat4('wideTiles', ...this.pairs.wide.ledger.tiles)
     effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
     effect._bindTexture('wideBed', this.pairs.wide.bed.texture!)
     effect._bindTexture('snowGrain', this.grain?.texture ?? this.engine.emptyTexture)
@@ -685,15 +720,13 @@ export class SnowSheets {
     const none = this.engine.emptyTexture
     const ship = this.coats.get('ship'),
       coat = parked && this.coats.get(parked.id)
+    this.lend(effect)
     effect._bindTexture('nearHeights', this.pairs.near.h.texture!)
-    effect._bindTexture('nearBed', this.pairs.near.bed.texture!)
     effect._bindTexture('wideHeights', this.pairs.wide.h.texture!)
-    effect._bindTexture('wideBed', this.pairs.wide.bed.texture!)
     effect._bindTexture('shipHeights', ship?.h.texture ?? none)
     effect._bindTexture('shipBed', ship?.bed.texture ?? none)
     effect._bindTexture('coatHeights', coat?.h.texture ?? none)
     effect._bindTexture('coatBed', coat?.bed.texture ?? none)
-    effect._bindTexture('snowGrain', this.grain?.texture ?? none)
     effect._bindTexture('frostFern', this.fern?.texture ?? none)
     const box = (c?: { coat: Coat; bedKey: number }): [number, number, number, number] =>
       c && c.bedKey >= 0 ? [c.coat.low[0], c.coat.low[1], c.coat.span, 1] : [0, 0, 1, 0]
@@ -703,11 +736,12 @@ export class SnowSheets {
     effect.setFloat('most', Math.min(0.7, Math.max(0.05, this.depth * bankLimit)))
   }
   dispose() {
+    this.detach()
     for (const p of Object.values(this.pairs)) {
       p.h.dispose()
       p.bed.dispose()
     }
-    this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
+    this.clearBeds()
     this.grain?.dispose()
     this.fern?.dispose()
   }

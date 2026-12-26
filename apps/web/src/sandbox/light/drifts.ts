@@ -8,7 +8,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
-import { snowNoise, snowRead, type SnowSheets } from './snow'
+import { sheetRead, snowNoise, snowRead, type SnowSheets } from './snow'
 import { gridCells, ringPlaces, rings, sinks } from './rings'
 
 // Snow deep enough to stand out is ground of its own: a mesh around the lens
@@ -21,24 +21,20 @@ import { gridCells, ringPlaces, rings, sinks } from './rings'
 // the one before. Near its rim a grid takes the shape of the next one, so no
 // gap opens between them.
 
-const reading = String.raw`
+const reading = sheetRead + String.raw`
 uniform vec4 places[${rings}];  // origin x and z, cell, half width, all in metres
 uniform vec3 eyeAt;
-const float NEAR=${(sheets.near.size * sheets.near.texel).toFixed(1)},WIDE=${(sheets.wide.size * sheets.wide.texel).toFixed(1)};
-const float NEARPIECE=${(sheets.near.piece * sheets.near.texel).toFixed(1)},WIDEPIECE=${(sheets.wide.piece * sheets.wide.texel).toFixed(1)};
-bool holdsNear(vec2 p){
-  ivec2 t=ivec2(floor(p/${sheets.near.texel}))&${sheets.near.size - 1};
-  return abs(texelFetch(nearBed,t,0).b-pieceCode(floor(p/NEARPIECE)))<.5;
-}
-bool holdsWide(vec2 p){
-  ivec2 t=ivec2(floor(p/${sheets.wide.texel}))&${sheets.wide.size - 1};
-  return abs(texelFetch(wideBed,t,0).b-pieceCode(floor(p/WIDEPIECE)))<.5;
-}
-// Share of the fine sheet at a place: none where it holds other ground.
 float fineness(vec2 p){
   vec2 d=abs(p-eyeAt.xz);
-  float k=1.-smoothstep(34.,46.,max(d.x,d.y));
-  return k>0.&&holdsNear(p)?k:0.;
+  return eyeAt.y>260.?0.:1.-smoothstep(34.,46.,max(d.x,d.y));
+}
+// Thickness and crust. Neighbouring samples, including the shadow walk,
+// may leave either window even when the central sample is valid.
+vec2 driftAt(vec2 p,float k){
+  if(k>0.&&!holdsSnow(nearTiles,p,NEARPIECE,${sheets.near.texel * 0.5}))k=0.;
+  vec2 drift=vec2(0.);
+  if(k<1.&&holdsSnow(wideTiles,p,WIDEPIECE,${sheets.wide.texel * 0.5}))drift=textureLod(wideBed,p/WIDE,0.).ag;
+  return k>0.?mix(drift,textureLod(nearBed,p/NEAR,0.).ag,k):drift;
 }
 `
 
@@ -63,9 +59,7 @@ void main(){
   vec2 p=grid.xy+position.xy*grid.z,d=abs(p-eyeAt.xz)/grid.w;
   float turn=smoothstep(.72,.92,max(d.x,d.y));
   p-=mod(position.xy,2.)*grid.z*turn;
-  float k=fineness(p),deep=0.;
-  if(k<1.&&holdsWide(p))deep=textureLod(wideBed,p/WIDE,0.).a;
-  if(k>0.)deep=mix(deep,textureLod(nearBed,p/NEAR,0.).a,k);
+  float deep=driftAt(p,fineness(p)).x;
   float y=deep-${sinks.toFixed(3)};
   site=vec3(p.x,y,p.y);
   vec4 at=world*vec4(site,1.);
@@ -88,10 +82,7 @@ uniform float pixel;       // width of a pixel one metre away
   surfaceOutputs +
   reading +
   String.raw`
-float deepAt(vec2 p,float k){
-  float deep=k<1.?textureLod(wideBed,p/WIDE,0.).a:0.;
-  return k>0.?mix(deep,textureLod(nearBed,p/NEAR,0.).a,k):deep;
-}
+float deepAt(vec2 p,float k){return driftAt(p,k).x;}
 void main(){
   vec2 q=site.xz;
   // A finer grid has the word inside its own square.
@@ -103,13 +94,13 @@ void main(){
   float px=length(away)*pixel,k=fineness(q);
   float cell_=mix(${sheets.wide.texel.toFixed(3)},${sheets.near.texel.toFixed(4)},step(.5,k));
   float e=max(cell_*.9,px);
-  float s=deepAt(q,k);
+  vec2 drift=driftAt(q,k);
+  float s=drift.x,crust=drift.y;
   // Each pixel decides where the mesh ends. Its cells would show as steps. A
   // narrow pit in a high bank stays closed, or one would look through the bank.
   if(s<${(sinks - 0.03).toFixed(3)}&&site.y<.08)discard;
   float a=deepAt(q+vec2(e,0.),k),b=deepAt(q-vec2(e,0.),k),c=deepAt(q+vec2(0.,e),k),d=deepAt(q-vec2(0.,e),k);
   vec2 dip=vec2(a-b,c-d)/(2.*e);
-  float crust=mix(textureLod(wideBed,q/WIDE,0.).g,textureLod(nearBed,q/NEAR,0.).g,k);
   // Lumps from a fist to a stride, more in what a plough has thrown.
   float f=max(.02,px*1.2),lumps=(1.-smoothstep(.03,.3,px))*(.10+.22*crust);
   vec2 lump=vec2(clodAt(q+vec2(f,0.),px)-clodAt(q-vec2(f,0.),px),clodAt(q+vec2(0.,f),px)-clodAt(q-vec2(0.,f),px))/(2.*f)*lumps;
@@ -177,7 +168,7 @@ export class Drifts {
       },
       {
         attributes: ['position'],
-        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'deposit'],
+        uniforms: ['world', 'viewProjection', 'places', 'eyeAt', 'lensAt', 'toSun', 'pixel', 'deposit', 'nearTiles', 'wideTiles'],
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )

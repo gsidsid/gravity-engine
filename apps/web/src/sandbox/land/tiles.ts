@@ -1,5 +1,5 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
-import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -8,22 +8,33 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
+import { approach, priority } from './prediction'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { cell, coarsened, corners, detail, quads, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
+import {
+  cell,
+  coarsened,
+  corners,
+  detail,
+  quads,
+  tileIndices,
+  top,
+  type Covers,
+  type TileData,
+  type TileKey,
+} from './tile'
 
-/** Tiles kept on the graphics card, about 140 MB. */
-const keep = 800
+/** Position and UV are five floats, the other ten attributes four bytes each.
+ * Include all four fade channels. Excavated grids have their own index buffers.
+ * Leave room for the live view before reserving any projected families. */
+const vertexBytes = 5 * 4 + 10 * 4,
+  budget = 160 * 1024 * 1024,
+  reserve = 128
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
 const deepest = () => fall(75_000)
-/** Requests on their way at any moment. */
-const flying = 8
-/** Seconds ahead of the ship whose ground is loaded once all that is in view
- * is here. */
-const ahead = [2, 5, 10, 18]
-/** How far ahead that may be, in metres. Faster ships are high up, where the
- * ground in view is coarse and changes slowly. */
-const reach = 12_000
+/** Jobs on their way at any moment, and starts across one render interval. */
+const flying = 8,
+  batch = 16
 
 type Node = TileKey & {
   name: string
@@ -31,6 +42,7 @@ type Node = TileKey & {
   low: number
   high: number
   mesh?: Mesh
+  bytes?: number
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
   /** For the four finer tiles, which fade into it. */
@@ -38,6 +50,7 @@ type Node = TileKey & {
   /** Waits for the coarser tile that this one fades into. */
   join?: (parent: Covers) => void
   asked: boolean
+  ahead?: boolean
   used: number
 }
 
@@ -53,13 +66,25 @@ export function createTiles(
   ledger?: Footings,
 ) {
   const engine = scene.getEngine()
-  const index = engine.createIndexBuffer(tileIndices())
+  const indices = tileIndices()
+  const keep = Math.floor((budget - indices.byteLength) / (vertexBytes * corners))
+  let gpuBytes = indices.byteLength
+  let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
+    prefetch = 0,
+    covered = false,
+    focused = false,
+    disposed = false,
     shown = new Set<Node>(),
     stale = true
   const last = new Vector3(Infinity, 0, 0)
+  const course = new Vector3(),
+    zero = new Vector3()
+  const forward = Vector3.Forward(scene.useRightHandedSystem)
+  const direction = new Vector3(),
+    lastGaze = new Vector3()
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -94,7 +119,9 @@ export function createTiles(
   /** The tile without the ground that a port has dug away, if it has. */
   function open(n: Node, d: TileData) {
     const [w, s] = [n.x * n.size, n.z * n.size]
-    const near = dug.filter((c) => c.west < w + n.size && c.east > w && c.north < s + n.size && c.south > s)
+    const near = dug.filter(
+      (c) => c.west < w + n.size && c.east > w && c.north < s + n.size && c.south > s,
+    )
     if (!near.length) return
     const four = (data: ArrayLike<number>) => ({ data, width: 4 })
     return excavate(
@@ -108,7 +135,7 @@ export function createTiles(
           earth: four(d.earth),
           state: four(d.state),
         },
-        indices: tileIndices(),
+        indices,
       },
       near,
     )
@@ -120,7 +147,18 @@ export function createTiles(
     if (!n?.asked || n.mesh) return
     n.asked = false
     waiting--
+    if (n.ahead) {
+      n.ahead = false
+      prefetch--
+    }
     stale = true
+    if (n.used < frame) {
+      // The camera has left this ground. The CPU cache can retain the
+      // result, but there is no reason to allocate GPU buffers now.
+      nodes.delete(n.name)
+      dispatch()
+      return
+    }
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
@@ -132,36 +170,54 @@ export function createTiles(
     const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
     const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
       const column = hole?.columns[kind]
-      return column ? ((data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(column, Math.round)) : data
+      return column
+        ? (data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(
+            column,
+            Math.round,
+          )
+        : data
     }
     const position = hole?.columns.position ?? d.position
     const bytes = (data: Uint8Array | Int8Array, kind: string, type: number) =>
       shape.setVerticesBuffer(
-        new VertexBuffer(engine, new Buffer(engine, data, false, 4, false, false, true), kind, {
+        // Give Babylon ownership so eviction and late parent replacement
+        // both release the underlying graphics buffer immediately.
+        new VertexBuffer(engine, data, kind, {
           size: 4,
           type,
           normalized: true,
           useBytes: true,
           stride: 4,
-        } as never),
+        }),
         count,
       )
     shape.setVerticesBuffer(new VertexBuffer(engine, position, 'position', { updatable: false }), count)
-    shape.setVerticesBuffer(new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }), count)
-    bytes(cut('normal', d.normal), 'normal', VertexBuffer.BYTE)
-    bytes(cut('climate', d.climate), 'climate', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('pasture', d.pasture), 'pasture', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
-    bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
-    const fade = (parent?: Covers) => {
-      const far = coarsened(n, d, parent)
-      // A tile with a hole has other vertices. It keeps its own covers.
-      const fit = (data: Uint8Array | Int8Array) => (hole ? new Uint8Array(4 * count).fill(255) : data)
-      bytes(fit(far.farNormal), 'farNormal', VertexBuffer.BYTE)
-      for (const kind of ['farPasture', 'farArid', 'farState'] as const) bytes(fit(far[kind]), kind, VertexBuffer.UNSIGNED_BYTE)
+    shape.setVerticesBuffer(
+      new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }),
+      count,
+    )
+    const own = {
+      normal: cut('normal', d.normal),
+      climate: cut('climate', d.climate),
+      pasture: cut('pasture', d.pasture),
+      arid: cut('arid', d.arid),
+      state: cut('state', d.state),
     }
-    const coarse = nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
+    bytes(own.normal, 'normal', VertexBuffer.BYTE)
+    bytes(own.climate, 'climate', VertexBuffer.UNSIGNED_BYTE)
+    bytes(own.pasture, 'pasture', VertexBuffer.UNSIGNED_BYTE)
+    bytes(own.arid, 'arid', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
+    bytes(own.state, 'state', VertexBuffer.UNSIGNED_BYTE)
+    const fade = (parent?: Covers) => {
+      const far = coarsened(n, own, parent)
+      bytes(far.farNormal, 'farNormal', VertexBuffer.BYTE)
+      for (const kind of ['farPasture', 'farArid', 'farState'] as const)
+        bytes(far[kind], kind, VertexBuffer.UNSIGNED_BYTE)
+    }
+    // Excavated vertices use the interpolated attributes above. In particular
+    // the level read by exp2 must stay a real level even at a cut edge.
+    const coarse = hole ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
     fade(coarse)
     // Several threads make the tiles, so a fine one can come before the coarse one.
     if (!coarse && !hole && n.level < top)
@@ -172,7 +228,8 @@ export function createTiles(
     if (n.level > 0) {
       const { normal, pasture, arid, climate, state } = d
       n.covers = { normal, pasture, arid, climate, state }
-      for (let k = 0; k < 4; k++) nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))?.join?.(n.covers)
+      for (let k = 0; k < 4; k++)
+        nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))?.join?.(n.covers)
     }
     if (hole) shape.setIndices(hole.indices, count)
     else {
@@ -190,6 +247,9 @@ export function createTiles(
     )
     mesh.setEnabled(false)
     n.mesh = mesh
+    n.bytes = mesh.geometry ? count * vertexBytes + (hole?.indices.byteLength ?? 0) : 0
+    gpuBytes += n.bytes
+    dispatch()
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     if (n.level === 0) {
@@ -198,89 +258,151 @@ export function createTiles(
   }
 
   function drop(n: Node) {
+    gpuBytes -= n.bytes ?? 0
     n.mesh?.dispose()
     ledger?.release(n)
     nodes.delete(n.name)
   }
 
-  const wanted: { n: Node; rank: number }[] = []
-  const later: { n: Node; rank: number }[] = []
-  const place = new Vector3()
-  // A finer child cannot show until its three siblings arrive. Give
-  // the four the same priority. Finish the chain under the camera before
-  // refining distant ridges, including after a rapid camera change.
-  function want(n: Node, rank: number) {
-    if (!n.asked) wanted.push({ n, rank })
+  type Request = { n: Node; rank: number }
+  const wanted: Request[] = []
+  const plan: Request[] = []
+  const later: Node[] = []
+  const order = (a: Request, b: Request) => a.rank - b.rank || b.n.level - a.n.level
+  let issued = 0,
+    demand = 0,
+    active = 0,
+    predict: ReturnType<typeof approach>
+
+  // Refill between frames. Bound even a chain of immediate cache hits so
+  // the next render can replace the unsent queue after a turn or a jump.
+  function dispatch() {
+    while (waiting < flying && issued < batch) {
+      const next = wanted[0]
+      // Keep one slot looking ahead while only distant scenery is missing.
+      // Idle workers may take a whole family, leaving room for a reversal.
+      const ahead = later.length && (next ? !prefetch && focused && next.rank > 1 : prefetch < 4)
+      const n = ahead ? later.shift() : wanted.shift()?.n
+      if (!n) return
+      if (n.asked || n.mesh) continue
+      n.asked = true
+      if ((n.ahead = !!ahead)) prefetch++
+      waiting++
+      issued++
+      ask({ level: n.level, x: n.x, z: n.z })
+    }
   }
+
+  // Only descend through *resident* families along the projected flight.
+  // Build speculative nodes for the chosen families after ranking, never
+  // for an entire second quadtree.
+  function foresee(n: Node, parentTime = 0) {
+    if (!predict || !n.mesh || !n.level) return
+    const at = predict(n, n.size * detail)
+    if (!Number.isFinite(at)) return
+    const rank = Math.max(at, parentTime)
+    plan.push({ n, rank })
+    for (let k = 0; k < 4; k++) {
+      const child = nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))
+      if (child?.mesh) foresee(child, rank)
+    }
+  }
+
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
+    active++
+    if (n.ahead) {
+      n.ahead = false
+      prefetch--
+    }
     const range = distance(n, eye) / n.size
     if (n.level > 0 && range < detail) {
       const at = out.length
+      // The child and all three siblings must arrive together. Keep the
+      // coarser chain ahead of them and protect a ship behind the camera.
+      const ship =
+        Math.floor(-root.position.x / n.size) === n.x && Math.floor(-root.position.z / n.size) === n.z
+      const group = Math.max(rank, ship ? range : priority(n, eye, range, lastGaze))
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
-        // Each missing node enters the queue just once, in its own
-        // visit. Two requests left a stale mesh drawn under its successor.
-        whole = visit(child, eye, out, range) && whole
+        whole = visit(child, eye, out, group) && whole
       }
       if (whole) return true
       // Until all four quarters are here the coarse tile stays.
       out.length = at
-    }
+    } else foresee(n)
     if (!n.mesh) {
-      want(n, rank)
+      demand++
+      if (!n.asked) wanted.push({ n, rank })
       return false
     }
     out.push(n)
     return true
   }
 
-  /** Collect what a later place will need below a node. */
-  function foresee(n: Node, eye: Vector3, seconds: number) {
-    if (!n.asked && !n.mesh) later.push({ n, rank: seconds })
-    if (n.level > 0 && distance(n, eye) < detail * n.size)
-      for (let k = 0; k < 4; k++) foresee(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, seconds)
-  }
-
-  /** `eye` in site metres, `velocity` in metres per second. */
-  function update(eye: Vector3, velocity?: Vector3) {
-    if (!stale && !waiting && Vector3.DistanceSquared(eye, last) < 9) return
+  /** `eye` in site metres, `velocity` in site metres per second. */
+  function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
+    if (disposed) return
+    if (!gaze) {
+      scene.activeCamera?.getDirectionToRef(forward, direction)
+      gaze = direction
+    }
+    if (
+      !stale &&
+      Vector3.DistanceSquared(eye, last) < 9 &&
+      Vector3.DistanceSquared(velocity, course) < 1 &&
+      (!wanted.length || Vector3.DistanceSquared(gaze, lastGaze) < 0.02)
+    )
+      return
+    lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
+    course.copyFrom(velocity)
     frame++
-    wanted.length = 0
+    issued = waiting
+    demand = active = 0
+    wanted.length = plan.length = later.length = 0
+    predict = approach(eye, velocity, ground(eye.x, eye.z))
     const out: Node[] = []
-    for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) visit(node(top, x, z), eye, out)
+    covered = true
+    for (let z = -1; z < 1; z++)
+      for (let x = -1; x < 1; x++) covered = visit(node(top, x, z), eye, out) && covered
+    // The orbital backdrop must never be replaced by a partial world.
+    if (!covered) out.length = 0
+    focused = out.some(
+      (n) =>
+        Math.floor(eye.x / n.size) === n.x &&
+        Math.floor(eye.z / n.size) === n.z &&
+        (n.level === 0 || distance(n, eye) >= detail * n.size),
+    )
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
     if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
     shown = next
-    // First cover the planet, then descend into the nearest blocks.
-    wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
-    // The way ahead comes after all of that, and soonest first.
-    later.length = 0
-    const speed = velocity?.length() ?? 0
-    if (velocity && speed > 5 && wanted.length < flying)
-      for (const seconds of ahead) {
-        velocity.scaleToRef(Math.min(seconds, reach / speed), place).addInPlace(eye)
-        // A ship on its way down slows before the ground.
-        place.y = Math.max(place.y, Math.min(eye.y, ground(place.x, place.z) + 30))
-        for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) foresee(node(top, x, z), place, seconds)
+
+    wanted.sort(order)
+    plan.sort(order)
+    const limit = Math.min(plan.length, Math.floor(Math.min(reserve, keep - active - waiting) / 4))
+    for (let i = 0; i < limit; i++) {
+      const { n } = plan[i]
+      for (let k = 0; k < 4; k++) {
+        const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
+        if (!child.mesh && !child.asked) later.push(child)
       }
-    later.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
-    for (const { n } of [...wanted, ...later]) {
-      if (waiting >= flying) break
-      if (n.asked || n.mesh) continue
-      n.asked = true
-      waiting++
-      ask({ level: n.level, x: n.x, z: n.z })
     }
-    stale = wanted.length + later.length > 0
-    if (nodes.size > keep) {
-      const old = [...nodes.values()].filter((n) => n.used < frame && n.mesh && !shown.has(n))
+    stale = false
+    dispatch()
+    // Old empty requests must never evict a finished tile.
+    if (nodes.size > keep / 2)
+      for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
+    if (nodes.size > keep || gpuBytes > budget) {
+      const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
       old.sort((a, b) => a.used - b.used)
-      for (const n of old.slice(0, nodes.size - keep)) drop(n)
+      for (const n of old) {
+        if (nodes.size <= keep && gpuBytes <= budget) break
+        drop(n)
+      }
     }
   }
 
@@ -289,7 +411,7 @@ export function createTiles(
     for (let level = 0; level <= top; level++) {
       const size = quads * cell * 2 ** level
       const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
-      if (n?.mesh) return n.low
+      if (n?.heights) return within(n, n.heights, x, z)
     }
     return 0
   }
@@ -320,7 +442,9 @@ export function createTiles(
     return within(n, n.heights, x, z)
   }
   /** Pass on the contact heights of every finest tile that is here. */
-  function settled(use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void) {
+  function settled(
+    use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void,
+  ) {
     const size = quads * cell
     for (const n of nodes.values())
       if (n.level === 0 && n.heights) {
@@ -328,6 +452,22 @@ export function createTiles(
         use(n.x * size, n.z * size, size, (x, z) => within(n, heights, x, z))
       }
   }
+  // Babylon restores raw CPU indices itself. For setIndexBuffer it rebuilds
+  // an empty placeholder, so replace it with one shared grid on restoration.
+  const restored = engine.onContextRestoredObservable.add(() => {
+    const lost = index
+    index = engine.createIndexBuffer(indices)
+    for (const n of nodes.values()) {
+      ledger?.release(n)
+      const shape = n.mesh?.geometry
+      if (!shape || shape.getIndices()?.length) continue
+      const placeholder = shape.getIndexBuffer()
+      if (placeholder && placeholder !== lost) engine._releaseBuffer(placeholder)
+      index.references++
+      shape.setIndexBuffer(index, corners, indices.length, false)
+    }
+    ledger?.show([...shown] as Drawn[])
+  })
   return {
     update,
     receive,
@@ -344,14 +484,33 @@ export function createTiles(
       }
     },
     get stats() {
-      return { shown: shown.size, kept: nodes.size, waiting, wanted: wanted.length, stale }
+      return {
+        shown: shown.size,
+        kept: nodes.size,
+        gpuBytes,
+        waiting,
+        wanted: wanted.length,
+        stale: stale || wanted.length > 0 || later.length > 0,
+        prefetch,
+        covered,
+        focused,
+        settled: covered && !demand,
+      }
     },
     get complete() {
-      return !stale && !waiting
+      return !stale && !waiting && !wanted.length && !later.length
     },
     dispose() {
+      if (disposed) return
+      disposed = true
+      restored.remove()
       for (const n of [...nodes.values()]) drop(n)
+      shown.clear()
+      wanted.length = plan.length = later.length = 0
+      covered = focused = false
+      waiting = prefetch = 0
       engine._releaseBuffer(index)
+      gpuBytes = 0
     },
   }
 }

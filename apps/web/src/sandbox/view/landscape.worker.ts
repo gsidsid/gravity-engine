@@ -133,11 +133,11 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
-      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
-      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid,data.earth,data.state].map(a=>a.buffer as ArrayBuffer),name)
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[...new Set(arrays(data))],name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
       await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)

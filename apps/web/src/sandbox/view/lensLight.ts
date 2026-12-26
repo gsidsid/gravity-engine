@@ -13,7 +13,7 @@ import { installIllumination } from '../illumination/index.ts'
 import { exhaustUniforms, propulsionFor } from '../optics/propulsion'
 import { airFor, type Medium } from './weather'
 import { fixedPlacements } from '../optics/placements'
-import { frameBudget, readQuality } from '../optics/budget'
+import { frameBudget } from '../optics/budget'
 import { temporalHistory } from '../optics/history'
 import { frameTargets } from '../optics/targets'
 import { gather, transport } from '../optics/transport'
@@ -43,8 +43,7 @@ for(const [name,source] of Object.entries(shaders)) Effect.ShadersStore['gravity
 export function lensLight(scene:Scene,camera:Camera) {
   const engine=scene.getEngine(), format=sceneFormat(scene)
   const canvas=engine.getRenderingCanvas()
-  const quality=readQuality(typeof location==='undefined'?'':location.search)
-  const budget=frameBudget(quality)
+  const budget=frameBudget()
   const targets=frameTargets(engine,format,budget.size)
   const view:Viewport={size:budget.size,targets,transfer:false}
   viewports.set(scene,view)
@@ -210,7 +209,7 @@ export function lensLight(scene:Scene,camera:Camera) {
       const changed=budget.update(w,h,engine.getDeltaTime(),surface)
       const {width,height}=budget.size
       view.history=surface?advanced?.history:undefined
-      view.transfer=!!(view.history && extractor && quality!=='native')
+      view.transfer=!!(view.history && extractor)
       const incident=view.transfer?budget.light:budget.size
       incidence.width=incident.width
       incidence.height=incident.height
@@ -218,7 +217,6 @@ export function lensLight(scene:Scene,camera:Camera) {
       attach(surface?next:basic)
       targets.prepare(current,extractor)
       if(canvas&&(changed||output!==current.length)){
-        canvas.dataset.quality=quality
         canvas.dataset.renderSize=width+'x'+height
         canvas.dataset.optics=surface?'temporal':'direct'
       }
@@ -236,7 +234,6 @@ export function lensLight(scene:Scene,camera:Camera) {
       ridges.dispose()
       illumination.dispose()
       if(canvas){
-        delete canvas.dataset.quality
         delete canvas.dataset.renderSize
         delete canvas.dataset.optics
       }

@@ -1,120 +1,208 @@
-import type {Scene} from '@babylonjs/core/scene'
-import {substancesReady} from '../light/substance'
-import {advance,type Slices} from './slices'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { Scene } from '@babylonjs/core/scene'
+import { substancesReady } from '../light/substance'
+import { advance, wait, type Slices } from './slices'
 
-/** Seconds over which new scenery takes shape. */
-const fade=.6
-/** Milliseconds of building between two frames. Where a frame takes longer
- * than that to draw, building takes as long as drawing. */
-const spare=32,most=250
-/** The same while the ground is on its way, which must not wait for long. */
-const early=60
-/** Seconds to wait for the last shaders and textures. */
-const patience=30
+/** Milliseconds of main-thread work after a frame. A slow draw must never
+ * entitle the builder to a longer turn. The last indivisible piece can overrun. */
+const visible = 8,
+  loading = 16,
+  firstPicture = 2
 
-/** One part of the scenery. Parts are built and shown one after another. While
- * one waits for its shaders or tries itself out, the next ones are built. */
-export type Part={
- /** Whether what this part stands on is here. Must also ask for an earlier part
-  * to be on screen, if building this one needs that. */
- when?:()=>boolean
- work:()=>Slices<void>
- /** Does one piece in each frame, when all of the part can be drawn. */
- trial?:()=>Slices<void>
- /** Without this, the part appears with a later one. */
- show?:()=>void
- /** Without the fade, for a change too small to be seen as one. */
- fades?:false
+/** One part of the scenery. Parts are built and shown in order. While one
+ * waits for its shaders or tries itself out, later ones can be built. */
+export type Part = {
+  /** Must also ask for an earlier part to be on screen if building needs that. */
+  when?: () => boolean
+  work: () => Slices<void>
+  /** Queried once the ground is in place, to include tiles arriving during
+   * construction. By default use meshes made while building this group. */
+  meshes?: () => readonly AbstractMesh[]
+  /** Tries one piece in each frame, when all of the part can be drawn. */
+  trial?: () => Slices<void>
+  /** Without this, the part appears with a later one. */
+  show?: () => void
 }
-/** Whether all that is enabled can be drawn. What is still built out of sight
- * doesn't count, unlike in `scene.isReady`. */
-export function drawable(scene:Scene){
- let all=!scene.getWaitingItemsCount()
- for(const mesh of scene.meshes)if(mesh.isEnabled()&&mesh.isVisible&&mesh.subMeshes?.length&&!mesh.isReady(true))all=false
- return all
+
+/** What is still built out of sight doesn't count, unlike in scene.isReady.
+ * Ask every visible mesh so shader compilations can proceed in parallel. */
+export function drawable(scene: Scene) {
+  let all = !scene.getWaitingItemsCount()
+  for (const mesh of scene.meshes)
+    if (mesh.isEnabled() && mesh.isVisible && mesh.subMeshes?.length && !mesh.isReady(true)) all = false
+  return all
 }
-/** Whether all meshes made before a moment can be drawn. Asking also starts
- * their shaders. */
-function readyBefore(scene:Scene,mark:number){
- const all=scene.meshes
- scene.meshes=all.filter(mesh=>mesh.uniqueId<mark)
- try{return scene.isReady()}finally{scene.meshes=all}
+
+const ready = (mesh: AbstractMesh) => mesh.isDisposed() || !mesh.subMeshes?.length || mesh.isReady(true)
+
+/** Start every shader, then poll only those still compiling. A successful
+ * sweep must cover the entire finished part, never an in-progress build. */
+function* check(scene: Scene, snapshot: () => readonly AbstractMesh[]): Slices<void> {
+  const meshes = snapshot()
+  // Walking a large settlement subtree counts against this same turn.
+  yield
+  let pending = meshes
+  for (;;) {
+    const missing: AbstractMesh[] = []
+    for (let i = 0; i < pending.length; i++) {
+      if (i) yield
+      const mesh = pending[i]
+      if (ready(mesh)) continue
+      // A terminal compile error must reach the caller rather than strand the
+      // loading screen or force a partial reveal on an arbitrary timeout.
+      for (const sub of mesh.subMeshes) {
+        const effect = sub.effect ?? mesh.material?.getEffect()
+        if (effect?.allFallbacksProcessed() && effect.getCompilationError())
+          throw Error(mesh.name + ': ' + effect.getCompilationError())
+      }
+      missing.push(mesh)
+    }
+    if (missing.length) {
+      pending = missing
+      yield wait
+    } else {
+      if (pending === meshes && substancesReady(scene)) {
+        // Leave the handoff for the next frame if the last probe overran.
+        yield
+        return
+      }
+      while (!substancesReady(scene)) yield wait
+      pending = meshes
+      yield
+    }
+  }
 }
-/** Add scenery to a view that is already on screen, out of sight and a few
- * pieces after each frame. Building starts at once, while the ground is still
- * on its way, and pauses for the loading screen to lift. While `veiled`, that
- * screen stays, and building may take as long as it needs. When all of a part
- * can be drawn it is shown, and the picture before it fades away on top. */
-export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
- const canvas=scene.getEngine().getRenderingCanvas()
- /** With `mark`, all of the part is built, from meshes numbered below that. */
- const coming=parts.map(part=>({part,work:undefined as Slices<void>|undefined,mark:0}))
- let still:HTMLCanvasElement|undefined,stopped=false,trying:Slices<void>|undefined,
-   rested=performance.now(),waited=rested,warmed=0,stood=false,ready=false
- function unveil(show:()=>void,fades:boolean){
-   // A drawing buffer can only be read in the task that drew it.
-   if(fades&&canvas!.parentElement&&canvas!.width){
-     still?.remove()
-     const before=still=document.createElement('canvas')
-     before.width=canvas!.width;before.height=canvas!.height
-     before.getContext('2d')!.drawImage(canvas!,0,0)
-     before.setAttribute('aria-hidden','true')
-     Object.assign(before.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'})
-     canvas!.after(before)
-     scene.onAfterRenderObservable.addOnce(()=>{
-       if(stopped)return
-       const ease=before.animate([{opacity:1},{opacity:0}],{duration:1000*fade,easing:'ease-in-out',fill:'forwards'})
-       ease.onfinish=()=>before.remove()
-     })
-   }
-   show()
- }
- const after=scene.onAfterRenderObservable.add(()=>{
-   try{
-     const seen=canvas?.dataset.state==='ready',stands=standing()
-     // Let the loading screen lift first.
-     if(stands&&!seen&&!veiled())return
-     // Shaders and textures get their time once the ground is there.
-     if(stands&&!stood){stood=true;waited=performance.now()}
-     if(!coming.length){scene.onAfterRenderObservable.remove(after);return}
-     // The first that isn't built. One without `show` counts as done when it has
-     // run, so it must not run ahead of those that still wait.
-     const next=coming.find(c=>!c.mark)
-     if(next&&(next===coming[0]||next.part.show)&&(next.work||!next.part.when||next.part.when())){
-       next.work??=next.part.work()
-       const drawing=performance.now()-rested
-       if(advance(next.work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)){
-         next.mark=scene.getUniqueId()
-         if(next===coming[0])waited=performance.now()
-       }
-     }
-     rested=performance.now()
-     const {part,mark}=coming[0]
-     if(part.show){
-       if(!stands)return
-       // Asking what is ready also starts the shaders of the newest pieces. Those
-       // of the ground come first, and those of later parts last.
-       // Going through all meshes takes a while, so not with every piece.
-       if(!trying&&performance.now()>=warmed){
-         ready=readyBefore(scene,mark||Infinity)&&substancesReady(scene)
-         if(ready&&coming.length>1)scene.isReady()
-         warmed=performance.now()+135
-       }
-       // One that never comes must not hide the rest for good.
-       if(!mark||!ready&&performance.now()-waited<1000*patience)return
-       // Nobody sees a long frame behind the loading screen.
-       if(seen&&part.trial){
-         trying??=part.trial()
-         if(!trying.next().done)return
-       }
-       unveil(part.show,seen&&part.fades!==false)
-     }else if(!mark)return
-     coming.shift()
-     trying=undefined
-     ready=false
-     warmed=0
-     waited=performance.now()
-   }catch(e){scene.onAfterRenderObservable.remove(after);fail(e)}
- })
- return ()=>{stopped=true;trying?.return();scene.onAfterRenderObservable.remove(after);still?.remove()}
+
+type Stage = { part: Part; snapshot?: () => readonly AbstractMesh[] }
+
+/** Keep drawing the live view, including its stand-ins, until the complete
+ * replacement can take over between frames. No readback or frozen overlay. */
+export function reveal(
+  scene: Scene,
+  standing: () => boolean,
+  veiled: () => boolean,
+  parts: Part[],
+  fail: (e: unknown) => void,
+) {
+  const engine = scene.getEngine(),
+    canvas = engine.getRenderingCanvas()
+  const coming: Stage[] = parts.map((part) => ({ part }))
+  let stopped = false,
+    tried = false,
+    start: number | undefined,
+    warm = scene.meshes.length
+  let work: Slices<void> | undefined,
+    checking: Slices<void> | undefined,
+    trying: Slices<void> | undefined
+
+  function reset() {
+    trying?.return()
+    trying = checking = undefined
+    tried = false
+  }
+  function stop() {
+    if (stopped) return
+    stopped = true
+    scene.onAfterRenderObservable.remove(after)
+    scene.onDisposeObservable.remove(dispose)
+    engine.onContextLostObservable.remove(lost)
+    try {
+      reset()
+    } finally {
+      work?.return()
+      coming.length = 0
+    }
+  }
+
+  /** A trial holds temporary visibility changes for exactly one rendered
+   * frame. Restore them first, even if there is no building time left. */
+  function present(seen: boolean, until: number) {
+    const head = coming[0]
+    if (!head?.snapshot) return
+    if (trying) {
+      if (!trying.next().done) return
+      trying = undefined
+      tried = true
+    }
+    const left = until - performance.now()
+    if (left <= 0) return
+    checking ??= check(scene, head.snapshot)
+    if (!advance(checking, left) || stopped) return
+    checking = undefined
+    if (seen && !tried && head.part.trial) {
+      trying = head.part.trial()
+      if (!trying.next().done) return
+      trying = undefined
+    }
+    head.part.show!()
+    coming.shift()
+    tried = false
+  }
+
+  /** Start shaders on newly appended meshes while their builders are still
+   * working. Removals can reorder this list, so these hints never decide when
+   * to show anything. Only the finished snapshot above gets that vote. */
+  function prepare(until: number) {
+    warm = Math.min(warm, scene.meshes.length)
+    while (warm < scene.meshes.length && performance.now() < until) {
+      const mesh = scene.meshes[warm++]
+      if (mesh.material) ready(mesh)
+    }
+  }
+
+  function build(until: number, presenting: boolean) {
+    while (!stopped && performance.now() < until) {
+      const next = coming.find((stage) => !stage.snapshot)
+      if (!next) return
+      const { part } = next
+      // A final marker (such as "whole") must never run ahead of a reveal.
+      if (!part.show && next !== coming[0]) return
+      if (!work && part.when && !part.when()) return
+      const since = (start ??= scene.getUniqueId())
+      work ??= part.work()
+      // A worker wait must last until at least the next frame.
+      if (!advance(work, until - performance.now()) || stopped) return
+      work = undefined
+      if (!part.show) {
+        coming.shift()
+        continue
+      }
+      if (part.meshes) {
+        const meshes = part.meshes
+        next.snapshot = () => meshes().slice()
+      } else {
+        // Capture before the next builder starts. No swapping scene.meshes,
+        // even temporarily, and no references to future uploads.
+        const meshes = scene.meshes.filter((mesh) => mesh.uniqueId > since)
+        next.snapshot = () => meshes
+      }
+      start = undefined
+      if (presenting && next === coming[0]) warm = scene.meshes.length
+    }
+  }
+
+  const lost = engine.onContextLostObservable.add(reset)
+  const dispose = scene.onDisposeObservable.add(stop)
+  const after = scene.onAfterRenderObservable.add(() => {
+    if (stopped) return
+    try {
+      const stands = standing(),
+        seen = !canvas || canvas.dataset.state === 'ready'
+      // Let the first visible picture through before a trial or handoff.
+      const lifting = !seen && stands && !veiled()
+      const budget = seen ? visible : lifting ? firstPicture : loading
+      const startFrame = performance.now()
+      if (stands && !lifting) present(seen, startFrame + budget / 2)
+      else reset()
+      if (!stopped && coming.length) {
+        prepare(startFrame + budget / 2)
+        build(startFrame + budget, stands && !lifting)
+      }
+      if (!coming.length) stop()
+    } catch (e) {
+      stop()
+      fail(e)
+    }
+  })
+  return stop
 }

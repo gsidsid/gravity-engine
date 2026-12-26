@@ -72,11 +72,9 @@ function thaws(climate: Float32Array) {
   for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
   return false
 }
-/** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
- * shared tussocks, to compare pictures and frame times. */
+/** Whether grass and litter grow blade by blade here. */
 export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
-  const ask = new URLSearchParams(location.search)
-  if (!thaws(climate) || ask.has('shared') || ask.get('lawn') === 'old') return false
+  if (!thaws(climate)) return false
   // Forward lighting has no cover chart for the ground of dry sites.
   if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
   // At most seven vertex samplers for the lawn, and eight fragment plus
@@ -145,9 +143,8 @@ export function* stands(
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
-  // `?shared` keeps the shared shapes, to compare pictures and frame times.
   const lively = !!pipelineOf(scene) && atlasSize > 1,
-    hire = lively && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
+    hire = lively ? gardener() : undefined
   const album = lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),

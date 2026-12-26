@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { goTo, RADIUS, spin } from '../simulation/body.ts'
+import { add, cross, scale } from '../simulation/frames.ts'
+import { directionOn, offsetOn, vectorOn } from '../simulation/stations.ts'
+import { approach, canReplace, chartVelocity, nextSurvey, priority } from './prediction.ts'
+
+test('both the current chart and its successor follow ground travel, including at the pole', () => {
+  try {
+    for (const globe of [true, undefined]) {
+      goTo({ globe })
+      for (const home of [undefined, [89995000, -98000000]]) {
+        const next = home ? [89995000, 72000000] : [0, 500000]
+        const time_s = 9803.2,
+          c = Math.cos(spin * time_s),
+          s = Math.sin(spin * time_s)
+        const turn = ([x, y, z]) => [c * x - s * y, c * y + s * x, z]
+        const position_m = turn(scale(directionOn(home, 8950, 815), RADIUS + 3150))
+        const still = cross([0, 0, spin], position_m)
+        const state = { time_s, position_m, velocity_m_s: still, fuel_kg: 0 }
+        for (const place of [home, next]) {
+          assert.ok(chartVelocity(place, state).every((v) => Math.abs(v) < 1e-9))
+        }
+        state.velocity_m_s = add(still, turn(vectorOn(home, [700, -350, 116])))
+        // Independently sample the actual chart on either side of this instant.
+        function sample(place, dt) {
+          const p = add(position_m, scale(state.velocity_m_s, dt))
+          const [x, z] = offsetOn(place, { position_m: p, time_s: time_s + dt })
+          return [x, Math.hypot(...p), z]
+        }
+        for (const place of [home, next]) {
+          const dt = 0.001,
+            before = sample(place, -dt),
+            after = sample(place, dt)
+          const measured = after.map((v, i) => (v - before[i]) / (2 * dt))
+          for (const [i, v] of chartVelocity(place, state).entries()) {
+            assert.ok(Math.abs(measured[i] - v) < 0.00001)
+          }
+        }
+      }
+    }
+  } finally {
+    goTo()
+  }
+})
+
+test('camera turns reverse the priority of distant siblings but keep the family at the eye first', () => {
+  const eye = { x: 500, y: 600, z: 500 }
+  const east = { x: 1, y: 0, z: 0 },
+    west = { x: -1, y: 0, z: 0 }
+  const at = (x, gaze) => priority({ x, z: 0, size: 1000 }, eye, 0.6, gaze)
+  assert.ok(at(-1, east) > at(1, east))
+  assert.ok(at(-1, west) < at(1, west))
+  for (const gaze of [east, west, undefined]) assert.equal(at(0, gaze), 0.6)
+  assert.equal(at(1, { x: 0, y: -1, z: 0 }), at(-1, undefined))
+})
+
+test('look ahead continuously across high-speed passes, stop at a finite distance and react to reversal', () => {
+  const eye = { x: 0, y: 40, z: 0 }
+  const along = (x) => approach(eye, { x, y: 0, z: 0 })
+  assert.equal(along(0), undefined)
+  assert.equal(along(Infinity), undefined)
+  const square = (x) => ({ x, z: 0, size: 500, low: 30, high: 80 })
+  const ahead = along(5000)
+  // In and out again before even the first old 2 s sample.
+  assert.equal(ahead(square(3), 250), 0.25)
+  assert.equal(ahead(square(-3), 250), Infinity)
+  assert.equal(along(-5000)(square(3), 250), Infinity)
+  assert.equal(along(-5000)(square(-3), 250), 0.15)
+  assert.equal(ahead(square(25), 250), Infinity)
+  assert.equal(along(50)(square(3), 250), Infinity)
+  assert.equal(ahead({ ...square(3), z: 1 }, 250), Infinity)
+})
+
+test('a descent requests terrain under the approach and stops at the projected landing', () => {
+  const block = { x: 0, z: 0, size: 512, low: 1800, high: 2000 }
+  const eye = { x: 120, y: 6000, z: 120 }
+  const rate = (x, y) => approach(eye, { x, y, z: 0 }, 2000)
+  assert.equal(rate(0, -400)(block, 600), 8.5)
+  assert.equal(rate(0, 400)(block, 600), Infinity)
+  assert.equal(rate(400, -400)({ ...block, x: 8 }, 600) < 10, true)
+  assert.equal(rate(400, -400)({ ...block, x: 12, low: -1000, high: -100 }, 600), Infinity)
+})
+
+test('a swept block crossing is never scheduled later than the sampled point of entry', () => {
+  let hits = 0
+  for (let i = 1; i <= 50; i++) {
+    const eye = { x: -800, y: 4500, z: 130 }
+    const v = { x: 550 * Math.sin(i), y: -325, z: 550 * Math.cos(i) }
+    const when = approach(eye, v)
+    for (let x = -6; x <= 6; x++)
+      for (let z = -6; z <= 6; z++) {
+        const block = { x, z, size: 1024, low: 200, high: 1800 }
+        const radius = 1.9 * block.size
+        const predicted = when(block, radius)
+        for (let t = 0; t < 13.5; t += 0.25) {
+          const gap = (q, lo, hi) => Math.max(lo - q, q - hi, 0)
+          const d = Math.hypot(
+            gap(eye.x + t * v.x, x * 1024, (x + 1) * 1024),
+            gap(eye.y + t * v.y, 200, 1800),
+            gap(eye.z + t * v.z, z * 1024, (z + 1) * 1024),
+          )
+          if (d > radius) continue
+          assert.ok(predicted <= t + 1e-6)
+          hits++
+          break
+        }
+      }
+  }
+  assert.ok(hits > 1000)
+})
+
+test('handoff requires full coverage and sharp ground here, including over a different landscape', () => {
+  const old = { shown: 320, covered: true, focused: true, settled: true }
+  assert.equal(canReplace(undefined, old), false)
+  assert.equal(canReplace({ ...old, covered: false }, old), false)
+  assert.equal(canReplace({ ...old, focused: false, shown: 500 }, old), false)
+  assert.equal(canReplace({ ...old, shown: 180, settled: false }, old), false)
+  assert.ok(canReplace({ ...old, shown: 300, settled: false }, old))
+  assert.ok(canReplace({ ...old, shown: 180 }, old))
+})
+
+test('fast chart changes get a bounded lead and catch-up does not request a duplicate survey', () => {
+  const middle = [0, 0]
+  assert.equal(nextSurvey(middle, 500, 0, [125, 0, 0], false), undefined)
+  const at = nextSurvey(middle, 2100, 0, [1250, -20, 0], true)
+  assert.ok(at[0] > 5000 && at[0] < 5200 && at[1] === 0)
+  assert.equal(nextSurvey(at, 2100, 0, [1250, 0, 0], false), undefined)
+  assert.ok(nextSurvey(at, 2100, 0, [-1250, 0, 0], false)[0] < 0)
+  assert.deepEqual(nextSurvey(middle, 20000, 0, [850, 0, 0], true), [20480, 0])
+})

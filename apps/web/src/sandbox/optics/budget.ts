@@ -1,23 +1,17 @@
-export type Quality = 'auto' | 'native' | 'performance'
-export function readQuality(query: string): Quality {
-  const quality = new URLSearchParams(query).get('quality')
-  return quality === 'native' || quality === 'performance' ? quality : 'auto'
-}
-
 type Size = { width: number; height: number }
 
 // Limit the number of distinct allocations. The final display, picking,
 // overlays and camera aspect always use the original canvas rectangle.
 const levels = [455000, 590000, 760000, 980000, 1270000, 1650000, 2150000, 2800000, Infinity]
 
-export function frameBudget(quality: Quality) {
+export function frameBudget() {
   const size = { width: 1, height: 1 }
   const light = { width: 1, height: 1 }
   const half = { width: 1, height: 1 }
   const quarter = { width: 1, height: 1 }
   const eighth = { width: 1, height: 1 }
   const window: number[] = []
-  let level = quality === 'performance' ? 1 : 3
+  let level = 3
   let stable = 0
   let last = 0
   let previous = 0
@@ -75,20 +69,19 @@ export function frameBudget(quality: Quality) {
     output.height = Math.max(1, Math.round(size.height * ratio))
   }
 
-  function update(w: number, h: number, ms: number, dynamic: boolean) {
+  function update(w: number, h: number, ms: number, dynamic: boolean, stable = true) {
     const width = Math.max(1, Math.floor(w)), height = Math.max(1, Math.floor(h))
     const area = width * height
     const min = levels.findIndex((n) => n >= area * .20)
-    const max = Math.max(min, levels.findIndex((n) =>
-      n >= Math.min(area, quality === 'performance' ? 760000 : Infinity)))
-    const demand = dynamic && quality !== 'native'
+    const max = Math.max(min, levels.findIndex((n) => n >= area))
+    const demand = dynamic
     if (last !== width || previous !== height) {
       last = width
       previous = height
       reset()
     }
     level = Math.max(min, Math.min(max, level))
-    if (demand) feedback(ms, min, max)
+    if (demand && stable) feedback(ms, min, max)
     else reset()
     // Avoid a nearly 1:1 resample for a negligible (< 2%) saving.
     const scale = demand && levels[level] < .98 * area ? Math.sqrt(levels[level] / area) : 1
@@ -97,7 +90,7 @@ export function frameBudget(quality: Quality) {
     if (x === size.width && y === size.height) return false
     size.width = x
     size.height = y
-    down(light, quality === 'native' ? .667 : .5)
+    down(light, .5)
     down(half, .5)
     down(quarter, .25)
     down(eighth, .125)

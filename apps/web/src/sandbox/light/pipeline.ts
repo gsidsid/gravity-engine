@@ -1,3 +1,4 @@
+import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
@@ -21,12 +22,10 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
   filmShader,
-  gatherShader,
   growShader,
   resolveShader,
   shadeShader,
   shrinkShader,
-  smoothShader,
   traceShader,
 } from './passes'
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
@@ -47,17 +46,6 @@ import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
 import { COARSE, Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
 
-export type Quality = {
-  /** Largest number of pixels the scene is drawn with before upsampling. */
-  pixels: number
-  /** Wavelet levels over the traced light. */
-  levels: number
-}
-export const qualities: Record<string, Quality> = {
-  high: { pixels: 2_300_000, levels: 4 },
-  balanced: { pixels: 650_000, levels: 4 },
-  fast: { pixels: 420_000, levels: 3 },
-}
 /** A volume drawn over the shaded frame, such as valley haze. */
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
@@ -120,15 +108,11 @@ export class Pipeline {
   private readonly fogTint = new Color3()
   /** How far the eye may open for a dark view, 0 to 1. */
   private open = 0
-  tracing = true
-  /** Plants and stones darken what they stand on. */
-  grounded = true
-  /** Draw what hides other things first and the sky last. */
-  ordered = true
-  /** Trace bounce light less often where it has settled. */
-  sparing = true
-  /** Read sunlight from the map where it is certain. */
-  mapping = true
+  private readonly budget = frameBudget()
+  private readonly phase = [0, 0]
+  private projected = 0
+  /** Await a complete lighting pass before exposing the first frame. */
+  get presented() { return this.projected > 0 }
   /** Development: draw one stage this many extra times to learn its cost. */
   extra: { stage: string; times: number } = { stage: '', times: 0 }
   readonly frame: LightFrame
@@ -141,10 +125,9 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
-  private quality = qualities.balanced
   private targets?: ReturnType<Pipeline['allocate']>
   private count = 0
   /** Roof heights of the current site, renewed when its solids change. */
@@ -236,37 +219,25 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'deposit'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
       skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
       outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
       trace: stage(
-        'paths',
+        'Contact shadows and reflections',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
-        [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
-      ),
-      gather: stage(
-        'history',
-        gatherShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'frame', 'reset', 'moving'],
-        ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
-      ),
-      smooth: stage(
-        'wavelet',
-        smoothShader,
-        [...eye, 'full', 'stride', 'level'],
-        ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
+        [...eye, 'full', 'phase', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'shown', 'plan', 'sunMapped', 'kindled', 'hasSite', ...sunny],
+        [...main, 'web', 'sky', 'roof', 'sunMap'],
       ),
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
+        [...eye, 'full', 'phase', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...main, 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
         'supersampling',
@@ -290,15 +261,10 @@ export class Pipeline {
   /** Let a blended material fade where it meets a surface (see softEdge). */
   soften(material: Material) {
     const bound = material.onBindObservable.add(() => {
-      const guide = this.targets?.past[this.count & 1].textures![2]
+      const guide = this.targets?.paths.textures![1]
       if (guide) material.getEffect()?._bindTexture('surfaceGuide', guide)
     })
     return () => material.onBindObservable.remove(bound)
-  }
-
-  setQuality(name: string) {
-    this.quality = qualities[name] ?? qualities.balanced
-    this.free()
   }
 
   /** Learn the shape of the ship again after its parts changed. */
@@ -333,7 +299,7 @@ export class Pipeline {
         // The sky is a small sphere around the lens. Push it behind everything.
         const gl = this.engine._gl as WebGL2RenderingContext
         const before = mesh.onBeforeRenderObservable.add(() => {
-          if (this.drawing && this.ordered) gl.depthRange(1, 1)
+          if (this.drawing) gl.depthRange(1, 1)
         })
         const after = mesh.onAfterRenderObservable.add(() => gl.depthRange(0, 1))
         this.release.push(() => {
@@ -386,7 +352,7 @@ export class Pipeline {
     // Pieces of one material, such as the tiles of the ground, start with the
     // nearest. Hills behind hills then cost next to nothing.
     scene.setRenderingOrder(0, (a, b) =>
-      this.ordered ? this.turn(a) - this.turn(b) || painter(a, b) || this.near(a) - this.near(b) : painter(a, b),
+      this.turn(a) - this.turn(b) || painter(a, b) || this.near(a) - this.near(b),
     )
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
@@ -430,9 +396,17 @@ export class Pipeline {
       if (!lens) return
       // Its first beds come from the frame before.
       const tall = this.targets?.h ?? engine.getRenderHeight(true)
-      this.drifts.update(this.snow && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+      this.drifts.update(this.web.ready && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture()) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+    })
+    const restored = engine.onContextRestoredObservable.add(() => {
+      this.projected = 0
+      this.reset = true
+      this.roofed = -1
+      this.sunPlane = undefined
+      this.budget.reset()
     })
     this.release.push(() => {
+      restored.remove()
       begin.remove()
       end.remove()
       before.remove()
@@ -445,9 +419,8 @@ export class Pipeline {
 
   private allocate(width: number, height: number) {
     const { engine } = this
-    const scale = Math.min(1, Math.sqrt(this.quality.pixels / (width * height)))
-    const w = Math.max(16, Math.round((width * scale) / 2) * 2),
-      h = Math.max(16, Math.round((height * scale) / 2) * 2)
+    const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
+    const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
     const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, linear = false) =>
       engine.createMultipleRenderTarget(
         size,
@@ -502,9 +475,7 @@ export class Pipeline {
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       core: single('lamps', size),
       pool: single('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
-      paths: many('paths', half, [HALF, HALF, HALF]),
-      past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
-      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
+      paths: many('contact and reflection field', half, [HALF, HALF]),
       image: [0, 1].map(() => single('supersampled', { width, height })),
       glow,
       wide,
@@ -515,7 +486,7 @@ export class Pipeline {
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.paths, ...t.past, ...t.wave, ...t.image, ...t.glow, ...t.wide])
+    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.image, ...t.glow, ...t.wide])
       x.dispose()
     this.targets = undefined
     this.reset = true
@@ -525,13 +496,24 @@ export class Pipeline {
     const { engine, scene, frame, last } = this
     const width = engine.getRenderWidth(true),
       height = engine.getRenderHeight(true)
-    if (this.targets?.width !== width || this.targets.height !== height) {
+    const canvas = engine.getRenderingCanvas()
+    // Shader compilation, asset preparation and hidden tabs are not evidence
+    // that the GPU should draw fewer pixels. Measure sustained flight instead.
+    const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
+    const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
+    if (changed || this.targets?.width !== width || this.targets.height !== height) {
       this.free()
       this.targets = this.allocate(width, height)
+      if (canvas) {
+        canvas.dataset.renderSize = this.targets.w + 'x' + this.targets.h
+        canvas.dataset.optics = 'temporal'
+      }
     }
     const { w, h } = this.targets
     this.count++
     const step = 1 + (this.count % 32)
+    this.phase[0] = this.count & 1
+    this.phase[1] = (this.count ^ (this.count >> 1)) & 1
     this.jitter[0] = halton(step, 2) - 0.5
     this.jitter[1] = halton(step, 3) - 0.5
     const view = camera.getViewMatrix(),
@@ -858,69 +840,32 @@ export class Pipeline {
     this.lit = true
     const { engine, frame } = this
     const t = this.targets!
-    const now = this.count & 1,
-      flag = (v: boolean) => (v ? 1 : 0)
-    const sky = frame.sky
-    const enabled = this.tracing && this.web.ready && !!sky?.isReady()
+    const flag = (v: boolean) => (v ? 1 : 0)
+    const sky = frame.sky?.isReady() ? frame.sky : undefined
+    const skyMips = sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0
+    const enabled = this.web.ready
     this.rain()
     this.charts()
     let effect = this.bind('trace', t.paths)
     this.towardSun(effect)
-    effect.setFloat('sunMapped', flag(this.mapping && this.mapped))
+    effect.setFloat('sunMapped', flag(this.mapped))
     effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
     effect.setFloat4('plan', ...plan)
     effect._bindTexture('roof', this.roof?.texture ?? engine.emptyTexture)
     this.surfaces(effect)
     this.see(effect)
-    effect.setFloat('frame', this.count)
+    effect.setFloat2('phase', this.phase[0], this.phase[1])
+    effect.setFloat('hasSite', flag(!!frame.site && enabled))
+    effect.setFloat('shown', frame.shown)
     effect.setFloat4('roots', this.web.root, 0, this.web.moving, flag(enabled))
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
-    effect.setTexture('sky', sky?.isReady() ? sky : null)
-    if (!sky?.isReady()) effect._bindTexture('sky', engine.emptyCubeTexture)
-    effect.setFloat('skyMips', sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0)
+    effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
+    effect.setFloat('skyMips', skyMips)
     effect.setMatrix('toSite', this.toSite)
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
-    effect.setFloat('sunSpread', 0.0068)
-    effect.setFloat('sparing', flag(this.sparing && !this.reset))
     effect.setFloat('kindled', frame.kindled)
-    effect.setFloat('grounded', flag(this.grounded))
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
-    effect._bindTexture('guidePast', t.past[1 - now].textures![2])
     this.draw()
-
-    effect = this.bind('gather', t.past[now])
-    this.see(effect)
-    const bindAll = (names: string[], from: RenderTargetWrapper) =>
-      names.forEach((n, i) => effect._bindTexture(n, from.textures![i]))
-    bindAll(['bounceNow', 'mirrorNow', 'guideNow'], t.paths)
-    bindAll(['bouncePast', 'mirrorPast', 'guidePast'], t.past[1 - now])
-    effect._bindTexture('surfaceBase', this.skin(2))
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect.setFloat2('full', t.w, t.h)
-    effect.setFloat('frame', this.count)
-    effect.setFloat('reset', flag(this.reset))
-    effect.setFloat('moving', flag(this.moving))
-    this.draw()
-
-    let from = t.past[now]
-    for (let level = 0; level < this.quality.levels; level++) {
-      const to = t.wave[level & 1]
-      effect = this.bind('smooth', to)
-      this.see(effect)
-      bindAll(['bounceMap', 'mirrorMap'], from)
-      effect._bindTexture('guideMap', t.past[now].textures![2])
-      effect._bindTexture('countMap', t.past[now].textures![0])
-      effect._bindTexture('surfaceBase', this.skin(2))
-      effect.setFloat2('full', t.w, t.h)
-      effect.setFloat('stride', 1 << level)
-      effect.setFloat('level', level)
-      this.draw()
-      from = to
-    }
 
     // Light of every lamp on what stands around it, before the surfaces are shaded.
     const pooled = this.haze.active && this.haze.pools && !this.view
@@ -939,17 +884,18 @@ export class Pipeline {
     effect = this.bind('shade', t.lit)
     this.surfaces(effect)
     this.see(effect)
-    bindAll(['bounceMap', 'mirrorMap'], from)
-    effect._bindTexture('guideMap', t.past[now].textures![2])
+    effect.setFloat2('phase', this.phase[0], this.phase[1])
+    effect._bindTexture('mirrorMap', t.paths.textures![0])
+    effect._bindTexture('guideMap', t.paths.textures![1])
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setColor3('fogTint', withoutDust(this.scene.fogColor, this.fogTint))
-    effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
+    effect.setFloat('skyMips', skyMips)
     effect.setFloat('shown', frame.shown)
     effect.setFloat('pooled', flag(pooled))
     effect._bindTexture('pools', pooled ? t.pool.texture! : engine.emptyTexture)
     effect.setFloat('kindled', frame.kindled)
-    effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
+    effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)
     const { airborne: loft } = frame,
@@ -1098,6 +1044,7 @@ export class Pipeline {
     engine.setDepthWrite(true)
     this.scene.resetCachedMaterial()
     this.reset = false
+    this.projected++
   }
 
   /** Whatever falls or blows, over the finished frame and its own depth. */

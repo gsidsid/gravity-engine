@@ -112,8 +112,9 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  // The direct WebGL fallback has no depth-resolved aerosol pass.
  // Skip simulating and uploading a surface atlas it cannot consume.
  const caps=scene.getEngine().getCaps()
- const dust=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
-   caps.textureHalfFloatLinearFiltering ? createDust(scene,theme,region) : undefined
+ const jets=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
+   caps.textureHalfFloatLinearFiltering
+ const dust=!deferred && jets ? createDust(scene,theme,region) : undefined
  let [height,density,r,g,b]=phases[theme]
  let port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
  let basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
@@ -153,7 +154,6 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        theme==='marsh'&&!state.colours?.73+.27*state.precipitation:state.precipitation,state.cloud)
    }
  }
- const traced=!!light
  const disposeVeil=light?installAtmosphere(light,camera,volume,field,!!region.site && (theme==='badlands'||theme==='ice')):undefined
  let state:PlanetWeather
  return {
@@ -173,9 +173,9 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        if(active||basin?.isEnabled())propulsionFor(scene)?.observe(tick,power)
        dust?.update(tick,power,weather.seconds)
      }
-     field.followsJets=!!(tick && dust)
-     // Traced light has clouds of dust of its own, which follow the wind.
-     field.dust=!!(tick && !traced && dust?.active && (active || basin?.isEnabled()))
+     field.followsJets=!!(tick && jets)
+     // The lighting pass already handles wind-driven dust and fallout.
+     field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))
      // During service the table lifts the ship after the flight clock
      // stops. The port walls and the survey keep moving under the camera.
      const level=basin?.isEnabled()?-basin.position.y:altitude

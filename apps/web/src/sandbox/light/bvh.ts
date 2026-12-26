@@ -189,6 +189,22 @@ export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Sli
   return { nodes: nodes.subarray(0, count * 16), order, count }
 }
 
+/** Relocate a tree into the shared geometry texture. Each node's two spare
+ * alpha channels hold the upper words of its references. A single Float32
+ * cannot preserve the low count bits past texel 2^21 (32 MiB of geometry).
+ * Store integers, not reinterpreted NaN bit patterns, across GPU backends. */
+export function linkTree(tree: Tree, out: Float32Array, at: number, items: number, stride: number) {
+  out.set(tree.nodes, at * 4)
+  for (let i = 0; i < tree.count; i++) {
+    for (let k = at * 4 + i * 16 + 3, end = k + 8; k < end; k += 4) {
+      const v = out[k], code = -v - 1
+      const ref = v >= 0 ? at + v * NODE_TEXELS : -((items + (code >> 3) * stride) * 8 + (code & 7)) - 1
+      out[k] = ref & 65535
+      out[k + 8] = ref >> 16
+    }
+  }
+}
+
 /** Boxes around each triangle of an indexed mesh. */
 export function triangleBounds(position: ArrayLike<number>, index: ArrayLike<number>): Bounds {
   const out = new Float32Array((index.length / 3) * 6)
