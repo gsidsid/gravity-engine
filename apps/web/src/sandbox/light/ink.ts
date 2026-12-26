@@ -628,6 +628,13 @@ const face: Record<string, readonly [size: number, ...Stroke[]]> = {
       [1, 1],
     ],
   ],
+  '.': [
+    0.05,
+    [
+      [0, 0],
+      [0, 0.05],
+    ],
+  ],
   '•': [
     0.05,
     [
