@@ -207,17 +207,20 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    site.setEnabled(false)
    web?.hide(site)
    let hub:Built<typeof createPort>,skies:TransformNode
+   let belt:Built<typeof buildDistricts>
+   // The order matters. A port finds the roads of its surroundings in the scene
+   // and builds what stands along them, so the districts come first. Those roads
+   // lie on the finer ground under plants.
    return [{
-     // No survey is needed for this, so it needn't wait for one.
-     *work(){
-       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
-     },
-   },{
      when:()=>!!land,
+     *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
+   },{
+     when:()=>seated>=seat.heights.length,
      *work(){
+       land!.data.seat=seat
+       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
        const plan=town!
        hub.root.position.y=plan.base
-       const belt=yield* buildDistricts(scene,world,plan.districts,land!.data,site)
        yield
        streetscape=createStreetscape(scene,site,world,plan.districts,belt)
        yield
