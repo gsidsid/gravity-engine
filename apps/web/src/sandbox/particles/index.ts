@@ -266,7 +266,7 @@ function build(scene: Scene, ship: TransformNode) {
     }
     // The exhaust is water vapour. Near cold ground it turns to white steam.
     const power = jet === main ? s.throttle : Math.min(1, jet.thrust_n / 130000)
-    const cold = Math.min(1, Math.max(0, (291 - s.temperature_k) / 26)) + (below.wet ? 0.5 : 0)
+    const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20)) + (below.wet ? 0.5 : 0)
     if (h < 55 && !air.thin) {
       for (let n = due('steam', 15 * Math.min(1.2, cold) * power * share * (1 - h / 60)); n > 0; n--) {
         const a = wrap(rand()), r = between(5, 11) + h * 0.35
