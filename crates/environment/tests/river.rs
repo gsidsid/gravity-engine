@@ -117,6 +117,7 @@ impl World {
             grades: vec![],
             landform: Some(shape),
             weather: None,
+            roads: None,
         }
         .build()
         .unwrap()
