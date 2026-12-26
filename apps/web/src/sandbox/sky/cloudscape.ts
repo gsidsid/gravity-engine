@@ -121,10 +121,10 @@ export type CloudStyle = {
   /** How much of the sky they take, times what the weather says. */ cover: number
 }
 const styles = {
-  calm: { tall: 0.8, span: 0.6, bite: 0.55, water: 14, cover: 0.62 },
-  fair: { tall: 1.2, span: 0.6, bite: 0.48, water: 20, cover: 0.78 },
-  bold: { tall: 1.8, span: 0.7, bite: 0.42, water: 26, cover: 0.9 },
-  towering: { tall: 3, span: 0.9, bite: 0.4, water: 34, cover: 1 },
+  calm: { tall: 0.8, span: 0.32, bite: 0.55, water: 14, cover: 0.5 },
+  fair: { tall: 1.3, span: 0.46, bite: 0.48, water: 20, cover: 0.75 },
+  bold: { tall: 2, span: 0.66, bite: 0.42, water: 26, cover: 0.95 },
+  towering: { tall: 3.4, span: 0.9, bite: 0.4, water: 36, cover: 1.2 },
 } satisfies Record<string, CloudStyle>
 export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
