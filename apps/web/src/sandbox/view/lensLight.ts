@@ -10,6 +10,7 @@ import { installVisibility } from '../visibility/index.ts'
 import { installRidges } from '../ridges/index.ts'
 import { dustUniforms, dustSamplers } from '../entrainment/index.ts'
 import { installIllumination } from '../illumination/index.ts'
+import { exhaustUniforms, propulsionFor } from '../optics/propulsion'
 import { airFor, type Medium } from './weather'
 import { fixedPlacements } from '../optics/placements'
 import { frameBudget, readQuality } from '../optics/budget'
@@ -107,7 +108,7 @@ export function lensLight(scene:Scene,camera:Camera) {
     let field:PostProcess
     function volume(port:boolean){
       const pass=make(port?'Port atmosphere':'Air scattering','transport',incidence,
-        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift',...dustUniforms],
+        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift',...dustUniforms,...exhaustUniforms,'lamps','lampFrom','lampTo','lampColor'],
         ['bottom','bank','portFlux','sceneDepth','unlit',...dustSamplers,...(port?['portSun']:[])],port?'#define PORT_SHADOW':'')
       pass.onApplyObservable.add(effect=>{
         depth(effect)
@@ -197,7 +198,7 @@ export function lensLight(scene:Scene,camera:Camera) {
         return
       }
       const field=advanced?airFor(scene):undefined
-      air=field&&(field.amount>0||extractor||field.dust)?field:undefined
+      air=field&&(field.amount>0||extractor||field.dust||propulsionFor(scene)?.count)?field:undefined
       const light=air?.port&&air.amount>0?scene.getLightByName('Sun'):undefined
       const sun=light?.shadowEnabled?light.getShadowGenerator() as ShadowGenerator|undefined:undefined
       sunMap=sun?.usePercentageCloserFiltering&&sun.getShadowMap()?sun:undefined

@@ -1,3 +1,5 @@
+import { lampsGLSL } from '../light/lamps'
+import { refraction } from './refraction'
 import { dustShader } from '../entrainment/index.ts'
 
 // Integrate transmittance and in-scattered light at low resolution. Store
@@ -29,6 +31,8 @@ uniform highp sampler2DShadow portSun;
 uniform mat4 solar;
 #endif
 ${dustShader}
+${lampsGLSL}
+${refraction}
 float noise(vec2 p){
   return fract(52.982*fract(dot(p,vec2(.06711056,.00583715)))+sequence);
 }
@@ -137,6 +141,25 @@ void main(){
   float visible=occlusion*shade;
   vec3 n=mat3(cameraWorld)*normal;
   if(n.y>.965*length(n))indirect+=reflection(viewPoint,viewRay,range,jitter);
+  if(jetInfo.x>.5){
+    vec2 bend=exhaustBend(ray,range);
+    vec3 P=cameraWorld[3].xyz+range*ray;
+    if(dot(P,P)<62.*62. || dot(bend,bend)>0.){
+      vec3 base=textureLod(unlit,vUV,0.).rgb;
+      if(dot(bend,bend)>0.){
+        vec3 bent=textureLod(unlit,vUV+bend,0.).rgb;
+        indirect+=visible*(bent*bent-base*base);
+      }
+      if(dot(P,P)<62.*62. && dot(n,n)>1.e-14){
+        vec3 N=normalize(n);
+        if(dot(N,ray)>0.)N=-N;
+        float wet=max(weather.z,smoothstep(.87,.995,N.y)*.43);
+        vec3 body=clamp(base*base*.53+.037,vec3(.037),vec3(.36));
+        vec3 spill=lampsAt(P,N,-ray,body,vec3(.042),mix(.52,.174,wet),false);
+        indirect+=spill*.28/(1.+spill*.21);
+      }
+    }
+  }
   if(withLift>.5){
     // Lift lighting is defined in the materials' display space. Expand
     // (T*C+L)^2 into a multiplier for C^2 and a local additive term so
