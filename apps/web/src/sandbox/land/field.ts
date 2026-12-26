@@ -1,4 +1,5 @@
 import { groves } from './groves.ts'
+import { soilBytes } from '../simulation/survey.ts'
 import { between, sameChart } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
@@ -23,7 +24,7 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
-  /** Bytes of `earth` and `state`, as in a tile. */
+  /** Bytes of `earth`, `state` and `burnt`, as in a tile. */
   soils?: Uint8Array
   /** Wind that shapes sand and snow here, east and south, m/s. */
   wind?: [number, number]
@@ -329,7 +330,8 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const earth = new Float32Array(4 * n * n),
-    state = new Float32Array(4 * n * n)
+    state = new Float32Array(4 * n * n),
+    burnt = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
   const share = woodland(data)
   let head = 0
@@ -418,8 +420,9 @@ export function grid(data: LandData) {
       }
       if (soils)
         for (let c = 0; c < 4; c++) {
-          earth[k * 4 + c] = soils[k * 8 + c] / 255
-          state[k * 4 + c] = soils[k * 8 + c + 4] / 255
+          earth[k * 4 + c] = soils[k * soilBytes + c] / 255
+          state[k * 4 + c] = soils[k * soilBytes + c + 4] / 255
+          burnt[k * 4 + c] = soils[k * soilBytes + c + 8] / 255
         }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
@@ -439,7 +442,7 @@ export function grid(data: LandData) {
       illumination[4 * k + 2] = 255 * woodland
       illumination[4 * k + 3] = 255
     }
-  return { position, normal, uv, climate, grass, mineral, earth, state, indices, illumination }
+  return { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, illumination }
 }
 
 // March a height envelope from the sunward edge in O(n²). The minor-axis
