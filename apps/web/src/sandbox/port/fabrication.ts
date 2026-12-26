@@ -168,7 +168,7 @@ export class Yard {
     for (const { name, g, poses, tracks, detail } of this.parts()) {
       const pavement = name === 'Lower apron' || name === 'Deck plates'
       const road =
-        name === 'District streets' || name === 'Quay • stands' || name === 'Surface • service lanes'
+        name === 'District streets' || name === 'Quay • stands' || name.startsWith('Surface • service lanes')
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
       yield
       const mesh = yield* g.build(surface, root, name, pavement || road)

@@ -1,5 +1,3 @@
-import type { Scene } from '@babylonjs/core/scene'
-import { pipelineOf } from '../light/pipeline'
 import { response, surfaceOutputs } from '../light/glsl'
 
 // The cabin under the light stage. The metals and fabrics report what they
@@ -7,7 +5,7 @@ import { response, surfaceOutputs } from '../light/glsl'
 // the cabin are not known to that stage, so their light is added here. The
 // canopy is drawn over the finished picture.
 
-export const cabinOutputs = response + surfaceOutputs + 'uniform mat4 world;uniform vec3 sunLight;'
+export const cabinOutputs = response + surfaceOutputs + 'uniform vec3 sunLight;'
 const views = 'uniform mat4 world;uniform vec3 sunLight;'
 /** From the cabin's own axes, in metres, to the world. */
 const outward = `
@@ -17,15 +15,6 @@ float opening(vec3 d){return smoothstep(-.48,.45,.21*d.y-d.z)*smoothstep(-.6,.05
 `
 export const cabinFunctions = outward
 export const canopyInputs = response + views + outward
-
-/** Daylight that reaches the cabin, 0 to 1. The older look knows only day. */
-export function daylight(scene: Scene) {
-  const frame = pipelineOf(scene)?.frame
-  if (!frame) return 1
-  // Over a landing site the horizon takes the sun away.
-  const up = frame.site ? Math.min(1, Math.max(0, (frame.sunward.y + 0.03) / 0.06)) : 1
-  return Math.max(0.05, up * Math.min(1, frame.sun.g / 3))
-}
 
 /** Ends the lit part of the cabin's shell. */
 export const cabinSurface = `
@@ -42,9 +31,10 @@ export const cabinSurface = `
     body*=1.+.9*frame*(1.-body);
     ao=mix(ao,.35+.65*ao,frame);
     outside=mix(outside,.62+.38*outside,frame);
-    rough=mix(rough,clamp(rough,.24,.6),frame);
+    rough=mix(rough,clamp(rough,.35,.73),frame);
     if(optic){body=vec3(.02,.03,.034);metallic=0.;rough=.06;}
-    if(matte){body*=.5;rough=max(rough,.7);}
+    if(composite)rough=max(rough,rubber?.59:.51);
+    if(matte){body*=.5;rough=max(rough,.76);}
     // One bounce between the parts, worked out when the cabin was assembled.
     vec3 glow=(body*(1.-.86*metallic)+.2*body*metallic)*scatter*light*(.07+.22*keySide*exposure());
     vec3 led=workLights(N,R,alpha);
@@ -52,6 +42,9 @@ export const cabinSurface = `
     // Sky through the panes beside each pillar, plus a soft sheen on its edges.
     float side=.35+.65*sat(.5-.5*N.z+.25*N.y),sheen=pow(1.-sat(abs(dot(N,V))),3.);
     glow+=frame*ao*light*vec3(.86,.95,1.08)*side*(.055*(body+.05)+.03*sheen*(1.-.6*rough));
+    // Keep the heated shield's amber return even in a shadowed cabin.
+    glow+=entry*entry*vec3(1.,.215,.051)*(.29+1.85*frame*side)*(.2+.8*ao)*
+      (body+.072+.16*sheen+mix(vec3(.036),body,metallic)*pow(sat(-R.z),3.));
     // Eyes in the dark still find the deck: the instruments light the cabin.
     glow+=body*vec3(.0032,.0042,.005)*ao;
     gl_FragColor=vec4(pack(glow),0.);
@@ -71,6 +64,8 @@ export const cabinLamp = `
 export const canopySurface = `
 uniform samplerCube outside;
 uniform highp sampler2D surfaceGuide;
+uniform sampler2D canopyFilm,thickness;
+uniform vec4 surfaceState; // water, frost, fog and dust
 uniform vec4 drops;      // amount, travel in metres, seconds, sheet speed
 // The panes also lie in front of their own frame. Water is outside of it.
 float framed(){
@@ -91,8 +86,9 @@ vec3 bead(vec2 g,float r,float s,float size,vec2 pull){
   float turn=atan(v.y,v.x);
   float outline=1.+.2*sin(2.*turn+r*37.)+.11*sin(3.*turn+s*53.)+.06*sin(5.*turn+r*91.);
   v-=pull*dot(v,pull)*.35;
+  if(size<=1e-6)return vec3(0.);
   float l=length(v)/(size*outline);
-  return l<1.?vec3(v/(size*outline),smoothstep(1.,.8,l)):vec3(0.);
+  return l<1.?vec3(v/(size*outline),1.-smoothstep(.8,1.,l)):vec3(0.);
 }
 // Runs with a head and a broken trail. y points where the water goes.
 vec3 runs(vec2 q,float amount,float thin,float travel){
@@ -105,7 +101,7 @@ vec3 runs(vec2 q,float amount,float thin,float travel){
   float wide=mix(.07+.1*s,.05+.09*s,thin);
   vec2 head=vec2(x/wide,(y-.08)*reach/(wide*pitch)/mix(1.5,3.5,thin));
   float l=length(head);
-  if(l<1.)return vec3(head,smoothstep(1.,.8,l));
+  if(l<1.)return vec3(head,1.-smoothstep(.8,1.,l));
   if(y<.08||y>.85)return vec3(0.);
   // The trail thins out, then breaks up.
   float knots=noise2(vec2(n*7.+c,q.y*mix(230.,90.,thin))),w=wide*(.25+.6*knots)*(1.-.6*y);
@@ -160,6 +156,12 @@ void main(){
   float veil=noise2(q*31.)*noise2(q*8.),wipe=noise2(vec2(2.3*q.x,150.*length(q-vec2(.16,-.52))));
   float dust=smoothstep(.985,1.,grain(floor(q*900.)))*(1.-smoothstep(.0006,.002,px));
   float dirt=.008+.03*veil*wipe+.12*exp(-rim*26.)*(.4+veil)+.12*dust;
+  // An angular map fixed to the ply follows its curvature as the eye
+  // moves, independently of screen coordinates and display expansion.
+  vec3 stock=p/stretch;
+  vec2 uv=.5+stock.xy*vec2(.468987,-.834066)/max(.12,-stock.z);
+  vec3 marks=texture2D(canopyFilm,uv).rgb;
+  dirt+=.12*marks.g+.06*marks.b;
   float toward=sat(dot(ray,sun));
   float phase=.03+.5*pow(toward,24.)+5.*pow(toward,400.);
   light+=dirt*(sunLight*phase+around*.12);
@@ -172,7 +174,19 @@ void main(){
   // The picture behind holds a power of its light. Add what this veil would
   // add to a scene about as bright as the outside.
   vec3 scene=around*.3+.004,shown=pack(light+scene)-pack(scene);
-  vec3 w=water(q,normalize(vec2(dot(vec3(0.,.45,1.),A),dot(vec3(0.,.45,1.),B))+vec2(0.,1e-4)),drops.x,px);w.z*=framed();
+  vec3 w=water(q,normalize(vec2(dot(vec3(0.,.45,1.),A),dot(vec3(0.,.45,1.),B))+vec2(0.,1e-4)),drops.x,px);
+  float amount=framed();
+  if(surfaceState.x>.003){
+    float h=texture2D(thickness,uv).r;
+    if(h>.004){
+      vec2 pixel=1./vec2(textureSize(thickness,0));
+      vec2 slope=vec2(texture2D(thickness,uv+vec2(pixel.x,0.)).r-texture2D(thickness,uv-vec2(pixel.x,0.)).r,
+                      texture2D(thickness,uv+vec2(0.,pixel.y)).r-texture2D(thickness,uv-vec2(0.,pixel.y)).r);
+      vec3 cap=normalize(vec3(slope*vec2(-2.6,2.6),1.));
+      w=vec3(cap.xy,smoothstep(.014,.34,h));
+    }
+  }
+  w.z*=amount;
   if(w.z>.01){
     // A drop is a small strong lens: it shows the world upside down, dark at
     // the rim where the light is bent away from the eye.
@@ -183,6 +197,22 @@ void main(){
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
     shown=mix(shown,pack(seen)*.94,w.z);alpha=mix(alpha,.94,w.z);
+  }
+  // Rime nucleates along the seal and advances unevenly toward the
+  // centre. Dirt dries at the rim. Neither can cover the cabin frame.
+  if(amount>.01&&dot(surfaceState.yzw,vec3(1.))>.003){
+    float field=.64*noise2(q*23.)+.36*noise2(q*58.);
+    float frost=surfaceState.y,fog=surfaceState.z,dust=surfaceState.w;
+    float edge=rim+.093*(.5-field)+.036*(.5-noise2(q*122.+field));
+    float ice=sat(2.3*frost)*(1.-smoothstep(.108*frost-.026,.16*frost+.013,edge));
+    float mist=fog*(.38+.92*field)*exp(-10.*rim);
+    float rime=amount*sat(ice*(.47*field+.86*marks.r+.13*grain(floor(q*1140.))+.09)+.29*mist);
+    vec3 scatter=vec3(.005,.007,.009)+(.39*around+.09*sunLight)*vec3(.65,.88,1.);
+    shown=mix(shown,pack(scatter*(1.+.4*marks.r)),rime);
+    alpha=mix(alpha,.94,rime);
+    float stain=amount*dust*exp(-11.*rim)*(.15+.45*field);
+    shown=mix(shown,pack(.25*scatter*vec3(.8,.43,.211)),stain);
+    alpha=mix(alpha,.88,stain);
   }
   gl_FragColor=vec4(shown,alpha)*reveal;
 }
