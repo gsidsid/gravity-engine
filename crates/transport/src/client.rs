@@ -2,6 +2,7 @@
 //! the embedding application. No privileged simulation data is required.
 use super::{wire::packet::Body, *};
 use anyhow::{Context, bail};
+use foresight::Foresight;
 use futures_util::{SinkExt, StreamExt};
 use replication::Replica;
 use tokio::{
@@ -27,6 +28,8 @@ pub struct Client {
     pub gaps: u64,
     pub missing_bases: u64,
     pub keyframes: u64,
+    /// How often the pilot entered a region with another clock.
+    pub moves: u64,
 }
 impl Client {
     pub async fn connect(
@@ -35,6 +38,27 @@ impl Client {
         domain: &str,
         join: wire::Join,
     ) -> Result<Self> {
+        Self::open(port, universe, domain, join, None).await
+    }
+    /// Predict with `rules` if the server knows them, and else take its older updates.
+    pub async fn connect_foreseeing(
+        port: u16,
+        universe: &str,
+        domain: &str,
+        mut join: wire::Join,
+        rules: &'static dyn Foresight,
+    ) -> Result<Self> {
+        join.features.push(rules.name().into());
+        Self::open(port, universe, domain, join, Some(rules)).await
+    }
+    async fn open(
+        port: u16,
+        universe: &str,
+        domain: &str,
+        join: wire::Join,
+        rules: Option<&'static dyn Foresight>,
+    ) -> Result<Self> {
+        let resumed = join.last_event;
         let mut req = format!("ws://127.0.0.1:{port}/ws").into_client_request()?;
         req.headers_mut().insert("Origin", ORIGIN.parse()?);
         let (socket, _) = connect_async(req).await?;
@@ -53,11 +77,15 @@ impl Client {
             gaps: 0,
             missing_bases: 0,
             keyframes: 0,
+            moves: 0,
         };
         c.send(Body::Join(join)).await?;
         let Body::Welcome(hello) = c.read().await? else {
             bail!("welcome expected")
         };
+        if let Some(rules) = rules.filter(|r| hello.features.iter().any(|f| f == r.name())) {
+            c.replica = Replica::foreseeing(resumed, rules);
+        }
         c.welcome = hello;
         c.update().await?;
         Ok(c)
@@ -99,10 +127,16 @@ impl Client {
             ensure!(p.session == self.session, "invalid server session");
             self.received += 1;
             let body = p.body.context("empty server message")?;
-            if let Body::Error(e) = body {
-                bail!("{e}")
+            match body {
+                Body::Error(e) => bail!("{e}"),
+                // The pilot is in another region now. Frames that follow start anew.
+                Body::Welcome(hello) if self.received > 1 => {
+                    self.replica.restart();
+                    self.welcome = hello;
+                    self.moves += 1;
+                }
+                body => return Ok(body),
             }
-            return Ok(body);
         }
     }
     pub async fn install(&mut self, f: wire::Frame) -> Result<bool> {

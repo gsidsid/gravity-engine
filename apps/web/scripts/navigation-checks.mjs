@@ -80,7 +80,9 @@ test('surface trials finish at real contact and use vertical vehicle thrust incl
   assert.equal(f.maneuver.enough, true)
   assert.ok(f.track.coast.at(-1).time < 5 && f.track.coast.at(-1).p[1] < 0.001)
   const next = await fly(f.maneuver.duration, 1)
-  near(mag(sub(f.craft.state.position_m, next.craft.state.position_m)), 0, 0.00001)
+  // The forecast keeps the control surfaces at rest. The assist moves them a
+  // little, which is the whole difference of 0.02 mm.
+  near(mag(sub(f.craft.state.position_m, next.craft.state.position_m)), 0, 0.00005)
   near(next.craft.state.fuel_kg, f.craft.state.fuel_kg, 0.000001)
   const hit = await fly(8)
   assert.ok(hit.air.crashed && hit.hardware.drive.integrity < 1)
@@ -131,26 +133,42 @@ test('the continuous dolly crosses the cockpit in both directions, and keeps the
   const settle = () => {
     for (let i = 0; i < 180; i++) rig.step(1 / 60)
   }
-  for (const [pixels, stop] of [
-    [-100, 'cockpit'],
-    [-100, 'maneuver'],
-    [100, 'cockpit'],
-    [100, 'ship'],
-  ]) {
-    rig.scroll(pixels)
+  // One tick used to cross the cabin unasked. Even a single large page
+  // event now changes only optical range. A new gesture starts unarmed.
+  rig.scroll(-100)
+  settle()
+  assert.equal(rig.band,'ship')
+  assert.ok(rig.level>1.8&&rig.level<2)
+  rig.scroll(wheelPixels(-4, 2, 900))
+  settle()
+  assert.equal(rig.band,'ship')
+  for(const [direction,stop] of [[-1,'cockpit'],[-1,'maneuver'],[1,'cockpit'],[1,'ship']]){
+    for(let i=0;i<24;i++)rig.scroll(direction*120)
     settle()
-    assert.equal(rig.level, stops[stop])
-    assert.equal(rig.band, stop)
+    assert.equal(rig.band,stop)
+    assert.equal(rig.level,stops[stop])
   }
   rig.scroll(wheelPixels(10, 1, 900))
   settle()
-  near(rig.level, stops.ship + 200 / 490)
-  rig.go(stops.orbit)
+  assert.ok(rig.level>2&&rig.level<2.1)
+  for(let i=0;i<21;i++)rig.scroll(120)
   settle()
-  assert.equal(rig.band, 'orbit')
-  rig.scroll(wheelPixels(-4, 2, 900))
+  assert.equal(rig.band,'ship')
+  near(rig.level,3)
+  for(let i=0;i<6;i++)rig.scroll(120)
+  settle()
+  assert.equal(rig.band,'orbit')
+  for(let i=0;i<10;i++)rig.scroll(-110)
+  settle()
+  assert.equal(rig.band,'orbit')
+  near(rig.level,3.74)
+  rig.scroll(34)
+  settle()
+  assert.ok(rig.level>3.74)
+  // Direct activation still crosses every optical frame continuously.
+  rig.go(stops.maneuver)
   const seen = new Set()
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 240; i++) {
     const last = rig.level
     const { level, band } = rig.step(1 / 60)
     assert.ok(last >= level && last - level <= 3.45 / 60 + 1e-8)
@@ -211,7 +229,7 @@ test('flight links roundtrip seeds and isolate camera settings from a subsequent
 
 test('port approaches include orthogonal flight and a recoverable vertical landing', async () => {
   const high = await reset('snowport')
-  const { body, unit, surfaceVelocity } = await import('../src/sandbox/simulation/frames.ts')
+  const { align, body, unit, surfaceVelocity } = await import('../src/sandbox/simulation/frames.ts')
   near(dot(body(high.pose).nose, unit(surfaceVelocity(high.craft.state))), 1)
   near(high.craft.altitude_m - high.air.ground_m, 1150)
   const deck = await reset('dustport')
@@ -231,7 +249,12 @@ test('port approaches include orthogonal flight and a recoverable vertical landi
       0,
       Math.min(1, ((9.8 + 3 * (down - target)) * (8900 + actual.craft.state.fuel_kg)) / 200000),
     )
-    actual = await fly(0.1, thrust)
+    // The wind pushes the broad wings, so lean against the drift.
+    const v = surfaceVelocity(actual.craft.state)
+    const up = unit(actual.craft.state.position_m)
+    const drift = v.map((x, k) => x + down * up[k])
+    const lean = up.map((x, k) => x - drift[k] * Math.min(0.08, 0.16 / Math.max(1, mag(drift))))
+    actual = await fly(0.1, thrust, align(actual.pose, lean))
   }
   assert.ok(actual.air.landed && actual.air.on_pad)
   assert.ok(actual.craft.state.fuel_kg < deck.craft.state.fuel_kg)

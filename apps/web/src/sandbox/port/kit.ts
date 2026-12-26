@@ -1,5 +1,7 @@
 import { substanceOf } from '../light/port'
 import { pipelineOf } from '../light/pipeline'
+import {transfer,type Relief} from './relief'
+import {surveyFace,type Elevation} from './fenestration'
 import type { Flux, Site } from './irradiance'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { PortFinish } from './finish'
@@ -127,18 +129,20 @@ function sheets(scene: Scene, site?: Site) {
     rect(0, 242, 256, 11, '#1e2426')
   }
   paint(tile.metal, () => {
-    ribs(12)
-    for (let j = 0; j < 5; j++) rect(0, j * 64, 256, 2, '#797c7a')
+    rect(0,0,256,256,'#cccac2')
+    for(const y of [11,238])rect(0,y,256,2,'#b3b2a9')
   })
   paint(tile.door, () => {
-    ribs(8)
-    rect(0, 41, 256, 11, '#333537')
-    for (let j = 0; j < 5; j++) {
-      rect(50 * j + 6, 72, 42, 14, '#272b2e')
-      rect(50 * j + 8, 73, 37, 7, '#59696f')
+    rect(0,0,256,256,'#a7a8a4')
+    rect(0,222,256,34,'#878884')
+    rect(0,0,256,34,'#999992')
+    for(let j=0;j<7;j++){
+      const x=21+j*31
+      rect(x,59,27,5,'#4b5251')
+      rect(x+1,60,25,3,'#2f393b')
+      rect(x,64,27,.53,'#dfddd3')
     }
-    rect(0, 222, 256, 35, '#a8a7a2')
-    for (let j = 0; j < 5; j++) rect(50 * j + 2, 0, 3, 256, '#424448')
+    rect(0,246,256,8,'#5d6060')
   })
   paint(tile.glazing, glazing)
   paint(tile.rib, () => {
@@ -146,12 +150,12 @@ function sheets(scene: Scene, site?: Site) {
     for (const y of [16, 213]) rect(0, y, 256, 7, '#5e6466')
   })
   paint(tile.roof, () => {
-    for (let i = 0; i < 16; i++) {
-      rect(i * 16, 0, 16, 256, i % 7 ? '#c3c2b9' : '#a9aaa3')
-      rect(i * 16, 0, 2.2, 256, '#777b7c')
-      rect(i * 16 + 3, 0, 1, 256, '#fcfaf0')
+    rect(0,0,256,256,'#bbbcb5')
+    for (const x of [9,239]) {
+      rect(x,0,7,256,'#8d8d89')
+      rect(x+1,0,3,256,'#b2b0a6')
+      rect(x+6,0,1,256,'#d1cfc5')
     }
-    for (let j = 1; j < 8; j++) rect(0, 32 * j, 256, 0.8, '#464e4e')
   })
   paint(tile.number, () => {
     rect(0, 0, 256, 256, '#484e50')
@@ -239,16 +243,12 @@ function sheets(scene: Scene, site?: Site) {
         for (const b of [y + 6, y + h - 9]) rect(a, b, 2.37, 1.83, '#292827')
   }
   paint(tile.cladding, () => {
-    rect(0, 0, 256, 256, '#242929')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 4; i++) {
-        const x = 64 * i,
-          y = j * 32
-        const body = rng() > 0.2 ? '#c2bfb2' : '#949592'
-        plate(x, y, 64, 32, body, '#e4e0ce')
-        if ((3 * i + j) % 5 === 1) rect(x + 22, y + 6, 23, 3.4, '#383c3b')
-        if ((3 * i + j) % 7 === 3) rect(x + 15, y + 6, 35, 4.3, '#a76939')
-      }
+    rect(0,0,256,256,'#c6c3b9')
+    rect(0,202,256,54,'#bab9b0')
+    rect(0,205,256,1,'#aaa99f')
+    rect(0,206,256,1,'#d1cfc4')
+    rect(18,174,9,9,'#867564')
+    for (let k=0;k<4;k++)rect(31,174+k*2.24,k===1?11:17,.93,'#85857e')
   })
   paint(tile.armour, () => {
     rect(0, 0, 256, 256, '#262c2d')
@@ -333,25 +333,14 @@ function sheets(scene: Scene, site?: Site) {
       }
   })
   paint(tile.deck, () => {
-    rect(0, 0, 256, 256, '#333b3c')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 8; i++) {
-        const x = i * 32,
-          y = j * 32
-        rect(x + 0.5, y + 0.5, 31, 31, rng() > 0.61 ? '#858680' : '#90918c')
-        rect(x + 1, y + 1, 29, 0.93, '#c4c1b2')
-        if (j === 1 || j === 6) rect(x, y + 18, 22, 1.5, '#c3b897')
-        if (i === 0 || i === 7) rect(x + 20, y, 2.2, 32, '#c88c41')
-      }
+    rect(0,0,256,256,'#898b86')
+    for (const x of [19,236]) {
+      rect(x,0,1.36,256,'#c29e5a')
+      for(let i=0;i<5;i++)rect(x-1.5,24+i*51,4.4,.83,'#dfd7bd')
+    }
   })
   paint(tile.platform, () => {
-    rect(0, 0, 256, 256, '#252b2e')
-    for (let j = 0; j < 8; j++)
-      for (let i = 0; i < 8; i++) {
-        const x = i * 32,
-          y = j * 32
-        rect(x + 0.6, y + 0.6, 30.8, 30.8, rng() > 0.27 ? '#656663' : '#797b77')
-      }
+    rect(0,0,256,256,'#6d706c')
     for (const j of [7, 245]) {
       rect(j, 5, 3, 246, '#dca350')
       rect(5, j, 246, 3, '#dca350')
@@ -527,8 +516,7 @@ function rolledSteel(scene: Scene) {
       const id = i + j * n
       const h = height[id],
         base = 4 * id
-      const edge = i % 64 === 0 || j % 128 === 0
-      pixel[base] = 128 + h + (rng() - 0.5) * 20 - (edge ? 13 : 0)
+      pixel[base] = 128 + h + (rng() - 0.5) * 20
       pixel[base + 1] = 128 + (height[i + ((j + 1) % n) * n] - h) * 1.57 + (rng() - 0.5) * 10
       pixel[base + 2] = 128
       pixel[base + 3] = 128 + (height[((i + 1) % n) + j * n] - h) * 1.57 + (rng() - 0.5) * 10
@@ -602,11 +590,13 @@ export class Works {
   /** Mark unlabelled equipment faces for the close-range patina and keep
    * heated machinery free of roof-scale drifts. Preserve atlas decals. */
   smallEquipment = false
+  relief?:Relief
   private geometry = new Fabric(true)
   get g() {
     return this.geometry
   }
   readonly lamps: Lamp[] = []
+  readonly faces:Elevation[]=[]
   private readonly uniforms: [number, number, number, number][] = []
   /** Use the blank part of atlas cell zero for a small local vertex mask.
    * The mask only touches the newly built member and does not require an
@@ -636,6 +626,7 @@ export class Works {
     const m = coat(color)
     const n = reverse ? normal : mul(normal, -1)
     const i = g.pos.length / 3
+    if(row===undefined && surveyFace(id,p,n))this.faces.push({at:i,id,p,normal:n})
     const top = row === undefined ? 0.025 : row * 0.25 + 0.018
     const bottom = row === undefined ? 0.975 : row * 0.25 + 0.232
     for (let j = 0; j < 4; j++)
@@ -697,7 +688,7 @@ export class Works {
       lo[j] = Math.min(lo[j], p[i])
       hi[j] = Math.max(hi[j], p[i])
     }
-    const divisor = Math.max(1, Math.hypot(...sub(hi, lo)) / 29.1)
+    const divisor = Math.max(this.relief?.04:1, Math.hypot(...sub(hi, lo)) / 29.1)
     const center: V = mul([hi[0] + lo[0], hi[1] + lo[1], hi[2] + lo[2]], 0.5)
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
@@ -711,6 +702,7 @@ export class Works {
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
+    if(this.relief)transfer(mesh,this.relief)
     if (this.uniforms.length || this.smallEquipment) {
       const tags = mesh.getVerticesData('uv')!
       if (this.smallEquipment)
@@ -730,6 +722,8 @@ export class Works {
     }
     const paint = mesh.getVerticesData('color')!
     const secondary = mesh.getVerticesData('uv2')!
+    let panel:Float32Array|undefined
+    let optical=0
     for (let i = 0; i < paint.length; i += 4) {
       const q = (i / 4) * 3
       const x = local[q],
@@ -739,10 +733,36 @@ export class Works {
         (0.56 + 0.44 * paint[i + 3]) * (pavement ? 1 : 0.78 + 0.22 * Math.min(1, Math.max(0, y / 4.77)))
       for (let j = 0; j < 3; j++) paint[i + j] *= light
       paint[i + 3] = 1
+      const stock=secondary[i/2+1]
+      if(stock===75){optical++;paint[i+3]=.32}
+      if(stock>=64){
+        panel??=new Float32Array(paint.length)
+        panel[i+2]=stock
+        panel[i+3]=secondary[i/2]
+      }
       const horizontal = Math.abs(this.g.norm[q + 1]) > 0.61
       secondary[i / 2] = (horizontal ? x : x * 0.849 + z * 0.749) / 17.3
       secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
     }
+    if(this.faces.length&&!pavement) {
+      panel??=new Float32Array(paint.length)
+      for(const {at,id,p,normal} of this.faces){
+        const side = dot(cross(sub(p[1],p[0]),sub(p[0],p[3])),normal)<0?-1:1
+        const w=Math.hypot(...sub(p[1],p[0])),h=Math.hypot(...sub(p[0],p[3]))
+        for(let j=0;j<4;j++){
+          const i=4*(at+j)
+          panel[i]=w
+          panel[i+1]=h
+          panel[i+2]=id
+          panel[i+3]=side*(1+at%613)
+        }
+      }
+    }
+    if(optical) {
+      if(optical*4!==paint.length)throw Error('Glazing must have its own draw order')
+      mesh.hasVertexAlpha = true
+    }
+    if(panel)mesh.setVerticesData('portFace',panel,false,4)
     mesh.setVerticesData('uv2', secondary)
     mesh.setVerticesData('color', paint)
     mesh.isPickable = false

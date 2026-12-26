@@ -1,7 +1,8 @@
 import {structures} from '../simulation/sites'
+import {maxRange} from '../maneuver/lens'
 import type {Triple} from '../simulation/schema'
 import {clamp} from '../simulation/frames'
-import {soundingAt,type Sounding} from '../simulation/relief'
+import {elevation,soundingAt,type Sounding} from '../simulation/relief'
 import type {Point} from './gizmo'
 
 type Screen=(p:Triple)=>Point
@@ -14,23 +15,29 @@ export function contours(){
  const plate=document.createElement('canvas')
  const ctx=plate.getContext('2d')!
  let previous:Sounding|undefined,detail:Sounding['detail']
- let last=''
+ let last='',regional:Sounding['regional']
  function draw(c:CanvasRenderingContext2D,map:Sounding,project:Screen,center:Triple,
-  span:number,large:boolean,strength:number,now:number){
+  span:number,large:boolean,strength:number,now:number,observer?:Triple){
    const width=c.canvas.width,height=c.canvas.height,d=c.getTransform().a
    const foot=project(center),e=project([center[0]+span,center[1],center[2]])
    const step=large?1.65:1
    // Reuse the terrain layer when time is paused or only the attitude has
    // changed. Keep the depth gauge, waves under the ship and markers live.
    const phase=map.sea===undefined?0:Math.floor(now*5)
-   const key=[width,height,d,phase,...center,span,foot.x,foot.y,e.x,e.y,project([center[0],center[1]+span,center[2]]).y].join('/')
-   if(last!==key||map!==previous||detail!==map.detail){
-    previous=map;detail=map.detail;last=key
+   // Expanded navigation covers the complete rectangular display. Only
+   // physical scan range, not an arbitrary aperture in the display, clips it.
+   const nearby=observer && Math.hypot(center[0]-observer[0],center[2]-observer[2])+1.42*span>maxRange
+   const key=[width,height,d,phase,observer?1:0,nearby&&observer?.[0],nearby&&observer?.[2],...center,span,foot.x,foot.y,e.x,e.y,project([center[0],center[1]+span,center[2]]).y].join('/')
+   if(last!==key||map!==previous||detail!==map.detail||regional!==map.regional){
+    previous=map;detail=map.detail;regional=map.regional;last=key
     if(width!==plate.width||height!==plate.height){plate.width=width;plate.height=height}
     ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,width/d,height/d)
     ctx.lineJoin='round'
-    const half=large?76:28,spacing=span/half,major=Math.max(.25,2**Math.round(Math.log2(span/30)))
+    const half=observer?94:large?76:28,spacing=span/half,major=Math.max(.25,2**Math.round(Math.log2(span/30)))
     const [cx,datum,cz]=center
+    const [sx,,sz]=observer??center
+    const radius=observer?maxRange:span
+    const inReach=(x:number,z:number)=>(x-sx)**2+(z-sz)**2<=radius**2
     // The lattice is attached to the planet. Rows do not slide as the
     // pilot crosses a bank. Refine the area nearest the landing point.
     const ax=Math.round(cx/spacing),az=Math.round(cz/spacing)
@@ -41,7 +48,9 @@ export function contours(){
      for(let i=-half;i<=half;i++){
         const x=(ax+i)*spacing
         const k=(j+half)*size+i+half
-        values[k]=(x-cx)**2+(z-cz)**2<=span**2?soundingAt(map,x,z):NaN
+        if(!inReach(x,z)){values[k]=NaN;continue}
+        const local=soundingAt(map,x,z)
+        values[k]=!Number.isFinite(local)&&observer&&regional?elevation(regional,x,z):local
      }
     }
     function polygon(points:Point[],color:string,thickness:number,fill?:string){
@@ -79,7 +88,7 @@ export function contours(){
         const wet=a<=water
         const depth=wet?water:a
         const p=project([x,depth,z])
-        const edge=clamp(5*(1-((x-cx)**2+(z-cz)**2)/span**2))
+        const edge=clamp(5*(1-((x-sx)**2+(z-sz)**2)/radius**2))
         const highlight=wet?.14*Math.sin(.12*x+.26*z-phase*.55)*Math.cos(.158*z+.06*x+.21*phase):0
         const gain=wet?.35+highlight:.34+.43*slope+.22*clamp((a-datum)/span*3)
         ctx.globalAlpha=edge*gain
@@ -110,8 +119,8 @@ export function contours(){
     // slice with the vertical scan cylinder. Clipping the final image
     // to the base ellipse would hide high roofs near the horizon.
     function scanSlice(y:number){
-      const o=project([cx,y,cz])
-      const a=project([cx+span,y,cz]),b=project([cx,y,cz+span])
+      const o=project([sx,y,sz])
+      const a=project([sx+radius,y,sz]),b=project([sx,y,sz+radius])
       ctx.save()
       ctx.beginPath()
       ctx.ellipse(o.x,o.y,Math.hypot(a.x-o.x,b.x-o.x),Math.hypot(a.y-o.y,b.y-o.y),0,0,tau)
@@ -127,22 +136,33 @@ export function contours(){
       ctx.fillStyle='#e2d687'
       for(const dir of [1,-1])for(const s of [1,-1])for(let i=0;i<19;i++){
         const z=s*(78+i*30)
-        if(Math.hypot(dir*17.36-cx,z-cz)>span)continue
+        if(!inReach(dir*17.36,z))continue
         const pt=project([dir*17.36,1.7,z])
         ctx.fillRect(pt.x-step,pt.y-step,2*step,step)
       }
     }
     if(map.site){
+      // Keep the sloping ground visible beneath occupied terraces. The
+      // footprint follows the same bevel and height used by contact.
+      for(const [x,z,u,v,cut,rise] of map.site.terraces??[]){
+        if(Math.abs(x-cx)>span+u||Math.abs(z-cz)>span+v)continue
+        const corners=[[-u+cut,-v],[u-cut,-v],[u,-v+cut],[u,v-cut],[u-cut,v],[-u+cut,v],[-u,v-cut],[-u,-v+cut]]
+        const y=map.site.base+rise
+        scanSlice(y)
+        polygon(corners.map(([a,b])=>project([x+a,y,z+b])),'#92d7c8cf',1.15,'#3a878959')
+        ctx.restore()
+      }
       for(const {base,block:[x,z,hx,hz,y]} of structures(map.site)){
-        const dx=Math.abs(x-cx),dz=Math.abs(z-cz)
-        if(Math.hypot(Math.max(0,dx-hx),Math.max(0,dz-hz))>=span)continue
+        if(Math.abs(x-cx)>span+hx||Math.abs(z-cz)>span+hz)continue
+        const dx=Math.abs(x-sx),dz=Math.abs(z-sz)
+        if(Math.hypot(Math.max(0,dx-hx),Math.max(0,dz-hz))>=radius)continue
         const footprint=[[x-hx,z-hz],[x+hx,z-hz],[x+hx,z+hz],[x-hx,z+hz]]
         const height=base+y
         const roof=footprint.map(([u,v])=>project([u,height,v]))
-        const clipped=Math.hypot(dx+hx,dz+hz)>span
+        const clipped=Math.hypot(dx+hx,dz+hz)>radius
         for(let i=0;i<4;i++){
           const [u,v]=footprint[i]
-          if(clipped&&Math.hypot(u-cx,v-cz)>span)continue
+          if(clipped&&!inReach(u,v))continue
           polygon([project([u,base,v]),roof[i]],'#71bfce78',.82)
         }
         if(clipped)scanSlice(height)

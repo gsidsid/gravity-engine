@@ -1,3 +1,5 @@
+import type {Vibration} from '../transmission'
+import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
@@ -9,6 +11,7 @@ import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
 import {createVessel} from '../vessel'
+import {createUndercarriage} from '../undercarriage'
 import {createStation} from '../station'
 import {captureHorizon} from '../vessel/environment'
 import {createThrusters} from '../thrusters'
@@ -19,6 +22,7 @@ import {lay,paved} from '../particles/ground'
 import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
+import {windscreen} from '../canopy'
 import {guide} from '../simulation/guidance'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
@@ -125,11 +129,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
  const effects=lumen?createEffects(scene,vessel.root):undefined
  let sounding:Sounding|undefined
+ const gear=createUndercarriage(scene,vessel.root)
  const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
  if(lumen)lumen.frame.ship=vessel.root
  const glass=lumen?undefined:lensLight(scene,camera)
+ // The light stage has its own glass.
+ const pane=lumen?undefined:windscreen(scene,camera)
  const radiance=createRadiance(scene,port.root)
+ const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:ReturnType<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
@@ -142,9 +150,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
  const radar=localPlot(chart,document.getElementById('node')!,planAt)
- const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!)
+ const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
+    globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
+ })
  const pin=document.getElementById('bearing')!,drift=document.getElementById('slip')!
  let sample:Tick|undefined,storedPath:Tick['craft']['path_m']=[],entry:EntryFrame|undefined
+ const nightWatch=new URLSearchParams(location.search).get('watch')==='night'
+ let vibration:Vibration|undefined
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
@@ -162,7 +174,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  function focus(){
    const view=mode()
-   const lens={
+   const destination=sample&&ctrl.view==='flight'&&(ctrl.camera==='track'||ctrl.camera==='pilot')&&selectedStand(sample.setup)
+   const lens=destination?(destination.capital?[1.86,.254,162,1.014,0]:destination.type==='bay'?[1.201,.219,83,.9,0]:[1.884,.377,91,.881,0]):{
     ...surfaceLens,
     track:[2.28,1.08,60,.72,-.88],
     chase:[Math.PI,1.34,50,.73,0],
@@ -191,7 +204,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       const pull=clamp(pixels,-400,400)*camera.radius*.000136
       if(still.matches)camera.radius+=pull/(1-camera.inertia)
       else camera.inertialRadiusOffset-=pull
-    }else route.scroll(pixels)
+    }else if(ctrl.local)radar.zoom(pixels)
+    else route.scroll(pixels)
     return true
  })
  const resize=()=>{
@@ -211,7 +225,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const {craft,air}=sample,{view,camera:cam,pod,power,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   settle()
-  const {level,band}=route.step(inFlight?dt:0,still.matches)
+  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
   if(inFlight&&priorBand!==band){
@@ -251,8 +265,34 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        exterior.beta=Math.acos(clamp(back.y,-.999,.999))
      }
   }
-  const foot=site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
-  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h)
+  // The fitted vehicle is already at the centre of its swept contact
+  // shape. Only the legacy point-craft recordings lack that support.
+  const foot=sample.systems?0:site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
+  // Inside a shaft, keep the inspection orbit inside the walls. Preserve
+  // the player's chosen orbit for the instant they clear the roof.
+  const lane=flight&&world?.port?access(sample,dockTime(sample)):undefined
+  let track=exterior
+  if(lane?.bay.capital&&lane.open>.98){
+    const dock=lane.bay.capital
+    const clear=Math.min(dock.u-Math.abs(lane.dx),dock.v-Math.abs(lane.dz))
+    if(clear>0&&altitude-180<dock.roof+127){
+      const through=1-smooth(dock.roof,dock.roof+127,altitude-180)
+      track={...exterior,radius:exterior.radius+through*(Math.min(exterior.radius,Math.max(34,clear-20))-exterior.radius)}
+    }
+  }else if(lane&&!lane.bay.capital&&((lane.open>.98&&altitude<395)||lane.inside)){
+    const dx=Math.abs(lane.dx),dz=Math.abs(lane.dz)
+    const clearance=clamp((395-altitude)/116)
+    const r=clamp(51-Math.max(dx,dz),9,51)
+    track={...exterior,radius:exterior.radius+clearance*(Math.min(r,exterior.radius)-exterior.radius)}
+  }
+  const approach=flight&&cam==='track'&&selectedStand(sample.setup)
+  if(approach&&!still.matches){
+    // Look into the receiving opening until the craft passes the coping.
+    // Slide around to reveal the gallery and lift without losing user drag.
+    const depth=1-smooth(3,approach.capital?673:approach.type==='bay'?101:111,clearance)
+    track={...track,beta:clamp(track.beta+depth*(approach.capital?.997:approach.type==='bay'?.91:.67),.056,2.36)}
+  }
+  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens:undefined
   if(fixed){
@@ -266,6 +306,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
   if(inFlight){
+   const opticalRange=lens.range.toFixed(1)
+   if(host.dataset.zoom!==opticalRange)host.dataset.zoom=opticalRange
+   if(pressure){
+     host.dataset.limit=(pressure>0?
+       {maneuver:'Cockpit',cockpit:'Ship',ship:'Orbit',orbit:''}:
+       {maneuver:'',cockpit:'Instruments',ship:'Cockpit',orbit:'Ship'})[band]
+     host.style.setProperty('--travel',Math.abs(pressure).toFixed(3))
+   }else if(host.dataset.limit)delete host.dataset.limit
    const label=level.toFixed(4)
    if(host.dataset.navigation!==label){
      host.dataset.navigation=label
@@ -277,9 +325,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }
    camera.seat=lens.view
    camera.fov=lens.fov
-   camera.minZ=fixed?.15:seated?.035:Math.max(.12,Math.min(60,lens.range*.001))
+   const inCapital=lane?.bay.capital&&lane.distance<2200
+   camera.minZ=fixed?.15:seated?.035:Math.max(.12,Math.min(60,lens.range*(inCapital?.025:world?.port?.009:.001)))
    // Focal height correction is also a function of travel, never a mode switch.
-   const targetY=following?0:site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
+   const targetY=following?0:approach?.048+.066*smooth(28,116,clearance):site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
    const shift=targetY*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
    camera.targetScreenOffset.set(0,2*lens.range*factor*Math.tan(camera.fov*.5)*shift)
   }else{
@@ -292,14 +341,24 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   vessel.root.rotationQuaternion=hangar?Quaternion.Identity():pose
   vessel.root.setEnabled(hangar||near&&lens.reveal>0)
   vessel.reveal(hangar?1:lens.reveal)
+  const gearStroke=hangar?0:sample.systems?.gear??0
+  gear.update(elapsed,{
+    gear:gearStroke, distance:hangar?camera.radius:lens.range,
+    lift:flight&&!air?.landed&&!air?.crashed?sample.actuators?.ventral??0:0,
+    lights:flight&&!!sample.systems?.switches.lights,
+    vanes:sample.actuators?.vanes,
+    ground:flight&&air?clearance+foot:Infinity,
+  })
   port.root.position.copyFrom(offset).scaleInPlace(factor)
   port.root.scaling.setAll(factor)
   port.root.rotation.set(.18,-.38,.21)
   port.root.setEnabled(flight&&sample.range<22000&&lens.range<300000)
   if(seated){
     cockpit??=createCockpit(scene,camera)
-    cockpit.root.position.z=.11*lens.panel
-    cockpit.root.rotation.x=lens.angle
+    const k=still.matches?0:lens.seat*(1-lens.panel)
+    const r=vibration?.rotation??zero, a=vibration?.position??zero
+    cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
+    cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
   cockpit?.root.setEnabled(seated)
   floor.setEnabled(hangar)
@@ -322,7 +381,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     })
   }
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
-  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),!lumen)
+  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
   if(lab){
    capsule??=createCapsule(scene)
    capsule.root.rotation.z=entry?.pitch??-.09
@@ -334,7 +393,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const rot=spin*t
     const datum:Triple=[RADIUS*Math.cos(rot),RADIUS*Math.sin(rot),0]
     const [x,,z]=horizon.project(sub(datum,craft.state.position_m))
-    terrain.root.position.set(x,-altitude-13,z)
+    terrain.root.position.set(x,-altitude-foot,z)
     terrain.update(t,Math.max(0,altitude-(air?.ground_m??0)),power)
   }
   terrain?.root.setEnabled(site&&low&&!stationView)
@@ -344,18 +403,26 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
   const time=lab?entry?.time??0:t
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
-  const sunDir=world&&!lab&&!hangar?from(morning[world.theme]).normalize():
+  const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
+  const sunDir=night?new V(.591,-.273,-.779).normalize():world&&!lab&&!hangar?from(morning[world.theme]).normalize():
     V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
   sun.direction.copyFrom(hangar?new V(-.4,-.74,.5):sunDir.negate())
   sun.diffuse.set(1,.856,.664);sun.intensity=hangar?1.8:2.65-.84*light
   rim.diffuse.set(.46,.76,.94);rim.intensity=hangar?.54:.19+.23*light
   fill.intensity=hangar?.47:.17+.39*clamp((22000-altitude)/15000)
+  if(night){
+    // At the operating fields below the terminator, hangar practicals
+    // take over from daylight. The sky and weather use the same sun.
+    sun.diffuse.set(.38,.51,.76);sun.intensity=.042
+    rim.intensity=.105;fill.intensity=.131
+  }
   vessel.update(elapsed,flight?power:0)
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel)
   sounding=planetScene?.sounding
+  if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.detail=String(planetScene?.detail)
@@ -378,7 +445,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     painted=now
   }
   if(seated&&cockpit){
-    cockpit.update(time,power,sunDir,lens.seat)
+    // Apparent horizon retreats with altitude. Include local cloud
+    // transmission and the opening fraction above a pressure lock.
+    const env=air?.environment
+    const tangent=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))
+    const daylight=smooth(-.035,.036,sunDir.y+tangent)*(lane?.inside?lane.open:1)
+    const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
+    const direct=daylight*Math.exp(-under*(2.05*(env?.cloud??0)**2+2.4*clamp((env?.precipitation??0))))
+    sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
+    cockpit.update(time,power,sunDir,lens.seat,intensity,daylight,sunlight)
     if(dirty){
       const steering=ctrl.align?guide(sample):undefined
       const mode=deckReference(sample)
@@ -390,17 +465,18 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       computers.update(sample,{
           throttle:ctrl.throttle??0,assist:!!ctrl.assist,steering:!!ctrl.steering,
           align:!!ctrl.align,power,seat:lens.seat,panel:lens.panel
-      },sunDir,dirty)
+      },sunDir,dirty,daylight)
     if(toGlass){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)
-      screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty)
+      screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty,daylight)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':''),
+  radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':''),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
-    following?eye.add(lens.view.nose.scale(lens.range)):undefined)
+    following?eye.add(lens.view.nose.scale(lens.range)):
+    planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined)
   captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
-  const portSpan=world?.theme==='ice'?5900:world?.theme==='badlands'?4650:3850
+  const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
@@ -433,9 +509,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     if(test){Object.assign(frame.flow,test);if(test.skin)frame.skin=test.skin}
     frame.bloom=.035+.02*lens.seat
   }
-  else shadows.update(planetScene?.apron??terrain?.root,planetScene?.apron?portSpan:0)
+  else shadows.update(planetScene?.apron??terrain?.root,planetScene?.apron?portSpan:0,gearStroke)
   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
   effects?.draw(near&&!stationView)
+  pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
   if(!ready&&(!world||planetScene?.ready)&&scene.isReady()){
     canvas.dataset.state='ready'
@@ -504,9 +581,18 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       ready=false;canvas.dataset.state='loading'
       forceFocus=true;lumen?.cut()
     }
+    if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
     sample=t
     if(t.craft.path_m.length)storedPath=t.craft.path_m
   },
+  partAt(clientX:number,clientY:number){
+    if(ctrl.view!=='flight'||ctrl.local||ctrl.camera==='pilot'||!vessel.root.isEnabled())return
+    const rect=canvas.getBoundingClientRect()
+    const hit=scene.pick(clientX-rect.left,clientY-rect.top,m=>m.isEnabled()&&m.isVisible&&m.isPickable&&m.isDescendantOf(vessel.root))
+    const part=gear.part(hit?.pickedMesh)
+    return part??(hit?.pickedMesh?'hull' as const:undefined)
+  },
+  vibration(v:Vibration){vibration=v},
   control(c:Controls){ctrl=c},
   entry(f:EntryFrame){entry=f},
   plot,radar,
@@ -517,7 +603,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    engine.stopRenderLoop();observer.disconnect()
-   glass?.dispose();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
+   pane?.dispose();glass?.dispose();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
 }

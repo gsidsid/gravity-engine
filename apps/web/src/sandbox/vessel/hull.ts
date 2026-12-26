@@ -1,6 +1,6 @@
 import { flightPaint as p } from './finish'
 import { type Shell, type Coating, type V, pi, add, mul, along, X } from './geometry'
-import { mix, ramp, pressureBody, resolveHull, type HullShape } from './shape'
+import { mix, ramp, pressureBody, resolveHull, defaultHull, type HullShape } from './shape'
 import { type Skin, skin, region, outward, pressure, recess, trace } from './skin'
 import { engines } from './drives'
 import { aerofoils } from './outfit'
@@ -86,8 +86,27 @@ function crew(g: Shell, body: Skin, s: number) {
   trace(g, p.graphite, (u) => lip(mix(0.087, 0.402, u), 0.294, 0.047), 0.039, 6)
 }
 
+// Retain the underside mating surfaces when refitting the editable loft.
+// The lift collars meet the keel. Farther forward the landing cassettes
+// also need their outboard shoulders, below the crew glazing and nameplate.
+function fittedSkin(shape: HullShape, side: number): Skin {
+  const loft = pressure(pressureBody(shape), side)
+  const stock = pressure(pressureBody(defaultHull), side)
+  return (x, a, depth) => {
+    const bank = Math.abs(x)
+    const collar = ramp(0.74, 2.074, bank) * ramp(5.896, 4.353, bank) * ramp(1.91, 2.415, a)
+    const saddle = ramp(1.872, 3.728, x) * ramp(1.537, 1.947, a)
+    const weight = Math.max(collar, saddle)
+    if (weight === 1) return stock(x, a, depth)
+    const p = loft(x, a, depth)
+    if (!weight) return p
+    const q = stock(x, a, depth)
+    return [x, mix(p[1], q[1], weight), mix(p[2], q[2], weight)]
+  }
+}
+
 function pressureSkin(g: Shell, s: number, shape: HullShape) {
-  const body = pressure(pressureBody(shape), s)
+  const body = fittedSkin(shape, s)
   const bands = [0, 0.337, bayHalf, 1.217, 1.333, 1.742, 2.15, 2.67, pi]
   for (let j = 1; j < bands.length; j++) {
     const a = bands[j - 1],

@@ -33,7 +33,7 @@ if (time) show(time.atUs, time.errorUs, time.roundTripUs)
 
 ### Slow worlds
 
-When a crowd makes the server's steps longer than a tick, the server runs its world slowly. Its newest tick is then about 100 ms older than the one that is due. The estimate follows, but it is less exact, and `measureTime` asks twice a second. The usual `errorUs` in a simulation with a 30 ms trip:
+When a crowd makes the server's steps longer than a tick, the server runs its world slowly. `link.cut.frame.speed` then says how fast, in percent of real time and in steps of 5. It is 0 at normal speed, and with older servers. Its newest tick is then about 100 ms older than the one that is due. The estimate follows, but it is less exact, and `measureTime` asks twice a second. The usual `errorUs` in a simulation with a 30 ms trip:
 
 | World speed | `errorUs` |
 | --- | --- |
@@ -54,6 +54,15 @@ The bound assumes that one of the last 20 seconds' frames was saved within one t
 In 4,000 simulated mixes of slow worlds, pauses and network changes, the bound was wrong for 0.04% of the time. No crowd on a real server has been measured yet.
 
 Nothing is sent before `measureTime`. A server that ignores the question leaves the session as it was, without an estimate. One that rejects it ends the session, so leave this off for such a server.
+
+## What arrives, and what the kit works out
+
+The kit names its prediction rules when it joins. A server that knows them sends a section only when the prediction would look wrong from where the pilot is. `link.cut` always holds the full view at the time of its frame, so your code does not need to know which parts were sent and which were predicted.
+
+- Other ships are at most half a pixel off in a view 60 degrees high on 1,080 lines. Your own ship is within 1 mm and 1 cm/s. Fuel, plans and flags are exact.
+- On a slow connection, the ships that look most wrong are sent first. The others can then be further off for a moment. Your own ship's state never waits.
+- The view can hold up to 1,024 contacts instead of 10.
+- A server without these rules sends the older updates, and nothing changes for your code.
 
 ## When a session ends
 

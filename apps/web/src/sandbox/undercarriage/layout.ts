@@ -1,0 +1,66 @@
+/** Metres in the Kestrel frame. The four equal lift jets have no net
+ * moment. The main drive bells remain the aft support in a tail landing. */
+export const landingGeometry = {
+  deployed: 4.1,
+  stowed: 2.65,
+  feet: [
+    [6.15, -4.1, 2.35],
+    [6.15, -4.1, -2.35],
+    [-5.1, -4.1, 4.55],
+    [-5.1, -4.1, -4.55],
+  ],
+  motors: [
+    [3.2, -2.65, 1.03],
+    [3.2, -2.65, -1.03],
+    [-3.2, -2.65, 1.03],
+    [-3.2, -2.65, -1.03],
+  ],
+  padHalf: [0.69, 0.38],
+} as const
+
+// In the local linkage plane positive x points towards the nearer end
+// of the ship. The main trailing link and the levelling tie are parallel.
+export const pin = {
+  x: -0.53,
+  y: -2.11,
+  toe: 0.41,
+  trunnion: 1.81,
+  lug: 0.575,
+  tie: 0.322,
+  lead: 0.147,
+}
+export const shutter = { y: -2.596, hinge: 0.532, span: 0.525, half: 0.033 }
+const drop = landingGeometry.deployed + pin.y - pin.toe
+export const armLength = Math.hypot(drop, pin.x)
+const travel = Math.atan2(drop, -pin.x)
+
+export function fraction(value: number) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 0
+}
+function ease(value: number) {
+  const q = fraction(value)
+  return q * q * (3 - 2 * q)
+}
+
+/** Absolute extension drives every joint, including on reverse and restore.
+ * The doors unlock and clear the swept volume before the uplock releases. */
+export function linkage(extension: number) {
+  const stroke = fraction(extension)
+  const door = 2.72 * ease(stroke / 0.2)
+  const arm = travel * ease((stroke - 0.2) / 0.8)
+  const dx = armLength * Math.cos(arm)
+  const dy = -armLength * Math.sin(arm)
+  const lugX = pin.x + pin.lug * dx
+  const lugY = pin.y + pin.lug * dy
+  const ram = Math.atan2(pin.y - lugY, pin.trunnion - lugX)
+  return { door, arm, ram, lugX, lugY, ankleX: pin.x + dx, ankleY: pin.y + dy }
+}
+
+export function bellySupport(extension: number) {
+  const { door, ankleY } = linkage(extension)
+  return Math.max(
+    landingGeometry.stowed,
+    pin.toe - ankleY,
+    -shutter.y + shutter.span * Math.sin(door) + shutter.half * Math.abs(Math.cos(door)),
+  )
+}

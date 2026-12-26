@@ -53,12 +53,13 @@ NATIVE = {
     "berthing": "G20,G21",
     "custody": "G24",
     "transport": "G19",
+    "foresight": "G19",
     "host": "G19",
     "worker": "G02,G12",
 }
 # Integration executables are separate to ensure --ignored never swallows ordinary tests.
 DB = {
-    "store": ("store,connect,conflicts,upgrade", "G18"),
+    "store": ("store,connect,conflicts,passages,upgrade", "G18"),
     "cosmos": ("postgres", "G22"),
     "exchange": ("authority", "G21"),
     "berthing": ("corridor", "G20,G21"),
@@ -66,7 +67,7 @@ DB = {
     "host": ("online,worlds", "G19"),
     "transport": ("operator,slow_step,stall", "G19"),
     "hosted": ("online", "G18,G19"),
-    "universe": ("multiplayer,operator,two_domains,crowded_tick,upgrade_drill,reopen", "G18,G19,G20"),
+    "universe": ("multiplayer,operator,two_domains,regions,crowded_tick,upgrade_drill,reopen,pace", "G18,G19,G20"),
 }
 
 # Tests that take minutes without optimization. They need no database.

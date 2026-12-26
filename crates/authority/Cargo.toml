@@ -8,6 +8,4 @@ publish = false
 [dependencies]
 gravity-runtime.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 bincode.workspace = true

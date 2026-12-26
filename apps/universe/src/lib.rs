@@ -1,20 +1,11 @@
 //! One application composition. All knowledge of orbital messages stays here.
-pub mod flight {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/gravity.flight.v1.rs"));
-    }
-}
-pub mod orbit {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/gravity.orbit.v1.rs"));
-    }
-}
 use anyhow::{Context, Result, bail, ensure};
 use flight::v1::Vec3;
 use gravity_authority::{Actor, Domain};
 use gravity_fleet::{Access, Action, Fleet, Manual, flight_slot, formation};
 use gravity_flight::{Burn, Plan, Power, Record, Vector};
-use gravity_transport::{Adapter, Sections, payload, valid_id, wire};
+pub use gravity_foresight::{flight, orbit, vector};
+use gravity_transport::{Adapter, Sections, foresight::Foresight, payload, valid_id, wire};
 use orbit::v1::{self as api, action::Operation};
 use prost::Message;
 
@@ -36,13 +27,6 @@ pub fn join(grant: String, last_event: u64) -> wire::Join {
         rules: RULES.into(),
         content: CONTENT.into(),
         last_event,
-    }
-}
-pub fn vector(v: Vector) -> Vec3 {
-    Vec3 {
-        x: Some(v.x),
-        y: Some(v.y),
-        z: Some(v.z),
     }
 }
 fn power(axis: Option<Vec3>, throttle: Option<u32>) -> Result<Power> {
@@ -158,6 +142,12 @@ impl Adapter for Orbital {
     fn project(&self, world: &Domain<Fleet>, actor: Actor) -> Result<Sections> {
         project_fleet(&world.model, world.now, &world.leases, actor)
     }
+    fn foresight(&self) -> &'static dyn Foresight {
+        &gravity_foresight::Orbit
+    }
+    fn survey(&self, world: &Domain<Fleet>, actor: Actor) -> Result<Sections> {
+        survey_fleet(&world.model, world.now, &world.leases, actor, IN_SIGHT)
+    }
     fn event(&self, event: &gravity_authority::Event) -> Result<wire::Event> {
         let detail = if matches!(
             event.kind.as_str(),
@@ -196,41 +186,49 @@ impl Adapter for Orbital {
 }
 pub mod pilot;
 
-pub fn project_fleet(
+type Leases = std::collections::BTreeMap<gravity_authority::Slot, gravity_authority::Lease>;
+/// The most contacts a sensor can report. The connection decides how fast they arrive.
+pub const IN_SIGHT: usize = 1024;
+pub fn project_fleet(fleet: &Fleet, now: i64, leases: &Leases, actor: Actor) -> Result<Sections> {
+    survey_fleet(fleet, now, leases, actor, 10)
+}
+pub fn survey_fleet(
     fleet: &Fleet,
     now: i64,
-    leases: &std::collections::BTreeMap<gravity_authority::Slot, gravity_authority::Lease>,
+    leases: &Leases,
     actor: Actor,
+    cap: usize,
+) -> Result<Sections> {
+    survey_among(fleet, now, leases, actor, cap, &Default::default())
+}
+/// Like [`survey_fleet`], with craft that are in other regions of the world.
+pub fn survey_among(
+    fleet: &Fleet,
+    now: i64,
+    leases: &Leases,
+    actor: Actor,
+    cap: usize,
+    others: &std::collections::BTreeMap<u64, gravity_fleet::Outside>,
 ) -> Result<Sections> {
     let mut view = Sections::new();
 
     let Some(subject) = fleet.subject(actor) else {
         return Ok(view);
     };
-    let observation = fleet.observe(actor, subject).map_err(anyhow::Error::msg)?;
+    let observation = fleet
+        .observe_among(actor, subject, cap, others)
+        .map_err(anyhow::Error::msg)?;
     let ship = observation.ship;
-    let body = ship.state().map_err(anyhow::Error::msg)?;
-    let own = api::OwnShip {
+    let mut own = api::OwnShip {
         subject,
         owner_epoch: observation.epoch,
-        config: ship.config,
-        frame: ship.frame.clone(),
-        position_m: Some(vector(body.r_m)),
-        velocity_m_s: Some(vector(body.v_m_s)),
-        mass_kg: body.mass_kg,
-        fuel_mg: ship.fuel_mg(),
-        spent_mg: ship.spent_mg(),
-        feed_open: ship.connected(),
-        burning: ship.burning(),
-        planned: ship.scheduled(),
-        engine: ship.engine.id.clone(),
-        trajectory_revision: ship.revision,
-        observed_us: now,
         valid_until_us: observation.valid_until,
         contact_limit: observation.truncated,
-        prediction_v1: gravity_store::encode(&ship)?,
         manual_deadline_us: leases.get(&flight_slot(subject)).and_then(|l| l.deadline),
+        ..Default::default()
     };
+    gravity_foresight::describe(&mut own, &ship).map_err(anyhow::Error::msg)?;
+    own.observed_us = now;
     view.insert("ship".into(), payload(FEATURE, &own));
     for c in observation.contacts {
         view.insert(

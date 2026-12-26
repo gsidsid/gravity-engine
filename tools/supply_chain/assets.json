@@ -74,6 +74,31 @@
   },
   {
     "files": {
+      "apps/web/public/sandbox/audio/field/air.mp3": "ed44692895b367e3a15e0401bfdddfd3bfd1eaaa9e1632dde6d51002826eb024",
+      "apps/web/public/sandbox/audio/field/bay.mp3": "0d021a82b3619b711905f2190cb31b6e7d49904e9003a4e276639dc8e2a633f1",
+      "apps/web/public/sandbox/audio/field/buffet.mp3": "927785a2ef13051cdede73c0b847eb1795737beb097313ff7926d42cba5dfd91",
+      "apps/web/public/sandbox/audio/field/fittings.mp3": "a67aeac64c1c177eddc25194d123d9c708b31d770892673b3f83fb738bd57cf6",
+      "apps/web/public/sandbox/audio/field/grit.mp3": "783707be11397ed61733ed8747f0cc056fd6c8037e307b355878fb5d8b22aaad",
+      "apps/web/public/sandbox/audio/field/ground.mp3": "fa413c0ec16c33195b64aaf5c5bcc5c63f0cc50a2c94f6b69427c601aa5c52da",
+      "apps/web/public/sandbox/audio/field/hydraulics.mp3": "b0e0dc55831265e58a3af7f73c92b6c482c2bf4185fbf6ae5f814efae293e39d",
+      "apps/web/public/sandbox/audio/field/machinery.mp3": "fafb525d99681547e6b46f6ec6d7d2d8bb817bd4ad76612f4aac6ee72a39a0b0",
+      "apps/web/public/sandbox/audio/field/port.mp3": "f73a3dc88ee20da5ffb8f8a4e415abac9ab4129a07366b223f996b7c6aa9006f",
+      "apps/web/public/sandbox/audio/field/rain.mp3": "4043fd7a06f66dfcf6b25b4c5d9d24b9fd275f9951995fea1d7808ca4d6c950c",
+      "apps/web/public/sandbox/audio/field/rattle.mp3": "d5f6058ff3ec1bb0e6a2cce1f744ec2a33732ca517beeaa853d6a5768820a751",
+      "apps/web/public/sandbox/audio/field/reentry.mp3": "e00c6e4b8cf9e0dcc8eae46df41c2e6ecd5e199e1580f479dca9b0a99281457c",
+      "apps/web/public/sandbox/audio/field/sleet.mp3": "184d1ff61dfb2b2217098f4f4702d1e260add87c50cf8b38f539db197d542c71",
+      "apps/web/public/sandbox/audio/field/splash.mp3": "d21dd998f1127883e6709d7f9002b347fe43eebf69e7caecdfbf81f34054ba14",
+      "apps/web/public/sandbox/audio/field/thunder.mp3": "4d404381b72233cc863f6161eb2a8cbef4b7b4fe198684b5a49cd18b859c7cbe",
+      "apps/web/public/sandbox/audio/field/water.mp3": "d856ed80c4ee81f911376a395d7c015e566c534e423a3a95479c9e3115f1ed16",
+      "apps/web/public/sandbox/audio/field/wind.mp3": "f2a0b731c0ca2b9655262cb0bd1b7552d22a1f638ad713cd12ab41d1a5dcd119"
+    },
+    "origin": "Original flight, weather, surface and machinery effects generated with OpenAI Sound for Gravity Engine, edited and mixed into loops and one-shots.",
+    "terms": "OpenAI assigns rights in generated output to the account holder to the extent permitted by law. These clips are identified as generated. https://openai.com/policies/row-terms-of-use/",
+    "third_party": true,
+    "credit": "apps/web/public/sandbox/credits.txt"
+  },
+  {
+    "files": {
       "apps/web/public/relay.glb": null
     },
     "origin": "Built from code by apps/web/scripts/pack.mjs",

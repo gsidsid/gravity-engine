@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,atlas,site_plan} from '../../pkg/gravity.js'
+import init,{landscape,atlas,site_plan,regional_scan} from '../../pkg/gravity.js'
 import {planAirTraffic} from '../simulation/aviation.ts'
 import {decodeSite} from '../simulation/sites.ts'
 import {unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
@@ -15,9 +15,9 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       send({kind:q.kind,pixels,width:q.width},[pixels.buffer])
     }else{
       const detail=q.kind==='detail'
-      const packed=landscape(key,detail,detail?q.east:0,detail?q.south:0)
+      const packed=q.kind==='region'?regional_scan(key):landscape(key,detail,detail?q.east:0,detail?q.south:0)
       const data=unpack(packed)
-      if(q.world.port&&!detail){
+      if(q.world.port&&q.kind==='terrain'){
         data.site=decodeSite(site_plan(key))
         data.flights=planAirTraffic(data.site,data,q.world.seed)
       }

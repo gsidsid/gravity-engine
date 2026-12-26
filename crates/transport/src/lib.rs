@@ -9,6 +9,7 @@ use prost::Message;
 use std::collections::BTreeMap;
 #[cfg(feature = "client")]
 pub mod client;
+pub mod foresight;
 pub mod replication;
 #[cfg(feature = "server")]
 pub mod server;
@@ -16,7 +17,24 @@ pub mod server;
 pub const VERSION: u32 = 1;
 pub const FRAME_LIMIT: usize = 65_536;
 pub const ORIGIN: &str = "http://127.0.0.1:5173";
+/// A client that names this stays connected when its pilot enters a region with another
+/// clock. It gets a second welcome, and starts again from the frames that follow.
+pub const REGIONS: &str = "regions.1";
 pub type Sections = BTreeMap<String, wire::Payload>;
+/// The latest state of one region of a world.
+#[derive(Clone, Copy)]
+pub struct Seen<'a, M> {
+    pub state: &'a Domain<M>,
+    /// The time of the universe when this state was due.
+    pub universe_us: i64,
+    /// How fast the clock of the region runs, where 1 is as fast as the universe.
+    pub rate: f64,
+    /// The region whose clock is that of the universe.
+    pub sky: bool,
+    /// Show only these entities. They have left this region and have not been seen in
+    /// another one yet, so this is the last state with them.
+    pub only: Option<&'a [u64]>,
+}
 /// All wire translation is in the application root. The host cannot serialize
 /// a world into a client stream by accident. This is the only projection API.
 pub trait Adapter: Clone + Send + Sync + 'static {
@@ -27,6 +45,36 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn action(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Action>;
     fn control(&self, payload: &wire::Payload) -> Result<<Self::Simulation as Model>::Control>;
     fn project(&self, world: &Domain<Self::Simulation>, actor: Actor) -> Result<Sections>;
+    /// How clients predict these sections. A client that names the same rules when it
+    /// joins gets a section only when its own prediction is noticeably wrong.
+    fn foresight(&self) -> &'static dyn foresight::Foresight {
+        &foresight::Still
+    }
+    /// The view of a client that predicts. It may hold more than [`Self::project`],
+    /// because what the client foresees is not sent again.
+    fn survey(&self, world: &Domain<Self::Simulation>, actor: Actor) -> Result<Sections> {
+        self.project(world, actor)
+    }
+    /// Whether this is the region with the pilot's own entity. The pilot follows it.
+    fn home(&self, _world: &Domain<Self::Simulation>, _actor: Actor) -> bool {
+        false
+    }
+    /// The view of a pilot in `own` who can also see into the other regions. If an entity
+    /// is in more than one of `others`, the last one counts. `ahead` is
+    /// set for a client that predicts.
+    fn look(
+        &self,
+        own: Seen<Self::Simulation>,
+        _others: &[Seen<Self::Simulation>],
+        actor: Actor,
+        ahead: bool,
+    ) -> Result<Sections> {
+        if ahead {
+            self.survey(own.state, actor)
+        } else {
+            self.project(own.state, actor)
+        }
+    }
     fn query(&self, _view: &Sections, _payload: &wire::Payload) -> Result<wire::Payload> {
         anyhow::bail!("unsupported query")
     }

@@ -1,13 +1,14 @@
 //! Reusable finite actuators. Control values are requests, never poses.
 //! The wheel bank stores three body-axis rotor momenta. The equal and
 //! opposite angular impulse is carried by the vehicle.
-use crate::Craft;
+use crate::{Craft, hull::Hinge};
 use gravity_contact::Wrench;
 use gravity_spatial::{Rotation, Vec3, rotation};
 use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 
 pub const JET_SLOTS: usize = 16;
+pub const WING_SLOTS: usize = 16;
 
 /// A directed outlet on the same feed as the main engine. Capacity and
 /// commands are fractions of the nameplate mass flow, not force.
@@ -85,6 +86,9 @@ pub struct Control {
     /// Pitch and yaw in radians. Positive pitch turns +X towards +Z.
     pub gimbal_rad: [f64; 2],
     pub steering: Steering,
+    /// Torque that the pilot asks the control surfaces for, about body +X, +Y
+    /// and +Z, each part from -1 to 1. It does nothing without flaps or air.
+    pub stick: Vec3,
 }
 
 impl Control {
@@ -112,9 +116,10 @@ impl Control {
         if total > 1_000_000
             || !(0.0..=craft.gimbal_limit_rad).contains(&g[0].hypot(g[1]))
             || !steering_ok
+            || !self.stick.iter().all(|v| (-1. ..=1.).contains(v))
             || self.steering != Steering::Free && craft.wheel.is_none()
         {
-            return Err("invalid throttle, gimbal or steering".into());
+            return Err("invalid throttle, gimbal, steering or stick".into());
         }
         Ok(())
     }
@@ -128,6 +133,9 @@ pub(crate) struct Actuators {
     pub wheel_failed: bool,
     pub lost_jets: u16,
     pub saturated: bool,
+    pub flaps_rad: [f64; WING_SLOTS],
+    /// Flaps stay where they are after the actuators are isolated.
+    pub flaps_failed: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -273,6 +281,31 @@ pub fn thrust_axis([pitch, yaw]: [f64; 2]) -> Vec3 {
 }
 
 impl Craft {
+    /// Hinged members by ascending ID. Their angles follow those of the wings.
+    pub(crate) fn hinges(&self) -> impl Iterator<Item = &Hinge> {
+        self.members.iter().filter_map(|m| m.hinge.as_ref())
+    }
+
+    /// Flap and hinge angles after moving for `seconds` toward what the stick asks.
+    pub(crate) fn flaps_at(
+        &self,
+        state: &Actuators,
+        stick: Vec3,
+        seconds: f64,
+    ) -> [f64; WING_SLOTS] {
+        let mut out = state.flaps_rad;
+        if !state.flaps_failed {
+            for (angle, w) in out.iter_mut().zip(&self.wings) {
+                *angle = w.deflect(*angle, w.target(stick), seconds);
+            }
+            for (angle, h) in out[self.wings.len()..].iter_mut().zip(self.hinges()) {
+                let step = h.rate_rad_s * seconds;
+                *angle += (h.target(stick) - *angle).clamp(-step, step);
+            }
+        }
+        out
+    }
+
     /// Evaluate an admitted allocation in body axes at an actual gimbal
     /// angle. The same function is used by preview and flight. Flow-limited
     /// pulses scale every active outlet by the same amount.

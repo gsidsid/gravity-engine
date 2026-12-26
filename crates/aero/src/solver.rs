@@ -2,6 +2,7 @@
 //! heat and changing actuator orientation together. During interaction RK4
 //! only integrates the material state and time averages of applied loads.
 //! Rapier owns the entire rigid state in that regime.
+use crate::hull::Condition;
 use crate::{
     CellState, Control, Failure, Flux, Model,
     control::{Actuators, Effort, Orientation, gimbal_at},
@@ -10,7 +11,7 @@ use crate::{
 };
 use gravity_contact::Wrench;
 use gravity_dynamics::{Body, Field};
-use gravity_environment::{Atmosphere, facets::Reading};
+use gravity_environment::{Atmosphere, facets::Reading, wing::Lift};
 use gravity_flight::Delivery;
 use gravity_spatial::{Motion, Rotation, Vec3, canonical, rotation};
 use nalgebra::{DVector, Matrix3, Quaternion};
@@ -62,16 +63,20 @@ pub(crate) struct Aero {
     pub pressure: f64,
     pub power: f64,
     pub readings: Vec<Reading>,
+    pub wings: Vec<Lift>,
 }
 
 impl Aero {
+    #[allow(clippy::too_many_arguments)]
     pub fn sample(
         model: &Model,
+        cfg: &Compiled,
         run: &Run,
         air: &dyn Atmosphere,
         motion: &Motion,
         q: Rotation,
         omega: Vec3,
+        flaps_rad: &[f64],
     ) -> Result<Self, String> {
         let defs = &model.craft.cells;
         let active = |i: usize| {
@@ -109,6 +114,27 @@ impl Aero {
             out.load.torque_nm += x.load.torque_nm;
             out.power += x.heat_w;
             out.readings.push(sample);
+        }
+        // An empty sky needs no more queries.
+        if center.density_kg_m3 > 0.
+            && let Some(hull) = &cfg.skin
+        {
+            let now = Condition {
+                loss: None,
+                turns_rad: &flaps_rad[model.craft.wings.len()..],
+            };
+            let x = hull.sample(air, motion, q, omega, cfg.dry_center.coords, now)?;
+            out.pressure = out.pressure.max(x.dynamic_pressure_pa);
+            out.load.force_n += x.load.force_n;
+            out.load.torque_nm += x.load.torque_nm;
+        }
+        for (w, &flap) in model.craft.wings.iter().zip(flaps_rad) {
+            let lift = w.sample(air, motion, q, omega, flap)?;
+            let x = lift.exchange;
+            out.pressure = out.pressure.max(x.dynamic_pressure_pa);
+            out.load.force_n += x.load.force_n;
+            out.load.torque_nm += x.load.torque_nm;
+            out.wings.push(lift);
         }
         Ok(out)
     }
@@ -206,7 +232,9 @@ impl Trial<'_> {
             at_us,
             frame: 1,
         };
-        let sample = Aero::sample(model, phase, b.forcing.air, &motion, q, omega)?;
+        let flaps = craft.flaps_at(&controls, b.control.stick, t);
+        let air = b.forcing.air;
+        let sample = Aero::sample(model, b.cfg, phase, air, &motion, q, omega, &flaps)?;
         {
             let mut peaks = self.peaks.borrow_mut();
             peaks.0 = peaks.0.max(sample.pressure);
@@ -372,6 +400,7 @@ impl Batch<'_> {
             craft.gimbal_rate_rad_s,
             dt,
         );
+        actuators.flaps_rad = craft.flaps_at(&s.actuators, self.control.stick, dt);
         let mut cells = s.cells.clone();
         let mut crossing = false;
         let mut carrier_adjustment = 0.;

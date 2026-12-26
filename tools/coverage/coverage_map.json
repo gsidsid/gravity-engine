@@ -274,6 +274,7 @@
     "title": "Transport",
     "modules": [
       "transport",
+      "foresight",
       "authority",
       "universe",
       "hosted"

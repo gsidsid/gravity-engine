@@ -1,3 +1,4 @@
+import type { PracticalLight } from './practicals'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -20,20 +21,20 @@ export type Site = {
   deck?: string
   roof?: string
 }
-export type Flux = { texture?: RawTexture3D; time: number; climate: number; site?: Site }
+export type Flux = { lock?:ReturnType<typeof import('../berths/operations').access>; local?:PracticalLight; texture?: RawTexture3D; time: number; climate: number; site?: Site }
 
 const width = 266,
   height = 40,
   depth = 212
 const index = (x: number, y: number, z: number) => 4 * (x + width * (y + height * z))
 function grid(site?: Site) {
-  if (!site) return { step: 12, west: -1416, north: -1260 }
+  if (!site) return { base: 0, step: 22, west: -2926, north: -2332 }
   const [x, z, h] = site.extent
-  const step = Math.ceil(Math.max((2 * x) / (width - 10), (2 * z) / (depth - 10), h / (height - 6)))
-  return { step, west: -step * (width >> 1), north: -step * (depth >> 1) }
+  const step = Math.ceil(Math.max(site.name==='FROST'?36:35, (2 * x) / (width - 10), (2 * z) / (depth - 10), h / (height - 6)))
+  return { base: -5 * step, step, west: -step * (width >> 1), north: -step * (depth >> 1) }
 }
 export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
-  const { step, west, north } = grid(site)
+  const { base, step, west, north } = grid(site)
   const cells = new Uint8ClampedArray(width * height * depth * 4)
   for (const {
     at: [x, y, z],
@@ -43,11 +44,11 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
   } of lamps) {
     if (mode === 1 || size < 1.99) continue
     const a = (x - west) / step,
-      b = y / step,
+      b = (y - base) / step,
       c = (z - north) / step
-    const radius = Math.min(3.9, 1 + size * 0.384)
+    const radius = Math.min(3.9, 1 + size * 4.61 / step)
     const channel = (color & 255) > color >> 16 ? 1 : 0
-    const level = Math.min(235, 8.6 * size * size) * (channel ? 0.83 : 1)
+    const level = Math.min(235, 8.6 * size * size * Math.min(1, 15 / step)) * (channel ? 0.83 : 1)
     for (let k = Math.floor(c - radius); k <= c + radius; k++)
       for (let j = Math.max(0, Math.floor(b - radius)); j <= b + radius; j++)
         for (let i = Math.floor(a - radius); i <= a + radius; i++) {
@@ -73,8 +74,8 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
         const dz = Math.max(0, step * Math.abs(k - c) - v)
         const d = dx * dx + dz * dz
         if (d >= reach * reach || i < 0 || i >= width || k < 0 || k >= depth) continue
-        for (let j = 0; j < height && j * step < h + reach; j++) {
-          const dy = Math.max(0, j * step - h)
+        for (let j = 0; j < height && base + j * step < h + reach; j++) {
+          const dy = Math.max(0, base + j * step - h, -base - j * step)
           const f = Math.max(0, 1 - (d + dy * dy) / (reach * reach))
           const id = index(i, j, k)
           cells[id + 2] = Math.max(cells[id + 2], (127 * f) / (1 + dy * 0.24))
@@ -104,7 +105,7 @@ export const lampField = (site?: Site) =>
     String.raw`
   vec3 lumenLamps;
   {
-    vec3 fieldUV=(siteP-vec3($west,0.,$north)+$half)/vec3($sx,$sy,$sz);
+    vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
     vec4 field=texture(portFlux,fieldUV);
     lumenLamps=(vec3(1.,.52,.2)*field.r+vec3(.42,.72,1.)*field.g)*.55;
   }`,
@@ -113,7 +114,7 @@ export const lampField = (site?: Site) =>
 export const lightField = (site?: Site) =>
   place(
     String.raw`
-  vec3 fieldUV=(siteP-vec3($west,0.,$north)+$half)/vec3($sx,$sy,$sz);
+  vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
   vec4 field=texture(portFlux,fieldUV);
   float shelter=field.b*.38+field.a*.213;
   color.rgb*=1.-shelter*mix(1.,.41,smoothstep(.15,.76,color.g));
@@ -124,9 +125,10 @@ export const lightField = (site?: Site) =>
     site,
   )
 function place(code: string, site?: Site) {
-  const { step, west, north } = grid(site)
+  const { base, step, west, north } = grid(site)
   return code
     .replace('$half', (step * 0.5).toFixed(1))
+    .replace('$base', base + '.')
     .replace('$west', west + '.')
     .replace('$north', north + '.')
     .replace('$sx', step * width + '.')

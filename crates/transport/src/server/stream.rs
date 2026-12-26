@@ -2,6 +2,7 @@ use super::end::{End, PARTING, broken};
 use super::gate::Pass;
 use super::*;
 use axum::extract::ws::CloseFrame;
+use foresight::{Flow, Foresight, Forward};
 use gravity_authority::Slot;
 use std::convert::Infallible;
 use tokio::sync::OwnedSemaphorePermit;
@@ -123,7 +124,7 @@ pub(super) async fn join<A: Adapter>(socket: WebSocket, pass: Pass, app: Arc<App
         link.part(frame).await;
     }
 }
-async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> Result<Infallible> {
+async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &App<A>) -> Result<Infallible> {
     let first = timeout(TIMEOUT, link.read())
         .await
         .map_err(|_| End::NoJoin)?;
@@ -154,28 +155,69 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> 
         bail!(End::Incompatible)
     }
     link.session = token();
+    let named = |name: &str| hello.features.iter().any(|f| f == name);
+    let rules = app.adapter.foresight();
+    let ahead = named(rules.name());
     let session = Session {
         actor,
         id: link.session.clone(),
     };
-    let mut view = app.view.clone();
-    app.enqueue(Ingress::Join(session.clone()))?;
+    let mut stream = Stream {
+        cursor: hello.last_event,
+        ahead: ahead.then(|| (rules, Forward::default(), Flow::default())),
+        ..Default::default()
+    };
+    let mut region = match app.home(actor) {
+        Some(region) => region,
+        None => app.regions.borrow()[0].clone(),
+    };
+    let mut moved = false;
+    loop {
+        let next = visit(app, link, &session, &mut stream, &region, moved).await?;
+        ensure!(named(REGIONS), End::Moved);
+        region = next;
+        moved = true;
+        stream.restart();
+    }
+}
+/// Serves a pilot for as long as the pilot's own entity is in this region, and returns
+/// the region it went to.
+async fn visit<A: Adapter>(
+    app: &App<A>,
+    link: &mut Link,
+    session: &Session,
+    stream: &mut Stream,
+    region: &Region<A::Simulation>,
+    moved: bool,
+) -> Result<Arc<Region<A::Simulation>>> {
+    let actor = session.actor;
+    let mut view = region.view.clone();
+    region.enqueue(&app.stats, Ingress::Join(session.clone(), moved))?;
     let result = async {
         timeout(
             TIMEOUT,
-            view.wait_for(|v| v.sessions.get(&actor) == Some(&session.id)),
+            view.wait_for(|v| match v.sessions.get(&actor) {
+                Some(id) => moved || *id == session.id,
+                None => false,
+            }),
         )
         .await
         .map_err(|_| End::Late)?
         .map_err(|_| End::Stopping)?;
         let first = view.borrow_and_update().clone();
-        app.stats.joins.add(1);
+        if first.sessions.get(&actor) != Some(&session.id) {
+            link.message(Body::Error("SESSION_REPLACED".into())).await?;
+            bail!(End::Replaced)
+        }
+        app.stats.joins.add(u64::from(!moved));
         link.message(Body::Welcome(wire::Welcome {
             features: app
                 .adapter
                 .features()
                 .iter()
-                .map(|s| s.to_string())
+                .copied()
+                .chain(stream.ahead.as_ref().map(|(rules, ..)| rules.name()))
+                .map(String::from)
                 .collect(),
             rules: app.adapter.rules().into(),
             content: app.adapter.content().into(),
@@ -185,19 +227,15 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &Arc<App<A>>) -> 
             generation: first.fence,
         }))
         .await?;
-        let mut stream = Stream {
-            cursor: hello.last_event,
-            ..Default::default()
-        };
-        stream.publish(link, &app.adapter, &session, &first).await?;
-        serve(app, link, &session, &mut stream, view).await
+        stream.publish(link, app, region, session, &first).await?;
+        serve(app, link, session, stream, region, view).await
     }
     .await;
-    let _ = app
+    let _ = region
         .tx
         .send(Queued {
             received: Instant::now(),
-            body: Ingress::Leave(session),
+            body: Ingress::Leave(session.clone()),
         })
         .await;
     result
@@ -216,10 +254,14 @@ struct Pending {
     event: u64,
     bytes: usize,
     sent: Instant,
+    /// Something was left out for want of room.
+    full: bool,
 }
 #[derive(Default)]
 struct Stream {
     publisher: Publisher,
+    /// For a client that predicts: it replaces `publisher`.
+    ahead: Option<(&'static dyn Foresight, Forward, Flow)>,
     cursor: u64,
     last_tick: u64,
     serial: u64,
@@ -227,8 +269,53 @@ struct Stream {
     pending: VecDeque<Pending>,
     bytes: usize,
     rtts: VecDeque<u32>,
+    /// Events from the region the pilot left, which the next one does not know.
+    past: Vec<Event>,
+}
+/// What a pilot sees now, also in the other regions.
+fn look<A: Adapter>(
+    app: &App<A>,
+    region: &Region<A::Simulation>,
+    v: &View<A::Simulation>,
+    actor: Actor,
+    ahead: bool,
+) -> Result<Sections> {
+    let open = app.regions.borrow().clone();
+    let sky = |domain: &str| open.first().is_none_or(|r| r.domain == domain);
+    let others: Vec<_> = open
+        .iter()
+        .filter(|r| r.domain != region.domain)
+        .map(|r| (sky(&r.domain), r.view.borrow().clone()))
+        .collect();
+    let passing = app.passing.all();
+    // A region that has an entity knows better than the state from before its passage.
+    let between = passing.iter().map(|p| Seen {
+        only: Some(&p.ids),
+        ..p.view.seen(p.sky)
+    });
+    let others = others.iter().map(|(sky, v)| v.seen(*sky));
+    let others: Vec<_> = between.chain(others).collect();
+    let own = v.seen(sky(&region.domain));
+    app.adapter.look(own, &others, actor, ahead)
+}
+/// The speed as pilots see it, in steps of 5, so that a small change does not tell them
+/// of something hidden nearby. Normal speed is 0.
+fn shown(rate: f64) -> u32 {
+    match (rate * 20.).round() as u32 * 5 {
+        100.. => 0,
+        speed => speed.max(5),
+    }
 }
 impl Stream {
+    /// Another region goes on from here, with a clock that may be behind.
+    fn restart(&mut self) {
+        self.publisher.restart();
+        if let Some((_, forward, _)) = &mut self.ahead {
+            forward.restart();
+        }
+        self.windows.clear();
+        self.last_tick = 0;
+    }
     fn ack(&mut self, ack: wire::Ack) -> Result<()> {
         let Some(i) = self.pending.iter().position(|p| p.frame == ack.frame) else {
             return Ok(());
@@ -243,7 +330,13 @@ impl Stream {
             self.rtts.pop_front();
         }
         self.rtts.push_back(latency);
-        self.publisher.ack(&ack);
+        match &mut self.ahead {
+            Some((_, forward, flow)) => {
+                forward.ack(&ack);
+                flow.answered(latency, p.full);
+            }
+            None => self.publisher.ack(&ack),
+        }
         if !ack.missing_base {
             self.cursor = ack.last_event
         }
@@ -255,7 +348,8 @@ impl Stream {
     async fn publish<A: Adapter>(
         &mut self,
         link: &mut Link,
-        adapter: &A,
+        app: &App<A>,
+        region: &Region<A::Simulation>,
         session: &Session,
         v: &View<A::Simulation>,
     ) -> Result<()> {
@@ -266,7 +360,11 @@ impl Stream {
                 && self.bytes < 1_048_576,
             End::Slow
         );
-        if self.bytes >= 262_144 && !v.state.tick.is_multiple_of(12) {
+        let room = match &self.ahead {
+            Some((_, _, flow)) => flow.room(self.bytes),
+            None => 262_144usize.saturating_sub(self.bytes),
+        };
+        if room == 0 && !v.state.tick.is_multiple_of(12) {
             return Ok(());
         }
         let now = v.state.now;
@@ -278,16 +376,16 @@ impl Stream {
         self.last_tick = v.state.tick;
         let actor = session.actor;
         let latest = v.state.cursors.get(&actor).copied().unwrap_or_default();
-        let gap = self.cursor > latest
-            || v.history
-                .get(&actor)
-                .and_then(|q| q.front())
-                .is_some_and(|e| e.seq > self.cursor.saturating_add(1));
+        self.past.retain(|e| e.seq > self.cursor);
+        let known = v.history.get(&actor).into_iter().flatten();
+        let known: BTreeMap<_, _> = self.past.iter().chain(known).map(|e| (e.seq, e)).collect();
+        let wanted = self.cursor.saturating_add(1);
+        let gap = self.cursor > latest || (wanted..=latest).any(|seq| !known.contains_key(&seq));
         let mut events = vec![];
-        if let Some(history) = v.history.get(&actor) {
-            for event in history.iter().filter(|e| gap || e.seq > self.cursor) {
-                ensure!(event.actor == actor, "invalid recipient");
-                events.push(adapter.event(event)?);
+        for (seq, event) in known {
+            ensure!(event.actor == actor, "invalid recipient");
+            if gap || seq > self.cursor {
+                events.push(app.adapter.event(event)?);
             }
         }
         self.windows.retain(|w| {
@@ -339,10 +437,19 @@ impl Stream {
             history_gap: gap,
             probe: self.serial,
             omitted,
+            speed: shown(v.rate),
             ..Default::default()
         };
-        let sections = adapter.project(&v.state, actor)?;
-        let chunks = self.publisher.prepare(frame, sections)?;
+        let (chunks, full) = match &mut self.ahead {
+            Some((rules, forward, _)) => {
+                let sections = look(app, region, v, actor, true)?;
+                forward.prepare(frame, sections, *rules, room)?
+            }
+            None => {
+                let sections = look(app, region, v, actor, false)?;
+                (self.publisher.prepare(frame, sections)?, false)
+            }
+        };
         if chunks[0].base == 0 {
             link.stats.keys.add(1);
         }
@@ -364,6 +471,7 @@ impl Stream {
             event: latest,
             bytes,
             sent,
+            full,
         });
         self.bytes += bytes;
         link.stats.peak_pending.peak(self.bytes as u64);
@@ -397,24 +505,54 @@ async fn serve<A: Adapter>(
     link: &mut Link,
     session: &Session,
     stream: &mut Stream,
+    region: &Region<A::Simulation>,
     mut view: watch::Receiver<Arc<View<A::Simulation>>>,
-) -> Result<Infallible> {
+) -> Result<Arc<Region<A::Simulation>>> {
+    let actor = session.actor;
+    let mut entered = app.entered.clone();
+    let mut here = app.adapter.home(&view.borrow().state, actor);
+    // Set while the pilot's own entity is between two regions.
+    let mut away: Option<Instant> = None;
     let present =
         |v: &Arc<View<A::Simulation>>| v.sessions.get(&session.actor) == Some(&session.id);
     let mut start = Instant::now();
     let (mut total, mut actions, mut samples, mut queries) = (0, 0, 0, 0);
     loop {
+        if let Some(since) = away {
+            if let Some(next) = app.home(actor) {
+                return Ok(next);
+            }
+            ensure!(since.elapsed() < TIMEOUT, End::Late);
+        }
         tokio::select! {
-            changed=view.changed()=>{
+            _=entered.changed(),if away.is_some()||!here=>{
+                // This pilot joined while their own entity was on its way elsewhere.
+                if away.is_none()
+                    && let Some(next)=app.home(actor)
+                    && next.domain!=region.domain
+                {
+                    return Ok(next);
+                }
+            }
+            _=tokio::time::sleep(Duration::from_millis(100)),if away.is_some()=>{}
+            changed=view.changed(),if away.is_none()=>{
                 changed.map_err(|_|End::Stopping)?;
                 let current=view.borrow_and_update().clone();
                 if !present(&current){
                     link.message(Body::Error("SESSION_REPLACED".into())).await?;
                     bail!(End::Replaced)
                 }
-                stream.publish(link,&app.adapter,session,&current).await?;
+                if app.adapter.home(&current.state,actor){
+                    here=true;
+                }else if here{
+                    let last=current.history.get(&actor).into_iter().flatten();
+                    stream.past.extend(last.cloned());
+                    away=Some(Instant::now());
+                    continue;
+                }
+                stream.publish(link,app,region,session,&current).await?;
             }
-            incoming=link.read()=>{
+            incoming=link.read(),if away.is_none()=>{
                 if start.elapsed()>=Duration::from_secs(1){
                     start=Instant::now();total=0;actions=0;samples=0;queries=0;
                 }
@@ -432,7 +570,7 @@ async fn serve<A: Adapter>(
                         };
                         let (tx,rx)=oneshot::channel();
                         let rtt_us=stream.rtts.iter().copied().max().unwrap_or(200_000);
-                        app.enqueue(Ingress::Action(Request{session:session.clone(),order,issue:token(),rtt_us},tx))?;
+                        region.enqueue(&app.stats,Ingress::Action(Request{session:session.clone(),order,issue:token(),rtt_us},tx))?;
                         let reply=answer(&view,present,rx).await?;
                         link.receipt(reply).await?;
                     }
@@ -441,7 +579,7 @@ async fn serve<A: Adapter>(
                         ensure!(queries<=16,End::Flood);
                         ensure!(valid_id(&query.id),End::Malformed);
                         let (tx,rx)=oneshot::channel();
-                        app.enqueue(Ingress::Lookup(session.clone(),query.id.clone(),tx))?;
+                        region.enqueue(&app.stats,Ingress::Lookup(session.clone(),query.id.clone(),tx))?;
                         let reply=answer(&view,present,rx).await?.unwrap_or(Receipt{actor:session.actor,id:query.id,at_us:now,earliest_us:0,outcome:"UNKNOWN".into()});
                         link.receipt(reply).await?;
                     }
@@ -457,7 +595,7 @@ async fn serve<A: Adapter>(
                         // acknowledging neutral for this generation. Receiving a
                         // stale non-neutral from the initial window cannot arm it.
                         if !w.armed && !A::Simulation::neutral(&value) {continue;}
-                        app.enqueue(Ingress::Sample(Sample{
+                        region.enqueue(&app.stats,Ingress::Sample(Sample{
                             session:session.clone(),slot:w.slot,lease:w.lease.clone(),generation:w.generation,sequence:s.input_seq,issued_us:w.at,value
                         }))?;
                     }
@@ -467,7 +605,7 @@ async fn serve<A: Adapter>(
                     Body::Query(q)=>{
                         queries+=1;
                         ensure!(queries<=16,End::Flood);
-                        let filtered=app.adapter.project(&snapshot.state,session.actor)?;
+                        let filtered=look(app,region,&snapshot,actor,stream.ahead.is_some())?;
                         let reply=q.input.as_ref().and_then(|p|app.adapter.query(&filtered,p).ok());
                         link.message(Body::Query(wire::Query{nonce:q.nonce,input:reply})).await?;
                     }

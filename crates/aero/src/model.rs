@@ -2,10 +2,17 @@
 //! are rebuilt and validated on restore. No material constants live here.
 use crate::{
     Control, VERSION, Wheel,
+    hull::{Block, Hinge, Hull},
     terrain::{Ground, Patch},
 };
 use gravity_assembly::{Cluster, Form, Part, Port, Pose, Socket};
-use gravity_environment::{column::Column, facets::Facet};
+use gravity_environment::{
+    Air, Atmosphere,
+    column::{Column, Stratified},
+    facets::Facet,
+    planet::{Definition, Planet as World},
+    wing::Wing,
+};
 use gravity_flight::{Engine, Vehicle};
 use gravity_spatial::{Point, Vec3, rotation};
 use nalgebra::Matrix3;
@@ -38,6 +45,11 @@ pub struct Planet {
     pub radiation_sink_k: f64,
     #[serde(default)]
     pub terrain: Option<Patch>,
+    /// A generated world that supplies wind and weather. Its radius and spin
+    /// must match. `air` may be empty and is then taken from the world. Like
+    /// `terrain`, the world is at its zero rotation at the model epoch.
+    #[serde(default)]
+    pub world: Option<Definition>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +66,15 @@ pub struct Member {
     pub sockets: BTreeMap<u32, Socket>,
     #[serde(default)]
     pub form: Option<Form>,
+    /// A wing or fin. Its lift and drag at low speed come from its outline,
+    /// so do not list it under `Craft.wings` as well.
+    #[serde(default)]
+    pub lifting: bool,
+    /// Turns the member as a control surface that the stick drives. Hinged
+    /// members stand after `Craft.wings` in the order of their IDs, and both
+    /// together take at most 16 places.
+    #[serde(default)]
+    pub hinge: Option<Hinge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +89,9 @@ pub struct Craft {
     pub thrust_offset_m: Vec3,
     #[serde(default)]
     pub jets: Vec<crate::Jet>,
+    /// Lifting and control surfaces. A craft without any still has drag.
+    #[serde(default)]
+    pub wings: Vec<Wing>,
     pub tank_radius_m: f64,
     pub gimbal_limit_rad: f64,
     pub gimbal_rate_rad_s: f64,
@@ -165,6 +189,31 @@ pub(crate) struct Compiled {
     pub hull_radius_m: f64,
     pub links: Vec<(usize, usize, f64)>,
     pub thermal_step_us: i64,
+    pub world: Option<World>,
+    /// Air on a craft that lists no exposed facet, worked out from its parts.
+    pub skin: Option<Hull>,
+}
+
+/// Air of the authored column, or of the world when there is one.
+pub(crate) enum Sky<'a> {
+    Column(Stratified<'a>),
+    World(&'a World, i64),
+}
+
+impl Atmosphere for Sky<'_> {
+    fn sample(&self, p: Vec3, at_us: i64) -> Result<Air, String> {
+        match self {
+            Sky::Column(c) => c.sample(p, at_us),
+            Sky::World(w, epoch) => {
+                let t = at_us.checked_sub(*epoch).ok_or("weather time overflow")?;
+                let air = w.sample(p, t)?;
+                Ok(Air {
+                    until_us: air.until_us.saturating_add(*epoch),
+                    ..air
+                })
+            }
+        }
+    }
 }
 
 impl Compiled {
@@ -178,6 +227,17 @@ impl Compiled {
 }
 
 impl Member {
+    fn block(&self) -> Result<Block, String> {
+        let part = self.part()?;
+        Ok(Block {
+            id: self.id,
+            pose: part.pose,
+            half_extents_m: self.half_extents_m,
+            form: self.form.clone(),
+            lifting: self.lifting,
+            hinge: self.hinge,
+        })
+    }
     fn part(&self) -> Result<Part, String> {
         if self.id == 0 || self.sockets.len() > 64 {
             return Err("member ID or socket limit".into());
@@ -235,6 +295,22 @@ impl Model {
     /// Sort authored IDs before any reduction. Public compilation goes through
     /// the same Cluster and Parry validation used for standalone assemblies.
     pub(crate) fn compile(&mut self) -> Result<Compiled, String> {
+        let p = &mut self.planet;
+        let world = match &p.world {
+            Some(d) => {
+                if d.radius_m != p.radius_m || p.omega_rad_s != Vec3::z() * d.spin_rad_s {
+                    return Err("the world and the planet differ in radius or spin".into());
+                }
+                if p.air.layers.is_empty() {
+                    p.air = d.air.clone();
+                }
+                if p.air != d.air {
+                    return Err("the world and the planet have different air".into());
+                }
+                Some(d.clone().build()?)
+            }
+            None => None,
+        };
         let p = &self.planet;
         let c = &mut self.craft;
         if self.version != VERSION {
@@ -277,6 +353,12 @@ impl Model {
                 return Err(format!("duplicate reaction jet slot {}", j.slot));
             }
             j.validate()?;
+        }
+        if c.wings.len() + c.hinges().count() > crate::WING_SLOTS {
+            return Err("wing and hinge count exceeds profile".into());
+        }
+        for (i, w) in c.wings.iter().enumerate() {
+            w.validate().map_err(|e| format!("wing {i}: {e}"))?;
         }
         c.members.sort_by_key(|m| m.id);
         let cluster = Cluster::compile_shaped(
@@ -365,7 +447,25 @@ impl Model {
         if thermal_step_us < 1 {
             return Err("thermal stiffness exceeds the microsecond domain".into());
         }
+        let skin = if c.cells.iter().any(|k| k.facet.is_some()) {
+            if c.members.iter().any(|m| m.lifting || m.hinge.is_some()) {
+                return Err(
+                    "lifting and hinged members need a craft without authored facets".into(),
+                );
+            }
+            None
+        } else {
+            let blocks = c.members.iter().map(Member::block);
+            let skin = Hull::compile(blocks.collect::<Result<_, _>>()?)?;
+            let hinges = c.members.iter_mut().filter_map(|m| m.hinge.as_mut());
+            for (h, mix) in hinges.zip(skin.mixes(dry.center_m.coords)?) {
+                h.mix.get_or_insert(mix);
+            }
+            Some(skin)
+        };
         Ok(Compiled {
+            world,
+            skin,
             ground: Ground::compile(p)?,
             hull,
             dry_kg: dry.mass_kg,
@@ -374,6 +474,17 @@ impl Model {
             hull_radius_m,
             links,
             thermal_step_us,
+        })
+    }
+
+    pub(crate) fn sky<'a>(&'a self, cfg: &'a Compiled) -> Result<Sky<'a>, String> {
+        let p = &self.planet;
+        Ok(match &cfg.world {
+            Some(w) => Sky::World(w, self.epoch_us),
+            None => Sky::Column(
+                p.air
+                    .bind(p.radius_m, p.omega_rad_s, self.epoch_us, i64::MAX)?,
+            ),
         })
     }
 

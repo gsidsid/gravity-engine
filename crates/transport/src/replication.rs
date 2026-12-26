@@ -1,6 +1,9 @@
 //! A delta is computed against one acknowledged, immutable keyframe. A client
 //! never patches a prior delta in place. Dropping a replaceable update is safe.
-use super::*;
+use super::{
+    foresight::{Foresight, Held, Kept, values},
+    *,
+};
 use std::collections::{BTreeSet, VecDeque};
 const CHUNK: usize = FRAME_LIMIT - 1024;
 const MAX_CHUNKS: usize = 16;
@@ -12,6 +15,11 @@ pub struct Publisher {
     offered: VecDeque<(u64, Sections)>,
 }
 impl Publisher {
+    /// The next frame is complete, and none before it counts any more.
+    pub fn restart(&mut self) {
+        self.baseline = None;
+        self.offered.clear();
+    }
     pub fn ack(&mut self, ack: &wire::Ack) {
         if ack.missing_base {
             self.baseline = None;
@@ -50,12 +58,8 @@ impl Publisher {
                 .cloned()
                 .collect();
         }
-        ensure!(current.len() <= 2048, "section count");
+        admit(&current)?;
         for (key, value) in &current {
-            ensure!(
-                valid_id(key) && valid_id(&value.feature),
-                "invalid projected key"
-            );
             if base.is_none_or(|(_, s)| s.get(key) != Some(value)) {
                 frame.changed.push(wire::Section {
                     key: key.clone(),
@@ -73,7 +77,13 @@ impl Publisher {
         Ok(chunks)
     }
 }
-fn chunk(mut frame: wire::Frame) -> Result<Vec<wire::Frame>> {
+pub(crate) fn admit(current: &Sections) -> Result<()> {
+    ensure!(current.len() <= 2048, "section count");
+    let valid = |(key, value): (&String, &wire::Payload)| valid_id(key) && valid_id(&value.feature);
+    ensure!(current.iter().all(valid), "invalid projected key");
+    Ok(())
+}
+pub(crate) fn chunk(mut frame: wire::Frame) -> Result<Vec<wire::Frame>> {
     let fields = std::mem::take(&mut frame.changed);
     let removed = std::mem::take(&mut frame.removed);
     let events = std::mem::take(&mut frame.events);
@@ -113,9 +123,12 @@ pub struct Replica {
     pub last_event: u64,
     pub at_us: i64,
     pub tick: u64,
+    /// The speed of the pilot's region in percent of real time. 0 is normal.
+    pub speed: u32,
     pub windows: Vec<wire::Window>,
-    bases: VecDeque<(u64, Sections)>,
+    bases: VecDeque<(u64, Held)>,
     partial: Option<wire::Frame>,
+    foresight: Option<&'static dyn Foresight>,
 }
 #[derive(Debug)]
 pub struct Delivery {
@@ -129,6 +142,20 @@ impl Replica {
             last_event,
             ..Self::default()
         }
+    }
+    /// For a server that named the same rules in its welcome. `visible` is then what the
+    /// client foresees at `at_us`, from the sections that it was sent.
+    pub fn foreseeing(last_event: u64, rules: &'static dyn Foresight) -> Self {
+        Self {
+            foresight: Some(rules),
+            ..Self::resume(last_event)
+        }
+    }
+    /// Another region began to send, whose clock may be behind.
+    pub fn restart(&mut self) {
+        self.bases.clear();
+        self.partial = None;
+        self.tick = 0;
     }
     pub fn forget_bases(&mut self) {
         self.bases.clear();
@@ -179,8 +206,8 @@ impl Replica {
             probe: frame.probe,
             missing_base: false,
         };
-        let mut visible = if frame.base == 0 {
-            Sections::new()
+        let mut held = if frame.base == 0 {
+            Held::new()
         } else if let Some((_, base)) = self.bases.iter().find(|(id, _)| *id == frame.base) {
             base.clone()
         } else {
@@ -194,18 +221,17 @@ impl Replica {
         let mut keys = BTreeSet::new();
         for removed in frame.removed {
             ensure!(
-                keys.insert(removed.clone()) && visible.remove(&removed).is_some(),
+                keys.insert(removed.clone()) && held.remove(&removed).is_some(),
                 "invalid removed key"
             );
         }
         for change in frame.changed {
             ensure!(keys.insert(change.key.clone()), "ambiguous section");
-            visible.insert(
-                change.key,
-                change
-                    .value
-                    .ok_or_else(|| anyhow::anyhow!("empty section"))?,
-            );
+            let value = change
+                .value
+                .ok_or_else(|| anyhow::anyhow!("empty section"))?;
+            let at_us = frame.at_us;
+            held.insert(change.key, Kept { at_us, value });
         }
         let mut cursor = if frame.history_gap {
             frame
@@ -230,16 +256,23 @@ impl Replica {
             }
         }
         ensure!(cursor == frame.last_event, "incomplete history");
-        if frame.base == 0 {
-            self.bases.push_back((frame.id, visible.clone()));
+        self.visible = match self.foresight {
+            Some(rules) => rules.foresee(&held, frame.at_us),
+            None => values(&held),
+        };
+        if self.foresight.is_some() {
+            // Each frame changes the one before it.
+            self.bases = [(frame.id, held)].into();
+        } else if frame.base == 0 {
+            self.bases.push_back((frame.id, held));
             while self.bases.len() > 12 {
                 self.bases.pop_front();
             }
         }
         self.latest = frame.id;
-        self.visible = visible;
         self.at_us = frame.at_us;
         self.tick = frame.tick;
+        self.speed = frame.speed;
         self.windows = frame.windows;
         self.last_event = cursor;
         ack.last_event = cursor;

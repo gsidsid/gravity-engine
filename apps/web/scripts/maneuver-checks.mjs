@@ -79,7 +79,7 @@ test('the worker refuses invalid geometry, speed, mixed commands and a touchdown
     [...dogleg, ...dogleg, ...dogleg, ...dogleg, ...dogleg],
     [{ p: [1, 2, 3], speed: NaN }],
     [{ p: [1, 2, 3], speed: -1 }],
-    [{ p: [1, 2, 3], speed: 401 }],
+    [{ p: [1, 2, 3], speed: 1201 }],
     [{ p: [1, 2, Infinity], speed: 1 }],
     [{ p: [0, 0, 0], speed: 0, land: true }],
   ])
@@ -238,5 +238,5 @@ test('early contact does not skip a leg, stale launch clearance is invalidated',
   const fresh = await run(plan(suggestion(t)))
   const later = await coast(0.7)
   assert.throws(() => loadProgram(fresh.maneuver, true, later))
-  assert.equal(elapsed(later), 0.7)
+  assert.ok(Math.abs(elapsed(later) - 0.7) < 1e-12)
 })
