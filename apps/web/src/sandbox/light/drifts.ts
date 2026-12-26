@@ -187,9 +187,8 @@ export class Drifts {
   }
   /** Before the scene is drawn. `site` carries the snow; without it there is none. */
   update(site: TransformNode | undefined, depth: number, matter: Deposit, sunward: Vector3, lens: Vector3, pixel: number) {
-    const shown = !!site?.isEnabled() && depth > 0.02
-    this.mesh.setEnabled(shown)
-    if (!shown) return
+    if (!site?.isEnabled() || depth <= 0.02) return void this.mesh.setEnabled(false)
+    this.mesh.setEnabled(true)
     if (this.mesh.parent !== site) this.mesh.parent = site
     const back = Matrix.Invert(site.computeWorldMatrix(true)),
       eye = Vector3.TransformCoordinates(lens, back)
