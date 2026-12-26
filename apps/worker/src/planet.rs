@@ -208,8 +208,9 @@ impl WorldKey {
             }
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
-            let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
+            let mut facilities = settlement::Site::design(self, &mut recipe, &axis)?;
             let planet = recipe.build()?;
+            if self.port { facilities.grow(self,&planet)?; }
             let sea = if let Some(mean_m) = self.sea_level_m() {
                 let sea = Sea {
                     mean_m,

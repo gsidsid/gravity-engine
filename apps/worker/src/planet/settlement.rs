@@ -1,6 +1,7 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
+mod boroughs;
 use super::{
     APRON_M, CELL_M, Theme, WorldKey,
     roads::{self, Parcel, Section},
@@ -50,6 +51,8 @@ pub(super) struct Site {
     extent: [f64; 2],
     districts: Vec<District>,
     roads: Vec<Section>,
+    #[serde(flatten)]
+    town: boroughs::Town,
 }
 
 /// What contact reports on a road. Parcels count up from 2.
@@ -131,6 +134,13 @@ impl District {
             "array" => rng.range(23., 49.),
             _ => rng.range(36., 95.),
         } * sky;
+        let cap = cap.min(if civil {
+            40. + 90. * intensity
+        } else if factory {
+            58.
+        } else {
+            38.
+        });
         let mut site = |u: f64, v: f64, a: f64, b: f64, height: f64, role: &'static str| {
             if a < 11. || b < 10. || u.abs() + a > w + 0.01 || v.abs() + b > d + 0.01 {
                 return false;
@@ -579,6 +589,16 @@ impl Airfield {
     }
 }
 
+// Passenger side of each terminal, on a different side from heavy launch
+// operations and the flight path. Both the road search and density field
+// use this interchange.
+pub(super) fn centre(theme: Theme) -> [f64; 2] {
+    match theme {
+        Theme::Ice => [2990., 330.],
+        Theme::Badlands => [2160., -1230.],
+        _ => [2320., -235.],
+    }
+}
 fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
     match theme {
         Theme::Ice => (
@@ -629,6 +649,7 @@ impl Site {
             extent: [0.; 2],
             districts: vec![],
             roads: vec![],
+            town: Default::default(),
         };
         if !key.port {
             return Ok(site);
@@ -778,30 +799,13 @@ impl Site {
                 break;
             }
         }
-        // Allocate uses by proximity to developed neighbours, terrain and
-        // the public side of this terminal. Do not seed isolated skyscrapers
-        // on distant ridges. Different districts share one density gradient.
-        let mut ranking = Vec::new();
-        for d in &site.districts {
-            let front = match key.theme {
-                Theme::Ice => (d.x - 1130.).hypot(d.z - 2250.),
-                Theme::Badlands => (d.x + 2130.).hypot(d.z - 100.),
-                _ => (d.x - 2130.).hypot((d.z - 140.) * 0.69),
-            };
-            let neighbors = site
-                .districts
-                .iter()
-                .filter(|q| (d.x - q.x).hypot(d.z - q.z) < 2080.)
-                .count()
-                .saturating_sub(1);
-            let density = ((1. - front / 4310.).max(0.).powf(1.24)
-                * (neighbors as f64 / 2.).min(1.)
-                / (1. + (d.base - APRON_M).abs() / 310.))
-                .min(1.);
-            ranking.push(density)
-        }
-        for (d, strength) in site.districts.iter_mut().zip(ranking) {
-            if strength > 0.26 {
+        // These are jobs, goods yards and neighbourhood services. The
+        // skyline is allocated later, after streets and neighbours exist.
+        let [px, pz] = centre(key.theme);
+        for d in &mut site.districts {
+            let r = (d.x - px).hypot(d.z - pz);
+            let strength = (1. - r / 2150.).max(0.) * 0.32;
+            if r < 1650. {
                 d.kind = "habitat";
             } else if d.kind == "habitat" && d.x.hypot(d.z) > 5470. {
                 d.kind = if d.seed & 1 == 1 { "yards" } else { "cargo" };
@@ -918,6 +922,9 @@ impl Site {
         if let Some([x, z, r, s]) = field.carrier {
             block(x, z, r, s);
         }
+        for [x, z, r] in boroughs::railway(key)? {
+            block(x, z, r, r);
+        }
         let graded = recipe.clone().build()?;
         let mut memo = Memo::default();
         let parcels: Vec<_> = settled
@@ -958,11 +965,12 @@ impl Site {
     // The outer guard band catches lateral strikes. Only the broad
     // load-bearing surface inside the bevel is a horizontal landing floor.
     pub(super) fn deck_surface(&self, x: f64, z: f64, roof: f64) -> bool {
-        self.terraces.iter().any(|&[a, b, w, d, cut, h, _]| {
-            let u = (x - a).abs() + 4.;
-            let v = (z - b).abs() + 4.;
-            roof == self.base + h && u <= w && v <= d && u + v <= w + d - cut
-        })
+        self.town.is_deck(x, z, roof)
+            || self.terraces.iter().any(|&[a, b, w, d, cut, h, _]| {
+                let u = (x - a).abs() + 4.;
+                let v = (z - b).abs() + 4.;
+                roof == self.base + h && u <= w && v <= d && u + v <= w + d - cut
+            })
     }
     pub fn peak(&self) -> f64 {
         if self.central.is_empty() {
@@ -972,7 +980,10 @@ impl Site {
         self.districts
             .iter()
             .map(|d| d.base + high(&d.blocks))
-            .fold(self.base + high(&self.central), f64::max)
+            .fold(
+                self.town.peak().max(self.base + high(&self.central)),
+                f64::max,
+            )
     }
     /// Highest obstruction overlapping a rectangular sweep. Footprints use
     /// the vehicle-centre safety margins already present in the chart.
@@ -987,7 +998,7 @@ impl Site {
             }
             top
         };
-        let mut top = f64::NEG_INFINITY;
+        let mut top = self.town.roof(x, z, dx, dz);
         if overlaps(0., 0., self.extent[0], self.extent[1]) {
             top = maximum(&self.central, self.base, top)
         }

@@ -177,13 +177,13 @@ impl KeepOut {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Section {
-    a: Point,
-    b: Point,
-    half: f64,
-    end_half: f64,
-    offset: f64,
+    pub(super) a: Point,
+    pub(super) b: Point,
+    pub(super) half: f64,
+    pub(super) end_half: f64,
+    pub(super) offset: f64,
     /// Height of the deck at `a` and `b`.
-    deck: Point,
+    pub(super) deck: Point,
 }
 impl Section {
     fn length(&self) -> f64 {
@@ -472,7 +472,7 @@ pub(super) fn plan(
         .map(|d| [d.x, d.z])
         .filter(|&p| !survey.on_apron(p))
         .collect();
-    let (lots, starts): (Vec<Point>, Vec<usize>) = if let Some((stops, _)) = city {
+    let (mut lots, mut starts): (Vec<Point>, Vec<usize>) = if let Some((stops, _)) = city {
         stops
             .iter()
             .copied()
@@ -483,7 +483,71 @@ pub(super) fn plan(
         let starts = lots.iter().map(|&p| nearest(p)).collect();
         (lots, starts)
     };
+    // The local streets use the same grade solver as the freight trunks.
+    // Walk the edge of the existing port and continue the street network
+    // into buildable low ground. These are candidate public squares, not
+    // new level areas. A bare cliff never gets flattened for a city block.
+    let originals = lots.len();
+    if city.is_some() {
+        let origin = super::settlement::centre(theme);
+        let mut candidates = vec![];
+        for i in -57..=57 {
+            for j in -55..=55 {
+                let p = [i as f64 * SPACING_M, j as f64 * SPACING_M];
+                let [x, z] = p;
+                let radius = gap(p, origin);
+                let edge = ((x - cx).abs() - hx).max((z - cz).abs() - hz);
+                if x.abs() < 285.
+                    || edge < 210.
+                    || (radius > 1370. && edge > 840.)
+                    || survey.reserved.touches(p, p, 86.)
+                    || survey.beside(p, 88.)
+                    || (theme == Theme::Ice && (x + 2800.).hypot(z + 2750.) < 395.)
+                {
+                    continue;
+                }
+                let k = nearest(p);
+                let h = survey.node(k);
+                if !h.is_finite() || h < sea.unwrap_or(0.) + 5. {
+                    continue;
+                }
+                // Prefer natural benches. Rank nearby ground before the
+                // outer belt so that the public centre grows as one body.
+                let grade = [k - 1, k + 1, k - N as usize, k + N as usize]
+                    .into_iter()
+                    .map(|other| (survey.node(other) - h).abs())
+                    .fold(0., f64::max);
+                if grade > 10.8 {
+                    continue;
+                }
+                let proximity = radius.min(1650.);
+                let sway = ((x * 0.0124 + z * 0.003).cos() + (z * 0.0117 - x * 0.0022).sin()) * 38.;
+                candidates.push((grade * 15. + proximity * 0.42 + edge * 0.23 + sway, k));
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, k) in candidates {
+            let p = at(k);
+            let spacing = 195. + (gap(p, origin) * 0.095).min(220.);
+            if lots.iter().any(|q| gap(p, *q) < spacing) {
+                continue;
+            }
+            lots.push(p);
+            starts.push(k);
+            if lots.len() >= originals + 100 {
+                break;
+            }
+        }
+    }
     search.spread(&mut survey, &mouths, &starts);
+    // Discard unattached squares. The older parcel fallback can be
+    // serviced by a second depot, but is never a seed for high-rise growth.
+    for i in (originals..starts.len()).rev() {
+        if !search.done[starts[i]] || search.next[starts[i]].is_none() {
+            starts.remove(i);
+            lots.remove(i);
+        }
+    }
     let mut flow = vec![0_u32; size];
     let mut incoming = vec![0_u32; size];
     let mut used = vec![];
