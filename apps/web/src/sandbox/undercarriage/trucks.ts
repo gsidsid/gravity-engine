@@ -2,7 +2,7 @@ import { type Shell, type V, type Axes, X, Y, Z, add, mul } from '../vessel/geom
 import { flightPaint as p } from '../vessel/finish'
 import { trace } from '../vessel/skin'
 import type { Joint } from './articulation'
-import { armLength, pin, shutter } from './layout'
+import { armLength, pin, shutter, wheels } from './layout'
 
 const axle: Axes = [Z, X, Y]
 const lug = armLength * pin.lug
@@ -55,7 +55,7 @@ function journal(g: Shell, x: number, r: number, span: number, trim: boolean) {
 }
 
 // Split forged arm, sleeved pivots and rigid hydraulic leads. The two
-// cylinders bear on the cross pin. The light outer links level the shoe.
+// cylinders bear on the cross pin. The light outer links keep the axles level.
 function arm(g: Shell, trim: boolean) {
   journal(g, 0, 0.15, 0.277, trim)
   journal(g, lug, 0.136, 0.392, trim)
@@ -217,76 +217,93 @@ function tie(g: Shell, trim: boolean) {
   }
 }
 
-function shoe(g: Shell, trim: boolean) {
-  journal(g, 0, 0.111, 0.247, trim)
+const axleHeight = wheels.radius - pin.toe
+const axles = [-wheels.pitch, 0, wheels.pitch]
+
+function wheel(g: Shell, x: number, side: number, trim: boolean) {
+  const hub: V = [x, axleHeight, side * wheels.track]
+  const out: Axes = [mul(Z, side), mul(X, side), Y]
   if (!trim) {
-    // Laminated skid with a chamfer at both ends. Only the separate
-    // replaceable treads below meet the ground plane.
-    g.loft(
-      p.graphite,
+    // Two broad tread ribs and a recessed drain. Cardinal samples on
+    // both shoulders keep the rolling radius exact at the contact plane.
+    const r = wheels.radius
+    g.turn(
+      p.rubber,
+      hub,
       [
-        [-0.69, 0.027, 0.228, 0.016, 0.075],
-        [-0.575, 0.062, 0.351, 0.026, 0.017],
-        [-0.346, 0.084, 0.38, 0.033],
-        [0.346, 0.084, 0.38, 0.033],
-        [0.575, 0.062, 0.351, 0.026, 0.017],
-        [0.69, 0.027, 0.228, 0.016, 0.075],
+        [-0.08, 0.079],
+        [-0.086, 0.116],
+        [-0.068, 0.143],
+        [-0.049, r],
+        [-0.009, r],
+        [0, r - 0.012],
+        [0.009, r],
+        [0.049, r],
+        [0.068, 0.143],
+        [0.086, 0.116],
+        [0.08, 0.079],
       ],
-      [0, -0.282, 0],
+      16,
+      out,
     )
-    for (const s of sides) {
+    g.band(p.graphite, hub, -0.083, 0.073, 0.088, 0, 0, 16, out)
+    return
+  }
+  // Raised bead, recessed brake carrier, locking cap and wheel studs.
+  g.turn(
+    p.zinc,
+    hub,
+    [
+      [0.068, 0.087],
+      [0.084, 0.092],
+      [0.089, 0.081],
+      [0.089, 0.07],
+      [0.072, 0.061],
+    ],
+    16,
+    out,
+  )
+  g.band(p.nickel, hub, 0.071, 0.091, 0.042, 0, 0.005, 10, out)
+  g.band(p.bronze, hub, 0.089, 0.099, 0.026, 0, 0, 6, out)
+  for (let i = 0; i < 6; i++) {
+    const angle = i * Math.PI / 3
+    const bolt = add(hub, [0.053 * Math.cos(angle), 0.053 * Math.sin(angle), side * 0.072])
+    g.turn(p.steel, bolt, [[0, 0.008], [0.01, 0.008], [0.01, 0]], 6, out)
+  }
+}
+
+function bogie(g: Shell, trim: boolean) {
+  journal(g, 0, 0.1, 0.145, trim)
+  for (const x of axles) {
+    if (!trim) g.band(p.steel, [x, axleHeight, 0], -0.193, 0.193, 0.046, 0, 0, 10, axle)
+    for (const s of sides) wheel(g, x, s, trim)
+  }
+  for (const s of sides) {
+    const z = s * 0.102
+    if (!trim) {
+      // A fork straddles the central journal. Leave a passage for the
+      // parallel tie pin between the two rear tire shoulders.
       g.loft(
         p.zinc,
         [
-          [-0.572, 0.021, 0.043, 0.009, 0.018],
-          [-0.256, 0.09, 0.046, 0.019, 0.05],
-          [-0.069, 0.146, 0.049, 0.02, 0.102],
-          [0.089, 0.133, 0.049, 0.022, 0.093],
-          [0.318, 0.067, 0.042, 0.016, 0.032],
-          [0.548, 0.019, 0.034, 0.008, 0.017],
+          [-0.562, 0.045, 0.035, 0.013],
+          [-0.49, 0.079, 0.044, 0.018],
+          [-0.326, 0.088, 0.041, 0.02, 0.047],
+          [-0.115, 0.124, 0.038, 0.02, 0.108],
+          [0, 0.179, 0.035, 0.021, 0.117],
+          [0.107, 0.12, 0.04, 0.017, 0.104],
+          [0.373, 0.068, 0.04, 0.017, 0.013],
+          [0.49, 0.079, 0.044, 0.018],
+          [0.562, 0.045, 0.035, 0.013],
         ],
-        [0, -0.189, s * 0.175],
+        [0, axleHeight, z],
       )
-      // The offset clevis keeps the tie outboard of the ram.
-      g.pipe(p.steel, [-pin.tie, -pin.lead, s * 0.154], [-pin.tie, -pin.lead, s * 0.475], 0.041, 8)
-      g.beam(
-        p.tungsten,
-        [-pin.tie, -pin.lead, s * 0.371],
-        [-0.224, -0.237, s * 0.314],
-        0.081,
-        0.074,
-        0.012,
-      )
-      for (const x of [-0.342, 0, 0.342]) {
-        g.loft(
-          p.rubber,
-          [
-            [x - 0.156, 0.019, 0.084, 0.008, 0.021],
-            [x - 0.129, 0.041, 0.101, 0.013],
-            [x + 0.129, 0.041, 0.101, 0.013],
-            [x + 0.156, 0.019, 0.084, 0.008, 0.021],
-          ],
-          [0, -pin.toe + 0.041, s * 0.239],
-        )
-      }
-    }
-    return
-  }
-  for (const x of [-0.536, 0.536]) {
-    g.pipe(p.steel, [x, -0.248, -0.272], [x, -0.248, 0.272], 0.039, 8)
-    g.pipe(p.hazard, [x, -0.248, -0.137], [x, -0.248, 0.137], 0.043, 8)
-  }
-  for (const s of sides) {
-    g.beam(p.nickel, [-0.42, -0.283, s * 0.367], [0.42, -0.283, s * 0.367], 0.044, 0.032)
-    g.beam(p.vermilion, [0.247, -0.268, s * 0.376], [0.344, -0.268, s * 0.376], 0.065, 0.024)
-    for (const x of [-0.446, -0.178, 0.178, 0.446]) {
-      const at: V = [x, -0.294, s * 0.369]
-      g.pipe(p.shadow, at, add(at, [0, 0, s * 0.022]), 0.028, 8)
-      g.pipe(p.zinc, at, add(at, [0, 0, s * 0.029]), 0.017, 6)
-    }
-    // Dovetailed rib webs transfer the bogie reaction into the full sole.
-    for (const x of [-0.242, 0.242]) {
-      g.beam(p.grey, [x * 0.32, -0.073, s * 0.184], [x, -0.219, s * 0.317], 0.057, 0.073)
+      g.pipe(p.steel, [-pin.tie, -pin.lead, z], [-pin.tie, -pin.lead, s * 0.475], 0.041, 8)
+      g.band(p.tungsten, [-pin.tie, -pin.lead, z], -0.048, 0.048, 0.061, 0, 0, 10, axle)
+    } else {
+      g.pipe(p.copper, [-0.333, -0.163, z], [0.442, -0.185, z], 0.012, 6)
+      g.band(p.hazard, [-pin.tie, -pin.lead, s * 0.405], -0.026, 0.026, 0.044, 0, 0, 8, axle)
+      g.beam(p.vermilion, [0.12, -0.137, z], [0.212, -0.18, z], 0.039, 0.086)
     }
   }
 }
@@ -325,7 +342,7 @@ function leaf(g: Shell, s: number, trim: boolean) {
 export function truck(g: Shell, joint: Joint, trim: boolean) {
   switch (joint) {
     case 'pad':
-      return shoe(g, trim)
+      return bogie(g, trim)
     case 'tie':
       return tie(g, trim)
     case 'arm':

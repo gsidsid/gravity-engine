@@ -11,7 +11,7 @@ import {onChart,type Chart,type Plot} from '../maneuver/chart'
 import { type Tick, type Triple, type Forecast, type Knot, rangeLabel } from '../simulation/schema'
 import { add, body, clamp, mag, scale, sub, surfaceVelocity, zero } from '../simulation/frames'
 import { relativeFrame } from '../simulation/neighborhood'
-import { fitCanvas, gizmo, nearestSegment, type Point } from './gizmo'
+import { fitCanvas, type Point } from './gizmo'
 import {legible} from './reader'
 
 const tau=2*Math.PI
@@ -19,8 +19,8 @@ const ice='#88f6ff',warm='#ffcd7b',violet='#ffa1ce'
 
 // World-space range rings with vertical tethers. No geographic or orbital
 // projection is reused here. The two local trials live in one moving frame.
-export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:number)=>void){
- const marker=gizmo(anchor),scan=scanner(),relief=contours(),full=survey(scan)
+export function localPlot(canvas:HTMLCanvasElement){
+ const scan=scanner(),relief=contours(),full=survey(scan)
  let onGlass=false,geometryTool:Chart|undefined
  let drawingPath=false
  let az=.32,el=.49,zoom=1
@@ -28,12 +28,6 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
  let coast:Knot[]=[],points:Point[]=[],now=0,expanded=false
  let origin:Triple=zero,span=1,lastKind='',start=true
  let center={x:0,y:0}
- function delayAt(x:number,y:number,any=false){
-   const hit=nearestSegment(points,x-center.x,y-center.y,any)
-   if(!hit)return
-   const {i,u}=hit
-   return Math.max(0,coast[i].time+(coast[i+1].time-coast[i].time)*u-now)
- }
  function down(e:PointerEvent){
    if(!expanded||drag||e.button>2)return
    e.preventDefault();canvas.setPointerCapture(e.pointerId)
@@ -49,14 +43,12 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    if(drag.select&&drawingPath&&e.type==='pointerup'&&!geometryTool?.scope?.status().pan&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){
      document.getElementById('maneuver-path')?.dispatchEvent(new CustomEvent('aimpoint',{detail:[e.clientX,e.clientY]}))
    }
-   if(drag.select&&!drawingPath&&e.type==='pointerup'&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4){
-     const delay=delayAt(e.clientX,e.clientY)
-     if(delay!==undefined)onPick(delay)
-   }
    drag=undefined;full.up()
  }
  function wheel(e:WheelEvent){
-   if(!expanded||e.metaKey)return
+   // Keep ordinary wheel travel on the continuous cockpit / ship axis.
+   // Alt-wheel and trackpad pinch change the chart scale independently.
+   if(!expanded||e.metaKey||(!e.altKey&&!e.ctrlKey))return
    e.preventDefault();e.stopPropagation()
    full.zoom(e.deltaY*(e.ctrlKey?5:1)*(e.deltaMode===1?16:e.deltaMode===2?480:1))
  }
@@ -82,7 +74,7 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
  canvas.addEventListener('wheel',wheel,{passive:false})
  function recenter(){full.recenter();start=true;az=.32;el=.49;zoom=1}
  function draw(t:Tick,f:Forecast|undefined,editing:boolean,large:boolean,shipRoot:TransformNode,stationRoot:TransformNode,surface?:Sounding,plot?:Plot){
-   if(editing!==expanded){expanded=editing;if(!expanded){marker.hide();drag=undefined;full.up()}}
+   if(editing!==expanded){expanded=editing;if(!expanded){drag=undefined;full.up()}}
    if(large!==onGlass){onGlass=large;start=true}
    const panel=large?1:0
    const {c,w,h}=fitCanvas(canvas,large?1.2:2)
@@ -108,8 +100,6 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
      const stage=full.draw(c,w,h,t,f,shipRoot,stationRoot,chart,plot,coast,center.x,center.y)
      points=stage.points
      geometryTool=stage.chart
-     if(!plot&&stage.tips&&f?.maneuver)marker.draw(stage.aim,stage.tips,w,h,center)
-     else marker.hide()
      canvas.dataset.frame=kind
      canvas.dataset.samples=String(points.length)
      canvas.dataset.range=stage.chart.span.toFixed(2)
@@ -376,7 +366,7 @@ export function localPlot(canvas:HTMLCanvasElement,anchor:HTMLElement,onPick:(s:
    else delete canvas.dataset.clearance
    canvas.dataset.samples=String(points.length)
  }
- return {draw,zoom:full.zoom,chart:()=>geometryTool,delayAt,axis:marker.axis,recenter,dispose(){relief.dispose();full.dispose()
+ return {draw,zoom:full.zoom,chart:()=>geometryTool,recenter,dispose(){relief.dispose();full.dispose()
    canvas.removeEventListener('contextmenu',context)
    canvas.removeEventListener('lostpointercapture',up)
    canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move)
