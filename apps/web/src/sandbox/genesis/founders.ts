@@ -104,7 +104,7 @@ export const founders = {
   }),
   // Leaves from the ground
   swordfern: founder({
-    height_m: 0.14, stout: 0.14, taper: 0.4, units: 9, orders: 0, leaves: 3.4, holds: 0.7, coil: 0.35, leaf_m: 0.85, lean: 0.5, leaflets: 74, slim: 0.06, widest: 0.2, tip: 1.2, teeth: 16, bite: 0.07, curl: 0.42, fold: 0.1, stalk: 0.2, gloss: 0.6,
+    height_m: 0.14, stout: 0.14, taper: 0.4, units: 9, orders: 0, leaves: 3.4, holds: 0.7, coil: 0.35, leaf_m: 0.85, lean: 0.5, leaflets: 82, slim: 0.075, widest: 0.2, tip: 1.2, teeth: 16, bite: 0.07, curl: 0.42, fold: 0.1, stalk: 0.2, gloss: 0.6,
     green: 0.35, dark: 0.42, turned: 0.8, bark: 0.8, warm_k: 283, width_k: 7, wet: 0.7, shade: 1, root_m: 0.1, wood: 0.1,
   }),
   bracken: founder({

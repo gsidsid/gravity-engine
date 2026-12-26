@@ -10,18 +10,19 @@ import {
   barren,
   hollow,
   thirst,
-  triangle,
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
+import { reading } from './reading.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
 /** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
 export function nursery(data: LandData, company?: Company) {
-  const { axis, south: down = axis, vertices, theme, biomes } = data
+  const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
-  const soil = lattice(data.seed + 11041)
+  const soil = lattice(data.seed + 11041),
+    ground = reading(data)
   const sea = data.sea ?? -Infinity
   const ice = theme === 'ice',
     dry = theme === 'dune' || theme === 'badlands'
@@ -39,16 +40,11 @@ export function nursery(data: LandData, company?: Company) {
         const a = (i + rand()) * space,
           b = (j + rand()) * space
         if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
-        const u = locate(axis, a),
-          v = locate(down, b)
-        const k = v * n + u,
-          du = (a - axis[u]) / (axis[u + 1] - axis[u]),
-          dv = (b - down[v]) / (down[v + 1] - down[v])
-        const weight = (channel: number, fallback: number) =>
-          biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
+        ground.go(a, b)
+        const weight = (channel: number, fallback: number) => (biomes ? ground.cover(channel) : fallback)
         const h = elevation(data, a, b)
         if (rand() < beach(data, h, weight(5, 0))) continue
-        const rock = triangle(vertices, n, k, du, dv, 2)
+        const rock = ground.rock()
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
         const wet = weight(2, theme === 'marsh' ? 0.9 : 0)
