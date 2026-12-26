@@ -51,6 +51,9 @@ export function createTiles(
     shown = new Set<Node>(),
     stale = true
   const last = new Vector3(Infinity, 0, 0)
+  const forward = Vector3.Forward(scene.useRightHandedSystem)
+  const gaze = new Vector3(),
+    lastGaze = new Vector3()
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -110,6 +113,7 @@ export function createTiles(
     n.asked = false
     waiting--
     stale = true
+    dispatch()
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
@@ -171,6 +175,17 @@ export function createTiles(
   }
 
   const wanted: { n: Node; rank: number }[] = []
+  // Refill a free worker between frames from the last view's queue. Moving
+  // or turning replaces the unsent part, never the four jobs in flight.
+  function dispatch() {
+    while (waiting < flying && wanted.length) {
+      const { n } = wanted.shift()!
+      if (n.asked || n.mesh) continue
+      n.asked = true
+      waiting++
+      ask({ level: n.level, x: n.x, z: n.z })
+    }
+  }
   // A finer child cannot show until its three siblings arrive. Give
   // the four the same priority. Finish the chain under the camera before
   // refining distant ridges, including after a rapid camera change.
@@ -182,12 +197,20 @@ export function createTiles(
     const range = distance(n, eye) / n.size
     if (n.level > 0 && range < detail) {
       const at = out.length
+      // Bias by at most half a tile diagonal, without delaying the group
+      // under the ship if its centre is behind us. Keep coarser coverage first.
+      const x = (n.x + 0.5) * n.size - eye.x,
+        z = (n.z + 0.5) * n.size - eye.z
+      const ship =
+        Math.floor(-root.position.x / n.size) === n.x && Math.floor(-root.position.z / n.size) === n.z
+      const facing = ship ? 1 : (x * gaze.x + z * gaze.z) / Math.max(1, Math.hypot(x, z))
+      const priority = Math.max(rank, range - Math.SQRT1_2 * facing)
       let whole = true
       for (let k = 0; k < 4; k++) {
         const child = node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n)
         // Each missing node enters the queue just once, in its own
         // visit. Two requests left a stale mesh drawn under its successor.
-        whole = visit(child, eye, out, range) && whole
+        whole = visit(child, eye, out, priority) && whole
       }
       if (whole) return true
       // Until all four quarters are here the coarse tile stays.
@@ -203,7 +226,11 @@ export function createTiles(
 
   /** `eye` in site metres. */
   function update(eye: Vector3) {
-    if (!stale && !waiting && Vector3.DistanceSquared(eye, last) < 9) return
+    const stationary = !stale && Vector3.DistanceSquared(eye, last) < 9
+    if (stationary && !wanted.length) return
+    scene.activeCamera?.getDirectionToRef(forward, gaze)
+    if (stationary && Vector3.DistanceSquared(gaze, lastGaze) < 0.03) return
+    lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     frame++
     wanted.length = 0
@@ -216,16 +243,12 @@ export function createTiles(
     shown = next
     // First cover the planet, then descend into the nearest blocks.
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
-    for (const { n } of wanted) {
-      if (waiting >= flying) break
-      if (n.asked || n.mesh) continue
-      n.asked = true
-      waiting++
-      ask({ level: n.level, x: n.x, z: n.z })
-    }
-    stale = wanted.length > 0
+    stale = false
+    dispatch()
     if (nodes.size > keep) {
-      const old = [...nodes.values()].filter((n) => n.used < frame && n.mesh && !shown.has(n))
+      // Abandoned views also leave unsent nodes without a mesh. Only retain
+      // an old request while it is in flight so its reply can free a slot.
+      const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
       old.sort((a, b) => a.used - b.used)
       for (const n of old.slice(0, nodes.size - keep)) drop(n)
     }
