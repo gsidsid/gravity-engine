@@ -279,6 +279,12 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
   organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
   organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
+      // A small plant stands in the shade of the trees with all of its height.
+      [
+        'illumination.r*=1.-.57*groundShade;',
+        `if(genes&&!tall){illumination.r*=1.-.86*sat(canopyMask.r+.37*canopyMask.g);illumination.g*=1.-.42*canopyMask.g;groundShade=0.;}
+  illumination.r*=1.-.57*groundShade;`,
+      ],
       [
         'vec3 wood=barkTint(species);',
         'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);',
