@@ -218,6 +218,15 @@ struct Entry {
 fn thermal() -> Value {
     json!({"skin_k":900.,"core_k":320.,"coating_kg":200.})
 }
+/// A world without land, so that a damaged seed costs little.
+fn open_sea() -> Value {
+    json!({"theme":"ocean","seed":7,"port":false})
+}
+fn wing(side_m: f64) -> Value {
+    json!({"offset_m":[-0.3,0.,side_m],"normal":[0.,1.,0.],"forward":[1.,0.,0.],"area_m2":20.,
+        "aspect_ratio":4.,"stall_rad":0.28,"drag":0.01,
+        "flap":{"effectiveness":0.5,"limit_rad":0.4,"rate_rad_s":2.}})
+}
 fn entries() -> Vec<Entry> {
     let craft = json!({"position_m":[6771000.,0.,0.],"velocity_m_s":[0.,7672.5,0.],"fuel_kg":8000.,"time_s":10.});
     let low = json!({"position_m":[6421000.,0.,0.],"velocity_m_s":[-120.,2000.,0.],"fuel_kg":900.,"time_s":60.});
@@ -291,9 +300,35 @@ fn entries() -> Vec<Entry> {
         Entry {
             name: "descent",
             call: gravity_worker::descent,
+            limit: 16_384,
             cases: 1500,
             sample: json!({"state":low,"dry_kg":2900.,"shield_kg":300.,"thermal":thermal(),
-                "nose":[1.,0.,0.],"throttle":0.5,"step_s":0.1,"pad":[1.,0.,0.]}),
+                "nose":[1.,0.,0.],"throttle":0.5,"step_s":0.1,"pad":[1.,0.,0.],"slender_drag":0.14,
+                "airframe":{"attitude_xyzw":[0.,0.,0.,1.],"omega_rad_s":[0.1,0.,-0.05],
+                    "stick":[0.2,0.,-0.5],"inertia_kg_m2":60000.,"flaps_rad":[0.1,-0.1],
+                    "wings":[wing(-4.),wing(4.)]}}),
+            ..base
+        },
+        Entry {
+            name: "skin",
+            call: gravity_worker::skin,
+            limit: 65_536,
+            cases: 300,
+            sample: json!({"world":open_sea(),"position_m":[6373500.,0.,0.],
+                "velocity_m_s":[20.,560.,0.],"time_s":600.,"attitude_xyzw":[0.,0.,0.6,0.8],
+                "omega_rad_s":[0.1,0.,0.],"sun_w_m2":[300.,900.,0.],"step_s":1.,
+                "patches":[{"offset_m":[5.,0.,0.],"normal":[1.,0.,0.],"area_m2":4.,"radius_m":0.5,
+                    "rating_pa":60000.}],
+                "inner_k":[290.],"backing_w_m2_k":5.,"frost":[{"ice_m":0.001,"snow_m":0.02,"wet":0.5}]}),
+            ..base
+        },
+        Entry {
+            name: "outlook",
+            call: gravity_worker::outlook,
+            limit: 1024,
+            cases: 60,
+            sample: json!({"world":open_sea(),"position_m":[6373500.,0.,0.],"time_s":600.,
+                "reach_m":40000.,"span_s":5.,"sun_w_m2":900.}),
             ..base
         },
         Entry {
