@@ -13,53 +13,62 @@ export function wheelPixels(delta:number,unit:number,page:number){
  return delta*(unit===1?20:unit===2?page:1)
 }
 
-// Input sets a continuous destination. The view follows on real frame time,
-// even while physics is paused, accelerated or waiting on a worker. Capping
-// speed and integrating in short steps keeps the canopy and orbital passes
-// visible on a mouse flick or a direct activation of either endpoint.
-export function navigation(initial=stops.ship){
- let level=initial,destination=initial,speed=0,idle=0
- let band:Band=at(level),start=initial
+// Separate useful optical ranges from deliberate changes of camera. A
+// single high-resolution trackpad impulse can never skip a view. At an end
+// stop keep a short, signed overtravel budget. It expires without moving
+// the camera if the gesture ends, and is cancelled by any reversal.
+export const lenses={close:1.72,far:3,nearOrbit:3.74,farOrbit:4.64}
+const detent=610
+const speedScale={ship:2190,orbit:3200,cockpit:1,maneuver:1}
+export function navigation(initial:number=stops.ship){
+ let level=initial,destination=initial,speed=0,idle=0,pressure=0,latch=false
+ let band:Band=at(level)
  function at(x:number):Band{
    if(x<.105)return 'maneuver'
    if(x<1.48)return 'cockpit'
-   return x>=3.83?'orbit':'ship'
+   return x>=3.54?'orbit':'ship'
  }
- const limit=(x:number)=>clamp(x,0,4.36)
+ const limit=(x:number)=>clamp(x,0,lenses.farOrbit)
  function go(value:number,instant=false){
    if(!Number.isFinite(value))return
-   destination=limit(value);idle=0
+   destination=limit(value);idle=pressure=0;latch=false
    if(instant){level=destination;speed=0;band=at(level)}
  }
  function scroll(pixels:number){
    if(!Number.isFinite(pixels)||Math.abs(pixels)<.001)return
-   // A reversal should stop an inertial zoom promptly, even when a large
-   // touchpad delta placed the preceding destination several stops away.
-   if(!idle)start=destination
-   if((destination-level)*pixels<0&&Math.abs(pixels)>3){
-     start=level
+   const kind=at(destination)
+   if(latch&&idle>0||kind!==band)return
+   const q=clamp(pixels,-174,174)
+   const min=kind==='ship'?lenses.close:kind==='orbit'?lenses.nearOrbit:stops[kind]
+   const max=kind==='ship'?lenses.far:kind==='orbit'?lenses.farOrbit:stops[kind]
+   if(q*pressure<0)pressure=0
+   if((destination-level)*q<0&&Math.abs(q)>2.5&&level>=min&&level<=max){
      destination=level
-     speed*=.35
+     speed*=.16
    }
-   destination=limit(destination+clamp(pixels/490,-4.36,4.36))
-   idle=.17
+   const k=speedScale[kind]
+   const z=clamp(destination+q/k,min,max)
+   const extra=q-(z-destination)*k
+   destination=z
+   idle=.39
+   if(Math.abs(extra)<1e-5||z===0&&extra<0||z===lenses.farOrbit&&extra>0){
+      pressure=0
+      return
+   }
+   pressure+=extra
+   if(Math.abs(pressure)<detent)return
+   const out=pressure>0
+   destination=kind==='ship'?(out?stops.orbit:stops.cockpit):
+     kind==='cockpit'?(out?stops.ship:stops.maneuver):
+     kind==='orbit'?stops.distant:stops.cockpit
+   pressure=0
+   latch=true
+   idle=.21
  }
- // With still set, the view is at its destination at once, with no travel between.
  function step(seconds:number,still=false){
    const dt=Number.isFinite(seconds)?clamp(seconds,0,.075):0
-   if(idle>0){
-     idle-=dt
-     if(idle<=0){
-       const rounded=Math.round(destination)
-       // Magnetize the instrument, seat, hull and first whole-orbit view.
-       // The long exterior dolly remains continuously adjustable.
-       const from=Math.round(start),distance=destination-start
-       idle=0
-       if(Math.abs(start-from)<.015&&from<=2&&Math.abs(distance)>=.175&&Math.abs(distance)<.5&&(from<2||distance<0))destination=limit(from+Math.sign(distance))
-       else if(destination<1.59||Math.abs(destination-rounded)<.13)destination=rounded
-       else if(destination<1.72)destination=1.72
-     }
-   }
+   idle=Math.max(0,idle-dt)
+   if(idle===0){pressure=0;latch=false}
    if(still){level=destination;speed=0}
    const pieces=Math.ceil(dt*120)
    const h=dt/pieces
@@ -74,7 +83,7 @@ export function navigation(initial=stops.ship){
      level=limit(level+delta)
    }
    band=at(level)
-   return {level,band,destination}
+   return {level,band,destination,pressure:pressure/detent}
  }
  return {go,scroll,step,get level(){return level},get band(){return band},get destination(){return destination}}
 }

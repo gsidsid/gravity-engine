@@ -293,3 +293,16 @@ fn bodies_that_do_not_fit_their_planet_or_the_craft_are_refused() {
     above(&mut fine, &place, 0.01, 0.);
     assert!(fine.start().is_ok());
 }
+
+/// The layout grew with `Planet::body`, so older cuts must fail by their number.
+#[test]
+fn a_cut_from_before_such_bodies_is_refused_by_its_version() {
+    let sim = lobes().start().unwrap();
+    let mut cut = sim.cut().unwrap();
+    assert!(Simulation::restore(&cut).is_ok());
+    for old in 2..5u32 {
+        cut[..4].copy_from_slice(&old.to_le_bytes());
+        let reason = Simulation::restore(&cut).err().unwrap();
+        assert!(reason.contains(&format!("has version {old}")), "{reason}");
+    }
+}

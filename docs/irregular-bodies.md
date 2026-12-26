@@ -34,7 +34,7 @@ let first = approach(&rock, now_us, body, 3600., Limit::Ground(5.), &mut 10_000)
 
 ## Use it
 
-- **Flight.** Call `Vehicle::arrive_in` and `advance_in` with any `Attractor`. The saved vehicle is unchanged and does not name its attractor, so the owner must pass the same one each time. A coast that began on a two-body arc is refused.
+- **Flight.** Call `Vehicle::arrive_in` and `advance_in` with any `Attractor`. The saved vehicle is unchanged and does not name its attractor, so the owner must pass the same one each time. Only one mistake is caught: a coast that began on a two-body arc is refused. Calling plain `advance` later is accepted and goes on around a point mass.
 - **Forecasts.** `Flight::around` in `gravity-forecast`, or `Observation::forecast_in`. The error bound of a stale track is reported as unknown, because it rests on the tide of a point.
 - **Rendezvous.** `Rendezvous::solve_in` in `gravity-guidance`. It follows the path to check clearance. When `exclusion_m` is smaller than the outer radius, the path must stay clear of both that ball and the real ground, through the maneuver and one more transfer time.
 - **Encounters.** Make a `Course` for each craft and pass them to `encounters::guard`.
@@ -79,10 +79,11 @@ The Python script does not call the engine. It recomputes the reference and comp
 
 A shared world with 100 ships near such a body takes 2.4 ms a tick at 320 triangles and 8.1 ms at 1,280.
 
-A two-body coast costs 1 µs there. Logarithms and angles in the field come from a portable library, so ordinary ticks give the same bits on every machine. Coasts of more than 0.05 s, and very fast ones, use the adaptive integrator, whose step control uses the system's math.
+A two-body coast costs 1 µs there. Logarithms and angles in the field come from a portable library, so ordinary ticks give the same bits on every machine. Coasts of more than 0.05 s, and very fast ones, use the adaptive integrator, whose step control uses the system's math. They cost far more, so a host that ticks slower than 20 times a second should split its ticks.
 
 ## Limits
 
+- One long coast near a fast spinner can stop with `Need more than 10000 steps`, for example a week at 0.005 rad/s or a day at 0.1 rad/s. Split it into shorter ones.
 - Constant density. Tumbling with three unequal moments is not covered, nor are bodies that disturb each other.
 - `Vehicle` needs a gravitational parameter of at least 1 m³/s², that of a ball 240 m across at 2,000 kg/m³.
 - Landing needs a steady spin. Air on such a body is layered by distance from the center, and a generated `planet.world` with weather is refused.
