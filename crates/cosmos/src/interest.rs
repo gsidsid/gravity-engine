@@ -79,14 +79,21 @@ struct Seen {
     lean: f64,
 }
 
-fn find(s: &Surface, icy: bool) -> Find {
+/// `icy`: bare ground is ice. `capped`: it has ice at its poles.
+fn find(s: &Surface, [icy, capped]: [bool; 2]) -> Find {
     let c = &s.cover;
     match s.biome {
         Biome::Ocean => Find::Water,
         Biome::SeaIce | Biome::Glacier => Find::Ice,
         _ if c.snow > 0.5 || s.soil.ice > 0.5 => Find::Ice,
         // Rock is never that bright and free of rust in the cold.
-        _ if s.soil.pale > 0.6 && s.soil.iron < 0.4 && s.temperature_k < 200. => Find::Ice,
+        _ if (icy || capped)
+            && s.soil.pale > 0.6
+            && s.soil.iron < 0.4
+            && s.temperature_k < 200. =>
+        {
+            Find::Ice
+        }
         _ if c.forest + c.meadow + c.riparian > 0.5 => Find::Growth,
         _ if s.soil.sand > 0.5 => Find::Sand,
         _ if s.soil.sulfur > 0.5 => Find::Sulfur,
@@ -129,19 +136,20 @@ fn slope(planet: &Planet, up: Vec3, far_m: f64, memo: &mut Memo) -> Result<f64, 
 }
 
 /// Up to `each` places for every purpose that this planet has room for, and
-/// twice as many sights. `icy`
-/// tells that its bare ground is ice.
+/// twice as many sights. `icy` tells that its bare ground is ice.
 pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, String> {
     let d = planet.definition();
     let mut memo = Memo::default();
     // Land that is alike over a hundredth of the radius counts as one.
     let wide_m = 0.01 * d.radius_m;
+    let impacts = d.landform.and_then(|l| l.impacts);
+    let capped = impacts.and_then(|i| i.history).is_some_and(|h| h.cap < 1.);
     let mut all = vec![];
     for up in around(PLACES) {
         let surface = planet.view(up, 0.2 * wide_m, &mut memo)?;
         all.push(Seen {
             up,
-            find: find(&surface, icy),
+            find: find(&surface, [icy, capped]),
             surface,
             lean: slope(planet, up, wide_m, &mut memo)?,
         });
@@ -247,8 +255,8 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
         land.max_by(|a, b| of(a).total_cmp(&of(b)))
     };
     let high = most(&|s| s.surface.height_m).map(|s| (s, 1., "highest place"));
-    let low = most(&|s| -s.surface.height_m).map(|s| (s, 0.9, "lowest land"));
-    let wall = most(&|s| s.lean).map(|s| (s, 0.95, "greatest wall"));
+    let low = most(&|s| -s.surface.height_m).map(|s| (s, 0.98, "lowest land"));
+    let wall = most(&|s| s.lean).map(|s| (s, 0.99, "greatest wall"));
     sights.extend([high, low, wall].into_iter().flatten());
     for (kind, share) in &shares {
         if *share > 0.12 || *kind == Find::Water {
@@ -258,13 +266,14 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
         let same: Vec<_> = all.iter().filter(|s| s.find == *kind).collect();
         let around = |s: &Seen| same.iter().filter(|o| o.up.dot(&s.up) > reach).count();
         if let Some(s) = same.iter().max_by_key(|s| around(s)) {
-            sights.push((*s, 1. - share, "heart of rare land"));
+            sights.push((*s, 0.97 - share, "heart of rare land"));
         }
     }
     sights.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut n = 0;
+    let (mut n, others) = (0, out.len());
     for (s, score, why) in sights {
-        if n < 2 * each && free(&out, s.up) {
+        // One may well lie beside a base, but not on another sight.
+        if n < 2 * each && free(&out[others..], s.up) {
             n += 1;
             let finds = finds(s.up, s.find);
             push(
@@ -283,11 +292,13 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
 }
 
 fn free(out: &[Interest], up: Vec3) -> bool {
-    out.iter().all(|o| {
-        let [lat, lon] = o.at.map(f64::to_radians);
-        let at = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
-        at.dot(&up) < 0.03f64.cos()
-    })
+    out.iter().all(|o| way(o.at).dot(&up) < 0.03f64.cos())
+}
+
+/// The direction of a latitude and longitude in degrees.
+fn way(at: [f64; 2]) -> Vec3 {
+    let [lat, lon] = at.map(f64::to_radians);
+    Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -305,19 +316,22 @@ fn push(
     let name = format!("{purpose:?}").to_lowercase();
     // A hundredth of a degree is 10 m to 200 m, and easy to read.
     let round = |v: f64| (v.to_degrees() * 100.).round() / 100.;
+    let at = [
+        round(s.up.z.clamp(-1., 1.).asin()),
+        round(s.up.y.atan2(s.up.x)),
+    ];
+    // Height and slope are those of the rounded place.
+    let up = way(at);
     out.push(Interest {
         id: format!("{name}-{n:02}"),
         kind: "interest",
-        at: [
-            round(s.up.z.clamp(-1., 1.).asin()),
-            round(s.up.y.atan2(s.up.x)),
-        ],
+        at,
         data: Data {
             purpose,
             score: (score * 1000.).round() / 1000.,
             finds,
-            height_m: planet.view(s.up, 0., memo)?.height_m.round(),
-            slope: (slope(planet, s.up, 1000., memo)? * 1000.).round() / 1000.,
+            height_m: planet.view(up, 0., memo)?.height_m.round(),
+            slope: (slope(planet, up, 1000., memo)? * 1000.).round() / 1000.,
             why,
         },
     });

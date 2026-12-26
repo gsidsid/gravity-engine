@@ -279,3 +279,44 @@ fn thin_air_is_in_balance() {
     let share = at(12_000.) / ground.density_kg_m3;
     assert!((0.28..0.42).contains(&share), "{share}");
 }
+
+#[test]
+fn a_cap_of_any_width_ends_without_a_cliff() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mut spec = made.ground(body).unwrap();
+    for cap in [0.5, 0.7, 0.957] {
+        let land = spec.landform.as_mut().unwrap();
+        // Gullies have rare steps of their own, on worlds without caps too.
+        land.erosion = 0.;
+        land.impacts.as_mut().unwrap().history.as_mut().unwrap().cap = cap;
+        let planet = spec.clone().build().unwrap();
+        let mut memo = Memo::default();
+        // From one pole to the other along some meridians, two metres apart at
+        // the places where the height changes most.
+        for lon in 0..12 {
+            let (s, c) = (f64::from(lon) * 0.52 + 0.1).sin_cos();
+            let mut at = |t: f64| {
+                let (z, r) = t.sin_cos();
+                let n = Vec3::new(r * c, r * s, z);
+                planet.view(n, 0., &mut memo).unwrap().height_m
+            };
+            let half = std::f64::consts::FRAC_PI_2;
+            let step = 2. * half / 600.;
+            for i in 0..600 {
+                let mut low = f64::from(i) * step - half;
+                let mut wide = step;
+                // Halve towards the steeper side.
+                for _ in 0..24 {
+                    wide *= 0.5;
+                    let [a, b, c] = [low, low + wide, low + 2. * wide].map(&mut at);
+                    if (c - b).abs() > (b - a).abs() {
+                        low += wide;
+                    }
+                }
+                let jump = (at(low + wide) - at(low)).abs();
+                assert!(jump < 0.3, "cap {cap}: {jump} m at {low}, line {lon}");
+            }
+        }
+    }
+}

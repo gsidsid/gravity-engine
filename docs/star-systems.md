@@ -89,7 +89,7 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
 | Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
-| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 194 K. Troughs wind out from the pole |
+| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 194 K. Narrow troughs wind around the pole, one canyon cuts in, and loose frost and dark sand lie around the ice |
 | Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |

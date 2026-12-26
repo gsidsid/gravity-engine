@@ -31,7 +31,12 @@ fn worlds_without_air_offer_ports_bases_and_sights_but_no_cities() {
         for port in of(&all, Purpose::Spaceport) {
             assert!(port.at[0].abs() < 35., "{name}: {:?}", port.at);
         }
-        assert!(of(&all, Purpose::Sight).len() >= 3);
+        for why in ["highest place", "lowest land"] {
+            assert!(all.iter().any(|i| i.data.why == Some(why)), "{name}: {why}");
+        }
+        // Bright rock and sulfur frost are not ice.
+        let ice = all.iter().any(|i| i.data.finds.contains(&Find::Ice));
+        assert_eq!(ice, matches!(name, "Mars" | "Europa"), "{name}");
         let mut ids: Vec<_> = all.iter().map(|i| &i.id).collect();
         ids.sort();
         ids.dedup();
