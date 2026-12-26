@@ -7,13 +7,15 @@ use gravity_coupling::{
     damage::{Mark, Wear},
     fixture,
     outside::{Fragment, Harm, Piece, Pose},
+    touch::{self, Ahead, Load, Memory, Rules},
     traffic::Survey,
 };
 use gravity_fleet::Outside;
 use gravity_foresight::{DEBRIS, WRECK, compact, facing, turning};
 use gravity_spatial::{Point, canonical};
-use gravity_transport::{SECTION_LIMIT, Seen};
+use gravity_transport::{Move, Place, Planner, SECTION_LIMIT, Seen};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 pub const ENGINEERING: &str = "engineering.v1";
 pub const PHYSICAL_RULES: &str = "gravity.physical.1.5.0";
@@ -102,6 +104,63 @@ pub fn report<W: Wear>(d: &Domain<Space<W>>) -> Result<Value> {
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
 }
+fn region<'a, W: Wear>(s: &Seen<'a, Domain<Space<W>>>) -> Region<'a> {
+    Region {
+        now: s.state.now,
+        orbit: &s.state.model.reference,
+        universe_us: s.universe_us,
+        rate: s.rate,
+        sky: s.sky,
+    }
+}
+/// How long a group has to be fit to return to the sky before it does.
+const WAIT_US: i64 = 3_000_000;
+/// Gives a fight that would not fit in a tick a region of its own.
+#[derive(Default)]
+struct Watch(Memory);
+impl Planner<Physical> for Watch {
+    fn plan(&mut self, places: &[Place<Physical>], ahead: Duration) -> Result<Vec<Move>> {
+        let (sky, regions) = places.split_first().context("no sky")?;
+        let now_us = sky.seen.universe_us;
+        let mut craft = vec![];
+        for place in places {
+            let world = &place.seen.state.model;
+            let seen = region(&place.seen).craft(world, now_us);
+            craft.extend(seen.map_err(anyhow::Error::msg)?);
+        }
+        let ahead = Ahead {
+            seconds: ahead.as_secs_f64(),
+            // Nothing breaks off a craft without damage by degrees.
+            fragment_m_s: 0.,
+        };
+        let world = &sky.seen.state.model;
+        let groups = touch::touch(&craft, world.primary(), ahead).map_err(anyhow::Error::msg)?;
+        let load = |p: &Place<Physical>| Load {
+            ids: p.seen.state.model.rigs.keys().copied().collect(),
+            tick_us: p.load.as_secs_f64() * 1e6,
+        };
+        let regions = regions.iter().map(|p| (p.domain.to_owned(), load(p)));
+        let rules = Rules {
+            tick_us: 1e6 / f64::from(sky.seen.state.hz),
+            wait_us: WAIT_US,
+        };
+        let (memory, orders) = touch::decide(
+            &self.0,
+            now_us,
+            &load(sky),
+            &regions.collect(),
+            &groups,
+            &rules,
+        )
+        .map_err(anyhow::Error::msg)?;
+        self.0 = memory;
+        let orders = orders.into_iter().map(|order| match order {
+            touch::Order::Split { ids, into } => Move::Split { ids, into },
+            touch::Order::Merge { region, ids } => Move::Merge { region, ids },
+        });
+        Ok(orders.collect())
+    }
+}
 impl Adapter for Combined {
     type Simulation = Physical;
     type Outline = Outline;
@@ -153,6 +212,9 @@ impl Adapter for Combined {
         ahead: bool,
     ) -> Result<Sections> {
         look(own, others, actor, ahead)
+    }
+    fn planner(&self) -> Option<Box<dyn Planner<Physical>>> {
+        Some(Box::new(Watch::default()))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)
@@ -219,14 +281,7 @@ fn look<W: Wear>(
     actor: Actor,
     ahead: bool,
 ) -> Result<Sections> {
-    let state = own.state;
-    let own = Region {
-        now: state.now,
-        orbit: &state.model.reference,
-        universe_us: own.universe_us,
-        rate: own.rate,
-        sky: own.sky,
-    };
+    let (state, own) = (own.state, region(&own));
     let mut outside = Others::new();
     let mut pieces = vec![];
     for o in others {

@@ -1,6 +1,7 @@
 //! Health, readiness and metrics for whoever runs the server. It has its own listener,
 //! so a proxy for pilots never exposes it. Every value covers the whole process, and no
-//! line names a pilot, a world or a credential. The only label is a fixed reason.
+//! line names a pilot, a world or a credential. The only labels are a fixed reason and
+//! the number of a region in the order in which they opened, where 0 is the sky.
 use super::*;
 use std::fmt::Write;
 
@@ -195,6 +196,21 @@ impl<A: Adapter> Operator<A> {
                 "Views skipped for slow pilots.",
                 &stats.omitted,
             ),
+            (
+                "region_splits_total",
+                "Groups that got a clock of their own.",
+                &stats.splits,
+            ),
+            (
+                "region_merges_total",
+                "Groups that returned to the time of the universe.",
+                &stats.merges,
+            ),
+            (
+                "region_unmoved_total",
+                "Groups that could not change regions when asked to, mostly for contact.",
+                &stats.unmoved,
+            ),
             ("joins_total", "Sessions joined.", &stats.joins),
             ("closed_total", "Sockets closed.", &stats.closed),
             (
@@ -213,6 +229,12 @@ impl<A: Adapter> Operator<A> {
         let evicted = self.gate.evicted() as f64;
         let help = "Connections without a grant dropped to make room.";
         put("evicted_total", "counter", help, evicted);
+        out += "# HELP gravity_region_speed Speed of each open region, 1 is real time.\n\
+                # TYPE gravity_region_speed gauge\n";
+        for (n, region) in self.app.regions.borrow().iter().enumerate() {
+            let rate = region.view.borrow().rate;
+            let _ = writeln!(out, "gravity_region_speed{{region=\"{n}\"}} {rate}");
+        }
         out += "# HELP gravity_ended_total Connections ended, by reason.\n\
                 # TYPE gravity_ended_total counter\n";
         for (end, count) in End::ALL.iter().zip(&stats.ends) {
@@ -362,6 +384,7 @@ mod tests {
             fence: 1,
             universe_us: 0,
             rate: 1.,
+            work: Default::default(),
         })
     }
     async fn ask(port: u16, path: &str) -> (u16, String) {

@@ -48,7 +48,10 @@ Operator
   --measure FROM TO       Report timings for these ticks
   --stop-at TICK          Stop after this tick
   --recover-stalls        Hold the world through a short stall instead of stopping.
-                          Only for a world with a single domain.
+                          The whole world then has one clock, as with the next
+                          flag.
+  --one-clock             Never give a heavy fight a slower clock of its own. The
+                          whole world slows instead. Physical worlds only.
   --help                  Show this text
 
 The server has no TLS. Put a proxy that terminates TLS in front of a public
@@ -153,6 +156,7 @@ async fn main() -> Result<()> {
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--recover-stalls" => settings.recover_stalls = true,
+            "--one-clock" => settings.regions = false,
             "--world" => world = args.next().unwrap_or_default(),
             "--help" => {
                 print!("{HELP}");
