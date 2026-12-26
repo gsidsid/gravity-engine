@@ -76,7 +76,7 @@ for (const [mission, place] of [
 
 test('a ship leaves its port and finds it again', async () => {
   const setup = preset('spaceport')
-  await launch(setup, [15500, 0], 20000, [-900, 0, 0])
+  await launch(setup, [18500, 0], 20000, [-900, 0, 0])
   let next = await fly(0.1)
   assert.ok(next.setup.place, 'still on the chart of the port')
   assert.ok(validSave(saveFrame(next)))
