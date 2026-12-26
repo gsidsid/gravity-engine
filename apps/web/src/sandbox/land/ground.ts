@@ -656,7 +656,8 @@ void main(){
     // It fills the low parts of the rock first. So a field ends in a dusting
     // between stones, and near its rim the high ones still stand out.
     float relief=mix(.5+.6*(fine.z-.5)*near+.7*(mid.z-.5),tone,bare);
-    float over=edge+(.5-relief)*mix(.22,.5,bare);
+    // What is left on turf in spring has melted to smooth outlines.
+    float over=edge+(.5-relief)*mix(mix(.22,.05,sat(living)),.5,bare);
     snow=sheds*smoothstep(-soft,soft,over)*(1.-pond*smoothstep(271.,274.,biome.z));
     lip=snow*(1.-smoothstep(0.,.3,over));
     // Rock beside it is wet and dark, unless it is too cold to melt.

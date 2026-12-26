@@ -1,6 +1,6 @@
 /** Cold land: snow that the wind has packed and cut, bare ice, and ground that
  * stays frozen for years. Needs `lots`, `swell`, `clumps` and `oblique` of the
- * ground shader. Every shape belongs to its place in the world, and the wind that lays
+ * ground shader, and cells.ts. Every shape belongs to its place in the world, and the wind that lays
  * the snow turns them. All heights are metres. */
 export const arcticGLSL = `
 // Metres along the wind and across it.
@@ -159,18 +159,28 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
     float size=k==0?.31:k==1?.13:k==2?.034:.011,close_=1.-smoothstep(.12,.4,px/size);
     if(close_<=0.)break;
     vec4 b=clumps((p-in_*(k==0?.12:k==1?.3:k==2?.05:.021))/size,.05+.5*smoothstep(-.05,.35,mid_.y+.4*small.y),vec2(0.));
-    white+=close_*(1.-smoothstep(.02,.05,px))*(k==0?.22:k==1?.3:.42)*smoothstep(.02,.2,b.x)*(.4+.6*b.w);
+    // A film of air shows at its rim, and where the sun strikes it.
+    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*smoothstep(.32,.0,length(b.yz-.55*sun.xz));
+    white+=close_*(1.-smoothstep(.02,.05,px))*(k==0?.12:k==1?.22:.5)*smoothstep(.0,.12+px/size,b.x)*glow*(.4+.6*b.w);
   }
   // Rime and blown grains lie in the shallow cups that summer left.
   float dust=smoothstep(.1,.5,small.x+.6*mid_.y+.3*wide.y);
-  tone=mix(tone,vec3(.62,.71,.76),sat(white)*.85);
   tone=mix(tone,vec3(.52,.61,.66),.45*dust);
   vec4 cups=swell(p/.62),long_=swell(w*vec2(.3,.9));
   float dent=1.-smoothstep(.08,.3,px);
   lean=.02*long_.w*vec2(-lay.y,lay.x)+.035*dent*cups.zw;
   // Sun and wind have licked shallow pits into it, down to the seams of its grains.
   float pits=1.-smoothstep(.01,.04,px);
-  if(pits>0.){vec4 a=swell(p/.105),b=swell(oblique*p/.037+a.xy);lean+=pits*(.05*a.zw+.03*(b.zw*oblique));white+=.12*pits*max(0.,b.x+.1);}
+  if(pits>0.){vec4 a=swell(p/.105),b=swell(oblique*p/.037+a.xy);lean+=pits*(.05*a.zw+.03*(b.zw*oblique));tone*=1.+.22*pits*(a.x+.6*b.x);}
+  // Clouds of air too fine to see one by one, and faint seams between the grains.
+  float hairs=1.-smoothstep(.0015,.006,px);
+  if(hairs>0.){
+    vec4 a=swell(p/.041+mid_.xy),b=swell(oblique*p/.0085+a.xy*1.4);
+    Cell c=cellAt((p+.012*a.xy+.002*b.xy)/.036,23u,1.);
+    white+=hairs*(.2*(1.-smoothstep(0.,.03+px/.036,c.edge))*smoothstep(-.1,.3,small.x+.8*a.y)+.2*smoothstep(.05,.4,a.x)*(.6+b.y));
+    lean+=hairs*.05*(pairOf(c.key)-.5);
+  }
+  tone=mix(tone,vec3(.62,.71,.76),sat(white)*.85);
   rough=mix(.16,.42,sat(white+.8*dust));
   return tone;
 }
