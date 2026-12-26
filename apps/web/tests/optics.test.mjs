@@ -16,6 +16,28 @@ import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { frameBudget, readQuality } from '../src/sandbox/optics/budget.ts'
 import { temporalHistory } from '../src/sandbox/optics/history.ts'
 import { frameTargets } from '../src/sandbox/optics/targets.ts'
+import { basinFloor, basinStep } from '../src/sandbox/optics/basin.ts'
+import { elevation } from '../src/sandbox/simulation/relief.ts'
+
+test('fog follows both survey axes, including the upper triangle and the sea', () => {
+  const h = [-152, -75, -16, 0, 39, 73, 154]
+  const east = Float64Array.from(h, x => x - 1792)
+  const south = Float64Array.from(h, z => 128 + z * 1.2)
+  const vertices = new Float32Array(4 * h.length ** 2)
+  for (let i = 0; i < vertices.length; i += 4) vertices[i] = 40 + (17 * i % 309)
+  const region = {east, south, vertices, sea: 163}
+  const n = 10, map = basinFloor(region, n)
+  assert.equal(map.south - map.east, 1920)
+  assert.ok(map.floor.includes(region.sea) && map.floor.some(v => v > region.sea))
+  for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
+    const at = i => (i + .5 - n / 2) * basinStep
+    const level = elevation(region, map.east + at(x), map.south + at(y))
+    assert.ok(Math.abs(map.floor[y*n+x] - Math.max(level, region.sea)) < 0.00004)
+  }
+  const empty = new Float64Array()
+  const water = basinFloor({...region, east: empty, south: empty}, 2)
+  assert.ok(water.floor.every(v => v === region.sea))
+})
 
 test('only explicit supported quality settings bypass the automatic budget', () => {
   for(const option of ['native','performance','auto'])

@@ -1,3 +1,4 @@
+import { basinGLSL } from './basin'
 import { lampsGLSL } from '../light/lamps'
 import { refraction } from './refraction'
 import { dustShader } from '../entrainment/index.ts'
@@ -37,6 +38,7 @@ uniform float altitudeMix,sequence;
 uniform highp sampler2DShadow portSun;
 uniform mat4 solar;
 #endif
+${basinGLSL}
 ${dustShader}
 ${lampsGLSL}
 ${refraction}
@@ -237,12 +239,8 @@ void main(){
     // pixel. A far step can pass through hundreds of metres of forest.
     float footprint=segment*horizontal;
     float terrainLod=log2(max(1.,footprint/83.));
-    vec3 map=textureLod(bottom,pos.xz/12288.+.5,terrainLod).rgb;
-    // Blend out before clamped UVs would extrude the last row of
-    // mountains and their shadows indefinitely beyond the survey.
-    float rim=smoothstep(5140.,6144.,max(abs(pos.x),abs(pos.z)));
-    float base=mix(dot(map.rg,vec2(4080.,15.9375)),grid.w,rim);
-    float clearance=pos.y-base;
+    vec2 land=basinAt(pos.xz,terrainLod);
+    float clearance=pos.y-land.x;
     float above=max(0.,clearance);
     if(above>weather.x*7.)continue;
     float height=above/weather.x;
@@ -252,13 +250,13 @@ void main(){
     float bankNear=exp(-above*.037)*(.19+.30*wet)*smoothstep(.27,.74,humidity);
     // A cool pool collects in the lee of a ridge. It stays in place when
     // the camera turns. Wind moves the suspended moisture through it.
-    float shelter=smoothstep(.02,.38,map.b)*(1.-rim);
+    float shelter=smoothstep(.02,.38,land.y);
     float extinction=.16+(.96+.41*shelter)*humidity*humidity;
     float aerosol=exp(-height*(1.18-.62*wet))*extinction+bankNear;
     // Avoid a saturated cut-out when an averaged ridge crosses the ray.
     aerosol*=smoothstep(-52.-.24*footprint,-1.,clearance);
     float penumbra=33.+.085*footprint;
-    float block=smoothstep(-penumbra,1.7*penumbra,above-map.b*728.*(1.-rim));
+    float block=smoothstep(-penumbra,1.7*penumbra,above-land.y*728.);
     vec3 lamps=vec3(0.);
 #ifdef PORT_SHADOW
     if(day>0.){

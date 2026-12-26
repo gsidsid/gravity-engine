@@ -1,3 +1,4 @@
+import { basinGLSL } from './basin'
 import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -37,6 +38,7 @@ float linearDepth(vec2 uv){
   return clipRange.x/(1.-z+z*(clipRange.x/clipRange.y));
 #endif
 }
+${basinGLSL}
 ${dustShader}
 ${refraction}
 
@@ -55,8 +57,8 @@ vec3 valley(vec3 background,vec3 ray,float range,float jitter){
     float t=middle+(jitter-.5)*.58*inv;
     float ds=lengthM*inv*(.4+1.2*middle);
     vec3 p=positionLocal+ray*lengthM*t*(.4+.6*t);
-    vec3 land=textureLod(bottom,p.xz/12288.+.5,0.).rgb;
-    float ground=max(grid.w,dot(land.rg,vec2(4080.,15.9375)));
+    vec2 land=basinAt(p.xz,log2(max(1.,ds*length(ray.xz)/83.)));
+    float ground=land.x;
     float above=max(0.,p.y-ground);
     float h=above/weather.x;
     if(h>7.)continue;
@@ -71,7 +73,7 @@ vec3 valley(vec3 background,vec3 ray,float range,float jitter){
     density+=exp(-above*.074)*smoothstep(.34,.79,rolls)*(.24+.47*weather.z);
     float tau=ds*.001*weather.y*density*altitudeMix;
     float next=trans*exp(-tau);
-    float horizon=smoothstep(-24.,60.,above-728.*land.b);
+    float horizon=smoothstep(-24.,60.,above-728.*land.y);
     direct+=(trans-next)*horizon*(.91-.43*cloud);
     trans=next;
     if(trans<.02)break;
@@ -131,6 +133,7 @@ export function installAtmosphere(
       'weather',
       'tint',
       'grid',
+      'surveyCenter',
       'shown',
       'altitudeMix',
       'inside',

@@ -108,7 +108,7 @@ export function lensLight(scene:Scene,camera:Camera) {
     let field:PostProcess
     function volume(port:boolean){
       const pass=make(port?'Port atmosphere':'Air scattering','transport',incidence,
-        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift',...dustUniforms,...exhaustUniforms,'lamps','lampFrom','lampTo','lampColor'],
+        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','surveyCenter','altitudeMix','sequence','solar','withLift',...dustUniforms,...exhaustUniforms,'lamps','lampFrom','lampTo','lampColor'],
         ['bottom','bank','portFlux','sceneDepth','unlit',...dustSamplers,...(port?['portSun']:[])],port?'#define PORT_SHADOW':'')
       pass.onApplyObservable.add(effect=>{
         depth(effect)

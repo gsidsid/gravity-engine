@@ -1,3 +1,4 @@
+import { basinFloor, basinStep, basinWidth } from '../optics/basin'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -30,31 +31,10 @@ const phases:Record<Theme,[number,number,number,number,number]>={
   ocean:[71,.88,.724,.843,.883]
 }
 
-// A compact secondary field for the optical integral only. Preserve the
-// origin of the non-uniform physical mesh and take its actual triangle split.
-const fieldSpan=12288
 function poolMap(scene:Scene,region:Region,sun:Vector3){
- const n=512,d=fieldSpan/n
- const pixels=new Uint8Array(n*n*4),floor=new Float32Array(n*n)
- const {east,vertices,sea}=region
- const indices=new Uint16Array(n),weights=new Float32Array(n)
- const w=east.length
- if(w>1){
-   let j=0
-   for(let i=0;i<n;i++){
-     const x=(i+.5-n/2)*d
-     while(j<w-2&&east[j+1]<x)j++
-     indices[i]=j
-     weights[i]=clamp((x-east[j])/(east[j+1]-east[j]))
-   }
-   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-      const k=4*(indices[y]*w+indices[x])
-      const b=vertices[k+4],c=vertices[k+w*4]
-      let a=vertices[k],u=weights[x],v=weights[y]
-      if(u+v>1){a=vertices[k+4*(w+1)];[u,v]=[1-v,1-u]}
-      floor[y*n+x]=Math.max(sea,a+u*(b-a)+v*(c-a))
-   }
- }else floor.fill(sea)
+ const n=basinWidth,d=basinStep
+ const pixels=new Uint8Array(n*n*4)
+ const {floor,east,south}=basinFloor(region)
  const steps=[]
  for(let i=1;i<100;i*=1.63){
     steps.push({x:Math.round(i*sun.x),z:Math.round(i*sun.z),height:i*sun.y*d})
@@ -79,7 +59,7 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
  const image=RawTexture.CreateRGBATexture(pixels,n,n,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
  image.name='Terrain height and solar horizon'
  image.wrapU=image.wrapV=Texture.CLAMP_ADDRESSMODE
- return image
+ return {image,east,south}
 }
 
 // One region owns the density/illumination data. The camera owns the screen
@@ -101,7 +81,7 @@ export const airFor = (scene: Scene) => fields.get(scene)
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
  const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.is3D)
  if(scene.getEngine().version<2||!volume)return
- const floor=poolMap(scene,region,sun)
+ const {image:floor,east:centerX,south:centerZ}=poolMap(scene,region,sun)
  const light=pipelineOf(scene)
  if(!light)shadeGround(scene)
  const deferred=!!light
@@ -135,6 +115,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        effect.setFloat4('dustSite',0,0,0,0)
      }
      effect.setTexture('bottom',floor)
+     effect.setFloat2('surveyCenter',centerX,centerZ)
      effect.setTexture('bank',volume)
      if(!light)effect.setTexture('portFlux',port||volume)
      effect.setVector3('sun',field.sun)
