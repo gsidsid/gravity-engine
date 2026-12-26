@@ -16,7 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: smooth, ref: work/smooth-port }
+          - { name: smooth, ref: main }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
