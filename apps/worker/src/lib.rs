@@ -34,6 +34,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod airframe;
+#[cfg(feature = "surface")]
+mod harm;
 
 /// Compile the parts of a craft and describe how the air holds and steers it.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -47,7 +49,7 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::outlook;
+pub use planet::{haven, outlook};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]

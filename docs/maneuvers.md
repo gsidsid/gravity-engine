@@ -16,6 +16,8 @@ Run `./gravity sandbox --open`. Try **Final descent** for a landing or **Station
 | Land | Targets the surveyed surface, lowers fitted gear and brakes before descending. Near touchdown it follows the altimeter and wave motion. Raising the point or giving it speed releases landing mode. |
 | Orbit | Flies a powered circle about Meridian or a movable local centre. Choose radius (25 m to 10 km), speed, direction and repeat. The forecast covers the intercept and one lap. Repeating requires sufficient main and jet reserves for another lap. |
 
+A slow ship within 600 m of the ground gets a suggested landing on the pad it is above, or on the nearest level, dry and open place in 400 m. A place to the side also gets a point above it, clear of the land and the buildings on the way. If all ground in reach is steep, the suggestion is a climb. `node --test scripts/suggested-landing-checks.mjs` in `apps/web` flies these on every kind of land.
+
 The local chart accepts 12 points with speeds up to 1,200 m/s. A surface forecast covers up to 240 seconds, a station forecast up to 1,200 seconds. Real turns, thrust, propellant, wind and terrain constrain each route. A circle uses thrusters throughout the flight. The orbital map retains timed impulse handles in space.
 
 ## Fly by hand
