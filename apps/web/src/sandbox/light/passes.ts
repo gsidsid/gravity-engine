@@ -132,7 +132,9 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
       vec3 n=normalOf(texelFetch(surfaceNormal,c,0)),tone=texelFetch(surfaceBase,c,0).rgb;
       vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y))*meta.b;
       float facing=kind==3?.35+.35*max(0.,dot(n,sunward)):max(0.,dot(n,sunward));
-      return vec4(tone*tone*(sunLight*facing*meta.g*.3183+around),1.);
+      // It fades where the walk ends, by its length or by the edge of the picture.
+      vec2 rim=min(at,1.-at);
+      return vec4(tone*tone*(sunLight*facing*meta.g*.3183+around),(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
     }
   }
   return vec4(0.);
@@ -502,6 +504,7 @@ vec3 lobe(vec3 f0,float rough,float nv){
   vec2 k=vec2(-1.04,1.04)*a+r.zw;
   return f0*k.x+k.y;
 }
+int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
   vec4 drawn=texelFetch(emission,q,0);
@@ -544,6 +547,8 @@ void main(){
     float gap=abs(abs(g.z)-depth)/depth+.4*(1.-max(0.,dot(octDecode(g.xy),N)));
     vec4 bb=texelFetch(bounceMap,t,0),mm=texelFetch(mirrorMap,t,0);
     float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.02)*exp(-gap*60.);
+    // What the mud beside water mirrors would shine as a pale rim around it.
+    if(kind==5&&(kindAt(t*2)!=5||kindAt(t*2+1)!=5)){k*=.01;gap+=1.;}
     b+=bb*k;m+=mm*k;w+=k;
     if(gap<least){least=gap;nb=bb;nm=mm;}
   }

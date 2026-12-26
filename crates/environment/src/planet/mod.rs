@@ -798,14 +798,17 @@ impl Planet {
         if d.globe.is_some() && spare > 0. && plain > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own);
-            // The water sinks away towards drier land instead of thinning out.
-            let sunk = 44. * (1. - plain * fade(spare / 0.1));
-            let wet = marsh::flood(d.seed, field, height, full + 9. - sunk, spacing);
+            // Towards drier land and the sea the level comes down below all
+            // ground, or the flood would end in a wall. Water only stands where
+            // the level is level.
+            let share = plain * fade(spare / 0.1);
+            let level = marsh::level(full + 9., share);
+            let wet = marsh::flood(d.seed, field, height, level, spacing);
             // Land that the marsh has raised is no longer a beach.
             filled += (wet.height_m - height).max(0.);
             height = wet.height_m;
             slope *= wet.slope;
-            pool = wet.pool_m;
+            pool = marsh::DRY_M + (wet.pool_m - marsh::DRY_M) * fade((share - 0.75) / 0.15);
             // Peat and mud bury fallen rock.
             g.loose *= 1. - fade((pool - marsh::DRY_M) / 0.4);
         }
@@ -1040,16 +1043,6 @@ impl Planet {
                 d.air.layers.is_empty(),
             )
         };
-        let cover = if pool > marsh::DRY_M {
-            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
-            Cover {
-                forest: cover.forest + wood,
-                riparian: cover.riparian - wood,
-                ..cover
-            }
-        } else {
-            cover
-        };
         let mut dark = 0.;
         // Between the cones wide plains lie under the ash of them all.
         if fire.share > 0. && height > 0. {
@@ -1089,6 +1082,19 @@ impl Planet {
             let patch = globe::wave(d.seed, 32, field.into(), 640.).v;
             crust.heat *= fade((broken + 0.7 * patch - 0.36) / 0.5);
         }
+        // Water runs away through cinders and the cracks of a fresh flow.
+        let thirsty = crust.lava * crust.ash.max(1. - crust.age);
+        let pool = marsh::DRY_M + (pool - marsh::DRY_M) * (1. - thirsty);
+        let cover = if pool > marsh::DRY_M {
+            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
+            Cover {
+                forest: cover.forest + wood,
+                riparian: cover.riparian - wood,
+                ..cover
+            }
+        } else {
+            cover
+        };
         // New rock has no soil. Rain and roots make some, sooner where it is
         // warm and wet, and in the cracks and hollows first.
         let green = fade(
