@@ -3,7 +3,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
 import { registerReveal } from '../vessel/reveal'
 import { floods } from './fittings'
@@ -31,6 +31,7 @@ const fragmentSource = `
   uniform vec3 searchOrigin,searchAxis,workOrigin,workAxis,motor,fore,aft;
   uniform float power,lights,feet,hullReveal;
   uniform vec2 vanes;
+  uniform vec4 bogie;
   float flood(vec3 origin,vec3 axis,vec3 up,float spread,float reach){
     vec3 ray=at-origin;
     float d2=max(.001,dot(ray,ray));
@@ -45,13 +46,14 @@ const fragmentSource = `
   float shade(vec3 foot){
     vec3 delta=vec3(at.xy,abs(at.z))-foot;
     float h=max(0.,-delta.y);
-    // Resolve the six contact patches as the gear settles. The soft
+    // Resolve the wheel contact patches as the gear settles. The soft
     // occlusion from the bogie remains visible between the tires.
     vec2 d=abs(delta.xz);
-    vec2 wheel=vec2(min(d.x,abs(d.x-${wheels.pitch})),abs(d.y-${wheels.track}));
-    vec2 edge=max(wheel-vec2(.044,.067),vec2(0.));
-    float w=.074+.61*h;
-    vec2 body=max(d-vec2(.475,.142),vec2(0.));
+    float outer=abs(d.x-bogie.x);
+    vec2 wheel=vec2(mix(outer,min(d.x,outer),bogie.w),abs(d.y-bogie.y));
+    vec2 edge=max(wheel-vec2(.044,.067)*bogie.z,vec2(0.));
+    float w=.074*bogie.z+.61*h;
+    vec2 body=max(d-vec2(bogie.x,.142),vec2(0.));
     float shadow=.67*exp(-dot(edge,edge)/(w*w))+.33*exp(-dot(body,body)/(.065+.58*h));
     return shadow*(1.-smoothstep(.015,1.32,h));
   }
@@ -82,7 +84,7 @@ const fragmentSource = `
 
 /** A local deck sample like the existing aft-bell contact shadow. No
  * scene lights, depth reads or texture captures to maintain while aloft. */
-export function deckWash(scene: Scene, root: TransformNode) {
+export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
   const deck = CreateGround('Kestrel • apron wash', { width: 100, height: 100 }, scene)
   const shader = new ShaderMaterial(
     'Kestrel • approach pools',
@@ -104,6 +106,7 @@ export function deckWash(scene: Scene, root: TransformNode) {
         'workOrigin',
         'workAxis',
         'motor',
+        'bogie',
         'fore',
         'aft',
       ],
@@ -125,6 +128,7 @@ export function deckWash(scene: Scene, root: TransformNode) {
     .setVector3('workOrigin', Vector3.FromArray(work.lens))
     .setVector3('workAxis', Vector3.FromArray(work.axis))
     .setVector3('motor', Vector3.FromArray(landingGeometry.motors[0]))
+    .setVector4('bogie', new Vector4(profile.pitch, profile.track, profile.radius / wheels.radius, profile.axles === 3 ? 1 : 0))
     .setVector3('fore', Vector3.FromArray(landingGeometry.feet[0]))
     .setVector3('aft', Vector3.FromArray(landingGeometry.feet[2]))
   const deflection=Vector2.Zero()

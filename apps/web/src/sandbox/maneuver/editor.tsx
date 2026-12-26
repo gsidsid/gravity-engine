@@ -231,7 +231,17 @@ export function Editor({
     const p: Triple = [...point.p]
     // A landing point names the surface. Stops and passes name the
     // vehicle centre, so restore an airborne altitude when changing mode.
-    if (point.land) p[1] = Math.max(p[1] + 20, course.nodes[index].p[1])
+    const start = course.nodes[index]
+    if (point.land) p[1] = Math.max(p[1] + 20, start.p[1])
+    if (speed && point.land && Math.hypot(p[0]-start.p[0], p[2]-start.p[2]) < 1) {
+      // A pass needs a direction even when the previous target was
+      // vertically below us. Use the ship's horizontal heading.
+      const [x,,z] = shipAxes(tick, frame.basis(tick)).nose
+      const lead = Math.max(40, speed * 6)
+      const axis = unit([x,0,z],[1,0,0])
+      p[0] += axis[0] * lead
+      p[2] += axis[2] * lead
+    }
     replace(index, { p, speed, pose: point.pose })
   }
   function land() {
@@ -275,7 +285,7 @@ export function Editor({
   onPick.current=(x,y)=>{
     const q=chart()
     if(!q?.screen||engaged||checking)return
-    if(!point.orbit&&target&&path.anchor.kind===target.kind){
+    if(!point.orbit&&!point.land&&target&&path.anchor.kind===target.kind){
       const mark=q.screen(target.mark)
       if(Math.hypot(mark.x-x,mark.y-y)<26){acquire();return}
     }
@@ -724,7 +734,7 @@ export function Editor({
                 {forecast && <small className="fuel-after">{pretty(forecast.craft.state.fuel_kg)} left</small>}
               </span>
             ) : (
-              <span>Solving…</span>
+              <span>{engaged ? 'In flight' : 'Solving…'}</span>
             )}
             {report?.landed && !reason && <span className="landing-ok">Touchdown</span>}
             <span>{points[last].orbit?'1 lap':'ETA'} {pretty(Math.max(0, shownEnd), 1)} s</span>
