@@ -28,14 +28,19 @@ vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
   return mix(a,b,smoothstep(.38,.62,f-.3*(a.z-b.z)));
 }
 
+// Every size is turned its own way. Alike, the joints of all three would run
+// down a slope side by side, like bark.
+mat2 turnOf(float e){float a=1.1*e;return mat2(cos(a),sin(a),-sin(a),cos(a));}
+vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
+
 // The side of a rock face. f runs along it and up, b counts the beds.
-void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,out vec4 low,out vec4 mid,out vec4 high){
+void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,mat2 t2,out vec4 low,out vec4 mid,out vec4 high){
   float s=pow(5.,-size);
-  high=outcropVaried(f*s+size*.37,fx*s,fy*s,k);
+  high=upright(outcropVaried(t0*f*s+size*.37,t0*fx*s,t0*fy*s,k),t0);
   s*=.2;
-  mid=outcropAt(f*s+(size+1.)*.37,fx*s,fy*s);
+  mid=upright(outcropAt(t1*f*s+(size+1.)*.37,t1*fx*s,t1*fy*s),t1);
   s*=.2;
-  low=outcropAt(f*s+(size+2.)*.37,fx*s,fy*s);
+  low=upright(outcropAt(t2*f*s+(size+2.)*.37,t2*fx*s,t2*fy*s),t2);
 }
 
 Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
@@ -44,6 +49,7 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   float size=floor(level),part=level-size;
   vec3 share=vec3(part,1.,1.-part);
   float k=broad.w+.6*patchy.w;
+  mat2 t0=turnOf(size),t1=turnOf(size+1.),t2=turnOf(size+2.);
 
   // Each face is seen from the side it looks to, and slabs that lie flatter
   // than halfway from above. So no slope draws the pattern out into streaks.
@@ -55,19 +61,19 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   Rock o;
   o.lean=vec3(0.);
   if(way.x>.01){
-    face(p.zy,px.zy,py.zy,size,part,k,l,m,h);
+    face(p.zy,px.zy,py.zy,size,part,k,t0,t1,t2,l,m,h);
     low+=l*way.x;mid+=m*way.x;high+=h*way.x;
     o.lean.zy+=((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.x;
   }
   if(way.y>.01){
-    face(p.xy+vec2(371.,0.),px.xy,py.xy,size,part,k,l,m,h);
+    face(p.xy+vec2(371.,0.),px.xy,py.xy,size,part,k,t0,t1,t2,l,m,h);
     low+=l*way.y;mid+=m*way.y;high+=h*way.y;
     o.lean.xy+=((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.y;
   }
   if(way.z>.01){
     // Turned, so that joints do not run with the grid of the map.
     const mat2 across=mat2(.83,.56,-.56,.83);
-    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,size,part,k,l,m,h);
+    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,size,part,k,t0,t1,t2,l,m,h);
     low+=l*way.z;mid+=m*way.z;high+=h*way.z;
     o.lean.xz+=(((l.xy-.5)*share.x+(m.xy-.5)*share.y+(h.xy-.5)*share.z)*2.*way.z)*across;
   }
