@@ -50,7 +50,9 @@ export type Skin={
  skin:{temp_k:number,heat_w_m2:number,pressure_ratio:number,share:number}[],frost:Frost[]
 }
 /** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
-export type Ground={wet:number,water_mm:number,snow_m:number}
+export type Ground={wet:number,water_mm:number,snow_m:number,
+ /** Snow of the cold season on the land around, with heights above the sea. */
+ pack?:{depth_m:number,from_m:number,full_m:number}}
 /** The nearest ground that holds a ship, in east and south of the landing
  * chart, and the altitude to cross to it. */
 export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
