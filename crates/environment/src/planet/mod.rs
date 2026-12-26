@@ -15,6 +15,7 @@ mod landform;
 mod layers;
 pub mod mesh;
 mod patch;
+pub mod polar;
 mod road;
 pub mod rubble;
 pub mod skin;
