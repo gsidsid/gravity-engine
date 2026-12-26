@@ -40,6 +40,7 @@ export function createBoulders(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   aperture: Vector4,
   coordinate: (v: number) => number,
+  fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
 ) {
   const scene = root.getScene(),
@@ -226,6 +227,14 @@ export function createBoulders(
     return true
   }
 
+  /** Stones stand on the finest ground. Coarse ground, there while a place
+   * loads, cuts the corners of a mountain and would leave them in the air. */
+  function stand() {
+    for (const n of shown) {
+      const on = fine((n.x + 0.5) * n.size, (n.z + 0.5) * n.size)
+      for (const mesh of n.meshes) if (mesh.isEnabled(false) !== on) mesh.setEnabled(on)
+    }
+  }
   /** Sharpen the rock that the camera sees, a little each frame. */
   function sharpen(eye: Vector3, pixel: number) {
     if (!faces) return
@@ -260,6 +269,7 @@ export function createBoulders(
   /** `eye` in site metres, `pixel` the angle of one pixel. */
   function update(eye: Vector3, pixel: number) {
     choose(eye)
+    stand()
     sharpen(eye, pixel)
   }
   function choose(eye: Vector3) {
@@ -276,7 +286,6 @@ export function createBoulders(
       for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(top, x, z), eye, out)
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
-    for (const n of next) for (const mesh of n.meshes) mesh.setEnabled(true)
     shown = next
     // Where stones lie thick, all of them are drawn a little coarser.
     if (!wanted.length && !waiting) {

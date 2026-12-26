@@ -253,7 +253,8 @@ export function createLand(
       },
       ask,
     )
-  const boulders = loose && createBoulders(root, common, aperture, coordinate, loose)
+  const boulders =
+    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
   for (const material of boulders?.materials ?? [])
     material.setTexture('cover', open).setTexture('grit', skinMap).setFloat('extent', coverExtent)
   function setDetail(input?: LandDetail) {
