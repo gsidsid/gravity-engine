@@ -89,3 +89,7 @@ cargo run --locked --release -p gravity-coupling --example wreck_bench -- 100 25
 ```
 
 On a busy Mac with 100 ships of 256 parts, all damaged, a tick took under 1 ms longer than without damage, which is within the noise. The saved world grew from 1.84 to 2.08 MB.
+
+## In the flight sandbox
+
+The sandbox ship follows the same rules, which live in [`gravity_assembly::wear`](../crates/assembly/src/wear.rs). Its parts are those of the air model, and they are joined where they touch. `hardware.parts` in a saved flight lists the damage and soot of each part from 0 to 1, with the side that it came from. `hardware.marks` lists where the hull struck the ground. The nose, cabin, pod and drive keep one temperature each and are as strong as their weakest body section. A broken wing or fin still lifts as before.

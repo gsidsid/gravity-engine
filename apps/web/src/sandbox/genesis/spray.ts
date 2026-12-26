@@ -354,6 +354,15 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));',
       ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
+      // The foot lies on the ground under it, not on a plane through the stem.
+      // From further off a tree is drawn a little deeper, and it goes down there.
+      ['q.y-=.022;', 'float over=q.y*origin.w;q.y-=.022*smoothstep(18.,38.,d);'],
+      [
+        'p+=q*origin.w;',
+        `if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
+    p.y+=clamp(rise,-far_,far_)*(1.-smoothstep(0.,kindTree(species,origin.w)?1.3:max(1.6,2.*origin.w),max(0.,over)));}
+  p+=q*origin.w;`,
+      ],
       ['q.xz*=mix(1.,fullness,smoothstep(.01,.069,radial));', ''],
       [
         'q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;',

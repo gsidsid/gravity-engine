@@ -93,6 +93,12 @@ export function* scattering(data: LandData, climate: Float32Array) {
         shade[k] = Math.max(shade[k], density * opacity * 255)
       }
   }
+  /** Rise over run, across a metre and a half to each side. */
+  const steepness = (x: number, z: number) =>
+    Math.hypot(
+      elevation(data, x + 1.5, z) - elevation(data, x - 1.5, z),
+      elevation(data, x, z + 1.5) - elevation(data, x, z - 1.5),
+    ) / 3
   function emit(x: number, z: number, height: number, species: number, shape: number, wading = false) {
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
@@ -105,6 +111,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
       if (h < sea + (lowBank ? 0.25 : 0.84)) return
     }
     if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
+    // Soil slides off steep ground. Low wood holds on where trees no longer do.
+    const hardy = species >= grown ? !natives[species].tree : species > 3
+    if (seeded(seed ^ 0x51ab, x, z) < smooth((steepness(x, z) - (hardy ? 0.85 : 0.7)) / 0.65)) return
     const a = Math.floor(x / 384),
       b = Math.floor(z / 384)
     const key = a + b * 1000
@@ -237,6 +246,23 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const height =
           kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz)
         emit(xx, zz, height, kind, rand())
+        if (height > 5 && d < 2600) {
+          // Seeds lodge between roots, where nothing grazes or washes them away.
+          const own = lot(seed + 101, Math.round(xx * 8), Math.round(zz * 8), 0)
+          const around = Math.floor(own() * own() * 4.4 * (1 - 0.55 * stand))
+          low ??= rivals(site(stand), 'low')
+          const woody = low.filter((r) => !natives[r.species].tree)
+          for (let q = 0; q < around; q++) {
+            const way = 6.283185 * own(),
+              off = 0.35 + 0.035 * height * (0.6 + 1.1 * own()),
+              grow = 0.25 + 0.6 * own(),
+              shape = own()
+            const a = xx + Math.cos(way) * off,
+              b = zz + Math.sin(way) * off
+            const kind = settle(woody, seed, a, b)
+            if (kind >= 0) emit(a, b, heightOf(kind, grow, seed, a, b), kind, shape)
+          }
+        }
         if ((theme !== 'alpine' && theme !== 'meadow') || height <= 9 || stand <= 0.22 || d >= 4200) continue
         // Seed a small cohort in the lee of established trees.
         if (rand() > (0.116 + 0.23 * cohorts) * sparse) continue
