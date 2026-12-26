@@ -20,6 +20,7 @@ float sat(float v){return clamp(v,0.,1.);}
 export const transport = depth + `
 uniform highp sampler3D bank,portFlux;
 uniform highp sampler2D bottom,unlit;
+uniform vec2 surveyed;
 uniform float withLift;
 uniform mat4 cameraWorld;
 uniform vec4 weather,projection,grid;
@@ -208,10 +209,11 @@ void main(){
     start+=segment;
     span=min(725.,1.46*span+7.);
     vec3 pos=positionLocal+ray*mid;
-    vec3 map=textureLod(bottom,pos.xz/12288.+.5,0.).rgb;
+    vec2 from=pos.xz-surveyed;
+    vec3 map=textureLod(bottom,from/12288.+.5,0.).rgb;
     // Blend out before clamped UVs would extrude the last row of
     // mountains and their shadows indefinitely beyond the survey.
-    float rim=smoothstep(5140.,6144.,max(abs(pos.x),abs(pos.z)));
+    float rim=smoothstep(5140.,6144.,max(abs(from.x),abs(from.y)));
     float base=mix(dot(map.rg,vec2(4080.,15.9375)),grid.w,rim);
     float above=max(0.,pos.y-base);
     if(above>weather.x*7.)continue;
