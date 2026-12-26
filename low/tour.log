@@ -1,0 +1,7 @@
+spaceport ready after 74.1 s
+type-humilis  median 89.6 ms, best 84.2 ms, load 27
+type-congestus  median 144.3 ms, best 109.2 ms, load 25
+type-anvil  median 113.8 ms, best 92.8 ms, load 26
+type-anvilb  median 157.3 ms, best 98.6 ms, load 24
+type-stratus  median 191.7 ms, best 125.6 ms, load 21
+type-strato  median 153.9 ms, best 102.4 ms, load 22

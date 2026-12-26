@@ -1,0 +1,7 @@
+spaceport ready after 71.8 s
+type-mackerel  median 116.1 ms, best 93.9 ms, load 37
+type-alto  median 131.0 ms, best 109.0 ms, load 38
+type-cirrus  median 142.7 ms, best 97.2 ms, load 36
+type-veil  median 136.0 ms, best 103.3 ms, load 32
+type-wave  median 125.1 ms, best 98.2 ms, load 30
+type-mixed  median 113.3 ms, best 90.4 ms, load 27
