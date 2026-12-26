@@ -95,8 +95,13 @@ float ambient(vec3 p,vec3 ray,vec2 center,float range,float jitter,out vec3 boun
 
 // Trace toward the sun in view-space metres, from small joints out to the
 // scale at which the port shadow map takes over. Reject distant occluders.
-float contact(vec3 p,vec3 toward,float range,float jitter){
+float contact(vec3 p,vec3 toward,vec3 normal,float range,float jitter){
   if(sun.y<=.0||range<1.6||range>415.)return 1.;
+  // A ray aimed into the receiver intersects its own triangle. That
+  // used to imprint the contact mesh's diagonals on smooth rock, even
+  // on the shaded side of a ridge where there is no beam to occlude.
+  float facing=dot(toward,normal);
+  if(facing<=0.)return 1.;
   float bias=clamp(.00127*range,.009,.45);
   float reach=clamp(.064*range,.21,6.);
   float response=0.;
@@ -104,12 +109,17 @@ float contact(vec3 p,vec3 toward,float range,float jitter){
     float t=(float(j)+.64+.34*jitter)/6.;
     float lengthM=bias+reach*t*t;
     vec3 q=p+lengthM*toward;
-    vec2 uv=screen(q);
-    float gap=-q.z-linearDepth(uv);
-    float hit=smoothstep(bias,2.2*bias,gap)*(1.-smoothstep(.45*lengthM+bias,lengthM+2.*bias,gap));
+    vec2 uv=depthCenter(screen(q));
+    float z=linearDepth(uv),gap=-q.z-z;
+    // Test the point above the local tangent plane as well as the
+    // depth gap. At grazing angles even a half-pixel step along a flat
+    // surface can change the depth much more than the contact bias.
+    vec3 samplePoint=vec3((uv-projection.zw)/projection.xy,-1.)*z;
+    float above=dot(samplePoint-p,normal);
+    float hit=smoothstep(bias,2.2*bias,min(gap,above))*(1.-smoothstep(.45*lengthM+bias,lengthM+2.*bias,gap));
     response=max(response,hit*(1.-t*t*.77)*border(uv));
   }
-  return 1.-.58*response*(1.-.72*weather.w)*smoothstep(1.6,3.5,range)*(1.-smoothstep(120.,415.,range));
+  return 1.-.58*response*smoothstep(0.,.17,facing)*(1.-.72*weather.w)*smoothstep(1.6,3.5,range)*(1.-smoothstep(120.,415.,range));
 }
 
 // Faint wet reflection. Only accept a depth intersection reached from the
@@ -143,13 +153,15 @@ void main(){
   float z=linearDepth(center);
   vec3 viewPoint=vec3((center-projection.zw)/projection.xy,-1.)*z;
   vec3 normal=cross(dFdx(viewPoint),dFdy(viewPoint));
+  normal*=inversesqrt(max(1.e-24,dot(normal,normal)));
+  if(dot(normal,viewPoint)>0.)normal=-normal;
   float range=length(viewPoint);
   vec3 viewRay=viewPoint/max(.001,range);
   vec3 ray=mat3(cameraWorld)*viewRay;
   float jitter=noise(gl_FragCoord.xy);
   vec3 indirect;
   float occlusion=ambient(viewPoint,viewRay,center,range,jitter,indirect);
-  float shade=altitudeMix>0.?contact(viewPoint,sun*mat3(cameraWorld),range,jitter):1.;
+  float shade=altitudeMix>0.?contact(viewPoint,sun*mat3(cameraWorld),normal,range,jitter):1.;
   float visible=occlusion*shade;
   vec3 n=mat3(cameraWorld)*normal;
   if(n.y>.965*length(n))indirect+=reflection(viewPoint,viewRay,range,jitter);
