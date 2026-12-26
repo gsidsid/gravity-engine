@@ -136,18 +136,45 @@ function watch({ role, scene = {}, camera = {}, reduced = false }, check) {
   }
 }
 
-const sites = [
-  ['Copper', transit, 0, 0, 6],
-  ['Frost', buildRoad, -2800, -2750, 7],
-  ['Range', traffic, -1800, 160, 6],
+const quaySolids = [
+  ...transferQuays,
+  ...masts,
+  ...screens,
+  ...quayStations()
+    .filter(([kind]) => kind === 'lift')
+    .map(([, x, y, z]) => [x, z, 1.9, 3.1, y + 6]),
 ]
-for (const [site, routes, x, z, count] of sites) {
+const polarLights = [-1, 1].flatMap((side) =>
+  Array.from({ length: 19 }, (_, i) => [85 * side, 158 * (i - 9), 1.4, 2.8, 25]),
+)
+const dispatchLights = [-1, 1].flatMap((side) =>
+  Array.from({ length: 13 }, (_, i) => [77 * side, 45 * (i - 6), 0.72, 1.5, 13]),
+)
+// The camera swings aside only for a wall within its boom, plus the taper
+// that anticipates a bend.
+const besideWall = (walls, x, z, range) =>
+  walls.some(([a, b, w, d]) => Math.abs(a - x) - w < range + 4 && Math.abs(b - z) - d < range + 30)
+
+// The usual view from beside and above a truck, one metre from it.
+const defaultEye = new V(
+  Math.sin(1.064) * Math.cos(0.262),
+  Math.sin(0.262),
+  Math.cos(1.064) * Math.cos(0.262),
+)
+
+const sites = [
+  ['Copper', transit, 0, 0, 6, dispatchLights],
+  ['Frost', buildRoad, -2800, -2750, 7, polarLights],
+  ['Range', traffic, -1800, 160, 6, quaySolids],
+]
+for (const [site, routes, x, z, count, walls] of sites) {
   test(site + ' keeps a single truck in focus through seeks, rebases and ship climb', (t) => {
     const fleet = { routes: routes(new Yard(new Works())), base }
     const roles = new Set(fleet.routes.map(assignedRole))
     assert.ok(!roles.has(undefined))
     assert.equal(roles.size, count)
-    let error = 0
+    let error = 0,
+      free = 0
     const samples = [
       [0, x, z, 930],
       [71, -2799, -60, 380],
@@ -164,7 +191,6 @@ for (const [site, routes, x, z, count] of sites) {
         const subject = fleet.routes
           .filter((f) => assignedRole(f) === role)
           .sort((a, b) => distance(a) - distance(b))[0]
-        let relativeEye
         for (const [time, east, south, alt] of samples) {
           const lens = lensAt(alt),
             [u, h, v, turn = 0] = subject(time)
@@ -186,8 +212,9 @@ for (const [site, routes, x, z, count] of sites) {
           // change the view relative to its body without another pilot input.
           const back = lens.view.eye.subtract(focus)
           const relative = V.TransformNormal(back, Matrix.RotationY((-turn * Math.PI) / 2))
-          relativeEye ??= relative
-          assert.ok(V.Distance(relative, relativeEye) < 1e-5, 'camera drift on ' + role)
+          const drift = V.Distance(relative, defaultEye.scale(lens.range))
+          if (drift > 1e-5) assert.ok(besideWall(walls, u, v, lens.range), 'camera drift on ' + role)
+          else free++
         }
         let consumed = false
         keys.send('keydown', {
@@ -200,6 +227,7 @@ for (const [site, routes, x, z, count] of sites) {
         assert.equal(dataset.follow, undefined)
         assert.equal(cam.apply(lensAt(930), view, fleet, [x, z], 930 + foot, 0, 0.016, 2, true), false)
       })
+    assert.ok(free >= (roles.size * samples.length) / 2, 'the usual view must stay the usual view')
     t.diagnostic(roles.size * samples.length + ' locks, maximum focus error ' + error + ' m')
   })
 }
@@ -352,20 +380,6 @@ function clearRay(a, b, obstacles) {
   }
 }
 
-const quaySolids = [
-  ...transferQuays,
-  ...masts,
-  ...screens,
-  ...quayStations()
-    .filter(([kind]) => kind === 'lift')
-    .map(([, x, y, z]) => [x, z, 1.9, 3.1, y + 6]),
-]
-const polarLights = [-1, 1].flatMap((side) =>
-  Array.from({ length: 19 }, (_, i) => [85 * side, 158 * (i - 9), 1.4, 2.8, 25]),
-)
-const dispatchLights = [-1, 1].flatMap((side) =>
-  Array.from({ length: 13 }, (_, i) => [77 * side, 45 * (i - 6), 0.72, 1.5, 13]),
-)
 for (const [mission, routes, solids] of [
   ['spaceport', traffic, quaySolids],
   ['snowport', buildRoad, polarLights],
@@ -382,7 +396,8 @@ for (const [mission, routes, solids] of [
     const rank = (f) => V.DistanceSquared(chart, point(f, 0))
     let links = 0,
       shots = 0,
-      rerouted = 0
+      rerouted = 0,
+      open = 0
     for (const role of new Set(fleet.routes.map(assignedRole))) {
       const matches = fleet.routes
         .filter((f) => assignedRole(f) === role)
@@ -411,7 +426,9 @@ for (const [mission, routes, solids] of [
             const diverted = V.Distance(raw, lens.view.nose.negate()) > 1e-8
             if (diverted) rerouted++
             if (time === 0) {
-              if (n === 0) assert.equal(diverted, false, 'keep open default composition')
+              if (diverted)
+                assert.ok(besideWall(solids, aim.x, aim.z, lens.range), 'keep open default composition')
+              else if (n === 0) open++
               initial ??= eye
               assert.ok(V.Distance(eye, initial) < 1e-9, 'stable after backward seek')
             }
@@ -420,6 +437,8 @@ for (const [mission, routes, solids] of [
         })
     }
     assert.equal(links, fleet.routes.length)
+    // Most of the first links, seen twice at the start, keep the usual view.
+    assert.ok(open >= 8, 'open first links: ' + open)
     if (mission !== 'dustport') assert.ok(rerouted > 0)
     t.diagnostic(links + ' links, ' + shots + ' rays, ' + rerouted + ' shoulder corrections')
   })
