@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { order } from './order.ts'
+import { leaves, order } from './order.ts'
 import { variety } from './variety.ts'
 
 const world = 4101
@@ -77,7 +77,7 @@ test('trees are drawn nearest first, and only those out of the picture are left 
   const eye = { x: 10, y: 5, z: -30, gaze: { x: 0.6, y: 0, z: 0.8 }, cone: 0.6 }, far = 900
   const away = (i) => Math.hypot(trees[i * 4] - eye.x, trees[i * 4 + 1] + 0.5 * trees[i * 4 + 3] - eye.y, trees[i * 4 + 2] - eye.z)
   const all = order(trees, { ...eye, cone: 4 }, far), some = order(trees, eye, far), kept = new Set(some)
-  assert.deepEqual([...all].sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i).filter((i) => away(i) <= far))
+  assert.deepEqual([...all].sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i).filter((i) => away(i) <= Math.min(far, leaves(i, trees[i * 4 + 3]) + 0.5 * trees[i * 4 + 3] + 20)))
   // One step of the sort is less than a hundredth of the way.
   for (let k = 1; k < all.length; k++) assert.ok(away(all[k]) > away(all[k - 1]) - 0.01 * far, `place ${k}`)
   assert.ok(some.length < all.length * 0.35 && kept.size === some.length)
