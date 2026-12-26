@@ -88,3 +88,11 @@ export const natives = list.map((r, i) => ({
 }))
 /** Radius of an average crown as a share of its height. */
 export const spread: readonly number[] = natives.map((s, i) => [0.165, 0.145, 0.185, 0.25][i] ?? crown(s.genome, s.form))
+/** The shared shape that stands in for a kind: 0 to 3 a tree, 5 a shrub. */
+export const like = (species: number) =>
+  species < grown ? Math.min(5, species) : natives[species].tree ? (natives[species].leaf === organs.needles ? 0 : 3) : 5
+/** Kinds with a body of their own, near by and as a tree from afar. */
+export const wooded = (species: number, height: number) => (species < grown ? species < 4 && height >= 4.5 : natives[species].tree)
+/** How far off a plant is still drawn from its own shape. */
+export const seen = (species: number, height: number) =>
+  wooded(species, height) ? 47 : clamp(45 * height * Math.max(1, 2 * spread[species]), 16, 47)

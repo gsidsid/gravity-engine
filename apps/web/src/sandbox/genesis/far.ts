@@ -1,7 +1,7 @@
 import { add, at as address, bell, beside, child, clamp, cos, draw, mix, noise, pow, root, sin, smooth, turn, unit, type Key, type P } from './exact.ts'
 import { individual, type Genome, type Species } from './genome.ts'
 import { grow, type Setting } from './grow.ts'
-import { natives } from './natives.ts'
+import { natives, organs, spread } from './natives.ts'
 
 // Trees too far off to grow in full. Each is still the tree that stands there:
 // its trunk and every branch come from the same keys as in `grow.ts`, but the
@@ -28,7 +28,7 @@ export const sides = 16,
 export const widest = 0.64
 /** The highest level stands at this share of the height: broad crowns rise
  * above the end of the trunk. */
-export const tallest = 1.1
+export const tallest = 1.42
 /** Furthest that a trunk bends sideways, as a share of the height. */
 export const bent = 0.3
 
@@ -233,7 +233,22 @@ const mixed = (a: P, b: P, t: number): P => [mix(a[0], b[0], t), mix(a[1], b[1],
  * grown trees, for those too far off to have a body in memory. */
 export function habits(world: number, each = 14) {
   const out = new Uint8Array(natives.length * levels * 4)
-  natives.forEach((_, species) => {
+  natives.forEach((kind, species) => {
+    if (kind.form !== 'boughs') {
+      // Leaves around the top of a stem, or a clump of stems.
+      const stem = kind.leaf === organs.none,
+        top = kind.form === 'fronds' || (!stem && kind.genome.bare > 0.3)
+      for (let l = 0; l < levels; l++) {
+        const h = ((l + 0.5) / levels) * tallest,
+          t = top ? (h - 0.88) / 0.3 : (h - 0.5) / 0.53
+        const c = (l * natives.length + species) * 4
+        out[c] = Math.round(clamp(((stem ? 0.22 : 0.9) * spread[species] * Math.sqrt(Math.max(0, 1 - t * t))) / widest) * 255)
+        out[c + 1] = 60
+        out[c + 2] = stem ? 255 : 120
+        out[c + 3] = 255
+      }
+      return
+    }
     const sum = new Float64Array(levels),
       square = new Float64Array(levels),
       cover = new Float64Array(levels)

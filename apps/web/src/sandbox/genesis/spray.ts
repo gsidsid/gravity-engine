@@ -204,13 +204,23 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
   }
   return vec4(tone,1.,0.,1.);
 }
+/** A long whole leaf: hollow above, with fibres along it and a dry tip. */
+vec4 strap(vec2 uv,uint key){
+  float x=uv.x*2.-1.,fine_=1.-smoothstep(.015,.07,fwidth(uv.x));
+  vec4 r=fate(key,3u);
+  float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
+  leafLean=vec3(-x*.55,0.,.25*(r.w-.5));
+  float dry=smoothstep(.93,.985,uv.y+.03*r.z*fibre);
+  leafHue=mix(vec3(.9+.2*uv.y),vec3(.75,.42,.28),dry);
+  return vec4(.44+.05*fibre*fine_+.07*smoothstep(.75,1.,abs(x))+.12*r.x*(1.-uv.y),1.,0.,1.);
+}
 vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<.5)return twigAt(uv,species);
   uint key=uint(organ.x*65535.+.5);
   organN=n*(dot(n,organEye)<0.?-1.:1.);
   if(organKind<1.5)return frond(uv,key);
   if(organKind<2.5)return lobed(uv,key);
-  if(organKind<3.5)return vec4(.47+.1*(1.-abs(uv.x*2.-1.))+.05*sin(uv.x*41.)*(1.-smoothstep(.02,.08,fwidth(uv.x))),1.,0.,1.);
+  if(organKind<3.5)return strap(uv,key);
   if(organKind<4.5){organN=n;return flesh(uv,n,key);}
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
@@ -225,11 +235,11 @@ float organShow(float code){return code>254.5?0.:mod(code,32.);}
 vec3 organTint(float code,float species,float seed){
   int k=kindAt(species);
   float show=organShow(code),age=code>254.5?0.:floor(code/32.);
-  vec3 mean=kindLeaf[k]*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+  vec3 mean=kindFoliage(k)*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
   if(show>4.5&&show<5.5)return kindSpine[k];
   if(show>5.5&&show<6.5)return kindPetal[k];
   if(show>6.5)return kindSeed[k];
-  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k],age*.33);
+  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k]*.75,age*.33);
 }
 `
 export type Source = { vertexSource: string; fragmentSource: string }
@@ -247,7 +257,7 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
       ['float bend=sat(prevailing.w*.091)', 'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)'],
       ['q.y+=trait.x*.008*', 'q.y+=leafy*.008*'],
       // Small plants need not be seen as far as trees.
-      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;', `bool tall=habit.w>.5&&origin.w>=4.5;float near_=clamp(70.*origin.w,14.,47.);
+      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;', `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
   shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`],
       ['vec3 leaf=leafTint(species,seed)*lively(species,seed);', `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
   organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);

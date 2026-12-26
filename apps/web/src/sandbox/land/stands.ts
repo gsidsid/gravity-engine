@@ -14,6 +14,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
+import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
@@ -275,6 +276,17 @@ export function stands(
   const mediumTrees = cascade && !lively
     ? species.slice(0, 4).map((name, i) => layer(name + ' boughs', 6.5, i))
     : []
+  /** Records of the shared shapes alone. */
+  const sorted = new Map<Float32Array, Float32Array>()
+  const old = (trees: Float32Array) => {
+    let out = sorted.get(trees)
+    if (!out) {
+      const keep: number[] = []
+      for (let i = 0; i < trees.length; i += 8) if (trees[i + 7] < genes) for (let k = i; k < i + 8; k++) keep.push(trees[k])
+      sorted.set(trees, (out = keep.length === trees.length ? trees : new Float32Array(keep)))
+    }
+    return out
+  }
   let canopyKey = ''
   function approaches(x: number, y: number, z: number) {
     if (!mediumTrees.length) return
@@ -332,8 +344,13 @@ export function stands(
     mesh.material = mat
     return plot
   }
-  const close20 = hire && own('Grown trees', 14, 6144, true),
-    close55 = hire && own('Grown trees further off', 110, 1200, false)
+  type Plot = ReturnType<typeof grove>
+  // At most 450,000 triangles when every slot is full: 98, 240, 67 and 44.
+  const slots = { trees: 8, herbs: 14 }
+  const close20 = hire && own('Grown trees', slots.trees, 6144, true),
+    close55 = hire && own('Grown trees further off', 100, 1200, false),
+    herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
+    herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
   const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
   if (wild) {
@@ -357,6 +374,7 @@ export function stands(
     if (!timber.length) return
     last.splice(0, 4, x, y, z, angle)
     const near: Near[] = []
+    const herbs: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
@@ -368,24 +386,37 @@ export function stands(
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
         if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
-        if (hire && p.trees[i + 7] < 4 && p.trees[i + 3] >= 4.5) {
-          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far: dx * dx + dy * dy + dz * dz })
+        const kind = p.trees[i + 7],
+          tall = p.trees[i + 3],
+          far = dx * dx + dy * dy + dz * dz
+        if (hire && wooded(kind, tall)) {
+          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
           continue
         }
-        const bucket = trees[Math.min(5, p.trees[i + 7])]
+        if (hire && kind >= genes) {
+          if (far < seen(kind, tall) ** 2) herbs.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
+          continue
+        }
+        const bucket = trees[like(kind)]
         for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
       }
     }
     if (close20 && close55) {
-      near.sort((a, b) => a.far - b.far)
-      const first = near.filter((n) => n.far < 22 * 22).slice(0, 14)
-      close20.want(first)
-      close55.want(near)
-      const fine = new Set(first.filter((n) => close20.has(n.id)).map((n) => n.id))
-      close20.show([...fine])
-      close55.show(near.filter((n) => !fine.has(n.id)).map((n) => n.id))
-      for (const n of near)
-        if (!fine.has(n.id) && !close55.has(n.id)) for (let k = 0; k < 8; k++) trees[n.record[n.at + 7]].push(n.record[n.at + k])
+      /** The nearest in full, the rest in fewer quads. */
+      const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number) => {
+        list.sort((a, b) => a.far - b.far)
+        const first = list.filter((n) => n.far < to * to).slice(0, slots)
+        fine.want(first)
+        coarse.want(list)
+        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
+        fine.show([...full])
+        coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
+        return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
+      }
+      // The shared shapes stand in for trees that are still growing.
+      for (const n of share(near, close20, close55, 22, slots.trees))
+        if (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs') for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+      if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
@@ -422,6 +453,8 @@ export function stands(
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
+        herb10?.show([])
+        herb40?.show([])
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -562,7 +595,7 @@ export function stands(
       const near = patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      branches(near.map((p) => p.trees))
+      branches(near.map((p) => old(p.trees)))
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
@@ -576,6 +609,8 @@ export function stands(
       hire?.dispose()
       close20?.dispose()
       close55?.dispose()
+      herb10?.dispose()
+      herb40?.dispose()
       wild?.dispose()
       elevation.dispose()
       atlas.dispose()

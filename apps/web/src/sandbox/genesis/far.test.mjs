@@ -8,8 +8,11 @@ import { variety } from './variety.ts'
 const world = 4101
 const tree = (species, i) => ({ species, x: Math.fround(i * 37.3 - 200), z: Math.fround(i * 11.9), height: 6 + (i % 13), seed: ((i * 0.377) % 1) })
 
+/** Kinds made of one stem and its branches. */
+const branched = natives.map((_, i) => i).filter((i) => natives[i].tree && natives[i].form === 'boughs')
+
 test('the distant tree has the branches of the near one', () => {
-  for (let species = 0; species < natives.length; species++)
+  for (const species of branched)
     for (let i = 0; i < 6; i++) {
       const t = tree(species, i)
       const { key, g, setting } = person(t, world)
@@ -20,7 +23,7 @@ test('the distant tree has the branches of the near one', () => {
       full.forEach((a, k) => {
         const tip = a.points[a.points.length - 1]
         const off = Math.hypot(...tip.map((v, c) => v - list[k].tip[c])) / t.height
-        assert.ok(off < 0.05, `${natives[species].name ?? species}: a tip is off by ${off}`)
+        assert.ok(off < 0.05, `${natives[species].id}: a tip is off by ${off}`)
         sum += off
       })
       // Small kinks of straight branches are left out on purpose.
@@ -50,7 +53,7 @@ test('no two trees share an outline, and none is empty', () => {
 test('the common habit lies between the trees it stands for', () => {
   const h = habits(world, 6)
   assert.equal(h.length, natives.length * levels * 4)
-  for (let s = 0; s < natives.length; s++) {
+  for (const s of branched) {
     let widest = 0
     for (let l = 0; l < levels; l++) widest = Math.max(widest, h[(l * natives.length + s) * 4])
     assert.ok(widest > 20 && widest < 200, `${widest}`)
