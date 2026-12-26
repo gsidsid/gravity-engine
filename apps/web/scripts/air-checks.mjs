@@ -193,7 +193,7 @@ const roughness = async (t, seconds) => {
 
 test('a flight begins trimmed, and a gale shakes the ship', async () => {
   const calm = await roughness(await start('snowport'), 10)
-  const found = await stormAt('snowport', ['gale'], 0.9)
+  const found = await stormAt('snowport', ['gale'], 0.85)
   const gale = await roughness(await enter(found), 10)
   console.log(`shake: calm ${calm.mean.toFixed(3)}, gale ${gale.mean.toFixed(3)} rad/s2`)
   assert.ok(gale.mean > 1.5 * calm.mean)
