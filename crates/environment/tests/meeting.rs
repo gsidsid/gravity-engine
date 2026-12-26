@@ -437,7 +437,7 @@ fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     }
     // The same on every machine. A change here moves every stored world that
     // has these landforms.
-    assert_eq!(digest, 17_631_913_433_858_091_106);
+    assert_eq!(digest, 8_218_332_754_216_610_019);
 }
 
 /// A planet remembers land between questions about its weather. Neither that

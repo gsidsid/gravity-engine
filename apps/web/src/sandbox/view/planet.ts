@@ -262,7 +262,6 @@ function cumulus(scene: Scene) {
 }
 const steps = 72
 // Quarters of a pixel of the small picture, in the units of the screen.
-const nudges = [[-0.5, -0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, 0.5]] as const
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -405,8 +404,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       if (planetary && scape.ready && sky.isEnabled()) {
         const { axes, sky: chart } = globe.weather
         const km = aloft / 1000,
-          k = Math.min(1, Math.max(0, (km - 28) / 16))
-        const ready = banks.draw(camera, nudges[count & 3], (effect) => {
+          k = Math.min(1, Math.max(0, (km - 28) / 16)),
+          rows = [0, 3, 6].map((i) => [axes[i], axes[i + 1], axes[i + 2]])
+        const ready = banks.draw(camera, { axes: rows, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }, (effect) => {
           effect.setVector3('center', middleOf).setVector3('sun', toSun).setVector3('advection', advection)
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
           effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', count)
@@ -421,7 +421,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         if (ready) above = camera
       }
       if (!(Math.max(body.z, middle.z, kind.w) > 0.01 && low && scape.ready && sky.isEnabled())) return
-      const ready = picture.draw(camera, nudges[count & 3], (effect) => {
+      const ready = picture.draw(camera, { lens: lens.asArray() }, (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
         effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
