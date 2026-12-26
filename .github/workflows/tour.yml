@@ -56,7 +56,7 @@ jobs:
           cd apps/web
           V=mountain,show-scree
           node scripts/tour.mjs artifacts/tour/depth --only $V --query quality=high || true
-          git fetch -q --depth=1 origin main
+          git fetch -q --depth=1 origin ecfa98b93d2e0ee6c0891d5bf2c56b0971ed92fa
           git checkout -q FETCH_HEAD -- src/sandbox/land/crag.ts src/sandbox/land/ground.ts
           node scripts/tour.mjs artifacts/tour/main --only $V --query quality=high || true
       - name: Publish the pictures on their own branch
