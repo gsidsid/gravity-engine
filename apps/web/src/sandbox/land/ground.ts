@@ -170,10 +170,10 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
 struct Wall{vec4 crag;vec4 chip;vec2 steep;};
 // Rock from one side: f runs along the wall and up it. Buttresses, joints and
 // chips are stretched differently, since joints run across the beds.
-Wall wallOf(vec2 f,vec2 fx,vec2 fy,vec2 bend,vec4 broad,vec4 mid,float close){
+Wall wallOf(vec2 f,vec2 fx,vec2 fy,vec2 bend,vec4 broad,float phase,float close){
   Wall o;
   vec2 s=vec2(.0067,.0053);
-  o.crag=varied(f*s+bend*.31,fx*s,fy*s,broad.w+mid.z);
+  o.crag=varied(f*s+bend*.31,fx*s,fy*s,phase);
   s=vec2(.041,.033);
   o.chip=varied(f*s+o.crag.zw*.17,fx*s,fy*s,o.crag.w+broad.z);
   // Sound slabs lie beside broken belts, never one roughness all over.
@@ -212,6 +212,10 @@ void main(){
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
   vec2 q=p.xz;
+  // Fine grain fades with pixel size. Never use it to choose or move
+  // a much larger formation as the camera zooms. Keep the two bands
+  // spanning the 25 and 70 m cells for folds and joints.
+  vec2 strata=vec2(0.);
   // How patchy the cover is, and how wide its patches are, belongs to the land:
   // even swards on gentle dry ground, wide drifts in moist hollows, a fine
   // broken mix on spurs and steep ground.
@@ -220,12 +224,13 @@ void main(){
   float cell=540.,share=1.;
   for(int k=0;k<12;k++){
     float seen=1.-smoothstep(.3,.75,footing/cell);
-    if(seen<=0.)break;
+    if(seen<=0.&&k>=4)break;
     vec4 s=swell(q/cell+float(k)*17.31);
     // Turn the slope back from the turned lattice.
     vec2 back=s.zw*turned;
     if(k<2)bulk+=s.xy*(k==0?.75:.6);
     else{
+      if(k<4)strata+=s.xy*(k==2?.8:.35);
       if(k==2){
         float relief=smoothstep(.01,.12,1.-n.y);
         uneven=smoothstep(-.12,.42,bulk.x+.25*relief-.5*side.w+.3*(biome.x-.5));
@@ -245,7 +250,7 @@ void main(){
   if(tilt>0.){
     vec2 across=vec2(-fall.y,fall.x);
     float deep=.4+1.2*smoothstep(.35,.65,broad.w);
-    vec2 at=p.xz+14.*grain;
+    vec2 at=p.xz+7.*bulk+5.*strata;
     float s=1.-smoothstep(.1,.3,footing/38.);
     if(s>0.)cut+=s*.6*furrows(at/38.,across);
     s=1.-smoothstep(.1,.3,footing/11.);
@@ -276,10 +281,11 @@ void main(){
   vec4 crag=vec4(.5),chip=vec4(.5);
   if(wall>0.){
     vec2 turn2=n.xz*n.xz;turn2*=turn2;
-    float east=smoothstep(.12,.88,turn2.x/max(1e-6,turn2.x+turn2.y)+.7*(mid.z-.5));
+    float east=smoothstep(.12,.88,turn2.x/max(1e-6,turn2.x+turn2.y)+.32*strata.x);
+    float phase=broad.w+.5+.42*strata.x;
     Wall a=Wall(vec4(.5),vec4(.5),vec2(0.)),b=a;
-    if(east>0.)a=wallOf(p.zy,dx.zy,dy.zy,bend,broad,mid,close);
-    if(east<1.)b=wallOf(vec2(p.x+371.,p.y),dx.xy,dy.xy,bend,broad,mid,close);
+    if(east>0.)a=wallOf(p.zy,dx.zy,dy.zy,bend,broad,phase,close);
+    if(east<1.)b=wallOf(vec2(p.x+371.,p.y),dx.xy,dy.xy,bend,broad,phase,close);
     crag=mix(b.crag,a.crag,east);
     chip=mix(b.chip,a.chip,east);
     vec2 u=a.steep*east,w=b.steep*(1.-east);
@@ -304,9 +310,9 @@ void main(){
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
 
   // Beds of the rock, a little folded, seen on walls only.
-  float bed=p.y*.0108+.9*broad.z+.22*mid.w;
+  float bed=p.y*.0108+.9*broad.z+.11+.14*strata.y;
 #ifdef DESERT
-  bed=p.y*.021+.4*broad.z+.05*mid.w;
+  bed=p.y*.021+.4*broad.z+.025+.032*strata.y;
 #endif
   float beds=layer(vec2(bed,.37),vec2(dFdx(bed),0.),vec2(dFdy(bed),0.)).z;
   float tone=sat(.5+1.05*(crag.z-.5)*wall+.8*(chip.z-.5)*wall+.55*(mid.z-.5)+.9*(beds-.5));
