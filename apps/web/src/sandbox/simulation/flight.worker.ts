@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,planned_roads} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,planned_roads,lay_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground,type Haven} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
@@ -17,8 +17,37 @@ import {airframeOf} from './airModel.ts'
 import {treesNear,type Trees} from './trees.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
+import plans from './releasePlans.ts'
+import {unpackRoads} from './roadEncoding.ts'
 
 const ready=init()
+let opening:Promise<unknown>|undefined
+// The simulator and its queued commands share a single initialization.
+// Contact uses this plan. Verify the decoded doubles against the exact
+// release worker's output before installing any of them.
+function start(q:Request){
+ const world=plans&&q.kind==='reset'&&q.setup?worldFor(q.setup):undefined
+ const key=world?.port?JSON.stringify(world):''
+ const entry=plans?.[key]
+ if(!entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return ready
+ const controller=new AbortController()
+ const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
+   .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
+ return ready.then(async()=>{
+   // A slow asset can overlap WASM startup. Allow little extra wait after it.
+   const timer=setTimeout(()=>controller.abort(),180)
+   try{
+     const bytes=await pending
+     if(!bytes)return
+     const stream=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
+     const data=unpackRoads(new Uint8Array(await new Response(stream).arrayBuffer()))
+     const hash=await crypto.subtle.digest('SHA-256',data)
+     if(btoa(String.fromCharCode(...new Uint8Array(hash)))!==entry.digest)return
+     lay_roads(key,data)
+   }catch{/* The ordinary planner reconstructs the same world from its seed. */}
+   finally{clearTimeout(timer)}
+ })
+}
 let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
@@ -544,6 +573,6 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
  if(q.kind==='trees'){trees=q;regrown=true;return}
- try{await ready;self.postMessage(apply(q))}
+ try{await (opening??=start(q));self.postMessage(apply(q))}
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
 }

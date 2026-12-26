@@ -686,6 +686,14 @@ impl Planet {
         } else {
             cover
         };
+        // Little grows on deep fallen rock: rain runs through it and the
+        // stones keep moving. A thin layer has soil between them.
+        let heaped = 0.9 * fade((loose - 0.25) / 0.45);
+        let cover = if heaped > 0. {
+            cover.under(0., heaped)
+        } else {
+            cover
+        };
         let cover = if ice > 0. || till > 0. {
             cover.under(ice, till)
         } else {

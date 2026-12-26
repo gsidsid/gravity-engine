@@ -20,6 +20,12 @@ export function* bakeSlices(
     count = 12
   const width = 320,
     scale = width / span
+  // Only depths sampled by a vertex can affect this bake. A bit per pixel
+  // skips empty spans on broad and narrow triangles alike.
+  const stride = width >> 5
+  const samples = new Int32Array(width * stride)
+  const pixels = new Int32Array(n)
+  const nextRow = new Uint16Array(width + 1)
   const xy = new Float32Array(pos.length)
   const buffer = new Float32Array(width * width)
   // Retain each visible blocker while rasterising hardware. During the
@@ -42,7 +48,8 @@ export function* bakeSlices(
       b = Math.sin(t)
     const x = a * r,
       z = b * r
-    buffer.fill(-Infinity)
+    nextRow.fill(width)
+    samples.fill(0)
     for (let i = 0; i < pos.length; i += 3) {
       const u = pos[i],
         v = pos[i + 1],
@@ -50,6 +57,29 @@ export function* bakeSlices(
       xy[i] = (a * w - b * u) * scale + width / 2
       xy[i + 1] = (a * y * u - r * v + b * y * w) * scale + width / 2
       xy[i + 2] = u * x + v * y + w * z
+    }
+    for (let j = 0; j < n; j++) {
+      const i = j * 3
+      const u = norm[i],
+        v = norm[i + 1],
+        w = norm[i + 2]
+      const d = x * u + y * v + z * w
+      pixels[j] = -1
+      if (d < 0.12) continue
+      const h = Math.round(xy[i] + 0.95 * (a * w - b * u))
+      const k = Math.round(xy[i + 1] + 0.95 * (a * y * u - r * v + b * y * w))
+      const pixel = h + k * width
+      // Samples outside the buffer face open sky and still carry weight.
+      pixels[j] = pixel >= 0 && pixel < buffer.length ? pixel : buffer.length
+      if (pixels[j] === buffer.length) continue
+      samples[pixel >> 5] |= 1 << (pixel & 31)
+      const row = Math.floor(pixel / width)
+      nextRow[row] = row
+      buffer[pixel] = -Infinity
+    }
+    // Link each scanline to the first sampled row at or below it.
+    for (let j = width - 1; j >= 0; j--) {
+      if (nextRow[j] === width) nextRow[j] = nextRow[j + 1]
     }
     for (let i = 0; i < tri.length; i += 3) {
       const k = tri[i] * 3,
@@ -71,35 +101,56 @@ export function* bakeSlices(
         x1 = Math.min(width - 1, Math.floor(Math.max(ax, bx, cx)))
       const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy))),
         y1 = Math.min(width - 1, Math.floor(Math.max(ay, by, cy)))
-      if (y0 > y1) continue
+      if (x0 > x1 || y0 > y1) continue
       const u = (xy[l + 2] - xy[k + 2]) / area,
         v = (xy[m + 2] - xy[k + 2]) / area
-      for (let j = y0; j <= y1; j++) {
+      // Float32 coordinates in [32, 320] are multiples of 2^-18. The edge
+      // functions fit exactly in doubles (288² × 2^36 < 2^53). Outside this
+      // range retain the original sequence of additions up to each sample.
+      const exact = Math.min(ax, ay, bx, by, cx, cy) >= 32 && Math.max(ax, ay, bx, by, cx, cy) <= width
+      const first = x0 >> 5,
+        last = x1 >> 5
+      for (let j = nextRow[y0]; j <= y1; j = nextRow[j + 1]) {
+        let h = x0
         let s = (x0 - ax) * ey - (j - ay) * ex,
           t = (j - ay) * dx - (x0 - ax) * dy
-        for (let h = x0; h <= x1; h++, s += ey, t -= dy) {
-          if (s > 0 || t > 0 || s + t < area) continue
-          const pixel = j * width + h
-          const z = xy[k + 2] + s * u + t * v
-          if (z > buffer[pixel]) {
-            buffer[pixel] = z
-            if (blocker) blocker[pixel] = tri[i] * 4
+        for (let block = first; block <= last; block++) {
+          let mask = samples[j * stride + block]
+          if (!mask) continue
+          if (block === first) mask &= -1 << (x0 & 31)
+          if (block === last) mask &= -1 >>> (31 - (x1 & 31))
+          // Visit marked columns from left to right, including bit 31.
+          while (mask) {
+            const sample = (block << 5) + (31 - Math.clz32(mask & -mask))
+            mask &= mask - 1
+            if (exact) {
+              s += (sample - h) * ey
+              t -= (sample - h) * dy
+              h = sample
+            } else {
+              for (; h < sample; h++) {
+                s += ey
+                t -= dy
+              }
+            }
+            if (s > 0 || t > 0 || s + t < area) continue
+            const pixel = j * width + h
+            const depth = xy[k + 2] + s * u + t * v
+            if (depth > buffer[pixel]) {
+              buffer[pixel] = depth
+              if (blocker) blocker[pixel] = tri[i] * 4
+            }
           }
         }
       }
     }
     yield
     for (let j = 0; j < n; j++) {
+      const pixel = pixels[j]
+      if (pixel < 0) continue
       const i = j * 3
-      const u = norm[i],
-        v = norm[i + 1],
-        w = norm[i + 2]
-      const d = x * u + y * v + z * w
-      if (d < 0.12) continue
-      const h = Math.round(xy[i] + 0.95 * (a * w - b * u))
-      const k = Math.round(xy[i + 1] + 0.95 * (a * y * u - r * v + b * y * w))
-      const pixel = h + k * width
-      const delta = (buffer[pixel] - xy[i + 2]) * (30 / span)
+      const d = x * norm[i] + y * norm[i + 1] + z * norm[i + 2]
+      const delta = pixel === buffer.length ? 0 : (buffer[pixel] - xy[i + 2]) * (30 / span)
       const loss = delta > 0.114 ? d / (1 + delta * 0.13) : 0
       blocked[j] += loss
       weighted[j] += d

@@ -4,7 +4,7 @@ import { chamber } from '../optics/chamber'
 
 // Integrate in lift coordinates, in metres. The HDR lens sees both the
 // scattered light and the attenuated scene, including the cockpit.
-export const volume = `
+export const liftVolume = `
 precision highp float;
 varying vec2 vUV;
 uniform highp sampler2D textureSampler,sceneDepth;
@@ -150,21 +150,23 @@ vec3 shafts(vec3 p,vec3 ray,float span) {
 vec4 result(vec4 source,vec4 coefficients){
   return packedFlow>0.?coefficients:vec4(source.rgb*coefficients.a+coefficients.rgb,source.a);
 }
-void main(){
-  vec4 source=texture2D(textureSampler,vUV);
+vec4 ventilate(vec4 source){
   float z=texture2D(sceneDepth,vUV).r;
   vec3 at=(inverseProjection*vec4(2.*vUV-1.,0.,1.)).xyz;
   vec3 ray=normalize(mat3(cameraToLift)*at);
+#ifdef USE_REVERSE_DEPTHBUFFER
+  float depth=clipRange.x*clipRange.y/(clipRange.x+z*(clipRange.y-clipRange.x));
+#else
   float depth=clipRange.x*clipRange.y/(clipRange.y*(1.-z)+clipRange.x*z);
+#endif
   float stopM=depth*length(at)/max(.001,abs(at.z));
   if(drift.z>0.){
-    gl_FragColor=result(source,outside(source.rgb,ray,stopM));
-    return;
+    return result(source,outside(source.rgb,ray,stopM));
   }
   vec3 roomHalf=extent*vec3(1.,.5,1.);
   vec2 hit=segment(eye-vec3(0.,roomHalf.y,0.),ray,roomHalf);
   float start=max(hit.x,0.),end=min(hit.y,stopM);
-  if(end<=start){gl_FragColor=result(source,vec4(0.,0.,0.,1.));return;}
+  if(end<=start)return result(source,vec4(0.,0.,0.,1.));
   vec3 light=shafts(eye+start*ray,ray,end-start);
   vec4 flow=chamberLight(eye+ray*stopM,ray);
   flow.rgb+=light*room.y;
@@ -189,5 +191,11 @@ void main(){
       flow=mix(flow,vec4(glow,0.),opacity);
     }
   }
-  gl_FragColor=result(source,flow);
+  return result(source,flow);
 }`
+
+export const volume = liftVolume + `
+void main(){
+  gl_FragColor=ventilate(texture2D(textureSampler,vUV));
+}
+`

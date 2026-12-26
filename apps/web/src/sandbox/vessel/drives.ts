@@ -27,15 +27,15 @@ function nozzle(g: Shell, at: V, r: number) {
     40,
   )
   g.turn(
-    p.shadow,
+    p.nozzleCarbon,
     at,
     profile([
       [0.12, 0.916],
       [0.14, 0.95],
       [1.32, 0.88],
       [1.32, 0.19],
-      [0.54, 0.19],
-      [0.54, 0.8],
+      [0.91, 0.19],
+      [0.63, 0.51],
       [0.12, 0.916],
     ]),
     40,
@@ -44,11 +44,13 @@ function nozzle(g: Shell, at: V, r: number) {
     [0.012, 0.094, 1.125, 1, p.nickel],
     [0.19, 0.25, 1.196, 1.17, p.steel],
     [0.55, 0.64, 1.237, 1.15, p.steel],
-    [0.075, 0.14, 0.986, 0.922, p.neon],
-    [0.18, 0.24, 0.95, 0.848, p.plasma],
-    [0.32, 0.39, 0.89, 0.76, p.neon],
-    [0.42, 0.55, 0.78, 0.12, p.plasma],
-    [0.36, 0.465, 0.36, 0, p.lamp],
+    // Stagger the annular cooling channels down to a recessed throat.
+    // At idle only their actual metal and carbon catches the environment.
+    [0.075, 0.14, 0.986, 0.922, p.nozzleLip],
+    [0.18, 0.24, 0.95, 0.826, p.nozzleLiner],
+    [0.32, 0.39, 0.81, 0.708, p.nozzleLiner],
+    [0.54, 0.6, 0.61, 0.482, p.nozzleLip],
+    [0.89, 0.96, 0.29, 0, p.nozzleCarbon],
   ] as const)
     g.band(m, at, a * r, b * r, out * r, inner * r, 0.012 * r, 40)
   for (let i = 0; i < 16; i++) {
@@ -70,7 +72,7 @@ function nozzle(g: Shell, at: V, r: number) {
       a + 0.167,
     )
     g.box(i % 2 ? p.steel : p.copper, pos(0.75, a, 1.298), mul([0.51, 0.04, 0.078], r), 0, roll(a))
-    g.box(p.neon, pos(0.296, a, 0.739), mul([0.085, 0.22, 0.047], r), 0, roll(a))
+    g.box(p.nozzleLip, pos(0.296, a, 0.739), mul([0.085, 0.22, 0.047], r), 0, roll(a))
   }
 }
 

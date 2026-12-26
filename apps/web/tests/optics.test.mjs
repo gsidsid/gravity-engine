@@ -158,6 +158,28 @@ test('history separates site translation from hull motion, and restores the pick
   history.dispose()
 })
 
+test('subpixel accumulation follows an unchanged camera, time and berth',()=>{
+  const {render,medium,projection,hull,history}=harness()
+  assert.equal(render().stillFrames,0)
+  for(let i=0;i<72;i++)render()
+  assert.equal(render().stillFrames,48)
+  projection.setRowFromFloats(2,.013,-.11,projection.m[10],projection.m[11])
+  assert.equal(render().stillFrames,0)
+  assert.equal(render().stillFrames,1)
+  medium.time+=.01
+  assert.equal(render().stillFrames,0)
+  hull.setTranslationFromFloats(0,.001,0)
+  assert.equal(render().stillFrames,0)
+  medium.anchor.x+=.001
+  assert.equal(render().stillFrames,0)
+  assert.equal(render(medium,-1).stillFrames,0)
+  assert.equal(render(medium,-1).stillFrames,1)
+  assert.equal(render(medium,-1.001).stillFrames,0)
+  history.reset()
+  assert.equal(render().resolve[2],0)
+  history.dispose()
+})
+
 test('the moving table inherits only its own displacement during a lift or seek',()=>{
   const {render,history,medium}=harness()
   assert.deepEqual(render(medium,-13).liftMotion,[-13,0])
