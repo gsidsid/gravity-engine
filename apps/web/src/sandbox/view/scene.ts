@@ -257,7 +257,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      }
   }
   const foot=site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
-  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h)
+  const survey=surface?.sounding,[east,south]=air?.environment?.offset_m??[NaN,NaN]
+  const land=survey&&((x:number,z:number)=>Math.max(soundingAt(survey,east+x,south+z),survey.sea??-Infinity)-altitude-foot)
+  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,land)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens:undefined
   if(fixed){

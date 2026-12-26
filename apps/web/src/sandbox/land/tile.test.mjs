@@ -78,29 +78,24 @@ test('plants stand on the even grid and on the survey beyond it', () => {
   assert.equal(elevation(data, 60, 0), 50)
 })
 
-test('a port world with districts keeps trees off its roads', () => {
-  const axis = Float64Array.of(-20544, 0, 20544)
-  const vertices = Float32Array.from({ length: 36 }, (_, k) => (k % 4 ? 0 : 300))
-  const district = {
-    x: 5000,
-    z: 1500,
-    halfX: 200,
-    halfZ: 200,
-    base: 300,
-    kind: 'cargo',
-    seed: 1,
-    blocks: [],
+test('a port world keeps trees off its roads', () => {
+  const road = {
+    a: [4600, 1500],
+    b: [1900, 1500],
+    half: 9.84,
+    endHalf: 9.84,
+    offset: -2700,
+    deck: [300, 300],
   }
-  const site = { theme: 'alpine', seed: 7, port: true, axis, vertices }
-  const count = (districts) => {
-    const woods = woodland({ ...site, districts })
+  const count = (roads) => {
+    const woods = woodland({ theme: 'alpine', seed: 7, port: true, roads })
     let wooded = 0
     for (let x = 1900; x < 4700; x += 20)
       for (let z = -2000; z < 3000; z += 20) wooded += woods(x, z, 300, 1, 0.8, 0, 1) > 0
     return wooded
   }
   const free = count([]),
-    served = count([district])
+    served = count([road])
   assert.ok(served > 0 && served < free)
 })
 

@@ -137,8 +137,8 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   let guide: RawTexture | undefined
-  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
-    const { pixels, rows } = routes(data, site).packing()
+  if (site && data.roads?.length && scene.getEngine().getCaps().textureFloat) {
+    const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
       bins,

@@ -3,7 +3,7 @@ import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simul
 import type {WorldKey} from '../simulation/worlds.ts'
 
 /** Lower goes first. Tiles are on screen, the ground under plants can wait. */
-const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4,roads:0}
+const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]
@@ -47,13 +47,6 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      early.set(nameOf(tile),'asked');queue.push({world,kind:'tile',tile})
    }
  }
- /** Every worker lays the roads of a port on the same ground as the page. */
- function pave(){
-   if(!world.port||missing||unseated||!region)return
-   const bed={axis:region.east,vertices:region.vertices,seat:{step:seating.step,heights}}
-   for(const h of hands)h.worker.postMessage({world,kind:'roads',bed} satisfies SurveyRequest)
-   prepare()
- }
  function gather(reply:Extract<SurveyResult,{kind:'terrain'}>){
    const {data,part}=reply
    if(!region){
@@ -68,7 +61,6 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(data.site)region.site=data.site
    if(--missing)return
    if(region.site)region.flights=planAirTraffic(region.site,region,world.seed)
-   pave()
    receive({kind:'terrain',part:0,data:region})
  }
  function settle(reply:SurveyResult){
@@ -77,7 +69,6 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      heights.set(reply.heights,reply.from*seating.rows)
      unseated-=reply.heights.length
      if(unseated)return
-     pave()
      receive({kind:'seat',from:0,heights})
      retire()
    }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
@@ -107,7 +98,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands})
  if(land)for(let from=0;from<seating.rows;from+=swath)
    queue.push({world,kind:'seat',from,to:Math.min(seating.rows,from+swath)})
- if(land&&!world.port)prepare()
+ if(land)prepare()
  hand()
  return {
   ask(q:SurveyRequest){

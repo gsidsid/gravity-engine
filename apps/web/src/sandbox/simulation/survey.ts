@@ -11,11 +11,8 @@ export type Region={
 /** Plants and rocks reach 4.55 km from the site. Their ground is a grid of
  * 16 m, every second contact vertex, `rows` to a side. */
 export const seating={step:16,half:288,rows:577}
-/** The ground that roads are laid on, for the workers that draw tiles. Trees
- * keep off the roads, so every thread must lay them on the same heights. */
-export type RoadBed={axis:Float64Array,vertices:Float32Array,seat:{step:number,heights:Float32Array}}
 export type SurveyRequest={world:WorldKey}&(
- {kind:'terrain',part:number,parts:number}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'roads',bed:RoadBed}
+ {kind:'terrain',part:number,parts:number}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}
 )
 export type SurveyResult={kind:'terrain',part:number,data:Region}|{kind:'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'failure',message:string}
 
