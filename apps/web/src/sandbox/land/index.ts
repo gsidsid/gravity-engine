@@ -132,6 +132,7 @@ export function createLand(
   if (data.biomes) defines.push('#define ECOTONE')
   const site = data.port ? portSite(data.theme) : undefined
   if (site) defines.push('#define GRADED_SITE')
+  if (site?.yard) defines.push('#define YARD_EDGE')
   if (site?.rounded) defines.push('#define ROUNDED_APRON')
   const forestFloor = data.theme === 'alpine' || data.theme === 'meadow'
   const common = {

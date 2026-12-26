@@ -42,7 +42,9 @@ export function foundations(theme:PortTheme){
   for(const [x,z,u,v,k] of terraces)cuts.push(bed(x,z,u-6,v-6,k))
   if(capital)cuts.push(bed(capital.x,capital.z,capital.u+26,capital.v+23))
   if(carrier)cuts.push(bed(carrier[0],carrier[1],193,146,28))
-  if(theme==='alpine')cuts.push(bed(0,0,244.95,1159.9))
+  // The ends of the landing strip break up into gravel (port/weathering.ts), up
+  // to 124 m from their edge, and show the ground there.
+  if(theme==='alpine')cuts.push(bed(0,0,244.95,1030))
   if(theme==='ice')cuts.push(bed(0,0,1660,1330,174))
   if(theme==='badlands')cuts.push(bed(0,0,1654,1554,146))
   return cuts
