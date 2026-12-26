@@ -15,7 +15,9 @@ mod weather;
 use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
-pub use landform::{Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes};
+pub use landform::{
+    Cold, Glaciers, Ice, Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes,
+};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
@@ -160,6 +162,9 @@ struct Terrain {
     height: f64,
     crest: f64,
     uplift: f64,
+    /// Shares of the ground under ice and under the rubble it dropped.
+    ice: f64,
+    till: f64,
     face: f64,
     loose: f64,
 }
@@ -304,6 +309,8 @@ impl Planet {
             height,
             crest: 0.,
             uplift: 0.,
+            ice: 0.,
+            till: 0.,
             face: 0.,
             loose: 0.,
         }
@@ -361,6 +368,7 @@ impl Planet {
         } else {
             bed * (1. - fade(slope / 0.5)) * (1. - fade(relief / 0.55))
         };
+        let (ice, till) = (fade(g.ice / 4.), g.till.clamp(0., 1.));
         Terrain {
             relief,
             bank,
@@ -368,8 +376,15 @@ impl Planet {
             height,
             crest: g.crest,
             uplift: g.uplift.clamp(0., 1.),
+            ice,
+            till,
             face: g.face,
-            loose: if height > 0. { g.loose } else { 0. },
+            // Ice hides fallen rock and carries its own.
+            loose: if height > 0. {
+                (g.loose * (1. - ice)).max(till)
+            } else {
+                0.
+            },
         }
     }
 
@@ -409,6 +424,8 @@ impl Planet {
             mut height,
             mut crest,
             uplift,
+            mut ice,
+            mut till,
             mut face,
             mut loose,
         } = if let Some(shape) = d.landform {
@@ -429,6 +446,8 @@ impl Planet {
                 let blend = fade(distance / g.shoulder_m);
                 height = g.elevation_m + (height - g.elevation_m) * blend;
                 crest *= blend;
+                ice *= blend;
+                till *= blend;
                 face *= blend;
                 loose *= blend;
                 if distance == 0. {
@@ -458,7 +477,7 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
-        } else if temperature <= 265. {
+        } else if temperature <= 265. || ice > 0.5 {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
             Biome::Alpine
@@ -483,6 +502,11 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
+        let cover = if ice > 0. || till > 0. {
+            cover.under(ice, till)
+        } else {
+            cover
+        };
         let biome = if site.is_some() {
             Biome::Paved
         } else {
