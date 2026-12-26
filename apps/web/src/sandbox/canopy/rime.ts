@@ -126,7 +126,7 @@ export function* freeze(): Generator<void, Rime> {
   // Dust and skin oil. Near the cold frame most specks freeze over, further in
   // few do. Dirty stretches turn grainy, clean ones leave room for feathers.
   for (let i = 0; i < 60000; i++) {
-    if (i % 4000 === 0) yield
+    if (i % 2000 === 0) yield
     const x = random()
     const y = random()
     if (random() > 1.7 * broad(x * 9 + 70, y * 5) - 0.35) continue
@@ -145,9 +145,9 @@ export function* freeze(): Generator<void, Rime> {
     for (let k = 0; k < bucket.length; k++) {
       const cell = bucket[k]
       waiting--
+      if (++turn % 2000 === 0) yield
       if (open[cell]) continue
       open[cell] = 1
-      if (++turn % 6000 === 0) yield
       const x = cell % columns
       const y = (cell - x) / columns
       const now = time[cell]
