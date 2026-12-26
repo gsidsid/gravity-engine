@@ -268,9 +268,9 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     // A step narrower than a pixel must not turn the surface right over.
     slope*=min(1.,.95*abs(det)/max(1e-9,length(slope)));
     n=normalize(abs(det)*n-slope*fine_);
-    // Where a plate has fallen the younger layer is redder.
+    // Weather turns old plates grey. Where one has fallen it is still red.
     float open_=1.-plate_;
-    hue=mix(vec3(1.),vec3(1.14,.97,.84),fallen-.4)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
+    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
     tone=mix(1.-.4*organRind.x*deep,1.-open_*organRind.x*(.45+.4*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }

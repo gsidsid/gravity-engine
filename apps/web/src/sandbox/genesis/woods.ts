@@ -10,8 +10,9 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { bodyRoom, handover, share, tile } from './farview'
+import { across, bodyRoom, handover, share, tile } from './farview'
 import { natives, wooded } from './natives'
+import type { Ask } from './order.worker'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -52,14 +53,56 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     first.push(total)
     total += s.trees.length / 8
   }
-  const plot = new Uint16Array(Math.max(1, total) * 2)
-  const plots = new Buffer(engine, plot, true, 4, false, true, true)
-  canopy.setVerticesBuffer(new VertexBuffer(engine, plots, 'plot', true, false, 4, true, 0, 2, VertexBuffer.UNSIGNED_SHORT, false, true))
+  // All records and the slots of each tree, in rows, and a list of the trees
+  // to draw. The list comes back from its own worker, so it is a frame late
+  // and holds a margin around the picture.
+  const rows = Math.max(1, Math.ceil(total / across)),
+    all_ = new Float32Array(rows * across * 8),
+    places = new Float32Array(total * 4)
+  stands.forEach((s, i) => all_.set(s.trees, first[i] * 8))
+  for (let i = 0; i < total; i++) for (let c = 0; c < 4; c++) places[i * 4 + c] = all_[i * 8 + c]
+  const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  records.name = 'Woods • records'
+  const plot = new Uint16Array(rows * across * 2)
+  const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
+  plots.name = 'Woods • slots'
+  painted.setTexture('records', records).setTexture('plots', plots)
+  const list = new Float32Array(Math.max(1, total)).map((_, i) => i)
+  const listed = new Buffer(engine, list, true, 1, false, true)
+  canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
+  canopy.forcedInstanceCount = total
+  canopy.setEnabled(total > 0)
+  const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
+  // The cards shrink to nothing at 5560 m.
+  sorter.postMessage({ trees: places, far: 5600 } satisfies Ask, [places.buffer])
+  const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
+  let sorting = false
+  const margin = 0.35
+  sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>>) => {
+    sorting = stats.sorting = false
+    listed.updateDirectly(data, 0, undefined, true)
+    canopy.forcedInstanceCount = stats.drawn = data.length
+    canopy.setEnabled(data.length > 0)
+  }
+  function sort(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
+    if (sorting || !total) return
+    const turned = Math.acos(Math.min(1, gaze.x * seen.gx + gaze.y * seen.gy + gaze.z * seen.gz)) + Math.max(0, cone - seen.cone)
+    if (Math.hypot(seen.x - x, seen.y - y, seen.z - z) < 12 && turned < 0.12) return
+    Object.assign(seen, { x, y, z, gx: gaze.x, gy: gaze.y, gz: gaze.z, cone })
+    // After a cut to another view the list is of no use: draw all for a moment.
+    if (turned > margin) {
+      listed.updateDirectly(list, 0, undefined, true)
+      canopy.forcedInstanceCount = total
+      canopy.setEnabled(true)
+    }
+    sorting = stats.sorting = true
+    sorter.postMessage({ eye: { x, y, z, gaze: { x: gaze.x, y: gaze.y, z: gaze.z }, cone: cone + margin } } satisfies Ask)
+  }
   const touched = new Set<number>()
 
   // Near, middle and far share one table and differ in how many sprays and
   // bends they can show.
-  const reaches = [64, 112, handover.open[1]]
+  const reaches = [58, 84, handover.open[1]]
   const rings = reaches.map((_, i) => {
     const mesh = new Mesh('Woods ' + i, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
@@ -96,7 +139,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
   const worker = new Worker(new URL('./far.worker.ts', import.meta.url), { type: 'module' })
-  const stats = { grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
+  const stats = { drawn: 0, sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
     wanted: { id: number; d: number; branches: boolean }[] = [],
     changed = false
@@ -108,7 +151,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const mark = (id: number, at: 0 | 1, value: number) => {
     const s = Math.floor(id / 65536)
     plot[(first[s] + (id % 65536)) * 2 + at] = value
-    touched.add(s)
+    touched.add(Math.floor((first[s] + (id % 65536)) / across))
   }
   /** A free slot, or the one unused for longest. */
   const take = (s: Slots, id: number, at: 0 | 1) => {
@@ -259,22 +302,29 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         survey(x, y, z)
         changed = true
       }
+      sort(x, y, z, gaze, cone)
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (now === view && !changed) return
       view = now
       if (changed) {
         roots.update(table)
-        for (const s of touched) plots.updateDirectly(plot.subarray(first[s] * 2, (first[s] + stands[s].trees.length / 8) * 2), first[s] * 4, undefined, true)
+        for (const row of touched) engine.updateTextureData(plots.getInternalTexture()!, plot.subarray(row * across * 2, (row + 1) * across * 2), 0, row, across, 1)
         touched.clear()
       }
       changed = false
       show(x, y, z, gaze, cone + 0.16)
     },
+    /** Draws the cards after everything that can hide them. */
+    last() {
+      const at = scene.meshes.indexOf(canopy)
+      if (at >= 0) scene.meshes.push(...scene.meshes.splice(at, 1))
+    },
     dispose() {
       worker.terminate()
-      plots.dispose()
+      sorter.terminate()
+      listed.dispose()
       for (const r of rings) r.stream.dispose()
-      for (const t of [bodies, common, limbs, roots]) t.dispose()
+      for (const t of [bodies, common, limbs, roots, records, plots]) t.dispose()
     },
   }
 }

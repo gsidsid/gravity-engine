@@ -14,10 +14,12 @@ import { cuts, skinned } from './spray.ts'
 export type Source = { vertexSource: string; fragmentSource: string }
 /** Metres. Grown trees give way to branches, and those to bodies. Plants with
  * few large leaves are open, which a body can't show until they are small. */
-export const handover = { near: [38, 47], far: [128, 164], open: [250, 330] } as const
+export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as const
 const range = (r: readonly [number, number]) => `${r[0].toFixed(1)},${r[1].toFixed(1)}`
 /** Bodies stand side by side in one picture, with a column more to wrap. */
 export const tile = { wide: sides + 2, high: levels + 1, across: 56, down: 81 } as const
+/** Trees in a row of the table of all records. */
+export const across = 1024
 export const bodyRoom = tile.across * tile.down
 
 /** Share of the branches that is drawn at a distance. */
@@ -60,7 +62,7 @@ export function burden({ vertexSource, fragmentSource }: Source): Source {
   bool leafy=scale.x>.5;
   vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,.7,1.)+vec3(0.,.12,0.)):n;
   float hold=leafy?(scale.y<2.5?.62:.4):.3;
-  if(snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
  }
  gSun=illumination.r*bough.x;`,
       ],
@@ -311,9 +313,8 @@ float lumps3(vec3 p,uint k){
 }
 uint crownKey;float crownFoot,crownFine;
 // How far the crown reaches at a height on one side, and how full it is.
-vec3 crownAtSide(float turn_,float h){
-  vec2 r;
-  float own=crownOwn.x;
+vec2 crownAtSide(float turn_,float h){
+  float own=crownOwn.x;vec2 r;
   if(own>.5){
     // Interpolation may leave a whole number just below itself.
     float slot=floor(own-.5);
@@ -323,44 +324,38 @@ vec3 crownAtSide(float turn_,float h){
     r.x*=${widest};
   }else{
     vec3 mean=textureLod(habits,vec2((floor(crownForm.y+.5)+.5)/${natives.length}.,h/crownSpan.x),0.).rgb;
-    float whorl=lumps(vec2(turn_*8.,h*17.),8,crownKey)*.95+lumps(vec2(turn_*3.,h*5.),3,crownKey+9u)*.5;
+    float whorl=lumps(vec2(turn_*3.,h*5.),3,crownKey+9u)*.5;
+    if(crownFoot<.07)whorl+=lumps(vec2(turn_*8.,h*17.),8,crownKey)*.95;
     r=vec2(mean.x*${widest}*crownForm.x*max(.15,1.+min(1.,mean.y)*whorl),mean.z);
   }
-  // Boughs lie over each other as shelves: each reaches furthest at its lower
-  // edge and leaves a gap below it. Broad crowns are heaps of leaves instead.
-  float rag;
+  // Long leaves spread from the stem, and the gaps between them widen outwards.
+  if(crownSpan.z>.5){
+    float off=abs(fract(turn_*crownSpan.z+1.1*h+.3*lumps(vec2(turn_*5.,h*7.),5,crownKey+3u))*2.-1.);
+    r.x*=mix(1.,.45,off*sqrt(off));
+  }
+  return vec2(r.x*smoothstep(.0,.05,h)*(1.-smoothstep(crownSpan.x-.09,crownSpan.x,h)),r.y);
+}
+// Boughs lie over each other as shelves: each reaches furthest at its lower
+// edge and leaves a gap below it. Broad crowns are heaps of leaves instead.
+float crownRag(float turn_,float h){
   if(crownKind.x>.5){
     float tier=h*(15.+4.*crownForm.x)+2.3*lumps(vec2(turn_*9.,h*9.),9,crownKey+5u),f=fract(tier);
     float drop=smoothstep(0.,.18,f)*(1.-f);
-    rag=1.5*drop-.62+.55*lumps(vec2(turn_*13.,floor(tier)*5.3+.5),13,crownKey+31u);
-  }else rag=.75*lumps(vec2(turn_*13.,h*15.),13,crownKey+31u);
-  // Long leaves spread from the stem, and the gaps between them widen outwards.
-  if(crownSpan.z>.5){
-    float ring=floor(h*9.),off=abs(fract(turn_*crownSpan.z+ring*.37+.12*rag)*2.-1.);
-    r.x*=mix(1.,.3,off*sqrt(off));
+    return crownFine*(1.5*drop-.62+.55*lumps(vec2(turn_*13.,floor(tier)*5.3+.5),13,crownKey+31u));
   }
-  rag*=crownFine;
-  return vec3(r.x*max(.12,1.+.27*rag)*smoothstep(.0,.05,h),r.y,rag);
+  return crownFine*.75*lumps(vec2(turn_*13.,h*15.),13,crownKey+31u);
 }
 // Sprays and twigs that stand out of the crown or leave a gap, -1 to 1. Solid
 // in space, so that they look alike from every side. Each size is left out
 // before it is smaller than a pixel.
 float tufts(vec3 p){
-  if(crownFine<=0.)return 0.;
   float flat_=crownKind.x>.5?1.7:1.1,sum=.62*lumps3(p*vec3(27.,27.*flat_,27.),crownKey+77u);
   float close_=1.-smoothstep(.006,.016,crownFoot);
   if(close_>0.)sum+=close_*.55*lumps3(p*vec3(71.,71.*flat_,71.),crownKey+151u);
   return crownFine*sum;
 }
-// Depth inside the crown: above zero in the leaves.
-float crownDepth(vec3 p,out vec3 k,out float tuft){
-  float r=length(p.xz);
-  k=crownAtSide(atan(p.z,p.x)*.159154943,p.y);
-  float f=k.x-r;tuft=0.;
-  // Only near the surface does the detail matter.
-  if(abs(f)<.09){tuft=tufts(p);f+=(tuft-.12*crownFine)*min(.06,.5*k.x);}
-  return f;
-}
+vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
+float turnOf(vec3 p){return atan(p.z,p.x)*.159154943;}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   // A tree made of branches stands here nearer by.
@@ -371,44 +366,53 @@ void pose(){
   crownFoot=max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
-  // Stretch of the line of sight inside the round space around the trunk.
-  float a=dot(dir.xz,dir.xz),b=dot(q.xz,dir.xz),c=dot(q.xz,q.xz)-crownForm.z*crownForm.z,s=b*b-a*c;
-  float t0=-9.,t1=9.;
-  if(a>1e-4){if(s<=0.)discard;s=sqrt(s);t0=(-b-s)/a;t1=(-b+s)/a;}
-  if(abs(dir.y)>1e-4){float u=-q.y/dir.y,v=(crownSpan.x-q.y)/dir.y;t0=max(t0,min(u,v));t1=min(t1,max(u,v));}
-  if(t1<=t0)discard;
-  const int N=12;
-  float step_=(t1-t0)/float(N),best=-9.,was=-9.,least=9.,knot=0.;
-  vec3 here=vec3(0.),found=vec3(0.);
-  bool in_=false;
-  for(int i=0;i<N;i++){
-    float t=t0+(float(i)+other)*step_;
-    vec3 p=q+dir*t;p.xz-=axisAt(p.y);
-    vec3 k;float tuft;
-    float f=crownDepth(p,k,tuft);
-    least=min(least,length(p.xz));
-    if(f>best){best=f;found=k;here=p;knot=tuft;}
-    if(f>0.){
-      in_=true;
-      if(was>-8.&&was<0.){
-        // Halve the last step twice, then a straight line.
-        float t2=t-step_,f2=was;
-        for(int j=0;j<2;j++){
-          float m=.5*(t+t2);
-          p=q+dir*m;p.xz-=axisAt(p.y);
-          float g=crownDepth(p,k,tuft);
-          if(g>0.){t=m;f=g;}else{t2=m;f2=g;}
-        }
-        here=q+dir*mix(t,t2,f/(f-f2));here.xz-=axisAt(here.y);
-        crownDepth(here,found,knot);
-      }
-      break;
+  // Most pixels of a card miss the crown or lie well inside it, and thousands
+  // of cards overlap. So one look decides, where the line of sight lies deepest
+  // in a plain cone or a plain ellipsoid. Seen from the side that is
+  // where it passes closest to the stem.
+  float t0=-3.,t1=3.;
+  if(abs(dir.y)>1e-3){float u=(.02-q.y)/dir.y,v=(crownSpan.x-q.y)/dir.y;t0=min(u,v);t1=max(u,v);}
+  float level_=max(dot(dir.xz,dir.xz),1e-3);
+  vec2 aside=q.xz-axisAt(clamp(q.y,0.,1.));
+  float near_=-dot(aside,dir.xz)/level_,t=near_;
+  float bare_=length(aside+dir.xz*near_),bareAt=q.y+dir.y*near_;
+  if(cone){
+    float k=-.21*crownForm.x*dir.y;
+    t+=k*bare_/sqrt(level_*max(level_-k*k,1e-4));
+  }else{
+    vec2 a=1./vec2((genes?crownKind.z:.27)*crownForm.x,.36*crownSpan.x);a*=a;
+    t=-(dot(aside,dir.xz)*a.x+(q.y-.62*crownSpan.x)*dir.y*a.y)/(level_*a.x+dir.y*dir.y*a.y);
+  }
+  t=clamp(t,t0,t1);
+  vec3 here=crownSpot(q,dir,t);
+  float least=length(here.xz),side_=turnOf(here),rag=0.,knot=0.;
+  vec2 found=crownAtSide(side_,here.y);
+  float best=found.x-least;
+  if(crownFine>0.&&abs(best)<.3*found.x+.06){
+    // Near the outline its twigs and gaps count.
+    rag=crownRag(side_,here.y);knot=tufts(here);
+    found.x*=max(.12,1.+.27*rag);
+    best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
+  }
+  bool in_=best>0.;
+  if(in_){
+    // Where the line of sight enters: first as if the crown were a cylinder,
+    // then along a straight line between outside and inside.
+    float along=dot(here.xz,dir.xz)/level_;
+    float from=max(t0,t-along-sqrt(max(0.,along*along+(found.x*found.x-least*least)/level_))),f=best;
+    for(int i=0;i<2;i++){
+      vec3 p=crownSpot(q,dir,from);
+      vec2 k=crownAtSide(turnOf(p),p.y);
+      float g=k.x-length(p.xz);
+      here=p;found=k;
+      if(g>=0.||crownFoot>.03)break;
+      from=mix(from,t,clamp(-g/(f-g),0.,1.));
     }
-    was=f;
+    if(crownFine>0.){rag=crownRag(turnOf(here),here.y);knot=tufts(here);}
   }
   // The bare stem shows below and between the branches.
-  float trunk=crownTrunk*(told?(q.y<.97?1.-.3*q.y:0.):pow(max(0.,1.-q.y),.85));
-  bool stem=!in_&&least<trunk+.5*crownFoot&&third<clamp((trunk+.5*crownFoot-least)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+  float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
+  bool stem=!in_&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&third<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
   if(!stem){
     float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     if(cover<=third*.98+.01)discard;
@@ -417,18 +421,18 @@ void pose(){
   float out_=clamp(r/max(.02,cone?crownForm.x*.165:genes?crownForm.x*crownKind.z:crownForm.x*.27),0.,1.);
   vec3 bulge=normalize(vec3(here.x,(cone?.16*r+.004:genes?.5*(h-.4):.9*(h-.45)),here.z)+vec3(0.,.001,0.));
   // Shelves: the upper side of a branch faces the sky, and between two it is dark.
-  float shelf=clamp(.55*found.z+1.2*knot,-1.,1.),deep=clamp(1.-r/max(.01,found.x),0.,1.);
+  float shelf=clamp(.55*rag+1.2*knot,-1.,1.),deep=clamp(-1.5*knot,0.,1.)*min(1.,found.y*2.);
   // Any point of the round stem, as it is thinner than a pixel or two.
   float round_=1.9*fract(grain*91.7)-.95;
   gN=stem?right*round_+lookAt*sqrt(1.-round_*round_):normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
   float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
-  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*1.6:hue*(genes?1.12:conifer?.98:1.04)*tone;
+  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*(genes||conifer?1.6:1.1):hue*(genes?1.12:conifer?.98:1.04)*tone;
   // Genes give measured colours, the older kinds display colours.
   if(!genes)gTone=natural(gTone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf);
 }
 `
@@ -440,8 +444,13 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;attribute vec2 plot;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
-      ['void main(){', 'void main(){\n  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);'],
+      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
+      // Which tree this is comes in, so that the order can change every few steps.
+      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
+      ['void main(){', `void main(){
+  int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
+  origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
+  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
@@ -461,6 +470,8 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
         `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
+    // Half the width of the card at the foot and at the top.
+    vec2 wide_=crownKind.y>.5?vec2(reach,.4*reach):vec2(reach);
     // The same bend as the near trees have at this moment.
     float rhythm=gustPhase(p.xz,prevailing.xy)-.32,h_=.6;
     float wind_=sin(rhythm)+.31*sin(1.26*prevailing.z+h_*9.+seed*13.);
@@ -477,14 +488,19 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
       ivec2 row_=ivec2((slot_%${tile.across})*${tile.wide},(slot_/${tile.across})*${tile.high}+${levels});
       crownAxis=(vec4(texelFetch(bodies,row_,0).rg,texelFetch(bodies,row_+ivec2(1,0),0).rg)*2.-1.)*${bent};
       crownTrunk=texelFetch(bodies,row_+ivec2(2,0),0).r*${loose.radius.toFixed(3)};
-      broad_+=.7*max(length(crownAxis.zw),length(crownAxis.xy));
+      wide_=texelFetch(bodies,row_+ivec2(3,0),0).rg*${widest};reach=max(wide_.x,wide_.y);
+      tall=crownSpan.y*length(d.xz)+reach*abs(d.y)+(crownKind.y>.5?.03:.11);
+      broad_=reach+length(bend_)+.7*max(length(crownAxis.zw),length(crownAxis.xy));
     }else{crownAxis.zw=.09*vec2(seed-.5,fract(23.21*seed)-.5);crownTrunk=crownKind.y>.5?.014:.018;}
+    // Seen from above, a height shows wider parts from below it.
+    wide_=min(vec2(reach),wide_+abs(wide_.x-wide_.y)*reach*2.*abs(d.y))+broad_-reach;
+    broad_=mix(wide_.x,wide_.y,position.y);
     p=middle+H*(right*position.x*2.*broad_+up*(position.y*2.-1.)*tall);
     vec2 mask_=crownShade(origin.xz,texture2D(cover,origin.xz/extent+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
-      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,broad_,floor(seed*65535.+.5));crownTree=1.;'],
+      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,1.,floor(seed*65535.+.5));crownTree=1.;'],
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
       ['if(crownForm.z>1.5)hue*=lively(kind,seed);', 'if(crownTree>.5&&crownKind.w<.5)hue*=lively(kind,seed);'],
     ]),

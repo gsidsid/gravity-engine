@@ -191,14 +191,12 @@ export function stands(
       ...common,
       attributes: [
         'position',
-        'origin',
-        'detail',
+        ...(own ? ['pick'] : ['origin', 'detail']),
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
-        ...(own ? ['plot'] : []),
       ],
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : [])],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits'] : lively ? ['crownTone', 'crownShape'] : [])],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
@@ -261,7 +259,8 @@ export function stands(
     for (let level = 0; level < 4; level++) rocks[level]([levels[level]])
   }
   const forest = data.theme !== 'ice'
-  if (forest) layer('Canopy', 0)(patches.map((p) => p.trees))
+  // Unique trees bring their own table of records, in `woods.ts`.
+  if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
   const grass = forest ? layer('Understory', 2) : undefined
   const blades = forest ? layer('Sward', 3) : undefined
@@ -356,6 +355,7 @@ export function stands(
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
+    wild.last()
     ;(window as unknown as { __woods: unknown }).__woods = wild.stats
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
