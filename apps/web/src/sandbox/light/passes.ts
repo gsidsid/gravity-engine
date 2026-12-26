@@ -152,7 +152,7 @@ void main(){
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
-  if(rough<.45||kind==2||kind==4){
+  if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
@@ -360,7 +360,7 @@ void main(){
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
   float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
-  vec3 f0=kind==4?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);

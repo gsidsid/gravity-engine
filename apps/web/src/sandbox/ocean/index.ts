@@ -334,6 +334,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const seaNow = new Vector4()
   let beat = 0,
     ashore = false
+  // Stays with the water while the root follows the ship.
+  const anchor = new TransformNode('Sea anchor', scene)
   const hull = rays ? undefined : reflection(scene, root, mesh, water)
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
@@ -405,6 +407,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       // The spray keeps reading the shared vector, so the sea gets its own.
       seaNow.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
     }
+    anchor.position.set(-offset[0], root.position.y, -offset[1])
     water
       .setVector2('shoreOrigin', shoreOrigin.set(...offset))
       .setArray4('swells', packed)
@@ -422,6 +425,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   }
   return {
     root,
+    anchor,
     update,
     setSeabed(base: Elevations | undefined, mean: number, detail = false) {
       coast.set(base, mean, detail)
@@ -430,6 +434,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       shore?.set(base, mean)
     },
     dispose() {
+      anchor.dispose()
       coast.dispose()
       hull?.dispose()
       bands?.dispose()

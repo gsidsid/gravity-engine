@@ -47,6 +47,9 @@ export const qualities: Record<string, Quality> = {
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** Fixed to the world where there is no site, so that land and sea keep their
+   * place in the past pictures while the ship flies over them. */
+  ground?: TransformNode
   ship: TransformNode
   sunward: Vector3
   sun: Color3
@@ -419,7 +422,8 @@ export class Pipeline {
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
-    const site = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : Matrix.IdentityReadOnly
+    const fixed = [frame.site, frame.ground].find((node) => node?.isEnabled())
+    const site = fixed?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
     const back = Matrix.Invert(site as Matrix)

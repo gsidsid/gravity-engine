@@ -136,7 +136,7 @@ void main(){
   float dry=.55*broad+.45*fine;
   float damp=clamp(fall.x*1.75-dry*.75,0.,1.)*reach;
   // The wash keeps a ragged band above the water wet, whatever the weather.
-  if(!ship&&kind!=4&&tide.y>0.)damp=max(damp,1.-smoothstep(.45,1.,(P.y-tide.x)/tide.y+.5*(broad-.5)+.25*(fine-.5)));
+  if(!ship&&kind!=5&&tide.y>0.)damp=max(damp,1.-smoothstep(.45,1.,(P.y-tide.x)/tide.y+.5*(broad-.5)+.25*(fine-.5)));
   float porous=smoothstep(.4,.82,outBase.a)*(1.-meta.r);
   vec3 albedo=outBase.rgb*outBase.rgb;
   float grey=dot(albedo,vec3(.3,.6,.1));

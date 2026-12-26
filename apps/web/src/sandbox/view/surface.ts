@@ -160,6 +160,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      districts?.update(time,[east,craft.altitude_m,south])
    }
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root:undefined,
+     fixed:active?land?.root??ocean?.anchor:undefined,
      ready:!!data,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,get fleet(){
