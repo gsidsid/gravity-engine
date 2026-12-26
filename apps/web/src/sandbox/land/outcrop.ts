@@ -8,14 +8,14 @@ import { random } from './field.ts'
  * shade of its own for every block. */
 export function outcrop(seed: number, size: number) {
   const draw = random(seed ^ 0x6b43)
-  // Cells along the tile and up it. The large ones stand upright, as the
-  // buttresses between gullies do, and the small ones lie like blocks in beds.
+  // Cells along the tile and up it. The land itself has the long buttresses
+  // between gullies, so no block here is much longer than wide.
   const levels = [
-    [5, 3],
-    [13, 7],
-    [19, 37],
+    [5, 4],
+    [11, 9],
+    [23, 31],
     [71, 53],
-    [127, 191],
+    [139, 173],
   ].map(([nx, ny], depth) => {
     const cells = new Float32Array(nx * ny * 7)
     for (let k = 0; k < cells.length; k += 7) {

@@ -228,7 +228,7 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
-  if(kind==0||kind==5||kind==4)return;
+  if(kind==0||kind>3)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   if(depth>9000.)return;
   float px=depth*lens.y*2./full.y;
@@ -358,6 +358,9 @@ void main(){
     albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
     // Rough ground only darkens. It turns to a mirror where water stands.
     float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    // The leaves of a spray share a normal but point every way, so they never
+    // mirror the sky together.
+    if(kind==3)sheen=max(sheen,.52);
     rough=mix(rough,min(rough,sheen),damp);
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){

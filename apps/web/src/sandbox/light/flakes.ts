@@ -39,7 +39,7 @@ export const stillSky = (): Airborne => ({
 /** Real flakes outnumber these by far. The further shells hold clumps that stand
  * in for many, and each covers for its neighbours. Per shell: size, then gain
  * for flakes, drops and grains. */
-const clump = [1, 1.7, 2.8], gains = { flake: [6, 4.5, 3.4], drop: [5, 3.4, 3], grain: [24, 14, 12] }
+const clump = [1, 1.7, 2.8], gains = { flake: [13, 10, 8], drop: [12, 9, 8], grain: [24, 14, 12] }
 const triple = (v: number[]) => `vec3(${v.map((x) => x.toFixed(2)).join()})`
 
 const vertex =
@@ -133,9 +133,9 @@ void main(){
   vec3 ray=p/d;
   float toward=max(0.,dot(ray,sunward));
   // From below one sees the unlit side, dark against the sky.
-  float lit=mix(1.1,.55,smoothstep(-.3,.7,ray.y));
+  float lit=mix(1.9,1.1,smoothstep(-.3,.7,ray.y));
   // A drop shows a small upside-down picture of what is around it.
-  vec3 light=drop?skyLight*.95+sunLight*(.01+.6*pow(toward,24.)):
+  vec3 light=drop?skyLight*1.6+sunLight*(.01+.6*pow(toward,24.)):
     stuff.rgb*(skyLight*lit+sunLight*(.08+.32*pow(toward,5.)));
   for(int i=0;i<${lampLimit};i++){
     if(float(i)>=lamps)break;
@@ -146,7 +146,7 @@ void main(){
     light+=(drop?vec3(.3):stuff.rgb)*lampColor[i]*.08*window*window/(l2+lampTo[i].w*lampTo[i].w+.01);
   }
   // Hot gas melts and dries whatever it carries off.
-  tint=vec4(light,min(drop?.3:.92,cover)*edge*blend.w*(1.-smoothstep(.2,.75,air.w)));
+  tint=vec4(light,min(drop?.42:.92,cover)*edge*blend.w*(1.-smoothstep(.2,.75,air.w)));
   stretch=tall/wide;spot=vec2(q.x,q.y*stretch);away=-c.z;
   gl_Position=projection*vec4(c,1.);
 }`

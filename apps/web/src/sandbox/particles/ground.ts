@@ -17,12 +17,15 @@ export type Ground = {
 
 const snow: Ground = { dust: 1, lifts_m_s: 7, tone: [0.84, 0.88, 0.93], thick: 0.75, hangs: 0.85, grain_m: 0.007, wet: false }
 export const water: Ground = { dust: 0.85, lifts_m_s: 9, tone: [0.66, 0.71, 0.74], thick: 0.34, hangs: 0.6, grain_m: 0.018, wet: true }
+const drenched: Ground = { dust: 0.6, lifts_m_s: 9, tone: [0.6, 0.63, 0.65], thick: 0.26, hangs: 0.5, grain_m: 0.01, wet: true }
+const puddled: Ground = { ...drenched, dust: 0.75 }
+// Roots and leaves hold the soil of green land, so little of it flies.
 const beds: Record<string, Ground> = {
   dune: { dust: 1, lifts_m_s: 7, tone: [0.58, 0.44, 0.3], thick: 1, hangs: 1, grain_m: 0.009, wet: false },
   badlands: { dust: 1, lifts_m_s: 7.5, tone: [0.5, 0.33, 0.23], thick: 1, hangs: 1.1, grain_m: 0.012, wet: false },
   range: { dust: 0.95, lifts_m_s: 8, tone: [0.5, 0.39, 0.28], thick: 0.95, hangs: 1, grain_m: 0.011, wet: false },
-  alpine: { dust: 0.42, lifts_m_s: 11, tone: [0.27, 0.225, 0.17], thick: 0.7, hangs: 0.8, grain_m: 0.013, wet: false },
-  meadow: { dust: 0.36, lifts_m_s: 12, tone: [0.25, 0.2, 0.13], thick: 0.65, hangs: 0.75, grain_m: 0.011, wet: false },
+  alpine: { dust: 0.2, lifts_m_s: 13, tone: [0.23, 0.2, 0.155], thick: 0.4, hangs: 0.8, grain_m: 0.013, wet: false },
+  meadow: { dust: 0.2, lifts_m_s: 13, tone: [0.22, 0.19, 0.13], thick: 0.4, hangs: 0.75, grain_m: 0.011, wet: false },
   marsh: { dust: 0.22, lifts_m_s: 13, tone: [0.2, 0.17, 0.12], thick: 0.5, hangs: 0.6, grain_m: 0.014, wet: true },
   ice: snow,
 }
@@ -38,6 +41,8 @@ export function paved(east: number, south: number) {
 /** `sea` is true over open water, `deep` the settled snow in metres. */
 export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0 }): Ground {
   if (sea) return water
+  // A film of water flies as mist, and the soil under it stays put.
+  if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
   const bed = deep > 0.02 ? snow : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
   // Rain binds dust. Snow stays loose.

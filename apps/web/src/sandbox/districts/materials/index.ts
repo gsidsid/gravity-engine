@@ -51,15 +51,23 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
     .setFloat('frontCount', 0)
   // The picture of the surroundings comes late. Another shader for it would be the
   // largest of all a second time, so until then it is an empty one with no share.
-  const nothing = new RawCubeTexture(
-    scene,
-    Array.from({ length: 6 }, () => new Uint8Array(4)),
-    1,
-  )
-  material
-    .setTexture('districtRadiance', nothing)
-    .setFloat('districtMip', 0)
-    .setFloat('districtShare', 0)
+  // An engine that draws nothing, as in the tests, can't make one.
+  const nothing =
+    scene.getEngine().version < 2
+      ? undefined
+      : new RawCubeTexture(
+          scene,
+          Array.from({ length: 6 }, () => new Uint8Array(4)),
+          1,
+        )
+  const show = (cube?: BaseTexture) => {
+    const seen = cube ?? nothing
+    if (seen) material.setTexture('districtRadiance', seen)
+    material
+      .setFloat('districtMip', cube ? Math.log2(Math.max(1, cube.getSize().width)) : 0)
+      .setFloat('districtShare', Number(!!cube))
+  }
+  show()
   let bound: BaseTexture | undefined
   return {
     update(eye: Position) {
@@ -74,16 +82,13 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
         state?.gravityRadianceTarget === 'vessel' ? state.gravityRadiance : undefined
       const source = cube?.isCube && cube.isReady() ? cube : undefined
       if (bound !== source) {
-        material
-          .setTexture('districtRadiance', source ?? nothing)
-          .setFloat('districtMip', source ? Math.log2(Math.max(1, source.getSize().width)) : 0)
-          .setFloat('districtShare', Number(!!source))
+        show(source)
         bound = source
       }
     },
     dispose() {
       material.removeTexture('districtRadiance')
-      nothing.dispose()
+      nothing?.dispose()
       relief.dispose()
       mask.dispose()
     },
