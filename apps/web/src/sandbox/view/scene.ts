@@ -552,7 +552,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const tangent=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))
     const daylight=smooth(-.035,.036,sunDir.y+tangent)*(lane?.inside?lane.open:1)
     const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
-    const direct=daylight*Math.exp(-under*(2.05*(env?.cloud??0)**2+2.4*clamp((env?.precipitation??0))))
+    // Broken cloud throws its own shadows (sky/shade.ts). Only a closed sky dims all.
+    const cover=env?.cloud??0,closed=smooth(.7,1,cover)
+    const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
     cockpit.update(time,power,sunDir,seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
     if(dirty&&(seated||screens)){

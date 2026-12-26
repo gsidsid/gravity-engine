@@ -1,6 +1,6 @@
 /** Cold land: snow that the wind has packed and cut, bare ice, and ground that
  * stays frozen for years. Needs `lots`, `swell`, `clumps` and `oblique` of the
- * ground shader. Every shape belongs to its place in the world, and the wind that lays
+ * ground shader, and cells.ts. Every shape belongs to its place in the world, and the wind that lays
  * the snow turns them. All heights are metres. */
 export const arcticGLSL = `
 // Metres along the wind and across it.
@@ -29,8 +29,29 @@ float sastrugi(vec2 p,float px){
 // Ground that freezes hard in winter shrinks and cracks. Melt water fills the
 // cracks and freezes, and year by year the wedges push up a rim on both sides.
 // Distance to the nearest wedge, a number for each field, and the width of the trough.
+// It is laid out in the metres of the closest station of the planet, so it stays
+// where it is when a flight changes its chart. Where two of them meet runs a crack.
+// "sown" is 0 for all that is laid out this way, and the number of the chart for the rest.
+uniform vec4 homes[8];
+struct Home{vec2 p;vec2 turn;float edge;vec2 inward;};
+vec2 seenFrom(vec2 p,vec4 h){vec2 d=p-h.xy;return vec2(dot(d,h.zw),dot(d,vec2(-h.w,h.z)));}
+Home homeAt(vec2 p){
+  uint chart=sown;sown=0u;
+  int a=0,b=0;float da=1e9,db=1e9;
+  for(int k=0;k<8;k++){
+    float d=length(p-homes[k].xy);
+    if(d<da){b=a;db=da;a=k;da=d;}else if(d<db){b=k;db=d;}
+  }
+  int first=min(a,b),last=max(a,b);
+  float sum=da+db,gap=.5*(a==first?db-da:da-db);
+  if(abs(gap)<20.&&db<1e8)gap+=16.*swell(vec2(sum/67.,.37)).x+5.*swell(vec2(sum/13.,.71)).x;
+  int own=gap>0.?first:last;
+  vec4 h=homes[own];
+  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)));sown=chart;return answer;
+}
 struct Wedge{float off;float id;float wide;vec2 inward;};
 Wedge wedges(vec2 p){
+  uint chart=sown;sown=0u;
   vec4 bend=swell(p/23.+7.1),kink=swell(p/4.7+2.9);
   vec2 q=(p+2.6*bend.xy+1.1*kink.xy)/17.;
   ivec2 c=ivec2(floor(q));vec2 f=q-floor(q),near=vec2(0.);ivec2 home=ivec2(0);
@@ -47,7 +68,13 @@ Wedge wedges(vec2 p){
     if(e<edge){edge=e;inward=-d;}
   }
   // Some cracks are young and narrow, and in old ones the ice has melted out.
-  return Wedge(edge*17.,lots(c+home+91).x+.5,max(.25,.75+.8*bend.y+.5*kink.y),inward);
+  Wedge answer=Wedge(edge*17.,lots(c+home+91).x+.5,max(.25,.75+.8*bend.y+.5*kink.y),inward);sown=chart;return answer;
+}
+Wedge wedgeAt(Home h){
+  Wedge w=wedges(h.p);
+  w.inward=w.inward.x*h.turn+w.inward.y*vec2(-h.turn.y,h.turn.x);
+  if(h.edge<w.off){w.off=h.edge;w.inward=h.inward;}
+  return w;
 }
 // Wet flats hold water in the middle of a field, drained ones have domed
 // fields between deep troughs.
@@ -59,15 +86,27 @@ float wedged(float d,float wide,float dry){
 // in lakes that have thawed out many of them. Metres inside the shore, less than 0
 // on land. frost.ts has the same for plants.
 float lowland(vec2 p,float moist,float grade){
-  return moist+.5*swell(p/170.+3.3).x+.3*swell(p/43.+9.1).x-.4*smoothstep(.002,.012,grade);
+  uint chart=sown;sown=0u;
+  float least=1e9,all=0.,sum=0.;
+  for(int k=0;k<8;k++)least=min(least,length(p-homes[k].xy));
+  for(int k=0;k<8;k++){
+    float share=1.-(length(p-homes[k].xy)-least)/1200.;
+    if(share<=0.)continue;
+    share*=share*(3.-2.*share);
+    vec2 q=seenFrom(p,homes[k]);
+    all+=share;sum+=share*(.5*swell(q/170.+3.3).x+.3*swell(q/43.+9.1).x);
+  }
+  float answer=moist+sum/all-.4*smoothstep(.002,.012,grade);sown=chart;return answer;
 }
-float lake(vec2 p,float low){return 45.*(low-.83)+2.4*swell(p/7.3+1.7).x;}
+float lake(vec2 p,float low){uint chart=sown;sown=0u;float answer=45.*(low-.83)+2.4*swell(p/7.3+1.7).x;sown=chart;return answer;}
 float pool(vec2 p,Wedge w,float off,float low){
-  return off-mix(10.,1.7,smoothstep(.0,.3,low-.68+.4*(w.id-.5)))-1.8*swell(p/3.1+5.7).x;
+  uint chart=sown;sown=0u;
+  float answer=off-mix(10.,1.7,smoothstep(.0,.3,low-.68+.4*(w.id-.5)))-1.8*swell(p/3.1+5.7).x;sown=chart;return answer;
 }
 // Soil that froze from all sides was pressed up as bare round patches of silt.
 // Inside of a patch, in shares of 2.9 metres.
 float boils(vec2 p){
+  uint chart=sown;sown=0u;
   vec2 q=p/2.9,i=floor(q),f=q-i;ivec2 c=ivec2(i);
   float inside=-9.;
   for(int k=0;k<9;k++){
@@ -75,7 +114,7 @@ float boils(vec2 p){
     vec2 r=vec2(o)+.5+.7*lots(c+o)-f;
     inside=max(inside,.15+.46*lots(c+o+ivec2(31,17)).x-length(r));
   }
-  return inside+.3*swell(p/1.1).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));
+  float answer=inside+.3*swell(p/1.1).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));sown=chart;return answer;
 }
 
 // Straight breaks in a slab of ice, a few to each cell of the lattice, that cross
@@ -102,8 +141,8 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
   float pale=sat(.4+.8*wide.x+.55*mid_.x+.35*small.x);
   vec3 tone=mix(vec3(.115,.225,.33),vec3(.33,.46,.555),pale);
   float white=0.;
-  for(int k=0;k<3;k++){
-    float size=k==0?23.:k==1?6.1:1.9,seen=1.-smoothstep(.015,.06,px/size);
+  for(int k=0;k<4;k++){
+    float size=k==0?23.:k==1?6.1:k==2?1.9:.47,seen=1.-smoothstep(.015,.06,px/size);
     if(seen<=0.)continue;
     vec2 q=p+.05*size*mid_.xy;
     if(k==1)q=oblique*q;
@@ -113,21 +152,35 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
     float slant=b.y>.5?d:-d,deep_=.018*size+.05;
     float veil=slant>0.?exp(-slant/deep_)*(.25+.6*smoothstep(-.2,.3,small.y)):0.;
     float line=(1.-smoothstep(.6,1.5,abs(d)/max(thin,.7*px)))*min(1.,thin/max(.7*px,1e-4)*1.6);
-    white+=seen*b.z*(.42*veil+.75*line)*(k==2?.6:1.);
+    white+=seen*b.z*(.42*veil+.75*line)*(k<2?1.:k==2?.6:.45*smoothstep(-.1,.25,small.w+mid_.y));
   }
   // Bubbles hang at a depth of a hand and more, and slide under the surface.
-  for(int k=0;k<2&&px<.05;k++){
-    float size=k==0?.31:.13;
-    vec4 b=clumps((p-in_*(k==0?.12:.3))/size,.05+.5*smoothstep(-.05,.35,mid_.y+.4*small.y),vec2(0.));
-    white+=(1.-smoothstep(.02,.05,px))*(k==0?.22:.3)*smoothstep(.02,.2,b.x)*(.4+.6*b.w);
+  for(int k=0;k<4&&px<.05;k++){
+    float size=k==0?.31:k==1?.13:k==2?.034:.011,close_=1.-smoothstep(.12,.4,px/size);
+    if(close_<=0.)break;
+    vec4 b=clumps((p-in_*(k==0?.12:k==1?.3:k==2?.05:.021))/size,.05+.5*smoothstep(-.05,.35,mid_.y+.4*small.y),vec2(0.));
+    // A film of air shows at its rim, and where the sun strikes it.
+    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*smoothstep(.32,.0,length(b.yz-.55*sun.xz));
+    white+=close_*(1.-smoothstep(.02,.05,px))*(k==0?.12:k==1?.22:.5)*smoothstep(.0,.12+px/size,b.x)*glow*(.4+.6*b.w);
   }
   // Rime and blown grains lie in the shallow cups that summer left.
   float dust=smoothstep(.1,.5,small.x+.6*mid_.y+.3*wide.y);
-  tone=mix(tone,vec3(.62,.71,.76),sat(white)*.85);
   tone=mix(tone,vec3(.52,.61,.66),.45*dust);
   vec4 cups=swell(p/.62),long_=swell(w*vec2(.3,.9));
   float dent=1.-smoothstep(.08,.3,px);
   lean=.02*long_.w*vec2(-lay.y,lay.x)+.035*dent*cups.zw;
+  // Sun and wind have licked shallow pits into it, down to the seams of its grains.
+  float pits=1.-smoothstep(.01,.04,px);
+  if(pits>0.){vec4 a=swell(p/.105),b=swell(oblique*p/.037+a.xy);lean+=pits*(.05*a.zw+.03*(b.zw*oblique));tone*=1.+.22*pits*(a.x+.6*b.x);}
+  // Clouds of air too fine to see one by one, and faint seams between the grains.
+  float hairs=1.-smoothstep(.0015,.006,px);
+  if(hairs>0.){
+    vec4 a=swell(p/.041+mid_.xy),b=swell(oblique*p/.0085+a.xy*1.4);
+    Cell c=cellAt((p+.012*a.xy+.002*b.xy)/.036,23u,1.);
+    white+=hairs*(.2*(1.-smoothstep(0.,.03+px/.036,c.edge))*smoothstep(-.1,.3,small.x+.8*a.y)+.2*smoothstep(.05,.4,a.x)*(.6+b.y));
+    lean+=hairs*.05*(pairOf(c.key)-.5);
+  }
+  tone=mix(tone,vec3(.62,.71,.76),sat(white)*.85);
   rough=mix(.16,.42,sat(white+.8*dust));
   return tone;
 }
@@ -172,8 +225,8 @@ float frozen(float grade){
 
 // Relief that is finer than the triangles of the ground, for an eye close to it.
 // "at" is where the nearest crack was looked for. Around it the crack runs straight.
-struct Relief{float snow;float cracked;float dry;float full;vec2 at;Wedge crack;};
-float reliefAt(vec2 p,Relief r,float px){
+struct Hewn{float snow;float cracked;float dry;float full;vec2 at;Wedge crack;};
+float reliefAt(vec2 p,Hewn r,float px){
   float h=0.;
   if(r.snow>0.)h+=r.snow*(sastrugi(p,px)-.62);
   if(r.cracked>0.)h+=r.cracked*(wedged(abs(r.crack.off+dot(p-r.at,r.crack.inward)),r.crack.wide,r.dry)-.24);
@@ -181,7 +234,7 @@ float reliefAt(vec2 p,Relief r,float px){
 }
 // Where a view ray meets the relief. The triangles lie at its highest parts, so
 // the ray goes on below them.
-vec2 meet(vec2 p,vec3 v,vec3 n,Relief r,float px){
+vec2 meet(vec2 p,vec3 v,vec3 n,Hewn r,float px){
   float down=max(.05,dot(v,n)/n.y),far=min(1.1*r.full/down,14.),before=0.,hit=far,over=0.,under=0.;
   for(int i=1;i<=18;i++){
     float t=far*float(i)/18.;t*=.3+.7*t/far;
@@ -197,7 +250,7 @@ vec2 meet(vec2 p,vec3 v,vec3 n,Relief r,float px){
   return p-v.xz*mix(before,hit,clamp(over/min(-1e-5,over-under),0.,1.));
 }
 // Sunlight past the ridges on the way to a place.
-float past(vec2 p,vec3 n,Relief r,float px){
+float past(vec2 p,vec3 n,Hewn r,float px){
   float h=reliefAt(p,r,px),climb=dot(sun,n)/n.y,dark=0.;
   if(climb<.02)return 1.;
   for(int i=1;i<=7;i++){
