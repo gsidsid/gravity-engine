@@ -1382,4 +1382,67 @@ mod tests {
             assert!(run(&q.to_string()).is_err());
         }
     }
+
+    #[test]
+    fn enters_the_air_of_the_globe_from_its_orbit() {
+        let globe = Pull::GLOBE;
+        let r = globe.r + 119_000.;
+        let v = [-150., (globe.mu / r).sqrt(), 0.];
+        let fly = |dt: f64| {
+            let mut q = request(0., v, 2500., 0., v);
+            q["state"]["position_m"] = json!([r, 0., 0.]);
+            q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true});
+            let (mut skin, mut push) = (0f64, 0f64);
+            for _ in 0..(600. / dt) as usize {
+                let out = tick(&mut q, dt, 0.);
+                skin = skin.max(out["thermal"]["skin_k"].as_f64().unwrap());
+                push = push.max(out["dynamic_pressure_pa"].as_f64().unwrap());
+                assert_eq!(out["failed"], false);
+                // Keep the nose in the wind all the way round.
+                let now: State = serde_json::from_value(q["state"].clone()).unwrap();
+                let turning = globe.turn().cross(&Vec3::from(now.position_m));
+                let wind = Vec3::from(now.velocity_m_s) - turning;
+                q["nose"] = json!(<[f64; 3]>::from(wind.normalize()));
+            }
+            let end: State = serde_json::from_value(q["state"].clone()).unwrap();
+            (Vec3::from(end.position_m), skin, push)
+        };
+        let ((a, skin, push), (b, ..)) = (fly(2.), fly(1.));
+        println!(
+            "{:.0} m up, {skin:.0} K, {push:.0} Pa, {:.4} m",
+            a.norm() - globe.r,
+            (a - b).norm()
+        );
+        assert!((a - b).norm() < 1.);
+        // An orbit around the globe is slow. The bare hull gets hot, but
+        // comes through without a shield.
+        assert!(push > 1000. && skin > 500. && skin < SKIN_LIMIT);
+    }
+
+    #[test]
+    fn lands_on_the_turning_globe() {
+        let globe = Pull::GLOBE;
+        let (lat, lon) = (23.5386f64.to_radians(), -115.881f64.to_radians());
+        let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+        let mut q = request(0., [0.; 3], 500., 0., up.into());
+        q["world"] = json!({"theme":"dune","seed":2026,"port":false,"globe":true,
+            "place":[23_538_600, -115_881_000]});
+        let mut set = |height: f64| {
+            let r = up * (globe.r + height);
+            q["state"]["position_m"] = json!(<[f64; 3]>::from(r));
+            q["state"]["velocity_m_s"] = json!(<[f64; 3]>::from(globe.turn().cross(&r)));
+            tick(&mut q, if height < 3000. { 0.5 } else { 0. }, 0.)
+        };
+        let ground = set(3400.)["ground_m"].as_f64().unwrap();
+        let out = set(ground + 0.2);
+        assert_eq!(out["landed"], true);
+        let end: State = serde_json::from_value(out["state"].clone()).unwrap();
+        let (r, v) = (Vec3::from(end.position_m), Vec3::from(end.velocity_m_s));
+        assert!((r.norm() - globe.r - ground).abs() < 0.05);
+        // Only the short fall is left of its speed over the ground.
+        let over = v - globe.turn().cross(&r);
+        let fall = over.dot(&r.normalize());
+        assert!((over - r.normalize() * fall).norm() < 0.01);
+        assert!((fall + (2. * 9.81 * 0.2f64).sqrt()).abs() < 0.05);
+    }
 }

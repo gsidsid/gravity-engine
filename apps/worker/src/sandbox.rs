@@ -1331,4 +1331,58 @@ mod tests {
         assert!(crate::sandbox(&" ".repeat(4097)).is_err());
         assert!(crate::sandbox(&q.to_string().replace("12000", "1e999")).is_err());
     }
+
+    #[cfg(feature = "surface")]
+    #[test]
+    fn orbits_and_burns_over_the_globe() {
+        let globe = Pull::GLOBE;
+        let near_globe = Input {
+            altitude_m: Some(100_000.),
+            samples: 64,
+            globe: true,
+            ..command()
+        };
+        let start = fly(&near_globe);
+        let r = globe.r + 100_000.;
+        near(start.speed_m_s, (globe.mu / r).sqrt(), 1e-9);
+        let period = start.period_s.unwrap();
+        near(period, TAU * (r.powi(3) / globe.mu).sqrt(), 1e-6);
+        let mut state = start.state;
+        for _ in 0..10 {
+            let out = fly(&Input {
+                state: Some(state),
+                step_s: period / 10.,
+                globe: true,
+                ..command()
+            });
+            near(out.altitude_m, 100_000., 1e-3);
+            state = out.state;
+        }
+        let gap = Vec3::from(state.position_m) - Vec3::from(start.state.position_m);
+        near(gap.norm(), 0., 0.01);
+        // Long steps with the engine on stay inside the step budget, and end
+        // on the ground of the globe or above it.
+        for aim in [Aim::Prograde, Aim::Retrograde, Aim::RadialIn, Aim::Normal] {
+            for throttle in [0.05, 1.] {
+                let (mut state, mut hit) = (start.state, false);
+                for _ in 0..10 {
+                    (state, hit) = advance(&Input {
+                        state: Some(state),
+                        step_s: 300.,
+                        throttle,
+                        aim,
+                        globe: true,
+                        ..command()
+                    })
+                    .unwrap();
+                    assert!(radius(state.position_m) >= globe.r - 1e-6);
+                    if hit {
+                        near(radius(state.position_m), globe.r, 1e-6);
+                        break;
+                    }
+                }
+                assert_eq!(hit, matches!(aim, Aim::Retrograde | Aim::RadialIn));
+            }
+        }
+    }
 }

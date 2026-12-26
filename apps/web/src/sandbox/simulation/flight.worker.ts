@@ -202,12 +202,12 @@ function make(setup:Setup):Tick {
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
- const fixed=solve({mission:'station',pod:'freight',fuel:1})
+ const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
  const station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
  const land=setup.mission==='landing',entry=setup.mission==='entry'
  if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
