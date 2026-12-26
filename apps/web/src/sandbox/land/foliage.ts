@@ -57,7 +57,7 @@ export const vertexSource =
   `
 attribute vec3 position;
 uniform sampler2D relief,cover;
-uniform float extent;
+uniform vec3 extent;
 attribute vec4 origin,detail;
 varying vec3 clump;
 varying vec3 coordinates;
@@ -124,7 +124,8 @@ void main(){
     } else {
       // Pitch the distant crown slightly when seen from directly above.
       p.xz-=horizontal*above*width*height*(vertical-.579)*.83;
-      height*=1.-smoothstep(4180.,5560.,range);
+      // Beyond this the ground itself carries the wood, see genesis/forest.ts.
+      height*=1.-smoothstep(2900.,3860.,range);
     }
     float strength=clamp(prevailing.w*.082,.0,1.9);
 #ifdef WOODLAND
@@ -155,7 +156,7 @@ void main(){
   illuminate(p,detail.xy);
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
-    vec2 shade=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+    vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
     illumination.r*=1.-.86*sat(shade.r+.37*shade.g);
     illumination.g*=1.-.42*shade.g;
   }

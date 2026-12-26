@@ -82,7 +82,7 @@ flat varying float face;
 varying vec3 inBox,own;
 ${rock_patch_glsl}
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-uniform float extent;
+uniform vec3 extent;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
@@ -119,7 +119,7 @@ void main(){
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
-  vec2 g=local.xz/extent+.5;
+  vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
