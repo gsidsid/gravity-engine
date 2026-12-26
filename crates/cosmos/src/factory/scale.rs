@@ -183,6 +183,17 @@ impl Made {
     /// The system as [`crate::System`] flies it, on circles. Planets keep their
     /// ids. The star is 1.
     pub fn definition(&self, epoch_us: i64, valid_until_us: i64) -> Result<Definition, String> {
+        let dense = |b: &&Body| {
+            b.air
+                .as_ref()
+                .is_some_and(|a| a.density_kg_m3 > super::planet::MOST_KG_M3)
+        };
+        if let Some(b) = self.bodies.iter().find(dense) {
+            return Err(format!(
+                "{} has air over 100 kg/m³, which no ship can fly in",
+                b.name
+            ));
+        }
         let mut worlds = vec![World {
             id: 1,
             orbit: None,
@@ -205,7 +216,7 @@ impl Made {
             let (atmosphere_m, surface_density_kg_m3) = body
                 .air
                 .as_ref()
-                .map_or((0., 0.), |a| (a.top_m.min(2e6), a.density_kg_m3.min(100.)));
+                .map_or((0., 0.), |a| (a.top_m.min(2e6), a.density_kg_m3));
             let mut key = super::chance(self.settings.seed, body.id, "surface");
             worlds.push(World {
                 id: body.id,

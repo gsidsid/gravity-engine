@@ -134,7 +134,8 @@ impl Place {
             // Small stars give off more of their light as X-rays (Zahnle and
             // Catling, 2017).
             stripping: star.young_luminosity_sun.powf(0.4) / (au * au),
-            bare_k: 278.3 * light.powf(0.25),
+            // The sky itself has 2.7 K, which matters around a black hole.
+            bare_k: (278.3f64.powi(4) * light + 2.7f64.powi(4)).powf(0.25),
         })
     }
 }
@@ -248,6 +249,9 @@ pub struct Body {
     pub exceptions: Vec<String>,
 }
 
+/// The densest air that the flight model takes.
+pub(super) const MOST_KG_M3: f64 = 100.;
+
 fn range(what: &str, value: Option<f64>, least: f64, most: f64) -> Result<(), String> {
     match value {
         Some(v) if !(least..=most).contains(&v) => {
@@ -323,6 +327,14 @@ impl Body {
         let limits = limits_of(kind);
 
         let mut outside = vec![];
+        if let Some(km) = set.radius_km {
+            let usual = EARTH_M * kind.radius(set.mass_earth, place.bare_k) / 1e3;
+            if !(0.75..=1.35).contains(&(km / usual)) {
+                outside.push(format!(
+                    "a radius of {km} km where about {usual:.0} km is usual"
+                ));
+            }
+        }
         if !limits.kinds.contains(&kind) {
             outside.push(format!("{kind:?} of this mass at {:.0} K", place.bare_k));
         }
@@ -349,10 +361,16 @@ impl Body {
             // Half of the reach of the planet is safe for a moon that goes round
             // with it.
             let reach = p.distance_m * (p.mass_kg / (3. * star.mass_sun * SUN_KG)).cbrt();
+            if mass_kg >= p.mass_kg / 8. {
+                return Err(format!("a moon must be lighter than 1/8 of {}", p.name));
+            }
             let torn = 1.26 * p.radius_m * (p.density() / density(mass_kg, radius_m)).cbrt();
-            if distance_m < torn.max(1.05 * p.radius_m) || distance_m > 0.5 * reach {
+            let far = set.orbit.eccentricity;
+            if distance_m * (1. - far) < torn.max(1.05 * p.radius_m)
+                || distance_m * (1. + far) > 0.5 * reach
+            {
                 return Err(format!(
-                    "a moon here must be {:.0} to {:.0} km from its planet",
+                    "a moon here must stay {:.0} to {:.0} km from its planet",
                     torn.max(1.05 * p.radius_m) / 1e3,
                     0.5 * reach / 1e3
                 ));
@@ -369,6 +387,8 @@ impl Body {
                 / (3. * G * host_kg * host_kg * radius_m.powi(5))
         };
         let spin = match set.spin_h {
+            // Written out as measured, it must stay locked at any scale.
+            Some(h) if (3600. * h / orbit_s - 1.).abs() < 0.01 => Spin::Locked,
             Some(_) => Spin::Free,
             None if lock_s > star.age_gy * GY_S => Spin::Free,
             None if parent.is_none() && set.orbit.eccentricity > 0.1 => Spin::ThreeToTwo,
@@ -384,25 +404,30 @@ impl Body {
             Spin::ThreeToTwo => orbit_s / 1.5,
             Spin::Free => 3600. * set.spin_h.unwrap_or(free_h),
         };
+        let share = (turn / spin_s).powi(2) * radius_m / gravity_m_s2;
+        if share > 0.9 {
+            return Err(format!(
+                "one turn in {:.1} h would tear it apart",
+                spin_s.abs() / 3600.
+            ));
+        }
         let drawn_tilt = dice.gen_range(0.0f64..6.).powi(2);
         let tilt_deg = set.tilt_deg.unwrap_or(match spin {
             Spin::Free => drawn_tilt,
             _ => 0.,
         });
 
-        // Heat from below: what is left of the start, and tides.
+        // Heat from below: what is left of the start, and tides. The 0.015 is
+        // k2 / Q of a soft, half molten moon like Io. A cold one, which counts for
+        // locking above, is stiffer.
         let tide = 10.5 * 0.015 / G
             * (turn / orbit_s).powi(5)
             * radius_m.powi(5)
             * set.orbit.eccentricity.powi(2)
             / (2. * turn * radius_m * radius_m);
         let left = 0.09 * set.mass_earth.powf(0.46) * (0.17 * (4.57 - star.age_gy)).exp();
-        let activity = set.activity.unwrap_or(if kind.has_ground() {
-            let heat = left + tide;
-            heat / (heat + 0.06)
-        } else {
-            0.
-        });
+        let heat_w_m2 = if kind.has_ground() { left + tide } else { 0. };
+        let activity = set.activity.unwrap_or(heat_w_m2 / (heat_w_m2 + 0.06));
 
         // Air, water and warmth.
         let water = set.water.unwrap_or(match kind {
@@ -420,7 +445,9 @@ impl Body {
         };
         let goal_k = dice.gen_range(281.0..292.);
         let thick = 10f64.powf(dice.gen_range(-0.3..0.4));
-        let guess = |albedo: f64| place.bare_k * (1f64 - albedo).powf(0.25);
+        let guess = |albedo: f64| {
+            (place.bare_k.powi(4) * (1. - albedo) + heat_w_m2 / 5.670_4e-8).powf(0.25)
+        };
         let life_wish = set
             .life
             .unwrap_or(limits.life && cover > 0. && dice.gen_bool(0.5));
@@ -494,12 +521,20 @@ impl Body {
                 _ => (2e4 * thick, all(&[(CarbonDioxide, 0.6), (Nitrogen, 0.4)])),
             }
         };
-        let (pressure_pa, mut gases) = match &set.air {
+        let (mut pressure_pa, mut gases) = match &set.air {
             Some(air) => {
                 range("air.pressure_pa", Some(air.pressure_pa), 0., 1e8)?;
                 (air.pressure_pa, air.gases.clone())
             }
-            None => auto_air(),
+            None => {
+                let (pressure_pa, gases) = auto_air();
+                let most = if kind.has_ground() {
+                    limits.air_max_pa
+                } else {
+                    1e5
+                };
+                (pressure_pa.min(most), gases)
+            }
         };
         let sum: f64 = gases.values().sum();
         if gases.values().any(|s| !(0. ..=1e9).contains(s)) || pressure_pa > 0. && sum <= 0. {
@@ -520,14 +555,34 @@ impl Body {
             _ => 0.3,
         });
         let bare_k = guess(albedo);
-        let model_k = if kind.has_ground() {
-            ground_k(bare_k, pressure_pa, &gases, gravity_m_s2, cover)
-        } else {
-            // Heat from within, at the 1 bar level.
-            (1.5 * bare_k).max(65.)
+        let model = |pressure_pa: f64| {
+            if kind.has_ground() {
+                ground_k(bare_k, pressure_pa, &gases, gravity_m_s2, cover)
+            } else {
+                // Heat from within, at the 1 bar level.
+                (1.5 * bare_k).max(65.)
+            }
         };
-        let mean_k = set.mean_k.unwrap_or(model_k);
-        let air = (pressure_pa > 0.).then(|| Air::of(pressure_pa, gases, mean_k, gravity_m_s2));
+        let mean = |pressure_pa: f64| set.mean_k.unwrap_or_else(|| model(pressure_pa));
+        let make_air =
+            |pressure_pa, mean_k| Air::of(pressure_pa, gases.clone(), mean_k, gravity_m_s2);
+        if set.air.is_none() && pressure_pa > 0. {
+            // Ships can fly in no denser air than this.
+            for _ in 0..20 {
+                let dense = make_air(pressure_pa, mean(pressure_pa)).density_kg_m3;
+                if dense > MOST_KG_M3 {
+                    pressure_pa *= 0.95 * MOST_KG_M3 / dense;
+                }
+            }
+        }
+        let mean_k = mean(pressure_pa);
+        if let Some(k) = set.mean_k {
+            let usual = model(pressure_pa);
+            if !(0.75..=1.35).contains(&(k / usual)) {
+                outside.push(format!("a mean of {k} K where about {usual:.0} K follows"));
+            }
+        }
+        let air = (pressure_pa > 0.).then(|| make_air(pressure_pa, mean_k));
 
         // The more air, the more even: from pole to equator and from day to night.
         let even = (pressure_pa / 600.).sqrt();

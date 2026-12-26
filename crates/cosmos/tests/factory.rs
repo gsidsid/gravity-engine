@@ -99,7 +99,7 @@ fn what_cannot_be_is_refused_unless_explained() {
     };
     refused(
         &|s| s.planets[0].kind = Some(Kind::Ice),
-        "Mercury: not possible here: Ice",
+        "Ice of this mass at",
     );
     refused(&|s| s.planets[1].water = Some(0.001), "water this close");
     refused(&|s| s.planets[8].life = Some(true), "life");
@@ -109,7 +109,7 @@ fn what_cannot_be_is_refused_unless_explained() {
     );
     refused(
         &|s| s.planets[2].moons[0].orbit.distance_km = 5000.,
-        "a moon here must be",
+        "a moon here must stay",
     );
     refused(&|s| s.planets[2].orbit.distance_km = 8e5, "inside its star");
     refused(&|s| s.planets[2].mass_earth = f64::NAN, "mass_earth");
@@ -118,6 +118,38 @@ fn what_cannot_be_is_refused_unless_explained() {
         "two bodies are called Earth",
     );
     refused(&|s| s.scale.orbits = 0., "scale");
+
+    refused(
+        &|s| s.planets[2].radius_km = Some(100.),
+        "Earth: not possible here: a radius",
+    );
+    refused(&|s| s.planets[8].mean_k = Some(5000.), "a mean of 5000 K");
+    refused(&|s| s.planets[5].spin_h = Some(3.), "tear it apart");
+    refused(
+        &|s| s.planets[4].moons[0].orbit.eccentricity = 0.9,
+        "must stay",
+    );
+    refused(&|s| s.planets[0].orbit.eccentricity = -0.1, "eccentricity");
+    refused(
+        &|s| s.planets[2].moons[0].mass_earth = 5.,
+        "lighter than 1/8",
+    );
+
+    // The Moon with its measured turn stays locked.
+    let mut set = sol();
+    set.planets[2].moons[0].spin_h = Some(655.72);
+    assert_eq!(body(&set.make().unwrap(), "Moon").spin, Spin::Locked);
+
+    // Heat from below and the sky keep a world without a sun above zero.
+    let mut set = sol();
+    set.star.mass_sun = 40.;
+    set.star.age_gy = 1.;
+    set.planets.truncate(1);
+    set.belts.clear();
+    let made = set.make().unwrap();
+    assert_eq!(made.star.stage, Stage::BlackHole);
+    assert!((3.0..60.).contains(&made.bodies[0].mean_k));
+    made.definition(0, 1).unwrap();
 
     let mut set = sol();
     set.planets[0].kind = Some(Kind::Ice);
@@ -204,6 +236,10 @@ fn every_seed_makes_a_system_that_ships_can_fly_in() {
         }
         for b in &made.bodies {
             assert!(b.exceptions.is_empty());
+            if let (Some(air), true) = (&b.air, b.kind.has_ground()) {
+                assert!(air.pressure_pa <= b.limits.air_max_pa);
+                assert!(air.density_kg_m3 <= 100.);
+            }
             assert!(b.mean_k.is_finite() && b.pole_k <= b.equator_k && b.swing_k >= 0.);
             assert!((0. ..=1.).contains(&b.sea) && (0. ..=1.).contains(&b.ice));
             assert!(b.place.zone != Zone::Hot || b.liquid != Some(Liquid::Water));

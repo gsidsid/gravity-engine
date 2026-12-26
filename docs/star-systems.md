@@ -19,7 +19,7 @@ The first prints our solar system as a table. The second makes a system with a p
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
 | World | One `Body` | Ground, rocks, biomes, plants, weather, places worth building on | Next. The home planet has its own, see [one planet with every climate](design/biomes.md) |
-| Field | Belts and rings | Pieces that drift, collide and break | Next. `Made::fields` gives their extent, ice and temperature |
+| Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
 
@@ -52,7 +52,7 @@ The exception is then listed in `Body::exceptions`. A changed body never changes
 
 ## Rules in use
 
-- **Star.** Brightness follows mass, and grows 1.4 times over the steady life as that of the Sun did. After it come subgiant, giant, and white dwarf, neutron star or black hole by mass.
+- **Star.** Brightness follows mass, and grows over the steady life: the Sun began with 0.7 of its light of today and will end near 1.9. After it come subgiant, giant, and white dwarf, neutron star or black hole by mass.
 - **Water zone.** From recent Venus to early Mars in Kopparapu and others, [2014](https://arxiv.org/abs/1404.5292).
 - **Air.** Escape speed to the fourth power over the light that strips air, after the cosmic shoreline of Zahnle and Catling, [2017](https://arxiv.org/abs/1702.03386). The two thresholds are fitted to our solar system: Mars and Ganymede lie between them, Titan and Triton above, the Moon and Mercury below.
 - **Warmth.** One layer of infrared depth, fitted to Venus, Mars and Titan. Where there are seas, rain and volcanoes hold carbon dioxide at the level that keeps them liquid, up to 7 bar.
@@ -79,6 +79,7 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
+- `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
 - One star. No pairs of stars, no moons of moons, no drawing yet.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
 - Tests: `cargo test --release -p gravity-cosmos --test factory`.

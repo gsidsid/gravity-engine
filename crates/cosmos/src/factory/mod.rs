@@ -172,6 +172,9 @@ impl Settings {
         for (i, planet) in self.planets.iter().enumerate() {
             let around = |e| format!("{}: {e}", planet.name);
             let place = Place::around_star(&star, planet.orbit.distance_km).map_err(around)?;
+            // Its nearest point too must lie outside the star.
+            let near_km = planet.orbit.distance_km * (1. - planet.orbit.eccentricity);
+            Place::around_star(&star, near_km).map_err(around)?;
             let id = 100 * (i as u16 + 1);
             if i >= 60 || planet.moons.len() > 60 {
                 return Err(around("more than 60 planets or moons".into()));
