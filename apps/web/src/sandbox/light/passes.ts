@@ -405,6 +405,10 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
+  // Someone high up looks through the air against dark ground and dark sky, not
+  // against the bright horizon: it glows about half as much.
+  float over=smoothstep(1200.,7000.,eye.y-airMass.w)*smoothstep(.02,.4,-ray.y/max(.001,km*1000.));
+  glow*=1.-.55*over;
   return light*left+glow*(1.-left);
 }
 uniform mat4 toSite;
