@@ -47,6 +47,10 @@ pub struct History {
     pub vents: f64,
     /// Sine of the latitude where ice around the poles begins, 1 for none.
     pub cap: f64,
+    /// How far winds have cut that ice into spirals, 0 to 1. It takes air and dust.
+    pub cut: f64,
+    /// Width of dimples between a net of ridges, as on Triton, 0 for none.
+    pub dimple_m: f64,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
 }
@@ -54,6 +58,7 @@ pub struct History {
 impl History {
     fn validate(&self) -> bool {
         self.flood_m.abs() <= 1e6
+            && (self.dimple_m == 0. || (10. ..=1e6).contains(&self.dimple_m))
             && [
                 self.flood,
                 self.dark,
@@ -63,6 +68,7 @@ impl History {
                 self.patchy,
                 self.vents,
                 self.cap,
+                self.cut,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
@@ -589,6 +595,8 @@ mod tests {
             patchy: 0.4,
             vents: 0.,
             cap: 1.,
+            cut: 0.,
+            dimple_m: 0.,
             faults: [None; 3],
         };
         let impacts = Impacts {
