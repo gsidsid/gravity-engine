@@ -21,7 +21,7 @@ import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
 import {takeTurns} from './compile'
-import {askForCopies} from './rehearse'
+import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
@@ -172,7 +172,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
- let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined,lastly=0
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,beheld=false,screens=0,quiet:number|undefined,lastly=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -193,6 +193,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   * each frame. Otherwise the picture stands still when the pilot sits down. */
  function* fitOut():Slices<void>{
    cockpit??=yield* fitting??=createCockpit(scene,camera)
+   // Its shaders start a few at a time.
+   while(!warm(cockpit.root.getChildMeshes()))yield wait
+   beheld=true
    // From here on it is drawn with nothing revealed. That asks the graphics card
    // for all that is new, and shows no pixel.
    for(;screens<3;screens++)do yield wait
@@ -443,7 +446,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
     cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
-  const rehearsing=!!rehearsal&&!rehearsed&&flight&&ready
+  const rehearsing=beheld&&!rehearsed&&flight&&ready
   cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
 
@@ -662,7 +665,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // Once all has been still for a moment. A third of the time, however long a
     // frame takes, or a slow machine would need many seconds.
     quiet??=now
-    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true
+    if(now-quiet>300&&advance(rehearsal??=fitOut(),clamp((now-lastly)/3,4,40))){
+      rehearsed=true
+      // For tools that time how the pilot sits down.
+      canvas.dataset.cockpit='ready'
+    }
   }else quiet=undefined
   lastly=now
   const viewport=camera.viewport.toGlobal(w,h)
