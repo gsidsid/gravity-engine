@@ -85,6 +85,9 @@ test('a bare crest rounds between untouched anchors, never leaving an open edge'
   const rim = [...edges].filter(([, n]) => n !== 0)
   assert.equal(rim.length, quads * 4)
   assert.ok(rim.every(([key]) => Math.floor(key / 65536) >= side * side && key % 65536 < corners))
+  d.shape.fill(255)
+  assert.equal(ridges(d), undefined, 'do not lift the ground through a field of fallen rock')
+  d.shape.fill(0)
   for (let i = 0; i < side * side; i++) d.climate[4 * i + 3] = 255
   assert.equal(ridges(d), undefined)
 })

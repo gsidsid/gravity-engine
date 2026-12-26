@@ -23,10 +23,17 @@ export function ridges(d: TileData) {
       b = v * 4
     if (Math.max(n[a + 3], n[b + 3]) < 54 || Math.max(c[a + 3], c[b + 3]) > 8) return
     if (Math.min(c[a + 1] + arid[a + 2], c[b + 1] + arid[b + 2]) < 150) return
+    // Loose rock and trees use the unmodified triangles for their feet.
+    // Include both tips opposite this edge, since both faces will rise.
+    const p = 4 * (x < 0 ? u - 1 : x ? u + side : u + 1)
+    const q = 4 * (x < 0 ? v + 1 : x ? v - side : v - 1)
+    if (Math.max(c[p + 3], c[q + 3]) > 8) return
+    const debris = Math.max(d.shape[a + 2], d.shape[b + 2], d.shape[p + 2], d.shape[q + 2])
     const h = ((slope(b, x, z) - slope(a, x, z)) * cell) / 8
-    if (h < 0.24) return
+    const height = Math.min(maximum, h) * Math.max(0, 1 - debris / 128)
+    if (height < 0.24) return
     edges[slot] = corners + rise.length
-    rise.push(Math.min(maximum, h))
+    rise.push(height)
     source.push(u, v)
   }
   for (let j = 0; j < quads; j++)

@@ -23,6 +23,9 @@ attribute vec3 position;
 attribute vec4 normal;
 attribute vec3 uv;
 attribute vec4 climate,pasture,arid;
+#ifdef TILED
+uniform vec4 aperture;
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 void main(){
@@ -35,9 +38,19 @@ void main(){
   vec3 sunk=base;
   vec3 relative=(world*vec4(position,1.)).xyz;
 #ifdef TILED
-  // Exposed ridges may curve between contact vertices. Stay on the
-  // lattice near the ship, including the edge of its 288 m patch.
-  sunk.y+=uv.z*smoothstep(150.,232.,max(abs(relative.x),abs(relative.z)));
+  // The fine patch can trail the ship while a survey is in flight.
+  // Keep the whole cell crossing its rim on the contact lattice, even
+  // when the ship has flown clear. A zero aperture has no active patch.
+  if(uv.z>0.){
+    float reach=max(abs(relative.x),abs(relative.z))-190.;
+    if(aperture.z>aperture.x){
+      vec2 edge=max(aperture.xy-base.xz,base.xz-aperture.zw);
+      reach=min(reach,max(edge.x,edge.y)-9.);
+    }
+    // No new outline at the handoff to 16 m cells (1.9 x 1024 m).
+    float farFade=1.-smoothstep(1390.,1880.,length(cameraPosition-relative));
+    sunk.y+=uv.z*smoothstep(0.,160.,reach)*farFade;
+  }
 #endif
   sunk.y-=fall(relative);
   gl_Position=worldViewProjection*vec4(sunk,1.);
@@ -317,7 +330,7 @@ void main(){
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade));
   float scree=smoothstep(.075,.16,grade+.07*jitter)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
-  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*smoothstep(.15,-.25,crest+.5*(broad.w-.5)+.3*jitter));
+  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
@@ -510,7 +523,7 @@ void main(){
     if(lean>0.){
       vec2 s=vec2(.0093,.0019),w=vec2(p.y,p.y)*s.y+bend*.4;
       float east=smoothstep(.3,.7,n.x*n.x/max(1e-6,1.-n.y*n.y));
-      float ex=dFdx(p.y)*s.y,ey=dFdy(p.y)*s.y;
+      float ex=dx.y*s.y,ey=dy.y*s.y;
       float a=east>.01?scattered(vec2(p.z*s.x,w.x),vec2(px.y*s.x,ex),vec2(py.y*s.x,ey)).z:.5;
       float b=east<.99?scattered(vec2(p.x*s.x+.37,w.x),vec2(px.x*s.x,ex),vec2(py.x*s.x,ey)).z:.5;
       chute=mix(.5,mix(b,a,east),lean);

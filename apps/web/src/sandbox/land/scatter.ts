@@ -461,7 +461,8 @@ export function understoryWindow(data: LandData, dead = true) {
       const h = elevation(data, east, south)
       if (rand() < beach(data, h, read.cover(5))) continue
       const rock = read.ground(2)
-      const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
+      const woods = read.cover(1)
+      const green = data.biomes ? read.cover(0) + woods + 0.72 * read.cover(2) : 1
       const bend = field(east * 0.014, south * 0.021) * 6.83
       const streak =
         0.53 * field((east - south * 0.49) * 0.119, south * 0.061 + bend) +
@@ -469,7 +470,10 @@ export function understoryWindow(data: LandData, dead = true) {
         0.1 * rand()
       const density = smooth((streak - 0.284) * 2.68)
       const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
-      if (rand() > 1.4 * vitality * density * density) continue
+      // Keep a low understorey between the colonies in damp woods. Retain
+      // open ground on the steppe and the same cut for snow and stone.
+      const between = 0.24 * woods * (1 - density)
+      if (rand() > vitality * (1.4 * density * density + between)) continue
       if (seeded(seed, east, south) < barren(data, east, south, read.cover(7))) continue
       const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * rand())
       list.push(
