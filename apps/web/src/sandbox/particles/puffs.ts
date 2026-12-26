@@ -139,6 +139,9 @@ void main(){
   // Fine dust sends most light onward, so it glows against the sun.
   float forward=.75+1.3*pow(max(0.,-vSun.z*.98),5.)*exp(-1.5*vState.z*d);
   vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.55+.45*deepIn)*(.7+.3*exp(-toward*3.2*min(1.5,vState.z)));
+  // Snow absorbs next to nothing: light bounces on inside the cloud until it is
+  // as pale as the snow below.
+  light+=skyLight*.7*pow(vTone.rgb,vec3(4.));
   vec3 gap=flameAt-vCentre;
   light+=flameLight/(dot(gap,gap)+vSize*vSize*.6)*.3183*(.35+.65*exp(-d*vState.z));
   vec3 seen=vTone.rgb*light*(.72+.56*grain);
