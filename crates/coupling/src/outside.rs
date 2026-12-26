@@ -39,6 +39,7 @@ struct Craft {
     orientation: Rotation,
     spin: Vec3,
     radius_m: f32,
+    design: u64,
     beacon_w: f64,
     frame: u16,
     grounded: bool,
@@ -67,6 +68,7 @@ impl<W: Wear> Space<W> {
                 orientation: rig.orientation,
                 spin: rig.spin,
                 radius_m: self.radius_m(id).unwrap_or_default() as f32,
+                design: rig.hardware,
                 beacon_w: ship.beacon_w,
                 frame: u16::try_from(frame).map_err(|_| "too many frames")?,
                 grounded: self.is_grounded(id),
@@ -325,6 +327,7 @@ impl Region<'_> {
                 orientation: pose.orientation,
                 spin: pose.spin,
                 radius_m: craft.radius_m.into(),
+                design: craft.design,
             };
             seen.insert(craft.id, craft_seen);
         }

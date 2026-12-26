@@ -61,6 +61,8 @@ message Measurement {
   repeated sint32 spin_e5 = 10;
   // No part of the ship is farther than this from its position.
   float radius_m = 11;
+  // Which design the ship was built from, as in Piece. Zero if this world does not say.
+  uint64 design = 12;
 }
 message ServiceLink {
   uint64 subject = 1;
@@ -79,6 +81,8 @@ message Engineering {
   optional int64 last_contact_us = 8;
   repeated double skin_k = 9;
   repeated double core_k = 10;
+  // Which design the ship was built from, as in Piece.
+  uint64 design = 11;
 }
 message HitMark {
   uint32 part = 1;

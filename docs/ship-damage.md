@@ -51,6 +51,29 @@ Handles and seeds come from the motion of the piece at its start. They are the s
 
 When a ship changes to [another region](design/regions.md), its damage and the wrecks near it go with it, and pilots in other regions see it too.
 
+## Use the ready-made drawing
+
+`apps/web/src/fleet` draws all of this with Babylon.js. Give `FleetView` the scene and the look of your designs, `take` every frame that arrives, and `draw` as often as the screen needs it:
+
+```ts
+const fleet = new FleetView(scene, designs)
+fleet.take(project(cut), cut.frame.atUs) // for every frame, in order
+fleet.draw(atUs, origin) // origin: the place that the scene has at its zero
+```
+
+- **What it shows.** Paint chips and dents come first, then soot around a hit, then holes with the frame of the part behind them. Fresh hits and torn edges glow for a few seconds. Parts that broke off are missing, wrecks drift as pieces of the same hull, and debris becomes fragments and sparks.
+- **Any shape.** `Design` holds the skin as triangles, the part that each stretch of skin belongs to, and a box for each part. Nothing else about a ship is assumed. The messages name a ship's design by number (`Measurement.design`, `Engineering.design`), but don't describe it, so the client has to have the look already.
+- **Cost.** All ships and pieces of one design are one draw call, up to 256 of them. Damage changes one row of a texture and never the mesh.
+
+See it with a recorded fight between a winged craft, a launch vehicle and a freighter:
+
+```sh
+cargo run --locked --release -p gravity-universe --features physical --example skirmish -- /tmp/fight
+node apps/web/scripts/fleet.mjs /tmp/fight   # pictures in apps/web/artifacts/fleet
+```
+
+The *Fleet pictures* workflow does the same on GitHub.
+
 ## Use it in your own world
 
 `Physical::with_damage()` turns a world into a `Damaged` one, and `damage().ship(id)` returns the record of a harmed ship. The events are the same as before, with three more: `ENGINE_LOST` when the last of the thrust is gone, `PARTS_LOST` when parts break off, and `BROKEN_UP` when the ship is lost by that.
