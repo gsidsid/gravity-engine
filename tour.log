@@ -1,0 +1,15 @@
+meadow&globe=1&at=-0.1523,-168.2168 ready after 27.2 s
+meadow&globe=1&at=-0.1523,-168.2168 has no light map
+plants-dry-0-eye median 165.2 ms, best 158.4 ms, load 26
+plants-dry-0-floor median 133.3 ms, best 126.9 ms, load 22
+plants-dry-0-high median 131.0 ms, best 125.7 ms, load 22
+meadow&globe=1&at=35.5461,67.8605 ready after 13.3 s
+meadow&globe=1&at=35.5461,67.8605 has no light map
+plants-dry-1-eye median 81.2 ms, best 78.3 ms, load 20
+plants-dry-1-floor median 107.7 ms, best 104.9 ms, load 19
+plants-dry-1-high median 94.6 ms, best 87.6 ms, load 18
+meadow&globe=1&at=19.8007,143.6569 ready after 16.0 s
+meadow&globe=1&at=19.8007,143.6569 has no light map
+plants-dry-2-eye median 139.7 ms, best 135.7 ms, load 27
+plants-dry-2-floor median 106.4 ms, best 101.5 ms, load 24
+plants-dry-2-high median 146.2 ms, best 142.8 ms, load 23
