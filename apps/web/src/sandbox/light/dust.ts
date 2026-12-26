@@ -15,6 +15,11 @@ export type DustyAir = {
   /** Share of the ground under the craft that is loose and dry, on a world that
    * says what its soil is. */
   bare?: number
+  /** The same for snow that stays. */
+  lying?: number
+  /** Loss per km in the fog at the ground, and the height over which it thins. */
+  fog_per_km: number
+  fog_m: number
   /** Height of the ground near the craft, in the picture. */
   foot: number
   /** How far the wind has blown, east and south, in the axes of the picture. */
@@ -35,6 +40,8 @@ export type Soils = {
 
 export const clearAir = (): DustyAir => ({
   loss_per_km: 0,
+  fog_per_km: 0,
+  fog_m: 50,
   tone: toneOf(0.5, 0.63),
   foot: 0,
   run: [0, 0],
@@ -56,9 +63,13 @@ const most = 3.912 / 0.35
 export function lossOf(dust_kg_m3: number, above_m: number) {
   return Math.min(most, shadow_m2_kg * 1000 * dust_kg_m3 * Math.exp(Math.min(6, Math.max(0, above_m) / dustDepth)))
 }
-/** Sight in km without the dust, which is drawn on its own. */
-export function sightWithout(sight_km: number, dust_kg_m3: number) {
-  const other = 3.912 / sight_km - shadow_m2_kg * 1000 * dust_kg_m3
+/** Loss per km in fog, as `observe` in the simulation has it. */
+export function fogOf({ fog = 0, fog_top_m = 0 }: { fog?: number; fog_top_m?: number }, above_m: number) {
+  return 28 * fog * fog * Math.exp((-2 * Math.max(0, above_m)) / Math.max(1, fog_top_m))
+}
+/** Sight in km without dust and fog, which are drawn on their own. */
+export function sightWithout(sight_km: number, dust_kg_m3: number, fog_per_km = 0) {
+  const other = 3.912 / sight_km - shadow_m2_kg * 1000 * dust_kg_m3 - fog_per_km
   return 3.912 / Math.max(3.912 / 80, other)
 }
 
@@ -82,7 +93,10 @@ function soilOf(into: DustyAir, soils: Soils, at: readonly [number, number]) {
   for (const [i, [x, z]] of around.entries()) {
     soils.go(at[0] + x, at[1] + z)
     const bare = clamp(soils.sand() + soils.pan() + 0.5 * soils.cover(5))
-    if (!i) into.bare = bare
+    if (!i) {
+      into.bare = bare
+      into.lying = clamp(soils.cover(6))
+    }
     // Bare ground gives the dust. Where there is none, any soil will do.
     const share = bare + 0.01
     iron += share * soils.iron()
@@ -144,7 +158,7 @@ export function whirlsNear(east: number, south: number, seconds: number, air: We
 export function stir(
   into: DustyAir,
   { air, at, above_m, seconds, sunHeight, cloud, run, floor, thrust, soils }: {
-    air: Weather & { dust_kg_m3?: number }
+    air: Weather & { dust_kg_m3?: number; fog?: number; fog_top_m?: number }
     at: readonly [number, number]
     above_m: number
     seconds: number
@@ -160,11 +174,13 @@ export function stir(
 ) {
   const loss = lossOf(air.dust_kg_m3 ?? 0, above_m)
   into.loss_per_km = loss < 0.002 ? 0 : loss
-  into.bare = undefined
+  into.bare = into.lying = undefined
+  into.fog_per_km = fogOf(air, 0)
+  into.fog_m = Math.max(10, (air.fog_top_m ?? 0) / 2)
   if (soils) soilOf(into, soils, at)
   else into.tone = toneOf(0.5, 0.63)
   into.foot = floor(at[0], at[1])
-  if (!Number.isFinite(into.foot)) into.loss_per_km = 0
+  if (!Number.isFinite(into.foot)) into.loss_per_km = into.fog_per_km = 0
   into.run = [run[0] - at[0], run[2] - at[1]]
   into.whirls.fill(0)
   into.turns.fill(0)

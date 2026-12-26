@@ -1,15 +1,12 @@
 //! Fine dust that hangs over dry ground in fair weather. Storms add their own.
 use super::{Planet, Surface, fade};
 use gravity_spatial::Vec3;
-use std::{collections::HashMap, sync::Mutex};
 
 /// Dust from a place spreads over the land around it, so the air knows the
 /// ground only in steps of this many metres.
 const REGION_M: f64 = 5000.;
 /// The ground of a region is read as a view with samples this far apart.
 const COARSE_M: f64 = 600.;
-/// Regions to keep. A flight crosses a new one every few seconds at most.
-const MOST: usize = 4096;
 
 /// Wind ten metres up that sets loose sand in motion, m/s.
 const STARTS_M_S: f64 = 6.5;
@@ -48,18 +45,6 @@ pub fn depth_m(mixing_height_m: f64) -> f64 {
     (0.2 * mixing_height_m).clamp(150., 1200.)
 }
 
-/// Shares of loose sand and dried clay by region. They depend only on the
-/// place, so keeping them never changes a result.
-#[derive(Default)]
-pub(super) struct Loose(Mutex<HashMap<[i64; 3], [f64; 2]>>);
-
-/// A copy starts without any.
-impl Clone for Loose {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
 /// Loose sand and dried clay on a piece of ground, both without its water.
 fn of(ground: &Surface) -> [f64; 2] {
     let dry = 1. - fade((ground.moisture - 0.08) / 0.3);
@@ -73,6 +58,10 @@ fn of(ground: &Surface) -> [f64; 2] {
 }
 
 impl Planet {
+    /// The same on one spot, as a view from far away has it.
+    pub(super) fn loose_on(&self, up: Vec3) -> [f64; 2] {
+        of(&self.kept.lend(|memo| self.sample(up, COARSE_M, memo)))
+    }
     /// Shares of loose sand and dried clay in the land around a place.
     pub(super) fn loose_at(&self, direction: Vec3) -> Result<[f64; 2], String> {
         let p = direction * (self.spec.radius_m / REGION_M);
@@ -88,21 +77,10 @@ impl Planet {
                 continue;
             }
             let key: [i64; 3] = std::array::from_fn(|i| low[i] as i64 + i64::from(far[i]));
-            let kept = self.loose.0.lock().ok().and_then(|m| m.get(&key).copied());
-            let ground = match kept {
-                Some(v) => v,
-                None => {
-                    let up = Vec3::new(key[0] as f64, key[1] as f64, key[2] as f64).normalize();
-                    let v = of(&self.kept.lend(|memo| self.sample(up, COARSE_M, memo)));
-                    if let Ok(mut all) = self.loose.0.lock() {
-                        if all.len() >= MOST {
-                            all.clear();
-                        }
-                        all.insert(key, v);
-                    }
-                    v
-                }
-            };
+            let ground = self.loose.at(key, || {
+                let up = Vec3::new(key[0] as f64, key[1] as f64, key[2] as f64).normalize();
+                self.loose_on(up)
+            });
             for (o, v) in out.iter_mut().zip(ground) {
                 *o += share * v;
             }
