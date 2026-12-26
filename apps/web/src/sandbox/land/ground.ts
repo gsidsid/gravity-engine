@@ -276,7 +276,7 @@ void main(){
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
-    float clear_=mix(mix(.85,.22,smoothstep(15.,120.,range)),1.,smoothstep(.04,.42,dot(n,v)));
+    float clear_=mix(mix(mix(.85,.22,smoothstep(15.,120.,range)),.7,smoothstep(200.,700.,range)),1.,smoothstep(.04,.42,dot(n,v)));
     face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
     level*=mix(1.,clear_,bare);
   }
@@ -307,7 +307,7 @@ void main(){
   stone*=.86+.28*broad.w;
 
   // Loose stones run down the slope in bands, coarse beside fine.
-  float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
+  float runs=scree>0.?mix(.5,runsAt(p,n,ddx,ddy),1.-.75*smoothstep(200.,800.,range)):.5;
   // Between the stones that are drawn one by one lies broken rock.
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
