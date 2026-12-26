@@ -540,6 +540,186 @@ test('a sequence of small camera steps eventually invalidates a static selection
   assert.equal(f.unchanged(planes), false)
 })
 
+async function understory(t, options) {
+  const { Buffer } = await import('@babylonjs/core/Buffers/buffer.js')
+  const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
+  const { engine, camera, scene, begin, end, uploads, bindings, calls } = captureEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  scene.useRightHandedSystem = true
+  camera.getViewMatrix = () => scene.getViewMatrix()
+  const mesh = new Mesh('Understory', scene)
+  mesh.material = new StandardMaterial('Understory', scene)
+  const program = {}
+  mesh.material.getEffect = () => program
+  mesh.metadata = { skipRadiance: true }
+  mesh.isPickable = false
+  mesh.setVerticesData(
+    'position',
+    [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0, -0.5, 0, 1, 0.5, 0, 1, 0.5, 1, 1, -0.5, 1, 1],
+  )
+  mesh.setIndices([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
+  const sub = mesh.subMeshes[0]
+  const visibility = installVisibility(scene, camera, options)
+  let buffer
+  function plant(records) {
+    buffer?.dispose()
+    buffer = new Buffer(engine, records, false, 8, false, true)
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('origin', 0, 4, 8, true))
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('detail', 4, 4, 8, true))
+    mesh.forcedInstanceCount = records.length / 8
+    mesh.computeWorldMatrix(true)
+  }
+  function draw(
+    view = Matrix.Identity(),
+    lens = Matrix.PerspectiveFovRH(Math.PI / 2, 1, 0.2, 52000),
+    pass = 'main',
+  ) {
+    const count = mesh.forcedInstanceCount,
+      source = mesh.getVertexBuffer('origin').getData()
+    const before = bindings.length
+    camera.globalPosition.copyFrom(view.clone().invert().getTranslation())
+    engine.currentRenderPassId = camera.renderPassId
+    if (pass !== 'shadow') begin()
+    if (pass === 'probe') engine.currentRenderPassId++
+    // The final projection only becomes available after the draw phase begins.
+    scene.setTransformMatrix(view, lens)
+    mesh._draw(sub, 0)
+    if (pass !== 'shadow') end()
+    assert.equal(mesh.forcedInstanceCount, count)
+    assert.equal(sub.indexCount, 12)
+    assert.equal(mesh.getVertexBuffer('origin').getData(), source)
+    const [, , indices, n] = calls.at(-1)
+    const output = bindings.length > before ? uploads.at(-1) : source
+    if (indices) assert.equal(n * 8, output.length)
+    return indices ? output : []
+  }
+  t.after(() => {
+    visibility.dispose()
+    buffer?.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  return { mesh, engine, plant, draw, uploads, scene }
+}
+
+test('understory keeps wind margins, reuses unchanged pages and restores independent passes', async (t) => {
+  const { mesh, engine, plant, draw, uploads, scene } = await understory(t)
+  const block = (x, z, n = 240) =>
+    Array.from({ length: n }, (_, i) => [x, 5000 - i, z, 0.72, i, 0, i / n, 8]).flat()
+  const front = block(0, -174),
+    back = block(0, 120),
+    edge = block(105, -100, 245)
+  const data = new Float32Array([
+    ...front,
+    ...back,
+    ...block(0, -220),
+    ...block(122, -24),
+    ...block(-122, -24),
+    ...edge,
+  ])
+  plant(data)
+  const expected = new Float32Array([...front, ...edge])
+  assert.deepEqual(draw(), expected)
+  assert.deepEqual(draw(Matrix.Translation(0, 0, 0.1)), expected)
+  assert.equal(uploads.length, 1)
+  for (const pass of ['shadow', 'probe']) assert.equal(draw(undefined, undefined, pass), data)
+  scene._mirroredCameraPosition = Vector3.Zero()
+  assert.equal(draw(), data)
+  scene._mirroredCameraPosition = null
+  mesh.scaling.x = -1
+  mesh.computeWorldMatrix(true)
+  assert.equal(draw(), data)
+  mesh.scaling.x = 1
+  mesh.computeWorldMatrix(true)
+  assert.deepEqual(draw(Matrix.RotationY(Math.PI)), new Float32Array(back))
+  assert.equal(draw(Matrix.Translation(0, 0, -500)).length, 0)
+  assert.equal(draw(undefined, undefined, 'shadow'), data)
+  assert.deepEqual(draw(), expected)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  const old = uploads.length
+  assert.deepEqual(draw(), expected)
+  assert.equal(uploads.length, old + 1)
+  const next = data.slice()
+  next[4] = 0.75
+  plant(next)
+  assert.equal(draw()[4], 0.75)
+  assert.equal(draw(undefined, undefined, 'shadow'), next)
+})
+
+test('understory tracks cumulative travel even looking straight down and leaves other renderers alone', async (t) => {
+  const data = new Float32Array(8 * 1440)
+  for (let j = 0; j < data.length; j += 8) data.set([0, 0, -192, 0.34, 0, 0, 0.5, 5], j)
+  const { plant, draw, uploads } = await understory(t)
+  plant(data)
+  const down = (z) => Matrix.LookAtRH(new Vector3(0, 3, z), new Vector3(0, 0, z), new Vector3(0, 0, 1))
+  assert.equal(draw(down(0)).length, 0)
+  for (let i = 1; i < 20; i++) draw(down(-i))
+  assert.equal(draw(down(-20)), data)
+  assert.equal(uploads.length, 0)
+  const custom = await understory(t, { order: false, ground: false })
+  custom.plant(data)
+  assert.equal(custom.draw(down(0)), data)
+})
+
+test('jittered, rolled and rebased views retain every understory card that can reach the screen at any height', async (t) => {
+  const { mesh, plant, draw } = await understory(t)
+  const data = new Float32Array(96 * 24 * 8)
+  for (let k = 0; k < data.length; k += 8) {
+    const i = k / 8,
+      a = (Math.floor(i / 24) * Math.PI) / 48
+    const r = 130 + (i % 24) / 4
+    data.set(
+      [
+        20120 + Math.cos(a) * r,
+        2000 * Math.sin(i),
+        -18926 + Math.sin(a) * r,
+        0.07 + (i % 24) * 0.029,
+        i,
+        0,
+        (i % 37) / 37,
+        i % 2 ? 5 : 9,
+      ],
+      k,
+    )
+  }
+  mesh.position.set(-20120, -1600, 18926)
+  plant(data)
+  // Independently intersect the Y intervals satisfying -w <= X,Y <= w.
+  function visible(m, x, z) {
+    let low = -Infinity,
+      high = Infinity
+    for (let j = 0; j < 2; j++)
+      for (const s of [-1, 1]) {
+        const a = m[7] + s * m[j + 4]
+        const b = (m[3] + s * m[j]) * x + (m[11] + s * m[j + 8]) * z + m[15] + s * m[j + 12]
+        if (a > 0) low = Math.max(low, -b / a)
+        else if (a < 0) high = Math.min(high, -b / a)
+        else if (b < 0) return false
+      }
+    return low <= high
+  }
+  for (let i = 0; i < 10; i++) {
+    const eye = new Vector3(1.2 * i, 15, 2 * i),
+      nose = new Vector3(-0.8, -0.18 * i, 0.6)
+    const view = Matrix.LookAtRH(eye, eye.add(nose), new Vector3(0.1, 1, -0.25))
+    const lens = Matrix.PerspectiveFovRH(0.75 - 0.02 * i, 1.75, 0.2, 52000)
+    lens.addAtIndex(8, 0.001 * (i % 2 ? 1 : -1))
+    lens.addAtIndex(9, -0.003)
+    const packed = draw(view, lens)
+    const ids = new Set()
+    for (let j = 0; j < packed.length; j += 8) ids.add(packed[j + 4])
+    assert.ok(ids.size && ids.size < data.length / 8)
+    const m = view.multiply(lens).m
+    for (let k = 0; k < data.length; k += 8) {
+      if (ids.has(k / 8)) continue
+      const r = 6 * data[k + 3]
+      for (const u of [-r, 0, r])
+        for (const v of [-r, 0, r])
+          assert.ok(!visible(m, data[k] + mesh.position.x + u, data[k + 2] + mesh.position.z + v))
+    }
+  }
+})
+
 async function terminal(t, poses, first = 0) {
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
   const { scene, camera, engine, calls, begin, end, bindings, released } = captureEngine()

@@ -8,6 +8,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { orderParts } from './islands'
 import { instanceBatch } from './instances'
 import { groundBatch } from './ground'
+import { understoryBatch } from './understory'
 import { faceBudget, facing } from './facing'
 import { cameraStream } from './stream'
 
@@ -104,6 +105,8 @@ function detail(mesh: Mesh) {
 }
 
 function prepare(mesh: Mesh, ground: boolean, budget?: ReturnType<typeof faceBudget>) {
+  if (mesh.name === 'Understory')
+    return ground && budget ? understoryBatch(mesh, budget.camera) : undefined
   if (
     mesh.name === 'Canopy' ||
     mesh.name === 'Talus' ||
