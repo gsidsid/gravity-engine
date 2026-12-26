@@ -33,7 +33,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);
+        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);gRough=mix(gRough,.55,rift.share);
   // Still water lies level. Thin ice covers it where the day stays below freezing.
   float still_=pond*(1.-snow),lid=1.-smoothstep(272.,274.,biome.z);
   gRough=mix(gRough,mix(.05,.2,lid),still_);
@@ -55,6 +55,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
   gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
   gTone=mix(gTone,iceTone,blue*open_);
+  gTone=mix(gTone,rift.tone,rift.share*open_);
   gTone=mix(gTone,mix(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal),mix(vec3(.2,.25,.28),vec3(.42,.49,.53),fine.z),lid),still_*open_);
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
@@ -80,12 +81,13 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   // Crowns are not in the traced scene. They hide most of the sky from the soil,
   // its light as well as its mirror image in wet ground.
   gAo*=1.-.55*sat(1.3*biome.w);
-  // Mud is dark, greasy and smooth, and hides the stones in it. A tussock is
-  // moss and sedge down to the water.
-  gTone=mix(gTone,mix(vec3(.026,.018,.011),vec3(.062,.045,.028),sat(.5+.6*fleck.x+.8*(mid.z-.5))),.9*mere.mud);
+  // Mud is dark and smooth, and hides the stones in it. It shines in the hollows
+  // only. A tussock is moss and sedge down to the water.
+  float mire=sat(mere.mud+mere.water);
+  gTone=mix(gTone,mix(vec3(.026,.018,.011),vec3(.066,.047,.028),sat(.5+.6*fleck.x+.8*(mid.z-.5))),.95*mire);
   gTone=mix(gTone,mix(vec3(.03,.045,.012),vec3(.095,.12,.03),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
-  gRough=mix(gRough,.46+.3*sat(.5+fleck.x),mere.mud);gRough=mix(gRough,.9,mere.mound);
-  gN=normalize(mix(gN,normalize(side.xyz),.6*mere.mud));
+  gRough=mix(gRough,mix(.47,.85,smoothstep(.3,.6,.5+.5*fleck.x+.6*(fine.z-.5))),mire);gRough=mix(gRough,.9,mere.mound);
+  gN=normalize(mix(gN,normalize(side.xyz),.6*mire));gAo*=1.-.35*mire*sat(1.3*biome.w);
   if(mere.water>.5){
     // Water is one surface, whatever the ground under it is like.
     gTone=mere.tone;gRough=mere.rough;gCrease=1.;
@@ -97,6 +99,9 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
       return;
     }
+    // Leaves are never a mirror, or their rims would show a bright sky that the
+    // trees over them hide.
+    gRough=max(gRough,.5);
   }
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],

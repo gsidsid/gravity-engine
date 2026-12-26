@@ -89,6 +89,7 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
 | Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
+| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 194 K. Narrow troughs wind around the pole, one canyon cuts in, and loose frost and dark sand lie around the ice |
 | Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
@@ -100,7 +101,7 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - Air under 1 Pa counts as none.
 - Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
 - Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
-- Not there yet: dry river valleys, beds of rock, polar caps, thick air and seas.
+- Not there yet: dry river valleys, beds of rock, thick air and seas.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm
@@ -108,10 +109,42 @@ cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.j
 
 draws the body and windows of 150, 20 and 3 km, and prints the definition.
 
+## Points of interest
+
+`Made::interests` surveys a finished body and proposes places as entries for the [list of places](design/places.md), with the kind `interest`. `interest::survey` does the same for any planet, the home planet too.
+
+| Purpose | Looks for |
+| --- | --- |
+| `spaceport` | Wide level ground near the equator |
+| `base` | Level ground with many kinds of ground in reach |
+| `industry` | Level ground beside something rare on that planet |
+| `city` | Mild, level land by water and growth, under air |
+| `sight` | The highest and lowest place, the greatest wall, the hearts of rare land |
+
+Each entry has a score, the height, the slope and what is in reach: water, ice, sand, sulfur, iron, basalt, fresh rock, growth. Ores are not known yet, so `finds` tells what the ground looks like from orbit. A new purpose is one more case in `crates/cosmos/src/interest.rs`.
+
+```sh
+cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
+```
+
+## Ice
+
+`planet/polar.rs` in `gravity-environment` turns warmth into ice: `pack` on the sea and `sheet` on land. The factory, the maps and the sea all ask these two, and none of them knows a latitude. The warmth comes from `Body::equator_k`, `pole_k` and `Seasons::warmth`, and those from star, distance, tilt and air. Closer to its star the Earth has less ice. A planet on its side has it around the equator.
+
+## The Moon in the game
+
+`worlds/moon.json` holds the size, the orbit and the ground of the Moon, as the factory makes them. The page draws it in the sky from that file: `aloft/orbit.ts` says where it is, `aloft/moon.ts` maps and lights it. After a change to the factory, write the file again:
+
+```sh
+cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
+```
+
+A ship cannot fly there yet, and the Moon does not pull on it.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
-- One star. No pairs of stars, no moons of moons, no drawing yet.
+- One star. No pairs of stars, no moons of moons. Only the Moon is drawn in the game.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
 - Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.

@@ -195,7 +195,9 @@ void main(){
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
-    vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
+    // The sea mirrors hills from far away however rough it is. A shorter ray
+    // would end in the sky and draw a line on the water where it does.
+    vec3 seen=sample_(from,r,rough<.2||kind==5?1600.:160.,rough*skyMips*.8,1.25,false,far);
     if(kind==5&&grounded>.5){
       vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x);
       // Where the walk leaves the picture, what hides the sky over the water still hides it.
