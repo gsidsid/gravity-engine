@@ -61,7 +61,8 @@ export type Environment={
   fog:number,fog_top_m:number,
   transport_m:[number,number,number]
 }
-export type Storm='rain'|'thunder'|'snow'|'dust'|'gale'
+/** Name of a row in the engine's table of storms, such as `rain`. */
+export type Storm=string
 const flight=(title:string,theme:Theme,port=false,vertical=false)=>({
  title,theme,port,pod:'survey',alt:3200,e:0,rate:1,aim:vertical||theme==='ocean'?'radial-out':'prograde'
 } as const)

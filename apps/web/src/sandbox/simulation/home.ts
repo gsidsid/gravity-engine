@@ -8,5 +8,6 @@ import type {Place,Theme} from './worlds.ts'
 export const homeSeed:number=home.seed
 /** A spaceport. Its layout names the files it is built from. */
 export type Port={id:string,name:string,layout:Theme,seed:number,place:Place}
-export const ports:readonly Port[]=home.places.filter(p=>p.kind==='spaceport').map(({id,name,at,data})=>
- ({id,name,layout:data.layout as Theme,seed:data.seed,place:at.map(v=>Math.round(v*1e6)) as Place}))
+type Entry={id:string,kind:string,name:string,at:number[],data?:{layout:string,seed:number}}
+export const ports:readonly Port[]=(home.places as Entry[]).flatMap(({id,kind,name,at,data})=>
+ kind==='spaceport'&&data?[{id,name,layout:data.layout as Theme,seed:data.seed,place:at.map(v=>Math.round(v*1e6)) as Place}]:[])

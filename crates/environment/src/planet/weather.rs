@@ -412,7 +412,7 @@ impl Planet {
         let cloud_base_m = body.base_m;
         let cloud_kind = if cloud < 0.05 {
             Cloud::Clear
-        } else if storm == Some(Kind::Thunder) {
+        } else if storm.is_some_and(|k| d.weather.as_ref().is_some_and(|w| w.flashes(k))) {
             Cloud::Storm
         } else if d.globe.map_or(humidity > 0.7, |_| regime.convection < 0.35) {
             Cloud::Stratus

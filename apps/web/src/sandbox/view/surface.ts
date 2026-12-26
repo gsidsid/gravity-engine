@@ -393,15 +393,17 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
      base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind,
-     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus},
+     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus,
+       rolls:a.rolls,anvil:a.anvil,veil:a.veil,wave:a.wave,middle:a.middle},
      ...world.globe&&a?localAir(a):{}
    }
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
    // and atmospheric scattering consume the same conditions.
    let temperature=a?.temperature_k??293
-   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number,sky?:Partial<PlanetWeather>}}).__weather:undefined
    if(staged){
+     Object.assign(weather,staged.sky)
      const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
      const falls=rain+snow
      if(falls>0){

@@ -9,10 +9,10 @@ publish = false
 noise="0.9"
 nalgebra.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 gravity-spatial = {path = "../spatial"}
 gravity-dynamics = {path = "../dynamics"}
 gravity-contact = {path = "../contact"}
-serde_json.workspace = true
 
 [dev-dependencies]
 bincode.workspace = true

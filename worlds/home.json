@@ -30,6 +30,30 @@
       "climate": { "kelvin": 301, "moist": 0.14 },
       "light": { "strength": 0.9, "colour": [1, 0.72, 0.45], "width_m": 9000 },
       "data": { "layout": "badlands", "seed": 39 }
+    },
+    {
+      "id": "range-04-east",
+      "kind": "land",
+      "name": "Range 04, eastern wall",
+      "at": [47.3657, 79.73],
+      "area": { "half_m": [5500, 20000], "edge_m": 6000 },
+      "ground": { "mountain": { "height": 0.85 } }
+    },
+    {
+      "id": "range-04-north",
+      "kind": "land",
+      "name": "Range 04, northern foothills",
+      "at": [48.45, 77.6],
+      "area": { "half_m": [14000, 5500], "edge_m": 6000 },
+      "ground": { "mountain": { "height": 0.5 } }
+    },
+    {
+      "id": "copper-crater",
+      "kind": "land",
+      "name": "Verdigris Crater",
+      "at": [23.45, -131.0],
+      "area": { "round_m": 1500, "edge_m": 2400 },
+      "ground": { "crater": { "depth_m": 330, "rim_m": 80 } }
     }
   ]
 }

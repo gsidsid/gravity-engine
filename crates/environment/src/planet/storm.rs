@@ -7,23 +7,14 @@
 //! biome under its centre at birth decides which kind, how often and how
 //! severe. It grows from nothing and fades to nothing, so no value jumps when
 //! one storm replaces another.
-use super::{Biome, Chart, FINE_M, Planet, fade, noise, rotate, weather::rotate_x};
+use super::{
+    Biome, Blows, Chart, FINE_M, Kind, Planet, StormKind, fade, kinds, noise, rotate,
+    weather::rotate_x,
+};
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, f64::consts::TAU};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Rain,
-    /// Heavy rain, strong turbulence, lightning and a downburst at the centre.
-    Thunder,
-    Snow,
-    Dust,
-    /// Strong wind without rain or dust.
-    Gale,
-}
+use std::{collections::BTreeMap, f64::consts::TAU, sync::Arc};
 
 /// One kind of storm that a biome allows.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -66,6 +57,9 @@ pub struct Systems {
     pub biomes: BTreeMap<Biome, Vec<Chance>>,
     #[serde(default)]
     pub placed: Vec<Placed>,
+    /// Every kind of storm that this planet knows.
+    #[serde(default = "kinds::usual")]
+    pub kinds: Vec<StormKind>,
 }
 
 /// A storm at one instant. Directions are in the rotating body frame.
@@ -87,6 +81,9 @@ pub struct Storm {
     pub velocity_m_s: [f64; 3],
     pub from_us: i64,
     pub until_us: i64,
+    /// Its place in `Systems::kinds`.
+    #[serde(skip)]
+    row: usize,
     #[serde(skip)]
     turn: f64,
     #[serde(skip)]
@@ -136,89 +133,70 @@ fn spot(origin: Vec3) -> [u64; 3] {
 }
 
 /// The kinds of storm that a climate allows at one place and time.
-pub(super) type Odds = [Chance; 4];
-
-struct Traits {
-    wind: f64,
-    turbulence: f64,
-    showers: f64,
-    snow: f64,
-    dust: f64,
-    cloud: f64,
-    /// Top as a fraction of the mixing height.
-    top: f64,
-}
-
-impl Kind {
-    /// Values at severity one.
-    fn traits(self) -> Traits {
-        let row = |[wind, turbulence, showers, snow, dust, cloud, top]: [f64; 7]| Traits {
-            wind,
-            turbulence,
-            showers,
-            snow,
-            dust,
-            cloud,
-            top,
-        };
-        row(match self {
-            Kind::Rain => [16., 3., 60., 0., 0., 1., 0.75],
-            Kind::Thunder => [26., 9., 120., 0., 0., 1., 1.],
-            Kind::Snow => [22., 4., 0., 8., 0., 0.95, 0.6],
-            Kind::Dust => [30., 6., 0., 0., 3e-4, 0.3, 0.35],
-            Kind::Gale => [36., 7., 0., 0., 0., 0.4, 0.8],
-        })
-    }
-}
+pub(super) type Odds = Arc<[Chance]>;
 
 impl Systems {
     /// Weather for an Earth-like planet. Change the table for other worlds.
     pub fn temperate(spacing_m: f64) -> Self {
         use Biome::*;
-        use Kind::*;
         type Row = (Biome, &'static [(Kind, f64, f64, f64)]);
         let table: [Row; 10] = [
             (
                 Ocean,
                 &[
-                    (Rain, 0.25, 0.1, 0.8),
-                    (Thunder, 0.08, 0.3, 1.),
-                    (Gale, 0.12, 0.2, 1.),
+                    (Kind::Rain, 0.25, 0.1, 0.8),
+                    (Kind::Thunder, 0.08, 0.3, 1.),
+                    (Kind::Gale, 0.12, 0.2, 1.),
                 ],
             ),
             (
                 Coast,
                 &[
-                    (Rain, 0.25, 0.1, 0.8),
-                    (Thunder, 0.05, 0.3, 0.9),
-                    (Gale, 0.1, 0.2, 0.9),
+                    (Kind::Rain, 0.25, 0.1, 0.8),
+                    (Kind::Thunder, 0.05, 0.3, 0.9),
+                    (Kind::Gale, 0.1, 0.2, 0.9),
                 ],
             ),
-            (SeaIce, &[(Snow, 0.3, 0.1, 0.9), (Gale, 0.15, 0.2, 1.)]),
-            (Dune, &[(Dust, 0.35, 0.1, 1.), (Gale, 0.1, 0.1, 0.7)]),
+            (
+                SeaIce,
+                &[(Kind::Snow, 0.3, 0.1, 0.9), (Kind::Gale, 0.15, 0.2, 1.)],
+            ),
+            (
+                Dune,
+                &[(Kind::Dust, 0.35, 0.1, 1.), (Kind::Gale, 0.1, 0.1, 0.7)],
+            ),
             (
                 Steppe,
                 &[
-                    (Rain, 0.15, 0.1, 0.6),
-                    (Dust, 0.12, 0.1, 0.7),
-                    (Thunder, 0.1, 0.3, 1.),
+                    (Kind::Rain, 0.15, 0.1, 0.6),
+                    (Kind::Dust, 0.12, 0.1, 0.7),
+                    (Kind::Thunder, 0.1, 0.3, 1.),
                 ],
             ),
             (
                 Woodland,
-                &[(Rain, 0.3, 0.1, 0.8), (Thunder, 0.06, 0.2, 0.8)],
+                &[(Kind::Rain, 0.3, 0.1, 0.8), (Kind::Thunder, 0.06, 0.2, 0.8)],
             ),
-            (Rainforest, &[(Rain, 0.4, 0.2, 1.), (Thunder, 0.2, 0.3, 1.)]),
-            (Tundra, &[(Snow, 0.3, 0.1, 0.8), (Gale, 0.12, 0.2, 0.9)]),
+            (
+                Rainforest,
+                &[(Kind::Rain, 0.4, 0.2, 1.), (Kind::Thunder, 0.2, 0.3, 1.)],
+            ),
+            (
+                Tundra,
+                &[(Kind::Snow, 0.3, 0.1, 0.8), (Kind::Gale, 0.12, 0.2, 0.9)],
+            ),
             (
                 Alpine,
                 &[
-                    (Snow, 0.3, 0.1, 1.),
-                    (Gale, 0.15, 0.2, 1.),
-                    (Thunder, 0.05, 0.2, 0.8),
+                    (Kind::Snow, 0.3, 0.1, 1.),
+                    (Kind::Gale, 0.15, 0.2, 1.),
+                    (Kind::Thunder, 0.05, 0.2, 0.8),
                 ],
             ),
-            (Glacier, &[(Snow, 0.35, 0.2, 1.), (Gale, 0.2, 0.2, 1.)]),
+            (
+                Glacier,
+                &[(Kind::Snow, 0.35, 0.2, 1.), (Kind::Gale, 0.2, 0.2, 1.)],
+            ),
         ];
         Self {
             spacing_m,
@@ -236,7 +214,15 @@ impl Systems {
                 })
                 .collect(),
             placed: vec![],
+            kinds: kinds::usual(),
         }
+    }
+
+    pub(super) fn flashes(&self, kind: Kind) -> bool {
+        self.row(kind).is_some_and(|i| self.kinds[i].lightning > 0.)
+    }
+    fn row(&self, kind: Kind) -> Option<usize> {
+        self.kinds.iter().position(|k| k.name == kind)
     }
 
     pub(super) fn validate(&self, radius_m: f64) -> Result<(), String> {
@@ -247,6 +233,13 @@ impl Systems {
             || self.placed.len() > 64
         {
             return Err("invalid storm spacing, lifetime, gust length or count".into());
+        }
+        kinds::validate(&self.kinds)?;
+        let named = self.biomes.values().flatten().map(|c| c.kind);
+        for kind in named.chain(self.placed.iter().map(|p| p.kind)) {
+            if self.row(kind).is_none() {
+                return Err(format!("unknown kind of storm: {kind:?}"));
+            }
         }
         let range = |[low, high]: [f64; 2]| (0. ..=1.).contains(&low) && (low..=1.).contains(&high);
         for (biome, list) in &self.biomes {
@@ -353,7 +346,8 @@ impl Planet {
             }
             let age = (t - p.from_us) as f64 / (p.until_us - p.from_us) as f64;
             let id = stir(u64::from(d.climate.seed) ^ 0x706c_6163_6564, i as u64) >> 11;
-            let storm = self.describe(id, p.kind, p.severity, age, center, start.z, p.radius_m);
+            let Some(row) = w.row(p.kind) else { continue };
+            let storm = self.describe(w, id, row, p.severity, age, center, start.z, p.radius_m);
             visit(
                 Storm {
                     velocity_m_s: [east, 0., -north],
@@ -436,7 +430,8 @@ impl Planet {
                     let severity = low + (high - low) * draw(id, 5).powi(2);
                     let age = gone as f64 / life as f64;
                     let now = self.settle(center, t);
-                    let storm = self.describe(id, c.kind, severity, age, now, origin.z, extent);
+                    let Some(row) = w.row(c.kind) else { continue };
+                    let storm = self.describe(w, id, row, severity, age, now, origin.z, extent);
                     let [east, north] = self.prevailing(now, t);
                     visit(
                         Storm {
@@ -467,24 +462,27 @@ impl Planet {
     #[allow(clippy::too_many_arguments)]
     fn describe(
         &self,
+        w: &Systems,
         id: u64,
-        kind: Kind,
+        row: usize,
         severity: f64,
         age: f64,
         center: Vec3,
         latitude: f64,
         radius_m: f64,
     ) -> Storm {
+        let kind = &w.kinds[row];
         let spin = self.spec.spin_rad_s * latitude;
         Storm {
             id,
-            kind,
+            kind: kind.name,
             severity,
             strength: envelope(age),
             age,
             direction: center.into(),
             radius_m,
-            top_m: kind.traits().top * self.spec.climate.mixing_height_m,
+            row,
+            top_m: kind.top * self.spec.climate.mixing_height_m,
             velocity_m_s: [0.; 3],
             from_us: 0,
             until_us: 0,
@@ -509,6 +507,9 @@ impl Planet {
         until_us: i64,
     ) -> Result<Vec<Strike>, String> {
         const SLOT: i64 = 500_000;
+        let Some(kinds) = self.spec.weather.as_ref().map(|w| &w.kinds) else {
+            return Ok(vec![]);
+        };
         if until_us
             .checked_sub(from_us)
             .is_none_or(|d| !(0..=60_000_000).contains(&d))
@@ -524,7 +525,8 @@ impl Planet {
                 let key = stir(s.id ^ 0x006c_6967_6874, slot as u64);
                 let force = s.severity * s.strength;
                 // At most one strike each half second, and none in weak cells.
-                if s.kind != Kind::Thunder || draw(key, 0) >= 0.45 * fade((force - 0.1) / 0.7) {
+                let often = kinds[s.row].lightning;
+                if draw(key, 0) >= 0.45 * often * fade((force - 0.1) / 0.7) {
                     continue;
                 }
                 let at_us = start + (draw(key, 1) * SLOT as f64) as i64;
@@ -560,6 +562,9 @@ impl Planet {
     ) -> Mix {
         let mut m = Mix::default();
         let (mut clear, mut shake, mut worst, mut parts) = (1., 0., 0., 0.);
+        let Some(kinds) = self.spec.weather.as_ref().map(|w| &w.kinds) else {
+            return m;
+        };
         let ring = if self.spec.globe.is_some() {
             RING_M
         } else {
@@ -572,8 +577,8 @@ impl Planet {
                 let inner = 0.4 * s.radius_m;
                 let near = 1. - fade((away - inner) / (s.radius_m + ring - inner));
                 let shroud = near * s.strength * depth * fade(4. * s.severity);
-                m.cloud = m.cloud.max(s.kind.traits().cloud * shroud);
-                if matches!(s.kind, Kind::Rain | Kind::Snow | Kind::Thunder) {
+                m.cloud = m.cloud.max(kinds[s.row].cloud * shroud);
+                if kinds[s.row].wet() {
                     m.shroud = m.shroud.max(shroud);
                     let part = shroud.powi(4);
                     parts += part;
@@ -582,7 +587,7 @@ impl Planet {
             }
             let x = away / s.radius_m;
             let bump = (1. - x * x).max(0.).powi(2);
-            let k = s.kind.traits();
+            let k = &kinds[s.row];
             let force = s.severity * s.strength;
             let level = force * bump * depth;
             if level <= 0. {
@@ -591,23 +596,21 @@ impl Planet {
             // Offset of this point from the centre, east and south.
             let gap = (body.up - Vec3::from(s.direction)) * self.spec.radius_m;
             let (e, z) = (gap.dot(&body.east), gap.dot(&body.south));
-            match s.kind {
-                Kind::Rain | Kind::Snow => {
+            match k.blows {
+                Blows::Round => {
                     // The peak of 3.494 x (1 - x^2)^2 is one.
-                    let v = k.wind * force * depth * 3.4939 * bump * s.turn / s.radius_m;
+                    let v = k.wind_m_s * force * depth * 3.4939 * bump * s.turn / s.radius_m;
                     m.wind[0] += v * z;
                     m.wind[2] -= v * e;
                 }
-                Kind::Dust | Kind::Gale => {
+                Blows::Along => {
                     let [east, south] = along.unwrap_or([s.heading.cos(), s.heading.sin()]);
-                    m.wind[0] += k.wind * level * east;
-                    m.wind[2] += k.wind * level * south;
+                    m.wind[0] += k.wind_m_s * level * east;
+                    m.wind[2] += k.wind_m_s * level * south;
                 }
-                Kind::Thunder => {
-                    // Its ice spreads wider than its rain.
-                    m.tower = m.tower.max(force * depth * fade(bump * 6.));
+                Blows::Down => {
                     let core = (0.3 * s.radius_m).min(2500.);
-                    let [out, up] = downburst(e.hypot(z), height, core, k.wind * force);
+                    let [out, up] = downburst(e.hypot(z), height, core, k.wind_m_s * force);
                     let r = e.hypot(z).max(1e-6);
                     let hold = bump * depth;
                     m.burst[0] += out * hold * e / r;
@@ -615,10 +618,14 @@ impl Planet {
                     m.burst[2] += out * hold * z / r;
                 }
             }
-            m.showers_mm_h += k.showers * level * level;
-            m.snow_mm_h += k.snow * level.powf(1.5);
-            m.dust_kg_m3 += k.dust * level * level;
-            shake += (k.turbulence * level).powi(2);
+            if k.lightning > 0. {
+                // The ice of its top spreads wider than its rain.
+                m.tower = m.tower.max(force * depth * fade(bump * 6.));
+            }
+            m.showers_mm_h += k.showers_mm_h * level * level;
+            m.snow_mm_h += k.snow_mm_h * level.powf(1.5);
+            m.dust_kg_m3 += k.dust_kg_m3 * level * level;
+            shake += (k.gusts_m_s * level).powi(2);
             // Cloud covers the sky before the wind arrives.
             if ring == 0. {
                 m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));

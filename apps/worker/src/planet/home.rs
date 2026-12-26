@@ -61,7 +61,8 @@ impl Port {
 /// How far a port levels the land and shows on it.
 const SIGHT_M: f64 = 60_000.;
 
-static HOME: LazyLock<Result<(Vec<Place>, Vec<Port>), String>> = LazyLock::new(|| {
+type Read = Result<(Vec<Place>, Vec<Port>), String>;
+static HOME: LazyLock<Read> = LazyLock::new(|| {
     let home: Home = serde_json::from_str(include_str!("../../../../worlds/home.json"))
         .map_err(|e| e.to_string())?;
     let mut ports = vec![];
@@ -91,7 +92,53 @@ pub(super) fn port_near(up: Vec3, radius_m: f64) -> Result<Option<&'static Port>
 
 #[cfg(test)]
 mod tests {
+    use super::super::WorldKey;
     use super::*;
+
+    /// The ground of a port is the same from its own chart and from the next.
+    #[test]
+    fn a_port_levels_the_same_land_for_everybody() {
+        let (_, ports) = HOME.as_ref().unwrap();
+        let port = &ports[0];
+        let own = WorldKey {
+            theme: port.layout,
+            seed: 2026,
+            port: true,
+            town: false,
+            place: Some(port.at),
+            globe: true,
+        };
+        let away = WorldKey {
+            theme: Theme::Meadow,
+            port: false,
+            place: Some([port.at[0] + 600_000, port.at[1]]),
+            ..own
+        };
+        let (own, away) = (own.resolve().unwrap(), away.resolve().unwrap());
+        let mut built = 0;
+        for (x, z) in (-20..20).map(|k| (f64::from(k) * 97., f64::from(k * k) * 9. - 1700.)) {
+            let n = port.seat.planet(Vec3::new(1e6, x, -z)).normalize();
+            let (a, b) = [&own, &away].map(|w| w.planet.surface(n).unwrap()).into();
+            assert_eq!(a, b);
+            built += i32::from(a.site.is_some());
+        }
+        assert!(built > 5, "{built}");
+        let pad = own.support(port.seat.up * 1_000_400., 0.).unwrap();
+        assert!((pad.height - super::super::APRON_M).abs() < 0.1);
+        // Another kind of port, or one in the wild, is refused.
+        for key in [
+            WorldKey {
+                theme: Theme::Ice,
+                ..own.key
+            },
+            WorldKey {
+                place: Some([1_000_000, 0]),
+                ..own.key
+            },
+        ] {
+            assert!(key.resolve().is_err());
+        }
+    }
 
     #[test]
     fn the_home_planet_is_in_order() {
