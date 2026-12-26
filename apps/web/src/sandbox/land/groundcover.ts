@@ -14,7 +14,7 @@ import {
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
-import { frosted } from './frost.ts'
+import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
@@ -26,6 +26,7 @@ export function nursery(data: LandData, company?: Company) {
   const soil = lattice(data.seed + 11041),
     ground = reading(data),
     footing = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const sea = data.sea ?? -Infinity
   const ice = theme === 'ice',
