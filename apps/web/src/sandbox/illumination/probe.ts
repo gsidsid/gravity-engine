@@ -4,6 +4,7 @@ import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/ren
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Placements } from './placements.ts'
 import { terrain } from './terrain.ts'
+import { tiles } from './tiles.ts'
 import { faceMask } from './bounds.ts'
 
 const all = 63
@@ -25,6 +26,7 @@ export function capture(
   let previous: readonly AbstractMesh[] | null = null
   let lastGround: AbstractMesh | null = null
   let land: ReturnType<typeof terrain>
+  const streamed = tiles(scene)
   function dropTerrain() {
     land?.dispose()
     land = undefined
@@ -32,6 +34,7 @@ export function capture(
   }
   const removed = scene.onMeshRemovedObservable.add((m) => {
     if (m === lastGround) dropTerrain()
+    streamed?.remove(m)
   })
   let left = 0,
     bits = all,
@@ -47,6 +50,7 @@ export function capture(
   }
   let pending: { remove(): void } | undefined
   const restore = scene.getEngine().onContextRestoredObservable.add(() => {
+    streamed?.dispose(true)
     invalidate()
     // Even a paused scene needs one final capture after shader linking
     // and the first complete solar pass. The cube precedes that pass.
@@ -122,6 +126,7 @@ export function capture(
     const clip = scene.getTransformMatrix()
     let n = 0
     for (const mesh of bucket) {
+      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }
@@ -130,6 +135,7 @@ export function capture(
   }
   target.getCustomRenderList = select
   function restoreFace() {
+    streamed?.restore()
     land?.restore()
     prefix.restore()
   }
@@ -142,6 +148,7 @@ export function capture(
   })
   return () => {
     restoreOrigin()
+    streamed?.dispose()
     prefix.restore()
     removed.remove()
     dropTerrain()
