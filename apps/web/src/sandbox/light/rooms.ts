@@ -51,7 +51,7 @@ void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,fl
 }
 // The colour of the room where a ray from the glass ends. 'sunward' points out
 // of the window (negative z), and 'sill' and 'top' bound the opening.
-vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 sunward,float day,float lights){
+vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 sunward,float day,float lights,bool fine){
   vec3 inv=1./(d+vec3(lessThan(abs(d),vec3(1e-4)))*1e-3);
   vec3 far=(mix(vec3(0.),room,step(vec3(0.),d))-o)*inv;
   Inside h;h.t=min(far.x,min(far.y,far.z));
@@ -63,8 +63,10 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
   int use=r3<.46?0:r3<.6?1:r3<.72?2:r3<.8?3:r3<.88?4:5;
   vec3 wood=mix(vec3(.62,.6,.56),mix(vec3(.34,.2,.11),vec3(.5,.36,.21),r1),step(.45,r2));
   vec3 wall=mix(vec3(.66,.64,.6),mix(vec3(.5,.53,.54),vec3(.63,.57,.47),r2),r4);
-  float lamps=1.;
-  if(use==0||use==3){
+  float lamps=use==3?.32:use==2?.55:use==4?.7:1.;
+  // Furniture smaller than a pixel is not worth a ray.
+  if(!fine){}
+  else if(use==0||use==3){
     float wide=1.5+.35*r1;
     for(int k=0;k<2;k++){
       float z=(k==0?1.25+.5*r2:3.55+.6*r2);
@@ -76,7 +78,6 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
     }
     // Cabinets along the back wall.
     if(use==0&&r4>.3)paneBox(o,inv,vec3(room.x*.1,0.,room.z-.45),vec3(room.x*(.4+.4*r1),1.15+.9*step(.7,r1),room.z),mix(vec3(.5,.51,.5),wood,step(.6,r2)),.2,h);
-    if(use==3)lamps=.32;
   }else if(use==1){
     vec3 c=vec3(room.x*.5,0.,room.z*.52);float l=min(room.x*.32,1.9);
     paneBox(o,inv,vec3(c.x-l,.7,c.z-.55),vec3(c.x+l,.745,c.z+.55),wood,.45,h);
@@ -104,7 +105,6 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
     paneBox(o,inv,vec3(x+2.33,.0,z+.38),vec3(x+2.36,1.45,z+.41),vec3(.05),.5,h);
     paneBox(o,inv,vec3(x+2.22,1.44,z+.27),vec3(x+2.47,1.64,z+.52),vec3(1.,.8,.55),1.5,h);
     paneBox(o,inv,vec3(room.x*.7,.9,room.z-.05),vec3(room.x*.7+1.1,1.7,room.z),mix(vec3(.5,.42,.3),vec3(.08,.16,.2),r1),.1,h);
-    lamps=.55;
   }else if(use==4){
     // Racks with boxes of many sizes on open shelves.
     for(int k=0;k<2;k++){
@@ -118,7 +118,6 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
       float post=floor((o.x+d.x*z*inv.z)/1.9+.5)*1.9;
       paneBox(o,inv,vec3(post-.03,0.,z-.01),vec3(post+.03,2.2,z+.04),vec3(.42,.14,.04),.2,h);
     }
-    lamps=.7;
   }
   vec3 q=o+d*h.t,u=q/room;
   vec3 warm=r2>.62?vec3(.9,.97,1.05):r2>.3?vec3(1.,.9,.74):vec3(1.,.8,.56);
@@ -220,7 +219,7 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
   vec3 metal=s2<.5?vec3(.036,.038,.04):s2<.78?vec3(.34,.35,.35):vec3(.13,.095,.065);
   float brushed=s2<.5?0.:.85;
   float inFace=min(min(f.x-a.x,b.x-f.x),min(f.y-a.y,b.y-f.y));
-  float small=smoothstep(.05,.3,line/min(span.x,span.y));
+  float small=smoothstep(.05,.18,line/min(span.x,span.y));
   float open=smoothstep(-.5*line,.5*line,inFace);
   vec3 slope=vec3(d.xy/d.z,0.);
   vec2 s=f+slope.xy*recess;
@@ -330,12 +329,14 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
     vec3 room=vec3(span.x*count,tallness,4.2+3.2*paneHash(roomId+2.));
     from.xy=clamp(from.xy,vec2(.002),room.xy-.002);
     vec4 light=vec4(sunward.xy,-sunward.z,sunward.w*step(.02,sunward.z));
-    vec3 inside=paneRoom(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on);
     // Blinds and shades. Neighbours in a room mostly match.
     float kind=paneHash(roomId+31.),drop=paneHash(roomId+37.);
     if(paneHash(tag+3.3)>.7)drop=paneHash(tag+4.4);
     drop=kind>.42?drop*drop*1.05:0.;
     float down=(b.y-s.y-shift.y)/(b.y-a.y);
+    vec3 inside=vec3(0.);
+    // A shade that is down hides the room.
+    if(!(drop>.03&&down<drop&&kind<=.72))inside=paneRoom(from,e,room,roomId,vec2(a.x,a.y+lift),vec2(b.x,b.y+lift),span.x,light,day,on,line<.1);
     vec3 back=vec3(1.,.93,.8)*on*${(roomLight * 0.3).toFixed(4)},front=vec3(.9,.97,1.05)*day*.55+vec3(1.,.9,.74)*sunward.w*max(0.,sunward.z)*o.sunlit;
     if(drop>.03&&down<drop){
       vec3 cloth=mix(vec3(.62,.6,.55),vec3(.3,.32,.33),step(.7,paneHash(roomId+43.)));
