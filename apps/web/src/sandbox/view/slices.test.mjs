@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advance, finish } from './slices.ts'
+import { advance, finish, patient, wait } from './slices.ts'
 import { bakeSlices, bakeVisibility } from '../vessel/occlusion.ts'
 
 function* count(to) {
@@ -40,4 +40,29 @@ test('light baked in pieces is the light baked at once', () => {
   assert.ok(pauses >= 12)
   assert.deepEqual(step.value, light)
   assert.deepEqual(pieces[3], once[3])
+  // Another thread gets typed arrays and must find the same.
+  const sent = box().map((list, k) => (k === 1 ? Uint32Array : Float64Array).from(list))
+  assert.deepEqual(bakeVisibility(...sent, 30, 'linear'), light)
+  assert.deepEqual([...sent[3]], once[3])
+})
+
+test('work that waits gives the frame back, and never waits when finished at once', () => {
+  let asked = 0
+  function* waiting() {
+    while (patient() && ++asked < 3) yield wait
+    return patient()
+  }
+  const work = waiting()
+  // One try in each frame, however much time is left.
+  assert.equal(advance(work, 1000), false)
+  assert.equal(advance(work, 1000), false)
+  assert.equal(advance(work, 1000), true)
+  assert.equal(finish(waiting()), false)
+  // Work finished at once inside work that may wait.
+  const mixed = (function* () {
+    assert.equal(finish(waiting()), false)
+    assert.equal(patient(), true)
+    yield
+  })()
+  advance(mixed, 1000)
 })

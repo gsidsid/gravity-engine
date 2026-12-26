@@ -2,7 +2,7 @@ import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
-import { finish } from '../view/slices'
+import { finish, patient } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
@@ -50,6 +50,9 @@ export function place([x, z, rx, rz, h]: Footprint, u: number, v: number, y: num
   const base = elevation(x, z)
   return [x, base, z, turn, rx / u, (h - base) / y, rz / v]
 }
+
+/** Parts whose light is baked ahead of the one that is built. */
+const lookahead = 6
 
 // The coarse collision volumes and all structure positions are in metres.
 // Geometry is shared per manufactured part, not per district. This also
@@ -165,7 +168,22 @@ export class Yard {
     if (this.levels.size || this.paths.size || pipelineOf(root.getScene())) this.detailRoot = root
     const facade=new Fronts()
     facade.collect(this.lights.faces)
-    for (const { name, g, poses, tracks, detail } of this.parts()) {
+    const source = this.parts(),
+      line = []
+    for (let more = true; ; ) {
+      // The next few parts bake on other threads while this one is built.
+      while (more && line.length <= (patient() ? lookahead : 0)) {
+        const { value, done } = source.next()
+        if (done) more = false
+        else {
+          if (patient()) value.g.bake()
+          line.push(value)
+          yield
+        }
+      }
+      const part = line.shift()
+      if (!part) break
+      const { name, g, poses, tracks, detail } = part
       const pavement = name === 'Lower apron' || name === 'Deck plates'
       const road =
         name === 'District streets' || name === 'Quay • stands' || name.startsWith('Surface • service lanes')
