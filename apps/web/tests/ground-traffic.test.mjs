@@ -22,9 +22,9 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
-const { planPort } = await import('../src/sandbox/port/index.ts')
-const { planArctic } = await import('../src/sandbox/port/arctic.ts')
-const { planTerminal } = await import('../src/sandbox/copper/index.ts')
+const { planPort } = await import('../src/sandbox/port/planning.ts')
+const { planArctic } = await import('../src/sandbox/port/arcticPlanning.ts')
+const { planTerminal } = await import('../src/sandbox/copper/planning.ts')
 const { serviceCircuits, assignedRole } = await import('../src/sandbox/port/traffic.ts')
 const { circuits } = await import('../src/sandbox/copper/plan.ts')
 const { frost, railStops } = await import('../src/sandbox/port/arcticPlan.ts')

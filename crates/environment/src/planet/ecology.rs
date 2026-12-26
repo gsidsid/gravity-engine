@@ -114,3 +114,48 @@ impl Cover {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Covers of level soil, over better and worse places for a tree.
+    fn level(k: f64, rain: f64) -> Cover {
+        let mut sum = [0.; 8];
+        for i in 0..=20 {
+            let stand = 0.2 + 0.03 * f64::from(i);
+            let layers = Cover::resolve(k, rain, 0., 0., stand, false).layers();
+            assert!((layers.iter().sum::<f64>() - 1.).abs() < 1e-9);
+            for (all, one) in sum.iter_mut().zip(layers) {
+                *all += one / 21.;
+            }
+        }
+        let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] = sum;
+        Cover {
+            meadow,
+            forest,
+            riparian,
+            steppe,
+            scrub,
+            desert,
+            snow,
+            stone,
+        }
+    }
+
+    #[test]
+    fn grass_holds_land_that_is_too_dry_for_woods() {
+        let plain = level(290., 0.52);
+        assert!(plain.forest < 0.12 && plain.meadow > 0.6, "{plain:?}");
+        let wet = level(290., 0.85);
+        assert!(wet.forest > 0.6, "{wet:?}");
+        // The same rain carries more wood where less of it dries up.
+        assert!(level(280., 0.6).forest > 2. * level(298., 0.6).forest);
+    }
+
+    #[test]
+    fn wet_ground_keeps_to_the_bed() {
+        let at = |bank| Cover::resolve(288., 0.7, 0., bank, 0.4, false).riparian;
+        assert!(at(1.) > 0.8 && at(0.5) == 0.);
+    }
+}

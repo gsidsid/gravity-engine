@@ -3,7 +3,6 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import {
   Works,
   aluminium,
-  architecture,
   blue,
   carbon,
   concrete,
@@ -16,6 +15,8 @@ import {
 import { bakeSite, type Flux, type Site } from '../port/irradiance'
 import { motor, type MotorRole } from '../motorpool/index'
 import type { V } from '../vessel/geometry'
+import { architecture } from '../port/sheets'
+import { uploadWorks } from '../port/upload'
 import { noise } from './height'
 import { finish, radius } from './pad'
 import {
@@ -372,7 +373,7 @@ export function site(scene: Scene, root: TransformNode) {
   const flux: Flux = { time: 0, climate: 0, site: trial, texture }
   const finish = architecture(scene, flux)
   const names = ['Umbilical towers', 'Cryogenic services', 'Survey station', 'Recovery crews']
-  batches.forEach((g, i) => g.upload(finish.material, root, 'Caldera • ' + names[i]))
+  batches.forEach((g, i) => uploadWorks(g, finish.material, root, 'Caldera • ' + names[i]))
   return {
     signals,
     flux,
