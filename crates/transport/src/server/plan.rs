@@ -94,7 +94,7 @@ async fn run<M: Model>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gravity_authority::{Call, Domain, Emit, Op, Permit, Slot};
+    use gravity_authority::{Call, Emit, Op, Permit, Slot};
     use std::sync::mpsc;
 
     #[derive(Clone, serde::Serialize, serde::Deserialize)]
