@@ -1,3 +1,4 @@
+import type { Felled } from './schema.ts'
 import type { WorldKey } from './worlds.ts'
 
 /** Trees as they stand around the ship, from the page that planted them, in rows
@@ -7,6 +8,10 @@ import type { WorldKey } from './worlds.ts'
 export type Trees = { world: WorldKey; list: Float32Array }
 
 export const row = 7
+
+/** Whether a broken tree is the one at this place. Its place changes by less
+ * than this when a flight changes its chart, and no two trees are so close. */
+export const stood = (f: Felled, x: number, z: number) => Math.abs(f.at[0] - x) < 0.1 && Math.abs(f.at[1] - z) < 0.1
 
 /** Lower plants give way under a ship. */
 const least = 2

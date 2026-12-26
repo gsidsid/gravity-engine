@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
-import { finish, type Slices } from '../view/slices'
+import type { Slices } from '../view/slices'
 import { buildTree, growTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
@@ -49,7 +49,7 @@ export class Web {
   private readonly shapes: Shape[] = []
   private readonly still: Placement[] = []
   private readonly movers = new Set<Placement>()
-  private readonly waiting: (() => void)[] = []
+  private readonly waiting: Slices<() => void>[] = []
   private readonly late: Slices<() => void>[] = []
   private readonly arrived: (() => void)[] = []
   private hidden?: TransformNode
@@ -85,7 +85,7 @@ export class Web {
   /** Let rays meet all that was hidden, in one step. */
   show() {
     this.hidden = undefined
-    for (const build of this.backstage.splice(0)) this.waiting.push(() => finish(build())())
+    for (const build of this.backstage.splice(0)) this.waiting.push(build())
     for (const enter of this.entrances.splice(0)) enter()
   }
 
@@ -136,7 +136,7 @@ export class Web {
     }.bind(this)
     if (solid) this.late.push(build())
     else if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
-    else this.waiting.push(() => finish(build())())
+    else this.waiting.push(build())
   }
 
   /** Fixed shapes that give light, with their places on the site. */
@@ -354,7 +354,12 @@ export class Web {
   /** Advance construction by a few milliseconds, then refresh the movers. */
   update(budget = 6) {
     const start = performance.now()
-    while (this.waiting.length && performance.now() - start < budget) this.waiting.shift()!()
+    while (this.waiting.length && performance.now() - start < budget) {
+      const piece = this.waiting[0].next()
+      if (!piece.done) continue
+      this.waiting.shift()
+      piece.value()
+    }
     if (this.waiting.length || !this.shapes.length) return false
     // They enter together, so that the texture is made anew only once.
     while (this.late.length && performance.now() - start < 4) {

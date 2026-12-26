@@ -25,6 +25,7 @@ import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
 import { longest, tipped } from '../genesis/fallen'
 import type { Felled } from '../simulation/schema'
+import { stood } from '../simulation/trees'
 import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
@@ -421,7 +422,7 @@ export function* stands(
         for (const [i, p] of patches.entries()) {
           if (Math.abs(p.x - x) > 200 || Math.abs(p.z - z) > 200) continue
           for (let k = 0; k < p.trees.length; k += 8) {
-            if (p.trees[k] !== x || p.trees[k + 2] !== z) continue
+            if (!stood(of, p.trees[k], p.trees[k + 2])) continue
             // The ground along the trunk, and the crown that holds its end up.
             const long = 0.7 * of.height_m
             const rise = heightOf(data, x + of.way[0] * long, z + of.way[1] * long) - heightOf(data, x, z)

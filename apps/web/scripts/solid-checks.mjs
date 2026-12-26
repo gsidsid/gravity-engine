@@ -4,9 +4,10 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { contact, state, worst } from './landing.mjs'
 import { spread } from '../src/sandbox/genesis/natives.ts'
-import { initialPose, mag, surfaceVelocity, zero } from '../src/sandbox/simulation/frames.ts'
-import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { add, cross, initialPose, mag, scale, spin, surfaceVelocity, zero } from '../src/sandbox/simulation/frames.ts'
+import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { stemsOf } from '../src/sandbox/simulation/solid.ts'
+import { directionOn, felledOn, sameChart, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { treesOf } from '../src/sandbox/simulation/trees.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { ground_stones, solid_rocks } from '../src/pkg/gravity.js'
@@ -141,4 +142,43 @@ test('trunks stop a slow ship, and a fast one breaks them', async (t) => {
     }
   }
   t.diagnostic(`longest step: ${time} ms`)
+})
+
+test('trunks are as solid far away, and a broken one goes along to the next chart', async () => {
+  const place = [47_970_000, 120_015_000]
+  const setup = { ...preset('forest'), place }
+  const world = worldFor(setup)
+  const start = await send({ kind: 'reset', setup })
+  /** A ship over a place of this chart, on its way east. */
+  async function fly(east, south, ground, over, speed, felled) {
+    const save = saveFrame(start)
+    const position_m = scale(directionOn(place, east, south), RADIUS + ground + over)
+    const velocity_m_s = add(cross([0, 0, spin], position_m), vectorOn(place, [speed, 0, 0]))
+    const craft = { ...save.craft, time_s: 0, position_m, velocity_m_s }
+    const air = { ...save.air, ground_m: ground }
+    const at_zero = { station: { ...save.station, time_s: 0 }, pose: initialPose(craft, true, true) }
+    return send({ kind: 'restore', save: { ...save, craft, air, ...at_zero, ...(felled ? { felled } : {}) } })
+  }
+  const groundAt = async (east, south) => (await fly(east, south, 0, 6000, 0)).air.ground_m
+  let at
+  for (let k = 0; !at; k++) {
+    const [x, z] = [48 * k - 700, 325]
+    if (!solid_rocks(JSON.stringify(world), x - 40, z - 24, 48).length) at = [x, z]
+  }
+  const ground = await groundAt(...at)
+  const record = new Float32Array([at[0], ground, at[1], 24, 0, 0, 0.37, 0])
+  await port.onmessage({ data: { kind: 'trees', world, list: treesOf([{ trees: record }], spread) } })
+  let ship = await fly(at[0] - 21, at[1], ground, 11, 45)
+  for (let i = 0; i < 60 && !ship.felled; i++) {
+    const next = await step()
+    assert.ok(energy(next) < energy(ship) + 0.5)
+    ship = next
+  }
+  assert.deepEqual(ship.felled?.[0].at, at)
+  assert.ok(ship.felled[0].way[0] > 0.8, `${ship.felled[0].way}`)
+  const felled = [{ ...ship.felled[0], time_s: 0 }]
+  const next = await fly(8300, 0, await groundAt(8300, 0), 900, 45, felled)
+  const moved = next.setup.place && !sameChart(next.setup.place, place) ? next : await step()
+  assert.ok(!sameChart(moved.setup.place, place))
+  assert.deepEqual(moved.felled, felledOn(place, moved.setup.place, felled))
 })

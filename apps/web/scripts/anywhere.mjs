@@ -149,7 +149,8 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
   for (const [i, place] of places.entries()) {
     if (i < first || i > last) continue
     const name = `${String(i).padStart(2, '0')}-${place.theme}`
-    const page = await browser.newPage({ viewport: { width, height } })
+    // Software drawing loads several times faster into a tiny picture.
+    const page = await browser.newPage({ viewport: own ? { width: 160, height: 90 } : { width, height } })
     page.on('pageerror', (e) => console.error(name, e.message.slice(0, 400)))
     page.on('console', (m) => m.type() === 'error' && console.error(name, m.text().slice(0, 400)))
     const start = Date.now()

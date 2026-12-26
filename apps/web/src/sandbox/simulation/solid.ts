@@ -3,10 +3,10 @@ import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
 import { offSite } from '../land/rubble.ts'
-import { spin } from './frames.ts'
-import { RADIUS, type Felled, type Hit, type Pose, type State, type Triple } from './schema.ts'
+import { type Felled, type Hit, type Pose, type State } from './schema.ts'
 import { decodeSite } from './sites.ts'
-import { row, type Trees } from './trees.ts'
+import { offsetOn } from './stations.ts'
+import { row, stood, type Trees } from './trees.ts'
 import type { WorldKey } from './worlds.ts'
 
 // What stands around a ship and gives no way: the rocks and trunks that are
@@ -25,14 +25,6 @@ export function stemsOf(species: number, x: number, z: number, height: number, s
   const { g, key, setting } = person({ species, x, z, height, seed }, garden)
   const stems = grow(g, key, setting, height, 0).axes.filter((a) => a.order === 0 && a.radii[0] >= thinnest)
   return stems.slice(0, 4).map((a) => a.points.flatMap((p, i) => [...p, a.radii[i] * (i < 3 ? 1.5 - i / 6 : 1)]))
-}
-
-/** East and south in the landing chart. */
-function chart([x, y, z]: Triple, time_s: number): [number, number] {
-  const c = Math.cos(spin * time_s),
-    s = Math.sin(spin * time_s)
-  const out = x * c + y * s
-  return [((y * c - x * s) * RADIUS) / out, (-z * RADIUS) / out]
 }
 
 type Rock = { key: [number, number]; x: number; z: number; wide: number }
@@ -135,8 +127,8 @@ export function collide(s: Step): Bump | undefined {
   const step_s = s.to.time_s - s.from.time_s
   if (!(step_s > 0 && step_s <= 1) || s.over_m > tallest + s.reach_m) return
   const key = JSON.stringify(s.world)
-  const [x, z] = chart(s.from.position_m, s.from.time_s),
-    [x1, z1] = chart(s.to.position_m, s.to.time_s)
+  const [x, z] = offsetOn(s.world.place, s.from),
+    [x1, z1] = offsetOn(s.world.place, s.to)
   const reach = s.reach_m + Math.hypot(x1 - x, z1 - z)
   const from = rubbleOf(s.world, key)
   const ahead = 1 / step_s
@@ -148,7 +140,7 @@ export function collide(s: Step): Bump | undefined {
           .filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
       : []
   const list = s.trees && JSON.stringify(s.trees.world) === key ? s.trees.list : undefined
-  const standing = (k: number) => !s.felled.some((f) => f.at[0] === list![k] && f.at[1] === list![k + 1])
+  const standing = (k: number) => !s.felled.some((f) => stood(f, list![k], list![k + 1]))
   const near = list ? treesBy(list, x, z, reach).filter(standing) : []
   const trunks = near.flatMap((id) => stemsAt(list!, id).map((knots) => ({ id, east_m: list![id], south_m: list![id + 1], knots })))
   if (!stones.length && !trunks.length) return

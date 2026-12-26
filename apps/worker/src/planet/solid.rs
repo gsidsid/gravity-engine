@@ -164,25 +164,24 @@ fn hull(text: &str) -> Result<Rc<Vec<Part>>, String> {
 
 /// Flight axes and the axes around a place: east, up and south there. Distances
 /// are those of the chart, which are true to a millimetre near the ship.
-struct Chart {
+struct Chart<'a> {
+    world: &'a World,
     turn: Rotation,
     spin: f64,
     radius: f64,
     rot: f64,
 }
-impl Chart {
-    fn new(w: &World, r: Vec3, seconds: f64) -> Self {
-        let d = w.planet.definition();
+impl<'a> Chart<'a> {
+    fn new(world: &'a World, r: Vec3, seconds: f64) -> Self {
+        let d = world.planet.definition();
         let rot = d.spin_rad_s * seconds;
-        let up = rotate(r, -rot).normalize();
+        let up = world.in_chart(rotate(r, -rot)).normalize();
         let south = (-Vec3::z() - up * -up.z).normalize();
         let east = up.cross(&south);
-        let axes = nalgebra::Matrix3::from_rows(&[
-            rotate(east, rot).transpose(),
-            rotate(up, rot).transpose(),
-            rotate(south, rot).transpose(),
-        ]);
+        let row = |v| rotate(world.on_planet(v), rot).transpose();
+        let axes = nalgebra::Matrix3::from_rows(&[row(east), row(up), row(south)]);
         Self {
+            world,
             turn: Rotation::from_matrix(&axes),
             spin: d.spin_rad_s,
             radius: d.radius_m,
@@ -190,7 +189,7 @@ impl Chart {
         }
     }
     fn place(&self, r: Vec3, later: f64) -> Vec3 {
-        let v = rotate(r, -self.rot - self.spin * later);
+        let v = self.world.in_chart(rotate(r, -self.rot - self.spin * later));
         let scale = self.radius / v.x;
         Vec3::new(v.y * scale, r.norm() - self.radius, -v.z * scale)
     }
