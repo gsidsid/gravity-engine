@@ -220,7 +220,7 @@ struct Terrain {
     lava: f64,
     pan: f64,
     /// Of a world of craters, see `Ground`.
-    tint: Option<[f64; 2]>,
+    tint: Option<[f64; 3]>,
 }
 
 #[derive(Clone)]
@@ -594,6 +594,7 @@ impl Planet {
         let to = |v: f64, end: f64, k: f64| v + (end - v) * k;
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
+            sulfur: 0.,
             iron: to(to(iron, 0.35 * iron, pan), 0.08, fresh).clamp(0., 1.),
             pale: to(to(to(pale, 0.72, pan), 0.62, sand), 0.04, fresh).clamp(0., 1.),
             grain: to(to(coarse, 0.05, pan), 0.62, sand).clamp(0., 1.),
@@ -959,7 +960,12 @@ impl Planet {
                     moisture,
                 );
                 match tint {
-                    Some([pale, iron]) => Soil { pale, iron, ..soil },
+                    Some([pale, iron, sulfur]) => Soil {
+                        pale,
+                        iron,
+                        sulfur,
+                        ..soil
+                    },
                     None => soil,
                 }
             },

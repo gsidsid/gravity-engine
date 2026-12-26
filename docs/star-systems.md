@@ -86,7 +86,8 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
 | Bright rays | Young craters without wind or frost |
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
-| Faults | Kind and `activity`: canyons and rifts on Mars, wrinkles in the lava of the Moon, scarps on Mercury, brown cracks all over Europa |
+| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
+| Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
 | Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |

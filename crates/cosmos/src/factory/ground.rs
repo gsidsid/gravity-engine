@@ -136,6 +136,7 @@ impl Made {
             } else {
                 0.4
             },
+            vents: if hot(body) { 0.6 } else { 0. },
             faults: faults(body, small, iron),
         };
         let impacts = impacts.map(|i| Impacts {
@@ -189,7 +190,14 @@ impl Made {
                 turning: dice.gen_range(0.1..0.7),
             },
             radius_m,
-        );
+        )
+        .map(|d| Dunes {
+            // Large ones shrink with the land, or they show from orbit.
+            largest_m: (d.largest_m * small)
+                .max(1.2 * d.smallest_m)
+                .min(d.largest_m),
+            ..d
+        });
         // Under thin air on a body that could keep water, rivers once ran.
         let ran = body.climate == Climate::Thin && body.limits.water && body.kind == Kind::Rock;
         let landform = Shape {
@@ -326,71 +334,98 @@ fn cracked(body: &Body) -> bool {
 
 /// Where the crust of a body broke. Lengths are true ones, made smaller.
 fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
-    let line = |depth_km: f64, width_km: f64, apart_km: f64, share, ragged, dark, iron| {
+    let radius_km = body.radius_m * 1e-3;
+    let k = 1e3 * small;
+    // Depth, width, distance and length.
+    let line = |[deep, wide, apart, long]: [f64; 4], share: f64, by: Faults| {
+        let long = long.min(1.1 * radius_km);
+        let wide = wide.min(0.1 * long);
         Some(Faults {
-            depth_m: 1e3 * depth_km * small,
-            width_m: 1e3 * width_km * small,
-            spacing_m: 1e3 * apart_km * small,
+            depth_m: k * deep.clamp(-0.06 * wide, 0.06 * wide),
+            width_m: k * wide,
+            spacing_m: k * apart.max(2.5 * wide),
+            length_m: k * long,
             share,
-            ragged,
-            dark,
-            iron,
+            ..by
         })
     };
-    let radius_km = body.radius_m * 1e-3;
+    let plain = Faults {
+        depth_m: 0.,
+        width_m: 0.,
+        spacing_m: 0.,
+        length_m: 0.,
+        share: 0.,
+        ragged: 0.,
+        winding: 0.,
+        loose: 1.,
+        twin: 0.,
+        dark: 0.,
+        iron,
+    };
+    let crack = |dark| Faults {
+        twin: 1.,
+        dark,
+        iron: dark,
+        ..plain
+    };
+    let ridge = Faults {
+        winding: 0.35,
+        loose: 0.7,
+        ..plain
+    };
+    let rift = |ragged| Faults {
+        ragged,
+        loose: 0.25,
+        ..plain
+    };
     match body.kind {
-        // Brown salt wells up through the cracks.
+        // Brown salt wells up through the cracks, between two ridges.
         _ if cracked(body) => [
-            line(-0.4, 36_f64.min(0.025 * radius_km), 800., 1., 0.1, 0.9, 0.9),
-            line(
-                -0.25,
-                14_f64.min(0.01 * radius_km),
-                330.,
-                0.9,
-                0.1,
-                0.8,
-                0.8,
-            ),
-            line(-0.15, 5., 90., 0.8, 0., 0.5, 0.5),
+            line([0.4, 38., 210., 1700.], 1., crack(0.85)),
+            line([0.3, 14., 100., 1300.], 1., crack(0.7)),
+            line([0.2, 4., 28., 420.], 1., crack(0.45)),
         ],
         // Water froze inside and burst the crust: Tethys, Charon.
         Kind::Ice => [
             line(
-                4_f64.min(0.01 * radius_km),
-                0.12 * radius_km,
-                1.4 * radius_km,
+                [4., 0.1 * radius_km, 1.4 * radius_km, radius_km],
                 0.3,
-                0.7,
-                0.,
-                iron,
+                rift(0.7),
             ),
-            line(0.8, 9., 130., 0.3, 0.3, -0.2, 0.05),
+            line([0.8, 9., 130., 500.], 0.35, rift(0.2)),
             None,
         ],
         // The whole body shrank as its large core cooled.
         Kind::Iron => [
-            line(-1.1, 28., 420., 0.6, 0.5, 0., iron),
-            line(-0.5, 9., 160., 0.4, 0.4, 0., iron),
+            line([-1.1, 28., 420., 700.], 0.6, ridge),
+            line([-0.5, 9., 160., 350.], 0.4, ridge),
             None,
         ],
         // A crust pulled apart by the weight of volcanoes: Mars.
         _ if body.activity > 0.22 => [
             line(
-                6.5_f64.min(0.004 * radius_km),
-                170_f64.min(0.05 * radius_km),
-                0.8 * radius_km,
-                0.36,
-                1.,
-                0.35,
-                iron,
+                [7., 230., 0.8 * radius_km, 1.1 * radius_km],
+                0.4,
+                Faults {
+                    dark: 0.3,
+                    ..rift(1.)
+                },
             ),
-            line(1.6, 14., 210., 0.35, 0.4, 0.1, iron),
-            line(-0.5, 12., 150., 0.35, 0.5, 0., iron),
+            line([1.2, 9., 150., 900.], 0.35, rift(0.15)),
+            line([-0.4, 11., 150., 400.], 0.35, ridge),
         ],
-        // Lava plains that sank, wrinkled and split: the Moon.
+        // Lava plains that sank and wrinkled, and rivers of lava that cut into
+        // them: the Moon.
         _ => [
-            line(-0.35, 9., 190., 0.5, 0.6, 0., iron),
-            line(0.7, 5., 260., 0.4, 0.2, 0., iron),
+            line([-0.3, 9., 190., 420.], 0.5, ridge),
+            line(
+                [0.3, 3., 260., 260.],
+                0.4,
+                Faults {
+                    winding: 1.,
+                    ..plain
+                },
+            ),
             None,
         ],
     }

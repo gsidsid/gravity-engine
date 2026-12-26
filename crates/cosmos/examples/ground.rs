@@ -11,7 +11,11 @@ const SIDE: usize = 480;
 fn colour(soil: &Soil) -> [f64; 3] {
     let tone = (1. - 0.3 * soil.sand) * (0.3 + 1.4 * soil.pale);
     let (grey, rust) = ([0.74, 0.72, 0.7], [0.85, 0.47, 0.27]);
-    std::array::from_fn(|c| tone * (grey[c] + (rust[c] - grey[c]) * soil.iron))
+    let sulfur = [0.95, 0.8, 0.38];
+    std::array::from_fn(|c| {
+        let rock = grey[c] + (rust[c] - grey[c]) * soil.iron;
+        tone * (rock + (sulfur[c] - rock) * soil.sulfur * (1. - soil.iron).max(0.))
+    })
 }
 
 /// Light and colour of the ground for one window, `None` beside the body.

@@ -42,6 +42,9 @@ pub struct History {
     pub iron: f64,
     /// How much regions differ in brightness, 0 to 1.
     pub patchy: f64,
+    /// Share of the places for a lake of lava that have one. Such a world is
+    /// covered in sulfur.
+    pub vents: f64,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
 }
@@ -56,6 +59,7 @@ impl History {
                 self.swell,
                 self.iron,
                 self.patchy,
+                self.vents,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
@@ -411,7 +415,8 @@ impl Impacts {
         // Slumped walls leave scallops, small bowls are nearly round.
         let bend = noise(seed, mul(d, 1.6 / r)).scale(0.05 + 0.05 * large);
         let bend = if large > 0. {
-            bend.plus(noise(seed ^ 0x51, mul(d, 5. / r)).scale(0.03 * large))
+            bend.plus(noise(seed ^ 0x51, mul(d, 5. / r)).scale(0.04 * large))
+                .plus(noise(seed ^ 0x52, mul(d, 13. / r)).scale(0.02 * large))
         } else {
             bend
         };
@@ -568,6 +573,7 @@ mod tests {
             swell: 0.3,
             iron: 0.1,
             patchy: 0.4,
+            vents: 0.,
             faults: [None; 3],
         };
         let impacts = Impacts {
