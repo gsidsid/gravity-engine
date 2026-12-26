@@ -64,10 +64,11 @@ float smoothed(vec2 p){vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.-15.)+10.);
   float a=dot(tilt_(i),f),b=dot(tilt_(i+vec2(1,0)),f-vec2(1,0)),c=dot(tilt_(i+vec2(0,1)),f-vec2(0,1)),d=dot(tilt_(i+vec2(1,1)),f-vec2(1,1));
   return .5+.78*mix(mix(a,b,u.x),mix(c,d,u.x),u.y);}
 `
-/** Ground that is ploughed. yard 1 is the frozen port, 0 the others. Same
+/** Ground that is ploughed. yard 1 is the frozen port, 0 the others, -1 wild land. Same
  * lanes as painted by port/arcticIce and port/weathering. */
 export const cleared = String.raw`
 float swept(vec2 p,float yard){
+  if(yard<-.5)return 0.;
   vec2 a=abs(p);
   if(yard>.5){
     float crossing=abs(fract((p.y+207.)/414.)-.5)*414.,centre=abs(a.x-116.);

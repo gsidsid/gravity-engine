@@ -22,6 +22,12 @@ export function bakeShell(shell: Shell, hardware = false) {
   if (ticket) baking.set(shell, ticket)
 }
 
+/** Whether the mesh of this shell can be made without waiting for its bake. */
+export function shellBaked(shell: Shell) {
+  const ticket = baking.get(shell)
+  return !ticket || !!ticket.done || !!ticket.failed
+}
+
 export function uploadShell(...input: Parameters<typeof shellMesh>) {
   return finish(shellMesh(...input))
 }

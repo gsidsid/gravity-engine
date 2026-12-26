@@ -80,6 +80,27 @@ float coarser(float level,float away){
   float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
   return smoothstep(.87,1.,away/ends);
 }`
+/** The corners of tiles, and whether one of `others` that is coarser touches them, as
+ * "level:x:z", counted in tiles of that level. While tiles load this happens far
+ * closer than the distance at which they fade. */
+export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
+  const drawn = new Set<string>(),
+    seen = new Map<string, boolean>()
+  for (const t of others) drawn.add(`${t.level}:${t.x}:${t.z}`)
+  for (const t of tiles)
+    for (let k = 0; k < 4; k++) {
+      const x = t.x + (k & 1),
+        z = t.z + (k >> 1),
+        name = `${t.level}:${x}:${z}`
+      if (seen.has(name)) continue
+      let coarse = false
+      for (let q = 0; q < 4 && !coarse; q++)
+        for (let up = 1; t.level + up <= top && !coarse; up++)
+          coarse = drawn.has(`${t.level + up}:${(x - (q & 1)) >> up}:${(z - (q >> 1)) >> up}`)
+      seen.set(name, coarse)
+    }
+  return seen
+}
 /** Unpack the ground that the contact lattice sent for one tile. */
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
