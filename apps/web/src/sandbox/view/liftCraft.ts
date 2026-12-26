@@ -1,6 +1,7 @@
 import { flightPaint as p } from '../vessel/finish'
 import { add, along, mul, tau, tilt, type Coating, type V } from '../vessel/geometry'
 import type { AirLane } from '../simulation/aviation'
+import type { Slices } from './slices'
 import { Airframe, foil, hull, spun, type Plate, type Station, type Surface } from './airframe'
 
 // The working aircraft of the port. One unit is a metre at tender scale, +X
@@ -750,7 +751,7 @@ function cockpit(g: Airframe, rows: Station[], glass: readonly number[], roof: C
   return s
 }
 
-function survey(g: Airframe, issue: number) {
+function* survey(g: Airframe, issue: number): Slices<void> {
   const s = hull([
     [-8.0, 1.5, 1.42, 1.42, 0.5, 2, 2],
     [-6.2, 1.85, 1.55, 1.45, 0.42, 2.6, 2.8],
@@ -766,9 +767,10 @@ function survey(g: Airframe, issue: number) {
     [10.35, 0.01, 0.01, 0.01, -0.46, 2, 2],
   ])
   if (g.fine) g.skin(s, frame, [-8, 10.35])
+  yield
   const us = [-7.96, -6.75, -5.2, -3.1, -1.35, 0.9, 2.9, 4.6, 6.4, 7.9, 9.32]
   const vs = [0, 0.07, 0.165, 0.235, 0.31, 0.4, 0.5]
-  g.clad(
+  yield* g.cladding(
     s,
     us,
     vs,
@@ -783,6 +785,7 @@ function survey(g: Airframe, issue: number) {
     { lean: (i, j) => (i > 2 && i < 9 ? 0.28 * ((j + i) % 2 ? j - 2 : 2 - j) * 0.5 : 0) },
   )
   g.skin(s, trim, [9.34, 10.35], [0, 1], 0.05)
+  yield
   cockpit(
     g,
     [
@@ -824,6 +827,7 @@ function survey(g: Airframe, issue: number) {
     scoop(g, s, -2.9, e * 0.125, 2.6, 1.15, body)
     jets(g, s, 8.35, e * 0.2)
     jets(g, s, -6.0, e * 0.31)
+    yield
   }
   // Spine equipment where the top skins are left off, and the survey boom.
   for (const x of [-5.95, -0.2]) grille(g, s, x, 0, 1.2, 0.8, 9)
@@ -858,7 +862,7 @@ function survey(g: Airframe, issue: number) {
   blade(g, s, -3.9, 0.5, 0.5)
 }
 
-function regional(g: Airframe, issue: number) {
+function* regional(g: Airframe, issue: number): Slices<void> {
   const s = hull([
     [-8.9, 1.9, 1.2, 1.05, 0.55, 3.4, 3.4],
     [-6.6, 2.35, 1.75, 1.55, 0.45, 3.4, 3.8],
@@ -874,6 +878,7 @@ function regional(g: Airframe, issue: number) {
     [10.45, 0.01, 0.01, 0.01, -0.27, 2, 2],
   ])
   if (g.fine) g.skin(s, frame, [-8.9, 10.45])
+  yield
   g.skin(
     hull([
       [-8.93, 0.3, 0.2, 0.2, 0.55, 3],
@@ -887,7 +892,7 @@ function regional(g: Airframe, issue: number) {
   ]
   const vs = [0, 0.055, 0.125, 0.172, 0.232, 0.262, 0.34, 0.425, 0.5]
   const door = 3 + issue
-  g.clad(
+  yield* g.cladding(
     s,
     us,
     vs,
@@ -911,6 +916,7 @@ function regional(g: Airframe, issue: number) {
   )
   nosecap(g, s, 9.84, 10.2, 10.45)
   mask(g, 10.44, -0.45, 1.12, 0.42)
+  yield
   cockpit(
     g,
     [
@@ -959,6 +965,7 @@ function regional(g: Airframe, issue: number) {
     scoop(g, s, -5.2, e * 0.11, 2.6, 1.2, trim)
     jets(g, s, 9.3, e * 0.24)
     jets(g, s, -7.9, e * 0.12)
+    yield
   }
   g.box(p.graphite, [-3, 2.42, 0], [2.6, 0.24, 1.1], 0.09)
   for (let i = 0; i < 2; i++) {
@@ -1034,7 +1041,7 @@ function crate(g: Airframe, at: V, [l, h, w]: V, s: number, coat: Coating) {
   }
 }
 
-function heavy(g: Airframe, issue: number) {
+function* heavy(g: Airframe, issue: number): Slices<void> {
   // A crane: the crew sits ahead of a deep spine, the load hangs below it.
   const s = hull([
     [-9, 1.1, 0.75, 0.55, 1.15, 3.6, 3.6],
@@ -1052,6 +1059,7 @@ function heavy(g: Airframe, issue: number) {
     [10.25, 0.01, 0.01, 0.01, -0.1, 2, 2],
   ])
   if (g.fine) g.skin(s, frame, [-9, 10.25])
+  yield
   g.skin(
     hull([
       [-9.03, 0.2, 0.1, 0.1, 1.15, 3],
@@ -1062,7 +1070,7 @@ function heavy(g: Airframe, issue: number) {
   )
   const us = [-8.96, -7.5, -5.7, -4.1, -2.2, -0.3, 1.4, 3.3, 4.9, 5.9, 6.9, 7.9, 8.8, 9.62]
   const vs = [0, 0.075, 0.15, 0.225, 0.26, 0.345, 0.425, 0.5]
-  g.clad(
+  yield* g.cladding(
     s,
     us,
     vs,
@@ -1082,6 +1090,7 @@ function heavy(g: Airframe, issue: number) {
   )
   nosecap(g, s, 9.64, 10, 10.25)
   mask(g, 10.24, -0.42, 1.08, 0.5)
+  yield
   cockpit(
     g,
     [
@@ -1226,6 +1235,7 @@ function heavy(g: Airframe, issue: number) {
       const { at, axes } = g.frame(s, x, e * 0.112)
       g.box(alloy, add(at, mul(axes[1], 0.05)), [1.1, 0.2, 0.42], 0.06, axes)
     }
+    yield
   }
   for (const x of [-4.9, 0.5, 5.7]) grille(g, s, x, 0, 0.9, 0.7, 7)
   // The hoist between the spine and the load.
@@ -1240,10 +1250,10 @@ function heavy(g: Airframe, issue: number) {
 }
 
 /** One craft of the fleet. `fine` is for close views. */
-export function liftCraft(role: AirLane['fleet'], issue: number, fine = true) {
+export function* liftCraft(role: AirLane['fleet'], issue: number, fine = true): Slices<Airframe> {
   const g = new Airframe(fine)
-  if (role === 'lighter') heavy(g, issue)
-  else if (role === 'ferry') regional(g, issue)
-  else survey(g, issue)
+  if (role === 'lighter') yield* heavy(g, issue)
+  else if (role === 'ferry') yield* regional(g, issue)
+  else yield* survey(g, issue)
   return g
 }
