@@ -382,6 +382,7 @@ impl Planet {
             return Err("invalid terrain sample spacing".into());
         }
         let up = Chart::new(direction, self.spec.radius_m)?.up;
+        memo.seen_every(spacing_m);
         Ok(self.sample(up, spacing_m, memo))
     }
 
@@ -651,7 +652,7 @@ impl Planet {
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
             height += dry * fill;
             // Clay lies in every small hollow. Samples far apart see the mean.
-            let blur = 0.04 * (spacing - 150.).max(0.);
+            let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
             pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
             slope *= 1. - pan;
         }
@@ -724,7 +725,7 @@ impl Planet {
         let field = n * d.radius_m;
         let shelf_gain = fade(shelf / 0.19);
         // Samples far apart would show chance hits of these, not the land.
-        let fine = 1. - fade((spacing - 150.) / 450.);
+        let fine = 1. - fade((memo.seen_m() - 150.) / 450.);
         let broken = if fine > 0. {
             fine * noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4))
         } else {
