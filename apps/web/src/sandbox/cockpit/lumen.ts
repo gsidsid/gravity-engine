@@ -127,7 +127,7 @@ void main(){
   // Fine scratches and wipe marks only show against the sun or a bright sky.
   float veil=noise2(q*31.)*noise2(q*8.),wipe=noise2(vec2(2.3*q.x,150.*length(q-vec2(.16,-.52))));
   float dust=smoothstep(.985,1.,grain(floor(q*900.)))*(1.-smoothstep(.0006,.002,px));
-  float dirt=.008+.05*veil*wipe+.12*exp(-rim*26.)*(.4+veil)+.12*dust;
+  float dirt=.008+.03*veil*wipe+.12*exp(-rim*26.)*(.4+veil)+.12*dust;
   float toward=sat(dot(ray,sun));
   float phase=.03+.5*pow(toward,24.)+5.*pow(toward,400.);
   light+=dirt*(sunLight*phase+around*.12);
@@ -137,6 +137,9 @@ void main(){
   float hold=1.-pow(.955,path)*(1.-f*.9)*(1.-.5*exp(-rim*60.));
   light+=vec3(.25,.42,.36)*around*.10*exp(-rim*60.);
   float alpha=clamp(hold+dirt*.5,0.,1.);
+  // The picture behind holds a power of its light. Add what this veil would
+  // add to a scene about as bright as the outside.
+  vec3 scene=around*.3+.004,shown=pack(light+scene)-pack(scene);
   vec3 w=water(q,drops.x,px);w.z*=framed();
   if(w.z>.01){
     // A drop is a small strong lens: it shows the world upside down, dark at
@@ -147,8 +150,8 @@ void main(){
     vec3 seen=max(beyond(bent,1.5),around*.3)*(1.-.6*smoothstep(.6,1.,l));
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
-    light=mix(light,seen,w.z);alpha=mix(alpha,.94,w.z);
+    shown=mix(shown,pack(seen)*.94,w.z);alpha=mix(alpha,.94,w.z);
   }
-  gl_FragColor=vec4(pack(light),alpha)*reveal;
+  gl_FragColor=vec4(shown,alpha)*reveal;
 }
 `
