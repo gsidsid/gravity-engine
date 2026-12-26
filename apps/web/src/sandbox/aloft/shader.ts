@@ -147,13 +147,13 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
     float r=length(p),km=max(0.,(r-1.)*planetKm),up=dot(p,sun)/r;
     vec3 thin=airy*exp(-km*.125)*part;
     // Fine haze scatters blue light best, and some of it straight back.
-    vec3 mist=vec3(.72,1.,1.32)*hazing*.7*exp(-km*.7)*part;
+    vec3 mist=vec3(.76,1.,1.26)*hazing*.7*exp(-km*.7)*part;
     vec3 stops=thin+mist+vec3(.0005,.0012,.00006)*exp(-abs(km-22.)*.12)*part,loss=exp(-stops);
     vec3 beam=sunAt(km,up);
     // Light that has been scattered before comes from all sides, most of it
     // through thick air.
     vec3 glow=vec3(.007,.0118,.0142)*(1.+2.4*(1.-passes))*smoothstep(-.16,.35,up);
-    light+=passes*(1.-loss)/(stops+1e-9)*(thin*(even*beam+glow)+mist*((ahead+.03)*beam+glow));
+    light+=passes*(1.-loss)/(stops+1e-9)*(thin*(even*beam+glow)+mist*((ahead+.04)*beam+glow));
     passes*=loss;
     v+=step;
   }
@@ -287,7 +287,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
   float cover=h<.55?1.:sat((1.-past)*blur);
   float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
-  hazing=mix(.04,.2,smoothstep(7.,60.,h*planetKm));
+  hazing=mix(.04,.075,smoothstep(7.,60.,h*planetKm));
   behind=vec3(1.);
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
@@ -325,6 +325,6 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
     }
   }
   // The eye opens a little on the way down, to that of someone on the ground.
-  return (light*passes+haze)*mix(vec3(1.36,1.33,1.35),vec3(1.),smoothstep(7.,40.,h*planetKm));
+  return (light*passes+haze)*mix(vec3(1.36,1.33,1.35),vec3(1.1),smoothstep(7.,40.,h*planetKm));
 }
 `

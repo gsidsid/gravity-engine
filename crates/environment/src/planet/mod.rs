@@ -267,6 +267,8 @@ pub struct Planet {
     broad: Known<[i64; 3], f64>,
     /// What the wind brings, by region.
     brought: Known<[i64; 3], [f64; 27]>,
+    /// The same at the points of its grid, which many regions share.
+    carried: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
     places: Places,
 }
@@ -393,6 +395,7 @@ impl Definition {
             odds: Known::default(),
             broad: Known::default(),
             brought: Known::default(),
+            carried: Known::default(),
             roads,
         })
     }
@@ -599,7 +602,11 @@ impl Planet {
                     let i = i as i32;
                     let around =
                         Vec3::new(f64::from(i % 3), f64::from(i / 3 % 3), f64::from(i / 9));
-                    self.carried(g, (near + around - Vec3::repeat(1.)).normalize())
+                    let point = near + around - Vec3::repeat(1.);
+                    self.carried
+                        .at([point.x, point.y, point.z].map(|v| v as i64), || {
+                            self.carried(g, point.normalize())
+                        })
                 })
             });
         let share = |v: f64| {
