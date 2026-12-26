@@ -275,38 +275,6 @@ async function pace() {
   return [times[times.length >> 1], times[0]]
 }
 
-/** Runs in the page: what the sky costs, by leaving it out of every second batch of frames. */
-async function skyCost() {
-  const dome = window.__scene.meshes.find((m) => m.material?.name === 'Horizon')
-  const gl = document.querySelector('#space').getContext('webgl2'),
-    pixel = new Uint8Array(4)
-  const batch = async (n) => {
-    const times = []
-    let last
-    for (let i = 0; i < n + 2; i++) {
-      await new Promise((r) => requestAnimationFrame(r))
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-      const now = performance.now()
-      if (i > 1) times.push(now - last)
-      last = now
-    }
-    return times
-  }
-  const on = [],
-    off = []
-  for (let k = 0; k < 10; k++) {
-    dome.isVisible = true
-    on.push(...(await batch(8)))
-    dome.isVisible = false
-    off.push(...(await batch(8)))
-  }
-  dome.isVisible = true
-  const mid = (a) => a.sort((x, y) => x - y)[a.length >> 1],
-    low = (a) => a[a.length >> 2]
-  return [mid(on), mid(off), low(on), low(off)].map((x) => +x.toFixed(1))
-}
-
 let failed = 0
 const address = (v) => v.flight + (v.world ? '&' + v.world : '')
 for (const flight of new Set(views.map(address))) {
@@ -420,7 +388,6 @@ for (const flight of new Set(views.map(address))) {
       await page.screenshot({ path: `${out}/${v.name}.jpg`, type: 'jpeg', quality: 90 })
       say(
         v.name,
-        process.env.SKYTIME ? 'sky on, off (median), on, off (quarter): ' + (await page.evaluate(skyCost)).join(' ') + ' ms,' : '',
         `median ${median.toFixed(1)} ms, best ${best.toFixed(1)} ms, load ${loadavg()[0].toFixed(0)}`,
       )
     }

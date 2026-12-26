@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        style: [low, high]
+        style: [climb]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -71,18 +71,10 @@ jobs:
           STYLE: ${{ matrix.style }}
         run: |
           cd apps/web
-          if [ "$STYLE" = now ]; then
-            git fetch -q --depth 1 origin main
-            git worktree add -q --detach ../../old FETCH_HEAD
-            cp -r src/pkg ../../old/apps/web/src/pkg
-            npm ci --prefix ../../old/apps/host
-            npm ci --prefix ../../old/apps/web
-            node scripts/tour.mjs artifacts/clouds/now --tree ../../old --port 5422 --only sky-a,sky-c,sky-d --query quality=high
-          else
-            if [ "$STYLE" = low ]; then V=type-humilis,type-congestus,type-anvil,type-anvilb,type-stratus,type-strato
-            else V=type-mackerel,type-alto,type-cirrus,type-veil,type-wave,type-mixed; fi
-            node scripts/tour.mjs "artifacts/clouds/$STYLE" --only $V --query quality=high
-          fi
+          node scripts/climb.mjs artifacts/film
+          mkdir -p /tmp/ff artifacts/clouds
+          npm i --prefix /tmp/ff ffmpeg-static
+          /tmp/ff/node_modules/ffmpeg-static/ffmpeg -loglevel error -framerate 24 -i artifacts/film/%04d.jpg -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart artifacts/clouds/climb.mp4
       - if: always()
         uses: actions/upload-artifact@v7
         with:
