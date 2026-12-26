@@ -4,6 +4,8 @@
 //
 //   node   4 texels   child A min + ref A, A max + ref B, B min, B max
 //   ref    >= 0 is a node, < 0 is a leaf: -(first * 8 + count) - 1
+import type { Slices } from '../view/slices'
+
 export const NODE_TEXELS = 4
 export const LEAF_SIZE = 4
 
@@ -14,6 +16,15 @@ const BINS = 12
 
 /** Binned surface area hierarchy over any boxes. `leaf` limits items in a leaf. */
 export function buildTree(boxes: Bounds, leaf = LEAF_SIZE): Tree {
+  const work = growTree(boxes, leaf)
+  for (;;) {
+    const piece = work.next()
+    if (piece.done) return piece.value
+  }
+}
+
+/** The same, with a pause after every `portion` boxes looked at. */
+export function* growTree(boxes: Bounds, leaf = LEAF_SIZE, portion = 60000): Slices<Tree> {
   const n = boxes.length / 6
   const order = new Uint32Array(n)
   for (let i = 0; i < n; i++) order[i] = i
@@ -60,7 +71,10 @@ export function buildTree(boxes: Bounds, leaf = LEAF_SIZE): Tree {
       bin.fill(-Infinity, i * 6 + 3, i * 6 + 6)
     }
     const slot = (id: number) =>
-      Math.min(BINS - 1, Math.floor(((boxes[id * 6 + axis] + boxes[id * 6 + axis + 3]) / 2 - low) * scale))
+      Math.min(
+        BINS - 1,
+        Math.floor(((boxes[id * 6 + axis] + boxes[id * 6 + axis + 3]) / 2 - low) * scale),
+      )
     for (let i = first; i < end; i++) {
       const id = order[i],
         s = slot(id)
@@ -151,11 +165,17 @@ export function buildTree(boxes: Bounds, leaf = LEAF_SIZE): Tree {
     }
     ref(0, 1, encode(0, 0))
   }
+  let looked = n
   while (work.length) {
+    if (looked > portion) {
+      looked = 0
+      yield
+    }
     const side = work.pop()!,
       node = work.pop()!,
       end = work.pop()!,
       first = work.pop()!
+    looked += end - first
     const at = split(first, end)
     if (at < 0) {
       ref(node, side, encode(first, end - first))

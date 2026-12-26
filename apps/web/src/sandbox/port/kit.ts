@@ -24,6 +24,7 @@ import {
   Y,
 } from '../vessel/geometry'
 import { random } from '../land/field'
+import { finish } from '../view/slices'
 
 export const steel = 0x484e50,
   aluminium = 0x848783,
@@ -70,7 +71,7 @@ export const tile = {
   orange: 30,
   ice: 31,
 }
-function sheets(scene: Scene, site?: Site) {
+function* sheets(scene: Scene, site?: Site) {
   const canvas = document.createElement('canvas')
   const n = 1024
   canvas.width = n
@@ -413,8 +414,11 @@ function sheets(scene: Scene, site?: Site) {
   })
   paint(tile.orange, () => rect(0, 0, 256, 256, '#ffad53'))
   paint(tile.ice, () => rect(0, 0, 256, 256, '#badeeb'))
+  yield
   if (site?.artwork) for (let i = 1; i < 32; i++) paint(i, () => site.artwork!(i, c))
-  for (let i = 1; i < 30; i++)
+  yield
+  for (let i = 1; i < 30; i++) {
+    if (i % 8 === 0) yield
     if (i !== tile.light)
       paint(i, () => {
         const dirt = c.createLinearGradient(0, 0, 0, 256)
@@ -431,9 +435,12 @@ function sheets(scene: Scene, site?: Site) {
           rect(x, 239 + rng() * 16, 0.38 + t * 3, -(rng() ** 2) * 47, '#35220c19')
         }
       })
+  }
+  yield
   const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
   const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
   map.name = 'Terminal • architectural sheet'
+  yield
   cellMean.fill(0)
   for (let z = 0; z < n * 2; z += 4)
     for (let x = 0; x < n; x += 4) {
@@ -443,6 +450,7 @@ function sheets(scene: Scene, site?: Site) {
     }
   for (const lit of [tile.light, tile.orange, tile.ice]) cellMean[lit * 4 + 3] = 5
   for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit]) cellMean[lit * 4 + 3] = 0.25
+  yield
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
   for (let z = 0; z < n / 2; z++)
@@ -481,6 +489,7 @@ function sheets(scene: Scene, site?: Site) {
       emission[k + 3] = 255
       specular[k + 3] = 255 * gloss
     }
+  yield
   const lights = RawTexture.CreateRGBATexture(emission, n / 4, n / 2, scene, true, false)
   lights.name = 'Terminal • interior practicals'
   const finish = RawTexture.CreateRGBATexture(specular, n / 4, n / 2, scene, true, false)
@@ -495,7 +504,7 @@ function sheets(scene: Scene, site?: Site) {
 // World-sized rolled-zinc and weathering detail. Frequency varies by axis:
 // tall runnels on siding, fine pits at lap joints, broader washed patches in
 // the paint. The alpha and green channels tilt the local highlight.
-function rolledSteel(scene: Scene) {
+function* rolledSteel(scene: Scene) {
   const n = 512,
     rng = random(2147)
   const pixel = new Uint8ClampedArray(n * n * 4)
@@ -519,9 +528,13 @@ function rolledSteel(scene: Scene) {
       }
   }
   layer(7, 6, 23)
+  yield
   layer(25, 18, 22)
+  yield
   layer(127, 10, 26)
+  yield
   layer(256, 91, 17)
+  yield
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const id = i + j * n
@@ -533,6 +546,7 @@ function rolledSteel(scene: Scene) {
       pixel[base + 2] = 128
       pixel[base + 3] = 128 + (height[((i + 1) % n) + j * n] - h) * 1.57 + (rng() - 0.5) * 10
     }
+  yield
   const map = RawTexture.CreateRGBATexture(new Uint8Array(pixel.buffer), n, n, scene, true, false)
   map.name = 'Terminal • galvanized finish and wicking'
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE
@@ -688,6 +702,9 @@ export class Works {
     )
   }
   upload(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
+    return finish(this.build(m, root, name, pavement))
+  }
+  *build(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
     const scene = root.getScene()
     const p = this.g.pos
     const lo: V = [Infinity, Infinity, Infinity],
@@ -702,12 +719,13 @@ export class Works {
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
     for (let i = 0; i < p.length; i++) p[i] = (p[i] - center[i % 3]) / divisor
-    const mesh = this.g.upload(
+    const mesh = yield* this.g.build(
       name + (pavement ? ' • pavement' : ' • launch facilities'),
       root,
       scene,
       m,
     )
+    yield
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
@@ -754,8 +772,12 @@ export class Works {
 }
 
 export function architecture(scene: Scene, flux: Flux) {
-  const { map, lights, finish } = sheets(scene, flux.site)
-  const relief = rolledSteel(scene)
+  return finish(fitting(scene, flux))
+}
+/** The same, piece by piece. */
+export function* fitting(scene: Scene, flux: Flux) {
+  const { map, lights, finish } = yield* sheets(scene, flux.site)
+  const relief = yield* rolledSteel(scene)
   const create = (name: string, layer = 0) => {
     const m = new StandardMaterial(name, scene)
     new PortFinish(m, layer ? 'street' : 'metal', flux)

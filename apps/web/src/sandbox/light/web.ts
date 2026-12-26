@@ -6,7 +6,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
-import { buildTree, transformBounds, triangleBounds, type Tree } from './bvh'
+import { finish, type Slices } from '../view/slices'
+import { buildTree, growTree, transformBounds, triangleBounds, type Tree } from './bvh'
 
 const WIDTH = 2048
 // The first rows are rewritten every frame. Vehicles, cranes, shuttles and
@@ -36,6 +37,9 @@ export class Web {
   private readonly still: Placement[] = []
   private readonly movers = new Set<Placement>()
   private readonly waiting: (() => void)[] = []
+  private hidden?: TransformNode
+  private readonly backstage: (() => Slices<() => void>)[] = []
+  private readonly entrances: (() => void)[] = []
   private data = new Float32Array(0)
   private stale = false
   private stillRoot = 0
@@ -52,15 +56,31 @@ export class Web {
     return this.stillRoot
   }
 
-  private shape(
-    position: ArrayLike<number>,
-    index: ArrayLike<number>,
-    paint: Painter,
-    done: (id: number) => void,
-  ) {
-    this.waiting.push(() => {
+  /** Rays miss what is built under this node until `show`. */
+  hide(node: TransformNode) {
+    this.hidden = node
+  }
+  /** Build the trees of what is hidden, a few milliseconds at a time. */
+  *prepare(): Slices<void> {
+    for (let build = this.backstage.shift(); build; build = this.backstage.shift()) {
+      this.entrances.push(yield* build())
+      yield
+    }
+  }
+  /** Let rays meet all that was hidden, in one step. */
+  show() {
+    this.hidden = undefined
+    for (const build of this.backstage.splice(0)) this.waiting.push(() => finish(build())())
+    for (const enter of this.entrances.splice(0)) enter()
+  }
+
+  private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void) {
+    const position = mesh.getVerticesData('position'),
+      index = mesh.getIndices()
+    if (!position || !index?.length) return
+    const build = function* (this: Web): Slices<() => void> {
       const boxes = triangleBounds(position, index)
-      const tree = buildTree(boxes, 4)
+      const tree = yield* growTree(boxes, 4)
       const n = index.length / 3
       const triangles = new Float32Array(n * 12)
       const low: Shape['low'] = [Infinity, Infinity, Infinity],
@@ -69,6 +89,7 @@ export class Web {
       const kindling = new Kindling()
       const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)))
       for (let i = 0; i < n; i++) {
+        if (i % 16384 === 16383) yield
         const t = tree.order[i],
           k = i * 12
         const a = index[t * 3] * 3,
@@ -89,11 +110,16 @@ export class Web {
         triangles[k + 11] = p.glow
         if (p.glow > 0) kindling.add(position, a, b, c, [p.r, p.g, p.b], luminanceOf(p.glow))
       }
-      this.triangles += n
-      this.shapes.push({ tree, low, high, triangles, root: 0, embers: kindling.take() })
-      done(this.shapes.length - 1)
-      this.stale = true
-    })
+      const embers = kindling.take()
+      return () => {
+        this.triangles += n
+        this.shapes.push({ tree, low, high, triangles, root: 0, embers })
+        done(this.shapes.length - 1)
+        this.stale = true
+      }
+    }.bind(this)
+    if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
+    else this.waiting.push(() => finish(build())())
   }
 
   /** Fixed shapes that give light, with their places on the site. */
@@ -104,22 +130,16 @@ export class Web {
 
   /** Fixed copies of a mesh. Matrices are site-local and column-major. */
   fix(mesh: AbstractMesh, matrices: Float32Array, paint: Painter) {
-    const position = mesh.getVerticesData('position'),
-      index = mesh.getIndices()
-    if (!position || !index?.length) return
     const copy = matrices.slice()
-    this.shape(position, index, paint, (shape) =>
+    this.shape(mesh, paint, (shape) =>
       this.still.push({ shape, matrices: copy, count: () => copy.length / 16 }),
     )
   }
   /** Copies that move. The caller keeps `matrices` current. */
   follow(mesh: AbstractMesh, matrices: Float32Array, count: () => number, paint: Painter) {
-    const position = mesh.getVerticesData('position'),
-      index = mesh.getIndices()
-    if (!position || !index?.length) return () => {}
     let entry: Placement | undefined,
       gone = false
-    this.shape(position, index, paint, (shape) => {
+    this.shape(mesh, paint, (shape) => {
       if (gone) return
       entry = { shape, matrices, count, mesh }
       this.movers.add(entry)
@@ -307,7 +327,7 @@ export class Web {
   }
   dispose() {
     this.texture?.dispose()
-    this.waiting.length = 0
+    this.waiting.length = this.backstage.length = this.entrances.length = 0
     this.movers.clear()
     this.still.length = 0
     this.shapes.length = 0
