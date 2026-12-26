@@ -80,7 +80,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
  let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
- let requested=0,working=false,ended=0
+ let requested=0,working=false
  let regionalRequested=false
  let focus:[number,number]|undefined
  function texture(width:number,pixels:Uint8Array){
@@ -221,11 +221,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
      const strike=a.water&&(air?.landed||air?.crashed)
-     ended=strike?Math.min(8,ended+dt):0
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
-     ocean.update({time:time+ended,offset:a.offset_m,
+     ocean.update({time,offset:a.offset_m,
        clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
-       contact:strike?{time,speed:a.speed_m_s}:undefined})
+       contact:strike?{time:craft.state.time_s,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)
    if(data&&active&&a)fallout??=createFallout(scene,world.seed)

@@ -1,11 +1,14 @@
 # Pictures of snow, frost and rain from fixed cameras, for a look at every
 # change. They judge nothing by themselves and say nothing about speed.
+# Only branches about snow start them. Others can start them by hand, so that a
+# merge of main does not fill the few computers that can take pictures.
 name: Weather pictures
 on:
   push:
-    branches: ['work/**']
+    branches: ['work/snow-*']
     paths:
       - apps/web/src/sandbox/light/snow.ts
+      - apps/web/src/sandbox/light/drifts.ts
       - apps/web/src/sandbox/light/rain.ts
       - apps/web/src/sandbox/light/flakes.ts
       - apps/web/src/sandbox/light/matter.ts
@@ -49,15 +52,40 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 3
 
+  checks:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - run: node apps/web/scripts/shaders.mjs
+      - run: apps/web/node_modules/.bin/tsc --noEmit -p apps/web
+      - run: node --test apps/web/src/sandbox/light/*.test.mjs apps/web/src/sandbox/particles/*.test.mjs
+
   views:
     name: ${{ matrix.group }}
-    needs: engine
+    needs: [engine, checks]
     runs-on: macos-15
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        group: [ship, street, rain, wash, dust, dry]
+        group: [snow, ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
     steps:

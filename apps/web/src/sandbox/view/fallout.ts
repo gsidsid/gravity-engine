@@ -95,6 +95,7 @@ export function createFallout(scene:Scene,seed:number){
  front.material=mat;front.isPickable=false;front.alwaysSelectAsActiveMesh=true
  front.setEnabled(false)
  const exposure=new Vector2(),conditions=new Vector3(),windRun=new Vector3(),wind=new Vector3(),speed=new Vector3()
+ let blown:number[]=[0,0,0],last=NaN
  return {update(weather:PlanetWeather,temperature:number,eye:Vector3,velocity:readonly number[],sun:Vector3,amount:number){
     const {theme,precipitation,wind_m_s:w}=weather
     const {drift,rain,snow}=hydrometeors(theme,temperature,precipitation,w)
@@ -109,8 +110,13 @@ export function createFallout(scene:Scene,seed:number){
       sky.loose=sand?deposits.sand:deposits.snow
       sky.amount=use?amount:0;sky.seconds=weather.seconds
       sky.at=[eye.x,eye.y,eye.z]
-      const run=weather.transport_m??w.map(v=>v*weather.seconds)
-      sky.run=[run[0],run[1],run[2]]
+      // They ride the wind of the moment, storms and gusts included. Only a jump
+      // in time starts again from the mean wind.
+      const step=weather.seconds-last
+      if(step>=0&&step<1)for(const i of [0,1,2])blown[i]+=w[i]*step
+      else blown=[...(weather.transport_m??w.map(v=>v*weather.seconds))]
+      last=weather.seconds
+      sky.run=[blown[0],blown[1],blown[2]]
       sky.past=[-velocity[0],-velocity[1],-velocity[2]]
       return
     }
