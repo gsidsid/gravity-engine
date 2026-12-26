@@ -373,7 +373,7 @@ fn groups_depend_only_on_the_world() {
     assert!(mixed > 10, "{mixed}");
 }
 #[test]
-fn a_group_in_contact_is_one_that_may_not_leave() {
+fn a_craft_in_the_solver_is_held() {
     let start = fixture(E, 4, 2, 4, Access::SharedService).unwrap();
     let ahead = Ahead {
         seconds: 2.,
@@ -384,7 +384,10 @@ fn a_group_in_contact_is_one_that_may_not_leave() {
     let ids: Vec<_> = groups.iter().map(|g| g.ids.clone()).collect();
     assert_eq!(ids, [vec![1, 2], vec![3], vec![4]]);
     for g in &groups {
-        assert_eq!(g.in_contact(), d.may_depart(&g.ids).is_err());
+        assert_eq!(
+            g.in_contact(),
+            g.ids.iter().any(|&id| d.model.is_active(id))
+        );
     }
     // A world that was just loaded gives the same answer.
     let saved = bincode::serialize(&d.model).unwrap();

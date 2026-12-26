@@ -6,6 +6,8 @@ import {mag,clamp} from '../simulation/frames'
 import {reference} from '../simulation/neighborhood'
 import {axisColors,type Handles} from './gizmo'
 import {parts} from './hardware'
+import {OrbitGrips} from '../orbital/grips'
+import {OrbitalEditor} from '../orbital/editor'
 
 export function Key({label,onClick,children,active=false,disabled=false,className=''}:{
  label:string,onClick:()=>void,children:ReactNode,active?:boolean,disabled?:boolean,className?:string
@@ -75,7 +77,7 @@ export const emptyNode=(t=0,local=false,flight?:Tick):NodeSpec=>{
 }
 function changeAxis(v:NodeSpec,i:number,value:number):NodeSpec{
  const dv=[...v.dv] as Triple
- const n=v.scope==='local'?1000:10
+ const n=1000
  dv[i]=Math.round(n*clamp(value,-bounds[i],bounds[i]))/n
  return {...v,dv}
 }
@@ -83,7 +85,8 @@ type NodeProps={value:NodeSpec,change:(v:NodeSpec)=>void}
 export function NodeHandles({value,change,screen,epoch,near}:{screen:()=>Handles|undefined,epoch:()=>number,near:boolean}&NodeProps){
  const drag=useRef<{id:number,i:number,x:number,y:number,dx:number,dy:number,start:NodeSpec,travel:number}|undefined>(undefined)
  const local=value.scope==='local'
- const axisNames=local?['East','Up','North']:['Prograde','Radial','Normal']
+ if(!local)return <div id="node" hidden><OrbitGrips value={value} change={change} screen={screen} epoch={epoch}/></div>
+ const axisNames=['East','Up','North']
  function grab(e:PointerEvent<HTMLButtonElement>,axis:number){
    e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId)
    const a=screen()?.axis(Math.abs(axis)-1)??{x:1,y:0}
@@ -100,13 +103,13 @@ export function NodeHandles({value,change,screen,epoch,near}:{screen:()=>Handles
      if(t!==undefined)change({...d.start,delay:t,at:epoch()+t})
    }else{
      const n=x*d.dx+y*d.dy,idx=Math.abs(d.i)-1
-     const gain=local?near?.0055+Math.abs(n)*.000113:.075+Math.abs(n)*.00166:.55+Math.abs(n)*.014
+     const gain=near?.0055+Math.abs(n)*.000113:.075+Math.abs(n)*.00166
      const delta=n*gain*(e.shiftKey?.1:1)
      change(changeAxis(d.start,idx,d.start.dv[idx]+delta))
    }
  }
  function nudge(i:number,k:number,fine=false){
-   change(changeAxis(value,i,value.dv[i]+Math.sign(k)*(local?near?.05:1:10)*(fine?.1:1)))
+   change(changeAxis(value,i,value.dv[i]+Math.sign(k)*(near?.05:1)*(fine?.1:1)))
  }
  function drop(e:PointerEvent<HTMLButtonElement>){
    const d=drag.current
@@ -128,30 +131,30 @@ export function NodeHandles({value,change,screen,epoch,near}:{screen:()=>Handles
      {Math.sign(value.dv[i])===Math.sign(k)&&<b>{value.dv[i]}</b>}
     </button></div>
   })}
-  <button className="origin" aria-label={local?"Move Maneuver along path":"Move burn along orbit"} onPointerDown={e=>grab(e,0)}
+  <button className="origin" aria-label="Move Maneuver along path" onPointerDown={e=>grab(e,0)}
     onPointerMove={move} onPointerUp={drop} onPointerCancel={()=>drag.current=undefined}><Crosshair/></button>
  </div>
 }
-export function Planner({value,change,tick,preview,fresh,commit,reset,close,path:drawPath}:{path:()=>void,tick:Tick,preview?:Forecast,fresh:boolean,commit:(automatic:boolean)=>void,reset:()=>void,close:()=>void}&NodeProps){
+export function Planner({value,change,tick,preview,fresh,commit,reset,close,path:drawPath,look}:{look?:(which:import('./orbit').OrbitalView)=>void,path:()=>void,tick:Tick,preview?:Forecast,fresh:boolean,commit:(automatic:boolean)=>void,reset:()=>void,close:()=>void}&NodeProps){
+ if(value.scope!=='local')return <OrbitalEditor {...{value,change,tick,preview,fresh,commit,reset,close,look}}/>
  const m=preview?.maneuver,total=mag(value.dv)
  const time=(value.at??0)-tick.craft.state.time_s,late=time<=0
  const reason=late?'late':m?.reason,disabled=!fresh||!!reason||!m?.enough||!total
  const path=preview?.track
  const warn=reason&&({atmosphere:'Atmosphere',impact:'Contact',duration:'Time limit',fuel:'Propellant',late:'Window passed',drive:'Drive',failure:'Hull',precision:'Miss',bounds:'Survey limit'})[reason]
- const local=value.scope==='local'
- return <section aria-label={local?'Maneuver':'Orbital burn'} className={'sequence '+(local?'maneuver':'burn')} data-ready={fresh} data-reason={reason??''}>
-   {local&&<Key label="Freeform path" onClick={drawPath}><Spline/></Key>}
-   <Key label={local?"Clear Maneuver":"Clear burn"} onClick={reset}><Trash2/></Key>
-   <span className="amount">Δv {pretty(total,value.scope==='local'?3:1)} <i>m/s</i></span>
+ return <section aria-label="Maneuver" className="sequence maneuver" data-ready={fresh} data-reason={reason??''}>
+   <Key label="Freeform path" onClick={drawPath}><Spline/></Key>
+   <Key label="Clear Maneuver" onClick={reset}><Trash2/></Key>
+   <span className="amount">Δv {pretty(total,3)} <i>m/s</i></span>
    <span className={late?'bad':''}>{late?<ClockAlert/>:<Timer/>}{time<0?'+':'−'}{Math.abs(time)>=60?clock(Math.abs(time)):pretty(Math.abs(time),1)+' s'}</span>
-   <span className="burn-window"><Flame/><Slider label={local?"Maneuver thrust":"Burn throttle"} min={1} max={100} value={Math.round(value.throttle*100)} change={v=>change({...value,throttle:v/100})}/>
+   <span className="burn-window"><Flame/><Slider label="Maneuver thrust" min={1} max={100} value={Math.round(value.throttle*100)} change={v=>change({...value,throttle:v/100})}/>
     {m?pretty(m.duration,m.duration<1?3:1)+' s':'…'}</span>
    {reason?<strong className="bad" aria-label={warn}>{warn}</strong>:
     path?.closest?<span><Target/>{rangeLabel(mag(path.closest.p))}</span>:
     preview&&!path?<span className={preview.craft.periapsis_m<120000?'caution':''}><ArrowDownUp/>{pretty(preview.craft.periapsis_m/1000)} / {preview.craft.apoapsis_m===null?'∞':pretty(preview.craft.apoapsis_m/1000)} km</span>:null}
    <div className="commit">
    <Key label="Load on navball" disabled={disabled} onClick={()=>commit(false)}><Crosshair/></Key>
-   <Key label={local?"Execute Maneuver":"Execute burn"} disabled={disabled} onClick={()=>commit(true)}><Play fill="currentColor"/></Key>
+   <Key label="Execute Maneuver" disabled={disabled} onClick={()=>commit(true)}><Play fill="currentColor"/></Key>
    <Key label="Close plot" onClick={close}><X/></Key></div>
  </section>
 }

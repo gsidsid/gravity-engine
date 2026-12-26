@@ -8,6 +8,7 @@ import {
   type Passage,
 } from './rangeIndustry'
 import { rangeOps } from './rangeOps'
+import { trackside } from '../dispatch/bores'
 import { type V } from '../vessel/geometry'
 import { Works, carbon, steel, blue, aluminium, concrete, cream, oxide, tile } from './kit'
 import {
@@ -204,7 +205,7 @@ export function city(y: Yard) {
     const turn = (f[0] < 0 ? 0 : 2) + (i % 3 === 1 ? 2 : 0)
     const p = place(f, 49, 49, 229, turn)
     if (process.has(i)) y.order('Dispatch • gas separators', separator, p)
-    else if (joined.has(i)) y.order('Dispatch • lift bridges', skybridge, p)
+    else if (joined.has(i)) trackside(y, f, 'Dispatch • lift bridges', skybridge, p)
     else y.order('Dispatch • riser ' + (i % 3), (g) => needle(g, i % 3), p)
   }
   for (const [i, f] of districts.parcel.entries()) {
@@ -225,23 +226,23 @@ export function city(y: Yard) {
       const passage = { from: a, to: b, clear: headroom / p[5]! }
       y.order('Dispatch • dry assembly underpass ' + i, (g) => dryHall(g, passage), p)
     } else if (Math.max(u, v) > 1.46 * Math.min(u, v))
-      y.order('Dispatch • dry assembly halls', dryHall, p)
+      trackside(y, f, 'Dispatch • dry assembly halls', dryHall, p)
     else if (i % 3 === 0 || (Math.abs(z - 200) < 420 && Math.abs(x) > 550))
-      y.order('Dispatch • condenser banks', cascade, p)
+      trackside(y, f, 'Dispatch • condenser banks', cascade, p)
     else y.order('Dispatch • service towers', parcel, p)
   }
   for (const [i, [x, z, u, v, h]] of districts.stations.entries()) {
     const p: Pose = [x, 0, z, 0, u / 49, h / 97, v / 49]
-    if (i % 4 === 1 || i % 4 === 2) y.order('Dispatch • rail crossings', crossing, p)
+    if (i % 4 === 1 || i % 4 === 2) trackside(y, districts.stations[i], 'Dispatch • rail crossings', crossing, p)
     else {
       const road = interchangeRoads.get(districts.stations[i])
       if (!road) {
-        y.order('Dispatch • interchanges', junction, p)
+        trackside(y, districts.stations[i], 'Dispatch • interchanges', junction, p)
         continue
       }
       const [from, to] = road.map((k) => ((k - z) * 49) / v)
       const passage = { from, to, clear: (headroom * 97) / h }
-      y.order('Dispatch • interchange underpass ' + i, (g) => junction(g, passage), p)
+      trackside(y, districts.stations[i], 'Dispatch • interchange underpass ' + i, (g) => junction(g, passage), p)
     }
   }
 }
