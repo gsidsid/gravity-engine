@@ -1,6 +1,6 @@
 import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
 import {selectedStand,type LandingSetup} from '../berths/operations.ts'
-import {worldFor,validWorld} from './worlds.ts'
+import {worldFor,validWorld,type Place} from './worlds.ts'
 
 export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const url=new URLSearchParams(query)
@@ -9,6 +9,16 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  if(vehicle)setup.vehicle=vehicle
  const value=url.get('seed')
  if(value&&/^\d{1,10}$/.test(value)&&validWorld({...setup,seed:Number(value)}))setup.seed=Number(value)
+ // `at=LATITUDE,LONGITUDE` in degrees lands anywhere on the planet. A third
+ // number is the height in metres to start from, straight above the site.
+ const at=url.get('at')?.split(',').map(Number)
+ if(at&&at.length<4&&at.every(Number.isFinite)){
+  const place=[at[0],at[1]].map(v=>Math.round(v*1e6)) as Place
+  if(validWorld({...setup,place})){
+   setup.place=place
+   if(at[2]>=0&&at[2]<=20000)setup.height=at[2]
+  }
+ }
  const stand=url.get('stand')
  if(stand&&selectedStand({...setup,stand}))setup.stand=stand
  const camera=url.get('camera')
@@ -39,6 +49,8 @@ export function flightAddress(address:string,setup:LandingSetup){
  else url.searchParams.delete('stand')
  if(setup.seed===undefined)url.searchParams.delete('seed')
  else url.searchParams.set('seed',String(setup.seed))
+ if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
+ else url.searchParams.delete('at')
  return url
 }
 

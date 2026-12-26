@@ -1,0 +1,52 @@
+# Pictures and a table of the ground at random places over whole planets, to
+# find land with less detail than the rest. See apps/web/scripts/anywhere.mjs.
+name: Anywhere
+on:
+  push:
+    branches: [work/world-sampler-pictures]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: never
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Prepare tools
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+      - name: Build the engine
+        run: GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - name: Measure
+        run: node apps/web/scripts/anywhere.mjs measure 40
+      - name: Take the pictures
+        run: node apps/web/scripts/anywhere.mjs pictures 960x540
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: anywhere
+          path: apps/web/artifacts/anywhere
+          retention-days: 14

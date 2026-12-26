@@ -3,6 +3,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { MirrorTexture } from '@babylonjs/core/Materials/Textures/mirrorTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Color4 } from '@babylonjs/core/Maths/math.color'
 import { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -186,7 +187,7 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
   let land: Elevations | undefined, texture: RawTexture | undefined
   let mean = 0,
     from = NaN
-  water.setTexture('coast', blank)
+  water.setTexture('coast', blank).setTexture('terrain', blank)
   return {
     set(next: Elevations | undefined, level: number) {
       land = next?.east.length ? next : undefined
@@ -320,12 +321,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice'] : []),
+        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice', 'seaLevel'] : []),
         ...airUniforms,
       ],
       samplers: [
         ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
         'washMap',
+        ...(rays ? ['terrain'] : []),
         'shelf',
         'shallows',
       ],
@@ -464,8 +466,13 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     root,
     anchor,
     update,
+    /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
+    setGround(heights: BaseTexture) {
+      if (rays) water.setTexture('terrain', heights)
+    },
     setSeabed(base: Elevations | undefined, mean: number, detail = false) {
       coast.set(base, mean, detail)
+      if (rays) water.setFloat('seaLevel', mean)
       if (detail) return
       ashore = !!base?.east.length
       shore?.set(base, mean)

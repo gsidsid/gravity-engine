@@ -12,7 +12,7 @@ import { contact, finest, solve, state, stream } from './landing.mjs'
 const key = JSON.stringify(world)
 const site = decodeSite(site_plan(key))
 const survey = unpack(landscape(key, false, 0, 0))
-const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows)
+const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0)
 // The same data that the renderer plans its roads from.
 const data = {
   ...world,
