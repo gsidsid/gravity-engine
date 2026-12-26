@@ -304,8 +304,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
           // Without water to spare they keep to hollows.
           if (short > 0 && rand() > 1 - short * (1 - hollow(data, ...owner.to(xx, zz)) ** 2)) continue
           const own = settle(shrub, seed, xx, zz)
-          // Shrubs of the shared shapes stay where nothing else does better.
-          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3)) emit(xx, zz, height, dry ? 6 : 4, rand())
+          // Shrubs of the shared shapes stay where nothing else does better, and
+          // among the others where it is warm enough for a juniper.
+          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3 * smooth((kelvin - 268) / 12))) emit(xx, zz, height, dry ? 6 : 4, rand())
           else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
         }
         for (let t = 0; t < trees; t++) {
