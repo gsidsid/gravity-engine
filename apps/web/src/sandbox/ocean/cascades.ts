@@ -42,7 +42,12 @@ export function createCascade(sea: Sea, index: number): Cascade {
     im = new Float32Array(size),
     sr = new Float32Array(size),
     si = new Float32Array(size)
-  const transform = inverseTransform()
+  // k = 2π / metres times the index radius, so higher rows are empty.
+  const transform = inverseTransform(Math.floor((to * metres) / tau))
+  // Most Fourier modes are outside the range of this patch. Compile its
+  // active indices and opposite wave vectors once, in deterministic order.
+  const modes: number[] = [],
+    opposite: number[] = []
   let seed = 15731 + 7919 * index
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 1; i < size; i++) {
@@ -55,6 +60,8 @@ export function createCascade(sea: Sea, index: number): Cascade {
     const a = Math.sqrt(-2 * Math.log(random())),
       p = tau * random()
     if (k < from || k >= to) continue
+    modes.push(i)
+    opposite.push(((n - z) % n) * n + ((n - x) % n))
     number[i] = k
     kx[i] = (tau / metres) * x
     kz[i] = (tau / metres) * z
@@ -65,14 +72,14 @@ export function createCascade(sea: Sea, index: number): Cascade {
   }
   const out: Cascade = { pixels, variance: 0, step }
   let last = NaN
-  function advance(target: Uint8Array, time: number, u: number, v: number, dt: number) {
+  function advance(target: Uint8Array | undefined, time: number, u: number, v: number, dt: number) {
     const speed = Math.hypot(u, v),
       ux = speed > 0.01 ? u / speed : 0.8,
       uz = speed > 0.01 ? v / speed : 0.6
     let steep = 0
-    for (let i = 1; i < size; i++) {
+    for (let m = 0; m < modes.length; m++) {
+      const i = modes[m]
       const k = number[i]
-      if (!k) continue
       const c = (kx[i] * ux + kz[i] * uz) / k
       // Long waves keep to the wind, ripples run nearly every way.
       const spread = 0.12 + 0.88 * Math.max(0, c) ** (1 + 1.6 / (0.35 + k))
@@ -88,19 +95,28 @@ export function createCascade(sea: Sea, index: number): Cascade {
     const gain = Math.sqrt(slope2 / (0.5 * steep)) * (index ? 1 : 0.5)
     out.variance = 0.5 * slope2 * (index ? 1 : 0.25)
     // Two real fields per transform: height with crowding, then both slopes.
-    for (let i = 0; i < size; i++) {
-      const j = ((n - (i >> 7)) % n) * n + ((n - (i % n)) % n)
+    re.fill(0)
+    im.fill(0)
+    if (target) {
+      sr.fill(0)
+      si.fill(0)
+    }
+    for (let m = 0; m < modes.length; m++) {
+      const i = modes[m],
+        j = opposite[m]
       const a = 0.5 * gain * (cr[i] + cr[j]),
         b = 0.5 * gain * (ci[i] - ci[j]),
         k = number[i]
       re[i] = a - k * b
       im[i] = b + k * a
+      if (!target) continue
       // i(kx + i kz) h
       sr[i] = -kx[i] * b - kz[i] * a
       si[i] = kx[i] * a - kz[i] * b
     }
     transform(re, im)
-    transform(sr, si)
+    // Pre-roll needs only crowding to seed the foam, never a slope map.
+    if (target) transform(sr, si)
     // Crowding is a slope in every direction, so its spread is known.
     const sigma = Math.sqrt(slope2) * (index ? 1 : 0.5)
     const cover = whitecaps(sea, speed)
@@ -109,9 +125,10 @@ export function createCascade(sea: Sea, index: number): Cascade {
     const keep = Math.exp(-dt / life)
     for (let i = 0; i < size; i++) {
       const crowd = im[i]
+      foam[i] = Math.min(1, Math.max(foam[i] * keep, ((crowd - breaks) / sigma) * 5))
+      if (!target) continue
       // Crests draw the surface together, troughs spread it.
       const pinch = 1 / Math.max(0.4, 1 - 1.9 * crowd)
-      foam[i] = Math.min(1, Math.max(foam[i] * keep, ((crowd - breaks) / sigma) * 5))
       target[4 * i] = 128 + (sr[i] * pinch * 127) / slopeRange
       target[4 * i + 1] = 128 + (si[i] * pinch * 127) / slopeRange
       target[4 * i + 2] = 128 + (re[i] * 127) / (heightRange * metres)
@@ -126,17 +143,22 @@ export function createCascade(sea: Sea, index: number): Cascade {
     const at = time * hz + index / 3,
       tick = Math.floor(at)
     if (tick !== last) {
-      if (tick === last + 1) {
+      const elapsed = tick - last
+      if (elapsed === 1) {
         ;[now, next] = [next, now]
-        advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz)
+      } else if (elapsed > 1 && elapsed < 1.5 * hz) {
+        // A slow frame is not a seek. The stored foam already reaches last + 1.
+        // Keep that history, decay it across the gap and evaluate the actual
+        // wave phase directly. At most two fresh maps per patch in flight.
+        advance(now, (tick - index / 3) / hz, u, v, (elapsed - 1) / hz)
       } else {
-        // After a jump, lay down the foam of the last seconds again.
+        // On first view, rewind or a large seek, reconstruct recent whitecaps.
         foam.fill(0)
         const age = index === 2 ? 0 : 14
-        for (let i = age; i > 0; i--) advance(now, (tick - index / 3) / hz - i * 0.25, u, v, 0.25)
+        for (let i = age; i > 0; i--) advance(undefined, (tick - index / 3) / hz - i * 0.25, u, v, 0.25)
         advance(now, (tick - index / 3) / hz, u, v, 0.25)
-        advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz)
       }
+      advance(next, (tick + 1 - index / 3) / hz, u, v, 1 / hz)
       last = tick
     }
     const f = Math.round((at - tick) * 256)

@@ -157,6 +157,12 @@ void main(){
   fragmentSource: `
 precision highp float;
 varying float depth;
-void main(){gl_FragColor=vec4(0.,0.,0.,.72*depth);}
+uniform vec3 sun;
+// Shade takes away the sun and leaves the sky. A low sun gives level ground
+// little of its light, so its long shades are pale.
+void main(){
+  float beam=1.36*max(sun.y,0.);
+  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.42)*depth);
+}
 `,
 }

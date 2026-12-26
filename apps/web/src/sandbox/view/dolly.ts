@@ -1,3 +1,4 @@
+import {avoidTerrain} from './terrainCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
 import {clamp,local} from '../simulation/frames'
@@ -18,6 +19,16 @@ function frame(q:Q){
  return {nose:new V(0,0,-1).applyRotationQuaternion(q),roof:V.Up().applyRotationQuaternion(q)}
 }
 export const mapLens=():Lens=>({alpha:1.025,beta:.59,radius:5*RADIUS,roll:0,fov:.69})
+
+// Frame the target above centre without moving the eye. ArcRotateCamera's
+// screen offset translates the view *after* terrain clearance and can sink
+// an otherwise safe camera several metres into an uphill slope.
+export function frameAbove(view:{eye:V,nose:V,roof:V},fov:number,fraction:number){
+ if(!fraction)return view
+ const a=Math.atan(2*fraction*Math.tan(fov/2)),c=Math.cos(a),s=Math.sin(a)
+ const {eye,nose,roof}=view
+ return {eye,nose:nose.scale(c).subtract(roof.scale(s)),roof:roof.scale(c).add(nose.scale(s))}
+}
 
 // One reversible optical path. Use metres in the local chart for both lenses
 // and only change units at the GPU boundary. `ground` is the height of the land
@@ -65,20 +76,7 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    level<=lenses.nearOrbit?logLerp(far,closest,(level-3)/(lenses.nearOrbit-3)):
    level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
    mapRange*Math.exp(4.1*(level-4))
- // The land can rise behind the ship. Swing the lens up over it, so that the
- // ship stays in the middle.
- const above=(d:V)=>{
-   const h=ground?.(d.x*range,d.z*range)??NaN
-   return Number.isFinite(h)?d.y*range-h-1.5:0
- }
- if(level>1.2&&level<=3&&above(near)<0){
-   const turn=Math.atan2(near.z,near.x),low=Math.asin(near.y),top=1.44
-   const at=(e:number)=>new V(Math.cos(turn)*Math.cos(e),Math.sin(e),Math.sin(turn)*Math.cos(e))
-   let a=low,b=low
-   while(b<top&&above(at(b))<0){a=b;b=Math.min(top,b+.06)}
-   for(let k=0;k<8;k++){const m=(a+b)/2;if(above(at(m))<0)a=m;else b=m}
-   near.copyFrom(at(b))
- }
+ if(ground&&level>1.2&&level<=3&&alt<8500)avoidTerrain(near,range,ground)
  const away=orientation(near,V.Up(),levelHorizon?0:track.roll)
  const outer=outward(globe)
  const eciBack:Triple=[outer.z,outer.x,outer.y]

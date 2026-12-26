@@ -1,10 +1,8 @@
 import {
   at,
-  bell,
   child,
   clamp,
   cos,
-  draw,
   exp,
   fractal,
   mix,
@@ -16,6 +14,7 @@ import {
   type Key,
   type P,
 } from './exact.ts'
+import { bell, draw } from './swift.ts'
 import { flora, founder, individual, thrives, type Genome, type Species } from './genome.ts'
 import { founders } from './founders.ts'
 import { grow, palette, skin } from './grow.ts'
@@ -163,11 +162,14 @@ export type Turf = {
 }
 type Hold = { g: Genome; fresh: P; old: P }
 export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'creeper', 'moss']): Turf {
-  const line = (name: string, g: Genome, genera: number, each: number) =>
-    allow.includes(name) ? flora(child(key, 61), { [name]: g }, [name], genera, each) : []
+  const line = (name: string, g: Genome, genera: number, each: number, kin = 61) =>
+    allow.includes(name) ? flora(child(key, kin), { [name]: g }, [name], genera, each) : []
+  // Grasses of hot plains are a line of their own, where those of cool
+  // meadows wither.
+  const savanna = { ...founders.grass, warm_k: 304, width_k: 13, wet: 0.28, turned: 0.85 }
   return {
     key: child(key, 62),
-    grasses: line('grass', founders.grass, 3, 3),
+    grasses: [...line('grass', founders.grass, 3, 3), ...line('grass', savanna, 1, 3, 63)],
     herbs: [...line('herb', rosette, 2, 3), ...line('creeper', creeper, 1, 3)],
     mosses: line('moss', moss, 2, 2),
     hold: new Map(),
@@ -370,6 +372,8 @@ export function canopy(
   soil: Tone,
   x: number,
   z: number,
+  /** Leaves that fell on the moss and under the grass, over the tone so far. */
+  strew?: (below: Tone) => P,
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
   const who = stand(t, s, x, z)
   const { vigour, thirst, rich, tall } = mood(t, s, x, z)
@@ -388,6 +392,7 @@ export function canopy(
       ]),
       moss * 0.85,
     )
+  if (strew) tone.splice(0, 3, ...strew(tone))
   let height = 0,
     hides = 0,
     deep = 0.12 * moss
@@ -722,7 +727,12 @@ export function herbs(
           )
         out.kinds.push(kind === 1 || kind === 3 ? 1 : 0)
       }
-      for (const v of one.normals) out.normals.push(v)
+      // A leaf is seen and lit from above, also where it grew over on its back.
+      for (let v = 0; v < one.normals.length; v += 3) {
+        const thin = one.part[(v / 3) * 4]
+        const up = (thin === 1 || thin === 3) && one.normals[v + 1] < 0 ? -1 : 1
+        for (let c = 0; c < 3; c++) out.normals.push(up * one.normals[v + c])
+      }
       for (const v of one.part) out.part.push(v)
       for (let v = 0; v < (one.along?.length ?? 0); v += 2)
         out.along.push(first + one.along![v], one.along![v + 1])
