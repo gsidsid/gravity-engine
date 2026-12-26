@@ -39,6 +39,8 @@ A definition with a `globe` has a climate for every place, and needs no table. A
 3. [`dust.rs`](../crates/environment/src/planet/dust.rs) lifts dust where the ground is dry and loose.
 4. [`layers.rs`](../crates/environment/src/planet/layers.rs) says which clouds stand over the place, several at a time.
 
+On a globe the ground brakes the wind in the lowest 400 m: forest a lot, snow, sand and water little. `ground_wind_m_s` is that wind ten metres up, wherever the weather is asked. Take it for whatever lies on the ground, such as blowing snow and dust.
+
 Everything runs smoothly in place and time, and a drawing reads it only from `Weather`. Cloud has no list of types:
 
 | Field | Meaning |

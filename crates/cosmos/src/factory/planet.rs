@@ -431,8 +431,15 @@ impl Body {
             * set.orbit.eccentricity.powi(2)
             / (2. * turn * radius_m * radius_m);
         let left = 0.09 * set.mass_earth.powf(0.46) * (0.17 * (4.57 - star.age_gy)).exp();
+        // A large moon that runs backwards was caught, and the tides that made its
+        // orbit round melted it not long ago: Triton. That heat has left the ground
+        // but still moves it.
+        let caught = parent.is_some() && set.orbit.inclination_deg > 90. && radius_m > 5e5;
+        let caught = if caught { 0.1 } else { 0. };
         let heat_w_m2 = if kind.has_ground() { left + tide } else { 0. };
-        let activity = set.activity.unwrap_or(heat_w_m2 / (heat_w_m2 + 0.06));
+        let activity = set
+            .activity
+            .unwrap_or((heat_w_m2 + caught) / (heat_w_m2 + caught + 0.06));
 
         // Air, water and warmth.
         let water = set.water.unwrap_or(match kind {
