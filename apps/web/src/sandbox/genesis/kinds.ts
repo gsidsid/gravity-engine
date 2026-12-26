@@ -1,7 +1,7 @@
 import { skin } from './bark.ts'
 import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
-import { outline } from './leaf.ts'
+import { leafletOf, outline } from './leaf.ts'
 import { grown, natives, organs, spread } from './natives.ts'
 
 // The table of kinds for shaders: colours and shapes from the genes, by the
@@ -101,7 +101,7 @@ export const kindsGLSL =
     natives.map(({ genome: g }) => [
       g.leaflets < 2
         ? 0.6
-        : Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)),
+        : Math.min(0.92, Math.max(0.3, g.slim * leafletOf(g) * Math.max(3, g.leaflets))),
       g.again,
       g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
       g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,

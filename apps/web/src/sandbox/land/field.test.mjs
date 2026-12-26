@@ -206,18 +206,21 @@ test('tuft detail preserves every rooted blade and attaches seed heads to the sa
 })
 
 test('steep ground holds no trees', () => {
-  const count = (slope) => {
+  const count = (slope, only = () => true) => {
     const data = terrain(Array.from({ length: 26 }, (_, i) => (i - 13) * 18), (x) => 700 + x * slope)
     const climate = grid(data).climate
     for (let k = 3; k < climate.length; k += 4) climate[k] = 1
-    return scatter(data, climate).patches.reduce((n, p) => n + p.trees.filter((x, i) => i % 8 === 0 && Math.abs(x) < 200).length, 0)
+    return scatter(data, climate).patches.reduce((n, p) => n + p.trees.filter((x, i, all) => i % 8 === 0 && Math.abs(x) < 200 && only(all[i + 7])).length, 0)
   }
   const level = count(0.1)
   assert.ok(level > 100)
   // Where the ground is drawn as rock, from about 35 degrees on.
   const some = count(0.68)
   assert.ok(some > 0 && some < 0.95 * level)
-  assert.equal(count(1), 0)
+  // At 45 degrees low wood still holds on to ledges, and trees do not.
+  assert.equal(count(1, (species) => species < 4 || natives[species].tree), 0)
+  assert.ok(count(1) < 0.4 * level)
+  assert.equal(count(1.4), 0)
 })
 
 const wading = new Set(['reed', 'cattail', 'lotus'])
