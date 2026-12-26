@@ -1,6 +1,6 @@
 # One planet with every climate
 
-The globe is one recipe, `terra` in `crates/environment/src/planet/globe.rs`. It has a radius of 1,000 km, 9.81 m/s² at the surface, a day of eight hours and the air of the Earth. Every wild flight lands on it, for example `/sandbox.html?flight=dune&at=26.23,73.14`. Without `at` a flight goes to a place from the list in `simulation/worlds.ts`. The flight pages of the three ports still use older worlds, and `globe=0` opens those for old saves.
+The globe is one recipe, `terra` in `crates/environment/src/planet/globe.rs`. It has a radius of 1,000 km, 9.81 m/s² at the surface, a day of eight hours and the air of the Earth. Every wild flight lands on it, for example `/sandbox.html?flight=dune&at=23.54,-115.88`. Without `at` a flight goes to a place from the list in `simulation/worlds.ts`. The flight pages of the three ports still use older worlds, and `globe=0` opens those for old saves.
 
 Climates and continents follow the radius. Single mountains, dunes and rivers keep their real size. In Rust the size is `definition().radius_m`. In the page `simulation/body.ts` has it: `RADIUS`, `mu` and `spin` are those of the current flight, so never copy them into a constant.
 

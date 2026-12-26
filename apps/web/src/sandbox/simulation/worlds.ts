@@ -26,7 +26,7 @@ const sites:Record<string,[number,number][]>={
  // Wet coasts, bogs and swamp.
  marsh:[[47.6368,-34.0149],[53.7091,-175.4555],[7.7329,147.1595],[2.2828,137.1983],[-52.8841,54.3775],[48.5620,-29.2685]],
  // Sand seas, a clay pan and stony desert.
- dune:[[30.5230,141.6015],[26.2270,73.1380],[-21.4608,52.1625],[20.6018,-24.9247],[34.6044,177.4409],[26.8863,90.5532],[21.9051,85.0367],[23.5386,-115.8810]],
+ dune:[[23.5386,-115.8810],[20.6018,-24.9247],[26.2270,73.1380],[-21.4608,52.1625],[34.6044,177.4409],[26.8863,90.5532],[21.9051,85.0367],[30.5230,141.6015]],
  // Red beds and a lava field.
  badlands:[[26.9726,130.3362],[18.7836,-79.4442],[-34.8734,-12.9474],[24.6590,128.3813],[-25.8714,43.9062],[27.3528,-139.8399],[-28.1799,9.1979],[24.1564,-85.9973]],
  // Glacier, snow, polar desert and tundra.
@@ -46,6 +46,9 @@ export type Environment={
   rain_mm_h:number,snow_mm_h:number,dust_kg_m3:number,water_kg_m3:number,snow_kg_m3:number,
   turbulence_m_s:number,severity:number,inclemency:'calm'|'light'|'moderate'|'severe'|'extreme',
   storm:Storm|null,cloud_kind:'clear'|'cumulus'|'stratus'|'storm',cloud_base_m:number,cloud_top_m:number,
+  /** From the climate of the place. Worlds without a climate map leave them out. */
+  cloud_kg_m3?:number,cloud_cell_m?:number,convection?:number,cloud_shear_m_s?:[number,number],cirrus?:number,
+  fog:number,fog_top_m:number,
   transport_m:[number,number,number]
 }
 export type Storm='rain'|'thunder'|'snow'|'dust'|'gale'

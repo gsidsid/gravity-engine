@@ -744,7 +744,7 @@ async fn serve<A: Adapter>(
         }
     }
     .await;
-    join.join().map_err(|_| anyhow::anyhow!("writer panic"))?;
+    let ended = join.join().map_err(|_| anyhow::anyhow!("writer panic"));
     if let Some(planning) = planning {
         planning.stop().await;
     }
@@ -753,5 +753,5 @@ async fn serve<A: Adapter>(
     // Every pilot holds a permit until the socket is closed. Give them time to say why.
     let _ = timeout(end::PARTING * 2, capacity.acquire_many(sockets)).await;
     meshed.shutdown().await;
-    result
+    ended.and(result)
 }
