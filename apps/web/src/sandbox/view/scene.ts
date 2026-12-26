@@ -507,10 +507,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       screen.update(expansion,lens.seat,sunDir,chartDirty,daylight)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
+  // A chase camera can move hundreds of metres around a stationary hull.
+  // The reflection belongs at that hull. Only an apron full of reflective
+  // vehicles or a tracked subject needs a remote observation point.
+  // Refresh once as the trees and structures become visible, even paused.
+  radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+(planetScene?.whole?'Ready':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):
-    planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined)
+    planetScene?.apron&&eye.lengthSquared()>94*94?eye:undefined)
   captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
   const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){
