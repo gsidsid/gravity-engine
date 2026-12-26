@@ -197,7 +197,9 @@ export function trim(before: Tick, after: Tick, course: Course, prior: Trim = ne
   const impulse = propulsion(before, after, frame).delta
   const external = sub(scale(sub(change, impulse), 1 / dt), drift(before, frame))
   const correction = sub(external, prior.air)
-  const k = -Math.expm1(-dt / 0.48) * Math.min(1, 12 / Math.max(0.01, mag(correction)))
+  // The first reading counts in full, so that the drive meets the drag at once.
+  const k =
+    prior === neutral ? 1 : -Math.expm1(-dt / 0.48) * Math.min(1, 12 / Math.max(0.01, mag(correction)))
   const a = before.air?.environment,
     b = after.air?.environment
   const heave = a?.water && b?.water ? clamp((b.wave_speed_m_s - a.wave_speed_m_s) / dt, -5, 5) : 0

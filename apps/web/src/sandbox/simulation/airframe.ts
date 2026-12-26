@@ -15,6 +15,8 @@ export type Loads={
   /** Absent until the surfaces were steered once. */stick?:Triple
   /** Lift and side force per radian and Pa while the surfaces hold the angle. */
   slope_m2?:[number,number]
+  /** Lift per Pa nose first, with the surfaces holding that angle. */
+  rest_m2?:number
 }
 export type Airframe={
   parts:Part[]
@@ -23,6 +25,7 @@ export type Airframe={
   /** Stiffness of the weathercock in pitch and yaw, for 1 Pa. */
   stiffness_m3:[number,number]
   slope_m2:[number,number]
+  rest_m2:number
 }
 // Radius of gyration squared. The jets assume equal inertia about all axes.
 const GYRATION=18
