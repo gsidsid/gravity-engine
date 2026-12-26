@@ -20,7 +20,7 @@ pub mod place;
 pub mod polar;
 mod road;
 pub mod rubble;
-mod seasons;
+pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
@@ -53,7 +53,7 @@ pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 pub use place::{Place, Places};
 use road::Roadway;
 pub use road::{Network, Road};
-pub use seasons::Seasons;
+pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
@@ -120,7 +120,7 @@ pub struct Definition {
     pub places: Vec<Place>,
     /// Tilt and orbit. Without them the seasons are those of the Earth.
     #[serde(default)]
-    pub seasons: Option<Seasons>,
+    pub seasons: Option<Season>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -653,7 +653,7 @@ impl Planet {
     fn carried(&self, g: Globe, n: Vec3) -> f64 {
         let d = &self.spec;
         let (seed, r) = (d.seed, d.radius_m);
-        let seasons = d.seasons.unwrap_or(Seasons::EARTH);
+        let seasons = d.seasons.unwrap_or(Season::EARTH);
         g.brought(
             |sine| seasons.rising(sine),
             |p| fade((0.03 - self.shelf(Vec3::from(p) / r)) / 0.08),

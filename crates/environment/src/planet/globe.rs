@@ -10,7 +10,7 @@
 //! What reaches a height uses only + - * /, square root and floor.
 use super::landform::{Grad, noise};
 use super::{
-    Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Seasons, Shape,
+    Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Season, Shape,
     Shores, Systems, VERSION, Volcanoes, fade, polar,
 };
 use crate::column::Column;
@@ -576,9 +576,9 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         medium: None,
         globe: Some(Globe::default()),
         places: vec![],
-        seasons: Some(Seasons {
+        seasons: Some(Season {
             year_s: YEAR_S,
-            ..Seasons::EARTH
+            ..Season::EARTH
         }),
     })
 }
