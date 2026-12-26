@@ -124,7 +124,7 @@ export function capture(
     const clip = scene.getTransformMatrix()
     let n = 0
     for (const mesh of bucket) {
-      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin)) continue
+      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }

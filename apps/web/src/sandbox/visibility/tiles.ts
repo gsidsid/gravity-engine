@@ -4,13 +4,13 @@ import { fall } from '../land/curve.ts'
 
 // Per ordering, intervals in [0, 2] that may intersect the view.
 // u + v, u - v + 1, 2u and 2v, with u,v coordinates on the tile.
-export function clear(limits: Float64Array) {
+function clear(limits: Float64Array) {
   for (let k = 0; k < 8; k += 2) {
     limits[k] = 0
     limits[k + 1] = 2
   }
 }
-export function restrict(limits: Float64Array, k: number, positive: boolean, extent: number) {
+function restrict(limits: Float64Array, k: number, positive: boolean, extent: number) {
   if (positive) limits[k] = Math.max(limits[k], 2 - extent)
   else limits[k + 1] = Math.min(limits[k + 1], extent)
 }

@@ -21,6 +21,10 @@ for (let k = 0; k < grid.length; k += 6) {
 }
 
 const cuts = new WeakMap<DataBuffer, Uint32Array[]>()
+export function banded(buffer: DataBuffer | null) {
+  return !!buffer && cuts.has(buffer)
+}
+
 /** The subdivisions of each cell still lie entirely inside that cell.
  * Keep them together with their parent, independent of height. */
 export function groundIndex(engine: AbstractEngine, source = grid, lengths?: Uint8Array) {

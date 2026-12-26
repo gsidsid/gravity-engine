@@ -75,6 +75,11 @@ for (const subdivide of [false, true])
       target.onBeforeBindObservable.notifyObservers(target)
       let submitted = 0
       for (let face = 0; face < 6; face++) {
+        // The same view matrices as the six right-handed probe faces.
+        const direction = [Vector3.Right(), Vector3.Left(), Vector3.Down(), Vector3.Up(),
+          Vector3.Forward(true), Vector3.Backward(true)][face]
+        const view = Matrix.LookAtRH(eye, eye.add(direction), Vector3.Up())
+        scene.setTransformMatrix(view, Matrix.PerspectiveFovRH(Math.PI / 2, 1, .1, 52000))
         const list = target.getCustomRenderList(face, target.renderList, 1)
         if (list.length) mesh.onBeforeDrawObservable.notifyObservers(mesh)
         const actual = drawn()
@@ -87,20 +92,17 @@ for (const subdivide of [false, true])
         }
         for (let k = 0; k < source.length; k += 3) {
           if (seen.delete(triangle(source, k))) continue
-          assert.ok(reduce && face !== 2 && face !== 3)
-          // All three vertices of every rejected triangle must lie outside
-          // the same side plane. Checking vertices independently misses edges.
-          let left = true,
-            right = true
+          assert.ok(reduce)
+          // All three vertices must be outside the same plane. Test the
+          // projected geometry independently of the band selection math.
+          let mask = 0x3c
           for (let j = k; j < k + 3; j++) {
-            const x = position[3 * source[j]] + mesh.position.x - eye.x
-            const z = position[3 * source[j] + 2] + mesh.position.z - eye.z
-            const f = face === 0 ? x : face === 1 ? -x : face === 4 ? -z : z
-            const side = face < 2 ? z : x
-            left &&= f < side
-            right &&= f < -side
+            const p = Vector3.FromArray(position, 3 * source[j]).add(mesh.position)
+            p.y -= fall(Math.hypot(p.x, p.z))
+            for (let f = 2; f < 6; f++)
+              if (scene.frustumPlanes[f].dotCoordinate(p) >= 0) mask &= ~(1 << f)
           }
-          assert.ok(left || right, 'visible triangle dropped')
+          assert.ok(mask, 'visible triangle dropped on face ' + face)
         }
         assert.equal(seen.size, 0)
         target.onAfterRenderObservable.notifyObservers(face)
@@ -110,7 +112,7 @@ for (const subdivide of [false, true])
       }
       target.onAfterUnbindObservable.notifyObservers(target)
       mesh.onBeforeDrawObservable.notifyObservers(mesh)
-      if (reduce) assert.ok(submitted < source.length * 4.25)
+      if (reduce) assert.ok(submitted < source.length * 3.1, 'cube submits ' + submitted / source.length + ' tiles')
     }
     function cameraDraw(x, z, manager = scene.renderingManager) {
       mesh.position.set(x, -70, z)
