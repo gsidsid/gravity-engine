@@ -352,6 +352,10 @@ void main(){
     vec2 landward=s.toward/max(1e-4,length(s.toward));
     float shoal=smoothstep(.016,.004,(shoreDepth(p-40.*landward)-still)/40.);
     wave*=vec4(1.,1.,mix(1.,.25*smoothstep(.08,.6,still),shoal),1.-shoal);
+    // Its crest breaks up into short pieces there, or the crests would draw the
+    // lines of a map around every bank.
+    vec2 q=p+shoreOrigin;
+    wave.xy*=mix(1.,smoothstep(.45,.66,.6*value(q*.024+.013*t)+.4*value(q*.09-.02*t)),shoal);
     slope+=wave.y*s.toward;
   }
 

@@ -197,13 +197,16 @@ void main(){
   // Fibres run along the stem, and cracks open between them as it dries.
   bool end_=grainAt.x<-.5;
   vec2 q=end_?body.xz*2.:grainAt;
-  vec4 fibre=texture2D(grit,vec2(q.x*2.6,q.y*.31)+own),wide=texture2D(grit,vec2(q.x*.7,q.y*.13)+own*3.1),spot=texture2D(grit,ground_.xz*.37+ground_.y*.23);
+  vec4 fibre=texture2D(grit,vec2(q.x*2.6,q.y*.31)+own),wide=texture2D(grit,vec2(q.x*.7,q.y*.13)+own*3.1),spot=texture2D(grit,ground_.xz*.37+ground_.y*.23),fine=texture2D(grit,vec2(q.x*11.,q.y*1.15)+own*5.3);
+  // Fine fibres only where they are wider than a pixel.
+  float close_=1.-smoothstep(3.,14.,length(seenFrom));
+  fibre=mix(fibre,.55*fibre+.45*fine,close_);
   vec3 across=normalize(cross(vec3(0.,1.,.01),n)+1e-4);
-  n=normalize(n+across*((fibre.r-.5)*1.5+(wide.r-.5)*1.3)+vec3(0.,1.,0.)*(fibre.g-.5)*.35);
+  n=normalize(n+across*((fibre.r-.5)*2.6+(wide.r-.5)*1.5)+vec3(0.,1.,0.)*(fibre.g-.5)*.35);
   float crack=smoothstep(.5,.3,fibre.b)*smoothstep(.62,.35,wide.b);
   vec3 tone=mix(vec3(.3,.27,.235),vec3(.52,.49,.45),sat(.5+1.3*(fibre.b-.5)+.8*(wide.b-.5)+.4*(own-.5)));
   tone=mix(tone,vec3(.27,.2,.13),.6*smoothstep(.45,.65,spot.b));
-  tone*=1.-.6*crack;
+  tone*=(1.-.6*crack)*(1.+.9*close_*(fine.b-.5));
   // Water has stood at different heights: black and wet at the foot, then a
   // belt of algae, then grey dry wood. Moss takes what faces up.
   float high=body.y+.12*(spot.b-.5)+.05*(fibre.b-.5);

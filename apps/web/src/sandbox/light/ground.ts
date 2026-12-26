@@ -86,7 +86,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   float mire=sat(mere.mud+mere.water);
   gTone=mix(gTone,mix(vec3(.026,.018,.011),vec3(.066,.047,.028),sat(.5+.6*fleck.x+.8*(mid.z-.5))),.95*mire);
   gTone=mix(gTone,mix(vec3(.03,.045,.012),vec3(.095,.12,.03),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
-  gRough=mix(gRough,mix(.42,.85,smoothstep(.3,.6,.5+.5*fleck.x+.6*(fine.z-.5))),mire);gRough=mix(gRough,.9,mere.mound);
+  gRough=mix(gRough,mix(.47,.85,smoothstep(.3,.6,.5+.5*fleck.x+.6*(fine.z-.5))),mire);gRough=mix(gRough,.9,mere.mound);
   gN=normalize(mix(gN,normalize(side.xyz),.6*mire));gAo*=1.-.35*mire*sat(1.3*biome.w);
   if(mere.water>.5){
     // Water is one surface, whatever the ground under it is like.
@@ -99,6 +99,9 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
       return;
     }
+    // Leaves are never a mirror, or their rims would show a bright sky that the
+    // trees over them hide.
+    gRough=max(gRough,.5);
   }
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
