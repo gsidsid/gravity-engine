@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
@@ -35,6 +35,9 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       send({kind:q.kind,from:q.from,heights},[heights.buffer])
     }else if(q.kind==='rocks'){
       send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))})
+    }else if(q.kind==='gravel'){
+      const pixels=ground_gravel(key,q.x,q.z)
+      send({kind:q.kind,x:q.x,z:q.z,pixels,to:q.to},[pixels.buffer as ArrayBuffer])
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       if(q.world.port)clear??=offSite(plan(key,q.world))
