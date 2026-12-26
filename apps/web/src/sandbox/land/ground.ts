@@ -504,7 +504,8 @@ void main(){
   // Everything above is the surface. Below is its light.
   vec3 soilLight=vec3(1.,1.,0.);
   float wet=climateAir.y;
-#ifdef FOREST_FLOOR
+// The chart brings leaves of its own.
+#if defined(FOREST_FLOOR)&&!defined(CHARTED)
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
 #ifdef SHORE
   duff*=1.-sandy;
