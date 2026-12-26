@@ -1,0 +1,79 @@
+# Loads the forest flight many times at several commits, to find the one that
+# makes the browser lose its graphics context. Not for main.
+name: Black forest
+on:
+  push:
+    branches: [work/forest-black]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ["10f1da066e22eee71e9f74bfab7eb82ab543de1d", "f6ac92c4e60dfa60a38a94ba7ad2c4982ac4f772", "859ba7d770461972ae969c7b3709462350ba5026", "35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - id: built
+        uses: actions/cache@v6
+        with:
+          path: apps/web/src/pkg
+          key: web-engine-release-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.commit }}
+          path: apps/web/src/pkg
+          retention-days: 3
+  load:
+    needs: engine
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ["10f1da066e22eee71e9f74bfab7eb82ab543de1d", "f6ac92c4e60dfa60a38a94ba7ad2c4982ac4f772", "859ba7d770461972ae969c7b3709462350ba5026", "35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+    env:
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.commit }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: engine/.nvmrc
+          cache: npm
+          cache-dependency-path: engine/apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-${{ matrix.commit }}
+          path: engine/apps/web/src/pkg
+      - run: |
+          cp probe/apps/web/scripts/black.mjs engine/apps/web/scripts/
+          npm ci --prefix engine/apps/host
+          npm ci --prefix engine/apps/web
+          engine/apps/web/node_modules/.bin/playwright install chromium
+      - run: node engine/apps/web/scripts/black.mjs forest 8
