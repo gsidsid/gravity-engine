@@ -186,8 +186,8 @@ float creepNoise(vec2 q,float px,vec2 size,int channel){
 float creepThreads(vec2 P,vec4 way,vec4 run,float px){
   float a=dot(P,way.xy),c=dot(P,vec2(-way.y,way.x))+run.y,slow=a+run.w;
   c+=(creepNoise(vec2(slow,c),px,vec2(720.),0)-.5)*7.+(creepNoise(vec2(slow,c),px,vec2(240.),1)-.5)*1.1;
-  return .36*creepNoise(vec2(a+run.x,c),px,vec2(180.,15.),0)+.38*creepNoise(vec2(a+run.x,c),px,vec2(480.,60.),1)
-    +.26*creepNoise(vec2(a+run.z,c),px,vec2(72.,5.),1);
+  return .36*creepNoise(vec2(a+run.x,c),px,vec2(180.,10.),0)+.38*creepNoise(vec2(a+run.x,c),px,vec2(360.,40.),1)
+    +.26*creepNoise(vec2(a+run.z,c),px,vec2(60.,3.),1);
 }
 float creepWeave(vec2 q,float px){
   float thread=0.;
@@ -214,7 +214,7 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
   vec3 V=eye-P;float d=length(V);V/=d;
   float rise=max(.012,V.y-dot(slope,V.xz));
   vec2 w=creepWind.xy,q=P.xz;
-  float px=d*.0011*inversesqrt(clamp(rise,.03,1.));
+  float px=d*.0018*inversesqrt(clamp(rise,.03,1.));
   // Gusts sweep across, and only they pass the limit in moderate wind. Air
   // speeds up over what rises against it and slackens behind.
   vec2 gq=q+creepRun;
@@ -233,12 +233,22 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
     float dense=smoothstep(low,low+.3,creepWeave(q+V.xz*min(h*tall/rise,.8*d),px)-.03*float(j));
     sum+=part*(dense*dense+veil);
   }
+  // From near by each thread is itself a run of fine wisps.
+  if(px<.12){
+    float wisps=0.;
+    for(int i=0;i<2;i++)if(creepWay[i].z>.01){
+      float a=dot(q,creepWay[i].xy),c=dot(q,vec2(-creepWay[i].y,creepWay[i].x))+creepShift[i].y;
+      c+=.8*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(36.,18.),1);
+      wisps+=creepWay[i].z*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(24.,1.5),0);
+    }
+    sum*=mix(1.,.25+1.5*wisps,1.-smoothstep(.03,.12,px));
+  }
   float lost=1.-exp(-path*sum*gain);
   // On snow, white on white, the threads show most by the shade they cast.
   float shade=0.;
   if(sunward.y>.02){
     float dense=smoothstep(low,low+.3,creepWeave(q+sunward.xz/max(.12,sunward.y)*.6*tall,px));
-    shade=.6*sunny*smoothstep(.02,.2,sunward.y)*(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
+    shade=.32*sunny*smoothstep(.02,.2,sunward.y)*(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
   }
   vec3 ray=-V;float toward=max(0.,dot(ray,sunward));
   vec3 glow=dustGlow(ray);
