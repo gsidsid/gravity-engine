@@ -19,7 +19,7 @@ use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 
 #[path = "support/heavy.rs"]
 mod heavy;
-use heavy::{CONTENT, Heavy, RULES, WAIT_MS, Wrapped};
+use heavy::{CONTENT, ENTRY_MS, Heavy, RULES, WAIT_MS, Wrapped};
 
 /// The tests share the wait.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -52,8 +52,11 @@ struct Server {
     run: JoinHandle<Result<()>>,
 }
 async fn open(universe: &str) -> Result<Server> {
+    open_with(universe, world()?).await
+}
+async fn open_with(universe: &str, world: Domain<Heavy>) -> Result<Server> {
     let pool = gravity_store::connect().await?;
-    let journal = Journal::acquire(pool, Key::new(universe, DOMAIN)?, RULES, world()?).await?;
+    let journal = Journal::acquire(pool, Key::new(universe, DOMAIN)?, RULES, world).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let settings = Settings {
@@ -116,18 +119,17 @@ async fn jumps(c: &mut Client, wall: Duration) -> Result<f64> {
     ensure!(seen > 10, "saw the other region only {seen} times");
     Ok(worst)
 }
+fn contacts(c: &Client) -> impl Iterator<Item = orbit::v1::Measurement> {
+    let all = c.replica.visible.iter();
+    let all = all.filter(|(k, _)| k.starts_with("contact."));
+    all.filter_map(|(_, p)| orbit::v1::Measurement::decode(p.data.as_slice()).ok())
+}
 fn nearest(
     c: &Client,
     at: impl Fn(&orbit::v1::Measurement) -> Vector,
 ) -> Option<orbit::v1::Measurement> {
     let start = Vector::new(200_000., 0., 0.);
-    let all = c
-        .replica
-        .visible
-        .iter()
-        .filter(|(k, _)| k.starts_with("contact."));
-    let all = all.filter_map(|(_, p)| orbit::v1::Measurement::decode(p.data.as_slice()).ok());
-    all.min_by(|a, b| {
+    contacts(c).min_by(|a, b| {
         let far = |m| (at(m) - start).norm();
         // Of three close craft always the same one.
         far(a).total_cmp(&far(b)).then(a.handle.cmp(&b.handle))
@@ -246,6 +248,86 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     ensure!(end.fleet.accounted_mg() == start.fleet.accounted_mg());
     ensure!(end.fleet.fuel_endowment_mg == start.fleet.fuel_endowment_mg);
     Ok(())
+}
+
+/// Ships that part never come closer on their way and make no leap, also when the first
+/// step with them takes long.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn ships_make_no_step_on_their_way() -> Result<()> {
+    const NAME: &str = "step";
+    const APART_M_S: f64 = 20.;
+    let _one = ONE.lock().await;
+    WAIT_MS.store(0, Relaxed);
+    let mut start = world()?;
+    let third = start.model.world.fleet.ships.get_mut(&3).unwrap();
+    let body = third.vehicle.state().map_err(anyhow::Error::msg)?;
+    let away = Vector::z() * APART_M_S;
+    third
+        .vehicle
+        .set_motion(body.r_m, body.v_m_s + away)
+        .map_err(anyhow::Error::msg)?;
+    let server = open_with(NAME, start).await?;
+    let mut outside = enter(server.port, NAME, 4, true).await?;
+    ENTRY_MS.store(100, Relaxed);
+    let mut region = None;
+    for way in ["out", "back"] {
+        let order = async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            match region.take() {
+                None => region = Some(server.control.split(vec![1, 2, 3], None).await?),
+                Some(region) => server.control.merge(&region, None).await?,
+            }
+            anyhow::Ok(())
+        };
+        let watch = async {
+            let mut seen = vec![];
+            let end = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < end {
+                outside.update().await?;
+                let at: Vec<_> = contacts(&outside)
+                    .filter_map(|m| m.position_m)
+                    .filter_map(|v| Some(Vector::new(v.x?, v.y?, v.z?)))
+                    .collect();
+                ensure!(at.len() == 5, "sees {} craft", at.len());
+                let near = length(&at);
+                seen.push((outside.replica.at_us, near));
+            }
+            Ok(seen)
+        };
+        let (done, seen) = tokio::join!(order, watch);
+        done?;
+        let seen: Vec<(i64, f64)> = seen?;
+        // How much further apart they got than their speed explains.
+        let (mut back, mut leap) = (0f64, 0f64);
+        for w in seen.windows(2) {
+            let (us, moved) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+            back = back.max(-moved);
+            leap = leap.max(moved - us as f64 / 1e6 * APART_M_S);
+        }
+        println!(
+            "{way}: {back:.3} m back, {leap:.3} m ahead, {} frames",
+            seen.len()
+        );
+        // They cover 0.33 m in a tick.
+        ensure!(
+            seen.len() > 15 && back < 0.05 && leap < 0.4,
+            "a step on the way {way}"
+        );
+    }
+    server.run.abort();
+    let _ = server.run.await;
+    Ok(())
+}
+/// The length of the group of three.
+fn length(all: &[Vector]) -> f64 {
+    // The others are more than a kilometre away from any other craft.
+    let near = |a: &Vector| all.iter().filter(|b| (*b - a).norm() < 1e3).count() == 3;
+    let three: Vec<_> = all.iter().filter(|a| near(a)).collect();
+    let pairs = three
+        .iter()
+        .flat_map(|a| three.iter().map(move |b| (*a - *b).norm()));
+    pairs.fold(0., f64::max)
 }
 
 /// How many leases a running region has saved.

@@ -90,14 +90,14 @@ impl Physical {
         for (&id, hardware) in &self.definitions {
             let compiled = match self.compiled.get(&id) {
                 Some(compiled) => compiled.clone(),
-                None => hardware.compile()?,
+                None => Arc::new(hardware.compile()?),
             };
             let shapes = compiled.shape.as_compound().map_or(1, |c| c.shapes().len());
             let parts = hardware.dry.parts().values();
             let thin_m = parts
                 .map(|p| p.half_extents_m.min())
                 .fold(f64::MAX, f64::min);
-            hulls.insert(id, (compiled.bound_m, shapes, thin_m));
+            hulls.insert(id, (compiled.hull.bound_m, shapes, thin_m));
         }
         let held: BTreeSet<u64> = self.incident.iter().flatten().copied().collect();
         let mut all = Vec::with_capacity(self.rigs.len());

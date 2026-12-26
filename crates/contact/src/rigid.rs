@@ -280,6 +280,12 @@ impl Island {
     pub fn mass(&self, id: u64) -> Result<f64, String> {
         Ok(self.state.bodies[*self.index.get(&id).ok_or("missing body")?].mass())
     }
+    /// The contact shape of a body. Cheap, because shapes are shared.
+    pub fn shape(&self, id: u64) -> Result<SharedShape, String> {
+        let body = &self.state.bodies[*self.index.get(&id).ok_or("missing body")?];
+        let collider = body.colliders().first().ok_or("body without a shape")?;
+        Ok(self.state.shapes[*collider].shared_shape().clone())
+    }
     pub fn remove(&mut self, id: u64) -> Result<(), String> {
         let handle = *self.index.get(&id).ok_or("missing body")?;
         let s = &mut self.state;

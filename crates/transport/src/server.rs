@@ -50,7 +50,7 @@ mod pace;
 mod plan;
 mod regions;
 pub use regions::{Control, Orders, control};
-use regions::{Hub, Open, Passed, Passing, Post, Region, Time};
+use regions::{Entry, Hub, Open, Passed, Passing, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -356,7 +356,7 @@ struct App<A: Adapter> {
     peers: Option<Arc<Peers<A>>>,
     holding: Option<gravity_store::Holding>,
     time: Arc<Time>,
-    passing: Arc<Passing<A::Simulation>>,
+    passing: Arc<Passing<A::Simulation, A::Outline>>,
     stats: Arc<Counters>,
 }
 impl<A: Adapter> App<A> {
