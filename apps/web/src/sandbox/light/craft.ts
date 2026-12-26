@@ -106,7 +106,7 @@ export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place
 /** Middle and height of the registration on the flank, in units of the model:
  * a row of panels that no window, door or open frame interrupts. */
 export const plates: Record<AirLane['fleet'], readonly [x: number, y: number, height: number]> = {
-  ferry: [0, -0.32, 0.8],
+  ferry: [0.3, -0.32, 0.8],
   lighter: [0, 1.64, 0.56],
   tender: [2.35, 0.68, 0.56],
 }
@@ -298,17 +298,18 @@ void main(){
     }
   }
   float broken=cloudy(st*3.3+serial*1.7);
-  // Registration, sprayed through a stencil on both flanks.
+  // Registration, sprayed through a stencil on both flanks. Its screen
+  // derivatives are taken ahead of the branch.
+  vec2 q=vec2((lumenP.x-plate.x)*sign(n.z)/(4.*plate.z),(plate.y-lumenP.y)/plate.z)+.5;
+  vec2 row=vec2(q.x,serial+q.y);
+  float ink=inkPaint(row*vec2(512.,128.),row/vec2(1.,rows)).a,wide=max(fwidth(q.y)*128.,.01);
   // The engine pods stand further out than any hull is wide.
   if(painted&&major==2&&abs(lumenP.z)<2.7){
-    vec2 q=vec2((lumenP.x-plate.x)*sign(n.z)/(4.*plate.z),(plate.y-lumenP.y)/plate.z)+.5;
     if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))){
-      vec2 at_=vec2(q.x,serial+q.y);
-      float ink=inkPaint(at_*vec2(512.,128.),at_/vec2(1.,rows)).a;
       // Stencil bridges: the gaps that hold a cut letter's middle in place.
-      float gap=abs(q.y*128.-43.5),wide=fwidth(q.y)*128.;
-      ink*=1.-clamp((1.5-gap)/max(wide,.01)+.5,0.,1.)*min(1.,3./max(wide,.01));
-      ink*=(.72+.28*smoothstep(.25,.6,broken));
+      float gap=abs(q.y*128.-43.5);
+      ink*=1.-clamp((1.5-gap)/wide+.5,0.,1.)*min(1.,3./wide);
+      ink*=.72+.28*smoothstep(.25,.6,broken);
       vec3 dark=dot(albedo,vec3(.3,.6,.1))>.16?vec3(.018,.02,.022):vec3(.52,.51,.47);
       albedo=mix(albedo,dark,ink*.92);
     }

@@ -1,180 +1,285 @@
-import {structures} from '../simulation/sites'
-import {maxRange} from '../maneuver/lens'
-import type {Triple} from '../simulation/schema'
-import {clamp} from '../simulation/frames'
-import {elevation,soundingAt,type Sounding} from '../simulation/relief'
-import type {Point} from './gizmo'
+import { chartPalette, type TerrainPalette } from '../avionics/terrainPalette.ts'
+import { contourInterval, renderSurvey, unproject, type Survey } from '../avionics/terrain.ts'
+import { depthScale, maxRange, type Metric } from '../maneuver/lens.ts'
+import type { Triple } from '../simulation/schema.ts'
+import type { Sounding } from '../simulation/relief.ts'
+import { pretty } from '../simulation/schema.ts'
+import { legible } from './reader.ts'
+import type { Point } from './gizmo.ts'
 
-type Screen=(p:Triple)=>Point
-const tau=2*Math.PI
-
-// Each return is located on a triangle from the live survey. The plot is
-// north-referenced, with equal horizontal and vertical units. Only trace
-// intensity varies with slope, never the elevation of the measured surface.
-export function contours(){
- const plate=document.createElement('canvas')
- const ctx=plate.getContext('2d')!
- let previous:Sounding|undefined,detail:Sounding['detail']
- let last='',regional:Sounding['regional']
- function draw(c:CanvasRenderingContext2D,map:Sounding,project:Screen,center:Triple,
-  span:number,large:boolean,strength:number,now:number,observer?:Triple){
-   const width=c.canvas.width,height=c.canvas.height,d=c.getTransform().a
-   const foot=project(center),e=project([center[0]+span,center[1],center[2]])
-   const step=large?1.65:1
-   // Reuse the terrain layer when time is paused or only the attitude has
-   // changed. Keep the depth gauge, waves under the ship and markers live.
-   const phase=map.sea===undefined?0:Math.floor(now*5)
-   // Expanded navigation covers the complete rectangular display. Only
-   // physical scan range, not an arbitrary aperture in the display, clips it.
-   const nearby=observer && Math.hypot(center[0]-observer[0],center[2]-observer[2])+1.42*span>maxRange
-   const key=[width,height,d,phase,observer?1:0,nearby&&observer?.[0],nearby&&observer?.[2],...center,span,foot.x,foot.y,e.x,e.y,project([center[0],center[1]+span,center[2]]).y].join('/')
-   if(last!==key||map!==previous||detail!==map.detail||regional!==map.regional){
-    previous=map;detail=map.detail;regional=map.regional;last=key
-    if(width!==plate.width||height!==plate.height){plate.width=width;plate.height=height}
-    ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,width/d,height/d)
-    ctx.lineJoin='round'
-    const half=observer?94:large?76:28,spacing=span/half,major=Math.max(.25,2**Math.round(Math.log2(span/30)))
-    const [cx,datum,cz]=center
-    const [sx,,sz]=observer??center
-    const radius=observer?maxRange:span
-    const inReach=(x:number,z:number)=>(x-sx)**2+(z-sz)**2<=radius**2
-    // The lattice is attached to the planet. Rows do not slide as the
-    // pilot crosses a bank. Refine the area nearest the landing point.
-    const ax=Math.round(cx/spacing),az=Math.round(cz/spacing)
-    const size=2*half+1,values=new Float32Array(size*size)
-    const water=map.sea??-Infinity
-    for(let j=-half;j<=half;j++){
-     const z=(az+j)*spacing
-     for(let i=-half;i<=half;i++){
-        const x=(ax+i)*spacing
-        const k=(j+half)*size+i+half
-        if(!inReach(x,z)){values[k]=NaN;continue}
-        const local=soundingAt(map,x,z)
-        values[k]=!Number.isFinite(local)&&observer&&regional?elevation(regional,x,z):local
-     }
-    }
-    function polygon(points:Point[],color:string,thickness:number,fill?:string){
-      if(!points.length)return
-      ctx.beginPath();ctx.moveTo(points[0].x,points[0].y)
-      for(const p of points.slice(1))ctx.lineTo(p.x,p.y)
-      if(fill){ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
-      ctx.strokeStyle=color;ctx.lineWidth=thickness;ctx.stroke()
-    }
-    const lines=new Path2D(),shore=new Path2D(),sections=new Path2D()
-    // Trace isoheights where neighbouring samples straddle the same level.
-    // The two halves of a facet always share their diagonal crossing.
-    function contour(path:Path2D,x:number,z:number,a:number,b:number,q:number,level:number,sign:number){
-       const h0=a>=level,h1=b>=level,h2=q>=level
-       if(h0===h1&&h0===h2)return
-       const dx=sign*spacing
-       let started=false
-       const join=(u:number,v:number)=>{
-         const p=project([x+u*dx,level,z+v*dx])
-         if(started)path.lineTo(p.x,p.y)
-         else {path.moveTo(p.x,p.y);started=true}
-       }
-       if(h0!==h1)join((level-a)/(b-a),0)
-       if(h1!==h2){const t=(level-b)/(q-b);join(1-t,t)}
-       if(h2!==h0)join(0,(level-a)/(q-a))
-    }
-    for(let j=0;j<size;j++){
-      const z=(az+j-half)*spacing
-      for(let i=0;i<size;i++){
-        const k=i+j*size,a=values[k]
-        if(!Number.isFinite(a))continue
-        const x=(ax+i-half)*spacing
-        const b=values[k+1],q=values[k+size],r=values[k+size+1]
-        const slope=Number.isFinite(b+q)?clamp(Math.hypot(b-a,q-a)/spacing):0
-        const wet=a<=water
-        const depth=wet?water:a
-        const p=project([x,depth,z])
-        const edge=clamp(5*(1-((x-sx)**2+(z-sz)**2)/radius**2))
-        const highlight=wet?.14*Math.sin(.12*x+.26*z-phase*.55)*Math.cos(.158*z+.06*x+.21*phase):0
-        const gain=wet?.35+highlight:.34+.43*slope+.22*clamp((a-datum)/span*3)
-        ctx.globalAlpha=edge*gain
-        ctx.fillStyle=wet?'#4fb6ef':a>datum+span*.47?'#f7b460':'#7aceb5'
-        ctx.fillRect(Math.round(p.x),Math.round(p.y),step,step)
-        if(i===size-1||j===size-1||!Number.isFinite(b+q+r))continue
-        if((az+j-half)%6===0&&!wet){
-           const next=project([x+spacing,Math.max(water,b),z])
-           sections.moveTo(p.x,p.y);sections.lineTo(next.x,next.y)
-        }
-        const lo=Math.min(a,b,q,r),hi=Math.max(a,b,q,r)
-        const pair=(path:Path2D,h:number)=>{
-           contour(path,x,z,a,b,q,h,1)
-           contour(path,x+spacing,z+spacing,r,q,b,h,-1)
-        }
-        if(lo<water&&hi>=water)pair(shore,water)
-        if(hi<=water||lo===hi)continue
-        const first=(Math.floor(Math.max(lo,water)/major)+1)*major
-        for(let h=first;h<=Math.min(hi,first+major*4);h+=major)pair(lines,h)
-      }
-    }
-    ctx.globalAlpha=1
-    ctx.lineWidth=large?.86:.6
-    ctx.strokeStyle='#75cfb75b';ctx.stroke(sections)
-    ctx.strokeStyle='#8fdfc5bc';ctx.stroke(lines)
-    ctx.strokeStyle='#a1dfefce';ctx.lineWidth=large?1.75:.9;ctx.stroke(shore)
-    // The survey measures horizontal range. Intersect each horizontal
-    // slice with the vertical scan cylinder. Clipping the final image
-    // to the base ellipse would hide high roofs near the horizon.
-    function scanSlice(y:number){
-      const o=project([sx,y,sz])
-      const a=project([sx+radius,y,sz]),b=project([sx,y,sz+radius])
-      ctx.save()
-      ctx.beginPath()
-      ctx.ellipse(o.x,o.y,Math.hypot(a.x-o.x,b.x-o.x),Math.hypot(a.y-o.y,b.y-o.y),0,0,tau)
-      ctx.clip()
-    }
-    if(map.range){
-      // Existing deck radius, paved apron and two approach light rows.
-      const circle=(r:number,y:number)=>Array.from({length:65},(_,i)=>project([Math.cos(i*tau/64)*r,y,Math.sin(i*tau/64)*r]))
-      scanSlice(1.14)
-      polygon(circle(44.3,1.14),'#9bdec5ad',1.12,'#1639469d')
-      polygon(circle(40,0),'#e6c886d4',1.26)
-      ctx.restore()
-      ctx.fillStyle='#e2d687'
-      for(const dir of [1,-1])for(const s of [1,-1])for(let i=0;i<19;i++){
-        const z=s*(78+i*30)
-        if(!inReach(dir*17.36,z))continue
-        const pt=project([dir*17.36,1.7,z])
-        ctx.fillRect(pt.x-step,pt.y-step,2*step,step)
-      }
-    }
-    if(map.site){
-      // Keep the sloping ground visible beneath occupied terraces. The
-      // footprint follows the same bevel and height used by contact.
-      for(const [x,z,u,v,cut,rise] of map.site.terraces??[]){
-        if(Math.abs(x-cx)>span+u||Math.abs(z-cz)>span+v)continue
-        const corners=[[-u+cut,-v],[u-cut,-v],[u,-v+cut],[u,v-cut],[u-cut,v],[-u+cut,v],[-u,v-cut],[-u,-v+cut]]
-        const y=map.site.base+rise
-        scanSlice(y)
-        polygon(corners.map(([a,b])=>project([x+a,y,z+b])),'#92d7c8cf',1.15,'#3a878959')
-        ctx.restore()
-      }
-      for(const {base,block:[x,z,hx,hz,y]} of structures(map.site)){
-        if(Math.abs(x-cx)>span+hx||Math.abs(z-cz)>span+hz)continue
-        const dx=Math.abs(x-sx),dz=Math.abs(z-sz)
-        if(Math.hypot(Math.max(0,dx-hx),Math.max(0,dz-hz))>=radius)continue
-        const footprint=[[x-hx,z-hz],[x+hx,z-hz],[x+hx,z+hz],[x-hx,z+hz]]
-        const height=base+y
-        const roof=footprint.map(([u,v])=>project([u,height,v]))
-        const clipped=Math.hypot(dx+hx,dz+hz)>radius
-        for(let i=0;i<4;i++){
-          const [u,v]=footprint[i]
-          if(clipped&&!inReach(u,v))continue
-          polygon([project([u,base,v]),roof[i]],'#71bfce78',.82)
-        }
-        if(clipped)scanSlice(height)
-        polygon(roof,'#78cbe69a',.93,'#17384666')
-        if(clipped)ctx.restore()
-      }
-    }
-   }
-   c.save()
-   c.setTransform(1,0,0,1,0,0);c.globalAlpha=strength*(large?.93:.84)
-   c.drawImage(plate,0,0);c.restore()
- }
- return {draw,dispose(){plate.width=0;plate.height=0;previous=undefined;detail=undefined}}
+type Screen = (p: Triple) => Point
+type Label = { x: number; y: number; h: number }
+export type Relief = {
+  interval: number
+  hidden: (p: Point) => boolean
+  pick: (x: number, y: number) => Triple | undefined
 }
 
+// Pin a few elevations to well-separated major contours. Reuse the same
+// depth used for occultation so no label belongs to a hidden slope.
+function labels(q: Survey, depth: Float32Array) {
+  const result: Label[] = []
+  const step = 5 * q.interval
+  if (q.el < 0.001) return result
+  const down = Math.cos(q.el),
+    rise = Math.sin(q.el)
+  const sx = Math.max(200, q.width / 5),
+    sy = Math.max(135, q.height / 4)
+  for (let y = 0; y < q.height; y += sy) {
+    for (let x = 0; x < q.width; x += sx) {
+      let quality = Infinity,
+        best: Label | undefined
+      for (let j = Math.floor(y + 0.14 * sy); j < Math.min(y + 0.86 * sy, q.height); j += 3) {
+        for (let i = Math.floor(x + 0.1 * sx); i < Math.min(x + 0.9 * sx, q.width); i += 3) {
+          const k = i + j * q.width
+          if (!Number.isFinite(depth[k])) continue
+          const h = q.origin[1] - (down * (j + 0.5 - q.y)) / q.factor + rise * depth[k]
+          const value = Math.round(h / step) * step
+          if (Math.abs(value - h) > 0.012 * step) continue
+          const slope = (depth[k + 1] - depth[k]) * rise
+          const gradient = (depth[k + q.width] - depth[k]) * rise - down / q.factor
+          const grade = Math.hypot(slope, gradient) * q.factor
+          if (grade < 0.04 || grade > 1.65) continue
+          const score = ((i - x) / sx - 0.5) ** 2 + ((j - y) / sy - 0.5) ** 2
+          if (score >= quality) continue
+          if (
+            result.some((p) =>
+              p.h === value
+                ? Math.hypot(p.x - i, p.y - j) < q.width * 0.38
+                : Math.abs(p.x - i) < 196 && Math.abs(p.y - j) < 136,
+            )
+          )
+            continue
+          quality = score
+          best = { x: i, y: j, h: value }
+        }
+      }
+      if (best) result.push(best)
+    }
+  }
+  return result
+}
+
+type Plate = {
+  map: Sounding
+  detail: Sounding['detail']
+  regional: Sounding['regional']
+  view: Survey
+  depth: Float32Array
+  levels: Label[]
+  interactive: boolean
+}
+
+export function contours(colors: TerrainPalette = chartPalette) {
+  const plate = document.createElement('canvas')
+  const ctx = plate.getContext('2d')!
+  let cache: Plate | undefined
+  function draw(
+    c: CanvasRenderingContext2D,
+    map: Sounding,
+    project: Screen,
+    origin: Triple,
+    metric: Metric,
+    radius: number,
+    large: boolean,
+    strength: number,
+    observer?: Triple,
+    interactive = false,
+  ): Relief {
+    const transform = c.getTransform()
+    const w = c.canvas.width / transform.a,
+      h = c.canvas.height / transform.d
+    const full = radius === maxRange
+    const { az, el, factor } = metric
+    const interval = contourInterval(factor)
+    // Full detail returns on release. During a free-look gesture bound the
+    // amount of work per frame independently of the panel's device scale.
+    const budget = full ? (interactive ? 180_000 : 1_150_000) : large ? 240_000 : 68_000
+    const d = Math.min(1.25, Math.sqrt(budget / Math.max(w * h, 1)))
+    const pad = full && !interactive ? 1.14 : 1
+    const width = Math.round(w * d * pad),
+      height = Math.round(h * d * pad)
+    function current(record: Plate) {
+      const q = record.view
+      if (
+        map !== record.map ||
+        map.detail !== record.detail ||
+        (full && map.regional !== record.regional) ||
+        width !== q.width ||
+        height !== q.height ||
+        q.interval !== interval ||
+        az !== q.az ||
+        interactive !== record.interactive
+      )
+        return false
+      if (el !== q.el && (full || Math.abs(el - q.el) * radius * factor > 0.33)) return false
+      // A translating or zooming orthographic chart needs only a 2D
+      // translation and uniform scale until the cached overscan runs out.
+      const anchor = project(q.origin),
+        scale = factor / q.factor
+      const left = anchor.x - q.x * scale,
+        top = anchor.y - q.y * scale
+      const slack = full ? Math.max(0.5, 0.5 / d) : 4
+      if (
+        Math.abs(d * scale - 1) > 0.08 ||
+        Math.abs(radius / q.radius - 1) > 0.02 ||
+        left > slack ||
+        top > slack ||
+        left + width * scale < w - slack ||
+        top + height * scale < h - slack
+      )
+        return false
+      if (el === 0 && (origin[0] !== q.origin[0] || origin[2] !== q.origin[2])) return false
+      // Near the scanner boundary the crop follows the aircraft, even
+      // while a temporary pan keeps the same hill on screen.
+      if (
+        observer &&
+        q.observer &&
+        Math.hypot(observer[0] - origin[0], observer[2] - origin[2]) + Math.hypot(w, h) / factor >
+          radius &&
+        Math.hypot(observer[0] - q.observer[0], observer[2] - q.observer[2]) * factor > 1
+      )
+        return false
+      if (!full && Math.hypot(origin[0] - q.origin[0], origin[2] - q.origin[2]) * factor > slack)
+        return false
+      return true
+    }
+    if (!cache || !current(cache)) {
+      if (plate.width !== width || plate.height !== height) {
+        plate.width = width
+        plate.height = height
+      }
+      const anchor = project(origin)
+      const view: Survey = {
+        origin,
+        x: anchor.x * d + 0.5 * (width - w * d),
+        y: anchor.y * d + 0.5 * (height - h * d),
+        az,
+        el,
+        factor: factor * d,
+        width,
+        height,
+        radius,
+        interval,
+        observer,
+      }
+      const depth =
+        cache?.depth.length === width * height ? cache.depth : new Float32Array(width * height)
+      const image = ctx.createImageData(width, height)
+      renderSurvey(view, map, image.data, depth, colors)
+      ctx.putImageData(image, 0, 0)
+      const levels =
+        full && !interactive && w > 660 && h > 420 && map.base.east.length ? labels(view, depth) : []
+      cache = { map, detail: map.detail, regional: map.regional, view, levels, depth, interactive }
+    }
+
+    const { view: q, depth, levels } = cache
+    const anchor = project(q.origin),
+      scale = factor / q.factor
+    const left = anchor.x - q.x * scale,
+      top = anchor.y - q.y * scale
+    const sample = (x: number, y: number) => {
+      const i = Math.floor((x - left) / scale),
+        j = Math.floor((y - top) / scale)
+      return i < 0 || j < 0 || i >= width || j >= height ? -Infinity : depth[i + j * width]
+    }
+    const relief: Relief = {
+      interval,
+      hidden(p) {
+        return sample(p.x, p.y) > (anchor.z - p.z) * depthScale + 1.65 / q.factor
+      },
+      pick(x, y) {
+        let d = sample(x, y)
+        if (!Number.isFinite(d) || el === 0) return
+        const u = (x - left) / scale,
+          v = (y - top) / scale
+        const i = Math.floor(u - 0.5),
+          j = Math.floor(v - 0.5)
+        // Interpolate within a face, never between a wall and the valley
+        // beyond. This keeps oblique picks stable at fractional DPI.
+        if (i >= 0 && i + 1 < width && j >= 0 && j + 1 < height) {
+          const k = i + j * width,
+            a = depth[k],
+            b = depth[k + 1],
+            c = depth[k + width],
+            r = depth[k + width + 1]
+          if (Math.max(a, b, c, r) - Math.min(a, b, c, r) < 9 / q.factor) {
+            const f = u - 0.5 - i,
+              g = v - 0.5 - j
+            d = (1 - g) * (a * (1 - f) + b * f) + g * (c * (1 - f) + r * f)
+          }
+        }
+        return unproject(q, u, v, d)
+      },
+    }
+
+    c.save()
+    c.globalAlpha = strength
+    c.drawImage(plate, left, top, width * scale, height * scale)
+    if (levels.length) {
+      c.font = legible(10) + 'px "IBM Plex Mono",monospace'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.lineWidth = 3.5
+      c.strokeStyle = colors.elevationHalo
+      c.fillStyle = colors.elevation
+      for (const level of levels) {
+        const x = left + level.x * scale,
+          y = top + level.y * scale
+        if (x < 32 || x > w - 32 || y < 116 || y > h - 92 || Math.hypot(x - w * 0.5, y - h * 0.5) < 106)
+          continue
+        const label = pretty(level.h) + ' m'
+        c.strokeText(label, x, y)
+        c.fillText(label, x, y)
+      }
+    }
+    if (map.range) {
+      // The original apron and both rows of approach lights are measured
+      // fittings. Draw visible edges only, including over a high foreground.
+      c.lineWidth = large ? 1.2 : 0.8
+      const [east, , south] = observer ?? origin
+      for (const r of [44.3, 40]) {
+        let joined = false
+        c.beginPath()
+        for (let i = 0; i <= 96; i++) {
+          const a = (i * Math.PI) / 48
+          const x = Math.cos(a) * r,
+            z = Math.sin(a) * r
+          if (Math.hypot(x - east, z - south) > radius) {
+            joined = false
+            continue
+          }
+          const p = project([x, r === 40 ? 0 : 1.14, z])
+          if (relief.hidden(p)) {
+            joined = false
+            continue
+          }
+          if (joined) c.lineTo(p.x, p.y)
+          else c.moveTo(p.x, p.y)
+          joined = true
+        }
+        c.strokeStyle = r === 40 ? colors.pad : colors.apron
+        c.stroke()
+      }
+      c.fillStyle = colors.lamps
+      for (const side of [-1, 1])
+        for (const row of [-1, 1])
+          for (let i = 0; i < 19; i++) {
+            const x = side * 17.36,
+              z = row * (78 + i * 30)
+            if (Math.hypot(x - east, z - south) > radius) continue
+            const p = project([x, 1.7, z])
+            if (!relief.hidden(p)) c.fillRect(p.x - 1.3, p.y - 0.65, 2.6, 1.3)
+          }
+    }
+    c.restore()
+    return relief
+  }
+  return {
+    draw,
+    dispose() {
+      plate.width = plate.height = 0
+      cache = undefined
+    },
+  }
+}

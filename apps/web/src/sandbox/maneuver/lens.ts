@@ -219,7 +219,7 @@ export function lens() {
     min = surface && measured
       ? Math.max(ship[1] - maxRange, localFloor)
       : Math.max(ship[1] - maxRange, Math.min(ship[1], floor) - depth)
-    max = Math.min(ship[1] + maxRange, Math.max(ship[1], floor) + depth)
+    max = Math.min(ship[1] + maxRange, Math.max(ship[1], floor, min) + depth)
     sheet = clamp(slice === 'manual' ? sheet : slice === 'ship' ? ship[1] : floor, min, max)
     factor = (0.411 * extent) / range
     grid = divisions(100 / factor)

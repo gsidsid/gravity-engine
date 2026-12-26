@@ -260,11 +260,12 @@ void main(){
   testHullCoverage();
   // Evaluate the gradients before branching. Derivatives within divergent
   // fragments are undefined on the narrow, grazing edges of decal quads.
+  vec4 d=inkPaint(detail.xy*128.,detail.xy);
+  vec2 scuffed=vec2(local.x*2.1,local.y*5.3+local.z*3.7);
+  float scuffWidth=.5*(length(dFdx(scuffed))+length(dFdy(scuffed)));
   if(detail.x>=0.){
     // Outlines of the label, scuffed along the way the air runs.
-    vec4 d=inkPaint(detail.xy*128.,detail.xy);
-    vec2 scuffed=vec2(local.x*2.1,local.y*5.3+local.z*3.7);
-    d*=inkWear(scuffed,.5*(length(dFdx(scuffed))+length(dFdy(scuffed))));
+    d*=inkWear(scuffed,scuffWidth);
     if(d.a<.42)discard;
     base=pow(d.rgb/d.a,vec3(1./2.2));
     metal=.08;rough=.56;

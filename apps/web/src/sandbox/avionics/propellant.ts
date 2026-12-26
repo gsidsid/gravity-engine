@@ -1,12 +1,7 @@
-import { exhaust } from '../simulation/frames.ts'
-import type { Setup } from '../simulation/schema.ts'
+import { engines, type Vehicle } from './vehicle.ts'
 
-// Effective exhaust speeds in m/s. The sandbox's Kestrel has a high
-// specific impulse drive. Unfitted reference runs retain the chemical
-// model. Rust meters both feeds against the same wet mass.
-export const driveFor = (setup: Pick<Setup, 'vehicle'>) =>
-  setup.vehicle === 'kestrel' ? 'kestrel' : undefined
-export const mainExhaust = (setup: Pick<Setup, 'vehicle'>) =>
-  driveFor(setup) ? 2150 * 9.80665 : exhaust
-export const liftExhaust = (setup: Pick<Setup, 'vehicle'>) =>
-  (driveFor(setup) ? 1150 : 345) * 9.80665
+type Fitted = { vehicle?: Vehicle }
+// The two feeds draw from a common tank, metered separately by the worker.
+export const driveFor = (setup: Fitted) => engines(setup).drive
+export const mainExhaust = (setup: Fitted) => engines(setup).mainExhaust
+export const liftExhaust = (setup: Fitted) => engines(setup).liftExhaust

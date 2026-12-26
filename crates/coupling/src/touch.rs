@@ -21,6 +21,7 @@
 //! The time ahead is cut into slices. Craft that meet in one share their energy from its
 //! start on, which only makes their balls larger.
 use super::*;
+use damage::Wear;
 
 /// Room to spare. It covers fuel transfer, which also changes speeds, and the few metres
 /// at which the contact solver wakes. The solver may also hold craft farther off, because
@@ -56,10 +57,16 @@ pub struct Craft {
     pub thrust_m_s2: f64,
     /// How fast its rim turns.
     pub rim_m_s: f64,
-    /// It touches another, so it can only leave with all that touch, for a new region.
+    /// It touches another craft or a wreck.
+    pub touches: bool,
+    /// It is in contact with another ship, also through wrecks. So it can only leave with
+    /// all that touch, for a new region.
     pub held: bool,
     /// It rests on the primary, out of reach of any contact.
     pub grounded: bool,
+    /// It has no pilot and no engine.
+    pub wreck: bool,
+    /// Whose heat is computed.
     pub parts: usize,
     /// Convex shapes that the contact solver sees, and half the thickness of the thinnest.
     pub shapes: usize,
@@ -70,8 +77,10 @@ pub struct Craft {
 pub struct Group {
     /// In ascending order.
     pub ids: Vec<u64>,
-    /// Those of them that touch another now.
+    /// Those of them in a contact between ships.
     pub held: Vec<u64>,
+    /// Those of them that are wrecks.
+    pub wrecks: Vec<u64>,
     /// Estimated time that these craft take in one tick now, and when all of them touch.
     pub now_us: f64,
     pub touching_us: f64,
@@ -81,30 +90,50 @@ impl Group {
     pub fn in_contact(&self) -> bool {
         !self.held.is_empty()
     }
+    fn ships(&self, ids: &[u64]) -> usize {
+        ids.iter().filter(|id| !self.wrecks.contains(id)).count()
+    }
 }
 
-impl Physical {
+impl<W: Wear> Space<W> {
+    /// Every ship and every wreck.
     pub fn craft(&self) -> Result<Vec<Craft>, String> {
         // A world that was just loaded has nothing compiled yet.
-        let mut hulls = BTreeMap::new();
+        let mut designs = BTreeMap::new();
         for (&id, hardware) in &self.definitions {
             let compiled = match self.compiled.get(&id) {
                 Some(compiled) => compiled.clone(),
                 None => Arc::new(hardware.compile()?),
             };
-            let shapes = compiled.shape.as_compound().map_or(1, |c| c.shapes().len());
             let parts = hardware.dry.parts().values();
-            let thin_m = parts
-                .map(|p| p.half_extents_m.min())
-                .fold(f64::MAX, f64::min);
-            hulls.insert(id, (compiled.hull.bound_m, shapes, thin_m));
+            let thin_m = parts.map(|p| p.half_extents_m.min()).collect::<Vec<_>>();
+            designs.insert(id, (compiled, thin_m));
         }
-        let held: BTreeSet<u64> = self.incident.iter().flatten().copied().collect();
+        // Size, shapes and half thickness of what is left of a design.
+        let left = |id: u64, hardware: u64, parts: Option<&[u16]>| {
+            let (design, thin) = designs.get(&hardware).ok_or("missing hull definition")?;
+            let least = |all: &mut dyn Iterator<Item = f64>| all.fold(f64::MAX, f64::min);
+            let Some(parts) = parts else {
+                let shapes = design.shape.as_compound().map_or(1, |c| c.shapes().len());
+                let thin_m = least(&mut thin.iter().copied());
+                return Ok::<_, String>((design.hull.bound_m, shapes, thin_m));
+            };
+            let radius_m = match self.hulls.get(&id) {
+                Some(hull) => hull.bound_m,
+                None => design.hull(parts)?.bound_m,
+            };
+            let thin_m = least(&mut parts.iter().map(|&i| thin[usize::from(i)]));
+            Ok((radius_m, parts.len(), thin_m))
+        };
+        let touches: BTreeSet<u64> = self.incident.iter().flatten().copied().collect();
+        let fights = self.fights();
+        let wear = self.wear.damage();
         let mut all = Vec::with_capacity(self.rigs.len());
         for (&id, rig) in &self.rigs {
             let v = &self.fleet.ships.get(&id).ok_or("missing hull")?.vehicle;
-            let hull = hulls.get(&rig.hardware).ok_or("missing hull definition")?;
-            let &(radius_m, shapes, thin_m) = hull;
+            let record = wear.and_then(|d| d.ship(id)).filter(|r| r.broken());
+            let attached = record.map(|r| r.attached());
+            let (radius_m, shapes, thin_m) = left(id, rig.hardware, attached.as_deref())?;
             // A failed craft never thrusts again. Any other may be given fuel.
             let thrust_m_s2 = if rig.failed {
                 0.
@@ -118,14 +147,43 @@ impl Physical {
                 radius_m,
                 thrust_m_s2,
                 rim_m_s: rig.spin.norm() * radius_m,
-                held: held.contains(&id),
+                touches: touches.contains(&id),
+                held: fights.contains(&id),
                 grounded: self.is_grounded(id),
+                wreck: false,
                 parts: rig.cells.len(),
                 shapes,
                 thin_m,
             });
         }
+        for (&id, w) in wear.iter().flat_map(|d| d.wreckage().wrecks()) {
+            let (radius_m, shapes, thin_m) = left(id, w.hardware, Some(&w.parts))?;
+            all.push(Craft {
+                id,
+                body: w.body,
+                dry_kg: w.body.mass_kg,
+                radius_m,
+                thrust_m_s2: 0.,
+                rim_m_s: w.spin.norm() * radius_m,
+                touches: touches.contains(&id),
+                held: fights.contains(&id),
+                grounded: false,
+                wreck: true,
+                // Its parts have no heat to compute.
+                parts: 0,
+                shapes,
+                thin_m,
+            });
+        }
         Ok(all)
+    }
+    /// How far to look. In a world with damage, pieces can break off.
+    pub fn ahead(&self, seconds: f64) -> Ahead {
+        let breaks = self.wear.damage().is_some();
+        Ahead {
+            seconds,
+            fragment_m_s: if breaks { breakup::LEAVE_M_S } else { 0. },
+        }
     }
     pub fn primary(&self) -> Primary {
         Primary {
@@ -141,7 +199,7 @@ impl Physical {
 impl Region<'_> {
     /// The craft of `world`, its state, at this time of the universe, as if they had always shared its clock. So
     /// craft of several regions can be compared.
-    pub fn craft(&self, world: &Physical, universe_us: i64) -> Result<Vec<Craft>, String> {
+    pub fn craft<W: Wear>(&self, world: &Space<W>, universe_us: i64) -> Result<Vec<Craft>, String> {
         let on = ((universe_us - self.universe_us) as f64 * self.rate.clamp(0., 1.)).round();
         let guide = self.orbit;
         let way = Way::along(guide, self.now + on as i64, universe_us)?;
@@ -397,7 +455,9 @@ pub fn touch(craft: &[Craft], primary: Primary, ahead: Ahead) -> Result<Vec<Grou
     let rate = (2. * primary.mu_m3_s2 / primary.radius_m.powi(3)).sqrt();
     let mut sweep = Sweep::new(&moving);
     let alone = |tide: &Tide| -> Vec<f64> {
-        let ball = |c: &Craft| c.radius_m + tide.thrust(c.thrust_m_s2);
+        // Heat alone can break a craft that turns, and its pieces go on like its rim.
+        let rim = |c: &Craft| c.rim_m_s.min(ahead.fragment_m_s) * tide.sinh;
+        let ball = |c: &Craft| c.radius_m + tide.thrust(c.thrust_m_s2) + rim(c);
         moving.iter().map(ball).collect()
     };
     // Mostly nobody meets at all, which one look at the whole time shows.
@@ -472,11 +532,14 @@ fn group(craft: &[Craft], cluster: &Cluster) -> Group {
     let pile = |n: usize| 0.4 * (n as f64).powi(2);
     let mut ids: Vec<_> = craft.iter().map(|c| c.id).collect();
     let mut held: Vec<_> = craft.iter().filter(|c| c.held).map(|c| c.id).collect();
+    let mut wrecks: Vec<_> = craft.iter().filter(|c| c.wreck).map(|c| c.id).collect();
+    let touching = craft.iter().filter(|c| c.touches);
     ids.sort_unstable();
     held.sort_unstable();
+    wrecks.sort_unstable();
     let base = craft.iter().map(idle).sum::<f64>();
-    let some = craft.iter().filter(|c| c.held).map(meets).sum::<f64>();
-    let now_us = base + some + pile(held.len());
+    let some = touching.clone().map(meets).sum::<f64>();
+    let now_us = base + some + pile(touching.count());
     let touching_us = if craft.len() > 1 {
         base + craft.iter().map(meets).sum::<f64>() + pile(craft.len())
     } else {
@@ -485,6 +548,7 @@ fn group(craft: &[Craft], cluster: &Cluster) -> Group {
     Group {
         ids,
         held,
+        wrecks,
         now_us,
         touching_us,
     }
@@ -607,9 +671,11 @@ pub fn decide(
             continue;
         }
         let largest = || {
-            let named = parts.iter().filter(|(at, _)| at.is_some()).rev();
+            // A wreck in a slow region is no reason to go there. It comes to the sky.
+            let with_ships = |(at, ids): &(&Option<_>, &Vec<u64>)| at.is_some() && g.ships(ids) > 0;
+            let named = parts.iter().filter(with_ships).rev();
             named
-                .max_by_key(|(_, ids)| ids.len())
+                .max_by_key(|(_, ids)| (g.ships(ids), ids.len()))
                 .and_then(|(at, _)| *at)
         };
         let target = first.unwrap_or_else(largest);
@@ -632,6 +698,8 @@ pub fn decide(
         }
     }
     let cost = |g: &Group| g.touching_us * next.scale;
+    // A region is for ships. Wrecks alone stay, so only their measured time counts.
+    above.retain(|g| g.ships(&g.ids) > 0);
     // What the measured time already has of it. It can't have more than there is, also when
     // a contact that is cheap so far is about to become a fast one.
     let had = above

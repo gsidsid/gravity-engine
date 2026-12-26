@@ -157,6 +157,9 @@ certain only when it is too late to leave, so a group has to leave while it appr
 - Split a group off when the measured load of its region, plus the estimated cost of the
   contact, no longer fits in a tick. Scale the estimate by measured over estimated cost so
   far. A docking that fits stays in the sky.
+- Wrecks are part of the group whose ships they can reach, and cost time like ships. Only
+  ships count for the room of a region and for a contact that keeps a group there: one that
+  pushes a wreck may return, and the solver begins that contact anew. Wrecks alone stay.
 - Merge a group back when it has not been in contact for a while and, even if all of it
   touched, would fit in half of the time that the sky has left. So a fleet that flies on
   in formation does not keep its slow clock. A ship that nobody can reach always returns.
@@ -231,6 +234,8 @@ What is missing:
 
 - a server that takes over free regions while it runs, or runs regions besides the sky's
   that others can take. `split` and `merge` only work where the sky runs.
+- With several machines, a region that was split off is not opened again after a restart, so
+  its ships stay away until a server runs it.
 - After a crash of the sky's machine, the time of the universe goes on from the last commit
   of the sky. That can be behind the other regions.
 
@@ -240,22 +245,15 @@ What is missing:
   contact of all its ships would not fit into half of what the sky has left.
 - Two fights that approach each other while both are in contact stay in their own regions
   until one of them parts. Their ships pass through each other for so long.
-- An outsider sees ships step once when they enter a region, and once when they return. The
-  view carries them on at full speed during the passage, but their clocks stand still until
-  the new region runs. The step is the length of the passage times the speed of a ship
-  relative to the orbit of its region. In one run with ships at 5.2 m/s it was 0.46 m on the
-  way in, for 87 ms, and 0.19 m on the way back, for 36 ms. At 100 m/s, 87 ms are 9 m.
-  Between crossings no step was above 0.12 m, which is the half pixel that a client may be
-  off at that distance.
 - One very long tick is a visible freeze at any speed. Damage work has to keep single ticks
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
   the middle of the region, the error in orbital energy equals about 65 mm/s.
-- A restart computes the steps since the last checkpoint again before it opens a region. A
-  checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
-  the speed can take minutes. The sky doesn't wait for that. Until then nobody sees the
-  ships of the region, and their pilots look on from the sky.
-- In a world with `--damage` nothing splits by itself yet, because the planner does not know
-  wrecks and flying pieces. A `Control` can still do it.
+- A restart computes the steps since the last checkpoint again before it opens a region,
+  which takes about a second. Until then nobody sees the ships of the region, and their
+  pilots look on from the sky.
+- In a world with `--damage`, the planner allows 20 m/s for the pieces of a ship that breaks
+  up. A small piece that is hit again before the next plan, 0.25 s later, can be faster than
+  that. It then stays in its own region, and passes through ships of others until it is moved.
 - One task does all orders, so a crossing into a slow region holds up the next one.
 - Reinforcements arrive sooner, as a slow fight sees it.

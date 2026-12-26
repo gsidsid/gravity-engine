@@ -6,13 +6,16 @@
 //!
 //! Damage only counts up. It never rebuilds a hull and never copies a design, so
 //! an unharmed ship costs nothing and a harmed one a few bytes for each part.
-//! The rules depend on what a part does, never on the kind of ship.
+//! The rules depend on what a part does, never on the kind of ship. Those that the
+//! flight sandbox shares are in [`gravity_assembly::wear`].
 use crate::breakup::Wreckage;
 use crate::rig::{Hardware, Rig};
+pub use gravity_assembly::wear::Cause;
+use gravity_assembly::wear::{absorb, fatigue, mark_size_m, order, scorch};
 use gravity_dynamics::irregular::Irregular;
 use gravity_spatial::{Point, Vec3};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 /// Heat wears parts down on this fixed beat of the world's own clock, so the
 /// result does not depend on how a tick was divided.
@@ -23,27 +26,10 @@ pub const MARKS: usize = 16;
 const GRACE: f64 = 0.5;
 /// A ship is lost once this share of its mass is destroyed.
 const LOST: f64 = 0.5;
-/// Temperature rise, as a share of the allowed rise, where parts begin to weaken.
-const WEAKENS: f64 = 0.8;
-/// The same share where the skin begins to darken.
-const DARKENS: f64 = 0.6;
 /// Thrust falls in steps of one percent, so slow wear does not change the
 /// engine, and with it every forecast, in each tick.
 const STEPS: f64 = 100.;
 const FULL: f64 = u16::MAX as f64;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(u8)]
-pub enum Cause {
-    #[default]
-    None = 0,
-    Impact = 1,
-    Heat = 2,
-    /// Air pressure above the part's rating. No rule in this package yet.
-    AirLoad = 3,
-    /// A joint or leg loaded above its strength. No rule in this package yet.
-    Overload = 4,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Level {
@@ -289,25 +275,24 @@ impl Record {
     /// Give a blow to the part it struck. What that part cannot take goes on to
     /// its neighbours, nearest first, so a harder blow never does less harm.
     pub(crate) fn strike(&mut self, def: &Hardware, blow: &Blow) {
-        let mut left = Blow::severity(blow.impulse_ns, def);
-        if left <= 0. {
+        let severity = Blow::severity(blow.impulse_ns, def);
+        if severity <= 0. {
             return;
         }
         let parts = def.dry.parts();
         let total = parts.values().map(|p| p.mass_kg).sum::<f64>();
         let ids = parts.keys().copied().collect::<Vec<_>>();
         let struck = nearest(def, &blow.point_m, |i| !self.is_away(i));
-        let first = left;
-        for index in spread(def, &ids, struck, |i| !self.is_away(i)) {
-            let share = parts[&ids[index]].mass_kg / total;
-            left -= self.parts[index].wear(left / share, Cause::Impact) * share;
-            if left * FULL < share {
-                break;
-            }
-        }
+        let index = |id: u64| ids.binary_search(&id).ok();
+        let joints = def.dry.links();
+        let joints = joints.filter_map(|[a, b]| Some([index(a.0)?, index(b.0)?]));
+        let way = order(ids.len(), joints, struck, |i| !self.is_away(i));
+        let share = |i: usize| parts[&ids[i]].mass_kg / total;
+        absorb(severity, &way, share, |i, amount| {
+            self.parts[i].wear(amount, Cause::Impact)
+        });
         let part = &parts[&ids[struck]];
         let half = part.half_extents_m;
-        let share = part.mass_kg / total;
         let point = part.pose.inverse_transform_point(&blow.point_m);
         let normal = part.pose.inverse_transform_vector(&blow.normal);
         if self.marks.len() == MARKS {
@@ -319,7 +304,7 @@ impl Record {
             at_us: blow.at_us,
             point_m: [point.x as f32, point.y as f32, point.z as f32],
             normal: [normal.x as f32, normal.y as f32, normal.z as f32],
-            size_m: ((first / share).min(1.).sqrt() * half.max()) as f32,
+            size_m: mark_size_m(severity, share(struck), half.max()) as f32,
         });
     }
     /// The ship hit the ground at orbital speed.
@@ -341,14 +326,8 @@ pub(crate) fn heat(rig: &Rig, def: &Hardware, beats: i64) -> Option<Vec<(f64, u8
     let seconds = beats as f64 * BEAT_US as f64 / 1e6;
     let list = rig.cells.iter().map(|c| {
         let core = rise(c.core_k, def.heat.core_k);
-        // At 90% of the allowed rise a part loses a twentieth of its strength
-        // each second, the rule of the browser sandbox.
-        let rate = ((core - WEAKENS).max(0.) * 5.).powi(2) / 5.;
-        let scorch = (rise(c.skin_k, def.heat.skin_k) - DARKENS) / (1. - DARKENS);
-        (
-            (rate * seconds).min(1.),
-            (scorch.clamp(0., 1.) * 255.) as u8,
-        )
+        let black = scorch(rise(c.skin_k, def.heat.skin_k));
+        ((fatigue(core) * seconds).min(1.), (black * 255.) as u8)
     });
     let list = list.collect::<Vec<_>>();
     list.iter().any(|&(w, c)| w > 0. || c > 0).then_some(list)
@@ -383,32 +362,4 @@ pub(crate) fn nearest(def: &Hardware, point: &Point, held: impl Fn(usize) -> boo
         }
     }
     best.1
-}
-/// All parts of a hull in the order a blow reaches them: by joints from the struck part,
-/// then by part number. A hull is one connected assembly.
-fn spread(def: &Hardware, ids: &[u64], struck: usize, held: impl Fn(usize) -> bool) -> Vec<usize> {
-    let index = |id: u64| ids.binary_search(&id).ok();
-    let mut next = vec![Vec::new(); ids.len()];
-    for [a, b] in def.dry.links() {
-        if let (Some(a), Some(b)) = (index(a.0), index(b.0))
-            && held(a)
-            && held(b)
-        {
-            next[a].push(b);
-            next[b].push(a);
-        }
-    }
-    let mut seen = BTreeSet::from([struck]);
-    let mut ring = vec![struck];
-    let mut order = vec![];
-    while !ring.is_empty() {
-        let mut outer = BTreeSet::new();
-        for part in ring {
-            outer.extend(next[part].iter().copied().filter(|p| !seen.contains(p)));
-            order.push(part);
-        }
-        seen.extend(&outer);
-        ring = outer.into_iter().collect();
-    }
-    order
 }
