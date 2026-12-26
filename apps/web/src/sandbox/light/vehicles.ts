@@ -8,11 +8,17 @@ float cloudy(vec2 p){return lumenPick(p)*.55+lumenPick(p*2.17+19.)*.3+lumenPick(
 
 /** How many different vehicles one moving batch can tell apart. */
 export const lots = 61
-/** A lot from 1 to `lots` for a vehicle that starts its day at this place. */
-export function lotOf(x: number, z: number, role: number) {
-  let h = Math.imul(Math.round(x * 8) + 7919 * role, 0x9e3779b1) ^ Math.imul(Math.round(z * 8), 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
-  return 1 + (((h ^ (h >>> 13)) >>> 0) % lots)
+/** A lot from 1 to `lots` + 1 for a vehicle that starts its day at this place.
+ * Odd lots carry a body or a load of another make than the cab. */
+export function lotOf(x: number, z: number, role: number, loaded = false) {
+  let h = 0x9e3779b9
+  for (const v of [Math.round(x * 8), Math.round(z * 8), role]) {
+    h = Math.imul(h ^ v, 0x85ebca6b)
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+    h ^= h >>> 16
+  }
+  const lot = 1 + ((h >>> 0) % lots)
+  return lot % 2 === Number(loaded) ? lot : lot + 1
 }
 
 /** Paint, wear and dirt of one ground vehicle. `p` is in its own metres from
@@ -22,6 +28,8 @@ export const fleetGLSL =
   String.raw`
 void fleetWear(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 albedo,inout float rough,inout float metal,inout float ao){
   if(lot<.5)return;
+  // Bodies and loads sit behind the cab and have a history of their own.
+  if(mod(lot,2.)>.5&&p.z<1.02&&p.y>1.05)lot+=113.;
   float a=lumenHash(vec2(lot,3.1)),b=lumenHash(vec2(lot,8.7)),c=lumenHash(vec2(lot,14.3)),d=lumenHash(vec2(lot,21.9));
   float seen=1.-smoothstep(.03,.4,px);
   vec3 w=abs(n);
