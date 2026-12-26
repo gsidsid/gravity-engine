@@ -362,11 +362,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
+    canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
     canvas.dataset.atlas=String(planetScene?.chart??0)
     if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
-  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.detail;delete canvas.dataset.atlas}
+  }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.atlas}
   const meridian=(world&&inFlight?.5:.487)+(phi-time*spin)/tau
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,inFlight?planetScene?.weather:undefined)
@@ -408,6 +409,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    frame.ground=planetScene?.fixed
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance

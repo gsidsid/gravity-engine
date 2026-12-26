@@ -273,7 +273,10 @@ export function leaves(
           const length = g.leaf_m * mix(0.6, 1.25, draw(q, 4))
           const seen = x >= x0 && z >= z0 && x < x0 + span && z < z0 + span
           const f0 = fine(x, z)
-          const rows = Math.max(4, Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018))))
+          const rows = Math.max(
+            f0 < 0.015 ? 4 : 2,
+            Math.min(44, Math.round(length / Math.max(f0 * 3, 0.0018))),
+          )
           const b = blade(
             { ...g, curl: 0.12, ripple: g.ripple + 0.05 },
             q,
