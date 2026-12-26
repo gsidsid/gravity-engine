@@ -1,0 +1,110 @@
+[
+ {
+  "name": "partsea",
+  "query": "flight=ocean",
+  "setup": [
+   [
+    "key",
+    "p"
+   ],
+   [
+    "settle",
+    10
+   ]
+  ],
+  "shots": [
+   {
+    "name": "at",
+    "world": true,
+    "eye": [
+     56,
+     2,
+     46
+    ],
+    "at": [
+     0,
+     -7,
+     0
+    ],
+    "fov": 0.8,
+    "after": 1500
+   },
+   {
+    "name": "end",
+    "world": true,
+    "eye": [
+     56,
+     2,
+     46
+    ],
+    "at": [
+     0,
+     -7,
+     0
+    ],
+    "fov": 0.8,
+    "after": 1500,
+    "setup": [
+     [
+      "parts",
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "partdust",
+  "query": "flight=dustport",
+  "setup": [
+   [
+    "key",
+    "p"
+   ],
+   [
+    "settle",
+    13
+   ]
+  ],
+  "shots": [
+   {
+    "name": "at",
+    "world": true,
+    "eye": [
+     60,
+     0,
+     50
+    ],
+    "at": [
+     0,
+     -7,
+     0
+    ],
+    "fov": 0.8,
+    "after": 1500
+   },
+   {
+    "name": "end",
+    "world": true,
+    "eye": [
+     60,
+     0,
+     50
+    ],
+    "at": [
+     0,
+     -7,
+     0
+    ],
+    "fov": 0.8,
+    "after": 1500,
+    "setup": [
+     [
+      "parts",
+      1
+     ]
+    ]
+   }
+  ]
+ }
+]

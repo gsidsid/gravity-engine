@@ -21,6 +21,7 @@ import {createEffects} from '../particles'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
 import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
+import {liftN} from '../flightdeck/regulation'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation} from '../light/haze'
@@ -382,6 +383,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       wind_m_s:env?.wind_m_s??[0,0,0],...column,temperature_k:env?.temperature_k??288,
       velocity_m_s:horizon.project(surfaceVelocity(craft.state)),
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
+      lift_n:flight&&!air?.landed&&!air?.crashed?(sample.actuators?.ventral??0)*liftN:0,vanes:sample.actuators?.vanes,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!map&&clearance<400,
       heightAt:(e,s)=>{const h=map?soundingAt(map,e,s):NaN;return map?.sea===undefined?h:h>map.sea?h:map.sea},
       groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,

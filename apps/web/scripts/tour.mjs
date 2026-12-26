@@ -175,7 +175,7 @@ async function survey(flight) {
   }
 }
 
-/** Runs in the page: fly down to a height and stay there on a steady burn. */
+/** Runs in the page: sink or climb on the belly engines to a height and hang there. */
 function hover(goal) {
   const held = new Set()
   const key = (code, on) => {
@@ -185,36 +185,14 @@ function hover(goal) {
       new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true }),
     )
   }
-  const f = (window.__fly = { v: 0, near: false, base: 60, calm: 0, key })
-  let h0, t0
+  const f = (window.__fly = { calm: 0, key })
   window.__scene.onBeforeRenderObservable.add(() => {
     if (f.off) return
-    const e = document.querySelector('[data-clearance]')?.dataset
-    const c = document.querySelector('[data-clock]')?.dataset
-    if (!e || !c) return
-    const h = +e.clearance,
-      t = +c.clock,
-      now = +e.throttle
-    if (!(t > t0)) {
-      if (t0 === undefined) [t0, h0] = [t, h]
-      return
-    }
-    f.v += ((h - h0) / (t - t0) - f.v) * 0.7
-    ;[h0, t0, f.h] = [h, t, h]
-    if (!f.near && h < goal + 5 && Math.abs(f.v) < 3) f.near = true
-    if (!f.near) {
-      key('ShiftLeft', now < 99)
-      const fall = Math.max(-Math.sqrt(2.6 * Math.max(0, h - goal)), -12) + Math.max(0, goal - h) * 0.5
-      key('Space', f.v < fall)
-      return
-    }
-    const lift = Math.max(-2, Math.min(2, (goal - h) * 0.35)) - f.v
-    f.base += Math.max(-0.4, Math.min(0.4, lift * 0.15))
-    const want = Math.max(25, Math.min(100, f.base + lift * 9))
-    key('Space', f.v < 1.5)
-    key('ShiftLeft', want > now + 1.5)
-    key('ControlLeft', want < now - 1.5)
-    f.calm = Math.abs(h - goal) < 5 && Math.abs(f.v) < 2 ? f.calm + 1 : 0
+    const h = Number(document.querySelector('[data-clearance]')?.dataset.clearance ?? NaN)
+    if (!Number.isFinite(h)) return
+    key('KeyK', h > goal + 1.2)
+    key('KeyI', h < goal - 1.2)
+    f.calm = Math.abs(h - goal) < 2 ? f.calm + 1 : 0
   })
 }
 
@@ -282,7 +260,7 @@ for (const flight of new Set(views.map((v) => v.flight))) {
           await page.evaluate(() => {
             const f = window.__fly
             f.off = true
-            for (const code of ['ControlLeft', 'ShiftLeft', 'Space']) f.key(code, false)
+            for (const code of ['KeyK', 'KeyI']) f.key(code, false)
             f.key('KeyZ', true)
             f.key('KeyZ', false)
             f.key('Space', true)

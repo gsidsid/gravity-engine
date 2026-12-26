@@ -1,114 +1,75 @@
-# For graphics work: builds the engine for the browser and takes the same set of
-# views every time. Unpack web-engine into apps/web/src/pkg to try a branch
-# without a Rust toolchain.
-# Never quote the frame times of these machines.
+# Where the time goes with thrust near the ground, in main and in this branch.
 name: Tour
 on:
   push:
-    branches: [work/graphics-next, work/graphics-try]
-  workflow_dispatch:
-    inputs:
-      only:
-        description: Names of the views, separated by commas. Empty takes all.
+    branches: [work/T191-time]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  tour:
-    runs-on: macos-15
-    timeout-minutes: 45
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
-      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+          retention-days: 7
+  time:
+    name: ${{ matrix.source }}
+    needs: engine
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [main, branch]
+    env:
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: matrix.source == 'main'
+        run: git checkout 453af5e -- apps/web/src
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare tools
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
-          mkdir -p .local
-          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-      - name: Build the engine
-        run: GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: web-engine
           path: apps/web/src/pkg
-          retention-days: 14
-      - name: Take the views
-        run: cd apps/web && node scripts/tour.mjs artifacts/tour ${ONLY:+--only "$ONLY"}
-      - name: Keep the pictures
-        if: always()
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - run: |
+          cd apps/web
+          node_modules/.bin/vite --host 127.0.0.1 --port 5396 --strictPort &
+          sleep 15
+          SIZE=1600x900 node scripts/burn.mjs artifacts/time scripts/burn.json
+      - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: tour
-          path: apps/web/artifacts/tour
+          name: time-${{ matrix.source }}
+          path: apps/web/artifacts/time
           if-no-files-found: ignore
-          retention-days: 14
-
-  # The same views in main, to compare with. Taken again only when they change.
-  before:
-    if: github.ref_name != 'work/graphics-try'
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-          path: old
-          persist-credentials: false
-      - id: main
-        run: echo "commit=$(git -C old rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - id: taken
-        uses: actions/cache@v6
-        with:
-          path: apps/web/artifacts/tour
-          key: tour-${{ steps.main.outputs.commit }}-${{ hashFiles('apps/web/scripts/tour.*') }}
-      - if: steps.taken.outputs.cache-hit != 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - if: steps.taken.outputs.cache-hit != 'true'
-        name: Build main and take the views
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          npm ci --prefix apps/web
-          npm ci --prefix old/apps/host
-          npm ci --prefix old/apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
-          mkdir -p old/.local
-          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C old/.local
-          GRAVITY_WASM_PROFILE=release old/tools/wasm.sh
-          cd apps/web && node scripts/tour.mjs artifacts/tour --tree ../../old || true
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tour-before
-          path: apps/web/artifacts/tour
-          retention-days: 14
+          retention-days: 7
