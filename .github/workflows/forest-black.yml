@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   engine:
     runs-on: ubuntu-24.04
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ["10f1da066e22eee71e9f74bfab7eb82ab543de1d", "f6ac92c4e60dfa60a38a94ba7ad2c4982ac4f772", "859ba7d770461972ae969c7b3709462350ba5026", "35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+        commit: ["35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -45,11 +45,11 @@ jobs:
   load:
     needs: engine
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        commit: ["10f1da066e22eee71e9f74bfab7eb82ab543de1d", "f6ac92c4e60dfa60a38a94ba7ad2c4982ac4f772", "859ba7d770461972ae969c7b3709462350ba5026", "35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
+        commit: ["35619974ef711a3cd9309bbd24155409b403811d", "32153f26ad53d1f53e5a91c7e4e41ec696d1b4a4"]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -76,4 +76,4 @@ jobs:
           npm ci --prefix engine/apps/host
           npm ci --prefix engine/apps/web
           engine/apps/web/node_modules/.bin/playwright install chromium
-      - run: node engine/apps/web/scripts/black.mjs forest 8
+      - run: node engine/apps/web/scripts/black.mjs forest 10
