@@ -7,6 +7,7 @@ const style = readClouds('?clouds=billowing')
 test('a world without climate fields keeps the clouds of the style', () => {
   assert.deepEqual(cloudForm({}, 0, 2, style), {
     span: cloudSize.span,
+    bite: style.bite,
     water: style.water,
     firm: style.firm,
     even: 0,
