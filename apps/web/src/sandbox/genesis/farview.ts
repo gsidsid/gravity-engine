@@ -82,7 +82,7 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
 // where fewer are drawn than grow, and how far the shoots of a tree hang.
 // For needles the last is the length of a shoot in metres.
 const kindFar = `const vec4 kindFar[${natives.length}]=vec4[${natives.length}](${natives
-  .map(({ leaf, genome: g }) => `vec4(${leaf === organs.fan ? '2.' : '1.'},${g.swell > 0.5 || g.wood < 0.3 || g.joint > 0.5 ? '1.' : '0.'},${(g.slim * (g.holds < 0.5 ? 2 : 1)).toFixed(4)},${(leaf === organs.needles ? Math.min(0.75, Math.max(0.36, 2.6 * needleOf(g))) : g.weep).toFixed(3)})`)
+  .map(({ leaf, genome: g }) => `vec4(${leaf === organs.fan ? '2.' : '1.'},${g.swell > 0.5 || g.wood < 0.3 || g.joint > 0.5 ? '1.' : '0.'},${(g.slim * (g.holds < 0.5 ? 2 : 1)).toFixed(4)},${(leaf === organs.needles ? Math.min(0.5, Math.max(0.36, 2.6 * needleOf(g))) : g.weep).toFixed(3)})`)
   .join(',')});\n`
 const table = String.raw`
 uniform highp usampler2D limbs;
@@ -393,11 +393,8 @@ vec3 heaps(float turn_,float h){
 float turnOf(vec3 p){return atan(p.z,p.x)*.159154943;}
 // How thin the boughs are spread, 0 to 1.
 float thin(vec2 found){return clamp(1.15-.24*found.y/max(.02,found.x),0.,1.);}
-// Boughs that rise outwards one above the other, -1 to 1.
-float sprays(vec3 p){
-  float turn_=turnOf(p);
-  return 1.5*lumps(vec2(turn_*9.,(p.y-.55*length(p.xz))*24.+3.*lumps(vec2(turn_*5.,p.y*5.),5,crownKey+401u)),9,crownKey+433u);
-}
+// Clumps of leaves at the ends of boughs, with the sky between them, -1 to 1.
+float sprays(vec3 p){return 1.7*lumps3(p*vec3(12.,14.,12.),crownKey+401u)+.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u);}
 vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
@@ -443,7 +440,7 @@ void pose(){
     best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
   }
   if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);heaped=true;best+=found.x*.42*(heap.z-.55*crownMass);}
-  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.45*thin(found)*crownFine*found.x*(.5-.5*spray);}
+  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.3*thin(found)*crownFine*found.x*(.5-.5*spray);}
   bool in_=best>0.;
   if(in_){
     // Where the line of sight enters: first as if the crown were a cylinder,
@@ -469,7 +466,7 @@ void pose(){
     float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     // Few boughs that reach far leave gaps to see through.
     if(sparse>0.&&crownFine>0.&&!sprayed)spray=sprays(here);
-    if(sparse>0.)cover*=1.-min(.93,1.25*sparse)*(1.-smoothstep(-.16,.16,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.2-.5*sparse));
+    if(sparse>0.)cover*=1.-min(.97,1.6*sparse)*(1.-smoothstep(-.1,.1,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.8-.5*sparse));
     if(cover<=third*.98+.01)discard;
   }
   float r=length(here.xz),h=clamp(here.y,0.,1.);
@@ -516,7 +513,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
     float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
-    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
+    crownKind=vec4(kindBroad(kind)||genes&&habit.y<.5?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
     if(genes){
       // As in organTint, for leaves of middle age.
       hue=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));

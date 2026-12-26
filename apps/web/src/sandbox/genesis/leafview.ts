@@ -130,33 +130,24 @@ vec4 bunch(vec3 n){
   vec2 p=leafUv,dx=dFdx(p),dy=dFdy(p);
   float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,shoot=leafForm.w;
   vec4 r=fate(key,2u),z=fate(key,4u);
+  // Leaves of a pixel or less would melt into one smooth sheet. The field is
+  // twice as large then, and again, so tufts of leaves show as leaves did.
+  float scale_=min(exp2(max(0.,floor(log2(max(foot,1e-4)*4.)+r.w))),max(1.,exp2(floor(log2(edge+.45)))));
   float a=shoot*.5*(z.x-.5)+(1.-shoot)*6.283185*z.x,ca=cos(a),sa=sin(a);
   mat2 turn=mat2(ca,sa,-sa,ca);
-  vec2 from=z.yz*${(cells * cell).toFixed(2)},f=(turn*p+from)/${(cells * cell).toFixed(2)};
+  vec2 from=z.yz*${(cells * cell).toFixed(2)},f=(turn*p/scale_+from)/${(cells * cell).toFixed(2)};
   vec4 s=texture(sprigs,vec3(f,leafForm.z)),o=texelFetch(sprigs,ivec3(ivec2(fract(f)*${side}.),int(leafForm.z+.5)),0);
-  float haze=smoothstep(.35,.7,foot);
-  if(s.r<.02&&haze<=0.)return vec4(0.);
+  if(s.r<.02)return vec4(0.);
   // Which leaf this is. One is there as a whole or not at all.
-  vec2 off=(o.zw-.5)*${(2 * far.leaf).toFixed(2)},at=transpose(turn)*off+p;
-  ivec2 id=ivec2(floor((turn*at+from)/${cell}));
+  vec2 off=(o.zw-.5)*${(2 * far.leaf).toFixed(2)},at=transpose(turn)*off*scale_+p;
+  ivec2 id=ivec2(floor((turn*at/scale_+from)/${cell}));
   vec4 h=fate(key,uint(id.x*127+id.y*3301+70000));
-  vec2 mid=mix(at,p,haze);
-  float turn_=atan(mid.y,mid.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z));
-  // Thinner than a pixel leaves can't be told apart, but they still hide what
-  // is behind them.
-  float cover=length(at)>rim+.12?0.:min(1.,s.r*(1.+1.2*smoothstep(.04,.3,foot)));
+  float turn_=atan(at.y,at.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z));
+  // Thin leaves still hide what is behind them.
+  float cover=length(at)>rim+.12?0.:min(1.,s.r*(1.+1.2*smoothstep(.04,.3,foot/scale_)));
   float tone=shoot>.5?s.g-.1+.12*(h.w-.5):s.g+.05+.16*(h.z-.5),own_=h.w;
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
   vec3 lean=n+(1.5-.5*shoot)*((h.x-.5)*across+(h.y-.5)*along)-shoot*across*off.x*1.2;
-  // The share of the bunch that leaves smaller than a pixel cover.
-  if(haze>0.){
-    // They sit in tufts with gaps between, and the rim frays.
-    vec2 q=p*mix(.8,.62,shoot)+r.xy*7.;ivec2 tuft=ivec2(floor(q+.35*sin(q.yx*2.7)));
-    vec4 h=fate(key,uint(tuft.x*127+tuft.y*3301+90000));float full=h.x;
-    tone=mix(tone,mix(.5,.46,shoot)+mix(.34,.16,shoot)*(h.y-.5),haze);own_=mix(own_,h.z,haze);
-    lean=mix(lean,n+1.1*((h.y-.5)*across+(h.w-.5)*along),haze);
-    cover=mix(cover,mix(.1,.94,step(mix(.44,.34,shoot),full))*clamp((rim+.45-length(p)-.5*full)/max(foot,.3)+.5,0.,1.),haze);
-  }
   lean=normalize(lean);
   organN=shoot>.5?normalize(lean+vec3(0.,.25,0.)):dot(lean,eye)<0.?-lean:lean;
   leafHue=(.9+.2*r.y)*mix(vec3(.8,.86,.92),vec3(1.2,1.12,.88),mix(own_,.5,.6*shoot))*mix(vec3(1.),vec3(1.15,1.05,.8),smoothstep(.7,1.,r.z)*.6*(1.-shoot));
