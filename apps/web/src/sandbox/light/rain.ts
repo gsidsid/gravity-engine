@@ -1,3 +1,4 @@
+import { RADIUS } from '../simulation/schema.ts'
 import { camera } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
@@ -101,6 +102,8 @@ uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
 uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
 uniform vec2 tide;       // sea level, reach of the wash above it
+// How far the drawn ground has sunk with the planet.
+float fallen(vec3 at){return dot(at.xz,at.xz)*${(0.5 / RADIUS).toExponential(6)};}
 uniform vec4 stream;
 uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;
@@ -299,7 +302,8 @@ void main(){
   float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
   float wetness=ship?chill.z:fall.x;
   // The wash keeps a ragged band above the water wet, whatever the weather.
-  bool washed=!ship&&tide.y>0.&&P.y<tide.x+1.4*tide.y;
+  float above=P.y+fallen(P)-tide.x;
+  bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
   if((wetness>.01||washed)&&reach>0.){
     float level=smoothstep(.9,.985,n.y);
     float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
@@ -307,7 +311,7 @@ void main(){
     // Open, porous places dry first. Hollows keep their water longest.
     float dry=.55*broad+.45*fine;
     float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
-    if(washed)damp=max(damp,1.-smoothstep(.45,1.,(P.y-tide.x)/tide.y+.5*(broad-.5)+.25*(fine-.5)));
+    if(washed)damp=max(damp,1.-smoothstep(.45,1.,above/tide.y+.5*(broad-.5)+.25*(fine-.5)));
     // Water leaves a wall in runs from its top edge, so it is never evenly wet.
     float steep=1.-smoothstep(.35,.8,g.y);
     float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;

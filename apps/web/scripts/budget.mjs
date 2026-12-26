@@ -90,6 +90,8 @@ const scenes = [
     name: 'sandbox-terrain',
     path: '/sandbox.html?flight=marsh&seed=7',
     ready: '#space[data-state=ready][data-detail=true]',
+    // Plants follow the ground. Frames and memory are measured with them.
+    whole: '#space[data-scenery=whole]',
     canvas: '#space',
   },
 ]
@@ -399,6 +401,7 @@ async function open(browser, server, scene, scripts) {
   await page.goto(server.url + scene.path, { waitUntil: 'commit' })
   await page.waitForSelector(scene.ready)
   await page.waitForFunction(() => !document.querySelector('.loading'))
+  if (scene.whole) await page.waitForSelector(scene.whole)
   return { context, page, errors }
 }
 async function reduce(page, scene) {
