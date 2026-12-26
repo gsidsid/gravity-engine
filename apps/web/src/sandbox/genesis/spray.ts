@@ -231,6 +231,19 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
 vec4 strap(vec2 uv,uint key){
   float x=uv.x*2.-1.,fine_=1.-smoothstep(.015,.07,fwidth(uv.x));
   vec4 r=fate(key,3u);
+  if(organCut.y>.105&&organCut.y<.99){
+    float half_=floor(organ.z*1023.98+.5);
+    if(half_>.5)x=half_<1.5?uv.x-1.:uv.x;
+    // A broad blade: a pale midrib, and veins that run from it to the edge with
+    // the leaf bulging between them. Most of the light it sends back is green.
+    float v=(uv.y-.16*abs(x)*(1.+abs(x)))*(11.+5.*r.x)+(x>0.?.37:0.)+.12*sin(9.*uv.y+6.*r.y),c=fract(v)-.5;
+    float seen=1.-smoothstep(.12,.45,fwidth(v)),rib=1.-smoothstep(.015,.04+fwidth(x),abs(x));
+    float vein=seen*smoothstep(.36,.5,abs(c));
+    leafLean=vec3(-x*.3,0.,-.75*c*seen);
+    float worn_=smoothstep(.9,1.,abs(x))*smoothstep(.45,.8,r.w);
+    leafHue=mix(mix(vec3(.86,1.,.8)*(.9+.2*r.z),vec3(1.55,1.45,1.3),.55*max(rib,.45*vein)),vec3(.8,.5,.3),.7*worn_);
+    return vec4(.44,1.,0.,1.);
+  }
   float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
   organFlesh=organCut.w<-.5;
   leafLean=vec3(-x*.55,0.,.25*(r.w-.5));
@@ -402,7 +415,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         'q.xz+=h*h*direction*bend;',
       ],
       ['q.y+=radial*.213*sin(14.*h+seed*6.);', ''],
-      ['*trait.y*(.72+.42*h);', '*trait.y*1.604*(.72+.42*h);'],
+      ['*trait.y*(.72+.42*h);', '*trait.y*(genes&&habit.w<.5?1.05:1.604)*(.72+.42*h);'],
     ]),
     fragmentSource: splice(fragmentSource, [
       [

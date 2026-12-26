@@ -375,10 +375,13 @@ test('nothing grows under lasting ice, and shrubs stand in groups', () => {
 
 test('a desert is bare but for the beds where its rain gathers', () => {
   const bed = terrain(line, (x) => 120 + 9 * Math.min(1, Math.abs(x) / 70))
-  assert.equal(sown(bed, 0, 0, 0, 0.5), 1)
-  assert.ok(sown(bed, 180, 0, 1, 0.15) < 0.02)
-  assert.ok(sown(bed, 0, 0, 1, 0.15) > 0.1)
-  assert.ok(sown(bed, 0, 0, 1, 0.04) < 0.02, 'where it never rains no bed helps')
+  const ground = (desert, moist, more) => ({ cover: (c) => (c === 5 ? desert : 0), moist: () => moist, pan: () => 0, ice: () => 0, sand: () => 0, ...more })
+  assert.equal(sown(bed, 0, 0, ground(0, 0.5)), 1)
+  assert.ok(sown(bed, 180, 0, ground(1, 0.15)) < 0.02)
+  assert.ok(sown(bed, 0, 0, ground(1, 0.15)) > 0.1)
+  assert.ok(sown(bed, 0, 0, ground(1, 0.04)) < 0.02, 'where it never rains no bed helps')
+  for (const more of [{ pan: () => 1 }, { ice: () => 1 }]) assert.equal(sown(bed, 0, 0, ground(0.3, 0.5, more)), 0)
+  assert.ok(sown(bed, 180, 0, ground(1, 0.15, { sand: () => 1 })) < 0.003)
 })
 test('nothing takes root on the sand of a beach, and dunes and marshes are none', () => {
   const land = { theme: 'alpine', sea: 12 }
