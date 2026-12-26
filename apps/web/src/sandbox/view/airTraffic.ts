@@ -264,7 +264,7 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
      // Both bakes run on other threads while the page draws.
      const shells=[]
      for(const fine of [true,false]){
-       const shell=liftCraft(lane.fleet,issue,fine)
+       const shell=yield* liftCraft(lane.fleet,issue,fine)
        shell.bake(true)
        shells.push(shell)
        yield

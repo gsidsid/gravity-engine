@@ -11,6 +11,7 @@ import {
   type Coating,
   type V,
 } from '../vessel/geometry'
+import { finish, type Slices } from './slices'
 
 // Curved airframes the way they are really made: a dark inner structure, and
 // over it separate skins with rolled edges and true gaps between them.
@@ -306,15 +307,19 @@ export class Airframe extends Shell {
 
   /** Skins between breaks along and around. `pick` leaves gaps where it
    * returns nothing, where the frame shows. Both sides of the body match when `mirror` is set. */
-  clad(
+  clad(...plan: Parameters<Airframe['cladding']>) {
+    finish(this.cladding(...plan))
+  }
+  /** The same, with a pause after each ring of plates. */
+  *cladding(
     s: Surface,
     us: readonly number[],
     vs: readonly number[],
     pick: (i: number, j: number) => Plate | undefined,
     under: Coating,
     { mirror = true, lean = (_i: number, _j: number): number => 0 } = {},
-  ) {
-    for (let i = 1; i < us.length; i++)
+  ): Slices<void> {
+    for (let i = 1; i < us.length; i++) {
       for (let j = 1; j < vs.length; j++) {
         // From afar the frame between the skins is not drawn, so holes in the
         // plating get a dark cover instead.
@@ -327,6 +332,8 @@ export class Airframe extends Shell {
           this.tile(s, u, [side * vs[j - 1], side * vs[j]], plate, l)
         }
       }
+      yield
+    }
   }
 
   /** A bent line or hose through points, with a smooth run between them. */
