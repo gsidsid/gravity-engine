@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
@@ -88,7 +88,7 @@ function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,po
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
  const {nose,roof}=body(pose)
- const request=JSON.stringify({drive:driveFor(setup),prior,hits,step_s,nose,roof,velocity_m_s,
+ const request=JSON.stringify({drive:driveFor(setup),prior,hits,dry_kg:hits&&dryOf(setup),step_s,nose,roof,velocity_m_s,
    support_m:last?.support_m,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
@@ -157,6 +157,9 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
 // How far a ship looks for a place to land. The place stays where it is, so
 // the search is only repeated once the way there has changed.
 const HAVEN_REACH=400
+// In dense forest one search costs as much as ten steps of flight. So it goes on
+// between the steps, `PIECE` ms at a time, and the last answer stands until then.
+const PIECE=2
 let trees:Trees|undefined
 let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
 /** The trees that no ship has broken. */
@@ -165,18 +168,46 @@ function standing(list:Float32Array,felled?:Felled[]){
  const down=(k:number)=>felled.some(f=>f.at[0]===list[k]&&f.at[1]===list[k+1])
  return list.filter((_,i)=>!down(i-i%row))
 }
-function havenOf(t:Tick):Haven|null|undefined{
+let seeking:{key:string,at:Triple}|undefined
+let regrown=false,fault:unknown
+/** Goes on with the search for up to `ms`. True once it has its answer. */
+function seek(ms:number){
+ if(!seeking)return false
+ const end=performance.now()+ms
+ let text:string|undefined
+ do text=haven(1);while(text===undefined&&performance.now()<end)
+ if(text===undefined)return false
+ const {key,at}=seeking,found=JSON.parse(text) as Haven|null
+ const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
+ nearest={key,at,slack:Math.max(4,away/16),haven:found}
+ seeking=undefined
+ return true
+}
+function aside(){
+ try{
+  if(seek(PIECE)){
+   // Only the page that plants trees shows the place while it is paused.
+   if(trees)self.postMessage({kind:'landing'} satisfies Reply)
+  }else if(seeking)setTimeout(aside)
+ }catch(e){seeking=undefined;fault=e}
+}
+/** The place to land for a slow ship. A new flight has it at once. */
+function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
+ if(fault){const e=fault;fault=undefined;throw e}
  const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
  if(!at)return
  const key=JSON.stringify(world)
- if(nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15){
+ const moved=regrown||nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15
+ if(moved&&(fresh||regrown||seeking?.key!==key)){
   // Crowns reach some metres out from their stems.
   const around=trees&&JSON.stringify(trees.world)===key?treesNear(standing(trees.list,t.felled),at[0],at[2],HAVEN_REACH+40):new Float32Array()
-  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),around)) as Haven|null
-  const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
-  nearest={key,at,slack:Math.max(4,away/16),haven:found}
+  const waiting=!!seeking
+  seek_haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),around)
+  seeking={key,at};regrown=false
+  if(fresh)seek(Infinity)
+  else if(!waiting)setTimeout(aside)
  }
- return nearest.haven
+ return nearest?.key===key?nearest.haven:undefined
 }
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
@@ -578,7 +609,7 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
      now=future
    }
  }
- now.haven=havenOf(now)
+ now.haven=havenOf(now,q.kind==='reset'||q.kind==='restore')
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
 // Planning the roads of a port takes about a second. Plans that didn't come
@@ -593,7 +624,7 @@ async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  if(plan)lay_roads(key,plan)
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
- if(q.kind==='trees'){trees=q;nearest=undefined;return}
+ if(q.kind==='trees'){trees=q;regrown=true;return}
  try{
    await (opening??=start(q));await roadsFor(q)
    const reply=apply(q)

@@ -98,7 +98,9 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
 // haven is null if no ground in reach is level. It is absent in fast or high flight.
 export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[]}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
-export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
+export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}|
+ /** No reply to a request: the place to land has changed since the last tick. */
+ {kind:'landing'}
 // The thermal reserve persists after a skip back out of the atmosphere.
 export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
