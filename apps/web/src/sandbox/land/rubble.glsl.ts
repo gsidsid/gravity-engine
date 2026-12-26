@@ -1,9 +1,9 @@
 import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
+import { curve } from './curve.ts'
 import { palette } from './palette.ts'
 
-const stoneOf = `
-attribute vec3 position,normal;
+const stoneOf = `${curve}attribute vec3 position,normal;
 attribute float stone;
 uniform highp sampler2D stones;
 uniform vec3 origin;
@@ -24,7 +24,8 @@ Stone read(){
   // Ships touch a finer ground than the one drawn away from them.
   vec2 at=origin.xz+s.box.xz;
   bool close=at.x>aperture.x&&at.x<aperture.z&&at.y>aperture.y&&at.y<aperture.w;
-  float down=close?0.:s.rest.w;
+  // Far ground sinks with the planet, and stones go down with it.
+  float down=(close?0.:s.rest.w)+fall((world*vec4(origin+vec3(s.box.x,s.rest.z,s.box.z),1.)).xyz);
   s.box.y-=down;
   s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
   // Small stones sink into the ground before a coarser tile leaves them out.
