@@ -28,7 +28,14 @@ export type Blade = {
   thick: number
   roll: number
   split: number
+  /** Set where a shader cuts the outline: half width of the uncut plate. */
+  plate?: number
 }
+/** Outline of a leaf in four numbers, for shaders: half width per length, lobes
+ * on each side, how deep they are cut, and where it is widest. The leaflets of
+ * a divided leaf are its lobes, cut down to the midrib. */
+export const outline = (g: Genome): [number, number, number, number] =>
+  g.leaflets > 2 ? [0.32, g.leaflets / 2, 0.93, 0.5] : [g.slim, g.lobes, g.cut, g.widest]
 export function blade(g: Genome, key: Key, age: number, sun: number): Blade {
   const v = (n: number, w: number) => 1 + w * bell(key, n)
   return {
@@ -57,6 +64,7 @@ export function blade(g: Genome, key: Key, age: number, sun: number): Blade {
 /** Half width at a share `t` of the length, on side -1 or 1, per length. */
 export function edge(b: Blade, t: number, side: number) {
   if (t <= 0 || t >= 1) return 0
+  if (b.plate) return b.plate
   const m = b.widest
   // Two arcs that meet at the widest point; `tip` draws the upper one out.
   const low = t / m,
