@@ -259,6 +259,9 @@ function App(){
    fail('');signal(null);cinema(false)
    const reload=setup.mission!==s.mission||setup.seed!==s.seed
    if(reload){loaded.current=false;show(false)}
+   // The flight worker plans for seconds before it names the new world.
+   const land=worldFor(s)
+   if(reload&&JSON.stringify(land)!==JSON.stringify(worldFor(setup)))foresee(land)
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))

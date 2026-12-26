@@ -14,6 +14,7 @@ import {
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
+import { frosted } from './frost.ts'
 import { reading } from './reading.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
@@ -23,7 +24,9 @@ export function nursery(data: LandData, company?: Company) {
   const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
   const soil = lattice(data.seed + 11041),
-    ground = reading(data)
+    ground = reading(data),
+    footing = reading(data),
+    land = (x: number, z: number) => elevation(data, x, z)
   const sea = data.sea ?? -Infinity
   const ice = theme === 'ice',
     dry = theme === 'dune' || theme === 'badlands'
@@ -77,7 +80,10 @@ export function nursery(data: LandData, company?: Company) {
             t = (south - down[row]) / (down[row + 1] - down[row])
           const y = elevation(data, east, south)
           if (y + height < sea - 0.52) return
-          if (company && items !== grasses && rand() < barren(data, east, south)) return
+          if (company && items !== grasses) {
+            footing.go(east, south)
+            if (rand() < Math.max(barren(data, east, south), frosted(footing, land, east, south))) return
+          }
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
         const seedlings = clamp(shore + 0.979 * wet + scrub * 1.53 + (dry ? 0.066 : 0))

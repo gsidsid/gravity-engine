@@ -22,13 +22,14 @@ import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
 import {takeTurns} from './compile'
 import {askForCopies} from './rehearse'
+import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
-import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
+import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
@@ -169,8 +170,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const radiance=createRadiance(scene,port.root)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
- let cockpit:ReturnType<typeof createCockpit>|undefined
+ let cockpit:Built<typeof createCockpit>|undefined
  let computers:ReturnType<typeof createShipComputers>|undefined
+ let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,screens=0,quiet:number|undefined
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
  for(const [name,region] of Object.entries(pilotRegions)){
@@ -187,6 +189,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
  })
  const pin=document.getElementById('bearing')!,drift=document.getElementById('slip')!
+ /** Gets the flight deck ready while the ship is seen from outside, a piece in
+  * each frame. Otherwise the picture stands still when the pilot sits down. */
+ function* fitOut():Slices<void>{
+   cockpit??=yield* fitting??=createCockpit(scene,camera)
+   // From here on it is drawn with nothing revealed. That asks the graphics card
+   // for all that is new, and shows no pixel.
+   for(;screens<3;screens++)do yield wait
+   while(!cockpit.root.getChildMeshes().every(mesh=>mesh.isReady(true)))
+ }
  let sample:Tick|undefined,storedPath:Tick['craft']['path_m']=[],entry:EntryFrame|undefined
  const nightWatch=new URLSearchParams(location.search).get('watch')==='night'
  let vibration:Vibration|undefined
@@ -414,13 +425,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   port.root.rotation.set(.18,-.38,.21)
   port.root.setEnabled(flight&&sample.range<22000&&lens.range<300000)
   if(seated){
-    cockpit??=createCockpit(scene,camera)
+    cockpit??=finish(fitting??=createCockpit(scene,camera))
+    rehearsed=true
     const k=still.matches?0:lens.seat*(1-lens.panel)
     const r=vibration?.rotation??zero, a=vibration?.position??zero
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
     cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
-  cockpit?.root.setEnabled(seated)
+  const rehearsing=!!rehearsal&&!rehearsed&&flight&&ready
+  cockpit?.root.setEnabled(seated||rehearsing)
   floor.setEnabled(hangar)
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
@@ -529,7 +542,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // builder ticking until its last onAfterRender job has finished.
     return
   }
-  if(seated&&cockpit){
+  if((seated||rehearsing)&&cockpit){
+    const seat=seated?lens.seat:1e-4
     // Apparent horizon retreats with altitude. Include local cloud
     // transmission and the opening fraction above a pressure lock.
     const env=air?.environment
@@ -538,22 +552,22 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
     const direct=daylight*Math.exp(-under*(2.05*(env?.cloud??0)**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
-    cockpit.update(time,power,sunDir,lens.seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,lens.panel)
-    if(dirty){
+    cockpit.update(time,power,sunDir,seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
+    if(dirty&&(seated||screens)){
       const steering=ctrl.align?guide(sample):undefined
       const mode=deckReference(sample)
       const velocity=mode==='surface'?surfaceVelocity(sample.craft.state):sample.craft.state.velocity_m_s
       const distinct=steering&&mag(steering)>.001&&(mag(velocity)<.001||mag(sub(unit(steering),unit(velocity)))>.035)
       deckGlobe(sample,0,mode,ctrl.cue?.aim??(distinct?steering:undefined))
     }
-    computers??=createShipComputers(scene,camera,cockpit.root,globeCanvas)
-      computers.update(sample,{
+    if(seated||screens)computers??=createShipComputers(scene,camera,cockpit.root,globeCanvas)
+      computers?.update(sample,{
           throttle:ctrl.throttle??0,assist:!!ctrl.assist,steering:!!ctrl.steering,
-          align:!!ctrl.align,power,seat:lens.seat,panel:lens.panel
+          align:!!ctrl.align,power,seat,panel:seated?lens.panel:0
       },sunDir,dirty,daylight)
-    if(toGlass){
+    if(toGlass||rehearsing&&screens>1){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)
-      screen.update(expansion,lens.seat,sunDir,chartDirty,daylight)
+      screen.update(seated?expansion:0,seat,sunDir,chartDirty,daylight)
     }else screen?.update(0,0,sunDir,false)
   }
   radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
@@ -572,11 +586,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     frame.running=running||hangar
     frame.cabin=seated?6:0
     const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
-    // The frozen port keeps its snow. Everything else follows the air.
-    const frozen=world?.theme==='ice'
+    // Where snow stays for good, a port has it too. Everything else follows the air.
+    const frozen=world?.theme==='ice',plain=planetScene?.sounding?.base
+    const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
-    climate(frame.weather,time,frozen?.22:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
-    frame.weather.yard=frozen?1:0
+    climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    frame.weather.yard=frozen&&frame.site?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)
@@ -623,6 +638,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     canvas.dataset.state='ready'
     ready=true
   }
+  if(!rehearsed&&flight&&!seated&&ready&&(!world||planetScene?.whole)){
+    // Once all has been still for a second.
+    quiet??=now
+    if(now-quiet>1000&&advance(rehearsal??=fitOut(),4))rehearsed=true
+  }else quiet=undefined
   const viewport=camera.viewport.toGlobal(w,h)
   const project=(p:Vector3)=>V.Project(p,axes,scene.getTransformMatrix(),viewport)
   const projectWorld=(p:Triple)=>project(from(horizon.project(sub(p,craft.state.position_m))).scale(factor))
