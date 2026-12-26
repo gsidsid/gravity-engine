@@ -4,7 +4,9 @@ import type { Tick } from '../simulation/schema.ts'
 export type Exposure={
   rain:number; wet:number; deposit:number; frost:number; fog:number; dust:number;
   speed:number; slip:number; up:number; flow:number; bank:number;
-  evaporation:number; time:number; glassK:number
+  evaporation:number; time:number; glassK:number;
+  /** Share of the pane's ice that melted in this tick, and how wet the ice is. */
+  melt:number; thaw:number
 }
 const ease=(from:number,to:number,dt:number,rate:number)=>from+(to-from)*-Math.expm1(-rate*dt)
 const freezing=273.15
@@ -45,7 +47,7 @@ export function precipitation(t:Tick,sheltered=0){
 
 export function glazing(){
  let last=-1,recipe=''
- const frame:Exposure={rain:0,wet:0,deposit:0,frost:0,fog:0,dust:0,speed:0,slip:0,up:0,flow:0,bank:0,evaporation:0,time:0,glassK:295}
+ const frame:Exposure={rain:0,wet:0,deposit:0,frost:0,fog:0,dust:0,speed:0,slip:0,up:0,flow:0,bank:0,evaporation:0,time:0,glassK:295,melt:0,thaw:0}
  function sample(t:Tick,sheltered=0){
    const stamp=t.craft.state.time_s
    const key=t.setup.mission+'/'+t.setup.seed
@@ -66,6 +68,7 @@ export function glazing(){
    // alone cannot form crystals. Existing ice can become liquid on thaw.
    const n=Math.max(1,Math.min(96,Math.ceil(dt*10)))
    const h=dt/n
+   frame.melt=0
    for(let i=0;i<n;i++){
      frame.glassK=ease(frame.glassK,e.targetK,h,e.rate)
      const cold=Math.max(0,freezing-frame.glassK)
@@ -83,6 +86,9 @@ export function glazing(){
      const freezeWater=.34*freeze
      const flux=rain*(.8+Math.min(e.speed,92)*.037)*clamp(.62+.69*e.flow,.16,1)+.21*e.wet*(1-freeze)
      const drain=flux+evaporation+freezeWater
+     // Wind alone takes ice off as vapour. Only warmth turns it into water.
+     frame.melt+=Math.max(0,old-frame.frost)*clamp(warm*2)
+     frame.thaw=ease(frame.thaw,clamp(warm/2.5),h,1.4)
      frame.wet=ease(clamp(frame.wet+Math.max(0,old-frame.frost)*.68),flux/drain,h,drain)
      const fog=e.mist*clamp((296-frame.glassK)/15)*(.21+.64*freeze)
      frame.fog=ease(frame.fog,fog,h,fog>frame.fog?.078:.13+warm*.007)
