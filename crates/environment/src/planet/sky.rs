@@ -6,7 +6,12 @@
 //! and highs and lows, sized by the planet, pass over it. Clouds, rain, fog
 //! and the odds of each kind of storm all follow from these three.
 use super::{
-    Chart, Planet, Zone, fade, kinds::Causes, noise, rotate, storm::Odds, weather::rotate_x,
+    Chart, Planet, Zone, fade,
+    kinds::Causes,
+    noise, rotate,
+    season::{EARTH_DEG, Season},
+    storm::Odds,
+    weather::rotate_x,
 };
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
@@ -81,12 +86,16 @@ impl Regime {
 }
 
 impl Planet {
+    fn season(&self) -> Season {
+        self.spec.globe.map(|g| g.season).unwrap_or_default()
+    }
+
     /// How far into its summer a place is: 1 in the middle of it, -1 in the
-    /// middle of winter. The north has its summer at time zero.
+    /// middle of winter, both as on the Earth. A planet that leans more goes
+    /// further. The north has its summer at time zero.
     fn summer(&self, body: Vec3, t: i64) -> f64 {
-        const YEAR_S: f64 = 365.25 * 86_400.;
-        let turn = (t as f64 * 1e-6 / YEAR_S * std::f64::consts::TAU).cos();
-        turn * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
+        let lean = self.season().sun(t as f64 * 1e-6) / EARTH_DEG.to_radians().sin();
+        lean * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
     }
 
     /// Pressure as a number from -1 in a high to 1 in a low. `air` drifts with
@@ -147,7 +156,9 @@ impl Planet {
         let above = |k: f64| (k - rain.melt_k) / rain.scale();
         let z = body.z.abs();
         let summer = self.summer(body, t);
-        let kelvin = zone.yearly_k + (zone.kelvin - zone.yearly_k) * summer;
+        // Land and sea store half of what a nearer star would warm them by.
+        let near = self.season().nearness(t as f64 * 1e-6).powf(0.25) - 1.;
+        let kelvin = zone.yearly_k * (1. + 0.5 * near) + (zone.kelvin - zone.yearly_k) * summer;
         // Lows are deep between the trade winds and the pole, and weak elsewhere.
         let track = 0.35 + 0.65 * fade((z - 0.4) / 0.2) * (1. - 0.4 * fade((z - 0.85) / 0.1));
         let air = self.air(body, t);
@@ -560,6 +571,34 @@ mod tests {
             }
         }
         assert!(storms >= 5, "{storms}");
+    }
+
+    #[test]
+    fn the_lean_and_the_orbit_make_the_seasons() {
+        let made = |tilt_deg: f64, eccentricity: f64| {
+            let mut spec = globe().definition().clone();
+            let season = &mut spec.globe.as_mut().unwrap().season;
+            (season.tilt_deg, season.eccentricity) = (tilt_deg, eccentricity);
+            spec.build().unwrap()
+        };
+        let swing = |p: &Planet, latitude: f64| {
+            let up = place(latitude, 20.);
+            let zone = p.climate_at(up).unwrap();
+            let of = |days: i64| {
+                let r = p.regime(up, &zone, days * DAY).unwrap();
+                r.kelvin + 3.5 * r.low
+            };
+            of(0) - of(183)
+        };
+        let earth = made(23.44, 0.);
+        assert_eq!(swing(&earth, 55.), swing(&globe(), 55.));
+        assert!(swing(&earth, 55.) > 15. && swing(&earth, -55.) < -15.);
+        // Without a lean the year is even, and a strong one makes it harsh.
+        assert!(swing(&made(0., 0.), 55.).abs() < 0.01);
+        assert!(swing(&made(50., 0.), 55.) > 1.6 * swing(&earth, 55.));
+        // On a long orbit both sides are warm together, near the star.
+        let long = made(0., 0.4);
+        assert!(swing(&long, 55.) < -15. && swing(&long, -55.) < -15.);
     }
 
     #[test]

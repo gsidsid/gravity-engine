@@ -20,6 +20,7 @@ pub mod place;
 pub mod polar;
 mod road;
 pub mod rubble;
+pub mod season;
 pub mod skin;
 mod sky;
 mod storm;
