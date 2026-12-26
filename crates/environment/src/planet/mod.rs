@@ -12,7 +12,7 @@ pub mod fire;
 pub mod globe;
 mod kinds;
 mod known;
-mod landform;
+pub(crate) mod landform;
 mod layers;
 pub mod mesh;
 mod patch;
@@ -55,7 +55,7 @@ use road::Roadway;
 pub use road::{Network, Road};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
+pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -377,6 +377,14 @@ impl Definition {
             })
             .transpose()?;
         let places = Places::new(&self.places, self.radius_m, self.relief_m)?;
+        if let Some(w) = &self.weather {
+            let known = |name: &String| w.kinds.iter().any(|k| k.name.name() == name);
+            for f in self.places.iter().filter_map(|p| p.weather.as_ref()) {
+                if let Some(name) = f.storms.keys().find(|n| !known(n)) {
+                    return Err(format!("no storm of the kind {name:?} on this planet"));
+                }
+            }
+        }
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
@@ -1108,8 +1116,9 @@ impl Planet {
                     moisture,
                 );
                 match tint {
+                    // Dust settles on old flows, and the young ones are dark.
                     Some([pale, iron, sulfur]) => Soil {
-                        pale,
+                        pale: pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
                         iron,
                         sulfur,
                         ..soil

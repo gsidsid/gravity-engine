@@ -107,6 +107,7 @@ mod tests {
             town: false,
             place: Some(port.at),
             globe: true,
+            day: 0,
         };
         let away = WorldKey {
             theme: Theme::Meadow,
@@ -150,5 +151,45 @@ mod tests {
                 assert!((a.seat.up - b.seat.up).norm() * 1e6 > 2.5 * SIGHT_M);
             }
         }
+    }
+
+    #[test]
+    fn a_later_day_changes_the_weather_and_not_the_land() {
+        let on = |day| {
+            let key = WorldKey {
+                theme: Theme::Meadow,
+                seed: 2026,
+                port: false,
+                town: false,
+                place: Some([52_000_000, 20_000_000]),
+                globe: true,
+                day,
+            };
+            key.resolve().unwrap()
+        };
+        let (summer, winter) = (on(0), on(548));
+        let up = summer.seat.unwrap().up;
+        let r = up * 1_003_000.;
+        let of = |w: &super::super::World| {
+            let t = (0..20).map(|i| i * 5 * 28_800_000_000);
+            t.map(|t| w.observe(r, t).unwrap().0.temperature_k)
+                .sum::<f64>()
+                / 20.
+        };
+        let (warm, cold) = (of(&summer), of(&winter));
+        assert!(warm > cold + 8., "{warm} {cold}");
+        assert_eq!(
+            summer.planet.surface(up).unwrap(),
+            winter.planet.surface(up).unwrap()
+        );
+        assert!(
+            WorldKey {
+                globe: false,
+                day: 1,
+                ..summer.key
+            }
+            .resolve()
+            .is_err()
+        );
     }
 }
