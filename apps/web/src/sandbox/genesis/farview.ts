@@ -55,8 +55,8 @@ export function burden({ vertexSource, fragmentSource }: Source): Source {
         'gSun=illumination.r*bough.x;',
         `{
   bool leafy=scale.x>.5;
-  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)+vec3(0.,.35,0.)):n;
-  float hold=leafy?(scale.y<2.5?.8:.45):.3;
+  vec3 up=leafy?normalize(n*(dot(n,ladenEye)<0.?-1.:1.)*vec3(1.,.7,1.)+vec3(0.,.12,0.)):n;
+  float hold=leafy?(scale.y<2.5?.62:.4):.3;
   if(snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.6*sat(1.-bough.y),gTone,gRough,gN)>.6)gKind=1.;
  }
  gSun=illumination.r*bough.x;`,
@@ -139,6 +139,12 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
   float rag=.16*sin(a*N*2.7+6.*r.y)+.1*sin(a*N*6.1+6.*r.z+c*N*2.);
   rag*=1.-smoothstep(.5,1.6,foot*N);
   float edge=(.8-rag)*half_;
+  // Broad leaves hang in bunches with gaps, not in an even strip.
+  if(broad){
+    float u=a*N*.23+r.w*3.,i=floor(u);
+    vec4 one=fate(key,300u+uint(int(i)+9)),two=fate(key,301u+uint(int(i)+9));
+    edge*=mix(one.x,two.x,smoothstep(0.,1.,u-i))*1.5+.3;
+  }
   // A twig thinner than a pixel covers a part of it.
   float in_=clamp((edge+soft-ac)/(2.*soft),0.,1.)*min(1.,2.*edge/(edge+soft))*smoothstep(-.1*len-soft,.1*len+soft,a)*(1.-smoothstep(L+.2*len-soft,L+.5*len+soft,a));
   if(in_>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,in_);
@@ -224,13 +230,23 @@ float lumps(vec2 p,int turnAt,uint k){
   a.x=(a.x%turnAt+turnAt)%turnAt;b.x=(b.x%turnAt+turnAt)%turnAt;
   return mix(mix(seedAt(a,k),seedAt(ivec2(b.x,a.y),k),f.x),mix(seedAt(ivec2(a.x,b.y),k),seedAt(b,k),f.x),f.y);
 }
+float lumps3(vec3 p,uint k){
+  vec3 i=floor(p),f=p-i;f*=f*(3.-2.*f);
+  ivec2 a=ivec2(i.xz);
+  uint low=k+uint(int(i.y))*0x6C8E9CF5u,high=low+0x6C8E9CF5u;
+  vec4 u=vec4(seedAt(a,low),seedAt(a+ivec2(1,0),low),seedAt(a+ivec2(0,1),low),seedAt(a+1,low));
+  vec4 v=vec4(seedAt(a,high),seedAt(a+ivec2(1,0),high),seedAt(a+ivec2(0,1),high),seedAt(a+1,high));
+  u=mix(u,v,f.y);
+  return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.z);
+}
 uint crownKey;float crownFoot,crownFine;
 // How far the crown reaches at a height on one side, and how full it is.
 vec3 crownAtSide(float turn_,float h){
   vec2 r;
   float own=crownOwn.x;
   if(own>.5){
-    float slot=own-1.;
+    // Interpolation may leave a whole number just below itself.
+    float slot=floor(own-.5);
     vec2 cell=vec2(mod(slot,${tile.across}.),floor(slot/${tile.across}.))*vec2(${tile.wide}.,${tile.high}.);
     vec2 at=vec2(1.+fract(turn_)*${sides}.,clamp(h*${(levels / tallest).toFixed(4)},.5,${levels}.-.5));
     r=textureLod(bodies,(cell+at)/vec2(${tile.across * tile.wide}.,${tile.down * tile.high}.),0.).rg;
@@ -242,14 +258,33 @@ vec3 crownAtSide(float turn_,float h){
   }
   // Boughs lie over each other as shelves: each reaches furthest at its lower
   // edge and leaves a gap below it. Broad crowns are heaps of leaves instead.
-  float twig=lumps(vec2(turn_*31.,h*(crownForm.y<2.5?52.:31.)),31,crownKey+77u),rag;
+  float rag;
   if(crownForm.y<2.5){
     float tier=h*(15.+4.*crownForm.x)+2.3*lumps(vec2(turn_*9.,h*9.),9,crownKey+5u),f=fract(tier);
     float drop=smoothstep(0.,.18,f)*(1.-f);
     rag=1.5*drop-.62+.55*lumps(vec2(turn_*13.,floor(tier)*5.3+.5),13,crownKey+31u);
   }else rag=.75*lumps(vec2(turn_*13.,h*15.),13,crownKey+31u);
-  rag=crownFine*(rag+.6*twig);
+  rag*=crownFine;
   return vec3(r.x*max(.12,1.+.27*rag)*smoothstep(.0,.05,h),r.y,rag);
+}
+// Sprays and twigs that stand out of the crown or leave a gap, -1 to 1. Solid
+// in space, so that they look alike from every side. Each size is left out
+// before it is smaller than a pixel.
+float tufts(vec3 p){
+  if(crownFine<=0.)return 0.;
+  float flat_=crownForm.y<2.5?1.7:1.1,sum=.62*lumps3(p*vec3(27.,27.*flat_,27.),crownKey+77u);
+  float close_=1.-smoothstep(.006,.016,crownFoot);
+  if(close_>0.)sum+=close_*.55*lumps3(p*vec3(71.,71.*flat_,71.),crownKey+151u);
+  return crownFine*sum;
+}
+// Depth inside the crown: above zero in the leaves.
+float crownDepth(vec3 p,out vec3 k,out float tuft){
+  float r=length(p.xz);
+  k=crownAtSide(atan(p.z,p.x)*.159154943,p.y);
+  float f=k.x-r;tuft=0.;
+  // Only near the surface does the detail matter.
+  if(abs(f)<.09){tuft=tufts(p);f+=(tuft-.12*crownFine)*min(.06,.5*k.x);}
+  return f;
 }
 void pose(){
   float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
@@ -257,7 +292,7 @@ void pose(){
   if(grain<1.-(crownOwn.y>.5?smoothstep(${range(handover.far)},crownAt.z):smoothstep(${range(handover.near)},crownAt.z)))discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,.5,0.)+right*crownAt.x+up*crownAt.y;
-  crownKey=uint(crownForm.w*16777.+.5);
+  crownKey=uint(crownForm.w+.5)*40503u;
   crownFoot=max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownForm.y<2.5;
@@ -268,20 +303,30 @@ void pose(){
   if(abs(dir.y)>1e-4){float u=-q.y/dir.y,v=(${tallest.toFixed(2)}-q.y)/dir.y;t0=max(t0,min(u,v));t1=min(t1,max(u,v));}
   if(t1<=t0)discard;
   const int N=12;
-  float step_=(t1-t0)/float(N),best=-9.,was=-9.,hit=t0,least=9.;
+  float step_=(t1-t0)/float(N),best=-9.,was=-9.,least=9.,knot=0.;
   vec3 here=vec3(0.),found=vec3(0.);
   bool in_=false;
   for(int i=0;i<N;i++){
     float t=t0+(float(i)+other)*step_;
     vec3 p=q+dir*t;p.xz-=axisAt(p.y);
-    float r=length(p.xz);
-    vec3 k=crownAtSide(atan(p.z,p.x)*.159154943,p.y);
-    float f=k.x-r;
-    least=min(least,r);
-    if(f>best){best=f;found=k;here=p;}
+    vec3 k;float tuft;
+    float f=crownDepth(p,k,tuft);
+    least=min(least,length(p.xz));
+    if(f>best){best=f;found=k;here=p;knot=tuft;}
     if(f>0.){
       in_=true;
-      if(was>-8.&&was<0.){t-=step_*f/(f-was);here=q+dir*t;here.xz-=axisAt(here.y);}
+      if(was>-8.&&was<0.){
+        // Halve the last step twice, then a straight line.
+        float t2=t-step_,f2=was;
+        for(int j=0;j<2;j++){
+          float m=.5*(t+t2);
+          p=q+dir*m;p.xz-=axisAt(p.y);
+          float g=crownDepth(p,k,tuft);
+          if(g>0.){t=m;f=g;}else{t2=m;f2=g;}
+        }
+        here=q+dir*mix(t,t2,f/(f-f2));here.xz-=axisAt(here.y);
+        crownDepth(here,found,knot);
+      }
       break;
     }
     was=f;
@@ -297,15 +342,15 @@ void pose(){
   float out_=clamp(r/max(.02,conifer?crownForm.x*.165:crownForm.x*.27),0.,1.);
   vec3 bulge=normalize(vec3(here.x,(conifer?.16*r+.004:.9*(h-.45)),here.z)+vec3(0.,.001,0.));
   // Shelves: the upper side of a branch faces the sky, and between two it is dark.
-  float shelf=clamp(found.z,-1.,1.),deep=clamp(1.-r/max(.01,found.x),0.,1.);
+  float shelf=clamp(.55*found.z+1.2*knot,-1.,1.),deep=clamp(1.-r/max(.01,found.x),0.,1.);
   gN=stem?lookAt:normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
   float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
   gTone=stem?natural(wood*(.72+.42*h)*1.6):natural(hue*1.22*tone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=crownLightAt(here/vec3(1.),sun,reachOf(crownForm.y)*crownForm.x,conifer?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf,bulge.z)),stem?0.:.7,stem?.3:conifer?.8:.45,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
-  gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.7*min(0.,shelf));gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*min(0.,shelf));
+  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf);
 }
 `
 
@@ -341,7 +386,7 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
     underneath=sat(mask_.r+.27*mask_.g);`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
-      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,broad_,seed*997.);crownTree=1.;'],
+      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,broad_,floor(seed*65535.+.5));crownTree=1.;'],
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
       ['if(crownForm.z>1.5)hue*=lively(kind,seed);', 'if(crownTree>.5)hue*=lively(kind,seed);'],
     ]),
