@@ -169,9 +169,11 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
     // Steeper shoulders can occur at a diagonal terrain seam. Reduce
     // approach speed before reaching the bank, retaining a firm limit. The
     // middle of a road climbs 0.13, and the inside of a bend is steeper.
-    if (!Number.isFinite(y + across + along) || Math.abs(along) > 0.192 || Math.abs(across) > 0.231)
+    if (!Number.isFinite(y + across + along) || Math.abs(along) > 0.25 || Math.abs(across) > 0.231)
       break
-    const trackCap = limit * (1 - 0.51 * clamp(0, 1, (Math.abs(across) - 0.113) / 0.118))
+    const bank = clamp(0, 1, (Math.abs(across) - 0.113) / 0.118)
+    const climb = clamp(0, 1, (Math.abs(along) - 0.17) / 0.08)
+    const trackCap = limit * (1 - 0.51 * Math.max(bank, climb))
     const last = stations.at(-1)
     if (last) distance += Math.hypot(x - last.x, y - last.y, z - last.z)
     const v = last
