@@ -41,6 +41,10 @@ for (let x = -1; x <= 1; x++)
       if (n === 1 || n === 3) ways.push(unit([x, y, z]))
     }
 
+// The ground gives back a small part of the light that the sky gives.
+const given = ways.map((w) => (w[1] < -0.1 ? 0.25 : 1)),
+  whole = given.reduce((a, b) => a + b, 0)
+
 /** What the crown lets through, at any place in it. `area` in square metres. */
 function shade(at: Float32Array, area: Float32Array, height: number, radius: number, n: number) {
   const step = Math.max((2 * radius) / n, height / n) * 1.02,
@@ -53,16 +57,17 @@ function shade(at: Float32Array, area: Float32Array, height: number, radius: num
   }
   for (let i = 0; i < area.length; i++) {
     const c = cell(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])
-    // Leaves point every way and overlap a cell unevenly, so more than half of
-    // their area is in the way of a ray.
-    if (c >= 0) thick[c] += (0.7 * area[i]) / (step * step)
+    // Leaves point every way and overlap a cell unevenly, so nearly
+    // all of their area is in the way of a ray.
+    if (c >= 0) thick[c] += (0.9 * area[i]) / (step * step)
   }
   const light = new Float32Array(n * n * n * 4)
   for (let k = 0; k < n; k++)
     for (let j = 0; j < n; j++)
       for (let i = 0; i < n; i++) {
         const c = ((k * n + j) * n + i) * 4
-        for (const w of ways) {
+        for (let way = 0; way < ways.length; way++) {
+          const w = ways[way]
           let sum = 0
           for (let s = 0.7; s < 9 && sum < 6; s++) {
             const a = Math.floor(i + 0.5 + w[0] * s),
@@ -71,9 +76,9 @@ function shade(at: Float32Array, area: Float32Array, height: number, radius: num
             if (a < 0 || b < 0 || d < 0 || a >= n || b >= n || d >= n) break
             sum += thick[(d * n + b) * n + a]
           }
-          const through = exp(-sum)
-          light[c] += through / ways.length
-          for (let q = 0; q < 3; q++) light[c + 1 + q] += (3 * through * w[q]) / ways.length
+          const through = (given[way] * exp(-sum)) / whole
+          light[c] += through
+          for (let q = 0; q < 3; q++) light[c + 1 + q] += 3 * through * w[q]
         }
       }
   const out = [0, 0, 0, 0]

@@ -290,7 +290,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     float deep=organRind.y,sheds=organRind.z,plate_=1.,open_=0.,layer=.4,fallen=0.,strand_=g.z;vec4 who=vec4(.5);
     if(fine_>.01){
       vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),wide_=fibre(p*vec2(2.,.31)+vec2(0.,5.),around*2.,key+12u);
-      p.x+=.8*bend.x+.45*wide_.x;p.y+=.9*wide_.x;
+      p.x+=.5*bend.x+.4*wide_.x;p.y+=.3*wide_.x;
       vec2 c=floor(p),a=vec2(9.),b=vec2(9.);
       float near=99.,next=99.;vec4 other=vec4(.5);
       for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
@@ -308,7 +308,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       float size=1./max(1e-3,length((pdx.x*r1+pdy.x*r2)/det));
       // Growth tears the skin around the stem, so cracks along it gape and
       // those across it are fine. Plates that fall are cracked all round.
-      float torn=mix(abs(across.x),1.,.25+.6*sheds);
+      float torn=mix(abs(across.x),1.,.06+.8*sheds);
       float depth=min(organRind.x*(.004+.03*deep),.42*size)*torn*torn,half_=(.17+.24*deep)*(.5+.5*torn);
       // Look down into the crack until the eye meets its wall.
       vec3 to=normalize(organEye);float facing=max(.25,dot(to,n));
@@ -350,6 +350,20 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     float slot=(1.-smoothstep(.05,.13,abs(e.y+.5*(h.x-.5))))*(1.-smoothstep(.2,.5,abs(e.x)+.3*h.y))*step(.35,h.z);
     float scar=step(.965,h.w)*(1.-smoothstep(.2,.45,length(e*vec2(1.,.7))));
     tone*=1.-organRind.w*mix(.08,max(.6*slot,.75*scar),blur);
+    if(blur>.01){
+      // The skin lets go in thin sheets, torn around the stem. Their edges
+      // stand up, and what lies under them is fresh.
+      vec3 sheet_=fibre(p*vec2(.17,.55),max(1.,floor(around*.17+.5)),key+21u)+.4*fibre(p*vec2(.6,2.1),max(1.,floor(around*.6+.5)),key+22u)*vec3(1.,3.5,3.8);
+      float torn=organRind.w*smoothstep(.15,.45,organRind.z)*blur,over=sheet_.x-.17;
+      float bare_=smoothstep(0.,.03,over)*torn,lip=(1.-smoothstep(0.,.045,abs(over)))*torn;
+      hue=mix(hue,hue*vec3(1.08,.86,.7),bare_*.75);
+      tone*=1.-.5*lip*step(0.,over);
+      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
+      vec2 dh=-sheet_.yz*vec2(.17,.55)*.03*lip+vec2(0.,.004*slot*sign(e.y+.5*(h.x-.5)));
+      vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
+      n=normalize(n-slope*min(1.,1.2/max(1e-6,length(slope))));
+    }
   }
   return hue*tone;
 }
