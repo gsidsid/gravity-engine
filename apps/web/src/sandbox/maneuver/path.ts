@@ -180,14 +180,23 @@ export function deviation(t: Tick, course: Course) {
   // Over water the target is zero relative to the *moving* interface.
   // Datum marks on a chart must never prescribe the wave phase.
   const sea = t.air?.environment
+  const autoFinal = t.setup.vehicle === 'kestrel' && !course.points.at(-1)?.seconds
+  const distance = Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2])
+  const flare = end.via?.at(-1)
+  const follow = autoFinal && flare && !sea?.water
+    ? Math.min(15, end.time - flare.time + 2) : 4
   if (
     contact &&
-    remaining < 5 &&
-    Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2]) < 8 &&
+    remaining < follow &&
+    distance < 8 &&
     !sea?.obstruction &&
     t.air?.ground_m !== undefined
   ) {
-    const blend = clamp(1 - Math.max(0, remaining) / 4)
+    // The forecast grid can be a few metres above or below the feet.
+    // Once over the target, blend to the actual altimeter well before
+    // touchdown. Lock to the deck for the final two seconds.
+    const fade = autoFinal && !sea?.water ? 2 : 0
+    const blend = clamp((follow - remaining) / (follow - fade)) * clamp((8 - distance) / 4)
     const support = t.setup.vehicle === 'kestrel' && t.systems?.gear !== 1
       ? landingGeometry.deployed : t.air.support_m ?? 0
     const height = t.air.ground_m + support
@@ -270,10 +279,12 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral): Demand {
   const target = course.points[node - 1].pose
   if (ground) {
     const timeLeft = course.nodes[node].time - now
+    const desiredStop = course.points[node - 1].speed === 0 || !!course.points[node - 1].orbit
+    if (t.setup.vehicle === 'kestrel' && t.air &&
+      (t.air.horizontal_m_s < 42 || (desiredStop && t.air.horizontal_m_s < 190)))
+      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
     const flow = cruiseFlow(t)
     if (flow) return cruise(t, next, flow, mass, limit, gravity, wind.air, target, timeLeft)
-    if (t.setup.vehicle === 'kestrel' && t.air && t.air.horizontal_m_s < 42)
-      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
   }
   const turn = target
     ? turnTo(t, basis, target, direction, course.nodes[node].time - now)

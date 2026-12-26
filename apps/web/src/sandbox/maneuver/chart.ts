@@ -1,4 +1,6 @@
-import { displace, type Plane, type Scope } from './lens.ts'
+import { strokeRoute } from './trace.ts'
+import type { Relief } from '../view/contours.ts'
+import { displace, maxRange, type Plane, type Scope } from './lens.ts'
 import { clamp, mag, sub } from '../simulation/frames.ts'
 import { obstacleAt } from '../simulation/sites.ts'
 import type { Stand } from '../berths/operations.ts'
@@ -22,6 +24,8 @@ export type Chart = {
   factor: number
   span: number
   ground: number
+  support?: number
+  pick?: (x: number, y: number) => Triple | undefined
   chart?: Sounding
   stand?: Stand
   plane?: Plane
@@ -30,7 +34,8 @@ export type Chart = {
   visible?: { x: number; y: number; w: number; h: number }
 }
 
-export function height(q: Chart, p: Triple) {
+type Ground = Pick<Chart, 'chart' | 'ground' | 'stand'>
+export function height(q: Ground, p: Triple) {
   // Match the working deck. Its altitude can differ from the terrain
   // return by hundreds of metres inside a capital bay.
   const stand = q.stand
@@ -51,10 +56,30 @@ export function movePoint(pt: Waypoint, lift: boolean, dx: number, dy: number, q
     ? [pt.p[0], pt.p[1] - dy / (q.factor * Math.max(0.5, Math.cos(q.el))), pt.p[2]]
     : [pt.p[0] + change[0], pt.p[1] + change[1], pt.p[2] + change[2]]
   for (let j = 0; j < 3; j++) p[j] = clamp(p[j], -1_000_000, 1_000_000)
-  if (pt.land && !lift && q.plane === 'horizontal') {
-    p[1] = height(q, p)
-    return { ...pt, p, land: true, speed: 0 }
+  if (pt.land && !lift) {
+    // Follow the visible face, including on a bank where a horizontal
+    // drag plane would slide the destination away from the cursor.
+    const at = q.screen?.(pt.p)
+    const hit = at && q.plane === 'horizontal' && q.pick?.(at.x+dx, at.y+dy)
+    const target = hit || p
+    target[1] = height(q, target)
+    if (hit && at && q.screen) {
+      // Snap to the survey triangle, then remove the remaining subpixel
+      // depth error. Stop at discontinuities such as a roof or cliff.
+      for (let n = 0; n < 3; n++) {
+        const err = at.y + dy - q.screen(target).y
+        if (Math.abs(err) < .08 || Math.abs(err) > 5) break
+        const [x, , z] = displace(q, 0, err, 'horizontal')
+        const next: Triple = [target[0]+x, target[1], target[2]+z]
+        next[1] = height(q, next)
+        if (Math.abs(at.y + dy - q.screen(next).y) >= Math.abs(err)) break
+        target[0] = next[0]; target[1] = next[1]; target[2] = next[2]
+      }
+    }
+    return { ...pt, p: target, land: true, speed: 0 }
   }
+  if (q.chart || q.support !== undefined)
+    p[1] = Math.max(p[1], height(q, p) + (q.support ?? 0))
   return { ...pt, p, land: false }
 }
 
@@ -69,6 +94,8 @@ export function onChart(
   left: number,
   top: number,
   limit = c.canvas.clientWidth,
+  ground?: Ground,
+  relief?: Relief,
 ) {
   const root = editing && document.getElementById('maneuver-path')
   const focus = editing?.focus ?? -1
@@ -83,7 +110,7 @@ export function onChart(
   for (let i = 0; i < course.points.length; i++) {
     const node = course.nodes[i + 1],
       from = course.nodes[i],
-      p = project(course.points[i].orbit ? course.points[i].p : node.p)
+      p = project(course.points[i].orbit || course.points[i].land ? course.points[i].p : node.p)
     const tip = course.points[i]
     const selected = focus === i
     const split = leg(from, node, (node.time + from.time) / 2),
@@ -104,22 +131,21 @@ export function onChart(
     }
     if (!editing && node.time < now - 0.15) continue
     const r = large ? (selected ? 11 : 7) : 2.8
-    const foot = project([tip.p[0], base, tip.p[2]])
+    const surface = ground?.chart && course.anchor.kind === 'surface'
+    const floor = surface ? height(ground, tip.p) : base
+    const foot = project([tip.p[0], floor, tip.p[2]])
     c.strokeStyle = selected ? '#a5eddf9c' : '#a5eddf44'
     c.lineWidth = 1
-    c.setLineDash([2.5, 5])
-    c.beginPath()
-    c.moveTo(foot.x, foot.y)
-    c.lineTo(p.x, p.y)
-    c.stroke()
-    c.setLineDash([])
-    if (large) {
+    strokeRoute(c, [foot, p], maxRange, relief, c.strokeStyle, 1, [2.5, 5])
+    if (large && !relief?.hidden(foot)) {
       c.beginPath()
       c.ellipse(foot.x, foot.y, 6, 2.1, 0, 0, Math.PI * 2)
       c.stroke()
     }
     c.save()
     c.translate(p.x, p.y)
+    const obscured = !!relief?.hidden(p)
+    if (obscured && !selected) c.globalAlpha *= .5
     c.strokeStyle = selected ? gold : ice
     c.fillStyle = '#051d26'
     c.lineWidth = selected ? 1.81 : 1.16
@@ -160,7 +186,8 @@ export function onChart(
         const speed = tip.speed === 0 ? '0.0' : pretty(tip.speed, 1)
         const label = (course.points.length>1?String(i + 1).padStart(2, '0')+'  ':'')+(tip.orbit?'ORBIT · '+rangeLabel(tip.orbit.radius):tip.land?'TOUCHDOWN':tip.speed===0?course.anchor.kind==='station'?'MATCH':'STOP':speed+' m/s')
         const distance =
-          '+' + pretty(Math.max(0, node.time - now), 1) + ' s   ' + rangeLabel(mag(sub(node.p, from.p)))
+          '+' + pretty(Math.max(0, node.time - now), 1) + ' s   ' + rangeLabel(mag(sub(node.p, from.p))) +
+          (obscured ? '  ·  HIDDEN' : surface && !tip.land ? '  ·  ' + rangeLabel(Math.max(0, tip.p[1] - floor)) + ' AGL' : '')
         const gap = legible(16)
         const width = Math.max(c.measureText(label).width, selected ? c.measureText(distance).width : 0)
         // Select a free corner around the knob, testing the actual adjacent

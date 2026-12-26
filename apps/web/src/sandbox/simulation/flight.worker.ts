@@ -83,7 +83,7 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
 }
-function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin):Tick{
+function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
@@ -93,7 +93,7 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -137,8 +137,11 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const at=spec.at??now+spec.delay
  const delay=Math.max(0,at-now)
  if(!Number.isFinite(at)||!Number.isFinite(delay)||!Number.isFinite(spec.delay)||spec.delay<0||delay>43200||!(throttle>=.01&&throttle<=1)||!(mag(dv)<=12000))throw Error('Outside maneuver limits')
- const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose)
- if(spec.path)return flyPreview(t,spec,revision,pilot)
+ // The forecast never renders or returns exterior finish. Skip the
+ // independent frost / wetness simulation, keeping every force, actuator,
+ // thermal damage and contact step identical to the live pilot.
+ const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose,true)
+ if(spec.path)return flyPreview(t,spec,revision,(from,command)=>pilot(from,command,undefined,true))
  if(spec.scope==='local')return neighborhood(t,spec,revision,advance)
  const {setup,craft}=t
  const {flight:f,entered}=coast(setup,craft,delay)
@@ -209,7 +212,7 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
  return reading
 }
 
-function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
+function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -341,7 +344,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin)
+ const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview)
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot

@@ -8,7 +8,7 @@ import { visibility } from '../vessel/reveal'
 import { lamps, motors, wells } from './fittings'
 import { articulated } from './articulation'
 import { truck } from './trucks'
-import { fraction } from './layout'
+import { fraction, wheels, wheelLayout } from './layout'
 import { outflow } from './exhaust'
 import { deckWash } from './wash'
 
@@ -26,7 +26,8 @@ export type LandingState = {
 
 /** Register before the ship shadow pass, then update after every pose
  * change. No private timeline. The worker or a restored sample owns it. */
-export function createUndercarriage(scene: Scene, root: TransformNode) {
+export function createUndercarriage(scene: Scene, root: TransformNode, profile = wheels) {
+  wheelLayout(profile)
   const shared = vesselCoating(root)
   const coating = shared ?? new StandardMaterial('Kestrel • landing equipment', scene)
   const parts = new Map<AbstractMesh, LandingPart>()
@@ -47,11 +48,12 @@ export function createUndercarriage(scene: Scene, root: TransformNode) {
   fixed('gear', 'landing bays', wells)
   fixed('lift', 'lift chambers', motors)
   fixed('lights', 'approach lamps', lamps)
-  const move = articulated(truck, (shell, coarse, closed) =>
-    upload(shell, 'gear', 'landing trucks', coarse, closed),
+  const move = articulated(
+    (shell, joint, trim) => truck(shell, joint, trim, profile),
+    (shell, coarse, closed) => upload(shell, 'gear', 'landing trucks', coarse, closed),
   )
   const jets = outflow(scene, root)
-  const deck = deckWash(scene, root)
+  const deck = deckWash(scene, root, profile)
   let previous = -1,
     parked = false
   function update(seconds: number, state: LandingState) {

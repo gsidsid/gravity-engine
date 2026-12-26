@@ -395,10 +395,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     host.toggleAttribute('data-projected',projected)
   }
   const dirty=flight&&(localMap||now-painted>(toGlass?1000/21:1000/28))
-  if(dirty){
-    radar.draw(sample,ctrl.forecast,localMap,toGlass,vessel.root,port.root,planetScene?.sounding,ctrl.pathPlot)
-    painted=now
-  }
+  const expansion=smooth(.34,.965,lens.panel)
+  const chartDirty=dirty&&radar.draw(sample,ctrl.forecast,localMap,toGlass,vessel.root,port.root,planetScene?.sounding,ctrl.pathPlot,expansion)
+  if(dirty)painted=now
   if(seated&&cockpit){
     // Apparent horizon retreats with altitude. Include local cloud
     // transmission and the opening fraction above a pressure lock.
@@ -423,7 +422,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       },sunDir,dirty,daylight)
     if(toGlass){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)
-      screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty,daylight)
+      screen.update(expansion,lens.seat,sunDir,chartDirty,daylight)
     }else screen?.update(0,0,sunDir,false)
   }
   radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':''),
