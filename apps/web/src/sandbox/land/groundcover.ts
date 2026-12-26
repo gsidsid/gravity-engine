@@ -46,7 +46,8 @@ export function nursery(data: LandData, company?: Company) {
           b = (j + rand()) * space
         if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
         ground.go(a, b)
-        const weight = (channel: number, fallback: number) => (biomes ? ground.cover(channel) : fallback)
+        const weight = (channel: number, fallback: number) =>
+          biomes ? ground.cover(channel) : fallback
         const h = elevation(data, a, b)
         if (rand() < beach(data, h, weight(5, 0))) continue
         const rock = ground.rock()
@@ -60,7 +61,7 @@ export function nursery(data: LandData, company?: Company) {
           0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) + 0.37 * soil(a * 0.388, b * 0.239)
         const fertility = clamp(meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48)
         const blossom = smooth((0.49 * soil(a * 0.058, b * 0.081) + 0.51 * thicket - 0.332) / 0.393)
-        const life = sown(data, a, b, weight(5, dry ? 0.7 : 0), ground.moist())
+        const life = sown(data, a, b, weight(5, dry ? 0.7 : 0), ground.moist(), ground.laid())
         const density = life * (0.09 + 1.22 * smooth((thicket - 0.207) / 0.533)) * (1 - 0.59 * rock)
         const hue = soil((a + 0.29 * b) * 0.24, b * 0.197)
         const color = soil(a * 0.153, b * 0.097)
@@ -117,7 +118,12 @@ export function nursery(data: LandData, company?: Company) {
           const open = 1 - clamp(1.6 * fertility),
             short = thirst(moist)
           const many =
-            life * open * (1 - 0.6 * rock) * (1 - weight(6, ice ? 1 : 0)) * (1 - 0.85 * weight(7, 0)) * (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
+            life *
+            open *
+            (1 - 0.6 * rock) *
+            (1 - weight(6, ice ? 1 : 0)) *
+            (1 - 0.85 * weight(7, 0)) *
+            (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
             (1 - short + short * (0.03 + 0.6 * hollow(data, a, b) ** 2))
           for (let l = Math.floor(rand() + many); l > 0; l--) {
             const east = a + (rand() - 0.5) * 2.6,

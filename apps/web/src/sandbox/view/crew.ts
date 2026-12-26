@@ -181,9 +181,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
 
 let waiting:{key:string,team:ReturnType<typeof crew>,meet(receive:(reply:SurveyResult)=>void,fail:(message:string)=>void):void}|undefined
 /** Start on a world as soon as its name is known, long before there is a scene
- * to put it in. The results wait for `summon`. */
-export function foresee(world:WorldKey){
+ * to put it in. The results wait for `summon`. Without a world, what waits is let go. */
+export function foresee(world?:WorldKey){
  waiting?.team.dispose()
+ waiting=undefined
+ if(!world)return
  const held:SurveyResult[]=[],faults:string[]=[]
  let receive=(reply:SurveyResult)=>{held.push(reply)},fail=(message:string)=>{faults.push(message)}
  const team=crew(world,reply=>receive(reply),message=>fail(message),true)
