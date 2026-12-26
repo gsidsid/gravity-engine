@@ -1,3 +1,4 @@
+import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { locate } from './detail.ts'
@@ -16,6 +17,10 @@ export type Patch = {
   stones: number[]
 }
 export function scatter(data: LandData, climate: Float32Array) {
+  return finish(scattering(data, climate))
+}
+/** The same, with a pause after each row of the survey. */
+export function* scattering(data: LandData, climate: Float32Array) {
   const { axis, vertices, theme } = data,
     n = axis.length
   const rand = random(data.seed + 31),
@@ -98,6 +103,7 @@ export function scatter(data: LandData, climate: Float32Array) {
   }
   for (let j = 0; j < n - 1; j++)
     for (let i = 0; i < n - 1; i++) {
+      if (!i) yield
       const k = j * n + i
       const x = (axis[i] + axis[i + 1]) * 0.5,
         z = (axis[j] + axis[j + 1]) * 0.5
@@ -363,7 +369,11 @@ export function understory(data: LandData, x: number, z: number, span: number) {
 
 // Project the trees from their actual root positions. Rasterize a continuous,
 // tapered footprint, so a low sun cannot quantize into a row of dark dots.
-export function castCrowns(
+export function castCrowns(...input: Parameters<typeof castingCrowns>) {
+  finish(castingCrowns(...input))
+}
+/** The same, with a pause after each patch. */
+export function* castingCrowns(
   patches: readonly { trees: Float32Array; stones: Float32Array }[],
   shade: Uint8Array,
   size: number,
@@ -378,6 +388,7 @@ export function castCrowns(
   if (y <= 0) return
   for (const patch of patches)
     for (const trees of [patch.trees, patch.stones]) {
+      yield
       for (let k = 0; k < trees.length; k += 8) {
         if (trees[k + 7] < 0 && trees[k + 3] < 1.27) continue
         const a = trees[k] * scale + 0.5 * (size - 1),

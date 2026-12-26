@@ -261,8 +261,12 @@ export function createShadows(
       // translation and attitude of the fixed collar as well as spin.
       stationDepth?.update((rotor ?? station).computeWorldMatrix(true), dock)
     }
-    const pad = terrain?.isEnabled() ? terrain.computeWorldMatrix(true).getTranslation() : undefined
-    footprint.update(view ? pad : undefined, pose)
+    // A port under construction is out of sight. It takes its lights already, so
+    // that its shaders compile as its parts arrive, not when it is shown.
+    const building=port&&!!terrain&&!terrain.isEnabled()
+    if(building)site=undefined
+    const pad = terrain&&(building||terrain.isEnabled()) ? terrain.computeWorldMatrix(true).getTranslation() : undefined
+    footprint.update(view&&!building ? pad : undefined, pose)
     if (!terrain || !pad) {
       ground?.suspend()
       local?.pass.suspend()

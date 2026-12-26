@@ -30,18 +30,21 @@ export type Puff = {
   seed: number
   floor: number
 }
+/** The burning exhaust: its light, and the line it burns along. */
+export type Flame = { at: Vector3; light: Vector3; from: Vector3; along: Vector3; length: number }
 export const puffLimit = 420
 const stride = 16
 
 const vertexSource = String.raw`
 precision highp float;
 attribute vec2 position;
-attribute vec4 place,state,tone,motion; // centre and size | age, seed, optical depth, height over the ground | albedo | velocity
+attribute vec4 place,state,tone,motion; // centre and size | age, seed, optical depth, height over the ground | albedo, share | velocity
 uniform mat4 view,projection;
 uniform vec3 sunward;
 varying vec2 vAt;
 varying vec4 vState;
-varying vec3 vTone,vCentre,vSun;
+varying vec4 vTone;
+varying vec3 vCentre,vSun;
 varying float vDeep,vSize,vRise;
 void main(){
   vec4 c=view*vec4(place.xyz,1.);
@@ -62,7 +65,7 @@ void main(){
   // A parcel in front of the lens would hide everything and cost most.
   float near=smoothstep(.5,2.6,deep/size)*smoothstep(1.,5.,deep);
   vState=vec4(state.xy,state.z*near,state.w);
-  vTone=tone.rgb;vSize=size;vCentre=place.xyz;
+  vTone=tone;vSize=size;vCentre=place.xyz;
   vec3 s=mat3(view)*sunward;
   vSun=vec3(dot(s.xy,way),dot(s.xy,across),s.z);
   vec2 off=way*vAt.x*pull+across*vAt.y/sqrt(pull);
@@ -78,7 +81,8 @@ precision highp float;
 precision highp sampler3D;
 varying vec2 vAt;
 varying vec4 vState;
-varying vec3 vTone,vCentre,vSun;
+varying vec4 vTone;
+varying vec3 vCentre,vSun;
 varying float vDeep,vSize,vRise;
 uniform sampler3D eddies;
 uniform vec3 sunLight,skyLight,flameAt,flameLight,airTint;
@@ -123,7 +127,7 @@ void main(){
   float edge=softEdge(vDeep,max(.6,vSize*1.1));
   // Water is not in the surface guide, so also fade toward the height it rose from.
   float stands=smoothstep(-.02,.5,vState.w/vSize+vRise);
-  float cover=(1.-exp(-d*vState.z*2.6))*smoothstep(0.,1.,edge)*stands;
+  float cover=(1.-exp(-d*vState.z*vTone.a*2.6))*smoothstep(0.,1.,edge)*stands;
   if(cover<.003)discard;
   // Light that reaches this spot has crossed the part of the body toward the
   // sun, and the cloud around it.
@@ -137,7 +141,7 @@ void main(){
   vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.35+.65*deepIn)*(.55+.45*exp(-toward*3.2*min(1.5,vState.z)));
   vec3 gap=flameAt-vCentre;
   light+=flameLight/(dot(gap,gap)+vSize*vSize*.6)*.3183*(.35+.65*exp(-d*vState.z));
-  vec3 seen=vTone*light*(.72+.56*grain);
+  vec3 seen=vTone.rgb*light*(.72+.56*grain);
   float clear=exp(-pow(fog.x*vDeep,2.));
   seen=mix(airTint,seen,clear);
   gl_FragColor=body(seen,cover);
@@ -154,21 +158,28 @@ export function createPuffs(scene: Scene) {
   blend(material)
   material.setTexture('eddies', turbulenceOf(scene))
   const release = pipeline?.soften(material)
-  const mesh = new Mesh('Dust, steam and smoke', scene)
-  mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]))
-  mesh.setIndices([0, 1, 2, 0, 2, 3])
-  const data = new Float32Array(puffLimit * stride)
-  const buffer = new Buffer(scene.getEngine(), data, true, stride, false, true)
-  mesh.setVerticesBuffer(buffer.createVertexBuffer('place', 0, 4))
-  mesh.setVerticesBuffer(buffer.createVertexBuffer('state', 4, 4))
-  mesh.setVerticesBuffer(buffer.createVertexBuffer('tone', 8, 4))
-  mesh.setVerticesBuffer(buffer.createVertexBuffer('motion', 12, 4))
-  mesh.material = material
-  mesh.isPickable = false
-  // After every shadow, halo and pane that lies in it.
-  mesh.alphaIndex = Infinity
-  mesh.alwaysSelectAsActiveMesh = true
-  mesh.setEnabled(false)
+  // One layer behind the exhaust and one in front of it, so that dust covers
+  // the flames it stands before.
+  function layer(name: string) {
+    const mesh = new Mesh(name, scene)
+    mesh.setVerticesData('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]))
+    mesh.setIndices([0, 1, 2, 0, 2, 3])
+    const data = new Float32Array(puffLimit * stride)
+    const buffer = new Buffer(scene.getEngine(), data, true, stride, false, true)
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('place', 0, 4))
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('state', 4, 4))
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('tone', 8, 4))
+    mesh.setVerticesBuffer(buffer.createVertexBuffer('motion', 12, 4))
+    mesh.material = material
+    mesh.isPickable = false
+    // After every shadow, halo and pane that lies in it.
+    mesh.alphaIndex = Infinity
+    mesh.alwaysSelectAsActiveMesh = true
+    mesh.setEnabled(false)
+    return { mesh, data, buffer, n: 0 }
+  }
+  const back = layer('Dust, steam and smoke'), front = layer('Dust, steam and smoke before the exhaust')
+  const layers = [back, front]
   const live: Puff[] = []
   const sky = new Vector3(), tint = new Vector3()
   let turn = 0
@@ -211,11 +222,29 @@ export function createPuffs(scene: Scene) {
     }
   }
 
+  const sight = new Vector3()
+  /** Share of a body that stands before the exhaust, 0 to 1. */
+  function before(x: number, y: number, z: number, size: number, eye: Vector3, flame: Flame) {
+    // Where the line of sight through the body passes closest to the jet.
+    sight.set(x - eye.x, y - eye.y, z - eye.z)
+    const far = sight.length()
+    if (far < 0.01) return 1
+    sight.scaleInPlace(1 / far)
+    const { from, along, length } = flame
+    const wx = eye.x - from.x, wy = eye.y - from.y, wz = eye.z - from.z
+    const b = sight.x * along.x + sight.y * along.y + sight.z * along.z
+    const d = sight.x * wx + sight.y * wy + sight.z * wz
+    const e = along.x * wx + along.y * wy + along.z * wz
+    const t = Math.min(length, Math.max(0, (e - b * d) / Math.max(1e-4, 1 - b * b)))
+    const jet = b * t - d, band = size * 0.5 + 1.5
+    const w = Math.min(1, Math.max(0, 0.5 + (jet - far) / (2 * band)))
+    return w * w * (3 - 2 * w)
+  }
+
   const order: { p: Puff; deep: number; thick: number }[] = []
-  function draw(air: Airflow, flame?: { at: Vector3; light: Vector3 }) {
+  function draw(air: Airflow, flame?: Flame) {
     const camera = scene.activeCamera
-    mesh.setEnabled(live.length > 0 && !!camera)
-    if (!live.length || !camera) return
+    if (!live.length || !camera) return hide()
     const [ox, oy, oz] = air.origin, m = camera.getViewMatrix().m, lens = camera.getProjectionMatrix().m
     order.length = 0
     let screens = 0
@@ -235,16 +264,27 @@ export function createPuffs(scene: Scene) {
     }
     // Never paint the picture more often than this. The rest get thicker.
     const share = Math.min(1, 11 / Math.max(0.001, screens))
-    let n = 0
+    const eye = camera.globalPosition
+    back.n = front.n = 0
     order.sort((a, b) => b.deep - a.deep)
     for (const { p, thick } of order) {
       if (share < 1 && (p.seed * 97.31) % 1 > share) continue
-      data.set([p.x - ox, p.y - oy, p.z - oz, p.size, p.age, p.seed, thick / share, p.y - p.floor, ...p.tone, 0, p.vx, p.vy, p.vz, 0], n++ * stride)
+      const x = p.x - ox, y = p.y - oy, z = p.z - oz
+      const ahead = flame ? before(x, y, z, p.size, eye, flame) : 0
+      for (const l of layers) {
+        const part = l === front ? ahead : 1 - ahead
+        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, thick / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
+      }
     }
-    mesh.setEnabled(n > 0)
-    if (!n) return
-    buffer.updateDirectly(data, 0, n)
-    mesh.forcedInstanceCount = n
+    for (const { mesh, buffer, data, n } of layers) {
+      mesh.setEnabled(n > 0)
+      if (!n) continue
+      buffer.updateDirectly(data, 0, n)
+      mesh.forcedInstanceCount = n
+    }
+    // Blended meshes are drawn from far to near. The shader ignores these places.
+    back.mesh.position.set(eye.x, eye.y - 1e5, eye.z)
+    front.mesh.position.copyFrom(eye)
     const f = pipeline?.frame, c = scene.fogColor
     if (f) material.setVector3('sunward', f.sunward).setColor3('sunLight', f.sun)
     const lin = (v: number) => (v ** 2.2 * 0.6) / Math.max(0.12, 1.05 - v ** 2.2)
@@ -254,6 +294,9 @@ export function createPuffs(scene: Scene) {
     material.setVector4('fog', { x: scene.fogMode ? scene.fogDensity : 0, y: 0, z: 0, w: 0 } as never)
     material.setVector3('flameAt', flame?.at ?? Vector3.ZeroReadOnly)
     material.setVector3('flameLight', flame?.light ?? Vector3.ZeroReadOnly)
+  }
+  function hide() {
+    for (const l of layers) l.mesh.setEnabled(false)
   }
   return {
     live,
@@ -266,13 +309,15 @@ export function createPuffs(scene: Scene) {
       } else live.push(p)
     },
     clear: () => void (live.length = 0),
-    hide: () => mesh.setEnabled(false),
+    hide,
     step,
     draw,
     dispose() {
       release?.()
-      mesh.dispose()
-      buffer.dispose()
+      for (const l of layers) {
+        l.mesh.dispose()
+        l.buffer.dispose()
+      }
       material.dispose()
     },
   }

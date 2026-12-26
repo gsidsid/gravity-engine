@@ -8,10 +8,13 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Drawn, Footings } from './footings'
+import { fall } from './curve'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 45 MB. */
 const keep = 420
+/** The shader lowers far ground. A box must hold it wherever the ship is. */
+const deepest = fall(75_000)
 /** Requests on their way at any moment. */
 const flying = 4
 
@@ -112,7 +115,7 @@ export function createTiles(
     shape.applyToMesh(mesh)
     mesh.setBoundingInfo(
       new BoundingInfo(
-        new Vector3(n.x * n.size, d.low, n.z * n.size),
+        new Vector3(n.x * n.size, d.low - deepest, n.z * n.size),
         new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
       ),
     )
@@ -205,7 +208,15 @@ export function createTiles(
     if (!n?.heights) return
     return within(n, n.heights, x, z)
   }
+  /** Every tile of the finest level that is loaded, with its contact heights. */
+  function finest(visit: (key: TileKey, height: (x: number, z: number) => number) => void) {
+    for (const n of nodes.values()) {
+      const h = n.level === 0 && n.heights
+      if (h) visit(n, (x, z) => within(n, h, x, z))
+    }
+  }
   return {
+    finest,
     update,
     receive,
     height,

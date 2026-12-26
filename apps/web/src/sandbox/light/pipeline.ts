@@ -9,7 +9,10 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -54,6 +57,9 @@ export const qualities: Record<string, Quality> = {
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** Fixed to the world where there is no site, so that land and sea keep their
+   * place in the past pictures while the ship flies over them. */
+  ground?: TransformNode
   ship: TransformNode
   sunward: Vector3
   sun: Color3
@@ -103,6 +109,8 @@ export class Pipeline {
   tracing = true
   /** Plants and stones darken what they stand on. */
   grounded = true
+  /** Draw what hides other things first and the sky last. */
+  ordered = true
   /** Trace bounce light less often where it has settled. */
   sparing = true
   /** Read sunlight from the map where it is certain. */
@@ -157,6 +165,8 @@ export class Pipeline {
   }
   private moving = true
   private readonly writers = new WeakMap<Effect, boolean>()
+  private readonly turns = new WeakMap<Effect, number>()
+  private readonly backdrops = new WeakSet<AbstractMesh>()
   private readonly release: (() => void)[] = []
 
   constructor(scene: Scene, ship: TransformNode) {
@@ -208,7 +218,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'deposit'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'deposit'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
@@ -289,6 +299,39 @@ export class Pipeline {
     this.reset = true
   }
 
+  /** Place of a solid in the frame. The graphics chip skips what a finished
+   * solid hides, but not behind a surface that may still discard a pixel. Each
+   * change between old and new materials also costs a store of all targets. */
+  private turn(part: SubMesh) {
+    const material = part.getMaterial(),
+      effect = part.effect
+    if (!material || !effect) return 2
+    if (material.disableDepthWrite) {
+      const mesh = part.getMesh() as Mesh
+      if (!this.backdrops.has(mesh)) {
+        this.backdrops.add(mesh)
+        // The sky is a small sphere around the lens. Push it behind everything.
+        const gl = this.engine._gl as WebGL2RenderingContext
+        const before = mesh.onBeforeRenderObservable.add(() => {
+          if (this.drawing && this.ordered) gl.depthRange(1, 1)
+        })
+        const after = mesh.onAfterRenderObservable.add(() => gl.depthRange(0, 1))
+        this.release.push(() => {
+          before?.remove()
+          after?.remove()
+        })
+      }
+      return 3
+    }
+    let turn = this.turns.get(effect)
+    if (turn === undefined) {
+      const source = effect.fragmentSourceCode
+      turn = !source.includes(surfaceMark) ? 2 : /\bdiscard\b/.test(source) ? 1 : 0
+      if (effect.isReady()) this.turns.set(effect, turn)
+    }
+    return turn
+  }
+
   private hook() {
     const { scene, engine } = this
     const gl = engine._gl as WebGL2RenderingContext
@@ -312,6 +355,9 @@ export class Pipeline {
       }
     }
     this.release.push(() => (engine.enableEffect = enable))
+    const painter = RenderingGroup.PainterSortCompare
+    scene.setRenderingOrder(0, (a, b) => (this.ordered ? this.turn(a) - this.turn(b) || painter(a, b) : painter(a, b)))
+    this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       if (!this.ready()) return
@@ -448,7 +494,8 @@ export class Pipeline {
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
-    const site = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : Matrix.IdentityReadOnly
+    const fixed = [frame.site, frame.ground].find((node) => node?.isEnabled())
+    const site = fixed?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
     const back = Matrix.Invert(site as Matrix)
@@ -556,15 +603,16 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time } = this.frame.weather
+    const { wet, rain, snowDepth, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    effect.setFloat2('tide', ...tide)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth } = this.frame.weather
+    const { wet, snowDepth, tide } = this.frame.weather
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
@@ -592,7 +640,7 @@ export class Pipeline {
     }
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
-    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || hoar > 0 || shipSnow > 0 || shipWet > 0.01)) return
+    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || hoar > 0 || shipSnow > 0 || shipWet > 0.01 || tide[1] > 0)) return
     const t = this.targets!
     t.soak ??= engine.createMultipleRenderTarget(
       { width: t.w, height: t.h },

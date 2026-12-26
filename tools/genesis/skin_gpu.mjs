@@ -15,18 +15,18 @@ const cases = [['granite', earth], ['gneiss', earth], ['limestone', earth], ['ba
 const only = process.argv[4]
 const N = 64, fines = [0.0003, 0.002, 0.01, 0.1]
 // A sloping plane, so that the whole range of p, n and bed is covered.
-const point = (i, j, fine, o) => { const x = i * 0.0137, y = j * 0.0119; return { p: [x + o[0], y + o[1], 0.31 * x - 0.2 * y + 1.7 + o[2]], bed: y + 0.1 * x, n: [0.48, 0.36, 0.8], open: 0.8, drop: 0.5 + y, edge: 0.2, wet: (i & 1) * 0.7, dust_m: (j & 1) * 0.004, coarse: 0.3, fine } }
+const point = (i, j, fine, o) => { const x = i * 0.0137, y = j * 0.0119; return { p: [x + o[0], y + o[1], 0.31 * x - 0.2 * y + 1.7 + o[2]], bed: y + 0.1 * x, n: [0.48, 0.36, 0.8], open: 0.8, drop: 0.5 + y, edge: 0.2, age: 1 - 0.5 * ((i >> 1) & 1), wet: (i & 1) * 0.7, dust_m: (j & 1) * 0.004, coarse: 0.3, fine } }
 const head = '#version 300 es\n' + skin_glsl
 const check = (m, w) => head + constants(m, w) + `
 uniform float fine; uniform ivec3 o; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
 void main() { ivec2 c = ivec2(gl_FragCoord.xy); float x = float(c.x) * 0.0137, y = float(c.y) * 0.0119;
- Place at = Place(o, vec3(x, y, 0.31 * x - 0.2 * y + 1.7), y + 0.1 * x, vec3(0.48, 0.36, 0.8), 0.8, 0.5 + y, 0.2, float(c.x & 1) * 0.7, float(c.y & 1) * 0.004, 0.3, fine);
- Form f = form(5u, rock, weather, at); a = paint(5u, rock, weather, at, f); b = vec4(f.h, f.old, f.pit, f.band); }`
+ Place at = Place(o, vec3(x, y, 0.31 * x - 0.2 * y + 1.7), y + 0.1 * x, vec3(0.48, 0.36, 0.8), 0.8, 0.5 + y, 0.2, 1. - 0.5 * float((c.x >> 1) & 1), float(c.x & 1) * 0.7, float(c.y & 1) * 0.004, 0.3, fine);
+ Form f = form(5u, rock, weather, at); a = paint(5u, rock, weather, at, f); b = vec4(f.h, bare(uint(c.x), vec3(0.48, 0.36, 0.8)), vec2(piece(uint(c.y)).xz)); }`
 // As a game would: relief three times for the normal, colour once.
 const timed = (m, w) => head + constants(m, w) + `
 uniform float fine; uniform float seed; out vec4 a;
 void main() { vec2 c = gl_FragCoord.xy * fine; vec3 n = vec3(0.48, 0.36, 0.8), u = normalize(cross(vec3(0, 1, 0), n)), v = cross(n, u);
- Place at = Place(ivec3(0), u * c.x + v * c.y + seed, c.y, n, 0.8, 0.5 + c.y, 0.2, 0., 0., 0.08, fine);
+ Place at = Place(ivec3(0), u * c.x + v * c.y + seed, c.y, n, 0.8, 0.5 + c.y, 0.2, 1., 0., 0., 0.08, fine);
  Form f = form(5u, rock, weather, at); Place e = at; e.p += u * fine; e.bed += u.y * fine; float hx = form(5u, rock, weather, e).h; e = at; e.p += v * fine; e.bed += v.y * fine; float hy = form(5u, rock, weather, e).h;
  vec3 m = normalize(n - u * (hx - f.h) / fine - v * (hy - f.h) / fine); a = vec4(paint(5u, rock, weather, at, f).rgb * (0.2 + max(dot(m, vec3(-0.4, 0.7, 0.6)), 0.)), 1); }`
 const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-angle=' + (process.platform === 'darwin' ? 'metal' : 'default'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
@@ -47,10 +47,10 @@ for (const [name, air] of cases.filter((c) => !only || c[0] === only)) {
     out.push(performance.now() - t0); return out
   }, { source: check(m, w), N, fines })
   const runs = [...fines.map((f) => [f, [0, 0, 0]]), [0.0003, [120, -40, 260]]]
-  let off = 0, count = 0, height = []
-  runs.forEach(([fine, o], r) => { let q = 0; for (let t = 0; t < N * N; t += 3, q++) { const at = point(t % N, (t / N) | 0, Math.fround(fine), o), f = s.form(5, m, w, at), c = s.paint(5, m, w, at, f); const d = Math.max(...[0, 1, 2].map((k) => Math.abs(c.tone[k] - got[r][0][q * 4 + k]))); height.push(Math.abs(f.h - got[r][1][q * 4])); count++; if (!(d < 0.01)) off++ } })
+  let off = 0, stray = 0, count = 0, height = []
+  runs.forEach(([fine, o], r) => { let q = 0; for (let t = 0; t < N * N; t += 3, q++) { const at = point(t % N, (t / N) | 0, Math.fround(fine), o), f = s.form(5, m, w, at), c = s.paint(5, m, w, at, f); const d = Math.max(...[0, 1, 2].map((k) => Math.abs(c.tone[k] - got[r][0][q * 4 + k]))); height.push(Math.abs(f.h - got[r][1][q * 4])); count++; const [i, j] = [t % N, (t / N) | 0], o2 = s.piece(j); if (!(Math.abs(s.bare(i, [0.48, 0.36, 0.8]) - got[r][1][q * 4 + 1]) < 1e-4 && o2[0] === got[r][1][q * 4 + 2] && o2[2] === got[r][1][q * 4 + 3])) stray++; if (!(d < 0.01)) off++ } })
   height.sort((a, b) => a - b)
-  if (off / count > 0.01) bad++
+  if (off / count > 0.01 || stray) bad++
   line.push(`colour off by over 0.01: ${((off / count) * 100).toFixed(2)}%`, `height error ${(height[count >> 1] * 1e6).toFixed(2)} um median, ${(height[(count * 0.99) | 0] * 1e6).toFixed(1)} um at 99%`)
   const ms = await page.evaluate(({ source, W, H, fines }) => {
     target(W, H, 1, gl.RGBA8); const p = build(source), px = new Uint8Array(4)

@@ -6,7 +6,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { castCrowns, scatter, understory, coverExtent } from './scatter'
+import { castingCrowns, scattering, understory, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { vertexSource, fragmentSource } from './foliage'
@@ -24,6 +24,7 @@ import { airflowOf, airUniforms } from '../particles/airflow'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
+import { finish } from '../view/slices'
 import type { refine } from './detail'
 import { elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
@@ -60,7 +61,7 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
-export function stands(
+export function* stands(
   root: TransformNode,
   data: LandData,
   climate: Float32Array,
@@ -70,7 +71,8 @@ export function stands(
   drawn?: RawTexture,
 ) {
   const scene = root.getScene()
-  const { patches, shade, size } = scatter(data, climate)
+  const { patches, shade, size } = yield* scattering(data, climate)
+  yield
   const cover = new RawTexture(
     shade,
     size,
@@ -100,7 +102,7 @@ export function stands(
   const atlasSize = data.theme === 'ice' ? 1 : 1536
   const phyllo = atlasSize > 1 ? 512 : 1
   const shoots = RawTexture.CreateRGBATexture(
-    phyllo > 1 ? (sprayPixels ??= shootMap(phyllo)) : new Uint8Array(8),
+    phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
     phyllo,
     phyllo * 2,
     scene,
@@ -108,6 +110,7 @@ export function stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
   // `?shared` keeps the shared shapes, to compare pictures and frame times.
@@ -115,7 +118,7 @@ export function stands(
     hire = lively && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
   const album = lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
-    atlasSize > 1 ? (crownPixels ??= canopy(atlasSize)) : new Uint8Array(4),
+    atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
     atlasSize,
     scene,
@@ -123,6 +126,7 @@ export function stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  yield
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
@@ -146,6 +150,7 @@ export function stands(
         Texture.TRILINEAR_SAMPLINGMODE,
       )
     : undefined
+  yield
   if (fastLight) {
     fastLight.name = 'Woodland • projected crowns'
     fastLight.wrapU = fastLight.wrapV = Texture.CLAMP_ADDRESSMODE
@@ -178,6 +183,7 @@ export function stands(
     mesh.isPickable = false
     mesh.parent = root
     mesh.alwaysSelectAsActiveMesh = true
+    mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
     const [drawn, lit] =
       index >= 9
@@ -243,6 +249,7 @@ export function stands(
     layer('Bedrock', -3),
     layer('Eroded outcrop', -4),
   ]
+  yield
   function stoneLevels(x: number, y: number, z: number, debris: Float32Array[]) {
     const levels: number[][] = [[], [], [], []]
     const collect = (list: Float32Array) => {
@@ -261,6 +268,7 @@ export function stands(
     for (const list of debris) collect(list)
     for (let level = 0; level < 4; level++) rocks[level]([levels[level]])
   }
+  yield
   const forest = data.theme !== 'ice'
   // Unique trees bring their own table of records, in `woods.ts`.
   if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
@@ -272,12 +280,20 @@ export function stands(
   const flowers = forest ? layer('Wildflower colonies', 4) : undefined
   const reeds = forest ? layer('Sedge and sage', 5) : undefined
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
-  const timber = forest ? species.map((name, i) => layer(name, 6, i === 5 ? 6 : i)) : []
+  const timber: ReturnType<typeof layer>[] = []
+  if (forest)
+    for (const [i, name] of species.entries()) {
+      yield
+      timber.push(layer(name, 6, i === 5 ? 6 : i))
+    }
 
   // Portraits take over where the near trees end.
-  const mediumTrees = cascade && !lively
-    ? species.slice(0, 4).map((name, i) => layer(name + ' boughs', 6.5, i))
-    : []
+  const mediumTrees: typeof timber = []
+  if (cascade && !lively)
+    for (const [i, name] of species.slice(0, 4).entries()) {
+      yield
+      mediumTrees.push(layer(name + ' boughs', 6.5, i))
+    }
   /** Records of the shared shapes alone. */
   const sorted = new Map<Float32Array, Float32Array>()
   const old = (trees: Float32Array) => {
@@ -423,6 +439,7 @@ export function stands(
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
+  yield
   const groundLayer =
     data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
   const brush = groundLayer
@@ -436,6 +453,7 @@ export function stands(
         'Bilberry shoots',
       ].map((name, i) => layer(name, i + 9))
     : []
+  yield
   const local = nursery(data)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
@@ -570,9 +588,13 @@ export function stands(
       }
     },
     shade(x: number, y: number, z: number) {
+      finish(this.shading(x, y, z))
+    },
+    *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      castCrowns(patches, shade, size, x, y, z)
+      yield* castingCrowns(patches, shade, size, x, y, z)
+      yield
       cover.update(shade)
     },
     update() {
@@ -629,7 +651,7 @@ export function stands(
       herb40?.dispose()
       wild?.dispose()
       elevation.dispose()
-      terrain.dispose()
+      if (!drawn) terrain.dispose()
       atlas.dispose()
       album?.dispose()
       shoots.dispose()

@@ -14,7 +14,7 @@ precision highp float;
 precision highp int;
 struct Make { vec4 toneShare[4]; vec3 ironHardShine[4]; float grain_m, flatness, layer_m, layers, folded, gas, gas_m, veins, breaks; };
 struct Weather { float rind, worn, rust, coat, seep, lime, film, space, dust, life, flakes; vec3 coat_tone, dust_tone; };
-struct Place { ivec3 o; vec3 p; float bed; vec3 n; float open, drop, edge, wet, dust_m, coarse, fine; };
+struct Place { ivec3 o; vec3 p; float bed; vec3 n; float open, drop, edge, age, wet, dust_m, coarse, fine; };
 struct Lichen { uint id; float inside, r, thick, patchy; uint plate; float rim, plates; };
 struct Form { float h, band; uint pick; float seen, old, pit, vein; Lichen lichen; float dusty, pool; };
 float whole(float x) { return floor(x + 0.5); }
@@ -134,6 +134,14 @@ Lichen lichen(uint k, Weather w, Place at, float old, float bend, float ragged) 
   return best;
 }
 
+/** Whole metres for \`at.o\` that give a loose stone its place inside the rock. The second one is also its bed. */
+ivec3 piece(uint key) { return ivec3(floor(vec3(draw(key, 1u), draw(key, 2u), draw(key, 3u)) * 1024.)); }
+/** \`at.age\` for the side of a loose stone that faces n, in the stone's own frame. */
+float bare(uint key, vec3 n) {
+  float u = draw(key, 4u), age = u * u;
+  for (int i = 0; i < 6; i++) { u = draw(key, uint(5 + i)); age = max(age, u * (2. - u) * rise(i < 3 ? n[i] : -n[i - 3], 0.55, 0.8)); }
+  return age;
+}
 Form form(uint k, Make m, Weather w, Place at) {
   vec3 p = at.p; ivec3 o = at.o; float fine = at.fine, up = at.n.y; vec3 far = p + vec3(o);
   float bend = noise(sub(k, 1u), p * 2., o * 2), fold = noise(sub(k, 6u), far * 0.7);
@@ -144,7 +152,7 @@ Form form(uint k, Make m, Weather w, Place at) {
   Ball big = ball(sub(k, 4u), f * 3., o * 3, share, 0.16), small = Ball(0u, 0., 1.);
   if (few > 0.) small = ball(sub(k, 5u), f * 13., o * 13, share, 0.12);
   float chip = max(scar(big, 0.333), scar(small, 0.077) * few);
-  float old = min(age(big), mix(1., age(small), few));
+  float old = at.age * min(age(big), mix(1., age(small), few));
   float h = -chip, wave = 0., deep = 0.;
   int per[10] = int[10](1, 1, 7, 5, 33, 24, 160, 117, 770, 560);
   float high[10] = float[10](1., 0.4635, 0.17, 0.075, 0.05, 0.0501, 0.02865, 0.01653, 0.00954, 0.00552);
@@ -160,7 +168,7 @@ Form form(uint k, Make m, Weather w, Place at) {
   float facet = 0.;
   for (int n = 0; n < 3; n++) {
     float size = n == 0 ? 0.125 : n == 1 ? 0.04 : 0.0125;
-    if (size > at.coarse * 2.5 || size < fine * 2.) continue;
+    if (size > at.coarse * 2.5 || size < fine * 1.2) continue;
     int c = n == 0 ? 8 : n == 1 ? 25 : 80;
     Grain g = grain(sub(k, uint(25 + n)), vec3(p.x, bed * mix(1., 1.6, m.layers), p.z) * float(c) + vec3(0.9, 0.7, -0.8) * (0.35 * ragged), ivec3(o.x, 0, o.z) * c);
     vec3 tilt = vec3(draw(g.id, 2u), draw(g.id, 3u), draw(g.id, 4u)) - 0.5;

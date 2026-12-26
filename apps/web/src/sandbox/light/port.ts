@@ -1,5 +1,6 @@
 import { surfaceOutputs, response } from './glsl'
 import { layers, metresPerTile, slopeRange } from './substance'
+import { fleetGLSL } from './vehicles'
 
 // Physical surfaces for the ports. This block runs at the end of the port's
 // StandardMaterial with its lights off, and reports what the surface is made
@@ -146,7 +147,8 @@ vec3 lumenRoom(vec2 at,vec3 dir,vec2 cellSize,vec2 id,float depthM,out float lam
   lamp=r1;
   return c*mix(ao,1.,step(3.,c.r));
 }
-`
+` +
+  fleetGLSL
 
 export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
@@ -368,6 +370,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     float ground=1.-smoothstep(.1,2.6,siteP.y);
     float dust=clamp(.18*max(0.,up.y)+.38*ground*(1.-abs(up.y)),0.,1.)*(.6+.8*skin.height);
     ${kind === 'metal' ? 'albedo=mix(albedo,vec3(.19,.165,.13),dust*.5);rough=mix(rough,.9,dust*.6);metal*=1.-dust*.8;' : ''}
+    ${
+      kind === 'metal'
+        ? String.raw`
+    #ifdef MOTOR_TRACTION
+      // The brake light carries the vehicle's number in steps of two.
+      fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
+    #endif`
+        : ''
+    }
   }
   // Tilt the world normal with the object's own frame.
   vec3 wn=N,ln=${kind === 'metal' ? 'n' : 'vec3(0.,1.,0.)'};

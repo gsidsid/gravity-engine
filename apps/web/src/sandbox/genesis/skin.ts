@@ -221,6 +221,8 @@ export type Place = {
   drop: number
   /** 0 a flat face, 1 a sharp edge. */
   edge: number
+  /** How long this piece of rock has been bare: 0 since today, 1 as long as the oldest face. */
+  age: number
   wet: number
   dust_m: number
   /** Longest wave that the shape does not hold yet, and size of a pixel. */
@@ -229,6 +231,22 @@ export type Place = {
 }
 
 // ---- Form: the last two centimetres ----
+
+/** Where a loose stone lies inside its rock: whole metres to add to a point in the stone's own frame,
+ * which a shader keeps as integers in `o`. The second one is also its bed. The key stays that of the rock. */
+export const piece = (key: number): P => [Math.floor(draw(key, 1) * 1024), Math.floor(draw(key, 2) * 1024), Math.floor(draw(key, 3) * 1024)]
+
+/** How long the side of a loose stone that faces `n`, in the stone's own frame, has been bare: since it fell,
+ * or much longer for the walls of old cracks. */
+export function bare(key: number, n: P): number {
+  const fell = draw(key, 4)
+  let age = fell * fell
+  for (let i = 0; i < 6; i++) {
+    const u = draw(key, 5 + i)
+    age = max(age, u * (2 - u) * rise(i < 3 ? n[i]! : -n[i - 3]!, 0.55, 0.8))
+  }
+  return age
+}
 
 const facets = [0.125, 0.04, 0.0125] as const
 const bubbles = [1, 0.37, 0.14] as const
@@ -262,7 +280,7 @@ export function form(k: number, m: Make, w: Weather, at: Place) {
     const u = draw(b.id, 2)
     return mix(1, 0.02 + 0.98 * u * (2 - u), rise(b.deep, 0, 0.05))
   }
-  const old = min(age(big), mix(1, age(small), seen(0.05, fine)))
+  const old = at.age * min(age(big), mix(1, age(small), seen(0.05, fine)))
   let h = -chip
 
   // The break itself. Wear takes the finest waves first.
@@ -279,7 +297,7 @@ export function form(k: number, m: Make, w: Weather, at: Place) {
   // Rock parts along small planes. Each piece keeps its own tilt.
   let facet = 0
   facets.forEach((size, n) => {
-    if (size > at.coarse * 2.5 || size < fine * 2) return
+    if (size > at.coarse * 2.5 || size < fine * 1.2) return
     const g = grain(sub(k, 25 + n), add(times([p[0], bed * mix(1, 1.6, m.layers), p[2]], 1 / size), [0.9, 0.7, -0.8], 0.35 * ragged))
     const tilt: P = [draw(g.id, 2) - 0.5, draw(g.id, 3) - 0.5, draw(g.id, 4) - 0.5]
     facet += size * seen(size, fine) * (0.42 * dot(tilt, g.off) + 0.1 * (draw(g.id, 5) - 0.5)) * rise(g.rim, 0, 0.06 + 0.3 * w.worn * old)

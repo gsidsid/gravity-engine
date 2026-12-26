@@ -54,11 +54,12 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
 }
 // What the weather of the last hours has left on the ground below. It depends on
 // place and time alone, so it is asked for now and then and never saved.
+// One answer costs as much as a few steps of flight, and puddles are slow.
 let below:{key:string,ground:Ground}|undefined
 function groundOf(setup:Setup,craft:State):Ground|undefined{
  const world=worldFor(setup)
- if(!world)return
- const time_s=2*Math.floor(Math.max(0,craft.time_s)/2),key=JSON.stringify([world,time_s])
+ if(!world||mag(craft.position_m)>RADIUS+30000)return
+ const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
   reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
  return below.ground
