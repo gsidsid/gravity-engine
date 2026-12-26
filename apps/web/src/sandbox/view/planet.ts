@@ -9,6 +9,7 @@ import {
   cloudSamplers,
   cloudUniforms,
   createCloudPicture,
+  type CloudCover,
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
@@ -177,6 +178,8 @@ void main(){
 // The same clouds alone, over the whole view.
 const cloudOnly = `
 precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 far;
 varying vec2 vUV;
 uniform mat4 fromScreen;
 uniform vec3 sun,climate,advection;
@@ -187,7 +190,8 @@ ${clouds}
 ${cloudBank}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
-  gl_FragColor=bankAt(normalize(p.xyz/p.w),cloudShift());
+  light=bankAt(normalize(p.xyz/p.w),cloudShift());
+  far=vec4(bankAway*(1.-light.a));
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
@@ -343,14 +347,15 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
-    setCloudCover(scene, { map: scape.map, body, style, kind, lens })
+    const cover: CloudCover = { map: scape.map, body, style, kind, lens }
+    setCloudCover(scene, cover)
     const picture = createCloudPicture(scene, cloudOnly, [...bankUniforms, ...cloudUniforms], cloudSamplers)
     scene.onDisposeObservable.addOnce(() => picture.dispose())
     let drawn: Camera | undefined
     shader.setTexture('cloudPicture', noise)
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
-      drawn = undefined
+      drawn = cover.view = undefined
       if (!(Math.max(body.z, middle.z, kind.w) > 0.01 && low && scape.ready && sky.isEnabled())) return
       const ready = picture.draw(camera, nudges[count & 3], (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
@@ -364,7 +369,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
       })
-      if (ready) drawn = camera
+      if (!ready) return
+      drawn = camera
+      cover.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
