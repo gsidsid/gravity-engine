@@ -1,4 +1,5 @@
 import type {Vibration} from '../transmission'
+import {drawable} from './reveal'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import {Engine} from '@babylonjs/core/Engines/engine'
 import {climate} from '../light/climate'
@@ -542,7 +543,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
   scene.render()
-  if(!ready&&(!world||planetScene?.ready)&&scene.isReady()){
+  if(!ready&&(world?planetScene?.ready&&drawable(scene):scene.isReady())){
     canvas.dataset.state='ready'
     ready=true
   }

@@ -1,4 +1,5 @@
 import type {Scene} from '@babylonjs/core/scene'
+import {substancesReady} from '../light/substance'
 import {advance,type Slices} from './slices'
 
 /** Seconds over which new scenery takes shape. */
@@ -6,50 +7,91 @@ const fade=.6
 /** Milliseconds of building between two frames. Where a frame takes longer
  * than that to draw, building takes as long as drawing. */
 const spare=32,most=250
+/** The same while the ground is on its way, which must not wait for long. */
+const early=60
 /** Seconds to wait for the last shaders and textures. */
 const patience=30
 
-/** Add scenery to a view that is already on screen. While `veiled`, the loading
- * screen still covers it, and building may take as long as it needs. It is built out of
- * sight, a few pieces after each frame. Then `trial` does one piece in each frame.
- * When all of it can be drawn, `show` runs and the picture before it fades away
- * on top, unless the change is too small to be `seen` as one. */
-export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,trial:()=>Slices<void>,show:()=>void,fail:(e:unknown)=>void,fades=true){
- const canvas=scene.getEngine().getRenderingCanvas()
- let still:HTMLCanvasElement|undefined,stopped=false,built=false,trying:Slices<void>|undefined,rested=performance.now()
+/** One part of the scenery. Parts are built and shown one after another. */
+export type Part={
+ /** Whether what this part stands on is here. */
+ when?:()=>boolean
+ work:()=>Slices<void>
+ /** Does one piece in each frame, when all of the part can be drawn. */
+ trial?:()=>Slices<void>
+ /** Without this, the part appears with a later one. */
+ show?:()=>void
+ /** Without the fade, for a change too small to be seen as one. */
+ fades?:false
+}
+/** Whether all that is enabled can be drawn. What is still built out of sight
+ * doesn't count, unlike in `scene.isReady`. */
+export function drawable(scene:Scene){
+ let all=!scene.getWaitingItemsCount()
+ for(const mesh of scene.meshes)if(mesh.isEnabled()&&mesh.isVisible&&mesh.subMeshes?.length&&!mesh.isReady(true))all=false
+ return all
+}
+/** Add scenery to a view that is already on screen, out of sight and a few
+ * pieces after each frame. Building starts at once, while the ground is still
+ * on its way, and pauses for the loading screen to lift. While `veiled`, that
+ * screen stays, and building may take as long as it needs. When all of a part
+ * can be drawn it is shown, and the picture before it fades away on top. */
+export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
+ const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
+ let still:HTMLCanvasElement|undefined,stopped=false,built=false,
+   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now()
+ function unveil(show:()=>void,fades:boolean){
+   // A drawing buffer can only be read in the task that drew it.
+   if(fades&&canvas!.parentElement&&canvas!.width){
+     still?.remove()
+     const before=still=document.createElement('canvas')
+     before.width=canvas!.width;before.height=canvas!.height
+     before.getContext('2d')!.drawImage(canvas!,0,0)
+     before.setAttribute('aria-hidden','true')
+     Object.assign(before.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'})
+     canvas!.after(before)
+     scene.onAfterRenderObservable.addOnce(()=>{
+       if(stopped)return
+       const ease=before.animate([{opacity:1},{opacity:0}],{duration:1000*fade,easing:'ease-in-out',fill:'forwards'})
+       ease.onfinish=()=>before.remove()
+     })
+   }
+   show()
+ }
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
-     // Otherwise let the loading screen lift first.
-     const seen=canvas?.dataset.state==='ready'
-     if(!standing()||!seen&&!veiled())return
-     // Asking what is ready also starts the shaders of the newest pieces.
-     const ready=scene.isReady()
+     const seen=canvas?.dataset.state==='ready',stands=standing()
+     // Let the loading screen lift first.
+     if(stands&&!seen&&!veiled())return
+     const part=coming[0]
+     if(!part){scene.onAfterRenderObservable.remove(after);return}
+     if(!work){
+       if(part.when&&!part.when())return
+       work=part.work()
+     }
+     // Asking what is ready also starts the shaders of the newest pieces. Those
+     // of the ground come first.
+     const ready=!part.show||stands&&scene.isReady()&&substancesReady(scene)
      if(!built){
        const drawing=performance.now()-rested
-       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):most)
+       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
        rested=performance.now()
-       return
+       if(!built||part.show)return
      }
-     // One that never comes must not hide the rest for good.
-     if(!ready&&performance.now()-rested<1000*patience)return
-     trying??=trial()
-     if(!trying.next().done)return
-     scene.onAfterRenderObservable.remove(after)
-     // A drawing buffer can only be read in the task that drew it.
-     if(fades&&seen&&canvas.parentElement&&canvas.width){
-       still=document.createElement('canvas')
-       still.width=canvas.width;still.height=canvas.height
-       still.getContext('2d')!.drawImage(canvas,0,0)
-       still.setAttribute('aria-hidden','true')
-       Object.assign(still.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'})
-       canvas.after(still)
+     if(part.show){
+       // One that never comes must not hide the rest for good.
+       if(!stands||!ready&&performance.now()-rested<1000*patience)return
+       // Nobody sees a long frame behind the loading screen.
+       if(seen&&part.trial){
+         trying??=part.trial()
+         if(!trying.next().done)return
+       }
+       unveil(part.show,seen&&part.fades!==false)
      }
-     show()
-     scene.onAfterRenderObservable.addOnce(()=>{
-       if(stopped||!still)return
-       const ease=still.animate([{opacity:1},{opacity:0}],{duration:1000*fade,easing:'ease-in-out',fill:'forwards'})
-       ease.onfinish=()=>still?.remove()
-     })
+     coming.shift()
+     work=trying=undefined
+     built=false
+     rested=performance.now()
    }catch(e){scene.onAfterRenderObservable.remove(after);fail(e)}
  })
  return ()=>{stopped=true;trying?.return();scene.onAfterRenderObservable.remove(after);still?.remove()}
