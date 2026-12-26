@@ -436,6 +436,7 @@ void main(){
   // Clay that dried on level ground, and floors of stone where the wind took
   // the sand away.
   vec2 dryLight=vec2(1.);
+  float coarse_=.95,stones=0.;
   float parting=dry.y*(1.-sat(living));
 #ifdef GLOBE
   float ragged_=.5*fleck.x+.3*(mid.w-.5);
@@ -445,10 +446,11 @@ void main(){
   float pan=panned(parting,grade,crest,broad.z),blown=drifted(parting,pan,broad.w);
 #endif
   if(pan>.02){
-    Dried o=driedAt(p.xz,pan,footing,v,sun);
+    Bed o=driedAt(p.xz,pan,footing,v,sun);
     ground=mix(ground,clayOf(soil)*o.tone,o.whole);
     grad.xz=mix(grad.xz,2.*o.lean,o.whole);
     dryLight=mix(dryLight,vec2(o.lit,o.open),o.whole);
+    coarse_=mix(coarse_,o.rough,o.whole);
     blown*=1.-o.whole;pan=o.whole;
   }else pan=0.;
   float floor_=smoothstep(.1,.6,parting)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
@@ -457,10 +459,13 @@ void main(){
   floor_*=smoothstep(.1,.6,gritty)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
 #endif
   if(floor_>.02){
-    Dried o=pavedAt(p.xz,floor_*(.75+1.1*(mid.w-.5)),footing);
-    ground=mix(ground,mix(rockLow,rockHigh,.5)*o.tone,o.whole);
-    grad.xz=mix(grad.xz,2.*o.lean,.9*o.whole);
-    dryLight.y*=o.open;
+    vec2 left_;
+    Bed o=pavedAt(p.xz,floor_*1.15,footing,v,sun,left_);
+    ground=mix(ground,mix(rockLow,rockHigh,.62)*o.tone,o.whole);
+    grad.xz=mix(grad.xz,2.*o.lean,o.whole);
+    dryLight*=mix(left_,vec2(o.lit,o.open),o.whole);
+    stones=o.whole;
+    coarse_=mix(coarse_,o.rough,o.whole);
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
@@ -481,6 +486,14 @@ void main(){
     grad.xz-=t.yz*s*3.2;
     // Coarse pale grains gather on the crests.
     ground*=1.+s*.3*(t.x-.5);
+  }
+  // For an eye that stands on it. Beyond that a pixel holds many grains.
+  float grains=max(sand,floor_)*(1.-smoothstep(.003,.0045,footing));
+  if(grains>.02){
+    Bed o=sandAt(p.xz,footing,v,sun);
+    float w=grains*(1.-stones);
+    ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*o.lean*w;
+    dryLight*=mix(vec2(1.),vec2(o.lit,o.open),w);
   }
   // Fields with cracks of ice between them, and what grows on them.
   float trough=0.;
@@ -571,7 +584,7 @@ void main(){
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(pan,dune));
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(max(pan,dune),floor_));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
