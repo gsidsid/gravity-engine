@@ -45,6 +45,7 @@ fn recipe() -> Definition {
         grades: vec![],
         landform: None,
         roads: None,
+        weather: None,
     }
 }
 
@@ -652,7 +653,7 @@ fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
     let at = |x: f64, z: f64| Vec3::new(6_371_000., x, -z).normalize();
     let height = |p: &Planet, x: f64, z: f64| p.surface(at(x, z)).unwrap();
     // A bend that climbs from the natural ground, and a branch that joins it.
-    let base = height(&wild, 400., 0.).height_m;
+    let land = |x: f64, z: f64| height(&wild, x, z).height_m;
     let road = |from, to| Road {
         from,
         to,
@@ -663,11 +664,11 @@ fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
         direction: [1., 0., 0.],
         roads,
     };
-    let bend = [400., 0., base + 6.];
+    let bend = [400., 0., land(400., 0.) + 6.];
     let roads = vec![
-        road([200., 0., base - 10.], bend),
-        road(bend, [500., 160., base + 22.]),
-        road([560., -40., base - 4.], bend),
+        road([200., 0., land(200., 0.) - 10.], bend),
+        road(bend, [500., 160., land(500., 160.) + 3.]),
+        road([560., -40., land(560., -40.) - 4.], bend),
     ];
     let built = Definition {
         roads: Some(network(roads.clone())),
@@ -675,9 +676,10 @@ fn roads_are_built_into_the_land_and_leave_the_rest_of_it() {
     };
     let p = built.build().unwrap();
     // The deck is level from side to side and as high as planned.
+    let deck = 0.5 * (roads[0].from[2] + bend[2]);
     for (x, z) in [(300., 0.), (300., 14.), (300., -14.)] {
         let s = height(&p, x, z);
-        assert!((s.height_m - (base - 2.)).abs() < 1e-3, "{}", s.height_m);
+        assert!((s.height_m - deck).abs() < 1e-3, "{}", s.height_m);
         assert_eq!(s.site, Some(50));
     }
     // Far from every road, and on the level part of a grade, nothing moves.

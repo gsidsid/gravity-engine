@@ -68,7 +68,7 @@ function build(sections: readonly Road[]) {
       close = Math.min(close, away)
     }
     for (const [away, height] of near) {
-      const weight = 1 - smooth((away - close) / 2)
+      const weight = 1 - smooth((away - close) / (2 + Math.max(0, close - 6)))
       sum += weight * height
       total += weight
     }

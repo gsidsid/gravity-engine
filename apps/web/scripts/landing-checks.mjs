@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { landscape } from '../src/pkg/gravity.js'
 import { refine } from '../src/sandbox/land/detail.ts'
-import { initialPose, unit } from '../src/sandbox/simulation/frames.ts'
+import { initialPose, spin, unit } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 import { approaches } from '../src/sandbox/simulation/worlds.ts'
@@ -176,11 +176,23 @@ test('every approach saves in flight and on the ground and restores to the same 
       await send({ kind: 'reset', setup: seed === undefined ? setup : { ...setup, seed } })
       let flown = await fly(1.5)
       for (const until of ['in flight', 'on the ground']) {
-        for (let k = 0; until === 'on the ground' && k < 120; k++) {
-          if (flown.air.landed || flown.air.crashed) break
-          flown = await fly(1)
+        if (until === 'on the ground') {
+          // Start again close to the ground, so that the way down is short.
+          const [east, south] = flown.air.environment.offset_m
+          const { time_s, fuel_kg } = flown.craft.state
+          const [turn, up] = [spin * time_s, flown.air.ground_m + 12]
+          const low = state(east, south, up, -4)
+          const [position_m, velocity_m_s] = [low.position_m, low.velocity_m_s].map(([x, y, z]) => [
+            Math.cos(turn) * x - Math.sin(turn) * y,
+            Math.sin(turn) * x + Math.cos(turn) * y,
+            z,
+          ])
+          const save = { ...saveFrame(flown), craft: { position_m, velocity_m_s, time_s, fuel_kg } }
+          flown = await send({ kind: 'restore', save })
+          for (let k = 0; k < 40 && !flown.air.landed && !flown.air.crashed; k++)
+            flown = await fly(0.25)
+          assert.ok(flown.air.landed || flown.air.crashed, mission)
         }
-        if (until === 'on the ground') assert.ok(flown.air.landed || flown.air.crashed, mission)
         const save = JSON.parse(JSON.stringify(saveFrame(flown)))
         assert.ok(validSave(save), mission)
         const next = saveFrame(await fly(0.5))

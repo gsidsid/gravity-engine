@@ -36,6 +36,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+pub use planet::outlook;
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -79,6 +81,16 @@ mod hardware;
 #[wasm_bindgen]
 pub fn hardware(input: &str) -> Result<String, String> {
     hardware::run(input)
+}
+
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+mod skin;
+
+/// Outer temperature, ice, snow and water on each patch of a ship's surface.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn skin(input: &str) -> Result<String, String> {
+    skin::run(input)
 }
 
 /// Apply the live attitude and engine controls to an atmospheric interval.

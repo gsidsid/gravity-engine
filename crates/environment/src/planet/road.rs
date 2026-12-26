@@ -13,7 +13,9 @@ const BATTER: f64 = 0.75;
 /// No road moves ground further than this from its deck.
 const REACH_M: f64 = 64.;
 const CELL_M: f64 = 128.;
-/// Roads whose distance differs by less than this share the deck height.
+/// Out to here traffic keeps to the height of its own road. Further out the
+/// heights of two roads that meet flow into each other over a growing width.
+const LANE_M: f64 = 6.;
 const MERGE_M: f64 = 2.;
 
 /// Ends are east, south and deck height in the tangent chart of the network.
@@ -114,7 +116,7 @@ impl Roadway {
         // Where roads meet, the closest decides, without a step between.
         let (mut sum, mut total) = (0., 0.);
         for (away, _, height) in around {
-            let w = 1. - fade((away - close) / MERGE_M);
+            let w = 1. - fade((away - close) / (MERGE_M + (close - LANE_M).max(0.)));
             sum += w * height;
             total += w;
         }
