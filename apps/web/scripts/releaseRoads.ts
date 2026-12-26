@@ -8,8 +8,8 @@ import { approaches, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 
 /** Bake the three landing sites with the WASM that ships in this release.
- * Only the flight worker imports the manifest. Vite hashes each plan and
- * rewrites its reference in the worker alongside the hashed WASM URL. */
+ * The flight and land workers import the manifest. Vite hashes each plan and
+ * rewrites its reference in each worker alongside the hashed WASM URL. */
 export function releaseRoads(): Plugin {
   return {
     name: 'flight:release-roads',

@@ -84,7 +84,8 @@ export function enamel() {
   const canvas = document.createElement('canvas')
   canvas.width = decalWidth
   canvas.height = decalHeight
-  const ctx = canvas.getContext('2d')
+  // It is read back once, which waits for the graphics card unless it lies in memory.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return
   ctx.fillStyle = ctx.strokeStyle = '#fff'
   const text = (body: string, x: number, y: number, size: number, width: number) => {

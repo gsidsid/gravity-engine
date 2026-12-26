@@ -268,7 +268,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
       ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
       [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.

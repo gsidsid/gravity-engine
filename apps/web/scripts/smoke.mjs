@@ -44,7 +44,11 @@ try {
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   await page.addInitScript(() =>
-    addEventListener('webglcontextlost', () => console.error('Graphics context lost'), true),
+    addEventListener(
+      'webglcontextlost',
+      () => window.interrupted || console.error('Graphics context lost'),
+      true,
+    ),
   )
 
   // Waits for a condition on the flight's own numbers, and stops at the first error.
@@ -98,6 +102,19 @@ try {
     return +s.clearance > low + 3
   })
   await page.keyboard.up('i')
+
+  // Lost graphics come back with the whole scene, and the flight waits meanwhile.
+  await page.evaluate(() => {
+    const lens = document.querySelector('#space').getContext('webgl2').getExtension('WEBGL_lose_context')
+    window.interrupted = true
+    addEventListener('webglcontextlost', () => setTimeout(() => lens.restoreContext(), 300), { capture: true, once: true })
+    lens.loseContext()
+  })
+  await until('graphics lost', (s) => s.scene !== 'ready')
+  const held = await until('graphics back', (s) => s.scene === 'ready', 240)
+  assert.equal(held.status, 'Paused')
+  await page.keyboard.press('p')
+  await until('clock runs again', (s) => +s.clock > +held.clock + 0.2)
 
   // The panel is larger than this view, so the button is pressed directly.
   await page.locator('.approach-control').dispatchEvent('click')

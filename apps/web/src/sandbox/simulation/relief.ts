@@ -1,5 +1,6 @@
 import type {SitePlan} from './sites.ts'
 import type { Region } from './survey.ts'
+import type { Place } from './worlds.ts'
 import { coordinate, grid, heightAt } from '../terrain/height.ts'
 
 export type Elevations = Pick<Region,'east'|'south'|'vertices'>
@@ -30,7 +31,9 @@ export function elevation(data:Elevations,x:number,z:number){
  return q[k+4*n+4]*(f+g-1)+(1-g)*b+(1-f)*c
 }
 
-export type Sounding={base:Elevations,regional?:Elevations,detail?:Elevations,sea?:number,port:boolean,site?:SitePlan,range?:boolean}
+export type Sounding={base:Elevations,regional?:Elevations,detail?:Elevations,sea?:number,port:boolean,site?:SitePlan,range?:boolean,
+ /** Station of the chart that the heights are on. */
+ place?:Place}
 
 let legacy:Sounding|undefined
 // Reuse the original flight range's rendered height samples and deck datum.

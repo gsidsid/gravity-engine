@@ -6,7 +6,9 @@ import type {Pose,Quat,Triple} from './schema.ts'
 // Parts of the drawn hull for the air model of the engine, in body axes: +X
 // nose, +Y up, +Z right. The wings and fins come from the functions that draw
 // them, so a hull that is redrawn in the yard also flies differently.
-export type Part={points_m:Triple[],lifting?:boolean,hinge?:{ends_m:[Triple,Triple],travel_rad:[number,number],rate_rad_s:number}}
+export type Part={points_m:Triple[],lifting?:boolean,
+  /** Part that it hangs on. The others are joined where they touch. */on?:number,
+  hinge?:{ends_m:[Triple,Triple],travel_rad:[number,number],rate_rad_s:number}}
 export type Patch={offset_m:Triple,normal:Triple,area_m2:number,radius_m:number,rating_pa:number}
 export type Frost={ice_m:number,snow_m:number,wet:number}
 export type Loads={
@@ -55,7 +57,9 @@ function body(shape:HullShape):Part[]{
   const cuts=[-9.32,-7.6,-4.5,0,4,7.4,9.3,10.6,11.4,11.883]
   return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)]}))
 }
-function foils(shape:HullShape):Part[]{
+/** Wings hang on the pod, fins on the engine bay. `first` is the number of the first foil. */
+const stems=[2,2,1,1]
+function foils(shape:HullShape,first:number):Part[]{
   const fixed:Part[]=[],turned:Part[]=[]
   const list=[-1,1].map(s=>[flatWing(s,shape),elevon] as const).concat([-1,1].map(s=>[flatFin(s),rudder] as const))
   for(const [{lead,deep,rear,flap,hinge},{travel,rate}] of list){
@@ -67,8 +71,8 @@ function foils(shape:HullShape):Part[]{
     const faces=(edge:typeof lead,size=1,gap=0)=>edge.flatMap(({x,y,z,half})=>[-1,1].map(k=>
       point(x-gap,y+k*half*size*main*n[0],z+k*half*size*main*n[1])))
     const [a,b]=hinge.map(p=>point(...p))
-    fixed.push({points_m:[...faces(lead,.6),...faces(deep),...faces(rear)],lifting:true})
-    turned.push({points_m:[...faces(flap[0],.95,.01),...faces(flap[1],.5)],lifting:true,
+    fixed.push({points_m:[...faces(lead,.6),...faces(deep),...faces(rear)],lifting:true,on:stems[fixed.length]})
+    turned.push({points_m:[...faces(flap[0],.95,.01),...faces(flap[1],.5)],lifting:true,on:first+turned.length,
       hinge:{ends_m:[a,b],travel_rad:[-travel,travel],rate_rad_s:rate}})
   }
   return [...fixed,...turned]
@@ -80,7 +84,8 @@ export function partsOf(hull:HullShape=standard):Part[]{
   let parts=listed.get(hull)
   if(!parts){
     const shape=resolveHull(hull)
-    listed.set(hull,parts=[...body(shape),...foils(shape)])
+    const slices=body(shape)
+    listed.set(hull,parts=[...slices,...foils(shape,slices.length)])
   }
   return parts
 }

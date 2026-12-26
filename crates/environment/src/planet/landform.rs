@@ -21,6 +21,7 @@ mod impact;
 mod nature;
 mod river;
 mod scarp;
+mod shore;
 mod volcano;
 pub use dunes::{Dunes, Sand};
 pub use glacier::{Cold, Glaciers, Ice};
@@ -29,6 +30,7 @@ pub use nature::Nature;
 pub use river::Rivers;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
+pub use shore::Shores;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 pub use volcano::{Magma, Volcanoes};
@@ -264,6 +266,9 @@ pub struct Shape {
     /// No liquid fills the lowest land, so basins keep a floor of their own.
     #[serde(default)]
     pub drained: bool,
+    /// Waves on a standing liquid have cut beaches into the land.
+    #[serde(default)]
+    pub shores: Option<Shores>,
 }
 
 impl Shape {
@@ -278,6 +283,7 @@ impl Shape {
             || self.volcanoes.is_some_and(|v| !v.validate(radius_m))
             || self.dunes.is_some_and(|d| !d.validate(radius_m))
             || self.rivers.is_some_and(|r| !r.validate())
+            || self.shores.is_some_and(|s| !s.validate())
         {
             return Err("invalid landform shape".into());
         }
@@ -903,6 +909,12 @@ impl Land<'_> {
         };
         if s.strata_m > 0. {
             let high = ramp(height.v / self.relief_m, 0.05, 0.2);
+            // Lava covers the beds and has none.
+            let high = if s.ridged {
+                high * (1. - ramp(lava, 0., 0.05 * self.relief_m))
+            } else {
+                high
+            };
             height = self.beds(field, height, s.strata_m, 1.9, high);
         }
         if let Some(scarps) = s.scarps.filter(|_| base.face > 0.) {
