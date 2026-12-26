@@ -113,8 +113,11 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
       b = point(d + 2),
       len = gap(a, b)
     if (len < 0.001) break
-    const p = u - (hand * 5.7 * (b[1] - a[1])) / len,
-      q = v + (hand * 5.7 * (b[0] - a[0])) / len
+    // Trucks keep to the middle of their half, closer in on a narrow road.
+    const half = -table.roadClearance(u, v) - 4.2,
+      aside = hand * Math.min(5.7, 0.58 * half)
+    const p = u - (aside * (b[1] - a[1])) / len,
+      q = v + (aside * (b[0] - a[0])) / len
     const prev = path.at(-1)
     if (prev && gap(prev, [p, q]) < 0.44) break
     if (table.roadClearance(p, q) > -5.844) break
