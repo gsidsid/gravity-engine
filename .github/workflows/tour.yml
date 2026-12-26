@@ -16,7 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: smooth, ref: main }
+          - { name: main, ref: main }
+          - { name: quiet, ref: work/quiet-load }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -69,10 +70,8 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          dist() { dirname $(find ../../sites -name sandbox.html); }
-          TRACE=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/arrive smooth=$(dist smooth)
-          node scripts/trace.mjs artifacts/arrive/*.trace.json
-          rm artifacts/arrive/*.trace.json
+          dist() { dirname $(find ../../sites/site-$1 -name sandbox.html); }
+          node scripts/arrive.mjs spaceport 1600x900 3 artifacts/arrive main=$(dist main) quiet=$(dist quiet)
       - if: always()
         uses: actions/upload-artifact@v7
         with:
