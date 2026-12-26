@@ -12,6 +12,33 @@ export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Pla
  globe?:true}
 /** The seed of the globe that new flights land on. */
 export const globeSeed=2026
+/** Where wild flights land on that globe, latitude and longitude in degrees. The
+ * first is the usual one, the others are for whoever asks for a new place. They
+ * come from `globe_map ... find`, see docs/design/biomes.md, and are moved by some
+ * kilometres so that the approach is free of hills and the clearing is open. */
+const sites:Record<string,[number,number][]>={
+ // Valleys and high ground between the ranges, from the tropics to the cold.
+ alpine:[[-49.0004,-167.2686],[34.4431,-105.6897],[-54.3541,26.7884],[-31.0682,161.2415],[40.8383,-115.5781],[-4.2263,-163.2995]],
+ // Broadleaf, boreal, tropical and dry woods.
+ forest:[[45.4899,82.814],[51.6444,95.9123],[5.8376,93.4275],[39.2432,-105.0623],[-51.6444,178.3875],[37.3676,-106.7847],[1.1825,111.6285],[53.0132,93.0115]],
+ // Prairie, savanna and high grassland.
+ meadow:[[40.2755,-2.8754],[43.9064,-96.6838],[-42.0815,117.8768],[-2.8407,142.324],[47.1717,-130.2474],[35.868,-148.72],[-8.3139,115.6503],[-20.3238,31.5658]],
+ // Wet coasts, bogs and swamp.
+ marsh:[[50.9306,-34.712],[53.5409,-48.1138],[51.0599,-34.0184],[-50.7032,-95.5539],[47.5243,-32.9579],[-0.8444,115.5084]],
+ // Sand seas, a clay pan and stony desert.
+ dune:[[23.3852,-113.6836],[-27.7397,-90.1024],[24.3984,-116.5421],[27.0143,72.3319],[25.8076,-104.6932],[43.0065,-133.8334],[26.2795,-124.7744]],
+ // Red beds and a lava field.
+ badlands:[[27.1566,137.3073],[18.3818,-111.375],[22.6973,124.2417],[-29.9086,53.2015],[25.4782,137.7895],[21.2665,-106.5221]],
+ // Glacier, snow, polar desert and tundra.
+ ice:[[69.16,105.6414],[66.9792,109.6302],[66.28,-157.6574],[-69.2821,153.0022],[57.6921,-163.6441],[-62.5091,138.8275]],
+}
+/** A landing on the globe for a wild flight: the usual one, or one by lot. */
+export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:true}|undefined{
+ const list=Object.hasOwn(sites,mission)?sites[mission]:undefined
+ if(!list)return
+ const [lat,lon]=list[lot%list.length]
+ return {seed:globeSeed,place:[Math.round(lat*1e6),Math.round(lon*1e6)],globe:true}
+}
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],

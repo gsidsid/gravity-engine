@@ -4,7 +4,7 @@ import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
-import {approaches,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
+import {approaches,siteFor,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
 import type {Trees} from './trees.ts'
 export type Triple=[number,number,number]
@@ -106,7 +106,7 @@ export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
  const pod=MISSIONS[mission].pod
  const world=worldFor({mission})
- if(world)return {mission,pod,seed:world.seed,fuel:world.theme==='ocean'?1450:3100,shield:0}
+ if(world)return {mission,pod,seed:world.seed,...siteFor(mission),fuel:world.theme==='ocean'?1450:3100,shield:0}
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{

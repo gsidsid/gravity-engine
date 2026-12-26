@@ -2,10 +2,10 @@
 // stand. Run under Node 24 after building the same WASM package as the sandbox.
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { contact, state, worst } from './landing.mjs'
+import { contact, state, upright, worst } from './landing.mjs'
 import { stands } from '../src/sandbox/berths/operations.ts'
 import { suggestion } from '../src/sandbox/maneuver/path.ts'
-import { initialPose, zero } from '../src/sandbox/simulation/frames.ts'
+import { zero } from '../src/sandbox/simulation/frames.ts'
 import { preset, saveFrame } from '../src/sandbox/simulation/schema.ts'
 import { approaches, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { ground_seat, ground_stones, landscape } from '../src/pkg/gravity.js'
@@ -39,8 +39,9 @@ async function suggest(t) {
 async function hover(from, east, south, clearance) {
   const save = saveFrame(from)
   const ground = contact(worldFor(from.setup), east, south).height
-  const craft = { ...state(east, south, ground + clearance, -1), fuel_kg: save.craft.fuel_kg }
-  const pose = initialPose(craft, true, true)
+  const { place } = from.setup
+  const craft = { ...state(east, south, ground + clearance, -1, place), fuel_kg: save.craft.fuel_kg }
+  const pose = upright(east, south, ground + clearance, place)
   return (await send({ kind: 'restore', save: { ...save, craft, pose } }, 'tick')).tick
 }
 

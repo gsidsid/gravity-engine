@@ -2,7 +2,7 @@
 // after building the same WASM package as the sandbox.
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { contact, state, worst } from './landing.mjs'
+import { contact, older, state, upright, worst } from './landing.mjs'
 import { spread } from '../src/sandbox/genesis/natives.ts'
 import { add, cross, initialPose, mag, scale, spin, surfaceVelocity, zero } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
@@ -33,13 +33,12 @@ const [x0, z0] = start.air.environment.offset_m
 /** A ship at rest in the air over a place, or on its way with some speed. */
 async function put(east, south, height, sink = 0, [vx, vz] = [0, 0]) {
   const save = saveFrame(start)
-  const craft = { ...state(east, south, height, -sink), fuel_kg: save.craft.fuel_kg }
+  const craft = { ...state(east, south, height, -sink, world.place), fuel_kg: save.craft.fuel_kg }
   const { velocity_m_s: v } = craft
   // A restored flight keeps its height over the ground that its save shows.
   const air = { ...save.air, ground_m: contact(world, east, south).height }
-  // The chart runs along +y and -z where the ship is at time zero.
-  craft.velocity_m_s = [v[0], v[1] + vx, v[2] - vz]
-  return send({ kind: 'restore', save: { ...save, craft, air, pose: initialPose(craft, true, true) } })
+  craft.velocity_m_s = add(v, vectorOn(world.place, [vx, 0, vz]))
+  return send({ kind: 'restore', save: { ...save, craft, air, pose: upright(east, south, height, world.place) } })
 }
 const step = (dt = 1 / 60) => send({ kind: 'pilot', dt, axes: zero, assist: false, throttle: 0, samples: false })
 const energy = (t) => 0.5 * mag(surfaceVelocity(t.craft.state)) ** 2 + 9.8 * t.craft.altitude_m
@@ -158,7 +157,7 @@ test('trunks stop a slow ship, and a fast one breaks them', async (t) => {
 
 test('trunks are as solid far away, and a broken one goes along to the next chart', async () => {
   const place = [47_970_000, 120_015_000]
-  const setup = { ...preset('forest'), place }
+  const setup = { ...older('forest'), place }
   const world = worldFor(setup)
   const start = await send({ kind: 'reset', setup })
   /** A ship over a place of this chart, on its way east. */

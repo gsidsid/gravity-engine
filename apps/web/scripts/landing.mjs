@@ -4,8 +4,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { descent, ground_tile, initSync } from '../src/pkg/gravity.js'
 import { cell, decode, quads } from '../src/sandbox/land/tile.ts'
-import { add, cross, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
+import { add, cross, initialPose, scale, spin, unit } from '../src/sandbox/simulation/frames.ts'
+import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { RADIUS } from '../src/sandbox/simulation/schema.ts'
+import { attitudeOn, directionOn } from '../src/sandbox/simulation/stations.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
 
@@ -43,13 +45,22 @@ export function worst() {
   })
 }
 
-/** The state of a ship over a place of the site chart, at rest on the turning
+/** A wild flight on the small world that it had before the globe, for checks that
+ * need ground they know. */
+export const older = (mission) => launchParameters(`?flight=${mission}&globe=0`).setup
+
+/** The state of a ship over a place of the chart at `site`, at rest on the turning
  * planet except for `vertical`. */
-export function state(east, south, altitude, vertical = 0) {
-  const up = unit([RADIUS, east, -south])
+export function state(east, south, altitude, vertical = 0, site = undefined) {
+  const up = directionOn(site, east, south)
   const position_m = scale(up, RADIUS + altitude)
   const velocity_m_s = add(cross([0, 0, spin], position_m), scale(up, vertical))
   return { position_m, velocity_m_s, time_s: 0, fuel_kg: 1350 }
+}
+/** A ship that stands upright on that chart. */
+export function upright(east, south, altitude, site) {
+  const pose = initialPose(state(east, south, altitude), true, true)
+  return { ...pose, attitude_xyzw: attitudeOn(site, pose.attitude_xyzw) }
 }
 export function solve(world, state, step_s = 0, nose = unit(state.position_m), throttle = 0) {
   const q = { world, state, dry_kg: 8900, shield_kg: 0, throttle, nose, step_s }
@@ -57,7 +68,7 @@ export function solve(world, state, step_s = 0, nose = unit(state.position_m), t
 }
 /** What is under a ship high above a place: height, water, buildings, slope. */
 export function contact(world, east, south) {
-  const { ground_m, tilt_deg, environment } = solve(world, state(east, south, 4900))
+  const { ground_m, tilt_deg, environment } = solve(world, state(east, south, 4900, 0, world.place))
   return { height: ground_m, tilt: tilt_deg, ...environment }
 }
 

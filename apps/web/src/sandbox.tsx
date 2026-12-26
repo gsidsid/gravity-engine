@@ -257,7 +257,7 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||String(setup.place)!==String(s.place)
    if(reload){loaded.current=false;show(false)}
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
