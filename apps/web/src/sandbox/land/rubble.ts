@@ -80,7 +80,7 @@ export function unpackRubble(
     high: view.getFloat32(16, true),
     stones,
     vertices,
-    indices: all.slice(0, kept),
+    indices: all.subarray(0, kept),
     ranges,
     casting,
   }

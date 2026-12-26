@@ -45,7 +45,7 @@ function browser(t) {
   const pieces = new Map(),
     entries = new Map(),
     usage = new Map()
-  const data = { pieces, entries, usage, scans: 0, full: false }
+  const data = { pieces, entries, usage, reads: 0, scans: 0, full: false }
   const db = {
     transaction(names) {
       const jobs = []
@@ -63,7 +63,11 @@ function browser(t) {
           assert.ok([names].flat().includes(store))
           const map = data[store]
           return {
-            get: (k) => request(() => map.get(k)),
+            get: (k) => request(() => {
+              if (store === 'pieces') data.reads++
+              return map.get(k)
+            }),
+            getAllKeys: (_, limit) => request(() => [...map.keys()].slice(0, limit)),
             getAll: () =>
               request(() => {
                 data.scans++
@@ -103,6 +107,20 @@ function browser(t) {
   })
   return data
 }
+
+test('a terrain snapshot skips cold lookups, keeps local puts and still checks for evictions', async (t) => {
+  const db = browser(t)
+  const first = pieces('land', 'v', true)
+  assert.equal(await first.take('a'), undefined)
+  assert.equal(db.reads, 0)
+  await first.keep('a', new Uint8Array([7]))
+  assert.deepEqual(await first.take('a'), new Uint8Array([7]))
+  const next = pieces('land', 'v', true)
+  assert.deepEqual(await next.take('a'), new Uint8Array([7]))
+  db.pieces.delete('a')
+  assert.equal(await next.take('a'), undefined)
+  assert.equal(db.reads, 3)
+})
 
 test('workers share one budget, including before any timers run', async (t) => {
   const db = browser(t)

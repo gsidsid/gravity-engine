@@ -13,7 +13,7 @@ import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
 // is in them in their names. A development server has no such names.
-const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'')
+const kept=pieces('land',import.meta.env?.PROD?self.location.pathname+new URL('../../pkg/gravity_bg.wasm',import.meta.url).pathname:'',true)
 /** Send a piece away, and keep it for the next visit. */
 async function send(message:SurveyResult,transfer:Transferable[]=[],name?:string){
  if(name)await kept.keep(name,message)
@@ -107,7 +107,8 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }else if(q.kind==='rubble'){
       const {level,x,z}=q.tile
       const data=unpackRubble(ground_stones(key,level,x,z),siteOf(key,q.world).clear)
-      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
+      // Vertices and compacted indices share the same allocation as stones.
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones.buffer,data.ranges.buffer],name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)

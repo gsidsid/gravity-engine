@@ -130,8 +130,20 @@ function trim(t: IDBTransaction, space: number, pressure = false) {
  * pieces. An empty one keeps nothing. No failure of the store reaches the
  * caller: a piece that can't be read is made, and one that can't be kept is
  * made again next time. */
-export function pieces(shelf: string, version: string) {
+export function pieces(shelf: string, version: string, snapshot = false) {
   const store = version ? open(shelf, version).catch(() => undefined) : Promise.resolve(undefined)
+  // A read queued behind another worker's large write can take longer
+  // than making a missing tile. Consult the list once for deterministic
+  // terrain. A concurrent addition we miss just gets generated again.
+  // Bound the per-worker list, falling back to ordinary lookups if full.
+  const limit = 16384
+  const known = snapshot
+    ? store.then(async (s) => {
+        if (!s || s.closed) return
+        const keys = await settled(s.db.transaction('entries').objectStore('entries').getAllKeys(undefined, limit))
+        if (keys.length < limit) return new Set(keys)
+      }).catch(() => undefined)
+    : undefined
   const touched = new Map<string, number>()
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Refresh just the entries, once per name. Another worker may have evicted
@@ -155,6 +167,8 @@ export function pieces(shelf: string, version: string) {
       try {
         const s = await store
         if (!s || s.closed) return
+        const keys = known && await known
+        if (keys && keys.size < limit && !keys.has(name)) return
         const piece = await settled(s.db.transaction('pieces').objectStore('pieces').get(name))
         if (piece !== undefined) {
           touched.set(name, Date.now())
@@ -172,6 +186,7 @@ export function pieces(shelf: string, version: string) {
         if (!s || s.closed || used < s.retry) return
         const size = weigh(piece)
         if (size > s.space) return
+        const keys = known && await known
         const t = s.db.transaction(stores, 'readwrite', relaxed)
         const entries = t.objectStore('entries'),
           usage = t.objectStore('usage')
@@ -179,6 +194,7 @@ export function pieces(shelf: string, version: string) {
           total = usage.get('bytes')
         t.objectStore('pieces').put(piece, name)
         entries.put({ name, used, size })
+        if (keys && keys.size < limit) keys.add(name)
         total.onsuccess = () => {
           // Requests in a transaction finish in order, including the two gets.
           const bytes = (total.result ?? 0) + size - (previous.result?.size ?? 0)

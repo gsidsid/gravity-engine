@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { portWorkers } from './scripts/portWorkers'
+import { portWorkers } from './scripts/portWorkers.ts'
 import { releaseRoads } from './scripts/releaseRoads.ts'
 
 export default defineConfig({
