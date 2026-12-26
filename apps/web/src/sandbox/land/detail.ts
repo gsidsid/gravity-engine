@@ -1,4 +1,5 @@
 import { smooth, triangle, type grid, type LandData } from './field.ts'
+import { cell } from './tile.ts'
 
 export type LandDetail = {
   east: Float64Array
@@ -35,6 +36,67 @@ function samples(source: Float64Array, coords: Float64Array) {
     weights[i] = (x - source[k]) / (source[k + 1] - source[k])
   }
   return { indices, weights }
+}
+
+// The detailed relief is the 8 m contact triangles plus small-scale rock
+// and soil. Differencing their sum at 25 cm resolves the *diagonal* of
+// every parent cell as a crease. Interpolate the surrounding tile's smooth
+// slopes and differentiate just the extra relief. Leave heights untouched.
+function reliefSlopes(
+  east: Float64Array,
+  south: Float64Array,
+  heights: Float32Array,
+  normal: Float32Array,
+  around: (x: number, z: number) => number | undefined,
+) {
+  const n = east.length
+  const west = Math.floor(east[0] / cell) - 1
+  const north = Math.floor(south[0] / cell) - 1
+  const size =
+    Math.max(Math.floor(east[n - 1] / cell) - west, Math.floor(south[n - 1] / cell) - north) + 3
+  // One ring for central differences around the 288 m landing patch.
+  if (size > 40) return heights
+  const field = new Float32Array(size * size * 3)
+  for (let j = 0; j < size; j++) {
+    const z = (north + j) * cell
+    for (let i = 0; i < size; i++) {
+      const x = (west + i) * cell
+      let h = around(x, z)
+      // A landing patch can arrive before the surrounding tiles. Estimate
+      // their anchors from that same patch until the next window arrives.
+      if (h === undefined) {
+        const a = locate(east, x),
+          b = locate(south, z)
+        const u = (x - east[a]) / (east[a + 1] - east[a])
+        const v = (z - south[b]) / (south[b + 1] - south[b])
+        h = triangle(heights, n, a + n * b, u, v, 0, 1)
+      }
+      field[3 * (i + j * size)] = h
+    }
+  }
+  for (let j = 1; j < size - 1; j++)
+    for (let i = 1; i < size - 1; i++) {
+      const k = 3 * (i + j * size)
+      field[k + 1] = (field[k - 3] - field[k + 3]) / (2 * cell)
+      field[k + 2] = (field[k - 3 * size] - field[k + 3 * size]) / (2 * cell)
+    }
+  const residual = new Float32Array(heights.length)
+  for (let j = 0; j < n; j++) {
+    const v = south[j] / cell - north,
+      row = Math.floor(v)
+    for (let i = 0; i < n; i++) {
+      const u = east[i] / cell - west,
+        col = Math.floor(u)
+      const k = i + j * n,
+        at = col + row * size,
+        a = u - col,
+        b = v - row
+      residual[k] = heights[k] - triangle(field, size, at, a, b, 0, 3)
+      normal[3 * k] = triangle(field, size, at, a, b, 1, 3)
+      normal[3 * k + 2] = triangle(field, size, at, a, b, 2, 3)
+    }
+  }
+  return residual
 }
 
 // Blend only the outer 18% of the patch radius. Values in the landing
@@ -117,6 +179,7 @@ export function refine(
         indices[t++] = k + n + 1
       }
     }
+  const relief = nested && around ? reliefSlopes(east, south, heights, normal, around) : heights
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i
@@ -125,11 +188,10 @@ export function refine(
         back = Math.max(0, j - 1),
         front = Math.min(n - 1, j + 1)
       const a =
-        (position[3 * (j * n + left) + 1] - position[3 * (j * n + right) + 1]) /
-        (east[right] - east[left])
+        normal[3 * k] + (relief[j * n + left] - relief[j * n + right]) / (east[right] - east[left])
       const b =
-        (position[3 * (back * n + i) + 1] - position[3 * (front * n + i) + 1]) /
-        (south[front] - south[back])
+        normal[3 * k + 2] +
+        (relief[back * n + i] - relief[front * n + i]) / (south[front] - south[back])
       const s = 1 / Math.sqrt(1 + a * a + b * b)
       normal[3 * k] = a * s
       normal[3 * k + 1] = s

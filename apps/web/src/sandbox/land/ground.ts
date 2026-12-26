@@ -64,7 +64,9 @@ vec4 varied(vec2 uv,vec2 dx,vec2 dy,float k){
   k*=9.;
   float i=floor(k),f=k-i;
   vec4 a=layer(uv+sin(vec2(3.,7.)*i),dx,dy),b=layer(uv+sin(vec2(3.,7.)*(i+1.)),dx,dy);
-  return mix(a,b,smoothstep(.2,.8,f-.35*(a.z-b.z)));
+  // The height bias must vanish at either end. The next pair shares
+  // just one of these samples when k crosses an integer.
+  return mix(a,b,smoothstep(.2,.8,f-1.4*f*(1.-f)*(a.z-b.z)));
 }
 // For level ground, which is seen from far above: copies at the corners of a
 // grid of triangles, each shifted and turned by a number of its own, and the
@@ -87,7 +89,9 @@ void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout
   sum+=weight*t;all+=weight;
 }
 vec4 scattered(vec2 uv,vec2 dx,vec2 dy){
-  vec2 g=vec2(uv.x+uv.y*.57735,uv.y*1.1547)*1.3,c=floor(g),f=g-c;
+  // Split the rhombus on its short diagonal. Both triangles are
+  // equilateral in the ground plane, regardless of slope or zoom.
+  vec2 g=vec2(uv.x-uv.y*.57735,uv.y*1.1547)*1.3,c=floor(g),f=g-c;
   ivec2 n=ivec2(c);
   vec4 sum=vec4(0.);float all=0.;
   bool upper=f.x+f.y>1.;
@@ -124,13 +128,16 @@ Wall wallOf(vec2 f,vec2 fx,vec2 fy,vec2 bend,vec4 broad,vec4 mid,float close){
 
 void main(){
   vec3 p=landPoint;
+  // Derivatives need a complete 2x2 pixel quad, even across the contact
+  // cutout and where only one fragment sees the wall projection.
+  vec3 dx=dFdx(p),dy=dFdy(p);
+  vec2 px=dx.xz,py=dy.xz;
   if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
   vec3 n=normalize(side.xyz);
   float range=length(eye);
   vec3 v=eye/max(.01,range);
   float close=1.-smoothstep(110.,420.,range);
   float near=1.-smoothstep(900.,2800.,range);
-  vec2 px=dFdx(p.xz),py=dFdy(p.xz);
 
   // Level ground is seen from above, walls from the side they face.
   vec4 broad=scattered(p.xz*.00071,px*.00071,py*.00071);
@@ -138,7 +145,7 @@ void main(){
   vec2 q=oblique*p.xz;vec2 qx=oblique*px,qy=oblique*py;
   vec4 mid=scattered(q*.0113+bend*.6,qx*.0113,qy*.0113);
   // Some country is patchy and some is even. One mottling all over reads as a print.
-  mid.zw=.5+(mid.zw-.5)*mix(.35,1.15,smoothstep(.3,.7,broad.w))*mix(1.,.65,smoothstep(1500.,6000.,range));
+  mid.zw=.5+(mid.zw-.5)*mix(.35,1.15,smoothstep(.3,.7,broad.w));
   float wall=smoothstep(.2,.55,1.-n.y);
   vec3 grad=vec3(broad.x-.5,0.,broad.y-.5)*.35;
   vec2 level=((mid.xy*2.-1.)*oblique);
@@ -149,7 +156,7 @@ void main(){
     if(close>0.&&wall<1.){
       // Grain of a few millimetres, as fine as the gear of a ship.
       vec4 grit=scattered(q*.61+fine.zw*.1,qx*.61,qy*.61);
-      level+=(grit.xy*2.-1.)*.8*close;
+      level+=((grit.xy*2.-1.)*oblique)*.8*close;
       fine.zw=mix(fine.zw,grit.zw,.4*close);
     }
   }
@@ -160,10 +167,9 @@ void main(){
   if(wall>0.){
     vec2 turn2=n.xz*n.xz;turn2*=turn2;
     float east=smoothstep(.12,.88,turn2.x/max(1e-6,turn2.x+turn2.y)+.7*(mid.z-.5));
-    float dx=dFdx(p.y),dy=dFdy(p.y);
     Wall a=Wall(vec4(.5),vec4(.5),vec2(0.)),b=a;
-    if(east>.01)a=wallOf(vec2(p.z,p.y),vec2(px.y,dx),vec2(py.y,dy),bend,broad,mid,close);
-    if(east<.99)b=wallOf(vec2(p.x+371.,p.y),vec2(px.x,dx),vec2(py.x,dy),bend,broad,mid,close);
+    if(east>0.)a=wallOf(p.zy,dx.zy,dy.zy,bend,broad,mid,close);
+    if(east<1.)b=wallOf(vec2(p.x+371.,p.y),dx.xy,dy.xy,bend,broad,mid,close);
     crag=mix(b.crag,a.crag,east);
     chip=mix(b.chip,a.chip,east);
     vec2 u=a.steep*east,w=b.steep*(1.-east);
@@ -173,7 +179,10 @@ void main(){
 
   float grade=1.-n.y;
   float crest=side.w;
-  float jitter=(mix(mid.z,chip.z,wall)-.5)+.45*(fine.z-.5)*near;
+  // Filter the grain colour as well as its normal, without moving the
+  // coordinates of the rock joints underneath the camera.
+  fine.zw=mix(vec2(.5),fine.zw,near);
+  float jitter=(mix(mid.z,chip.z,wall)-.5)+.45*(fine.z-.5);
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   float rock=smoothstep(.17,.3,grade+.13*jitter+.16*crest+.09*(dry.w-.45));
@@ -192,6 +201,12 @@ void main(){
   stone*=.86+.28*broad.w;
 
   vec3 gravel=screeTint*(.72+.34*mid.z+.24*fine.z);
+#if defined(FORWARD_DAYLIGHT) && !defined(BADLANDS) && !defined(DESERT)
+  // Granite, slate and scree are specified as linear reflectances.
+  // Bring them into the same space as the authored vegetation and soil.
+  stone=sqrt(max(stone,vec3(0.)));
+  gravel=sqrt(max(gravel,vec3(0.)));
+#endif
   float parched=sat(.5+1.1*(mid.w-.5)+.7*(broad.w-.5)+.6*(.5-biome.x));
   vec3 soil=mix(soilLow,soilHigh,sat(parched+.5*(fine.z-.5)));
   vec3 turf=mix(turfLow,turfHigh,parched*parched*(3.-2.*parched));

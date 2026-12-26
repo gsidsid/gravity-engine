@@ -50,9 +50,8 @@ test('rejects malformed coordinates and incomplete grids', () => {
   )
 })
 
-test('dense surface keeps contact heights and blends only near the shared perimeter', () => {
-  const base = terrain([-200, -1, 3, 200], (x, z) => 2 * x - z)
-  const axis = Float64Array.from({ length: 257 }, (_, i) => {
+function landingAxis() {
+  return Float64Array.from({ length: 257 }, (_, i) => {
     const v = Math.abs(i - 128)
     return (
       Math.sign(i - 128) *
@@ -67,6 +66,11 @@ test('dense surface keeps contact heights and blends only near the shared perime
               : 80 + 4 * (v - 116))
     )
   })
+}
+
+test('dense surface keeps contact heights and blends only near the shared perimeter', () => {
+  const base = terrain([-200, -1, 3, 200], (x, z) => 2 * x - z)
+  const axis = landingAxis()
   const input = terrain(axis, () => 11.25)
   const patch = refine(base, grid(base), {
     east: axis,
@@ -83,6 +87,36 @@ test('dense surface keeps contact heights and blends only near the shared perime
   assert.ok(patch.heights[128 * 257 + 254] > 11.25 && patch.heights[128 * 257 + 254] < 240)
   for (let i = 0; i < patch.heights.length; i += 211)
     assert.equal(patch.position[3 * i + 1], patch.heights[i])
+})
+
+test('lighting crosses the parent diagonal continuously and keeps the fine relief and contact heights', () => {
+  // Triangulated x*z has a slope jump of 0.5 across the diagonal of
+  // every parent cell. The extra wave vanishes on its 8 m anchors.
+  const parent = (x, z) => {
+    const u = x - 8 * Math.floor(x / 8),
+      v = z - 8 * Math.floor(z / 8)
+    return 60 + (x * z - u * v + 8 * Math.max(0, u + v - 8)) / 16
+  }
+  const base = terrain([-200, -1, 3, 200], parent)
+  const local = terrain(landingAxis(), (x, z) => parent(x, z) + Math.sin(Math.PI * x) / 16)
+  for (const around of [parent, () => undefined]) {
+    const patch = refine(
+      base,
+      grid(base),
+      { east: local.axis, south: local.axis, vertices: local.vertices },
+      around,
+    )
+    for (const z of [-4, 4])
+      for (let x = z - 1; x <= z + 1; x += 0.25) {
+        const k = 128 + x * 4 + (128 + z * 4) * 257
+        const [nx, ny, nz] = patch.normal.subarray(3 * k, 3 * k + 3)
+        assert.equal(patch.position[3 * k + 1], local.vertices[k * 4])
+        const fine = (Math.cos(Math.PI * x) * Math.SQRT2) / 8
+        assert.ok(Math.abs(nx / ny + z / 16 + fine) < 1e-5)
+        assert.ok(Math.abs(nz / ny + x / 16) < 1e-5)
+      }
+    assert.ok(patch.normal.every(Number.isFinite))
+  }
 })
 
 test('moving sun casts the ridge into opposite valleys', () => {
