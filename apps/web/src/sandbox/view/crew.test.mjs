@@ -67,6 +67,30 @@ test('the first window seats the plants there and shares a busy tile queue with 
   team.dispose()
 })
 
+test('one delayed band of plant heights leaves all other bands free for the next worker', (t) => {
+  const old = globalThis.Worker, jobs = [], got = []
+  t.after(() => { globalThis.Worker = old })
+  globalThis.Worker = class {
+    postMessage(q) { if (q.kind !== 'retire') jobs.push([this, q]) }
+    terminate() {}
+  }
+  const world = { theme: 'alpine', port: false, seed: 7 }
+  const team = crew(world, r => got.push(r.kind), assert.fail, undefined, true)
+  let slow
+  while (jobs.length) {
+    const [worker, q] = jobs.shift()
+    if (q.kind === 'seat') {
+      if (!slow) { slow = [worker, q]; continue }
+      assert.notEqual(worker, slow[0])
+    }
+    answer(worker, q)
+  }
+  assert.deepEqual(got, ['terrain'])
+  answer(...slow)
+  assert.deepEqual(got, ['terrain', 'seat'])
+  team.dispose()
+})
+
 /** Answers like the landscape worker, in an order of its own. */
 class Hand {
   static all = []

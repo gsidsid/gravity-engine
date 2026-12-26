@@ -26,7 +26,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const size=land?Math.max(3,Math.min(6,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
- const hands:{worker:Worker,busy:number,paints?:boolean}[]=[]
+ const hands:{worker:Worker,busy:number,paints?:boolean,seating?:boolean}[]=[]
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
@@ -58,6 +58,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      let best=-1
      queue.forEach((q,k)=>{
+       // Leave the next band for whichever worker finishes first. One slow
+       // queue of bands would hold up the entire forest.
+       if(h.seating&&q.kind==='seat')return
        if(i&&q.kind==='detail')return
        if(q.kind==='atlas'&&i!==(land?1:0))return
        // The first worker never makes a new tile of ground wait for rock.
@@ -68,6 +71,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const [job]=queue.splice(best,1)
      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
      h.busy++;h.paints=job.kind==='paint'
+     if(job.kind==='seat')h.seating=true
      h.worker.postMessage(job)
    })
  }
@@ -131,6 +135,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
      if(closed)return
      h.busy--
+     if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
      hand()
