@@ -13,8 +13,8 @@ uniform highp sampler2DArray tileColour,tileRelief,tileShare;
 uniform highp sampler2D baseColour,baseRelief,skyMap;
 
 vec3 film(vec3 light){
-  vec3 v=pow(1.-exp(-6.4*light),vec3(1./2.2));
-  return mix(v,v*v*(3.-2.*v),.4);
+  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.8);
 }
 
 // The highest land, in radii. Nothing but cloud stands above it.
@@ -125,8 +125,9 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
     float mist=hazing*.7*exp(-km*.7)*part;
     vec3 stops=thin+mist+vec3(.0005,.0012,.00006)*exp(-abs(km-22.)*.12)*part,loss=exp(-stops);
     vec3 beam=sunAt(km,up);
-    // Light that has been scattered before comes from all sides.
-    vec3 glow=vec3(.007,.0095,.014)*smoothstep(-.16,.35,up);
+    // Light that has been scattered before comes from all sides, most of it
+    // through thick air.
+    vec3 glow=vec3(.007,.0118,.0142)*(1.+2.4*(1.-passes))*smoothstep(-.16,.35,up);
     light+=passes*(1.-loss)/(stops+1e-9)*(thin*(even*beam+glow)+mist*(ahead*beam+glow));
     passes*=loss;
     v+=step;
@@ -150,7 +151,7 @@ vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   float own=mix(sheet,heap,sat(.25+sky.g))+.1*(small-.49)*fine+.1*(tiny-.49)*finer;
   float edge=mix(.2,.1,sky.g);
   // Heaps leave gaps even under a full sky.
-  float gate=mix(.93,mix(.2,.35,sky.g),sky.r);
+  float gate=mix(.93,mix(.29,.39,sky.g),sky.r);
   // A thin sheet lets the land shine through.
   float body=smoothstep(gate-edge,gate+edge+.12,own)*smoothstep(.02,.16,sky.r)*mix(.55,1.,sat(sky.r*sky.r+sky.g*.4));
   // On the way down the clouds become those of the low sky, each in its place.
@@ -273,6 +274,9 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   // From far away the mountains are flatter than a pixel.
   if(h<.55)t=toLand(d,b,c,pixel,sea,met);
   ground=met;
+  // Seen from far away the edges of land and cloud share their pixel with the sky.
+  float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
+  float cover=h<.55?1.:sat((1.-past)*blur);
   float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
   behind=vec3(1.);
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
@@ -280,10 +284,10 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   vec3 light=vec3(0.),passes;
   float end=met?t:far;
   vec3 haze=airlight(d,near,end,b,passes);
-  behind=met?vec3(0.):passes;
+  behind=met?passes*(1.-cover):passes;
   if(met){
     vec3 n;
-    light=groundLight(d,t*d-center,t,pixel,n);
+    light=groundLight(d,t*d-center,t,pixel,n)*cover;
   }
   // The low clouds are drawn on one shell and the high ice on another.
   float deck=2.6/planetKm,kd=deck*(2.+deck),dd=b*b-(c-kd);
@@ -304,7 +308,8 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       float day=smoothstep(-.2,.3,up),lit=sat(up*.86+.14)*smoothstep(-.06,.06,up);
       float thick=1.-pow(1.-sat(cloud.x),1./max(.25,slant));
       // Past the edge of the land the sheet thins out with the height of the ray.
-      if(!met)thick*=sat(1.4-1.4*max(0.,(sqrt(max(0.,1.+c-b*b))-1.)/deck));
+      if(!met)thick*=sat(1.4-1.4*max(0.,(past-1.)/deck));
+      if(h>=.55)thick*=sat((1.+deck-past)*blur);
       vec3 white=(beam*lit*(.68+.3*cloud.x*cloud.y+.55*clamp(shade,-.55,.5)*(1.-smoothstep(1.5,5.,wide*planetKm)))+vec3(.045,.066,.1)*day+vec3(.0005,.0008,.0014))*.29;
       // On the ground below, the shadow lies on the side away from the sun.
       if(met){

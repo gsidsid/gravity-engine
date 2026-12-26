@@ -49,7 +49,7 @@ import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,type Band} from './navigation'
 import {trackside} from './trackside'
-import {dolly,frameAbove,mapLens,type Lens} from './dolly'
+import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
 import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
@@ -186,7 +186,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let covered=false
  const radar=localPlot(chart,deck.plate,deck.palette,ship.scan)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
-    globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
+    globe.alpha=a;globe.beta=b;aimed=true;enter(globe);route.go(4)
  })
  const pin=document.getElementById('bearing')!,drift=document.getElementById('slip')!
  /** Gets the flight deck ready while the ship is seen from outside, a piece in
@@ -213,11 +213,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
- let globe=mapLens(),mapInput=false
+ let globe=mapLens(),mapInput=false,aimed=false
  const surfaceView=()=>sample&&Object.hasOwn(surfaceLens,sample.setup.mission)?sample.setup.mission as keyof typeof surfaceLens:'track'
  const mode=()=>ctrl.view==='entry'||ctrl.view==='hangar'?ctrl.view:
    ctrl.camera!=='track'&&ctrl.camera!=='pilot'?ctrl.camera:
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
+ /** Towards the sun. A world keeps its own hour, open space the season's sun. */
+ const daylight=(horizon:ReturnType<typeof local>,world:{theme:keyof typeof morning}|undefined,light:number)=>world?from(morning[world.theme]).normalize():
+   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
     camera.alpha=lens.alpha;camera.beta=lens.beta
@@ -239,7 +242,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }[view]
    const [alpha,beta,radius,fov,roll]=lens
    exterior={alpha,beta,radius,roll,fov}
-   if(forceFocus)globe=mapLens()
+   if(forceFocus){globe=mapLens();aimed=false}
    mapInput=route.band==='orbit'&&view!=='hangar'&&view!=='entry'
    enter(mapInput?globe:exterior)
    camera.bank=roll
@@ -309,6 +312,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      if(level>1.38){
        active.alpha=camera.alpha
        active.beta=clamp(camera.beta,.025,Math.PI-.025)
+     }
+     if(map&&!aimed){
+       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed)))
+       aimed=true;enter(globe)
      }
      if(mapInput!==map){
        mapInput=map
@@ -490,8 +497,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
-  const sunDir=night?new V(.591,-.273,-.779).normalize():world&&!lab&&!hangar?from(morning[world.theme]).normalize():
-    V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
+  const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light)
   sun.direction.copyFrom(hangar?new V(-.4,-.74,.5):sunDir.negate())
   sun.diffuse.set(1,.856,.664);sun.intensity=hangar?1.8:2.65-.84*light
   rim.diffuse.set(.46,.76,.94);rim.intensity=hangar?.54:.19+.23*light

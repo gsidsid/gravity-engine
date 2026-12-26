@@ -164,11 +164,11 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // Display values as in land/palette.ts, squared to light.
     let iron = iron.clamp(0., 1.).powf(0.6);
     let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
-    let hue = mix([1.02, 1., 0.95], [1.4, 0.92, 0.6], iron);
+    let hue = mix([1.02, 1., 0.95], [1.27, 0.94, 0.68], iron);
     let rock = light(hue.map(|h| h * (0.09 + 0.75 * pale) * 0.78));
-    let dust = mix([1.07, 1., 0.84], [1.46, 0.88, 0.46], iron);
+    let dust = mix([1.07, 1., 0.84], [1.3, 0.92, 0.55], iron);
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
-    let sand = light(mix([0.7, 0.61, 0.46], [0.74, 0.53, 0.34], iron));
+    let sand = light(mix([0.7, 0.61, 0.46], [0.72, 0.56, 0.37], iron));
     // Leaves darken with the warmth and the water of a wood, and needles are
     // the darkest.
     let warm = ease(k, 284., 299.);
