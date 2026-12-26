@@ -3,14 +3,14 @@
 //!
 //! Only processes that could have worked there are switched on. All numbers go
 //! into the definition, so a later rule never moves a stored world.
-use super::{Body, Climate, Gas, Kind, Made, chance};
+use super::{Body, Climate, Gas, Kind, Made, Spin, chance};
 use crate::interest::{Interest, survey};
 use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
     planet::{
-        self, Biome, Definition, Dunes, Faults, History, Impacts, Magma, Nature, Sand, Shape,
-        Systems,
+        self, Biome, Definition, Dunes, Faults, History, Impacts, Lanes, Magma, Nature, Sand,
+        Shape, Stain, Systems,
     },
 };
 use gravity_spatial::Vec3;
@@ -104,6 +104,8 @@ impl Made {
         // Water and thin air rust the dust.
         let iron = match body.kind {
             Kind::Rock if ground_kg_m3 > 0. => 0.85,
+            // The sunlight of the inner system bakes dark ice brown.
+            Kind::Ice if body.mean_k > 90. => 0.3 * (1. - body.albedo),
             Kind::Ice => 0.05,
             // Sulfur from many volcanoes: Io.
             Kind::Rock if hot(body) => 0.3,
@@ -115,6 +117,7 @@ impl Made {
             // The lava of Mercury has little iron, and dust lies on that of
             // Mars.
             dark: match body.kind {
+                _ if frosted(body) => -1.,
                 _ if ground_kg_m3 > 0. => 0.3,
                 Kind::Iron => 0.3,
                 _ => 1.,
@@ -124,7 +127,9 @@ impl Made {
                 () if hot(body) => 0.,
                 () if ground_kg_m3 > 0. => 0.,
                 () if cracked(body) => 0.08,
-                () => 0.3,
+                // Clean ice or rock from below shows best on dark ground.
+                () if body.kind == Kind::Rock => 0.3,
+                () => (0.9 - body.albedo).max(0.2),
             },
             swell: 1.,
             iron,
@@ -138,6 +143,14 @@ impl Made {
             vents: if hot(body) { 0.6 } else { 0. },
             cap: cap(body),
             cut: cut(body),
+            pale: pale(body),
+            splash: if body.kind == Kind::Ice && ground_kg_m3 == 0. {
+                0.8 * (1. - 1.5 * body.albedo).max(0.)
+            } else {
+                0.
+            },
+            stains: self.stains(body),
+            lanes: lanes(body, radius_m),
             // Blobs of soft ice that rose through the crust, 35 km apart.
             dimple_m: if soft(body) { 35e3 * small } else { 0. },
             faults: faults(body, small, iron),
@@ -268,10 +281,17 @@ impl Made {
         };
         // Lava filled the low land of rocky bodies while they were warm. What
         // heat is left tells how much of them.
-        let flood = if body.kind == Kind::Ice || cracked(body) {
+        let flood = if frosted(body) && !soft(body) {
+            // Nitrogen ice has filled the lowest land: Pluto.
+            0.3
+        } else if body.kind == Kind::Ice || cracked(body) {
             0.
         } else {
-            (0.2 + body.activity).min(0.6)
+            if hot(body) {
+                0.3
+            } else {
+                (0.2 + body.activity).min(0.6)
+            }
         };
         let heights = heights(&made)?;
         if let Some(history) = made
@@ -294,6 +314,90 @@ impl Made {
             made.medium = Some(Medium::new(gas(air), None, g, &made.air.layers[0]));
         }
         made.build().map(|planet| planet.definition().clone())
+    }
+
+    /// What came from outside or froze out of thin gas.
+    fn stains(&self, body: &Body) -> [Option<Stain>; 2] {
+        let parent = body
+            .parent
+            .and_then(|id| self.bodies.iter().find(|b| b.id == id));
+        let locked = parent.filter(|_| body.spin == Spin::Locked);
+        // The Sun turns methane into red tar. Frost comes and goes at the poles,
+        // so it only gathers around the equator: Pluto.
+        let belt = (frosted(body) && !soft(body)).then_some(Stain {
+            axis: [0., 0., 1.],
+            edge: 0.2,
+            belt: true,
+            pale: 0.08,
+            iron: 0.55,
+            cover: 0.95,
+            ragged: 0.8,
+        });
+        // Such a planet loses gas, which freezes to the winter poles of its
+        // moon and turns red there: Charon.
+        let poles = parent
+            .filter(|p| frosted(p) && body.air.is_none())
+            .map(|_| Stain {
+                axis: [0., 0., 1.],
+                edge: 0.88,
+                belt: false,
+                pale: 0.22,
+                iron: 0.6,
+                cover: 0.85,
+                ragged: 0.3,
+            });
+        // Far out around a giant, dust from small caught moons falls inwards and
+        // hits the side that flies ahead. Dark ground there gets warm, and its
+        // ice moves to the other side: Iapetus.
+        let ahead = locked
+            .filter(|p| {
+                body.kind == Kind::Ice
+                    && !p.kind.has_ground()
+                    && body.distance_m > 40. * p.radius_m
+                    && body.air.is_none()
+            })
+            .map(|_| Stain {
+                axis: [0., 1., 0.],
+                edge: 0.05,
+                belt: false,
+                pale: 0.03,
+                iron: 0.4,
+                cover: 1.,
+                ragged: 0.6,
+            });
+        // Close to a giant with a strong field, sulfur from its volcanic moon
+        // hits the side that trails: Europa.
+        let behind = locked
+            .filter(|p| {
+                cracked(body)
+                    && !p.kind.has_ground()
+                    && body.distance_m < 15. * p.radius_m
+                    && body.mean_k > 90.
+            })
+            .map(|_| Stain {
+                axis: [0., -1., 0.],
+                edge: 0.1,
+                belt: false,
+                pale: 0.5,
+                iron: 0.5,
+                cover: 0.55,
+                ragged: 1.,
+            });
+        if hot(body) {
+            // Sulfur breaks down where fewer volcanoes cover it: Io.
+            return [1., -1.].map(|z| {
+                Some(Stain {
+                    axis: [0., 0., z],
+                    edge: 0.72,
+                    belt: false,
+                    pale: 0.3,
+                    iron: 0.5,
+                    cover: 0.6,
+                    ragged: 0.8,
+                })
+            });
+        }
+        [belt.or(ahead).or(behind), poles]
     }
 
     /// Air in balance, from zero height up. `level_m` is the height at which the
@@ -363,6 +467,35 @@ fn cracked(body: &Body) -> bool {
     matches!(body.kind, Kind::Ice | Kind::Rock) && body.ice > 0.5 && body.activity > 0.4
 }
 
+/// So cold that nitrogen and methane lie there as frost, under a trace of gas.
+fn frosted(body: &Body) -> bool {
+    body.kind == Kind::Ice && body.climate == Climate::Thin && body.mean_k < 65.
+}
+
+/// How bright the plain ground is. Rock dust is much the same everywhere, ice
+/// goes from fresh snow to old dark dirt.
+fn pale(body: &Body) -> f64 {
+    match body.kind {
+        Kind::Ice => (0.04 + 0.85 * body.albedo).min(0.72),
+        Kind::Iron => 0.4,
+        _ if cracked(body) => 0.7,
+        _ => 0.5,
+    }
+}
+
+/// An ice moon that was warm for a while split, and younger ice rose in long
+/// lanes. Cold ones never did, and hot ones have lost all trace.
+fn lanes(body: &Body, radius_m: f64) -> Option<Lanes> {
+    let split = body.kind == Kind::Ice && (0.25..=0.4).contains(&body.activity);
+    let width_m = 0.085 * radius_m;
+    (split && width_m > 1000.).then(|| Lanes {
+        width_m,
+        groove_m: 0.012 * width_m,
+        ridges: 7.,
+        pale: (pale(body) + 0.22).min(0.9),
+    })
+}
+
 /// So cold that nitrogen lies there as ice, and warm enough inside to move it.
 fn soft(body: &Body) -> bool {
     cracked(body) && body.mean_k < 65.
@@ -422,6 +555,25 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
             line([0.3, 9., 260., 900.], 0.7, crack(0.08)),
             None,
         ],
+        // Far from the Sun the cracks are clean, and lie side by side where the
+        // heat comes out: Enceladus.
+        _ if cracked(body) && body.mean_k < 90. => [
+            line(
+                [1., 0.02 * radius_km, 0.13 * radius_km, radius_km],
+                0.7,
+                Faults {
+                    loose: 0.15,
+                    iron: 0.,
+                    ..crack(0.6)
+                },
+            ),
+            line(
+                [0.4, 0.008 * radius_km, 0.08 * radius_km, 0.6 * radius_km],
+                0.7,
+                crack(0.1),
+            ),
+            None,
+        ],
         // Brown salt wells up through the cracks, between two ridges.
         _ if cracked(body) => [
             line([0.4, 38., 210., 1700.], 1., crack(0.85)),
@@ -435,7 +587,18 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
                 0.3,
                 rift(0.7),
             ),
-            line([0.8, 9., 130., 500.], 0.35, rift(0.2)),
+            // Where it stayed warm longer, cliffs of clean ice stand along the
+            // cracks: Dione.
+            if body.activity > 0.12 {
+                let deep = [1., 0.035 * radius_km, 0.3 * radius_km, 1.1 * radius_km];
+                let clean = Faults {
+                    dark: -0.9,
+                    ..rift(0.2)
+                };
+                line(deep, 0.55, clean)
+            } else {
+                line([0.8, 9., 130., 500.], 0.35, rift(0.2))
+            },
             None,
         ],
         // The whole body shrank as its large core cooled.

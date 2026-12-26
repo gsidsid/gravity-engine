@@ -5,7 +5,8 @@ import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_ro
 import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
-import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {sunOver} from './sun.ts'
+import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
@@ -117,9 +118,10 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
  if(!world)return
  const step_s=prior?craft.time_s-prior.time_s:0
  if(prior&&step_s<.0999)return prior
+ const sun=sunOver(world,craft.time_s)
  const reply=JSON.parse(skin(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
   time_s:craft.time_s,attitude_xyzw:pose.attitude_xyzw,omega_rad_s:pose.omega_rad_s,
-  sun_w_m2:scale(unit(morning[world.theme]),SUNLIGHT),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
+  sun_w_m2:scale(sun,sun[1]>0?SUNLIGHT:0),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
  return {...reply,time_s:craft.time_s} as Skin
 }
@@ -132,7 +134,7 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  if(!world||mag(craft.position_m)>RADIUS+30000)return
  const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
-  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,sunOver(world,time_s)[1])}))).ground}
  return below.ground
 }
 // How far a ship looks for a place to land. The place stays where it is, so

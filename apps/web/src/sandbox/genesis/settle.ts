@@ -66,9 +66,9 @@ export function rivals(at: Site, room: Room): Rival[] {
     if (1 - t * t <= least) continue
     const does = thrives(genome, place) * (room === 'low' && tree ? 0.13 : 1)
     // What saves water grows slowly, and is overgrown where water is plenty.
-    const spare = Math.max(0, place.moist - 0.1 - 1.3 * genome.wet) / 0.11
-    // A thick body full of water is slow as well, and drifting sand buries it.
+    // A thick body full of water is slower still, and drifting sand buries it.
     const slow = Math.min(1, Math.max(genome.swell, 2.5 * genome.thick))
+    const spare = (Math.max(0, place.moist - 0.1 - 1.3 * genome.wet) * (1 + 0.8 * slow)) / 0.11
     // A tree that breathes through its foot is overgrown wherever others can stand.
     const wades = tree && genome.wet > 0.92 ? 0.03 + 0.97 * rise(at.pool ?? -0.5, -0.35, 0) : 1
     // Leaves made for the dark scorch and dry out in the open.

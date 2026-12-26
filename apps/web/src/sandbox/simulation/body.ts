@@ -7,10 +7,12 @@ export type Body = Readonly<{ radius_m: number; mu: number; spin_rad_s: number }
 /** Every older world, and so every older save, stays on a planet like the Earth. */
 export const older: Body = { radius_m: 6_371_000, mu: 3.986004418e14, spin_rad_s: 7.292115e-5 }
 const globeRadius = 1_000_000
-export const globe: Body = {
+export const globe: Body & Readonly<{ tilt_deg: number; year_s: number }> = {
   radius_m: globeRadius,
   mu: 9.81 * globeRadius * globeRadius,
   spin_rad_s: (2 * Math.PI) / 28_800,
+  tilt_deg: 23.44,
+  year_s: 365.25 * 86_400,
 }
 export const bodyOf = (world?: { globe?: true }): Body => (world?.globe ? globe : older)
 
