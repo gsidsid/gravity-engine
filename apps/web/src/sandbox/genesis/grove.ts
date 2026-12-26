@@ -37,6 +37,9 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   const held: Slot[] = Array.from({ length: slots }, () => ({ id: -1, quads: 0, used: 0 }))
   const where = new Map<number, number>()
   const asked = new Map<number, number>()
+  /** Trees that fall or lie: the way, east and south, and the angle. */
+  const leaning = new Map<number, readonly [number, number, number]>()
+  const tip = (slot: number, id: number) => table.set(leaning.get(id) ?? [0, 0, 0], (2 * slots + slot) * 4 + 1)
   let clock = 0
   let shown = ''
   const list = (ids: readonly number[]) => {
@@ -90,10 +93,25 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           where.set(g.id, g.slot)
           for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
           table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
+          tip(g.slot, g.id)
           roots.update(table)
           buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
         })
       }
+    },
+    /** Tips trees over, and stands all others up again. */
+    lean(poses: ReadonlyMap<number, readonly [number, number, number]>) {
+      const ids = new Set([...leaning.keys(), ...poses.keys()])
+      leaning.clear()
+      for (const [id, pose] of poses) leaning.set(id, pose)
+      let moved = false
+      for (const id of ids) {
+        const slot = where.get(id)
+        if (slot === undefined) continue
+        tip(slot, id)
+        moved = true
+      }
+      if (moved) roots.update(table)
     },
     /** Only these are drawn, in this order. */
     show: list,

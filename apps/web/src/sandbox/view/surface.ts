@@ -69,6 +69,7 @@ const mist:Record<Theme,Triple>={
 // The renderer receives one immutable planet description per flight. Terminate
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
+const unbroken:readonly never[]=[]
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
@@ -323,6 +324,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    weather.transport_m=transport(world.theme,time,weather.wind_m_s)
    const active=low&&!!a
    if(land)land.root.setEnabled(active)
+   if(active)land?.fell(sample.felled??unbroken,craft.state.time_s)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
    if(wet&&!ocean)flood(data!)
    if(ocean)ocean.root.setEnabled(wet)
