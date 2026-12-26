@@ -136,7 +136,7 @@ const site = (kelvin, moist, more) => ({ kelvin, moist, rock: 0, slope: 0.1, sha
 
 test('warmth and water decide what can grow', () => {
   const cold = names(rivals(site(282, 0.58), 'tall')),
-    dry = names(rivals(site(303, 0.2), 'low')),
+    dry = names(rivals(site(303, 0.2, { rock: 0.4 }), 'low')),
     wet = names(rivals(site(295, 0.88), 'tall')),
     pool = names(rivals(site(295, 0.88), 'wet'))
   assert.ok(cold.has('spruce') && cold.has('birch') && !cold.has('palm') && !cold.has('column'))
