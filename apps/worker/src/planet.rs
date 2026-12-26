@@ -257,7 +257,7 @@ pub(crate) struct Sensors {
     pub relative_air_m_s: [f64; 3],
 }
 
-pub use stones::{rocks, stones};
+pub use stones::{gravel, rocks, stones};
 
 pub(crate) struct Ground {
     pub height: f64,

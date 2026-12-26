@@ -15,6 +15,7 @@ import { random } from '../land/field'
 import type { Slices } from '../view/slices'
 import { InkPaint, Marking } from '../light/marks'
 import { footprints, vehicles, pavementBounds } from './layout'
+import { wholeDeck } from './weathering'
 
 const ivory = '#d6d2c4',
   ochre = '#dda856',
@@ -481,7 +482,8 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
     normals: number[] = [],
     uv: number[] = [],
     uv2: number[] = [],
-    indices: number[] = []
+    indices: number[] = [],
+    solid: number[] = []
   for (const {
     world: [x, z, w, h],
     atlas: [a, b, l, m],
@@ -498,14 +500,16 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
         uv2.push(u / 28, v / 23)
       }
     }
-    indices.push(id, id + 1, id + 3, id, id + 3, id + 2)
+    const quad = [id, id + 1, id + 3, id, id + 3, id + 2]
+    indices.push(...quad)
+    if (wholeDeck(x + w / 2, z + h / 2, w / 2, h / 2)) solid.push(...quad)
   }
   const mesh = new Mesh('Apron • landing surface', scene)
   mesh.setVerticesData('position', new Float32Array(positions))
   mesh.setVerticesData('normal', new Float32Array(normals))
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setVerticesData('uv2', new Float32Array(uv2))
-  mesh.setIndices(indices)
+  mesh.setIndices(solid)
   mesh.material = surface
   mesh.parent = root
   mesh.isPickable = false
@@ -513,6 +517,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
     out.r = out.g = out.b = 0.56
     out.rough = 0.8
   })
+  mesh.setIndices(indices)
   return () => {
     surface.dispose()
     diffuse.dispose()

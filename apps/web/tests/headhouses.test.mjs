@@ -37,6 +37,7 @@ const { roadside } = await import('../src/sandbox/headhouses/roadside.ts')
 const { pierGates } = await import('../src/sandbox/headhouses/access.ts')
 const { entrances } = await import('../src/sandbox/districts/entrances.ts')
 const { routes } = await import('../src/sandbox/districts/routes.ts')
+const { county, courts, doors, terminal } = await import('../src/sandbox/districts/guides.ts')
 const { portSite } = await import('../src/sandbox/land/field.ts')
 const { initSync, landscape, site_plan } = await import('../src/pkg/gravity.js')
 const { unpack } = await import('../src/sandbox/simulation/survey.ts')
@@ -180,7 +181,8 @@ for(const [theme,mission,count] of ports){
     assert.ok(lines.length>count)
     for(const {a,b,half,endHalf,service} of lines){
       const u=b[0]-a[0],v=b[1]-a[1],length=Math.hypot(u,v)
-      assert.ok(service>=1 && service<=4)
+      // One, two bits for forks, two for the door at the start, one for the county road.
+      assert.ok(Number.isInteger(service) && service>=1 && service<=32)
       const n=Math.ceil(length/3)
       for(let i=0;i<=n;i++){
         const t=i/n,x=a[0]+u*t,z=a[1]+v*t
@@ -204,7 +206,17 @@ for(const [theme,mission,count] of ports){
         if(pixels[k+7]!==0)packed.add(pixels[k+7])
       }
     }
-    assert.deepEqual(packed,new Set(lines.map(s=>s.service)))
+    // Service lanes are positive. The rest are courts and ends of county roads.
+    assert.deepEqual(new Set([...packed].filter(s=>s>0)),new Set(lines.map(s=>s.service)))
+    for(const code of packed)if(code<0){
+      const ends=-16-code
+      assert.ok(Object.values(courts).includes(code) || ends>0&&ends<16&&code===terminal(ends&3,ends>>2),theme+' code '+code)
+    }
+    // Every pier gate that a lane starts at has the marks of a gate.
+    const at=new Set(pierGates(theme).map(({x,z})=>[x,z].join()))
+    const starts=lines.filter(s=>(s.service-1&12)===doors.gate)
+    assert.ok(starts.length>0 && starts.every(s=>at.has(s.a.join())))
+    assert.ok(lines.some(s=>s.service-1&county))
   })
 
   test(theme+' • detail streams in at the gate, shares prototypes and releases all geometry',()=>{
