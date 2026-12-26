@@ -1,0 +1,84 @@
+# Star systems from data
+
+One file of settings makes a whole system: the star, its planets and moons, rings and belts. Write the file by hand, or let a seed write it and then edit it. What you leave out follows from the rest.
+
+```sh
+cargo run --release -p gravity-cosmos --example system -- examples/systems/sol.json
+cargo run --release -p gravity-cosmos --example system -- seed:7 home
+cargo run --release -p gravity-cosmos --example system -- seed:7 home settings > my.json
+```
+
+The first prints our solar system as a table. The second makes a system with a planet for life. The third writes its settings file. `json` in place of `settings` prints every derived value.
+
+## The steps
+
+| Step | Takes | Gives | Where |
+| --- | --- | --- | --- |
+| Star | Mass, age | Stage, class, brightness, size, colour temperature, where water stays liquid, where ice was solid | `factory/star.rs` |
+| Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
+| Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
+| Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
+| World | One `Body` | Ground, rocks, biomes, plants, weather, places worth building on | Next. The home planet has its own, see [one planet with every climate](design/biomes.md) |
+| Field | Belts and rings | Pieces that drift, collide and break | Next. `Made::fields` gives their extent, ice and temperature |
+
+A moon goes through the same steps as a planet, with its planet as host for its tides.
+
+## Kinds and climates
+
+`kind` says what the bulk is: `iron`, `rock`, `ocean`, `ice`, `gas_dwarf`, `ice_giant` or `gas_giant`. `climate` is the state of the surface, and nobody sets it. It follows from place, mass and air:
+
+| Climate | Meaning | Example |
+| --- | --- | --- |
+| `gas` | No ground | Jupiter |
+| `molten` | Seas of rock | Worlds next to their star |
+| `airless` | Craters, dust, black sky | The Moon |
+| `thin` | A trace of air | Mars, Pluto |
+| `greenhouse` | Hot under thick air | Venus |
+| `dry` | Air without open water | |
+| `temperate` | Air and open water | The Earth |
+| `frozen` | Air over frozen water | |
+| `cryogenic` | Cold enough for liquid methane or nitrogen | Titan |
+
+## Set something by hand
+
+Any optional field of `BodySettings` replaces what the rules would choose. A value outside `Limits` is refused with the reason. To keep it, say why in `because`:
+
+```json
+{ "name": "Ember", "mass_earth": 0.02, "orbit": { "distance_km": 5.8e7 }, "kind": "ice",
+  "because": "A comet core that arrived a thousand years ago" }
+```
+
+The exception is then listed in `Body::exceptions`. A changed body never changes its neighbours: each draws from its own stream of the seed.
+
+## Rules in use
+
+- **Star.** Brightness follows mass, and grows 1.4 times over the steady life as that of the Sun did. After it come subgiant, giant, and white dwarf, neutron star or black hole by mass.
+- **Water zone.** From recent Venus to early Mars in Kopparapu and others, [2014](https://arxiv.org/abs/1404.5292).
+- **Air.** Escape speed to the fourth power over the light that strips air, after the cosmic shoreline of Zahnle and Catling, [2017](https://arxiv.org/abs/1702.03386). The two thresholds are fitted to our solar system: Mars and Ganymede lie between them, Titan and Triton above, the Moon and Mercury below.
+- **Warmth.** One layer of infrared depth, fitted to Venus, Mars and Titan. Where there are seas, rain and volcanoes hold carbon dioxide at the level that keeps them liquid, up to 7 bar.
+- **Spin.** The time in which tides stop a body, against the age of the star. An orbit with an eccentricity over 0.1 gives three turns in two orbits, as Mercury.
+- **Heat from below.** What is left from the start by mass and age, plus tides. Io comes out active and the Moon dead.
+
+They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 11 of the 13. Triton and Pluto are about 20% off.
+
+## Scale
+
+Everything is worked out at true size and shrunk last, so light, warmth, air and gravity at the ground stay true. `scale` in the settings holds four numbers:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `bodies` | 1/6.371 | Radii of planets and moons. The Earth gets 1,000 km, the Moon 273 km |
+| `stars` | 1/50 | Radius of the star. With 1/50 the Sun stays wider than Jupiter |
+| `orbits` | 1/100 | Distances from the star |
+| `moons` | 0.75 | Distances of moons and rings, in radii of the planet, are raised to this power |
+
+- A day that is not locked shrinks by the square root of `bodies`: 24 hours become 9.5. The spin then takes the same share off the weight as on the real planet.
+- A year shrinks by `orbits^1.5 / stars`, so an Earth year is 18 days.
+- The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
+
+## Limits of this version
+
+- `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
+- One star. No pairs of stars, no moons of moons, no drawing yet.
+- Dead stars get a border where gravity is 10,000 g instead of their real surface.
+- Tests: `cargo test --release -p gravity-cosmos --test factory`.

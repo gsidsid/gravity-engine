@@ -2,6 +2,8 @@
 //! Keep seeds and accepted definitions on the authority. Expose scoped observations.
 pub mod jump;
 
+/// Star, planets, moons, rings and belts from a few settings.
+pub mod factory;
 mod generation;
 pub use generation::{Address, Definition, Generator, Manifest, Orbit, World};
 mod motion;
