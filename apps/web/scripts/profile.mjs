@@ -1,0 +1,24 @@
+// Prints what fills a CPU profile: node scripts/profile.mjs FILE...
+import { readFileSync } from 'node:fs'
+for (const file of process.argv.slice(2)) {
+  const { nodes, samples, timeDeltas, startTime } = JSON.parse(readFileSync(file))
+  const by = new Map(nodes.map((n) => [n.id, n])), up = new Map()
+  for (const n of nodes) for (const c of n.children ?? []) up.set(c, n.id)
+  const label = (n) => { const f = n.callFrame; return `${f.functionName || '(anonymous)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}` }
+  const own = new Map(), all = new Map(), seconds = []
+  let t = 0
+  const add = (m, k, v) => m.set(k, (m.get(k) ?? 0) + v)
+  samples.forEach((id, i) => {
+    const dt = (timeDeltas[i + 1] ?? 0) / 1000
+    t += timeDeltas[i] / 1000
+    add(own, label(by.get(id)), dt)
+    const seen = new Set()
+    for (let k = id; k; k = up.get(k)) seen.add(label(by.get(k)))
+    for (const s of seen) add(all, s, dt)
+    const bin = (seconds[Math.floor(t / 500)] ??= new Map())
+    for (const s of seen) if (!/^\((root)\)/.test(s)) add(bin, s, dt)
+  })
+  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${Math.round(v)} ${k}`)
+  console.log(`\n== ${file.split('/').pop()}, ${Math.round(t)} ms\n-- own\n${top(own, 35).join('\n')}\n-- with what they call\n${top(all, 110).join('\n')}\n-- each half second`)
+  seconds.forEach((m, i) => console.log(`${i / 2} s: ${top(m, 14).join(' | ')}`))
+}
