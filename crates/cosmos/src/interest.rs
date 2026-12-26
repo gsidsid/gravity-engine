@@ -184,15 +184,15 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
             continue;
         }
         // Beaches flood.
-        let above = |s: &Seen| {
+        let above = |height_m: f64| {
             if wet {
-                ((s.surface.height_m - 4.) / 12.).clamp(0., 1.)
+                ((height_m - 4.) / 12.).clamp(0., 1.)
             } else {
                 1.
             }
         };
-        let worth = |s: &Seen, lean: f64, finds: &[Find]| {
-            above(s)
+        let worth = |s: &Seen, height_m: f64, lean: f64, finds: &[Find]| {
+            above(height_m)
                 * match purpose {
                     Purpose::Spaceport => level(lean, 0.05) * (0.4 + 0.6 * s.up.xy().norm()),
                     Purpose::City => {
@@ -222,7 +222,7 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
             .filter(|s| dry(s))
             .map(|s| {
                 let finds = finds(s.up, s.find);
-                (worth(s, s.lean, &finds), s, finds)
+                (worth(s, s.surface.height_m, s.lean, &finds), s, finds)
             })
             .filter(|c| c.0 > 0.)
             .collect();
@@ -231,7 +231,10 @@ pub fn survey(planet: &Planet, icy: bool, each: usize) -> Result<Vec<Interest>, 
         let mut close = vec![];
         for (_, s, finds) in rough {
             let lean = slope(planet, s.up, 1000., &mut memo)?.max(s.lean);
-            close.push((worth(s, lean, &finds), s, finds));
+            // Seen from afar, a beach takes on some of the height behind it.
+            let own_m = planet.view(s.up, 0., &mut memo)?.height_m;
+            let height_m = own_m.min(s.surface.height_m);
+            close.push((worth(s, height_m, lean, &finds), s, finds));
         }
         close.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut taken: Vec<Vec3> = vec![];
@@ -314,8 +317,8 @@ fn push(
 ) -> Result<(), String> {
     let n = 1 + out.iter().filter(|o| o.data.purpose == purpose).count();
     let name = format!("{purpose:?}").to_lowercase();
-    // A hundredth of a degree is 10 m to 200 m, and easy to read.
-    let round = |v: f64| (v.to_degrees() * 100.).round() / 100.;
+    // A thousandth of a degree is up to 20 m: a city by the water stays dry.
+    let round = |v: f64| (v.to_degrees() * 1000.).round() / 1000.;
     let at = [
         round(s.up.z.clamp(-1., 1.).asin()),
         round(s.up.y.atan2(s.up.x)),
