@@ -37,7 +37,17 @@ cargo fetch --locked
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push, and start `ci.yml` by hand only when there is no pull request. A newer run of a branch stops the older one, and a manual run tests the branch alone, not merged into `main`.
+Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one.
+
+A push to a branch without a pull request starts no checks. Start the short check by hand, and name the branch that yours goes into:
+
+```sh
+gh workflow run branch.yml --ref work/TASK -f base=work/graphics
+```
+
+Leave out `-f` to compare with `main`. The full checks take three machines, so do not start `ci.yml` by hand for a work branch. They run when you open the pull request into `main`.
+
+Never write `[skip ci]` in a commit: GitHub then also skips the checks of the pull request, and it cannot merge. A pull request that conflicts with its target gets no checks either, until you merge the target into your branch and push.
 
 If you point an open pull request at `main` later, push once more or close and reopen it. Only then do the full checks start, and it cannot merge without them.
 

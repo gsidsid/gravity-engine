@@ -1,9 +1,15 @@
 # Pull requests into work branches get a short check of what they change.
 # The full checks in ci.yml run for pull requests into main.
+# A branch without a pull request can start the short check by hand.
 name: Branch check
 on:
   pull_request:
     branches: ["work/**"]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch to compare with
+        default: main
 permissions:
   contents: read
 concurrency:
@@ -20,7 +26,7 @@ jobs:
       CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
-      BASE: origin/${{ github.base_ref }}
+      BASE: origin/${{ github.base_ref || inputs.base }}
     steps:
       - uses: actions/checkout@v7
         with:
