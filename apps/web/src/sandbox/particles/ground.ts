@@ -55,12 +55,21 @@ function bare({ bare: k, tone }: Soil): Ground {
   }
 }
 
+/** What the wind has left on tarmac. No roots hold it, so it flies as easily as
+ * sand and has the colour of the soil. Fine dust travels, so land that is half
+ * bare dusts a port nearly as much as a desert does. */
+function settled({ bare: k, tone }: Soil): Ground {
+  const { dune: open } = beds, much = 1 - (1 - k) ** 2, all = bare({ bare: much, tone })
+  const shade = (i: 0 | 1 | 2) => Math.min(0.9, 1.65 * tone[i])
+  return { ...all, lifts_m_s: open.lifts_m_s, hangs: open.hangs, tone: [shade(0), shade(1), shade(2)] }
+}
+
 /** `sea` is true over open water, `deep` the settled snow in metres. */
 export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0, soil }: { sea?: boolean, deck?: boolean, deep?: number, wet?: number, soil?: Soil }): Ground {
   if (sea) return water
   // A film of water flies as mist, and the soil under it stays put.
   if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
-  const bed = deep > 0.02 ? snow : soil ? bare(soil) : (beds[theme] ?? beds.range)
+  const bed = deep > 0.02 ? snow : soil ? (deck ? settled(soil) : bare(soil)) : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
   const stock = bed === snow ? undefined : deck ? 0.09 : 0.5 + 1.5 * bed.dust
   // Rain binds dust. Snow stays loose.
