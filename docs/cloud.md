@@ -33,7 +33,8 @@ cargo fetch --locked
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
 2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. It also runs the tests of `tools/`, and compiles everything if the root `Cargo.toml` or `Cargo.lock` changed. It does not test `examples/`, databases, the browser, or packages that depend on yours. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
-3. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. The full checks run on `main` afterwards.
+3. Before you merge a branch that joins several parts, run `npm run smoke` in `apps/web`. It flies the sandbox in a browser: into the cockpit and out, a climb and a landing. It fails on any page or shader error. It needs the web app's built engine package and takes about three minutes without a graphics card. `GRAVITY_CHROME` can name a Chromium to use.
+4. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. The full checks run on `main` afterwards.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
