@@ -14,6 +14,7 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
+import {treesNear,type Trees} from './trees.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 
@@ -120,13 +121,16 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
 // How far a ship looks for a place to land. The place stays where it is, so
 // the search is only repeated once the way there has changed.
 const HAVEN_REACH=400
+let trees:Trees|undefined
 let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
 function havenOf(t:Tick):Haven|null|undefined{
  const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
  if(!at)return
  const key=JSON.stringify(world)
  if(nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15){
-  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}))) as Haven|null
+  // Crowns reach some metres out from their stems.
+  const standing=trees&&JSON.stringify(trees.world)===key?treesNear(trees.list,at[0],at[2],HAVEN_REACH+40):new Float32Array()
+  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),standing)) as Haven|null
   const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
   nearest={key,at,slack:Math.max(4,away/16),haven:found}
  }
@@ -134,7 +138,7 @@ function havenOf(t:Tick):Haven|null|undefined{
 }
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
- if(!validWorld(setup)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
+ if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
  const fixed=solve({mission:'station',pod:'freight',fuel:1})
@@ -145,7 +149,7 @@ function make(setup:Setup):Tick {
  if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
-   const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission)
+   const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
    const up=unit([RADIUS,east,-south])
    const survey={...craft.state,position_m:scale(up,RADIUS+3400)}
    const datum=atmosphere(setup,survey,up,0,0).ground_m??0
@@ -463,7 +467,7 @@ function newRoads(setup:Setup){
  paved=key
  return world&&key?{world,numbers:planned_roads(key)}:undefined
 }
-function apply(q:Request):Reply {
+function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)
@@ -473,7 +477,7 @@ function apply(q:Request):Reply {
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...shield!==undefined?{shield}:{}}
+   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...shield!==undefined?{shield}:{}}
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)
@@ -508,6 +512,7 @@ function apply(q:Request):Reply {
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
+ if(q.kind==='trees'){trees=q;nearest=undefined;return}
  try{await ready;self.postMessage(apply(q))}
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
 }

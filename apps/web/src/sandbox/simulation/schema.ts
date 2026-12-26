@@ -4,8 +4,9 @@ import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
-import {approaches,validWorld,worldFor,type Environment} from './worlds.ts'
+import {approaches,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
+import type {Trees} from './trees.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
 export const RADIUS=6_371_000
@@ -39,7 +40,7 @@ export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Tripl
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
 export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
  vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,pod:Pod,fuel:number,shield?:number}
+export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,height?:number,pod:Pod,fuel:number,shield?:number}
 /** Outside of the ship, one entry for each name in `skinNames`. */
 export type Skin={
  time_s:number,stagnation_w_m2:number,recovery_k:number,
@@ -73,6 +74,8 @@ export type Maneuver=NodeSpec&{slew_s?:number|null,course?:Course,evaluation?:Ev
 export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boolean}|
  {kind:'pilot',dt:number,instruments?:Instruments,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
  {kind:'systems',settings?:Switches,stand?:string|null}|
+ /** Has no reply. */
+ {kind:'trees'}&Trees|
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}

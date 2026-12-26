@@ -261,6 +261,9 @@ pub struct Shape {
     pub dunes: Option<Dunes>,
     #[serde(default)]
     pub rivers: Option<Rivers>,
+    /// No liquid fills the lowest land, so basins keep a floor of their own.
+    #[serde(default)]
+    pub drained: bool,
 }
 
 impl Shape {
@@ -309,6 +312,8 @@ pub struct Ground {
 const FOLD: f64 = 0.93;
 /// The same for the spurs between the main valleys.
 const SPUR: f64 = 2.3;
+/// And for the ribs of low hills, which are too small to carry a main crest.
+const RIB: f64 = 5.3;
 /// Sizes of gullies, each half as wide as the one before.
 const OCTAVES: usize = 6;
 /// Reach of one patch of waves, in its own size, squared.
@@ -393,6 +398,8 @@ struct Base {
     line: Grad,
     /// Shorter chains that branch off the main ones.
     spur: Grad,
+    /// The crest lines of low hills.
+    rib: Grad,
     /// What a scarp adds, as a share of the relief, and how much this is a face.
     lift: Grad,
     face: f64,
@@ -436,6 +443,8 @@ fn ramp(v: f64, low: f64, high: f64) -> f64 {
 /// How much a crest stands out, and the width over which it does.
 const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
+/// How far the land falls from the crest of a low hill to its hollows.
+const RIBBED: f64 = 0.22;
 
 impl Land<'_> {
     fn base(&self, field: V) -> Base {
@@ -479,6 +488,11 @@ impl Land<'_> {
             } else {
                 Grad::default()
             },
+            rib: if self.shape.ridged {
+                bent(RIB, 0x6a09_e667)
+            } else {
+                Grad::default()
+            },
             swell: bent(0.41, 0x3c6e_f372)
                 .scale(0.66)
                 .plus(bent(1.9, 0xbb67_ae85).scale(0.27))
@@ -503,9 +517,16 @@ impl Land<'_> {
             let up = chain.soft_floor(0.16);
             return up.times(up.shift(1.0)).scale(0.5).plus(b.lift);
         }
-        let up = chain
+        let chain = chain
             .plus(b.spur.soft_abs(round * SPUR / FOLD).scale(-0.34))
-            .shift(0.05)
+            .shift(0.05);
+        // A hill lower than a mountain has crests of its own size. On high
+        // ground the main crests and their spurs take over.
+        let low = chain.fade(0.3, 0.9).scale(-1.).shift(1.);
+        let hill = chain.fade(0.07, 0.3).times(low);
+        let rib = b.rib.soft_abs(round * RIB / FOLD);
+        let up = chain
+            .plus(hill.times(rib.scale(-RIBBED).shift(0.15 * RIBBED)))
             .soft_floor(0.16);
         // Water and ice steepen a flank towards the top. Without them a summit
         // stays a dome, as on the Moon.
@@ -521,8 +542,10 @@ impl Land<'_> {
                     .scale(0.5),
             )
             .scale(keen);
+        let edge = rib.blade(BLADE * RIB / FOLD).scale(0.12 * keen);
         let up = up
             .plus(up.fade(0.15, 0.5).times(blade))
+            .plus(hill.times(edge))
             .scale(1. / (1. + 1.2 * keen));
         // Squaring the low part keeps valleys wide and lets peaks stand up.
         up.times(up.shift(1.0)).scale(0.5).plus(b.lift)
@@ -703,22 +726,39 @@ impl Land<'_> {
         let deep = 0.24 * worn * up.v.min(0.25) * 4.;
         let keen = 0.9 * (1. - self.shape.wear);
         let round = 0.004 + 0.05 * self.shape.wear;
+        // Low hills show their gullies less from afar, so all but the smallest
+        // are cut deeper there.
+        let keener = 0.1 * (1. - ramp(up.v, 0.3, 0.7));
         let mut share = 1.;
         for octave in 0..octaves {
             let wave = self.wave(octave);
             // Water cuts no gullies narrower than about 32 m into a mountain.
-            let cut = deep * ((wave - 32.) * (1. / 32.)).clamp(0., 1.) * wave * share;
+            let wide = ((wave - 32.) * (1. / 32.)).clamp(0., 1.);
+            let cut = deep * wide * wave * share;
+            // On a low hill the small gullies are as deep as on a mountain. Only
+            // the large ones find too little height. This part lies on slopes
+            // alone, so level ground keeps its height.
+            let more = if ridged {
+                let tall = ((up.v - 0.1) * self.relief_m / (0.65 * wave)).clamp(0., 1.);
+                ((0.24 + keener * ramp(wave, 60., 200.)) * worn * tall * (2. - tall) - deep).max(0.)
+                    * wide
+                    * wave
+                    * share
+            } else {
+                0.
+            };
             let shown = shown(wave, spacing);
-            if cut * shown == 0. {
+            if (cut + more) * shown == 0. {
                 out.height -= 0.4 * cut;
                 share *= 0.9;
                 continue;
             }
             let (mut f, [steep, soft]) = self.furrows(memo, octave, field);
-            let mut cut = cut;
+            let (mut cut, mut more) = (cut, more);
             if ridged {
                 // Hard rock is cut less, but it stands no higher for that.
                 cut *= soft;
+                more *= soft * steep;
                 // Two gullies side by side leave a sharp spur between them
                 // until wear rounds it. The contact mesh cannot draw an edge
                 // sharper than its cells.
@@ -729,8 +769,9 @@ impl Land<'_> {
                 f.v += keen * (sharp - f.v);
             }
             let v = out.level + (f.v - out.level) * steep;
-            out.height += (v * shown - 0.4) * cut;
-            out.slope = add(out.slope, tangent(base.n, mul(f.g, steep * cut * shown)));
+            out.height += (v * shown - 0.4) * cut + (f.v - 0.4) * shown * more;
+            let steepness = steep * cut * shown + more * shown;
+            out.slope = add(out.slope, tangent(base.n, mul(f.g, steepness)));
             out.crest += v * share * shown * 0.5;
             // Small gullies die out on the crests and beds of the larger ones.
             out.level = v;

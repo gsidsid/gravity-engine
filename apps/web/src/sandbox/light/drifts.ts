@@ -67,7 +67,7 @@ void main(){
   if(k<1.&&holdsWide(p))deep=textureLod(wideBed,p/WIDE,0.).a;
   if(k>0.)deep=mix(deep,textureLod(nearBed,p/NEAR,0.).a,k);
   float y=deep-${sinks.toFixed(3)};
-  site=vec3(p.x,y<-.03?-.3:y,p.y);
+  site=vec3(p.x,y,p.y);
   vec4 at=world*vec4(site,1.);
   away=at.xyz-lensAt;
   gl_Position=viewProjection*at;
@@ -94,7 +94,6 @@ float deepAt(vec2 p,float k){
 }
 void main(){
   vec2 q=site.xz;
-  if(site.y<-.06)discard;
   // A finer grid has the word inside its own square.
   for(int i=0;i<${rings - 1};i++){
     vec4 g=places[i];
@@ -105,6 +104,8 @@ void main(){
   float cell_=mix(${sheets.wide.texel.toFixed(3)},${sheets.near.texel.toFixed(4)},step(.5,k));
   float e=max(cell_*.9,px);
   float s=deepAt(q,k);
+  // Each pixel decides where the mesh ends. Its cells would show as steps.
+  if(s<${(sinks - 0.03).toFixed(3)})discard;
   float a=deepAt(q+vec2(e,0.),k),b=deepAt(q-vec2(e,0.),k),c=deepAt(q+vec2(0.,e),k),d=deepAt(q-vec2(0.,e),k);
   vec2 dip=vec2(a-b,c-d)/(2.*e);
   float crust=mix(textureLod(wideBed,q/WIDE,0.).g,textureLod(nearBed,q/NEAR,0.).g,k);

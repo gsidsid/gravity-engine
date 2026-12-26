@@ -32,10 +32,45 @@ pub(crate) struct WorldKey {
     pub seed: u32,
     #[serde(default)]
     pub port: bool,
+    /// Latitude and longitude of the landing site in millionths of a degree.
+    /// Without it the site is where the prime meridian crosses the equator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<[i32; 2]>,
+}
+
+/// Turns the axes of a flight, which has its site at +X, into those of the
+/// planet, so that a flight can go to any place on it.
+#[derive(Clone, Copy)]
+struct Seat {
+    up: Vec3,
+    east: Vec3,
+    north: Vec3,
+}
+
+impl Seat {
+    fn new([lat, lon]: [i32; 2]) -> Result<Self, String> {
+        if lat.abs() > 90_000_000 || lon.abs() > 180_000_000 {
+            return Err("landing site outside the planet".into());
+        }
+        let [(z, r), (s, c)] = [lat, lon].map(|v| (f64::from(v) * 1e-6).to_radians().sin_cos());
+        // At a pole the meridian of the site still tells which way is east.
+        Ok(Self {
+            up: Vec3::new(r * c, r * s, z).normalize(),
+            east: Vec3::new(-s, c, 0.),
+            north: Vec3::new(-z * c, -z * s, r).normalize(),
+        })
+    }
+    fn planet(self, v: Vec3) -> Vec3 {
+        self.up * v.x + self.east * v.y + self.north * v.z
+    }
+    fn flight(self, v: Vec3) -> Vec3 {
+        Vec3::new(v.dot(&self.up), v.dot(&self.east), v.dot(&self.north))
+    }
 }
 
 pub(crate) struct World {
     key: WorldKey,
+    seat: Option<Seat>,
     pub planet: Planet,
     pub land: Option<Patch>,
     pub sea: Option<Sea>,
@@ -81,13 +116,15 @@ impl WorldKey {
             volcanoes: None,
             dunes: None,
             rivers: None,
+            // Too dry or too cold for open water.
+            drained: self.sea_level_m().is_none(),
         })
     }
     /// Mean level of open water, for the worlds that have some.
     fn sea_level_m(self) -> Option<f64> {
         match self.theme {
             Theme::Marsh => Some(120.),
-            Theme::Ocean => Some(12.),
+            Theme::Ocean | Theme::Alpine | Theme::Meadow => Some(12.),
             _ => None,
         }
     }
@@ -148,13 +185,26 @@ impl WorldKey {
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
             }
+            if self.port && self.place.is_some() {
+                return Err("a spaceport has its own place".into());
+            }
+            let seat = self.place.map(Seat::new).transpose()?;
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
             let laid = LAID.take().filter(|(key, _)| *key == self);
             let laid = laid.map(|(_, roads)| roads);
             let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;
             let planet = recipe.build()?;
-            let sea = if let Some(mean_m) = self.sea_level_m() {
+            let land = if self.theme == Theme::Ocean {
+                None
+            } else {
+                Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, HALF as u32)?)
+            };
+            // Away from the coast there is no sea to think of.
+            let sea = self
+                .sea_level_m()
+                .filter(|&mean| land.as_ref().is_none_or(|p| p.height_bounds_m()[0] < mean));
+            let sea = if let Some(mean_m) = sea {
                 let sea = Sea {
                     mean_m,
                     gravity_m_s2: 9.81,
@@ -181,11 +231,13 @@ impl WorldKey {
                         Wave {
                             east,
                             south,
-                            amplitude_m: if self.theme == Theme::Marsh {
-                                amplitude_m * 0.14
-                            } else {
-                                amplitude_m
-                            },
+                            amplitude_m: amplitude_m
+                                * match self.theme {
+                                    Theme::Ocean => 1.,
+                                    Theme::Marsh => 0.14,
+                                    // Sheltered by the land around it.
+                                    _ => 0.3,
+                                },
                             wavelength_m,
                             phase_rad,
                         }
@@ -197,16 +249,12 @@ impl WorldKey {
             } else {
                 None
             };
-            let land = if self.theme == Theme::Ocean {
-                None
-            } else {
-                Some(planet.lattice(Vec3::x(), CELL_M, HALF as u32)?)
-            };
             let result = Rc::new(World {
                 memo: RefCell::default(),
                 nest: RefCell::default(),
                 facilities,
                 key: self,
+                seat,
                 planet,
                 land,
                 sea,
@@ -226,7 +274,10 @@ fn read(input: &str) -> Result<Rc<World>, String> {
         .resolve()
 }
 
-use gravity_environment::planet::{Surface, Weather};
+use gravity_environment::{
+    Air,
+    planet::{Surface, Weather},
+};
 const RELIEF_M: f64 = 0.94;
 const SPACING_M: f64 = 0.25;
 const APRON_M: f64 = 180.;
@@ -274,6 +325,27 @@ fn rotate(v: Vec3, a: f64) -> Vec3 {
 }
 
 impl World {
+    /// A direction or place in the axes of the planet, from those of a flight
+    /// that turn with it.
+    fn on_planet(&self, v: Vec3) -> Vec3 {
+        self.seat.map_or(v, |s| s.planet(v))
+    }
+    fn in_flight(&self, v: Vec3) -> Vec3 {
+        self.seat.map_or(v, |s| s.flight(v))
+    }
+    /// Air and weather at a place in the inertial axes of a flight.
+    pub fn observe(&self, r: Vec3, at_us: i64) -> Result<(Air, Weather), String> {
+        if self.seat.is_none() {
+            return self.planet.observe(r, at_us);
+        }
+        let spin = Vec3::z() * self.planet.definition().spin_rad_s;
+        let turned = spin.z * at_us as f64 * 1e-6;
+        let there = rotate(self.on_planet(rotate(r, -turned)), turned);
+        let (mut air, weather) = self.planet.observe(there, at_us)?;
+        let wind = rotate(air.velocity_m_s - spin.cross(&there), -turned);
+        air.velocity_m_s = spin.cross(&r) + rotate(self.in_flight(wind), turned);
+        Ok((air, weather))
+    }
     pub fn limits(&self) -> Result<(f64, f64, f64), String> {
         let mut peak = 0.0_f64;
         let mut slope = 0.0_f64;
@@ -345,7 +417,7 @@ impl World {
                 return Err("exit from active landing patch below safe handoff altitude".into());
             }
             return Ok(Ground {
-                height: self.planet.surface(unit)?.height_m,
+                height: self.planet.surface(self.on_planet(unit))?.height_m,
                 normal: r.normalize(),
                 offset,
                 water: false,
@@ -362,9 +434,11 @@ impl World {
             speed: 0.,
         };
         if let Some(land) = &self.land {
-            let hit = land.relief(SPACING_M, RELIEF_M)?.contact(local)?;
+            let hit = land
+                .relief(SPACING_M, RELIEF_M)?
+                .contact(self.on_planet(local))?;
             g.height = hit.height_m;
-            g.normal = rotate(hit.normal, rot);
+            g.normal = rotate(self.in_flight(hit.normal), rot);
             // Solid service structures have vertical sides. Classify them
             // separately so a slow collision cannot become a safe landing.
             if self.key.port {
@@ -392,7 +466,7 @@ impl World {
     }
     pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64) -> Result<Sensors, String> {
         let g = self.support(r, seconds)?;
-        let (air, weather) = self.planet.observe(r, (seconds * 1e6).round() as i64)?;
+        let (air, weather) = self.observe(r, (seconds * 1e6).round() as i64)?;
         let deck =
             Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
         Ok(Sensors {
@@ -528,21 +602,40 @@ pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, S
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
+/// Lattice address of the middle of a survey, `at` metres east and south of the
+/// site. It lies on a vertex, inside the landing patch.
+fn middle(at: [f64; 2]) -> Result<[i32; 2], String> {
+    let [x, z] = at.map(|v| v / CELL_M);
+    let fits = |v: f64| v.abs() <= f64::from(HALF) && v == v.trunc();
+    if !fits(x) || !fits(z) {
+        return Err("invalid survey centre".into());
+    }
+    Ok([x as i32, z as i32])
+}
+
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
-/// the site, as f32 in rows `from..to`. Plants and rocks stand on it.
-pub fn seat(input: &str, stride: u32, half: u32, from: u32, to: u32) -> Result<Vec<f32>, String> {
+/// a place `at` metres east and south of the site, as f32 in rows `from..to`. Plants and rocks stand on it.
+pub fn seat(
+    input: &str,
+    stride: u32,
+    half: u32,
+    from: u32,
+    to: u32,
+    at: [f64; 2],
+) -> Result<Vec<f32>, String> {
     if !(1..=16).contains(&stride) || !(1..=320).contains(&half) || from >= to || to > 2 * half + 1
     {
         return Err("invalid ground grid".into());
     }
     let w = read(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let [x, z] = middle(at)?;
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let mut out = Vec::with_capacity((2 * half as usize + 1) * (to - from) as usize);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
-            let s = land.vertex(&mut memo, i * step, j * step, stride);
+            let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
             out.push(s.ok_or("no even lattice")?.height_m as f32);
         }
     }
@@ -647,9 +740,18 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
 }
 
 /// Some rows of the coarse survey, behind the header and axes of all of it.
-fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+fn band(
+    w: &World,
+    land: &Patch,
+    rows: std::ops::Range<usize>,
+    at: [f64; 2],
+) -> Result<Vec<u8>, String> {
+    let [x, z] = middle(at)?;
     let steps = overview();
-    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let axis = |from: i32| -> Vec<_> {
+        let line = steps.iter().map(|&i| f64::from(from + i) * CELL_M);
+        line.collect()
+    };
     let mut samples = Vec::with_capacity(steps.len() * rows.len());
     let mut memo = w.memo.borrow_mut();
     // The widest gap to a neighbour tells what this place can show.
@@ -660,16 +762,17 @@ fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>
     for b in rows {
         for (a, &i) in steps.iter().enumerate() {
             let gap = gap(a).max(gap(b)) as u32;
-            let s = land.vertex(&mut memo, i, steps[b], gap);
+            let s = land.vertex(&mut memo, x + i, z + steps[b], gap);
             samples.push(s.ok_or("no even lattice")?);
         }
     }
-    Ok(encode(w, &axis, &axis, &samples))
+    Ok(encode(w, &axis(x), &axis(z), &samples))
 }
 
 /// Share `part` of `parts` of the coarse survey, so that several workers can
-/// make it together. Together the shares hold what `landscape` sends.
-pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+/// make it together. Together the shares hold what `landscape` sends for a survey
+/// around the site. This one may lie around another place.
+pub fn share(input: &str, part: u32, parts: u32, at: [f64; 2]) -> Result<Vec<u8>, String> {
     if !(1..=64).contains(&parts) || part >= parts {
         return Err("invalid survey share".into());
     }
@@ -677,7 +780,7 @@ pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let rows = overview().len();
     let edge = |k: u32| rows * k as usize / parts as usize;
-    band(&w, land, edge(part)..edge(part + 1))
+    band(&w, land, edge(part)..edge(part + 1), at)
 }
 
 /// Radar overview only. Match the gnomonic landing chart, sampling the
@@ -697,7 +800,7 @@ pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
     for &south in &axis {
         for &east in &axis {
             let ray = Vec3::new(radius, east, -south).normalize();
-            samples.push(w.planet.surface(ray)?);
+            samples.push(w.planet.surface(w.on_planet(ray))?);
         }
     }
     Ok(encode(&w, &axis, &axis, &samples))
@@ -716,7 +819,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            band(&w, land, 0..overview().len())
+            band(&w, land, 0..overview().len(), [0.; 2])
         }
     } else if detail {
         Err("no ground mesh at sea".into())
@@ -773,10 +876,14 @@ pub fn outlook(input: &str) -> Result<String, String> {
     let d = w.planet.definition();
     let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
         .try_normalize(1.)
+        .map(|v| w.on_planet(v))
         .ok_or("invalid outlook position")?;
     let t = (q.time_s * 1e6).round() as i64;
     // The landing chart touches the sphere at +X, with east along +Y.
-    let center_m = |v: [f64; 3]| [v[1], -v[2]].map(|n| n * d.radius_m / v[0].max(1e-3));
+    let center_m = |v: [f64; 3]| {
+        let v = w.in_flight(v.into());
+        [v.y, -v.z].map(|n| n * d.radius_m / v.x.max(1e-3))
+    };
     let storms: Vec<_> = w
         .planet
         .storms(body, q.reach_m, t)?
@@ -807,21 +914,28 @@ pub fn outlook(input: &str) -> Result<String, String> {
 }
 
 /// The nearest level, dry and open ground around a place of the landing chart,
-/// with the altitude to cross to it. `null` if there is none in reach.
+/// with the altitude to cross to it. `null` if there is none in reach. `trees`
+/// holds east, south, crown radius and height of the top for each tree near it.
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn haven(input: &str) -> Result<String, String> {
+pub fn haven(input: &str, trees: &[f32]) -> Result<String, String> {
     if input.len() > 512 {
         return Err("oversize landing request".into());
     }
     let q: haven::Search = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let numbers = [q.offset_m[0], q.offset_m[1], q.altitude_m];
-    if !numbers.iter().all(|v| v.is_finite()) || !(0. ..=2000.).contains(&q.reach_m) {
+    if !numbers.iter().all(|v| v.is_finite())
+        || !(0. ..=2000.).contains(&q.reach_m)
+        || !trees.len().is_multiple_of(4)
+        || !trees.iter().all(|v| v.is_finite())
+    {
         return Err("landing request outside limits".into());
     }
-    let found = q
-        .world
-        .resolve()?
-        .haven(q.offset_m, q.altitude_m, q.reach_m);
+    let found = q.world.resolve()?.haven(
+        q.offset_m,
+        q.altitude_m,
+        q.reach_m,
+        &haven::Trees::new(trees),
+    );
     serde_json::to_string(&found).map_err(|e| e.to_string())
 }
 
@@ -844,7 +958,7 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         [215., 225., 228.],
         [114., 106., 101.],
     ];
-    let water = w.sea.as_ref().map_or(0., |s| s.mean_m);
+    let water = w.key.sea_level_m().unwrap_or(0.);
     let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
     let mut memo = w.memo.borrow_mut();
     let lon: Vec<_> = (0..width)
@@ -855,7 +969,7 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         for &(s, c) in &lon {
             let p = w
                 .planet
-                .view(Vec3::new(r * c, r * s, z), pixel, &mut memo)?;
+                .view(w.on_planet(Vec3::new(r * c, r * s, z)), pixel, &mut memo)?;
             let submerged = p.height_m <= water;
             let mut color = [0.; 3];
             let deep = p.moisture * 0.4 + p.rock * 0.2;
@@ -901,12 +1015,70 @@ mod tests {
     }
 
     #[test]
+    fn a_flight_can_start_anywhere_and_its_survey_can_move() {
+        let key = |place: [i32; 2]| {
+            json!({"theme":"badlands","seed":39,"port":false,"place":place}).to_string()
+        };
+        let r = 6_371_000.;
+        for place in [[-73_090_000, -91_280_000], [12_345_678, 179_999_000]] {
+            let key = key(place);
+            let w = read(&key).unwrap();
+            let [lat, lon] = place.map(|v| (f64::from(v) * 1e-6).to_radians());
+            let up = Vec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+            let there = w.planet.view(up, CELL_M, &mut Memo::default()).unwrap();
+            // The ship stands on that ground, within the finest relief.
+            let ground = w.support(Vec3::x() * (r + 100.), 0.).unwrap();
+            assert!((ground.height - there.height_m).abs() < 1.);
+
+            // Two surveys see the same ground where they overlap.
+            let half = 8;
+            let around = |at| seat(&key, 16, half, 0, 2 * half + 1, at).unwrap();
+            let (here, moved) = (around([0.; 2]), around([512., -256.]));
+            let row = 2 * half as usize + 1;
+            for j in 0..row - 2 {
+                for i in 4..row {
+                    assert_eq!(here[j * row + i], moved[(j + 2) * row + i - 4]);
+                }
+            }
+            assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());
+            assert!(share(&key, 0, 3, [f64::NAN, 0.]).is_err());
+        }
+        assert!(read(&key([90_000_001, 0])).is_err());
+        assert!(read(&key([0, 0]).replace("false", "true")).is_err());
+    }
+
+    #[test]
+    fn no_land_is_a_flat_floor() {
+        for (theme, seed, sea) in [
+            ("ice", 50, false),
+            ("dune", 77, false),
+            ("meadow", 26, true),
+        ] {
+            let key = json!({"theme":theme,"seed":seed,"port":false}).to_string();
+            let w = read(&key).unwrap();
+            let mut floors = 0;
+            for i in 0..600 {
+                let z = 1. - (f64::from(i) + 0.5) / 300.;
+                let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
+                let ring = (1. - z * z).sqrt();
+                let at = Vec3::new(ring * c, ring * s, z);
+                let found = w.planet.view(at, 64., &mut Memo::default()).unwrap();
+                floors += i32::from(found.height_m == 0.);
+            }
+            // Under a sea the bed may be level, on dry land it never is.
+            assert_eq!(floors > 0, sea, "{theme} has {floors}");
+            assert_eq!(w.key.sea_level_m().is_some(), sea);
+        }
+    }
+
+    #[test]
     fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
         let key = json!({"theme":"meadow","seed":7,"port":false});
         let world = WorldKey {
             theme: Theme::Meadow,
             seed: 7,
             port: false,
+            place: None,
         };
         let w = world.resolve().unwrap();
         let r = Vec3::x() * 6_373_000.;

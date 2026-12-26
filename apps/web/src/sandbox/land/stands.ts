@@ -18,7 +18,7 @@ import { gardener, grove, type Near } from '../genesis/grove'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
-import { lawn } from '../genesis/lawn'
+import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
 import { canopyOf, canopyUniforms } from '../light/canopy'
@@ -61,11 +61,16 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
+// Somewhere it is warm enough for a blade of grass.
+function thaws(climate: Float32Array) {
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+  return false
+}
 /** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
  * shared tussocks, to compare pictures and frame times. */
-export function lawned(scene: Scene, theme: LandData['theme']) {
+export function lawned(scene: Scene, climate: Float32Array) {
   const ask = new URLSearchParams(location.search)
-  return !!pipelineOf(scene) && theme !== 'ice' && !ask.has('shared') && ask.get('lawn') !== 'old'
+  return !!pipelineOf(scene) && thaws(climate) && !ask.has('shared') && ask.get('lawn') !== 'old'
 }
 export function* stands(
   root: TransformNode,
@@ -176,12 +181,13 @@ export function* stands(
   let elevation = heights(new Float32Array(1), 1)
   const terrain = drawn ?? heights(new Float32Array(1), 1)
   const bounds = new Vector4()
+  const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const materials: ShaderMaterial[] = []
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
-    lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent, terrain, patches)
+    lawned(scene, climate)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
@@ -225,7 +231,7 @@ export function* stands(
     if (own) painted = { mesh, mat }
     if (airy) windy.push(mat)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
-    mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
+    mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
     mat
       .setFloat('layer', index === 7 || index === 8 ? 3 : index)
       .setTexture('atlas', atlas)
@@ -333,7 +339,7 @@ export function* stands(
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
-    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
+    mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
@@ -535,6 +541,7 @@ export function* stands(
   }
   return {
     materials,
+    patches,
     turf,
     cover,
     shadows,
@@ -577,7 +584,7 @@ export function* stands(
     *shading(x: number, y: number, z: number) {
       light.set(x, y, z)
       lightDirty = true
-      yield* castingCrowns(patches, shade, size, x, y, z)
+      yield* castingCrowns(patches, shade, size, x, y, z, data.at)
       yield
       cover.update(shade)
     },

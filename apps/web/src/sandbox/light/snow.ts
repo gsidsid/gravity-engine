@@ -243,7 +243,7 @@ float housed(ivec2 t,vec2 at){
     under+=smoothstep(.8,2.4,H(t+ivec2(round(r*vec2(cos(a),sin(a))))));
   }
   // What blows in ends in tongues and not in a line.
-  return smoothstep(.56,.86,under/32.+.5*(smoothed(at*.19+3.)-.5)+.3*(smoothed(at*.83)-.5));
+  return smoothstep(.56,.86,under/32.+.9*(smoothed(at*.11+3.)-.5)+.45*(smoothed(at*.43)-.5)+.2*(smoothed(at*1.7)-.5));
 }
 void main(){
   mask=textureSize(heights,0)-1;
