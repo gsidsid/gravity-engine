@@ -1,21 +1,145 @@
+import { settlementGLSL, terrainReceiver } from '../settlementLight/shadow.ts'
 // Nearest surveyed centreline. Look up only the sections sharing this
 // cell and preserve signed offsets through all terrain LOD transitions.
 export const routeMapName = 'Surveyed road sections'
 export const streets = `
+// The same surveyed pavement for the land shader and the fallback mesh.
+// Lane markings and light pockets stay in metres for both sizes of stand.
+float rimInk(float d,float width,float aa){
+  return (1.-smoothstep(width-aa,width+aa,abs(d)))*min(1.,1.45*width/aa);
+}
+float apronDistance(vec2 q,float r){
+  vec2 a=abs(q);
+  // The safety cylinder fits entirely inside the chamfered apron.
+  return max(max(a.x,a.y),.70710678*(a.x+a.y))-r;
+}
+float paintGrain(vec2 xy){
+  vec2 f=fract(xy),g=f*f*(3.-2.*f);
+  vec3 a=fract(floor(xy).xyx*vec3(.1031,.1030,.0973));
+  vec3 b=fract((floor(xy).xyx+vec3(1,0,1))*vec3(.1031,.1030,.0973));
+  vec3 c=fract((floor(xy).xyx+vec3(0,1,0))*vec3(.1031,.1030,.0973));
+  vec3 d=fract((floor(xy).xyx+1.)*vec3(.1031,.1030,.0973));
+  vec4 h=fract(vec4(dot(a,a.yzx+31.13),dot(b,b.yzx+31.13),dot(c,c.yzx+31.13),dot(d,d.yzx+31.13)));
+  return mix(mix(h.x,h.y,g.x),mix(h.z,h.w,g.x),g.y);
+}
+vec3 districtPad(vec3 paint,vec2 q,float radius,vec3 signalColor,vec2 gravel,float aa,out vec3 lamps){
+  vec2 p=abs(q);
+  float r=length(q);
+  float edge=apronDistance(q,radius);
+  float shoulder=max(abs(q.x-5.71)-2.52,abs(q.y-radius-1.204)-1.997);
+  float deck=1.-smoothstep(-.03-aa,.03+aa,edge);
+  float extent=max(p.x,p.y), lateral=min(p.x,p.y);
+  float bed=paintGrain(q*.137+.004);
+  float mottle=paintGrain(q*1.731+.298);
+  float fine=aa<.116?paintGrain(q*8.46+mottle*.48):.5;
+  float grain=aa<.019?paintGrain(q*74.63):.5;
+  float erosion=clamp(.317*bed+.326*mottle+.262*fine+.267*grain,0.,1.);
+  float dirt=clamp(.638*gravel.x+.301*gravel.y+.271*erosion,0.,1.);
+  // Running around the wheel line, the gang drain leaves a full-width
+  // interruption at the road end. No cylindrical hazard band.
+  float lane=smoothstep(.566*radius-aa,.566*radius+aa,q.y);
+  float gate=lane*(1.-smoothstep(2.39-aa,2.48+aa,p.x));
+  float cut=1.-gate;
+  float throat=edge+2.365;
+  float lip=rimInk(throat,.119,aa)*cut;
+  float foot=extent*.4142136<lateral?abs(p.x-p.y)*.707107:lateral;
+  float slots=1.-smoothstep(.023,.068,aa);
+  float grate=(.78-.364*slots*rimInk((fract(foot*12.)-.5)/12.,.015,aa))*lip;
+  float bedEdge=rimInk(abs(throat)-.157,.035,aa)*cut;
+  float offset=radius*.231;
+  vec2 socket=vec2(lateral-offset,extent-radius+1.617);
+  float casing=max(abs(socket.x)-1.419,abs(socket.y)-.382);
+  float guard=1.-smoothstep(-aa,aa,casing);
+  float id=atan(abs(q.x)+.001,q.y);
+  float falloff=1.-smoothstep(.49*radius,.859*radius,r);
+  float soot=exp(-r*r/(64.+21.*mottle))*(.49+.37*dirt);
+  soot+=.271*falloff*exp(-abs(7.2-r)*.44)*(.63+.32*sin(id*12.+erosion*2.));
+  vec3 bedColor=mix(vec3(.293,.296,.291),paint,.42);
+  vec3 apron=bedColor*(.847+.207*bed+.19*erosion+.226*grain-.141*dirt);
+  float inside=apronDistance(q, radius*.641);
+  apron=mix(apron*.81,apron*1.176,smoothstep(-.281,.11,inside));
+  apron*=1.-.616*soot-.13*rimInk(inside-.127,.024,aa);
+  apron*=1.-.227*rimInk(edge+.68,.027,aa);
+  apron=apron*(1.-grate)+bedEdge*vec3(.117,.116,.103);
+  // Brackets are gear-clearance witnesses. The lead-in is a single
+  // broken keel line terminating in a pair of opposing capture bars.
+  float track=rimInk(q.x,.084,aa)*rimInk(q.y,.481*radius,aa);
+  track*=rimInk(fract((q.y+1.3)/2.6)-.5,.36,aa/2.6);
+  float nose=0.;
+  for(int i=0;i<2;i++){
+    float y=q.y+radius*(.341+.101*float(i))-.601*p.x;
+    nose=max(nose,rimInk(y,.195,aa)*smoothstep(-aa,aa,.144*radius-p.x));
+  }
+  vec2 d=p-vec2(radius*.341,radius*.439);
+  float load=max(max(d.x,d.y),.707107*(d.x+d.y+1.826));
+  float brackets=rimInk(load,.168,aa)*smoothstep(-4.28-aa,-4.28+aa,min(d.x,d.y));
+  float centre=rimInk(p.x-1.48,.152,aa)*rimInk(p.y,1.14,aa);
+  float entry=rimInk(p.x-2.07,.096,aa)*lane;
+  float stop=rimInk(q.y-radius*.614,.131,aa)*rimInk(q.x,2.17,aa);
+  float crossing=rimInk(fract((q.y-radius+.118)*1.565)-.5,.18,aa*1.565)
+     *rimInk(p.x-1.819,.204,aa)*lane;
+  float tangent=rimInk(edge+3.09,.104,aa)*cut;
+  float keep=1.-smoothstep(.41*radius-aa,.41*radius+aa,lateral);
+  float stripe=rimInk(edge+1.19,.336,aa)*keep*cut;
+  float hazard=rimInk((fract((foot-.52*edge)*.76)-.5)/.76,.303,aa);
+  float arcs=rimInk(r-radius*.558,.114,aa)*smoothstep(1.38-aa,1.38+aa,min(p.x,p.y));
+  float line=max(max(track,centre),max(nose,brackets));
+  float white=max(line,max(arcs,max(entry,stop)));
+  float colour=max(crossing,max(tangent,stripe*hazard));
+  float printed=.913-.22*erosion-.593*smoothstep(.748,.916,erosion);
+  float edgeGloss=1.-.183*soot;
+  apron=mix(apron,signalColor,printed*colour);
+  apron=mix(apron,vec3(.921,.922,.851),white*printed*edgeGloss);
+  float mask=1.-smoothstep(.025,.246,aa);
+  apron=mix(apron,vec3(.114,.129,.136),guard*(1.-.337*fine));
+  apron*=1.-.25*exp(-max(casing,0.)*5.);
+  float skid=exp(-pow(abs(p.x-1.307),2.)*7.)*smoothstep(.12*radius,.71*radius,q.y);
+  apron*=1.-skid*(.018+.083*dirt)*(.39+.61*mottle);
+  vec3 under=mix(vec3(.306,.319,.319),vec3(.389,.394,.376),dirt);
+  float comp=max(abs(q.x-5.71)-1.95,abs(q.y-radius-1.648)-.978);
+  float island=1.-smoothstep(-aa,.1+aa,shoulder);
+  under*=1.-.652*island*exp(-2.61*max(0.,comp));
+  float walk=rimInk(p.x-2.07,.096,aa)*lane;
+  under=mix(under,signalColor,walk*(1.-smoothstep(.191,1.5,edge)));
+  float source=rimInk(socket.x,1.022,aa)*rimInk(socket.y,.126,aa);
+  float beam=exp(-3.344*dot(vec2(max(abs(socket.x)-1.151,0.),socket.y),vec2(max(abs(socket.x)-1.151,0.),socket.y)));
+  lamps=vec3(.543,1.12,1.36)*(source*(1.-.77*mask)*1.78+beam*.124);
+  lamps+=vec3(1.18,.66,.28)*rimInk(r-radius*.534,.069,aa)*rimInk(p.x-3.2,1.31,aa);
+  return mix(under,apron,deck);
+}
+
 #if defined(STREETS) && defined(WEBGL2)
 uniform highp sampler2D guideways;
 vec4 routeRecord(int i){
   return texelFetch(guideways,ivec2(i%256,i/256),0);
 }
+${settlementGLSL}
 vec4 roadAt(vec2 p){
   ivec2 cell=ivec2(floor(p/80.+128.));
   vec4 result=vec4(99999.,0.,0.,0.);
-  if(any(lessThan(cell,ivec2(0)))||any(greaterThanEqual(cell,ivec2(256))))return result;
-  ivec2 head=ivec2(texelFetch(guideways,cell,0).rg);
+  ivec2 head=ivec2(0);
+  if(all(greaterThanEqual(cell,ivec2(0)))&&all(lessThan(cell,ivec2(256))))
+    head=ivec2(texelFetch(guideways,cell,0).rg);
   for(int i=0;i<head.y;i++){
      int k=head.x+i*2;
      vec4 line=routeRecord(k);
      vec3 attr=routeRecord(k+1).xyz;
+     if(attr.z<0.){
+       vec2 q=p-line.xy;
+       vec2 route=line.zw-line.xy;
+       float reach=length(route);
+       vec2 axis=reach>.001?route/reach:vec2(0.,1.);
+       vec2 pLocal=vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis));
+       float curb=max(abs(pLocal.x-5.71)-2.52,abs(pLocal.y-attr.x-1.204)-1.997);
+       float gap=min(apronDistance(pLocal,attr.x),reach>.001?curb:9999.);
+       if(gap<result.x)result=vec4(gap,pLocal.x,attr.z,pLocal.y);
+       if(gap>0.&&reach>attr.x+3.){
+         float along=clamp(dot(axis,q),attr.x+2.78,reach);
+         float edge=length(q-along*axis)-2.78;
+         if(edge<result.x)result=vec4(edge,along-attr.x,-2.78,dot(q,vec2(-axis.y,axis.x)));
+       }
+       continue;
+     }
      vec2 delta=line.zw-line.xy;
      float len=length(delta);
      vec2 axis=delta/len;
@@ -32,6 +156,31 @@ float marking(float x,float r,float aa){
 }
 vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,float sky,float daylight,float seconds){
   if(coverage<.001)return surface;
+  if(road.z<0.&&road.z> -3.){
+    float lateral=abs(road.w);
+    float strip=marking(lateral-2.07,.114,aa);
+    float bead=marking(road.x+.26,.096,aa);
+    float stepOff=marking(road.y-5.96,1.45,aa)*marking(fract(lateral*1.14)-.5,.209,aa)*step(lateral,1.95);
+    float herring=marking(fract((road.y+.58*lateral)*.317)-.5,.058,aa)*step(2.19,lateral);
+    float link=marking(fract(road.y*.25)-.5,.038,aa)*bead;
+    vec3 base=vec3(.321,.337,.34)*(.839+.37*gravel.x);
+    base=mix(base,vec3(.947,.717,.484),(.89-.41*gravel.y)*max(max(stepOff,strip),herring));
+    vec3 fill=base*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet);
+    return mix(surface,fill+link*vec3(1.42,1.77,2.1),coverage*(1.-smoothstep(-aa,.747+aa,road.x)));
+  }
+  if(road.z<0.){
+    vec3 lamps;
+    vec3 signalColor=vec3(.943,.611,.209);
+#ifdef GLACIAL
+    signalColor=vec3(.919,.384,.162);
+#elif defined(BADLANDS)
+    signalColor=vec3(.82,.303,.132);
+#endif
+    vec3 pad=districtPad(vec3(.263,.283,.312),road.yw,-road.z,signalColor,gravel,aa,lamps);
+    float skirt=smoothstep(-aa,1.133+aa,road.x+.783*(gravel.r-.51)+.32*(gravel.g-.5));
+    vec3 pavement=pad*(vec3(.478,.523,.574)*sky+vec3(1.141,.958,.788)*daylight)*(1.-.266*wet);
+    return mix(surface,pavement+lamps,coverage*(1.-skirt));
+  }
   float edge=road.x,u=abs(road.w),s=road.y;
   float seal=1.-smoothstep(-aa,aa,edge);
   // The road survey carries the paved half-width. Wider dual roads have
@@ -106,5 +255,6 @@ vec3 pave(vec3 surface,vec4 road,float coverage,float aa,vec2 gravel,float wet,f
   color=mix(color,surface,.094+mulch);
   return mix(surface,color,coverage);
 }
+${terrainReceiver}
 #endif
 `

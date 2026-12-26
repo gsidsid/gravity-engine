@@ -8,6 +8,11 @@ Earth, night lights and clouds in these scenes use the NASA imagery credited bel
 
 Cockpit and thruster effects generated with OpenAI Sound, edited and mixed for Gravity Engine.
 
+The spaceports and their procedural architecture are original project models.
+The atmospheric, airframe, contact and spaceport effects in audio/field/ were
+generated with OpenAI Sound for Gravity Engine. Six source reels were edited
+into loops and one-shots for the simulator. See audio/field/credits.txt.
+
 Earth surface and cloud textures
 NASA Goddard Space Flight Center. Blue Marble, 2002.
 Imagery by Reto Stöckli. Enhancements by Robert Simmon.

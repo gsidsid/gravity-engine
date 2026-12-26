@@ -29,11 +29,17 @@ fn main() {
         let compiled = start.elapsed();
         let air = air(0.5);
         let read = |d: Vec3| {
-            hull.read([&air; 3], d * 700., Vec3::x() * 0.1, Vec3::zeros(), None)
-                .unwrap()
-                .load
-                .force_n
-                .x
+            hull.read(
+                [&air; 3],
+                d * 700.,
+                Vec3::x() * 0.1,
+                Vec3::zeros(),
+                Default::default(),
+            )
+            .unwrap()
+            .load
+            .force_n
+            .x
         };
         let start = Instant::now();
         let mut sum = read(Vec3::new(0.8, 0.36, 0.48));

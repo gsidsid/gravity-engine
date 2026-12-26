@@ -2,6 +2,7 @@
 //! heat and changing actuator orientation together. During interaction RK4
 //! only integrates the material state and time averages of applied loads.
 //! Rapier owns the entire rigid state in that regime.
+use crate::hull::Condition;
 use crate::{
     CellState, Control, Failure, Flux, Model,
     control::{Actuators, Effort, Orientation, gimbal_at},
@@ -118,7 +119,11 @@ impl Aero {
         if center.density_kg_m3 > 0.
             && let Some(hull) = &cfg.skin
         {
-            let x = hull.sample(air, motion, q, omega, cfg.dry_center.coords)?;
+            let now = Condition {
+                loss: None,
+                turns_rad: &flaps_rad[model.craft.wings.len()..],
+            };
+            let x = hull.sample(air, motion, q, omega, cfg.dry_center.coords, now)?;
             out.pressure = out.pressure.max(x.dynamic_pressure_pa);
             out.load.force_n += x.load.force_n;
             out.load.torque_nm += x.load.torque_nm;

@@ -314,12 +314,14 @@ impl Simulation {
             .wings
             .iter()
             .map(|w| w.flap.map_or(0., |f| f.limit_rad))
-            .chain(std::iter::repeat(0.));
+            .map(|limit| [-limit, limit])
+            .chain(m.craft.hinges().map(|h| h.travel_rad))
+            .chain(std::iter::repeat([0.; 2]));
         if s.actuators
             .flaps_rad
             .iter()
             .zip(limits)
-            .any(|(a, limit)| !(0.0..=limit).contains(&a.abs()))
+            .any(|(a, [low, high])| !(low..=high).contains(a))
         {
             return Err("flap outside its travel".into());
         }
@@ -476,6 +478,11 @@ impl Simulation {
                     stall: w.stall,
                 })
                 .collect(),
+            hinges_rad: s.actuators.flaps_rad[self.model.craft.wings.len()..]
+                .iter()
+                .zip(self.model.craft.hinges())
+                .map(|(a, _)| *a)
+                .collect(),
             mass_kg: b.mass_kg,
             fuel_mg: v.fuel_mg(),
             usable_fuel_kg: (v.mass_kg() - v.dry_kg).max(0.),
@@ -611,6 +618,13 @@ impl Simulation {
                         && left > 0.
                     {
                         dt = dt.min((left * 1e6 / f.rate_rad_s).ceil() as i64);
+                    }
+                }
+                let angles = &a.flaps_rad[m.craft.wings.len()..];
+                for (h, from) in m.craft.hinges().zip(angles) {
+                    let left = (h.target(input.stick) - from).abs();
+                    if left > 0. {
+                        dt = dt.min((left * 1e6 / h.rate_rad_s).ceil() as i64);
                     }
                 }
             }

@@ -157,6 +157,9 @@ pub struct Telemetry {
     /// One entry for each wing, in authored order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wings: Vec<WingState>,
+    /// Angle of each hinged member, by ascending member ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hinges_rad: Vec<f64>,
     pub mass_kg: f64,
     pub fuel_mg: u64,
     /// Physical propellant after the fractional ledger debit.
