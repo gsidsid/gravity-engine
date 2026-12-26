@@ -10,11 +10,13 @@
  * bits: with 32, a view of 100,000 plants would hold a pair of twins. */
 export type Key = readonly [number, number]
 
-function stir(h: number) {
+/** Mixes the bits of a number. Signed, which costs less in a loop. */
+function mingle(h: number) {
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
-  return (h ^ (h >>> 16)) >>> 0
+  return h ^ (h >>> 16)
 }
+const stir = (h: number) => mingle(h) >>> 0
 export function child([a, b]: Key, n: number): Key {
   const p = stir(a ^ Math.imul(n | 0, 0x9e3779b1) ^ 0x243f6a88)
   const q = stir((b + Math.imul(p, 0x27d4eb2f)) ^ 0x85a308d3)
@@ -146,36 +148,59 @@ export function heading(key: Key, n: number): P {
   return [r * cos(a), y, r * sin(a)]
 }
 
-function corner(a: number, b: number, i: number, j: number, k: number, x: number, y: number, z: number) {
-  const h = stir(
-    a ^ Math.imul(i, 0x9e3779b1) ^ Math.imul(stir(b ^ Math.imul(j, 0x85ebca77)) ^ Math.imul(k, 0xc2b2ae3d), 0x27d4eb2f),
-  )
-  // Gradients towards the edges of a cube, as in improved Perlin noise.
-  const g = h & 15,
-    u = g < 8 ? x : y,
-    v = g < 4 ? y : g === 12 || g === 14 ? x : z
-  return (g & 1 ? -u : u) + (g & 2 ? -v : v)
+// Gradients towards the edges of a cube, as in improved Perlin noise: for each
+// of the 16, which two of x, y and z count, and their signs. Tables, because a
+// processor can't guess branches on a hash.
+const firstOf = Int32Array.from({ length: 16 }, (_, g) => (g < 8 ? 0 : 1))
+const nextOf = Int32Array.from({ length: 16 }, (_, g) => (g < 4 ? 1 : g === 12 || g === 14 ? 0 : 2))
+const firstSign = Float64Array.from({ length: 16 }, (_, g) => (g & 1 ? -1 : 1))
+const nextSign = Float64Array.from({ length: 16 }, (_, g) => (g & 2 ? -1 : 1))
+const from = new Float64Array(3)
+function slope(h: number, x: number, y: number, z: number) {
+  const g = mingle(h) & 15
+  from[0] = x
+  from[1] = y
+  from[2] = z
+  return firstSign[g] * from[firstOf[g]] + nextSign[g] * from[nextOf[g]]
 }
 /** Smooth noise in space, about -1 to 1. Its lattice is hashed and not
- * stored, so it never comes round again. */
+ * stored, so it never comes round again. Most of the time of everything that
+ * grows is spent here, so what the eight corners share is worked out once. */
 export function noise(key: Key, x: number, y: number, z: number) {
   const i = Math.floor(x),
     j = Math.floor(y),
     k = Math.floor(z)
   const u = x - i,
     v = y - j,
-    w = z - k
-  const [a, b] = key
+    w = z - k,
+    u1 = u - 1,
+    v1 = v - 1,
+    w1 = w - 1
   const f = u * u * u * (u * (u * 6 - 15) + 10),
     g = v * v * v * (v * (v * 6 - 15) + 10),
     h = w * w * w * (w * (w * 6 - 15) + 10)
-  const edge = (dj: number, dk: number) =>
-    mix(
-      corner(a, b, i, j + dj, k + dk, u, v - dj, w - dk),
-      corner(a, b, i + 1, j + dj, k + dk, u - 1, v - dj, w - dk),
-      f,
-    )
-  return mix(mix(edge(0, 0), edge(1, 0), g), mix(edge(0, 1), edge(1, 1), g), h)
+  const b = key[1],
+    i0 = key[0] ^ Math.imul(i, 0x9e3779b1),
+    i1 = key[0] ^ Math.imul(i + 1, 0x9e3779b1),
+    j0 = mingle(b ^ Math.imul(j, 0x85ebca77)),
+    j1 = mingle(b ^ Math.imul(j + 1, 0x85ebca77)),
+    k0 = Math.imul(k, 0xc2b2ae3d),
+    k1 = Math.imul(k + 1, 0xc2b2ae3d)
+  const c00 = Math.imul(j0 ^ k0, 0x27d4eb2f),
+    c10 = Math.imul(j1 ^ k0, 0x27d4eb2f),
+    c01 = Math.imul(j0 ^ k1, 0x27d4eb2f),
+    c11 = Math.imul(j1 ^ k1, 0x27d4eb2f)
+  const a00 = slope(i0 ^ c00, u, v, w),
+    a10 = slope(i0 ^ c10, u, v1, w),
+    a01 = slope(i0 ^ c01, u, v, w1),
+    a11 = slope(i0 ^ c11, u, v1, w1)
+  const e00 = a00 + (slope(i1 ^ c00, u1, v, w) - a00) * f,
+    e10 = a10 + (slope(i1 ^ c10, u1, v1, w) - a10) * f,
+    e01 = a01 + (slope(i1 ^ c01, u1, v, w1) - a01) * f,
+    e11 = a11 + (slope(i1 ^ c11, u1, v1, w1) - a11) * f
+  const near = e00 + (e10 - e00) * g,
+    far = e01 + (e11 - e01) * g
+  return near + (far - near) * h
 }
 /** Sum of octaves. Each is turned and shifted, so their lattices never line up. */
 export function fractal(key: Key, x: number, y: number, z: number, octaves: number, gain = 0.5) {
