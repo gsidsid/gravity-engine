@@ -1,4 +1,4 @@
-# How long a launch to a port takes, main against the earlier start.
+# What each part of the scenery waits for on a first and a second visit.
 name: Tour
 on:
   push:
@@ -16,8 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: main, ref: main }
-          - { name: sooner, ref: work/port-sooner }
+          - { name: watch, ref: work/port-watch }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -72,7 +71,7 @@ jobs:
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
           export GRAVITY_BROWSER=chromium
-          for i in 1 2 3 4; do for l in 'Copper terminal|dustport'; do node scripts/switch.mjs "${l%|*}" "${l#*|}" main=$(dist main) sooner=$(dist sooner) || true; done; done
+          for i in 1 2; do node scripts/parts.mjs $(dist watch) flight=spaceport 2 || true; done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
