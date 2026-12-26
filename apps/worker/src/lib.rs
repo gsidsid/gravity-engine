@@ -33,6 +33,16 @@ pub fn steer(input: &str) -> Result<String, String> {
 }
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
+mod airframe;
+
+/// Compile the parts of a craft and describe how the air holds and steers it.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn airframe(input: &str) -> Result<String, String> {
+    airframe::run(input)
+}
+
+#[cfg(all(feature = "trajectory", feature = "surface"))]
 mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;

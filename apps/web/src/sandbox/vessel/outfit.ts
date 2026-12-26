@@ -1,44 +1,70 @@
 import { type V, type Shell, type Coating, add, mul } from './geometry'
 import { flightPaint as p } from './finish'
-import { clamp, mix, ramp, pressureBody, type HullShape } from './shape'
+import { elevonShare, elevonSpan, fin, rudderShare, rudderSpan, wing } from './foils'
+import { clamp, mix, type HullShape } from './shape'
 import { type Skin, region, skin, trace } from './skin'
 
-/** Smooth spanwise transition from blended wing root to a reflexed,
- * slightly washed-out wingtip. u increases from hinge to leading edge. */
-export function wing(s: number, face: number, shape: HullShape): Skin {
-  const body = pressureBody(shape)
-  return (u, v, depth = 0) => {
-    const sweep = shape.wingSweep
-    const z = mix(1.36, shape.span * 0.5 - 0.047, v)
-    const trailing =
-      -8.56 - 0.68 * Math.exp(-(((z - 4.211) / 1.332) ** 2)) + 0.33 * v + 0.54 * (0.56 - sweep) * v ** 2
-    const tip = -3.631 - 3.384 * sweep
-    const leading =
-      mix(8.843, tip, 0.71 * v + 0.29 * (1 - (1 - v) ** 1.931)) - 0.764 * Math.sin(v * Math.PI) * sweep
-    const x = mix(trailing, leading, u)
-    const center = 0.024 - 0.348 * Math.sin(v * 2.271) + 0.483 * ramp(0.872, 1, v)
-    const chord = mix(0.109, 1.671, (1 - v) ** 1.897)
-    const arc = Math.sin(Math.PI * u ** 1.382) ** 0.51
-    const thick = chord * (0.063 + 0.937 * arc) + 0.033
-    const wash = (u - 0.5) * (0.281 - 0.49 * v) + 0.146 * arc
-    let y = center + wash + face * (thick + depth)
-    if (z < 2.684) {
-      // Drive the entire root *inside* its mating section. Without this
-      // constraint a short, narrow pressure shell could expose an open rib.
-      const q = body(x)
-      const a = Math.min(1, (2 * 1.36) / q.width)
-      const room = 0.5 * q.height * (1 - a ** q.curvature) ** (1 / q.curvature)
-      const buried = q.center + face * Math.min(thick, 0.742 * room)
-      y = mix(buried, y, ramp(1.36, 2.684, z))
-    }
-    return [x, y, s * z]
+/** Shells for the parts that turn. They stay in the axes of the ship. */
+export type Moving = { elevon: Shell; rudder: Shell }
+type Span = readonly [number, number]
+
+/** Place along the chord, the same everywhere or by the place along the span. */
+type Place = number | ((v: number) => number)
+/** Piece of a foil between two places on the chord and two along the span. */
+function piece(fn: Skin, x: Place, y: Place, a: number, b: number): Skin {
+  const at = (u: Place, v: number) => (typeof u === 'number' ? u : u(v))
+  return (u, t, d) => {
+    const v = mix(a, b, t)
+    return fn(mix(at(x, v), at(y, v), u), v, d)
   }
 }
 
-function swept(g: Shell, s: number, shape: HullShape) {
+/** Rounded nose of a moving part and the hollow that it turns in, around the
+ * hinge line, with walls at both ends of the cut. */
+function joint(
+  fixed: Shell,
+  moving: Shell,
+  up: Skin,
+  lo: Skin,
+  share: (v: number) => number,
+  span: Span,
+  slices: number,
+) {
+  const barrel =
+    (size: number): Skin =>
+    (u, t) => {
+      const v = mix(span[0], span[1], t),
+        h = share(v)
+      const a = up(h, v),
+        b = lo(h, v)
+      const turn = Math.PI * u
+      const half = mul(add(a, mul(b, -1)), 0.5 * size)
+      const deep = Math.hypot(...half)
+      const c = add(mul(add(a, b), 0.5), mul(half, Math.cos(turn)))
+      return [c[0] + deep * Math.sin(turn), c[1], c[2]]
+    }
+  const round = (u: number): V => [Math.sin(Math.PI * u), Math.cos(Math.PI * u), 0]
+  skin(moving, p.graphite, barrel(0.985), (u) => round(u), 8, slices)
+  skin(fixed, p.shadow, barrel(1), (u) => mul(round(u), -1), 8, slices)
+  const across = add(up(0, span[1]), mul(up(0, span[0]), -1))
+  for (const [i, v] of span.entries()) {
+    const wall: Skin = (u, w) => {
+      const a = up(u * share(v), v),
+        b = lo(u * share(v), v)
+      return add(mul(a, 1 - w), mul(b, w))
+    }
+    const out = mul(across, i ? 1 : -1)
+    skin(moving, p.graphite, wall, out, 8, 1)
+    skin(fixed, p.graphite, wall, mul(out, -1), 8, 1)
+  }
+}
+
+function swept(g: Shell, flap: Shell, s: number, shape: HullShape) {
   const up = wing(s, 1, shape),
     lo = wing(s, -1, shape)
-  const lines = [0, 0.217, 0.414, 0.613, 0.849, 0.963, 1]
+  const [root, end] = elevonSpan
+  const lines = [0, root, 0.414, 0.613, end, 0.963, 1]
+  const share = elevonShare(s, shape)
   for (let j = 1; j < lines.length; j++) {
     const a = lines[j - 1],
       b = lines[j]
@@ -46,17 +72,21 @@ function swept(g: Shell, s: number, shape: HullShape) {
     for (const face of [-1, 1]) {
       const fn = face > 0 ? up : lo
       const out: V = [0, face, 0.28 * s]
-      const section = (mat: Coating, x: number, y: number, n: number, seam = true) => {
-        const f = region(fn, [x, y, a, b])
-        skin(g, mat, f, out, n, slices, { seam })
+      // Everything behind the hinge line turns, from the root to the tip bays.
+      const turns = a >= root && b <= end
+      const section = (mat: Coating, x: Place, y: Place, n: number, seam = true, shell = g) => {
+        const f = piece(fn, x, y, a, b)
+        skin(shell, mat, f, out, n, slices, { seam })
         return f
       }
-      const panel = section(j === 6 ? p.tungsten : p.darkTile, 0, 0.147, 4)
-      section(p.carbon, 0.147, 0.166, 1, false)
-      section(p.steel, 0.166, 0.176, 1, false)
+      const behind = turns ? flap : g
+      const past = (d: number) => (v: number) => share(v) + d
+      const panel = section(j === 6 ? p.tungsten : p.darkTile, 0, share, 4, true, behind)
+      section(p.carbon, share, past(0.013), 1, false)
+      section(p.steel, past(0.013), past(0.02), 1, false)
       const stripe = section(
         face < 0 ? p.shield : j === 6 ? p.darkTile : j === 5 ? p.grey : p.tile,
-        0.176,
+        past(0.02),
         0.411,
         6,
       )
@@ -70,13 +100,15 @@ function swept(g: Shell, s: number, shape: HullShape) {
       section(j === 5 ? p.vermilion : p.graphite, 0.864, 0.876, 1, false)
       section(p.darkTile, 0.876, 0.951, 4)
       section(p.shield, 0.951, 1, 7, false)
-      if (j === 4 || j === 5) {
+      if (j === 3 || j === 4) {
         const rib = region(panel, [0.09, 0.91, 0.027, 0.97])
-        skin(g, p.tungsten, rib, out, 4, slices, { depth: 0.016, seam: true })
-        skin(g, p.graphite, region(panel, [0, 0.982, 0.04, 0.131]), out, 4, 1, { depth: 0.023 })
-        // Recessed ceramic hinges only occupy the outer trailing edge.
+        skin(flap, p.tungsten, rib, out, 4, slices, { depth: 0.016, seam: true })
+        skin(flap, p.graphite, region(panel, [0, 0.982, 0.04, 0.131]), out, 4, 1, { depth: 0.023 })
+        // Ceramic hinge fairings end where the elevon begins.
         for (const t of [0.16, 0.825]) {
-          const f = (u: number) => fn(mix(0.095, 0.233, u), mix(a, b, t), 0.014)
+          const v = mix(a, b, t),
+            h = share(v)
+          const f = (u: number) => fn(mix(h + 0.006, h + 0.1, u), v, 0.014)
           trace(g, p.tungsten, f, 0.05, 5)
           trace(g, p.polished, (u) => f(mix(0.531, 0.742, u)), 0.057, 2)
         }
@@ -88,7 +120,7 @@ function swept(g: Shell, s: number, shape: HullShape) {
     }
     for (const u of [0, 1])
       skin(
-        g,
+        u === 0 && a >= root && b <= end ? flap : g,
         p.graphite,
         (q, r) => {
           const v = mix(a, b, q),
@@ -101,7 +133,8 @@ function swept(g: Shell, s: number, shape: HullShape) {
         1,
       )
   }
-  const end: V = [0, 0, s]
+  joint(g, flap, up, lo, share, elevonSpan, 24)
+  const tip: V = [0, 0, s]
   skin(
     g,
     p.graphite,
@@ -110,7 +143,7 @@ function swept(g: Shell, s: number, shape: HullShape) {
         b = lo(u, 1)
       return [a[0], mix(a[1], b[1], v), a[2]]
     },
-    end,
+    tip,
     28,
     2,
   )
@@ -126,22 +159,11 @@ function swept(g: Shell, s: number, shape: HullShape) {
   })
 }
 
-export function fin(s: number, face: number): Skin {
-  return (u, v, d = 0) => {
-    const start = -8.205 - 1.583 * v
-    const end = -2.81 - 5.17 * v - 0.166 * Math.sin(v * Math.PI)
-    const x = mix(start, end, u)
-    const y = 1.012 + 3.312 * v + 0.092 * u
-    // Rise inboard of the roll thrusters before canting out to starboard.
-    const z = 4.697 + 1.379 * v + 0.26 * v * v
-    const r = (0.334 - 0.278 * v) * (0.21 + 0.79 * Math.sin(Math.PI * u ** 1.3) ** 0.566) + 0.013
-    return [x, y, s * (z + face * (r + d))]
-  }
-}
-function rudder(g: Shell, s: number) {
+function rudder(g: Shell, flap: Shell, s: number) {
   const outer = fin(s, 1),
     inner = fin(s, -1)
-  const levels = [0, 0.417, 0.542, 0.887, 0.945, 1]
+  const levels = [0, 0.417, 0.542, rudderSpan[1], 0.945, 1]
+  const share = rudderShare(s)
   for (const face of [1, -1]) {
     const fn = face > 0 ? outer : inner
     const normal: V = [0, -0.5 * face, s * face]
@@ -149,23 +171,23 @@ function rudder(g: Shell, s: number) {
       const a = levels[i - 1],
         b = levels[i],
         k = Math.ceil((b - a) * 17)
-      const strip = (m: Coating, x: number, y: number, n: number, seam = true) => {
-        const panel = region(fn, [x, y, a, b])
-        skin(g, m, panel, normal, n, k, { seam })
-      }
-      strip(i >= 4 ? p.graphite : p.darkTile, 0, 0.155, 4)
-      strip(p.shadow, 0.155, 0.173, 1, false)
-      strip(i < 2 ? p.darkTile : i === 4 ? p.vermilion : i === 5 ? p.tungsten : p.ice, 0.173, 0.758, 8)
+      const strip = (m: Coating, x: Place, y: Place, n: number, seam = true, shell = g) =>
+        skin(shell, m, piece(fn, x, y, a, b), normal, n, k, { seam })
+      const past = (d: number) => (v: number) => share(v) + d
+      strip(i >= 4 ? p.graphite : p.darkTile, 0, share, 5, true, i < 4 ? flap : g)
+      strip(p.shadow, share, past(0.018), 1, false)
+      const m = i < 2 ? p.darkTile : i === 4 ? p.vermilion : i === 5 ? p.tungsten : p.ice
+      strip(m, past(0.018), 0.758, 6)
       strip(i === 4 ? p.vermilion : i === 3 ? p.grey : p.graphite, 0.758, 0.88, 3)
       strip(p.shield, 0.88, 1, 6, false)
     }
     if (face > 0) {
       // The emblem is mirrored between port and starboard so both read aft to bow.
-      const seal = region(fn, [0.224, 0.686, 0.809, 0.671])
+      const seal = region(fn, [0.38, 0.78, 0.809, 0.671])
       skin(g, p.ice, seal, normal, 9, 4, { depth: 0.026, mark: { row: 2, reverse: s < 0 } })
-      skin(g, p.steel, region(fn, [0.204, 0.632, 0.851, 0.865]), normal, 7, 1, { depth: 0.02 })
-      trace(g, p.graphite, (t) => fn(0.166, mix(0.28, 0.41, t), 0.026), 0.053, 5)
-      trace(g, p.nickel, (t) => fn(0.166, mix(0.312, 0.352, t), 0.069), 0.02, 3)
+      skin(g, p.steel, region(fn, [0.38, 0.73, 0.851, 0.865]), normal, 7, 1, { depth: 0.02 })
+      trace(g, p.graphite, (t) => fn(0.372, mix(0.28, 0.41, t), 0.026), 0.053, 5)
+      trace(g, p.nickel, (t) => fn(0.372, mix(0.312, 0.352, t), 0.069), 0.02, 3)
     }
   }
   const inset = (u: number, v: number, w: number) => {
@@ -173,15 +195,23 @@ function rudder(g: Shell, s: number) {
       b = inner(u, v)
     return add(mul(a, 1 - w), mul(b, w))
   }
-  for (const u of [0, 1]) skin(g, p.graphite, (v, w) => inset(u, v, w), [u ? 1 : -1, 0, 0], 21, 1)
+  const [foot, top] = rudderSpan
+  for (const [u, a, b, shell] of [
+    [1, 0, 1, g],
+    [0, foot, top, flap],
+    [0, top, 1, g],
+  ] as const)
+    skin(shell, p.graphite, (v, w) => inset(u, mix(a, b, v), w), [u ? 1 : -1, 0, 0], 21, 1)
+  joint(g, flap, outer, inner, share, rudderSpan, 18)
   skin(g, p.nickel, (u, w) => inset(u, 1, w), [0, 1, 0], 19, 1)
   trace(g, s > 0 ? p.aqua : p.nav, (t) => outer(mix(0.024, 0.155, t), 1), 0.043, 6)
-  const edge = (u: number) => outer(mix(0.193, 0.289, clamp(u)), 0.469, 0.084)
+  const edge = (u: number) => outer(mix(0.42, 0.516, clamp(u)), 0.469, 0.084)
   trace(g, p.graphite, edge, 0.087, 5)
   trace(g, p.warm, (t) => add(edge(t), [0, 0.063, 0.031 * s]), 0.027, 5)
 }
 
-export function aerofoils(g: Shell, s: number, shape: HullShape) {
-  swept(g, s, shape)
-  rudder(g, s)
+/** Without `moving` the elevons and rudders become part of the hull. */
+export function aerofoils(g: Shell, s: number, shape: HullShape, moving?: Moving) {
+  swept(g, moving?.elevon ?? g, s, shape)
+  rudder(g, moving?.rudder ?? g, s)
 }
