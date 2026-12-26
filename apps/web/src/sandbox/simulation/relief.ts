@@ -48,7 +48,11 @@ export function landingRange():Sounding{
 export function soundingAt(map:Sounding,x:number,z:number){
  if(!Number.isFinite(x+z))return NaN
  const fine=map.detail?elevation(map.detail,x,z):NaN
- const h=Number.isFinite(fine)?fine:elevation(map.base,x,z)
+ // The coarse survey can miss the edges of a district far from the port. Its
+ // ground is graded level, 3 m under the slab.
+ const lot=Number.isFinite(fine)?undefined:map.site?.districts.find(d=>
+  Math.abs(x-d.x)<=d.halfX&&Math.abs(z-d.z)<=d.halfZ)
+ const h=Number.isFinite(fine)?fine:lot?lot.base-3:elevation(map.base,x,z)
  if(map.range)return Math.max(0,h)
  // The contour map uses chart datum. Only the live point under the ship
  // tracks the instantaneous wave surface and obstruction clearance.

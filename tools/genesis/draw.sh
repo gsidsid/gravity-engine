@@ -17,10 +17,10 @@ case "$1" in
   lineup) tracer; node tools/genesis/lineup.mjs "$2" "$2"; $out/trace $out/$2.bin $out/$2.png 40 ;;
   stones) tracer; node tools/genesis/stones.mjs; $out/trace $out/stones.bin $out/stones.png 40 ;;
   world) tracer; node tools/genesis/region.mjs "$2" 2; $out/trace $out/$2.bin $out/$2.png "${3:-20}" ;;
-  rock) rustc -O crates/environment/examples/rock_view.rs -o $out/rock_view
+  rock) rustc --edition 2024 -O crates/environment/examples/rock_view.rs -o $out/rock_view
     $out/rock_view $out/$2.ppm "${3:-640}" "${4:-360}" "$2" "${5:-7}"
     python3 tools/genesis/png.py $out/$2.ppm $out/$2.png ;;
-  rubble) rustc -O crates/environment/examples/rubble_view.rs -o $out/rubble_view
+  rubble) rustc --edition 2024 -O crates/environment/examples/rubble_view.rs -o $out/rubble_view
     $out/rubble_view $out/rubble-$2.ppm "${3:-640}" "${4:-400}" "$2" "${5:-7}"
     python3 tools/genesis/png.py $out/rubble-$2.ppm $out/rubble-$2.png ;;
   variety) node tools/genesis/measure.mjs "${2:-8}" ;;

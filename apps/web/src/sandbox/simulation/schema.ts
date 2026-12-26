@@ -43,6 +43,8 @@ export type Skin={
   water_kg_m3:number,snow_kg_m3:number,humidity:number,sun_w_m2:Triple},
  skin:{temp_k:number,heat_w_m2:number,pressure_ratio:number,share:number}[],frost:Frost[]
 }
+/** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
+export type Ground={wet:number,water_mm:number,snow_m:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
 export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
 export type Save=Setup&{version:1,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
@@ -59,7 +61,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
-export type Tick={setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+export type Tick={setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
 export type Reply={kind:'tick',tick:Tick}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.
