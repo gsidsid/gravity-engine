@@ -6,6 +6,7 @@
 //! mutable random stream, global tile cache or graphics detail setting enters
 //! an authoritative query.
 pub mod bedrock;
+pub mod dust;
 mod ecology;
 mod globe;
 mod landform;
@@ -221,6 +222,9 @@ pub struct Planet {
     weather: Perlin,
     charts: Vec<Chart>,
     kept: Kept,
+    /// Dusty ground by region, for the weather.
+    loose: dust::Loose,
+    births: storm::Births,
     roads: Option<Roadway>,
 }
 
@@ -336,6 +340,8 @@ impl Definition {
             spec: self,
             charts,
             kept: Kept::default(),
+            loose: dust::Loose::default(),
+            births: storm::Births::default(),
             roads,
         })
     }

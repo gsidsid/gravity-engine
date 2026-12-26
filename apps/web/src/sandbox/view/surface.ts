@@ -26,7 +26,10 @@ import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
-import type {Sounding} from '../simulation/relief'
+import {elevation,type Sounding} from '../simulation/relief'
+import {pipelineOf} from '../light/pipeline'
+import {stir,type Soils} from '../light/dust'
+import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
@@ -100,6 +103,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
+ let soils:{of:Region,read:Soils}|undefined
+ const soilsOf=(of:Region)=>(soils?.of===of?soils:soils={of,read:reading(groundData(world!,of))}).read
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
  let flights:Built<typeof airTraffic>|undefined
@@ -279,15 +284,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    let skies:TransformNode
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
-   // and builds what stands along them, so the districts come first. Those roads
-   // lie on the finer ground under plants.
+   // and builds what stands along them, so the districts come first. It
+   // stands on levelled land and needn't wait for the ground under plants, only for
+   // that on screen, which would come later otherwise.
    return [{
      when:()=>!!land,
      *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
    },{
-     when:()=>seated>=seat.heights.length,
+     when:()=>standing,
      *work(){
-       land!.data.seat=seat
        hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
        const plan=town!
        hub.root.position.y=plan.base
@@ -376,7 +381,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
-     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
+     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
+     ...world.globe?{dust_kg_m3:a?.dust_kg_m3??0}:{}
    }
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
@@ -468,6 +474,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
      fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
+   }
+   const dusty=pipelineOf(scene)?.frame.dust
+   if(dusty){
+     if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
+       run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
+       thrust:power>.05?25+4*Math.max(0,40-clearance):0,soils:world.globe?soilsOf(data):undefined})
+     else dusty.loss_per_km=0
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
