@@ -1105,7 +1105,7 @@ mod tests {
         let mut most = 0.0_f64;
         for i in 0..200 {
             let [east, south] = [f64::from(i % 20), f64::from(i / 20)].map(|v| v * 160. - 1500.);
-            let up = Vec3::new(RADIUS_M, east, -south).normalize();
+            let up = Vec3::new(6_371_000., east, -south).normalize();
             let [p, t, w] = [&port, &town, &wild].map(|w| {
                 w.planet
                     .view(up, CELL_M, &mut Memo::default())

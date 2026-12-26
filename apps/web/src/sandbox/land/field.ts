@@ -203,7 +203,7 @@ export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, 
       perimeter = Math.min(perimeter, distance - 17)
     }
   if ((data.roads ?? data.districts)?.length && perimeter > -18) {
-    perimeter = Math.min(perimeter, routes(data).clearance(x, z, low))
+    perimeter = Math.min(perimeter, routes(data as LandData).clearance(x, z, low))
   }
   if (site !== rangeSite) return perimeter
   const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)
