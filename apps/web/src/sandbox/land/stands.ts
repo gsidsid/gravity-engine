@@ -7,10 +7,10 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { castingCrowns, scattering, understory, coverExtent } from './scatter'
+import { bedSide, castingCrowns, scattering, undergrowth, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
-import { vertexSource, fragmentSource } from './foliage'
+import { clumpReach, vertexSource, fragmentSource } from './foliage'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
@@ -34,10 +34,11 @@ import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { finish } from '../view/slices'
 import type { refine } from './detail'
-import { alive, elevation as heightOf, smooth, type LandData } from './field'
+import { alive, elevation as heightOf, floored, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
+import { inView } from './inview'
 
 // The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
@@ -163,7 +164,7 @@ export function* stands(
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
   const cascade =
-    (data.theme === 'alpine' || data.theme === 'meadow') && crownPixels
+    floored(data) && crownPixels
       ? crownProjection(
           data,
           patches,
@@ -206,6 +207,8 @@ export function* stands(
   const materials: ShaderMaterial[] = []
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
+  /** Shapes that carry snow but do not bend with the airflow. */
+  const dusted: ShaderMaterial[] = []
   const turf =
     lawned(scene, climate, data.theme)
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
@@ -236,7 +239,8 @@ export function* stands(
     const plain = pipelineOf(scene) ? lit(drawn) : drawn
     const own = index === 0 && hire
     const airy = !own && (index >= 9 || !!traits)
-    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : plain
+    const snowed = index > 0 && !!pipelineOf(scene)
+    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
@@ -245,12 +249,13 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
     if (airy) windy.push(mat)
+    if (snowed) dusted.push(mat)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setVector3('extent', sheet)
     mat
@@ -262,9 +267,17 @@ export function* stands(
     mesh.material = mat
     materials.push(mat)
     mesh.setEnabled(false)
-    let stream: Buffer | undefined
+    let stream: Buffer | undefined,
+      room = 0
     return (items: (Float32Array | number[])[]) => {
       const count = items.reduce((n, list) => n + list.length, 0)
+      // The list of clumps in view changes as the camera turns. Its buffer stays.
+      if (stream && index === 2 && count && count <= room && items.length === 1) {
+        stream.updateDirectly(items[0] as Float32Array, 0, count / 8)
+        mesh.setEnabled(true)
+        mesh.forcedInstanceCount = count / 8
+        return
+      }
       if (stream) {
         streams.delete(stream)
         stream.dispose()
@@ -272,13 +285,14 @@ export function* stands(
       }
       mesh.setEnabled(count > 0)
       if (!count) return
-      const entries = new Float32Array(count)
+      room = index === 2 ? Math.ceil(count / 8 / 4096) * 4096 * 8 : count
+      const entries = new Float32Array(room)
       let at = 0
       for (const item of items) {
         entries.set(item, at)
         at += item.length
       }
-      stream = new Buffer(scene.getEngine(), entries, false, 8, false, true)
+      stream = new Buffer(scene.getEngine(), entries, index === 2, 8, false, true)
       streams.add(stream)
       mesh.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
       mesh.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, 8, true))
@@ -527,7 +541,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
+    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',
@@ -547,6 +561,7 @@ export function* stands(
     previous = '',
     below = false,
     lightDirty = false
+  const clumps = inView(undergrowth(data, !hire), bedSide, clumpReach)
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     if (Math.abs(y - h) > 87) {
@@ -703,12 +718,18 @@ export function* stands(
         const strength = smooth((515 - local) / 227)
         shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
       }
-      if (wild) {
-        const lens = scene.activeCamera!
-        const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
-        wild.update(x, y, z, lens.getDirection(ahead), cone)
+      const lens = scene.activeCamera!
+      const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
+      wild?.update(x, y, z, lens.getDirection(ahead), cone)
+      const low = () => {
+        if (!below) return
+        // More time after a jump, when hundreds of squares are missing.
+        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))
+        const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
+        if (list) grass?.([list])
       }
       for (const mat of windy) airflowOf(scene).bind(mat)
+      for (const mat of dusted) canopyOf(scene).bind(mat)
       for (const mat of laden) {
         canopyOf(scene).bind(mat)
         airflowOf(scene).bind(mat)
@@ -722,7 +743,7 @@ export function* stands(
         j = Math.round(z / 77),
         h = Math.round(y / 77)
       const key = i + ' ' + j + ' ' + h
-      if (key === previous) return
+      if (key === previous) return low()
       previous = key
       const near = patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
@@ -731,9 +752,12 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      if (lower) grass([understory(data, i * 77, j * 77, 234, !hire)])
-      else if (below) grass([])
+      if (!lower && below) {
+        grass([])
+        clumps.forget()
+      }
       below = lower
+      low()
     },
     dispose() {
       for (const buffer of streams) buffer.dispose()

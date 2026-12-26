@@ -12,6 +12,33 @@ export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Pla
  globe?:true}
 /** The seed of the globe that new flights land on. */
 export const globeSeed=2026
+/** Where wild flights land on that globe, latitude and longitude in degrees. The
+ * first is the usual one, the others are for whoever asks for a new place. They
+ * come from `globe_map ... find`, see docs/design/biomes.md, and are moved by some
+ * kilometres so that the approach is free of hills and the clearing is open. */
+const sites:Record<string,[number,number][]>={
+ // Valleys and high ground between the ranges, from the tropics to the cold.
+ alpine:[[51.5795,-132.3993],[2.3915,142.1745],[-53.2668,-160.8348],[-3.1556,-155.2526],[3.3462,147.2447],[-23.2404,-62.3013],[54.2280,176.6906],[51.0467,12.5198]],
+ // Broadleaf, boreal, tropical and dry woods.
+ forest:[[46.1522,86.0270],[51.9368,102.5454],[3.9233,111.8673],[38.9399,-101.1241],[-49.4029,68.8314],[10.8011,158.9641],[1.2189,119.9801],[-50.4757,-93.9230]],
+ // Prairie, savanna and high grassland.
+ meadow:[[38.0527,-1.3704],[45.5526,-15.4229],[-41.2649,71.2821],[-3.0597,144.5353],[47.3234,-131.5149],[35.1787,89.7970],[24.7611,11.1497],[-14.6995,71.8455]],
+ // Wet coasts, bogs and swamp.
+ marsh:[[47.6368,-34.0149],[53.7091,-175.4555],[7.7329,147.1595],[2.2828,137.1983],[-52.8841,54.3775],[48.5620,-29.2685]],
+ // Sand seas, a clay pan and stony desert.
+ dune:[[23.5386,-115.8810],[20.6018,-24.9247],[26.2270,73.1380],[-21.4608,52.1625],[34.6044,177.4409],[26.8863,90.5532],[21.9051,85.0367],[30.5230,141.6015]],
+ // Red beds and a lava field.
+ badlands:[[26.9726,130.3362],[18.7836,-79.4442],[-34.8734,-12.9474],[24.6590,128.3813],[-25.8714,43.9062],[27.3528,-139.8399],[-28.1799,9.1979],[24.1564,-85.9973]],
+ // Glacier, snow, polar desert and tundra.
+ ice:[[67.3176,21.7878],[62.0832,-36.8191],[60.5040,-106.6590],[-69.5954,154.9584],[57.9121,93.3238],[73.6318,-50.1027],[61.4619,22.2288],[-54.2800,4.4465]],
+}
+/** A landing on the globe for a wild flight: the usual one, or one by lot. */
+export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:true}|undefined{
+ const list=Object.hasOwn(sites,mission)?sites[mission]:undefined
+ if(!list)return
+ const [lat,lon]=list[lot%list.length]
+ return {seed:globeSeed,place:[Math.round(lat*1e6),Math.round(lon*1e6)],globe:true}
+}
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
@@ -26,7 +53,8 @@ export type Environment={
   fog:number,fog_top_m:number,
   transport_m:[number,number,number]
 }
-export type Storm='rain'|'thunder'|'snow'|'dust'|'gale'
+/** Name of a row in the engine's table of storms, such as `rain`. */
+export type Storm=string
 const flight=(title:string,theme:Theme,port=false,vertical=false)=>({
  title,theme,port,pod:'survey',alt:3200,e:0,rate:1,aim:vertical||theme==='ocean'?'radial-out':'prograde'
 } as const)

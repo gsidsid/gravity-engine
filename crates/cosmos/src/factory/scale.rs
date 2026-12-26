@@ -22,12 +22,12 @@ pub struct Scale {
     pub moons: f64,
 }
 impl Default for Scale {
-    /// The Earth gets a radius of 1,000 km.
+    /// The Earth gets a radius of 1,000 km, and the Sun looks as wide as it is.
     fn default() -> Self {
         Self {
             bodies: 1. / 6.371,
             stars: 0.02,
-            orbits: 0.01,
+            orbits: 0.02,
             moons: 0.75,
         }
     }

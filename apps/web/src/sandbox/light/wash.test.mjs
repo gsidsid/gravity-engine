@@ -35,3 +35,11 @@ test('steady wash does not lay the snow anew every frame', () => {
   for (let t = 0; t < 10; t += 1 / 60) { w.update(t, [{ x: 1, z: 1, radius: 40 }], 0.09, 0); seen.add(w.packed.join()) }
   assert.ok(seen.size < 20, String(seen.size))
 })
+test('bared ground has no more snow to give, and the land around it has', () => {
+  const w = new Wash()
+  assert.equal(w.gone(0, 0), 0)
+  burn(w, 0, 1, { x: 0, z: 0, radius: 30 }, 0.25)
+  assert.ok(w.gone(0, 0) > 0.3 && w.gone(0, 0) < 0.7)
+  burn(w, 1.05, 8, { x: 0, z: 0, radius: 30 }, 0.25)
+  assert.ok(w.gone(0, 0) > 0.99 && w.gone(28, 0) > 0.2 && w.gone(40, 0) === 0)
+})
