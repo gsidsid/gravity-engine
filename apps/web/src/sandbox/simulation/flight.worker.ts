@@ -2,7 +2,7 @@
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,haven,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground,type Haven} from './schema.ts'
+import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
@@ -14,7 +14,8 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
-import {treesNear,type Trees} from './trees.ts'
+import {treesNear,row,type Trees} from './trees.ts'
+import {collide} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 
@@ -48,13 +49,13 @@ function partsText(hull?:HullShape){
 // Use the mass actually expended by the accepted physical interval. A collision,
 // exhausted tank or earlier failure may shorten it. Neither a preview nor a
 // checkpoint refresh is allowed to spend the same propellant a second time.
-function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,pose:Pose,first?:Air,last?:Air,lift_burned_kg=0):Hardware{
+function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,pose:Pose,first?:Air,last?:Air,lift_burned_kg=0,hits?:Hit[]):Hardware{
  const step_s=Math.min(120,Math.max(0,end.time_s-start.time_s))
  const coating_kg=last?.thermal.coating_kg??setup.shield??0
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
  const {nose,roof}=body(pose)
- const request=JSON.stringify({drive:driveFor(setup),prior,step_s,nose,roof,velocity_m_s,
+ const request=JSON.stringify({drive:driveFor(setup),prior,hits,step_s,nose,roof,velocity_m_s,
    support_m:last?.support_m,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
@@ -125,14 +126,20 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
 const HAVEN_REACH=400
 let trees:Trees|undefined
 let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
+/** The trees that no ship has broken. */
+function standing(list:Float32Array,felled?:Felled[]){
+ if(!felled)return list
+ const down=(k:number)=>felled.some(f=>f.at[0]===list[k]&&f.at[1]===list[k+1])
+ return list.filter((_,i)=>!down(i-i%row))
+}
 function havenOf(t:Tick):Haven|null|undefined{
  const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
  if(!at)return
  const key=JSON.stringify(world)
  if(nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15){
   // Crowns reach some metres out from their stems.
-  const standing=trees&&JSON.stringify(trees.world)===key?treesNear(trees.list,at[0],at[2],HAVEN_REACH+40):new Float32Array()
-  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),standing)) as Haven|null
+  const around=trees&&JSON.stringify(trees.world)===key?treesNear(standing(trees.list,t.felled),at[0],at[2],HAVEN_REACH+40):new Float32Array()
+  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),around)) as Haven|null
   const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
   nearest={key,at,slack:Math.max(4,away/16),haven:found}
  }
@@ -294,6 +301,21 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
  return reading
 }
 
+/** Rocks and trunks in the way of a step that `air` measured. */
+function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[]){
+ const world=worldFor(setup),e=air.environment
+ if(!world||!e||world.theme==='ocean')return
+ const frame=airframeOf(setup.hull)
+ return collide({world,over_m:mag(air.state.position_m)-RADIUS-(air.ground_m??0),reach_m:reachOf(frame),from,to:air.state,pose,turned,
+  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:lost(parts),parts:partsText(setup.hull),trees,felled})
+}
+const reaches=new WeakMap<Airframe,number>()
+/** From the middle of the ship to its furthest point. */
+function reachOf(frame:Airframe){
+ let reach=reaches.get(frame)
+ if(!reach)reaches.set(frame,reach=Math.max(...frame.parts.flatMap(p=>p.points_m.map(v=>mag(v as Triple)))))
+ return reach
+}
 function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
@@ -309,7 +331,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    !Number.isFinite(q.throttle)||q.throttle<0||q.throttle>1||
    !Array.isArray(q.axes)||q.axes.length!==3||!q.axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||
    typeof q.assist!=='boolean')throw Error('Invalid pilot interval, throttle or axes')
- let next=craft,turn=pose,air=t.air,parts=t.hardware
+ let next=craft,turn=pose,air=t.air,parts=t.hardware,felled=t.felled
  let left=q.dt
  const samples=q.samples?192:0
  const frame=airframeOf(setup.hull)
@@ -366,6 +388,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
     q.assist ||= control.assist
     turning ||= mag(q.axes)>0&&!trialNose
   }
+  let hits:Hit[]|undefined
   const push=loads?.air_rad_s2
   if(turning)turn=rotate(previous,q,dt,authority,push)
   else if(dt>0&&mag(turn.jets)>0)turn={...turn,jets:zero}
@@ -393,7 +416,16 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
     // Replacing it with a later attitude can briefly lift one foot and
     // discard the impact, repeatedly accepting zero time on the next step.
     if(terminal&&kit)turn={...turn,attitude_xyzw:middle.attitude_xyzw}
-    else measured=atmosphere(setup,measured.state,body(turn).nose,0,q.throttle,measured,undefined,
+   }
+   const blow=terminal||trialNose||preview?undefined:strikes(setup,parts,before,measured,previous,turn,mass,felled)
+   if(blow){
+    hits=blow.hits
+    if(blow.felled.length)felled=[...felled??[],...blow.felled].slice(-mostFelled)
+    turn={...turn,attitude_xyzw:blow.attitude_xyzw,omega_rad_s:blow.omega_rad_s}
+    measured={...measured,state:{...measured.state,position_m:blow.position_m,velocity_m_s:blow.velocity_m_s}}
+   }
+   if(blow||turning&&!(terminal&&kit)){
+    measured=atmosphere(setup,measured.state,body(turn).nose,0,q.throttle,measured,undefined,
       kit&&{...kit,attitude_xyzw:turn.attitude_xyzw},parts)
    }
    if(flown)measured.airframe=flown
@@ -431,13 +463,13 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    }
    if(air?.landed||air?.crashed||air?.failed||next.state.fuel_kg<=0)systems={...systems,lift:0}
   }
-  parts=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn)
+  parts=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn,hits)
   if(parts.failed||next.impact||air?.failed||air?.landed||air?.crashed)break
   left=last?0:left-dt
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview)
+ const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{}}
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -494,6 +526,7 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
    const parts=condition(setup,q.save.hardware,craft,craft,pose,reading,reading)
    now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems
+   if(q.save.felled)now.felled=q.save.felled
  }else{
    if(!now)throw Error('Start a flight first')
    if(q.kind==='plan')return predict(now,q.spec,q.revision)

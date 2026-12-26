@@ -47,8 +47,8 @@ struct Input {
     inertia_kg_m2: f64,
     /// Parts that are no longer there.
     lost: Vec<usize>,
-    /// Rocks near the ship, by key.
-    rocks: Vec<u64>,
+    /// Rocks near the ship: low and high half of the key.
+    rocks: Vec<[u32; 2]>,
     /// Trees near the ship: the caller's own number, and the foot.
     trunks: Vec<Tree>,
     parts: Box<RawValue>,
@@ -263,8 +263,9 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     ROCKS.with_borrow_mut(|slot| {
         let kept = slot.as_mut().filter(|r| r.world == q.world);
         let kept = kept.ok_or("ask for the rocks of this world first")?;
-        for key in &q.rocks {
-            let (rock, made) = kept.known.get_mut(key).ok_or("unknown rock")?;
+        for &[low, high] in &q.rocks {
+            let key = u64::from(low) | u64::from(high) << 32;
+            let (rock, made) = kept.known.get_mut(&key).ok_or("unknown rock")?;
             if made.is_none() {
                 *made = Some(rock.obstacle()?);
             }
@@ -423,7 +424,7 @@ mod tests {
         let input = json!({
             "world": WORLD, "time_s": 0., "step_s": step, "from": end(r), "to": end(r + v * step),
             "omega_rad_s": [0., 0., 0.], "mass_kg": 12_000., "inertia_kg_m2": 216_000.,
-            "lost": [], "rocks": rocks, "trunks": trunks, "parts": [{"points_m": corners}],
+            "lost": [], "rocks": rocks.iter().map(|k| [*k as u32, (*k >> 32) as u32]).collect::<Vec<_>>(), "trunks": trunks, "parts": [{"points_m": corners}],
         });
         let out = bump(&input.to_string()).unwrap()?;
         Some(serde_json::from_str(&out).unwrap())
