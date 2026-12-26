@@ -260,12 +260,15 @@ export function* scattering(data: LandData, climate: Float32Array) {
         // in loose groups, far apart, and more of them where the ground is moist.
         const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
         const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
-        const lone = grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
+        const lone =
+          grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
         const scrub =
           life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin)
         const density =
           life *
-          (0.66 * stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
+          (0.66 * stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse +
+            0.07 * margin +
+            lone)
         let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
@@ -290,7 +293,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const own = settle(shrub, seed, xx, zz)
           // Shrubs of the shared shapes stay where nothing else does better, and
           // among the others where it is warm enough for a juniper.
-          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3 * smooth((kelvin - 268) / 12))) emit(xx, zz, height, dry ? 6 : 4, rand())
+          if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3 * smooth((kelvin - 268) / 12)))
+            emit(xx, zz, height, dry ? 6 : 4, rand())
           else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
         }
         for (let t = 0; t < trees; t++) {
@@ -313,7 +317,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           // The wood sends its young out first.
           const age = 1 - (1 - smooth((stand + 0.25 * v) / 0.4)) * 0.75
           const height =
-            age * (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
+            age *
+            (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
           emit(xx, zz, height, kind, rand())
           if (height > 5 && d < 2600) {
             // Seeds lodge between roots, where nothing grazes or washes them away.
@@ -386,7 +391,14 @@ export function understory(data: LandData, x: number, z: number, span: number, d
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
       const rand = lot(seed + 11, i, j, 0)
-      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read.cover(5), read.moist(), read.laid())
+      const life = sown(
+        data,
+        (i + 0.5) * side,
+        (j + 0.5) * side,
+        read.cover(5),
+        read.moist(),
+        read.laid(),
+      )
       const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
       for (let q = 0; q < count; q++) {

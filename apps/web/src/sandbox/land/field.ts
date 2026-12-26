@@ -105,7 +105,8 @@ export function hollow(data: LandData, x: number, z: number, reach = 11) {
 /** Whether anything can live here: somewhere the ground is free of ice for a while. */
 export function alive({ vertices, biomes, theme }: LandData) {
   if (!biomes) return theme !== 'ice'
-  for (let k = 0; 4 * k < vertices.length; k++) if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
+  for (let k = 0; 4 * k < vertices.length; k++)
+    if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
   return false
 }
 /** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
@@ -250,7 +251,12 @@ let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // The graded ground reaches past the pavement, and most of a settlement's plot
 // is open. Low growth asks for the distance to pavement, roads and buildings
 // alone and so covers the rest.
-export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
+export function clearance(
+  data: Omit<LandData, 'axis' | 'vertices'>,
+  x: number,
+  z: number,
+  low = false,
+) {
   if (data.town) {
     if (!toPort || !sameChart(toPort.place, data.place))
       toPort = { place: data.place, at: between(data.place, undefined) }
@@ -296,15 +302,15 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
     // The noise lies around a half and passes `edge` over that share of the land.
     const f = Math.min(0.97, woods),
       edge = 0.5 + 0.068 * Math.log((1 - f) / f)
-    const share = suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)
+    const share =
+      suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)
     if (!share) return 0
     return share * smooth(clearance(site, x, z) / rim(x, z))
   }
 }
 
 /** Share of the land under trees that the eight covers of a place allow. */
-export const wooded = (cover: (channel: number) => number) =>
-  clamp(cover(1) + 0.12 * cover(2))
+export const wooded = (cover: (channel: number) => number) => clamp(cover(1) + 0.12 * cover(2))
 
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes, soils } = data

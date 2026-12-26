@@ -1,6 +1,6 @@
 import { locate } from './detail.ts'
 import { grain } from '../simulation/survey.ts'
-import { triangle, wooded, woodland, type LandData } from './field.ts'
+import { smooth, triangle, wooded, woodland, type LandData } from './field.ts'
 
 // What the ground is like at a place, for everything that grows there. The
 // cells of a survey are up to a hundred metres wide away from its middle, so
@@ -24,7 +24,8 @@ export function reading(data: LandData) {
   const [east, down] = data.at ?? [0, 0]
   const at = { k: 0, u: 0, v: 0, s: 0, t: 0 }
   const fine = { on: false, k: 0, u: 0, v: 0 }
-  const byte = (channel: number) => triangle(seat!.cover!, side, fine.k, fine.u, fine.v, channel, grain) / 255
+  const byte = (channel: number) =>
+    triangle(seat!.cover!, side, fine.k, fine.u, fine.v, channel, grain) / 255
   function treesAt(k: number) {
     const held = trees![k]
     if (held >= 0) return held

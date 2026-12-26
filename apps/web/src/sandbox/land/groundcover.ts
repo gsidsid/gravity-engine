@@ -42,7 +42,8 @@ export function nursery(data: LandData, company?: Company) {
           b = (j + rand()) * space
         if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
         ground.go(a, b)
-        const weight = (channel: number, fallback: number) => (biomes ? ground.cover(channel) : fallback)
+        const weight = (channel: number, fallback: number) =>
+          biomes ? ground.cover(channel) : fallback
         const h = elevation(data, a, b)
         if (rand() < beach(data, h, weight(5, 0))) continue
         const rock = ground.rock()
@@ -110,7 +111,12 @@ export function nursery(data: LandData, company?: Company) {
           const open = 1 - clamp(1.6 * fertility),
             short = thirst(moist)
           const many =
-            life * open * (1 - 0.6 * rock) * (1 - weight(6, ice ? 1 : 0)) * (1 - 0.85 * weight(7, 0)) * (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
+            life *
+            open *
+            (1 - 0.6 * rock) *
+            (1 - weight(6, ice ? 1 : 0)) *
+            (1 - 0.85 * weight(7, 0)) *
+            (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
             (1 - short + short * (0.03 + 0.6 * hollow(data, a, b) ** 2))
           for (let l = Math.floor(rand() + many); l > 0; l--) {
             const east = a + (rand() - 0.5) * 2.6,
