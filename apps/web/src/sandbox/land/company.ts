@@ -1,7 +1,7 @@
 import { grown, natives, organs } from '../genesis/natives.ts'
 import { heightOf, rivals, settle, type Room } from '../genesis/settle.ts'
-import { locate } from './detail.ts'
-import { smooth, triangle, type LandData } from './field.ts'
+import { smooth, type LandData } from './field.ts'
+import { reading } from './reading.ts'
 
 // Which kind the small plants between grass are: flowers, ferns, low wood and
 // what stands in water. The place decides, by warmth, water, soil and shade.
@@ -20,21 +20,17 @@ export const soaked = (moist: number) => smooth((moist - 0.62) / 0.2)
 
 export type Company = ReturnType<typeof company>
 export function company(data: LandData) {
-  const { axis, south = axis, vertices, biomes, seed } = data,
-    n = axis.length
+  const { axis, south = axis, biomes, seed } = data,
+    n = axis.length,
+    ground = reading(data)
   const known = new Map<string, ReturnType<typeof rivals>>()
   const read = (x: number, z: number) => {
-    const i = locate(axis, x),
-      j = locate(south, z)
-    const u = (x - axis[i]) / (axis[i + 1] - axis[i]),
-      v = (z - south[j]) / (south[j + 1] - south[j])
-    const k = j * n + i
-    const at = (c: number) => triangle(vertices, n, k, u, v, c)
+    ground.go(x, z)
     return {
-      moist: at(1),
-      rock: at(2),
-      kelvin: at(3),
-      shade: biomes ? triangle(biomes, n, k, u, v, 1, 8) : 0.3,
+      moist: ground.moist(),
+      rock: ground.rock(),
+      kelvin: ground.kelvin(),
+      shade: biomes ? ground.cover(1) : 0.3,
       slope: 0,
     }
   }

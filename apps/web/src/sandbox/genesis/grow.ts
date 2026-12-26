@@ -19,7 +19,7 @@ import {
 import { bell, draw, noise } from './swift.ts'
 import type { Genome } from './genome.ts'
 import { rind } from './bark.ts'
-import { blade, lay, settle, spread, type Mesh } from './leaf.ts'
+import { blade, lay, leafletOf, settle, spread, type Mesh } from './leaf.ts'
 
 // Growth. A plant is a tree of axes. Every axis draws from its own address,
 // and side branches never change the axis they sit on. So the first orders of
@@ -845,7 +845,7 @@ function divided(out: Mesh, g: Genome, l: Leaf, d: Detail, tone: number, depth: 
           : pow(1.02 - t, 0.75) * 1.28
       const long =
         l.length *
-        (fan ? 0.9 : 0.36) *
+        (fan ? 0.9 : leafletOf(g)) *
         shape *
         (1 + 0.09 * bell(k, 2)) *
         (s === 0 && !fan ? 0.9 : 1) *
