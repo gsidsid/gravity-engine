@@ -33,7 +33,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));
+        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);
   gSun=beam;
   float carved=max(.02,hollow*cavity);
   gAo=sat(ao/carved);gCrease=pow(sat(carved),1.+.8*rock);
@@ -50,6 +50,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         `gTone=natural(open);
   gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
   gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
+  gTone=mix(gTone,iceTone,blue*open_);
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
