@@ -467,7 +467,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     const show = (divided ? shows.frond : shows.strap) + aged(l.age)
     for (const q of folds ? [-1, 1] : [0])
-      ribbon(rows, show, own, count, (2 * half) / l.length, (t) => row(t, q))
+      // `spray.ts` asks which half of a folded blade a card is.
+      ribbon(rows, show, own, q ? 1.5 + 0.5 * q : count, (2 * half) / l.length, (t) => row(t, q))
   }
   /** A leaf with spreading veins or leaflets: one square, its veins meet in it. */
   function fan(l: Leaf, wider: number) {
