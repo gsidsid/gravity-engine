@@ -1,0 +1,35 @@
+spaceport ready after 67.0 s
+show-survey ground {"shown":211,"kept":516,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":138}
+show-survey median 98.1 ms, best 85.5 ms, load 29
+show-edge ground {"shown":316,"kept":716,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":120}
+show-edge median 88.6 ms, best 79.1 ms, load 30
+meadow ready after 13.7 s
+meadow has no light map
+show-meadow-air ground {"shown":277,"kept":420,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":121}
+show-meadow-air median 63.2 ms, best 56.9 ms, load 29
+alpine ready after 13.6 s
+alpine has no light map
+show-scree ground {"shown":316,"kept":688,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":145}
+show-scree median 65.4 ms, best 61.5 ms, load 39
+mountain-far ground {"shown":319,"kept":800,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":101}
+mountain-far median 75.8 ms, best 58.7 ms, load 36
+mountain-near ground {"shown":310,"kept":800,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":199}
+mountain-near median 72.2 ms, best 61.5 ms, load 33
+mountain-ground ground {"shown":316,"kept":800,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":181}
+mountain-ground median 74.7 ms, best 59.5 ms, load 32
+forest ready after 15.3 s
+forest has no light map
+show-forest ground {"shown":292,"kept":532,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":253}
+show-forest median 78.7 ms, best 69.6 ms, load 26
+show-forest-floor ground {"shown":313,"kept":536,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":275}
+show-forest-floor median 115.6 ms, best 86.7 ms, load 24
+show-scree-foot ground {"shown":319,"kept":764,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":233}
+show-scree-foot median 62.0 ms, best 55.0 ms, load 22
+ice ready after 9.4 s
+ice has no light map
+ice-range ground {"shown":316,"kept":608,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":82}
+ice-range median 56.4 ms, best 51.7 ms, load 22
+badlands ready after 14.7 s
+badlands has no light map
+badlands-range ground {"shown":295,"kept":588,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":102}
+badlands-range median 47.4 ms, best 43.8 ms, load 23
