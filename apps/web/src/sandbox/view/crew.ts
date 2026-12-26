@@ -40,12 +40,16 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      // the three in-flight rock requests. The other two still prefer land.
      const rank=(q:SurveyRequest)=>{
        if(i&&(i===1||covered)&&q.kind==='seat')return 1.5
+       // Zooming out needs the global map, not the next hundred valley
+       // pages. Keep the long orbit bake off the contact worker.
+       if(covered&&q.kind==='atlas')return 1.6
        if(covered&&i===2&&stones<3&&(q.kind==='rocks'||q.kind==='rubble'||q.kind==='gravel'))return 1.75
        return urgency[q.kind]
      }
      let best=-1
      queue.forEach((q,k)=>{
-       if(i&&(q.kind==='detail'||q.kind==='atlas'))return
+       if(i&&q.kind==='detail')return
+       if(q.kind==='atlas'&&i!==(land?1:0))return
        // The first worker never makes a new tile of ground wait for rock.
        if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
        if(best<0||rank(q)<rank(queue[best]))best=k
@@ -143,6 +147,10 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   ask(q:SurveyRequest){
     if(closed)return
+    if(q.kind==='atlas'){
+      const k=queue.findIndex(p=>p.kind==='atlas')
+      if(k>=0)queue.splice(k,1)
+    }
     if(q.kind==='tile'){
       const name=nameOf(q.tile),known=early.get(name)
       if(known){

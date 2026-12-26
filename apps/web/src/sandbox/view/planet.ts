@@ -210,13 +210,16 @@ vec3 province(vec3 n,vec2 uv,float glint,float mu,out vec2 drift,out float humid
   vec2 coast=uv+clamp(shore,vec2(-.65),vec2(.65))*vec2(1.,2.)*(cap/atlasWidth);
   vec3 map=atlas(terrain,coast);
 #ifdef WEBGL2
-  // At 39 km spacing a single isolated sample can jump straight from
-  // tundra to ocean. Reconcile it with the local shelf before deciding
-  // the material, retaining the finer coastline at genuine boundaries.
-  if(atlasWidth>256.){
-    vec3 district=textureLod(terrain,coast,log2(atlasWidth/256.)).rgb;
-    map=mix(map,district,.14+.48*smoothstep(130000.,1700000.,height));
-  }
+  // The scout map has only one sample per 156 km. Narrow longitude cells
+  // at a pole otherwise become dark spokes when magnified across the globe.
+  // Integrate that sparse palette across its neighbours, keeping the
+  // spherical relief and real shoreline detail from the finer map.
+  float scout=1.-smoothstep(256.,768.,atlasWidth);
+  float polar=1.-smoothstep(.08,.58,length(p.xy));
+  float lod=log2(atlasWidth/256.)+1.12*scout+.8*polar;
+  vec3 district=textureLod(terrain,coast,lod).rgb;
+  float average=.14+.48*smoothstep(130000.,1700000.,height);
+  map=mix(map,district,mix(average,.95,max(scout,polar)));
 #endif
   // Open water has B-R >= 52/255; all solid palette blends, including
   // frozen seas, have B-R <= 13/255. A graded crossover resolves mixed

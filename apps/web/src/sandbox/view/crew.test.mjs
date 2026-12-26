@@ -57,6 +57,12 @@ test('the first window seats the plants there and shares a busy tile queue with 
   assert.equal(jobs.length,15)
   assert.ok(jobs.filter(q=>q.kind==='rubble').length >= 3)
   assert.ok(jobs.filter(q=>q.kind==='tile').length >= 10)
+  for(const width of [256,512,1024]) team.ask({world,kind:'atlas',width})
+  // The detailed orbital map gets the next available slot while
+  // outstanding ground requests still cover the previous view.
+  for(let i=0;i<3;i++) next()
+  assert.deepEqual(history.filter(q=>q.kind==='atlas').map(q=>q.width),[1024])
+  assert.ok(history.filter(q=>q.kind==='tile'&&q.tile.level===1).length<24)
   team.dispose()
 })
 
