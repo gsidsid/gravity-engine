@@ -56,9 +56,11 @@ export function reading(data: LandData) {
   return {
     /** The place in the survey: cell, share of it, and in its own pictures. */
     at,
-    /** False outside the survey. */
+    /** False outside the survey, where the rim is read. */
     go(x: number, z: number) {
-      if (!(x >= axis[0] && x < axis[n - 1] && z >= south[0] && z < south[n - 1])) return false
+      const inside = x >= axis[0] && x < axis[n - 1] && z >= south[0] && z < south[n - 1]
+      x = Math.min(axis[n - 1], Math.max(axis[0], x))
+      z = Math.min(south[n - 1], Math.max(south[0], z))
       const i = locate(axis, x),
         j = locate(south, z)
       at.k = j * n + i
@@ -78,7 +80,7 @@ export function reading(data: LandData) {
           fine.v = v - b
         }
       }
-      return true
+      return inside
     },
     moist: () => (fine.on ? byte(0) : of(vertices, 1)),
     rock: () => (fine.on ? byte(1) : of(vertices, 2)),
