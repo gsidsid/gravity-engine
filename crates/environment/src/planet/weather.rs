@@ -369,7 +369,7 @@ impl Planet {
                 fog = r.fog * condenses * (1. - severity).powi(2) * (1. - fade(rain_mm_h / 2.));
                 fog_top_m = 35. + 110. * fog;
             }
-            let mist = 0.028 * fog * fog * (1. - fade(above / fog_top_m.max(1.)));
+            let mist = 0.028 * fog * fog * (-2. * above / fog_top_m.max(1.)).exp();
             visible = 1. / (1. / 74000. + thin * cloud / 62000. + (blur + mist) / 3.912);
             a.until_us = t.saturating_add(50000);
         }
