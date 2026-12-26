@@ -473,7 +473,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
-      heightAt:around.heightAt,
+      heightAt:around.heightAt,heatAt:site?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
@@ -536,7 +536,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined)
+  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project})
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){
@@ -610,7 +611,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const kept=!frozen||!frame.site?0:world.globe?.22*Math.min(1,Math.max(0,2*(plain?snowAt(plain,0,0):0)-.5)):.22
     const coats=sample.skin?.frost
     climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
-    frame.weather.yard=frozen&&frame.site?1:0
+    frame.weather.yard=!frame.site?-1:frozen?1:0
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)

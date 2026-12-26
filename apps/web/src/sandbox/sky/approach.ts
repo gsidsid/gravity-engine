@@ -116,6 +116,9 @@ vec3 approach(vec3 d,float angle,float pixel){
     sky+=(1.-day)*.47*stars*stars*smoothstep(.04,.21,e);
   }
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
+  // By day the air in front outshines all but its brightest parts.
+  vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
+  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
   // A sheared cirrus layer softens both the solar disc and night stars.
   float veil=0.;
   if(e>.05&&rain<1.){

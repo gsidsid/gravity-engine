@@ -43,6 +43,13 @@ impl Seasons {
         self.lean() / 0.3978
     }
 
+    /// Kelvin between the mean of the year and a summer day over land. Near the
+    /// equator there is hardly a summer, and polar ice throws the light back.
+    pub(super) fn summer(self, sine: f64) -> f64 {
+        let s = sine.abs();
+        2. + 15. * self.swing() * fade(s / 0.6) * (1. - 0.55 * fade((s - 0.88) / 0.12))
+    }
+
     /// How far from the equator the rains go in a year, as a sine of latitude.
     /// The ground follows the sun over about half of its way.
     fn reach(self) -> f64 {

@@ -80,6 +80,28 @@ impl Seasons {
         all.sum::<f64>() / f64::from(steps)
     }
 
+    /// Mean over the whole ground of what `of` makes of the mean of the year and
+    /// of the warmest month at a place, both in kelvin.
+    pub(super) fn over(&self, ends_k: [f64; 2], of: &dyn Fn(f64, f64) -> f64) -> f64 {
+        const STEPS: u32 = 64;
+        let all = (0..STEPS).map(|i| {
+            // Every step has as much ground as the others.
+            let sine = (f64::from(i) + 0.5) / f64::from(STEPS);
+            let [yearly_k, warmest_k] = self.warmth(ends_k, sine);
+            of(yearly_k, warmest_k)
+        });
+        all.sum::<f64>() / f64::from(STEPS)
+    }
+
+    /// Means of the year and of the warmest month at the height of the plains,
+    /// where the latitude has this sine. `ends_k` are the equator and the poles.
+    pub fn warmth(&self, [equator_k, pole_k]: [f64; 2], sine: f64) -> [f64; 2] {
+        let yearly_k = equator_k + (pole_k - equator_k) * sine * sine;
+        // On the Earth a coast at the pole is this much warmer in summer.
+        let lean = self.tilt_deg.to_radians().sin() / 23.44f64.to_radians().sin();
+        [yearly_k, yearly_k + 15. * sine.abs() * lean]
+    }
+
     /// Angle from the nearest point of the orbit (Kepler).
     fn angle(&self, phase: f64) -> f64 {
         let e = self.eccentricity;

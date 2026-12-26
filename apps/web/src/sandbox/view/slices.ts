@@ -39,3 +39,20 @@ export function advance(work: Slices<unknown>, spare: number): boolean {
   } while (performance.now() < end)
   return false
 }
+
+/** Items from `take`, each asked for by calling the result. A few are taken ahead,
+ * so that another thread can work on them. While that isn't `done` with the first
+ * one, more are taken, up to `most`, as this thread has nothing better to do. */
+export function inAdvance<T>(take: () => T | undefined, done: (item: T) => boolean, least = 6, most = 60) {
+  const line: T[] = []
+  let more = true
+  return function* (): Slices<T | undefined> {
+    while (more && line.length <= (!patient() ? 0 : line.length && !done(line[0]) ? most : least)) {
+      const item = take()
+      if (item === undefined) more = false
+      else line.push(item)
+      yield
+    }
+    return line.shift()
+  }
+}

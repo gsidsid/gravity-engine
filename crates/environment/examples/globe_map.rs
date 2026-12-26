@@ -60,7 +60,8 @@ fn color(r: Region) -> [u8; 3] {
         SandSea => [240, 200, 120],
         ClayPan => [235, 225, 205],
         RedBeds => [185, 90, 60],
-        LavaField => [55, 45, 50],
+        LavaField => [30, 22, 28],
+        AshField => [95, 60, 75],
     }
 }
 
@@ -70,7 +71,7 @@ fn painted(s: &Surface, plain_m: f64, rise: f64) -> [u8; 3] {
     if s.height_m < SEA_M {
         let depth = (-plain_m / 900.).clamp(0., 1.).sqrt();
         let sea = mix([58., 128., 142.], [14., 38., 82.], depth);
-        let ice = ((271.5 - s.temperature_k) / 3.).clamp(0., 1.);
+        let ice = Globe::packed(s.soil.yearly_k);
         return mix(sea, [205., 220., 230.], ice).map(|v| v as u8);
     }
     let sand = mix([206., 184., 142.], [186., 116., 76.], s.soil.iron);
@@ -137,6 +138,12 @@ fn main() {
         all.into_iter().map(|r| r.1).collect()
     });
     let look = args.get(4).is_some_and(|a| a == "look");
+    if look {
+        for (name, side) in [("north", 1.), ("south", -1.)] {
+            let file = args[1].replace(".ppm", &format!("-{name}.ppm"));
+            std::fs::write(file, pole(&planet, side, wide / 3)).unwrap();
+        }
+    }
     let mut out = format!("P6 {wide} {high} 255\n").into_bytes();
     let (mut land, mut total) = (0., 0.);
     let mut share = BTreeMap::<Region, f64>::new();
@@ -177,6 +184,32 @@ fn main() {
     }
     println!("meadow forest riparian steppe scrub desert snow stone");
     println!("{:.1?}", cover.map(|c| 100. * c / land));
+}
+
+/// The planet from above a pole, down to 45 degrees of latitude.
+fn pole(planet: &Planet, side: f64, wide: usize) -> Vec<u8> {
+    let step = 2. * 0.7072 * RADIUS_M / wide as f64;
+    let mut memo = Memo::default();
+    let mut out = format!("P6 {wide} {wide} 255\n").into_bytes();
+    let mut above = vec![0.; wide];
+    for y in 0..wide {
+        let mut left = 0.;
+        for (x, above) in above.iter_mut().enumerate() {
+            let at = |v: usize| (2. * (v as f64 + 0.5) / wide as f64 - 1.) * 0.7072;
+            let (a, b) = (at(x), at(y));
+            let rest = 1. - a * a - b * b;
+            if rest < 0.5 {
+                out.extend([0; 3]);
+                continue;
+            }
+            let n = Vec3::new(a, b * side, side * rest.sqrt()).normalize();
+            let s = planet.view(n, step, &mut memo).unwrap();
+            let rise = (2. * s.height_m - left - *above) / step;
+            (left, *above) = (s.height_m, s.height_m);
+            out.extend(painted(&s, planet.plain_m(n), -rise));
+        }
+    }
+    out
 }
 
 /// Regions at full detail, and `shown` places of each where the ground around belongs to one.
