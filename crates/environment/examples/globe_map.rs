@@ -68,7 +68,8 @@ fn main() {
     let seed = args.get(3).map_or(2026, |a| a.parse().unwrap());
     let planet = terra(seed, air()).unwrap().build().unwrap();
     if args.get(4).is_some_and(|a| a == "find") {
-        return find(&planet, wide);
+        let shown = args.get(5).map_or(4, |a| a.parse().unwrap());
+        return find(&planet, wide, shown);
     }
     let high = wide / 2;
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -130,8 +131,8 @@ fn main() {
     println!("{:.1?}", cover.map(|c| 100. * c / land));
 }
 
-/// Regions at full detail, and places where the ground around belongs to one.
-fn find(planet: &Planet, tries: usize) {
+/// Regions at full detail, and `shown` places of each where the ground around belongs to one.
+fn find(planet: &Planet, tries: usize, shown: usize) {
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
     let one = |i: usize| {
         let z = 1. - (2. * i as f64 + 1.) / tries as f64;
@@ -164,6 +165,8 @@ fn find(planet: &Planet, tries: usize) {
     });
     // Mean slope and covers around each region, and the best places of it.
     let mut found = BTreeMap::<Region, (f64, [f64; 9], Vec<(usize, String)>)>::new();
+    // Shores, best where land and sea share the ground around.
+    let mut shores = Vec::new();
     for (lat, lon, near) in &all {
         let mut count = BTreeMap::<Region, usize>::new();
         for s in near {
@@ -185,6 +188,10 @@ fn find(planet: &Planet, tries: usize) {
             "{lat:.4},{lon:.4} ({:.0} m, {:.0} K, {:.2} moist, slope {slope:.2})",
             s.height_m, s.temperature_k, s.moisture
         );
+        let sea = count.get(&Region::Sea).copied().unwrap_or(0);
+        if (0.5..30.).contains(&(s.height_m - SEA_M)) && sea > 5 {
+            shores.push((sea.abs_diff(24), sea, line.clone()));
+        }
         e.2.push((same, line));
     }
     println!(
@@ -205,8 +212,13 @@ fn find(planet: &Planet, tries: usize) {
     }
     for (r, (_, _, list)) in &found {
         println!("{r:?}");
-        for (same, line) in list.iter().take(4) {
+        for (same, line) in list.iter().take(shown) {
             println!("  {same}/49 {line}");
         }
+    }
+    shores.sort();
+    println!("Shore");
+    for (_, sea, line) in shores.iter().take(4) {
+        println!("  {sea}/49 {line}");
     }
 }

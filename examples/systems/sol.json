@@ -1,0 +1,435 @@
+{
+  "version": 1,
+  "name": "Sol",
+  "seed": 1,
+  "star": {
+    "mass_sun": 1,
+    "age_gy": 4.57
+  },
+  "planets": [
+    {
+      "name": "Mercury",
+      "orbit": {
+        "distance_km": 57909000.0,
+        "eccentricity": 0.2056,
+        "inclination_deg": 7.0,
+        "node_deg": 48.3,
+        "phase_deg": 20
+      },
+      "mass_earth": 0.0553,
+      "kind": "iron",
+      "radius_km": 2439.7
+    },
+    {
+      "name": "Venus",
+      "orbit": {
+        "distance_km": 108210000.0,
+        "eccentricity": 0.0068,
+        "inclination_deg": 3.39,
+        "node_deg": 76.7,
+        "phase_deg": 80
+      },
+      "mass_earth": 0.815,
+      "radius_km": 6051.8,
+      "spin_h": -5832.6,
+      "tilt_deg": 2.6,
+      "air": {
+        "pressure_pa": 9200000.0,
+        "gases": {
+          "carbon_dioxide": 0.965,
+          "nitrogen": 0.035
+        }
+      },
+      "kind": "rock"
+    },
+    {
+      "name": "Earth",
+      "orbit": {
+        "distance_km": 149598000.0,
+        "eccentricity": 0.0167,
+        "phase_deg": 140
+      },
+      "mass_earth": 1,
+      "radius_km": 6371.0,
+      "spin_h": 23.9345,
+      "tilt_deg": 23.44,
+      "water": 0.00023,
+      "life": true,
+      "air": {
+        "pressure_pa": 101325,
+        "gases": {
+          "nitrogen": 0.7808,
+          "oxygen": 0.2095,
+          "argon": 0.0093,
+          "carbon_dioxide": 0.0004
+        }
+      },
+      "moons": [
+        {
+          "name": "Moon",
+          "orbit": {
+            "distance_km": 384400,
+            "eccentricity": 0.0549,
+            "inclination_deg": 5.15
+          },
+          "mass_earth": 0.012300037,
+          "kind": "rock",
+          "radius_km": 1737.4
+        }
+      ],
+      "kind": "rock"
+    },
+    {
+      "name": "Mars",
+      "orbit": {
+        "distance_km": 227956000.0,
+        "eccentricity": 0.0935,
+        "inclination_deg": 1.85,
+        "node_deg": 49.6,
+        "phase_deg": 250
+      },
+      "mass_earth": 0.1074,
+      "radius_km": 3389.5,
+      "spin_h": 24.6229,
+      "tilt_deg": 25.19,
+      "air": {
+        "pressure_pa": 636,
+        "gases": {
+          "carbon_dioxide": 0.951,
+          "nitrogen": 0.026,
+          "argon": 0.019
+        }
+      },
+      "kind": "rock"
+    },
+    {
+      "name": "Jupiter",
+      "orbit": {
+        "distance_km": 778479000.0,
+        "eccentricity": 0.0487,
+        "inclination_deg": 1.3,
+        "node_deg": 100.5,
+        "phase_deg": 300
+      },
+      "mass_earth": 317.83,
+      "radius_km": 69911,
+      "spin_h": 9.925,
+      "tilt_deg": 3.13,
+      "rings": {
+        "inner": 1.72,
+        "outer": 1.81,
+        "ice": 0,
+        "cover": 1e-06
+      },
+      "moons": [
+        {
+          "name": "Io",
+          "orbit": {
+            "distance_km": 421800,
+            "eccentricity": 0.0041,
+            "inclination_deg": 0
+          },
+          "mass_earth": 0.014952103,
+          "kind": "rock",
+          "radius_km": 1821.5
+        },
+        {
+          "name": "Europa",
+          "orbit": {
+            "distance_km": 671100,
+            "eccentricity": 0.0094,
+            "inclination_deg": 0.47
+          },
+          "mass_earth": 0.008034893,
+          "kind": "rock",
+          "radius_km": 1560.8,
+          "water": 0.08,
+          "albedo": 0.6
+        },
+        {
+          "name": "Ganymede",
+          "orbit": {
+            "distance_km": 1070400,
+            "eccentricity": 0.0013,
+            "inclination_deg": 0.2
+          },
+          "mass_earth": 0.024806378,
+          "kind": "ice",
+          "radius_km": 2631.2
+        },
+        {
+          "name": "Callisto",
+          "orbit": {
+            "distance_km": 1882700,
+            "eccentricity": 0.0074,
+            "inclination_deg": 0.19
+          },
+          "mass_earth": 0.018011227,
+          "kind": "ice",
+          "radius_km": 2410.3
+        }
+      ]
+    },
+    {
+      "name": "Saturn",
+      "orbit": {
+        "distance_km": 1432041000.0,
+        "eccentricity": 0.052,
+        "inclination_deg": 2.49,
+        "node_deg": 113.7,
+        "phase_deg": 15
+      },
+      "mass_earth": 95.16,
+      "radius_km": 58232,
+      "spin_h": 10.656,
+      "tilt_deg": 26.73,
+      "rings": {
+        "inner": 1.28,
+        "outer": 2.35,
+        "ice": 0.95,
+        "cover": 0.8
+      },
+      "moons": [
+        {
+          "name": "Mimas",
+          "orbit": {
+            "distance_km": 186000,
+            "eccentricity": 0.0196,
+            "inclination_deg": 1.57
+          },
+          "mass_earth": 6.281e-06,
+          "kind": "ice",
+          "activity": 0.05,
+          "radius_km": 198.2
+        },
+        {
+          "name": "Enceladus",
+          "orbit": {
+            "distance_km": 238400,
+            "eccentricity": 0.0047,
+            "inclination_deg": 0.01
+          },
+          "mass_earth": 1.8089e-05,
+          "kind": "ice",
+          "radius_km": 252.1,
+          "albedo": 0.81
+        },
+        {
+          "name": "Tethys",
+          "orbit": {
+            "distance_km": 295000,
+            "eccentricity": 0.0001,
+            "inclination_deg": 1.09
+          },
+          "mass_earth": 0.000103396,
+          "kind": "ice",
+          "radius_km": 531.1
+        },
+        {
+          "name": "Dione",
+          "orbit": {
+            "distance_km": 377700,
+            "eccentricity": 0.0022,
+            "inclination_deg": 0.03
+          },
+          "mass_earth": 0.000183432,
+          "kind": "ice",
+          "radius_km": 561.4
+        },
+        {
+          "name": "Rhea",
+          "orbit": {
+            "distance_km": 527200,
+            "eccentricity": 0.001,
+            "inclination_deg": 0.35
+          },
+          "mass_earth": 0.000386206,
+          "kind": "ice",
+          "radius_km": 763.5
+        },
+        {
+          "name": "Titan",
+          "orbit": {
+            "distance_km": 1221900,
+            "eccentricity": 0.0288,
+            "inclination_deg": 0.31
+          },
+          "mass_earth": 0.022524152,
+          "kind": "ice",
+          "radius_km": 2574.8,
+          "air": {
+            "pressure_pa": 146700,
+            "gases": {
+              "nitrogen": 0.95,
+              "methane": 0.05
+            }
+          }
+        },
+        {
+          "name": "Iapetus",
+          "orbit": {
+            "distance_km": 3561700,
+            "eccentricity": 0.0283,
+            "inclination_deg": 8.3
+          },
+          "mass_earth": 0.000302345,
+          "kind": "ice",
+          "radius_km": 734.3
+        }
+      ]
+    },
+    {
+      "name": "Uranus",
+      "orbit": {
+        "distance_km": 2867043000.0,
+        "eccentricity": 0.0469,
+        "inclination_deg": 0.77,
+        "node_deg": 74.0,
+        "phase_deg": 110
+      },
+      "mass_earth": 14.536,
+      "radius_km": 25362,
+      "spin_h": -17.24,
+      "tilt_deg": 82.23,
+      "rings": {
+        "inner": 1.65,
+        "outer": 2.02,
+        "ice": 0.1,
+        "cover": 0.3
+      },
+      "moons": [
+        {
+          "name": "Miranda",
+          "orbit": {
+            "distance_km": 129900,
+            "eccentricity": 0.0013,
+            "inclination_deg": 4.34
+          },
+          "mass_earth": 1.0788e-05,
+          "kind": "ice",
+          "radius_km": 235.8
+        },
+        {
+          "name": "Ariel",
+          "orbit": {
+            "distance_km": 190900,
+            "eccentricity": 0.0012,
+            "inclination_deg": 0.04
+          },
+          "mass_earth": 0.000209483,
+          "kind": "ice",
+          "radius_km": 578.9
+        },
+        {
+          "name": "Umbriel",
+          "orbit": {
+            "distance_km": 266000,
+            "eccentricity": 0.0039,
+            "inclination_deg": 0.13
+          },
+          "mass_earth": 0.000213497,
+          "kind": "ice",
+          "radius_km": 584.7
+        },
+        {
+          "name": "Titania",
+          "orbit": {
+            "distance_km": 436300,
+            "eccentricity": 0.0011,
+            "inclination_deg": 0.08
+          },
+          "mass_earth": 0.000569242,
+          "kind": "ice",
+          "radius_km": 788.9
+        },
+        {
+          "name": "Oberon",
+          "orbit": {
+            "distance_km": 583500,
+            "eccentricity": 0.0014,
+            "inclination_deg": 0.07
+          },
+          "mass_earth": 0.000515052,
+          "kind": "ice",
+          "radius_km": 761.4
+        }
+      ]
+    },
+    {
+      "name": "Neptune",
+      "orbit": {
+        "distance_km": 4514953000.0,
+        "eccentricity": 0.0097,
+        "inclination_deg": 1.77,
+        "node_deg": 131.8,
+        "phase_deg": 200
+      },
+      "mass_earth": 17.147,
+      "radius_km": 24622,
+      "spin_h": 16.11,
+      "tilt_deg": 28.32,
+      "rings": {
+        "inner": 1.7,
+        "outer": 2.16,
+        "ice": 0.3,
+        "cover": 0.003
+      },
+      "moons": [
+        {
+          "name": "Triton",
+          "orbit": {
+            "distance_km": 354800,
+            "eccentricity": 0,
+            "inclination_deg": 157
+          },
+          "mass_earth": 0.003583777,
+          "kind": "ice",
+          "radius_km": 1352.6
+        }
+      ]
+    },
+    {
+      "name": "Pluto",
+      "orbit": {
+        "distance_km": 5869656000.0,
+        "eccentricity": 0.2444,
+        "inclination_deg": 17.16,
+        "node_deg": 110.3,
+        "phase_deg": 330
+      },
+      "mass_earth": 0.00218,
+      "kind": "ice",
+      "radius_km": 1188.3,
+      "spin_h": -153.29,
+      "tilt_deg": 57.5,
+      "albedo": 0.6,
+      "moons": [
+        {
+          "name": "Charon",
+          "orbit": {
+            "distance_km": 19596,
+            "eccentricity": 0.0002,
+            "inclination_deg": 0
+          },
+          "mass_earth": 0.000266181,
+          "kind": "ice",
+          "radius_km": 606.0
+        }
+      ]
+    }
+  ],
+  "belts": [
+    {
+      "name": "Asteroid belt",
+      "inner_km": 314200000.0,
+      "outer_km": 489200000.0,
+      "mass_earth": 0.0004
+    },
+    {
+      "name": "Kuiper belt",
+      "inner_km": 6300000000.0,
+      "outer_km": 7500000000.0,
+      "mass_earth": 0.02
+    }
+  ]
+}

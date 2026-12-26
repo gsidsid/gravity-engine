@@ -5,8 +5,6 @@ import {createStreetscape} from '../streetscape'
 import {extraction} from '../extraction'
 import {portTheme} from '../berths/reserve'
 import {access,dockTime} from '../berths/operations'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
@@ -28,12 +26,12 @@ import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
 import {pipelineOf} from '../light/pipeline'
-import {stir,type Soils} from '../light/dust'
+import {stir,toneOf,type Soils} from '../light/dust'
 import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
-import {summon} from './crew'
+import {spare,summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -42,7 +40,8 @@ import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
 import {clamp,local} from '../simulation/frames'
-import {transport} from '../simulation/weather'
+import {airColours,transport} from '../simulation/weather'
+import type {Environment} from '../simulation/worlds'
 import {createFallout} from './fallout'
 import type {PlanetWeather} from './planet'
 
@@ -103,6 +102,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
+ const localAir=(a:Environment)=>{
+   const dust=pipelineOf(scene)?.frame.dust
+   return {local:{dust_kg_m3:a.dust_kg_m3,lying:dust?.lying??0},colours:airColours(a,dust?.tone??toneOf(.5,.63))}
+ }
  let soils:{of:Region,read:Soils}|undefined
  const soilsOf=(of:Region)=>(soils?.of===of?soils:soils={of,read:reading(groundData(world!,of))}).read
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
@@ -115,16 +118,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let approach:ReturnType<typeof approachLights>|undefined
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
- let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
- let requested=0,working=false
+ let airlight:ReturnType<typeof valleyAir>
+ let working=false
  let regionalRequested=false
  let focus:[number,number]|undefined
- function texture(width:number,pixels:Uint8Array){
-    const t=RawTexture.CreateRGBATexture(pixels,width,width/2,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
-    t.name='Planetary reflectance'
-    t.wrapU=Texture.WRAP_ADDRESSMODE;t.wrapV=Texture.CLAMP_ADDRESSMODE;t.anisotropicFilteringLevel=4
-    const old=atlas;atlas=t;old?.dispose()
- }
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){
@@ -151,7 +148,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      seat.cover.set(reply.cover,grain*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
-   if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
    // The crew keeps these for itself.
    if(reply.kind==='paint'||reply.kind==='ground')return
    const d=reply.data
@@ -381,17 +377,19 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
-     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
+     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),
      base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind,
-     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus},
-     ...world.globe?{dust_kg_m3:a?.dust_kg_m3??0}:{}
+     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus,
+       rolls:a.rolls,anvil:a.anvil,veil:a.veil,wave:a.wave,middle:a.middle},
+     ...world.globe&&a?localAir(a):{}
    }
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
    // and atmospheric scattering consume the same conditions.
    let temperature=a?.temperature_k??293
-   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number,sky?:Partial<PlanetWeather>}}).__weather:undefined
    if(staged){
+     Object.assign(weather,staged.sky)
      const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
      const falls=rain+snow
      if(falls>0){
@@ -421,10 +419,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        if(sounding)sounding.detail=undefined
        ocean?.setSeabed(undefined,data.sea,true)
      }
-   }
-   const desired=distance>=150000?1024:distance>=12500?512:256
-   if(data&&requested<desired&&!working){
-      requested=desired;send({world,kind:'atlas',width:desired})
    }
    if(land&&active){
       const lift=docked&&port?.receiving?.update(east,south,craft.altitude_m-180,dockTime(sample))||0
@@ -457,7 +451,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       if(docked)approach?.update(sample,time,sun.y,panel)
-      flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
+      flights?.update(time,sun,weather.colours?.mist??mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
    if(ocean&&data&&a&&wet){
      if(!land&&!same&&clearance<roaming.height)advance(sample,east,south,[0,0,0])
@@ -482,12 +476,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
        thrust:power>.05?25+4*Math.max(0,40-clearance):0,soils:world.globe?soilsOf(data):undefined})
-     else dusty.loss_per_km=0
+     else dusty.loss_per_km=dusty.fog_per_km=0
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
    if(active){
-     scene.fogColor.set(...mist[world.theme])
+     scene.fogColor.set(...weather.colours?.mist??mist[world.theme])
      scene.fogDensity=clamp(2.1/weather.visibility_m,.000047,.00085)
      if(sheltered>0){
        const inside=nearBay?.bay.capital?.00137:.0026
@@ -504,7 +498,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
-     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
  }
  return {world,update,
   /** Whether this ground still serves a flight, or can bring the next one. */
@@ -524,7 +518,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     streetscape?.dispose();warning?.dispose();approach?.dispose();scrub?.dispose()
     sketch?.dispose()
     if(!port){hub?.dispose();wings?.dispose(false,true)}
-    airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
+    airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose()
  }}
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
@@ -533,7 +527,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
      current?.dispose();current=world?region(scene,camera,world,report):undefined
-   }
+   }else spare(worldFor(t.setup))
    return current
  }
  return {set,dispose(){current?.dispose();current=undefined}}

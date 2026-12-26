@@ -19,6 +19,7 @@ import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
@@ -179,7 +180,7 @@ export function createLand(
   tile.anisotropicFilteringLevel = 4
   // The light stage shades every pixel under a cloud. Without it the ground does so.
   const cover = pipelineOf(scene) ? undefined : cloudCoverOf(scene)
-  const defines: string[] = []
+  const defines: string[] = [bend()]
   if (cover) defines.push('#define CLOUDS')
   if (data.globe) defines.push('#define GLOBE')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
@@ -207,7 +208,7 @@ export function createLand(
       'prevailing',
       'climateAir',
       'viewDistance',
-      ...(cover ? ['cloudBody', 'cloudStyle'] : []),
+      ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
       ...(forestFloor ? ['crownFrame'] : []),
     ],
@@ -466,6 +467,7 @@ export function createLand(
         .setTexture('cloudMap', cover.map)
         .setVector4('cloudBody', cover.body)
         .setVector4('cloudStyle', cover.style)
+        .setVector4('cloudKind', cover.kind)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
   light(slopes)

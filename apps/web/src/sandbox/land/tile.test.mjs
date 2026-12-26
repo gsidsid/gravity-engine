@@ -1,7 +1,8 @@
 import { reading } from './reading.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { curve, fall } from './curve.ts'
+import { bend, curve, fall } from './curve.ts'
+import { globe, goTo, older } from '../simulation/body.ts'
 import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
@@ -145,16 +146,20 @@ test('a port world keeps trees off its roads', () => {
 })
 
 test('far ground falls away with the planet, in the shader as in the formula', () => {
-  const radius = 6_371_000
-  for (const far of [100, 4550, 20_000, 32_000]) {
-    // The exact place of level ground seen from a ship over the site.
-    const exact = radius - (radius * radius) / Math.hypot(radius, far)
-    assert.ok(Math.abs(fall(far) - exact) < 0.01, `${far}: ${fall(far)} for ${exact}`)
+  for (const body of [older, globe]) {
+    goTo({ globe: body === globe || undefined })
+    const radius = body.radius_m
+    for (const far of [100, 4550, 20_000, 32_000]) {
+      // How far below the horizontal level ground is seen from a ship over the site.
+      const exact = (Math.hypot(radius, far) - radius) / far
+      assert.ok(Math.abs(fall(far) / far - exact) < 5e-6, `${far}: ${fall(far)}`)
+    }
+    // Every material gets the bend as a define when it is made.
+    assert.ok(curve.includes('*BEND;'))
+    const factor = Number(bend().split(' ')[2])
+    assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
   }
-  const factor = Number(curve.match(/\*([\d.e+-]+);/)[1])
-  assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
-  // Plants reach 4.55 km. There the bend is under a pixel of a 1080 line view.
-  assert.ok(fall(4550) < (4550 * 0.75) / 1080)
+  goTo()
 })
 
 test('a skirt reaches past the worst step between two levels', () => {

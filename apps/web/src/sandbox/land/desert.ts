@@ -12,7 +12,7 @@ export const desertGLSL =
 /** Share of clay that dried here, and of sand that the wind laid. Guesses, until
  * the survey tells both. */
 float panned(float arid,float grade,float crest,float slow){
-  return smoothstep(.3,.8,arid)*(1.-smoothstep(.0015,.009,grade))*smoothstep(.25,-.15,crest)*smoothstep(.36,.58,slow);
+  return smoothstep(.3,.8,arid)*(1.-smoothstep(.0015,.009,grade))*(1.-smoothstep(-.15,.25,crest))*smoothstep(.36,.58,slow);
 }
 float drifted(float arid,float pan,float slow){return sat(arid*smoothstep(.3,.55,slow));}
 /** Clay is paler than the soil around it, for salt and lime dried with it. */
@@ -40,9 +40,9 @@ Bed saltAt(vec2 p,float footing,vec3 v,vec3 sun){
   // Buds, thick on the ridges and thin on the plates.
   Bed buds=level();vec2 left_=vec2(1.);
   float many=.35+.65*ridge+.5*small.y;
-  strewPieces(p,Pieces(.046,.75*many*many,.42,.3,.1,.72),21u,footing,v,sun,buds,left_);
-  strewPieces(oblique*p,Pieces(.0185,many,.45,.3,.1,.7),22u,footing,v,sun,buds,left_);
-  strewPieces(p+2.,Pieces(.0074,.95,.45,.3,.1,.65),23u,footing,v,sun,buds,left_);
+  strewPieces(p,Pieces(.046,.75*many*many,.42,.3,.1,.72),21u+sown,footing,v,sun,buds,left_);
+  strewTurned(p,Pieces(.0185,many,.45,.3,.1,.7),22u+sown,footing,v,sun,buds,left_);
+  strewPieces(p+2.,Pieces(.0074,.95,.45,.3,.1,.65),23u+sown,footing,v,sun,buds,left_);
   o.lit*=left_.x;o.open*=left_.y;
   buds.tone=mix(buds.tone,vec3(1.04),.4);
   return laid(o,buds);
@@ -88,15 +88,20 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float crust=smoothstep(.45,.8,salt+.2*small.x);
   // Where sand blows over the clay it has filled the cracks first.
   float filled=1.-smoothstep(.45,1.,seep+.2*small.y);
+  // Old pans: wind and rain wore the plates to low cushions, and sand lies in
+  // the wide cracks between them.
+  float worn=smoothstep(.02,.24,-slow.x+.35*mid.x)*smoothstep(.3,.7,seep);
   uint key=77u+sown;
   float size=16.,shade=1.;
   float inside=0.,gap=0.;
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   // Nothing shows of the clay under a thick crust.
   if(crust<.99)for(int k=0;k<5;k++){
-    // Cracks fade before they are too fine to see.
-    float fades=1.-smoothstep(.07,.15,footing/size);
-    if(fades<=0.)break;
+    // Cracks fade before they are too fine to see, all plates of an order
+    // together. Then the land is as much darker as they were.
+    float usual=k==0?16.:k==1?.62:k==2?.19:k==3?.06:.02,fades=1.-smoothstep(.06,.16,footing/usual);
+    shade*=1.-(k==1?.13+.05*worn:k==2?.05:0.)*(1.-fades);
+    if(fades<=0.){if(k==1)shade*=.95;break;}
     Cell c=cellAt((k==0?p+4.5*slow.xy+1.9*mid.xy+.7*bent.xy+.3*small.xy:q)/size,key,k==0?.8:.95);
     key=c.key;
     vec2 own=pairOf(mixed(key+9u)),next=pairOf(mixed(c.other+9u)),kind=pairOf(mixed(key+5u));
@@ -110,10 +115,11 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     if(k==0)half_*=smoothstep(-.25,.2,mid.x+.5*bent.y);
     // How far this plate has parted from the others at all.
     float parted=k==2?smoothstep(-.1,.12,own.y-.06-.1*deep+.5*curls):1.;
+    half_*=1.+worn*(k==1?1.1:-.45);
     if(k==2){parted*=smoothstep(-.45,-.2,small.x+.4*own.x);half_*=parted;}
     if(k==3)half_*=smoothstep(.3,.6,own.y+.4*mid.x+1.*small.x);
     if(k==4)half_*=smoothstep(.5,.8,own.y+.6*bent.y+1.2*small.y);
-    float down=min(half_*7.,k==0?.3:k==1?.11:k==2?.035:.01)*(1.-.85*dust)*(1.-.93*filled);
+    float down=min(half_*7.,k==0?.3:k==1?.11:k==2?.035:.01)*(1.-.85*dust)*(1.-.93*filled)*(1.-.6*worn);
     float soft=.5*footing+.0004;
     float within=(1.-smoothstep(-soft,soft,edge-half_))*min(1.,2.*half_/footing)*top*fades;
     if(within>0.&&half_>0.){
@@ -125,11 +131,11 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
       sky*=mix(1.,dark,within);
       lit*=mix(1.,to.y,within);
     }
-    float seen=1.-smoothstep(.06,.3,footing/size);
+    float seen=fades*(1.-smoothstep(.05,.2,footing/usual));
     if(seen>0.&&k>0&&k<4){
       float past=max(0.,edge-half_),open_=smoothstep(0.,.002,half_),flat_=1.-within;
-      float round_=(k==1?.017:.006)*(.4+1.7*own.x);
-      o.lean+=seen*flat_*c.out_*(k==3?.1:.55)*open_*exp(-past/round_);
+      float round_=(k==1?.017+.05*worn:.006)*(.4+1.7*own.x);
+      o.lean+=seen*flat_*c.out_*(k==3?.1:.55+.5*worn)*open_*exp(-past/round_);
       // Every plate settled on its own: some high, some sunk, most askew. Thin
       // ones curl, one side more than the others.
       float reach=k==1?.03*(1.-.4*deep):k==2?.013:.003,uneven=min(1.,size*(k==1?1.6:5.));
@@ -156,8 +162,8 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     }
     top*=1.-within;
     // Each plate breaks up in its own way: slabs that stay whole beside heaps
-    // of small ones, larger where the clay is deep.
-    size=k==0?mix(.36,1.1,sat(.65*kind.x+.35*deep)):size*(k==1?mix(.14,.55,kind.y*kind.y+.1*deep):k==2?mix(.2,.45,kind.x):.33);
+    // of small ones. A size holds for a whole plate, or its cells would shear.
+    size=k==0?mix(.36,1.1,sat(.2+.8*kind.x)):size*(k==1?mix(.14,.55,kind.y*kind.y+.08):k==2?mix(.2,.45,kind.x):.33);
     size=max(size,.012);
   }
   // The skin of a plate weathers: it is lumpy, and thin sheets of it flake off
@@ -185,7 +191,7 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   shade*=1.+.12*rings-.23*dark+.14*slow.y+.15*mid.y+.12*bent.x;
   o.tone=shade*mix(vec3(1.),vec3(1.15,1.19,1.25),salt);
   // Below the pale crust the clay is damp and brown.
-  o.tone*=mix(vec3(1.),mix(vec3(1.,.93,.84),vec3(1.02,.96,.86),filled),inside);
+  o.tone*=mix(vec3(1.),mix(vec3(1.,.93,.84),vec3(1.02,.96,.86),max(filled,.8*worn)),inside);
   o.tone*=1.-.2*gap;o.lean*=1.-.5*gap;
   o.open=sky;o.lit=lit;
   float covered=o.whole;
@@ -193,9 +199,9 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     // Crumbs that broke off lie about, most of them along the cracks.
     Bed bits=level();vec2 left_=vec2(1.);
     float many=max(.9*gap,smoothstep(.1,.45,.5*mid.y+small.x+.22));
-    strewPieces(p,Pieces(.034,.3*many,.4,1.,.3,.2),31u,footing,v,sun,bits,left_);
-    strewPieces(oblique*p,Pieces(.0125,.55*many,.42,1.,.3,.2),32u,footing,v,sun,bits,left_);
-    strewPieces(p+5.,Pieces(.0048,.75*many,.45,.9,.3,.2),33u,footing,v,sun,bits,left_);
+    strewPieces(p,Pieces(.034,.3*many,.4,1.,.3,.2),31u+sown,footing,v,sun,bits,left_);
+    strewTurned(p,Pieces(.0125,.55*many,.42,1.,.3,.2),32u+sown,footing,v,sun,bits,left_);
+    strewPieces(p+5.,Pieces(.0048,.75*many,.45,.9,.3,.2),33u+sown,footing,v,sun,bits,left_);
     bits.whole*=1.-inside;o.lit*=mix(left_.x,1.,inside);o.open*=mix(left_.y,1.,inside);
     o=laid(o,bits);
   }
@@ -217,7 +223,7 @@ Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
   }
   Bed bits=level();vec2 left_=vec2(1.);
   strewPieces(p,Pieces(.0125,.16,.5,.6,.7,.3),41u+sown,footing,v,sun,bits,left_);
-  strewPieces(oblique*p,Pieces(.0052,.5,.5,.5,.7,.3),42u+sown,footing,v,sun,bits,left_);
+  strewTurned(p,Pieces(.0052,.5,.5,.5,.7,.3),42u+sown,footing,v,sun,bits,left_);
   o.lit*=left_.x;o.open*=left_.y;
   return laid(o,bits);
 }
@@ -230,11 +236,11 @@ Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
   if(footing<.6)mid=(1.-smoothstep(.3,.6,footing))*swell(p/1.3+2.9);
   float many=close_*sat(.95+1.2*slow.x+.8*mid.x);
   strewPieces(p,Pieces(.26,.1*many,.3,1.,.6,.25),3u+sown,footing,v,sun,o,left_);
-  strewPieces(oblique*p,Pieces(.115,.42*many,.33,1.,.6,.25),4u+sown,footing,v,sun,o,left_);
+  strewTurned(p,Pieces(.115,.42*many,.33,1.,.6,.25),4u+sown,footing,v,sun,o,left_);
   strewPieces(p+3.,Pieces(.049,.9*many,.36,1.,.6,.25),5u+sown,footing,v,sun,o,left_);
-  strewPieces(oblique*p+7.,Pieces(.021,many,.4,1.,.55,.25),6u+sown,footing,v,sun,o,left_);
+  strewTurned(p+7.,Pieces(.021,many,.4,1.,.55,.25),6u+sown,footing,v,sun,o,left_);
   strewPieces(p+1.3,Pieces(.0088,many,.45,.8,.5,.25),7u+sown,footing,v,sun,o,left_);
-  strewPieces(oblique*p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+sown,footing,v,sun,o,left_);
+  strewTurned(p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+sown,footing,v,sun,o,left_);
   return o;
 }
 `

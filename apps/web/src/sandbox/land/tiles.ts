@@ -15,7 +15,7 @@ import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } f
 /** Tiles kept on the graphics card, about 85 MB. */
 const keep = 800
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
-const deepest = fall(75_000)
+const deepest = () => fall(75_000)
 /** Requests on their way at any moment. */
 const flying = 8
 /** Seconds ahead of the ship whose ground is loaded once all that is in view
@@ -161,7 +161,7 @@ export function createTiles(
     else shape.dispose()
     mesh.setBoundingInfo(
       new BoundingInfo(
-        new Vector3(n.x * n.size, d.low - deepest, n.z * n.size),
+        new Vector3(n.x * n.size, d.low - deepest(), n.z * n.size),
         new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
       ),
     )

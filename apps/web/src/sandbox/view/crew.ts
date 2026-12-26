@@ -8,7 +8,7 @@ import {roadsOf} from '../simulation/roadPlan.ts'
 /** Lower goes first. The pictures of rock and soil are one long job that the
  * ground can't be drawn without. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
-const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,atlas:3,seat:4,rubble:5,rocks:5,gravel:3.5}
+const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,seat:4,rubble:5,rocks:5,gravel:3.5}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is
@@ -48,7 +48,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const rank=(q:SurveyRequest)=>i&&(i===1||covered)&&q.kind==='seat'?1.5:urgency[q.kind]-(q.kind==='tile'&&q.to===newest?.2:0)
      let best=-1
      queue.forEach((q,k)=>{
-       if(i&&(q.kind==='detail'||q.kind==='atlas'))return
+       if(i&&q.kind==='detail')return
        // The first worker never makes a new tile of ground wait for rock.
        if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
        if(best<0||rank(q)<rank(queue[best]))best=k
@@ -197,6 +197,10 @@ export function foresee(world?:WorldKey){
      team.meet()
    })
  }}
+}
+/** Let the crew go that was foreseen for this world, because the ground at hand serves it. */
+export function spare(world?:WorldKey){
+ if(waiting&&waiting.key===JSON.stringify(world))foresee()
 }
 /** The crew that is already at work on this world, or a new one. */
 export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){

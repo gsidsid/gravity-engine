@@ -1,4 +1,3 @@
-import { RADIUS } from '../simulation/schema.ts'
 import { camera } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
@@ -125,9 +124,9 @@ uniform vec2 full;
 uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
 uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
-uniform vec2 tide;       // sea level, reach of the wash above it
+uniform vec3 tide;       // sea level, reach of the wash above it, bend of the planet
 // How far the drawn ground has sunk with the planet.
-float fallen(vec3 at){return dot(at.xz,at.xz)*${(0.5 / RADIUS).toExponential(6)};}
+float fallen(vec3 at){return dot(at.xz,at.xz)*tide.z;}
 uniform vec4 stream;
 uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;

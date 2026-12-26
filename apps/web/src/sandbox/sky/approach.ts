@@ -16,7 +16,8 @@ vec4 bankAt(vec3 d,float shift){
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
   float away;
-  return cloudLight(vec3(cloudOrigin.x,altitude,cloudOrigin.y)-advection,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+  vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
+  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
 }
 // Gradient noise that steps by the golden ratio from frame to frame.
 float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
@@ -43,8 +44,8 @@ vec3 clearAir(float e,float cosine,vec3 tint){
   const float g=.81;
   float mie=.0795775*(1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);
   float forward=.000024*pow(.0023+1.905*(1.-c),-1.5);
-  vec3 air=rayleigh*opticalColumn.x*inversesqrt(e*e+8./6371.);
-  float mist=opticalColumn.y*inversesqrt(e*e+1.24/6371.);
+  vec3 air=rayleigh*opticalColumn.x*inversesqrt(e*e+8./planetKm);
+  float mist=opticalColumn.y*inversesqrt(e*e+1.24/planetKm);
   vec3 extinction=air+mist;
   vec3 direct=exp(-rayleigh*opticalColumn.z*.56-opticalColumn.w*.17);
   vec3 nearBeam=exp(-rayleigh*opticalColumn.z*.91-opticalColumn.w*.61);
@@ -63,7 +64,9 @@ vec3 approach(vec3 d,float angle,float pixel){
   float altitude=height*.001;
   float e=d.y;
   float bottom=cloudDeck.x;
-  if(e<=0.&&altitude<=bottom)return groundHaze;
+  // The sky reaches below eye level, down to where the planet curves away.
+  float dip=sqrt(2.*max(0.,altitude)/planetKm);
+  if(e<=-dip&&altitude<=bottom)return groundHaze;
   float day=smoothstep(-.14,.15,sun.y);
   float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
   float wet=sat(.67*cloud*cloud+.66*rain);
@@ -81,7 +84,12 @@ vec3 approach(vec3 d,float angle,float pixel){
   vec4 there=cloudView*vec4(d,0.);
   vec2 seat=there.xy/max(1e-5,there.w);
   // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
-  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055)bank=textureLod(cloudPicture,seat*.5+.5,0.);
+  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055){
+    // Four soft looks spread over the noise that the marching leaves in edges.
+    vec2 spot=seat*.5+.5,rim=.5/vec2(textureSize(cloudPicture,0));
+    bank=.25*(textureLod(cloudPicture,spot+rim,0.)+textureLod(cloudPicture,spot-rim,0.)
+      +textureLod(cloudPicture,spot+rim*vec2(1.,-1.),0.)+textureLod(cloudPicture,spot+rim*vec2(-1.,1.),0.));
+  }
   else bank=bankAt(d,cloudShift());
 #endif
   vec3 sky=vec3(0.);
@@ -106,6 +114,17 @@ vec3 approach(vec3 d,float angle,float pixel){
     float thin=cloudHigh<0.?smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain):smoothstep(.72-.34*cloudHigh,1.05-.32*cloudHigh,strands)*.62*sqrt(cloudHigh);
     veil=thin*smoothstep(.05,.21,e);
     sky=mix(sky,vec3(.724,.812,.929)*day+warm*.25,veil);
+  }
+  // An even sheet of ice needles whitens the sky, bends light into a ring around
+  // the sun at 22 degrees and leaves the sun a pale blot.
+  float ice=cloudKind.z*smoothstep(-.01,.12,e);
+  if(ice>.004){
+    float ring=angle*57.2958-21.8;
+    vec3 bow=exp(-pow(vec3(ring,ring-.35,ring-.8)/vec3(.55,.6,.9),vec3(2.)))+.35*exp(-max(0.,ring)*.22)*step(0.,ring);
+    float thick=ice*(.75+.5*fbm((cloudOrigin-advection.xz*1.37)*.03+d.xz/(e+.12)*.35))*mix(1.5,.8,smoothstep(0.,.5,e));
+    vec3 milk=(vec3(.62,.7,.8)+1.1*exp(-angle*7.)+.22*exp(-angle*2.)+.2*bow*smoothstep(-.02,.1,sun.y))*day+warm*.4;
+    sky=mix(sky,milk,sat(.62*thick));
+    veil=1.-(1.-veil)*(1.-.72*sat(thick));
   }
   // Solar angular radius at 1 AU. The cone footprint only softens the edge.
   float edge=max(.00025,.55*pixel);
