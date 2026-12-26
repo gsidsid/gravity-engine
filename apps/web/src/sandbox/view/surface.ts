@@ -277,7 +277,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    web?.hide(site)
    sketch=distantPort(scene,world)
    sketch.root.setEnabled(false)
-   let skies:TransformNode,lit=false
+   let skies:TransformNode|undefined
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
    // and builds what stands along them, so the districts come first. It
@@ -300,24 +300,22 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        approach=approachLights(scene,hub!.root,theme,hub!.receiving)
        districts=belt;port=hub!
      },
-     trial:()=>rehearse(site),
+     trial:()=>rehearse(site,skies),
      show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
    },{
-     *work(){if(web)yield* web.prepare()},
-     show(){web?.show();lit=true},
+     *work(){if(web)yield* web.prepare(site)},
+     show(){web?.show(site)},
    },plants,{
-     // The craft are hidden from rays until they fly, which needs those of the port done.
-     when:()=>lit,
      *work(){
        skies=new TransformNode('Air traffic',scene)
        skies.parent=hub!.root;skies.setEnabled(false)
        web?.hide(skies)
        const plan=data!
        if(plan.flights?.length)flights=yield* airTraffic(scene,skies,world.theme,plan.flights,plan.site!.base)
-       if(web)yield* web.prepare()
+       if(web)yield* web.prepare(skies)
      },
-     trial:()=>rehearse(skies),
-     show(){skies.setEnabled(true);web?.show()},
+     trial:()=>rehearse(skies!),
+     show(){skies!.setEnabled(true);web?.show(skies!)},
    }]
  }
  /** Plant the ground that is coming, then let it take over between two frames. */
