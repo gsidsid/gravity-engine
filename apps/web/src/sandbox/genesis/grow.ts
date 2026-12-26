@@ -82,6 +82,44 @@ export type Plant = {
 }
 export type Head = { at: P; up: P; size: number; key: Key; petals: number }
 
+/** Plants that carry heavy wood for years, so weight and light shape it. */
+export const timber = (g: Genome) =>
+  g.height_m > 4.5 && g.wood > 0.3 && g.orders >= 1.5 && g.pinch <= 0.3 && g.swell <= 0.5
+/** Pieces of a branch that is this share of the longest. */
+export const parts = (g: Genome, order: number, share: number) =>
+  timber(g)
+    ? Math.round(order === 1 ? 4 + 8 * Math.min(1, share) : order === 2 ? 3 + 6 * Math.min(1, share * 1.6) : 3)
+    : Math.max(2, Math.min(9, Math.round(2 + share * 7)))
+/** How a branch of a tree turns, `u` of the way along it, against its own mean:
+ * young ends grow towards the light, while the old wood behind them has sunk
+ * under the weight that it carries. `age` 0 to 1, `share` of the longest. */
+export function burden(g: Genome, u: number, age: number, share: number) {
+  const free = 1 - 0.75 * g.apical
+  return {
+    rise: mix(1, 0.1 + 2.1 * u * u, free),
+    sag: 4.4 * free * age * Math.min(1, share) * u * (1 - u) * (1.35 - 0.5 * g.wood),
+  }
+}
+/** Length and angle of a branch on the trunk. Without one leader, a few limbs
+ * outgrow the others, and those leave at a slant that can hold them. */
+export function limbs(g: Genome, kb: Key) {
+  if (!timber(g)) return { long: 1, angle: 1 }
+  const free = 1 - g.apical
+  return {
+    long: draw(kb, 12) < 0.55 * free ? 0.3 + 0.4 * draw(kb, 13) : Math.min(1.12, 1 + 0.25 * free * bell(kb, 14)),
+    angle: 1 - 0.22 * free,
+  }
+}
+/** Radius at the foot of a branch: wood as thick as its length needs. */
+export const girthOf = (g: Genome, here: number, radius: number, long: number, length: number, height: number) =>
+  Math.min(
+    here * 0.72,
+    Math.max(
+      radius * 0.62 * pow(long / length, 0.95) + height * 0.00035,
+      timber(g) ? long * 0.0125 * (1 - 0.75 * g.apical) : 0,
+    ),
+  )
+
 /** `orders`: how far growth is followed. `keep`: share of leaves grown, each
  * then larger by the root of what is left out, so the crown keeps its cover. */
 export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 9, keep = 1): Plant {
@@ -128,6 +166,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     }
     return l
   }
+  const tree = timber(g)
   const pads = g.pinch > 0.3,
     juicy = g.swell > 0.5
   function axis(
@@ -145,25 +184,33 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const steps =
       order === 0
         ? Math.max(2, Math.round(g.units))
-        : Math.max(2, Math.min(9, Math.round(2 + (length / (height * g.reach)) * 7)))
+        : parts(g, order, length / (height * g.reach))
     const points: P[] = [base],
       radii = [juicy || pads ? girth(g, order, 0, radius, length) : radius]
     let d = along,
       p = base
     const s = length / steps
     const light = order ? lit(add(base, along, length * 0.7)) : 1
+    const heavy = length / (height * g.reach),
+      age = order === 1 ? 1 - (share ?? 0) : 0.35
     for (let i = 0; i < steps; i++) {
       const t = (i + 0.5) / steps
       // A jointed stem is stiff between its nodes and only bends in them.
-      const w = (order === 0 ? g.kink * 0.55 : g.kink) * (1 - 0.6 * g.joint)
+      const w =
+        (order === 0 ? g.kink * (tree && t > g.bare ? 0.55 + 0.3 * (1 - g.apical) : 0.55) : g.kink) *
+        (1 - 0.6 * g.joint) *
+        (tree && order ? Math.min(1.2, 6 / steps) : 1)
+      const load = tree && order ? burden(g, t, age, heavy) : undefined,
+        lift = load ? load.rise * (order > 1 ? 0.6 : 1) : 1
       let next: P = [
         d[0] + w * noise(k, i * 0.83, 0.2, 0.7) * 1.3,
         d[1] + w * noise(k, i * 0.83, 5.2, 0.7) * 1.1,
         d[2] + w * noise(k, i * 0.83, 9.2, 0.7) * 1.3,
       ]
       const rate = order === 0 ? 1 / Math.sqrt(steps) : 3 / steps
-      next = add(next, [0, 1, 0], g.up * 0.42 * rate * (order ? 1 : 1.6))
-      next = add(next, at.toLight, g.seek * 0.33 * rate * (order ? 1 : 0.35))
+      next = add(next, [0, 1, 0], g.up * 0.42 * rate * (order ? lift : 1.6))
+      next = add(next, at.toLight, g.seek * 0.33 * rate * (order ? lift : 0.35))
+      if (load) next = add(next, [0, -1, 0], (load.sag * pull) / steps)
       // Weight bends long thin branches, more under strong gravity.
       const lever = order
         ? (length / Math.max(1e-4, radius)) * 0.0062
@@ -212,6 +259,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
               Math.round(
                 4.6 *
                   g.crowd *
+                  (tree ? 1.4 - 0.4 * g.apical : 1) *
                   (0.5 + 0.6 * light) *
                   Math.min(1, 0.45 + (length / (height * g.reach)) * 0.9),
               ),
@@ -230,29 +278,43 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
         for (let j = 0; j < many; j++) {
           const kb = child(kn, 10 + j)
           // Old low branches in the dark die and drop.
-          const shape = pads ? 1 : order === 0 ? crownShape(g, t) : pow(1 - 0.82 * t, 0.85)
+          // Side shoots near the trunk are in the shade and stay short.
+          const open = tree ? mix(0.35 + 0.65 * smooth(t / 0.45), 1, g.apical) : 1
+          const shape = pads ? 1 : order === 0 ? crownShape(g, t) : pow(1 - 0.82 * t, 0.85) * open
+          const limb = order ? undefined : limbs(g, kb)
           let long =
             (pads ? length * g.ratio * 1.15 : order === 0 ? height * g.reach : length * g.ratio) *
             shape *
             (1 + 0.16 * bell(kb, 1)) *
+            (limb?.long ?? 1) *
             vigour
           const round = spin + ((j + 0.14 * bell(kb, 2)) * 6.283185) / Math.max(1, many)
           let e: P
-          const angle = clamp(g.fork - g.close * t + 0.11 * bell(kb, 3), 0.08, 2.2) * (order ? 0.8 : 1)
-          if (order && draw(kb, 4) < g.flat)
+          const angle = clamp(g.fork - g.close * t + 0.11 * bell(kb, 3), 0.08, 2.2) * (limb?.angle ?? 0.8)
+          // Shoots of a limb spread sideways, where the light is.
+          if (tree && order && draw(kb, 4) < Math.max(0.65, g.flat)) {
+            const [dx, , dz] = here.d
+            const level: P = dx * dx + dz * dz > 0.02 ? unit([dz, 0, -dx]) : here.e
+            e = turn(level, here.d, ((i + j) % 2 ? 0 : 3.1416) + 0.4 * bell(kb, 5))
+          } else if (order && draw(kb, 4) < g.flat)
             e = turn(
               plane,
               here.d,
               (i + j) % 2 ? 1.5708 + 0.25 * bell(kb, 5) : -1.5708 + 0.25 * bell(kb, 5),
             )
           else e = turn(here.e, here.d, round)
-          const way = unit(
+          let way = unit(
             add(
               [here.d[0] * cos(angle), here.d[1] * cos(angle), here.d[2] * cos(angle)],
               e,
               sin(angle),
             ),
           )
+          // Buds on the underside turn up to the light, unless their wood hangs.
+          if (tree && order && way[1] < here.d[1])
+            way = unit(
+              add(way, [0, 1, 0], clamp(1 - 1.1 * g.weep) * (1 - 0.6 * g.apical) * (here.d[1] - way[1])),
+            )
           const l = lit(add(here.p, way, long * 0.6))
           const lee = windy > 0 ? 1 + 0.045 * dot(way, at.wind) : 1
           long *= mix(0.35, 1.08, smooth(l * 1.25)) * clamp(lee, 0.3, 1.4)
@@ -263,7 +325,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
             ? (radius * long) / length
             : juicy
               ? here.r * mix(0.7, 0.95, draw(kb, 8))
-              : Math.min(here.r * 0.72, radius * 0.62 * pow(long / length, 0.95) + height * 0.00035)
+              : girthOf(g, here.r, radius, long, length, height)
           const side = unit(cross(way, here.d))
           axis(
             order + 1,
@@ -283,6 +345,8 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     // Leaves sit on the last two orders, denser towards the light.
     const last = order >= Math.min(levels, Math.floor(g.orders + 0.5) - (g.orders > 1.5 ? 1 : 0))
     if (last && g.leaves > 0.12) {
+      // Stalks of leaves twist until the blades lie flat to the sky.
+      const level = tree && g.slim > 0.15 && g.leaflets < 2
       const share = order === Math.floor(g.orders + 0.5) ? 1 : 0.45
       const spots = levels < Math.floor(g.orders + 0.5) ? steps * 2 : steps
       let spin = draw(k, 901) * 6.283185
@@ -352,7 +416,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
               z = dz * ca + ez * sa
             let l = Math.sqrt(x * x + y * y + z * z) || 1
             x = x / l + toX
-            y = y / l + toY
+            y = level ? (y / l) * 0.4 - 0.12 + 0.4 * toY : y / l + toY
             z = z / l + toZ
             l = Math.sqrt(x * x + y * y + z * z) || 1
             x /= l

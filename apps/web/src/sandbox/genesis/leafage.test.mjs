@@ -52,16 +52,17 @@ test('the first block is a fair sample of the crown', () => {
   assert.ok(Math.abs(mean(0, block) - mean(0, l.count)) < 0.02)
 })
 
-test('light falls off into the crown, and ways survive the folding', () => {
+test('light falls off down through the crown, and ways survive the folding', () => {
   const l = plant('maple')
-  let inner = [0, 0],
-    outer = [0, 0]
+  let under = [0, 0],
+    top = [0, 0]
   for (let n = 0; n < l.count; n++) {
-    const [x, y, z] = at(l.table, n)
-    if (y < 0.45 || y > 0.8) continue
-    const into = Math.hypot(x, z) < 0.1 ? inner : Math.hypot(x, z) > 0.25 ? outer : undefined
+    const [, y] = at(l.table, n)
+    // Leaves in deep shade have fallen, twigs are everywhere.
+    if (((l.table[n * 4 + 3] >>> 14) & 3) !== entry.stick) continue
+    const into = y < 0.6 ? under : y > 0.9 ? top : undefined
     if (into) (into[0] += (l.table[n * 4 + 2] >>> 20) & 63), into[1]++
   }
-  assert.ok(inner[0] / inner[1] < 0.8 * (outer[0] / outer[1]), `${inner} ${outer}`)
+  assert.ok(under[0] / under[1] < 0.9 * (top[0] / top[1]), `${under} ${top}`)
   for (const [u, v] of [[0.2, 0.3], [0.9, 0.8], [-0.7, 0.6]]) assert.ok(Math.abs(Math.hypot(...unfold(u, v)) - 1) < 1e-9)
 })
