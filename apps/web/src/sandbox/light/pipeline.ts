@@ -311,8 +311,10 @@ export class Pipeline {
   }
 
   /** Place of a solid in the frame. The graphics chip skips what a finished
-   * solid hides, but not behind a surface that may still discard a pixel. Each
-   * change between old and new materials also costs a store of all targets. */
+   * solid hides, but not behind a surface that may still discard a pixel. The
+   * ground has the dearest pixels of all, so plants, stones and buildings hide
+   * what they can of it first. Each change between old and new materials also
+   * costs a store of all targets. */
   private turn(part: SubMesh) {
     const material = part.getMaterial(),
       effect = part.effect
@@ -337,10 +339,17 @@ export class Pipeline {
     let turn = this.turns.get(effect)
     if (turn === undefined) {
       const source = effect.fragmentSourceCode
-      turn = !source.includes(surfaceMark) ? 2 : /\bdiscard\b/.test(source) ? 1 : 0
+      turn = !source.includes(surfaceMark) ? 2 : material.name.endsWith(' ecology') ? 1.5 : /\bdiscard\b/.test(source) ? 1 : 0
       if (effect.isReady()) this.turns.set(effect, turn)
     }
     return turn
+  }
+
+  /** Metres from the eye to the near side of a part. */
+  private near(part: SubMesh) {
+    const { centerWorld: c, radiusWorld } = part.getBoundingInfo().boundingSphere,
+      eye = this.scene.activeCamera!.globalPosition
+    return Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) - radiusWorld
   }
 
   private hook() {
@@ -367,7 +376,11 @@ export class Pipeline {
     }
     this.release.push(() => (engine.enableEffect = enable))
     const painter = RenderingGroup.PainterSortCompare
-    scene.setRenderingOrder(0, (a, b) => (this.ordered ? this.turn(a) - this.turn(b) || painter(a, b) : painter(a, b)))
+    // Pieces of one material, such as the tiles of the ground, start with the
+    // nearest. Hills behind hills then cost next to nothing.
+    scene.setRenderingOrder(0, (a, b) =>
+      this.ordered ? this.turn(a) - this.turn(b) || painter(a, b) || this.near(a) - this.near(b) : painter(a, b),
+    )
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
