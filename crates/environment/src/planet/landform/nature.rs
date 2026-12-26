@@ -70,6 +70,7 @@ impl Shape {
             dunes: None,
             rivers: None,
             drained: flow <= 0.,
+            shores: None,
         })
     }
 }

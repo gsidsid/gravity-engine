@@ -28,6 +28,14 @@ export type LandData = {
 
 /** Height of the ground as drawn. The survey axis widens away from the site,
  * so whatever stands on the ground asks the even grid where there is one. */
+/** Height above the water up to which bare sand is a beach and not a dune. */
+const strandTop = 9
+/** Share of a place under the sand of a beach, where nothing takes root. */
+export function beach(data: LandData, h: number, desert: number) {
+  if (data.sea === undefined || data.theme === 'marsh') return 0
+  return smooth((desert - 0.12) / 0.4) * (1 - smooth((h - data.sea - strandTop) / 4))
+}
+
 export function elevation(data: LandData, x: number, z: number) {
   const { seat, axis, south = axis, vertices } = data
   if (seat) {

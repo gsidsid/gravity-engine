@@ -20,7 +20,7 @@ mod weather;
 use crate::{column::Column, medium::Medium};
 pub use ecology::Cover;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape,
+    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
     Volcanoes,
 };
 use landform::{HIGH_M, Land};
@@ -498,9 +498,12 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
+        let strand = shape.shores.map(|s| s.wear(d.seed, field, height));
+        let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
         let slope = if height > 0. { g.height.slope() } else { 0. };
+        let slope = strand.map_or(slope, |s| slope * s.slope);
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         let relief = (base + g.uplift).clamp(0., 1.);
         // Water gathers in the beds, and lies where the bed is nearly level.
@@ -514,7 +517,11 @@ impl Planet {
         let bank = bank + (1. - bank) * (1. - fade(g.above_m / 7.));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
-            (fade(g.ice / 4.), g.till.clamp(0., 1.), g.sand)
+            (
+                fade(g.ice / 4.),
+                g.till.clamp(0., 1.),
+                g.sand.max(strand.map_or(0., |s| s.sand)),
+            )
         } else {
             (0., 0., 0.)
         };

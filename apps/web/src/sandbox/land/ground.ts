@@ -342,8 +342,30 @@ void main(){
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
 #ifdef SHORE
-  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
+  float rise=p.y-SHORE;
+  float sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
+  float strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
+  float soaked=0.;
+  if(sandy>.001){
+    // Grains sorted by the waves: pale and dry above their reach, coarser and
+    // darker in bands where the last ones let it fall.
+    float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
+    vec3 grains=mix(vec3(.4,.35,.285),vec3(.475,.425,.35),sat(.5+.8*(mid.z-.5)+.5*(broad.w-.5)));
+    grains*=.93+.14*fine.w;
+    // Broken shell and grit in patches, dark weed along the last high water.
+    float grit=smoothstep(.56,.8,fine.w+.35*(mid.w-.5)-.1*abs(reach-.7));
+    grains=mix(grains,mix(vec3(.3,.275,.25),vec3(.56,.53,.47),fine.z),.55*grit*near);
+    float wrack=exp(-pow((reach-.82)*7.,2.))+.6*exp(-pow((reach-1.35-.3*(mid.w-.5))*6.,2.));
+    grains=mix(grains,vec3(.13,.1,.065),.8*sat(wrack)*smoothstep(.52,.7,fine.w+.5*(mid.z-.5)));
+    // Wet up to where the waves ran, and dark with it.
+    soaked=1.-smoothstep(.18,.52,reach);
+    grains*=mix(vec3(1.),vec3(.56,.54,.52),soaked);
+    ground=mix(ground,grains,sandy);
+    scree*=1.-sandy;rock*=1.-.9*sandy;
+    // Sand lies smooth where waves pass over it. The wind roughs up the rest.
+    grad.xz*=mix(1.,mix(.75,.12,soaked),sandy);
+  }
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
@@ -424,7 +446,7 @@ void main(){
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
 #ifdef SHORE
-  slick=max(slick,strand);
+  slick=max(slick*(1.-sandy),max(strand,.75*sandy*soaked));
 #endif
   slick=max(slick,.6*soilLight.z);
   float glint=pow(sat(dot(n,normalize(sun+v))),mix(31.,118.,wet));

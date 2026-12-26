@@ -333,6 +333,7 @@ const ALPINE: Shape = Shape {
     dunes: None,
     rivers: None,
     drained: false,
+    shores: None,
 };
 
 #[test]

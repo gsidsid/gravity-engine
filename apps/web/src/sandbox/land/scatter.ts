@@ -3,6 +3,7 @@ import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { locate } from './detail.ts'
 import {
+  beach,
   clearance,
   clamp,
   lattice,
@@ -102,7 +103,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
   function emit(x: number, z: number, height: number, species: number, shape: number, wading = false) {
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
-    if (h < sea - 0.6) return
+    if (h < sea - 0.6 || seeded(seed ^ 0x3b1, x, z) < beach(data, h, read.cover(5))) return
     // A sloping cell can span the entire flooded margin. Use the individual
     // root height for this test: sedges emerge through the surface, whereas
     // mature conifers need enough elevation to clear ordinary wave crests.
@@ -340,7 +341,7 @@ export function understory(data: LandData, x: number, z: number, span: number) {
             b = z0 + east * s - south * c
           if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
           const h = elevation(data, a, b)
-          if (h > 1720 || h < sea - 0.4) continue
+          if (h > 1720 || h < sea - 0.4 || seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
           const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
           list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
         }

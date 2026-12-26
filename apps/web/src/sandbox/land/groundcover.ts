@@ -1,4 +1,5 @@
 import {
+  beach,
   clearance,
   clamp,
   lattice,
@@ -41,6 +42,7 @@ export function nursery(data: LandData) {
         const weight = (channel: number, fallback: number) =>
           biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
         const h = elevation(data, a, b)
+        if (rand() < beach(data, h, weight(5, 0))) continue
         const rock = triangle(vertices, n, k, du, dv, 2)
         const meadow = weight(0, dry || ice ? 0 : 0.72)
         const woods = weight(1, dry || ice ? 0 : 0.23)
