@@ -623,7 +623,7 @@ mod tests {
             let c = (1. - z * z).sqrt();
             let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
             let light = kept.lend(|memo| {
-                land.ground(memo, at, FINE_M);
+                land.ground(memo, at, 1., FINE_M);
                 memo.is_light()
             });
             heavy += usize::from(!light);
