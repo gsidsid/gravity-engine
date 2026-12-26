@@ -1,0 +1,192 @@
+import type {LandData} from '../../land/field'
+import type {SitePlan} from '../../simulation/sites'
+import {surveyConcourse} from '../concourse/survey'
+import {bearings,radius} from './bearings'
+import {reserves} from './reserves'
+import {deckHalf, intercityPlan, railHeight,type Ground,type Available,type Point,type IntercityPlan} from './survey'
+
+const step=774
+const setback=121
+const tau=Math.PI*2
+type Path={
+ points: Point[]
+ stops: number[]
+ direction:number
+ height:number
+ lastLevel:number
+ cost:number
+}
+type Option={line:Path; rank:number}
+type Chart=ReturnType<typeof reserves>
+export type IntercityNetwork=IntercityPlan & {landside:Available;supports:Available}
+
+// Coarse ground suitability. Both actual station footprints are surveyed
+// again after curvature and the railway's finished profile are known.
+function prospect({clear,ground}:Chart,x:number,z:number,limit:number) {
+ if(!clear(x,z,setback))return Infinity
+ const a=ground(x-76,z),b=ground(x+76,z),c=ground(x,z-76),d=ground(x,z+76),h=ground(x,z)
+ const low=Math.min(a,b,c,d,h),range=Math.max(a,b,c,d,h)-low
+ return low>4&&range<=limit?range:Infinity
+}
+
+// Sample a band surrounding the route head. Retain sites from all banks
+// of the valley rather than choosing every terminal on the flattest parcel.
+function origins(chart:Chart,reach:number,limit:number,offset:number){
+ const best=new Map<number,Path>()
+ const gap=315, n=Math.floor(reach/gap)
+ for(let j=-n;j<=n;j++)for(let i=-n;i<=n;i++){
+  const x=(i+offset)*gap,z=(j-offset)*gap,d=Math.hypot(x,z)
+  if(d>reach)continue
+  const slope=prospect(chart,x,z,limit)
+  if(!Number.isFinite(slope))continue
+  const key=Math.floor(x/950)+Math.floor(z/950)*64
+  const cost=d/540+slope*.49
+  const height=chart.ground(x,z)
+  if(!best.has(key)||best.get(key)!.cost>cost)
+    best.set(key,{points:[[x,z]],stops:[0],cost,direction:0,height,lastLevel:height})
+ }
+ return [...best.values()].sort((a,b)=>a.cost-b.cost).slice(0,157)
+}
+
+// Grow a small number of independent alignments. A 10.5 degree change
+// over one chord leaves room for a railway curve and level station
+// tangents. Check the interior of every chord: similar endpoint levels
+// alone do not identify an intervening spur or ravine.
+function extend(chart:Chart,path:Path,turn:number,limit:number):Path|undefined{
+ const {ground,landside,offRoad}=chart
+ const [x,z]=path.points.at(-1)!
+ const k=path.points.length
+ const heading=path.direction+turn
+ const dx=Math.cos(heading)*step,dz=Math.sin(heading)*step
+ const u=x+dx,v=z+dz
+ const count=14
+ let last=path.height,low=last,high=last,roughness=0
+ if(!landside(u,v,41)||Math.hypot(u,v)>14800)return
+ for(let j=1;j<=count;j++){
+  const a=x+dx*j/count,b=z+dz*j/count
+  if(j<count&&!landside(a,b,41))return
+  if(!offRoad(a,b,32))roughness+=4
+  const y=ground(a,b)
+  const gradient=Math.abs(y-last)
+  if(!Number.isFinite(y)||y<2||gradient>17)return
+  roughness+=Math.max(0,gradient-1.75)
+  low=Math.min(low,y)
+  high=Math.max(high,y)
+  last=y
+ }
+ if(high-low>66||Math.abs(last-path.height)>50)return
+ const since=k-path.stops.at(-1)!
+ const room=step*since-274
+ const extra=Math.max(0,Math.abs(last-path.lastLevel)-room*.042)
+ if(extra>31)return
+ const slope=since>=2&&extra<20?prospect(chart,u,v,limit):Infinity
+ const stop=Number.isFinite(slope)&&(since>=3||slope<14)
+ if(!stop&&since>=4)return
+ const cost=path.cost+roughness*.19+(high-low)*.037+extra*.3+
+   (k>1?Math.abs(turn)*3.5:0)+(stop?slope*.15:since>=2?1.6:0)
+ return {
+  points:[...path.points,[u,v]],stops:stop?[...path.stops,k]:path.stops,
+  lastLevel:stop?last:path.lastLevel,height:last,cost,direction:heading,
+ }
+}
+
+function traverse(chart:Chart,reach:number,limit:number,offset:number) {
+ let paths=origins(chart,reach,limit,offset)
+ const options:Option[]=[]
+ const initial=Array.from({length:36},(_,i)=>(i+offset)*tau/36)
+ const turns=[0,-.183,.183]
+ for(let i=1;i<=15&&paths.length;i++){
+  const next:Path[]=[]
+  for(const p of paths)for(const a of i===1?initial:turns){
+   const q=extend(chart,p,a,limit)
+   if(q)next.push(q)
+  }
+  next.sort((a,b)=>a.cost-b.cost)
+  paths=[]
+  const cells=new Set<number>()
+  for(const p of next){
+    const [x,z]=p.points.at(-1)!
+    const key=Math.floor(x/850)+128*Math.floor(z/850)+16384*Math.round(10*p.direction/tau)
+    if(cells.has(key))continue
+    cells.add(key)
+    paths.push(p)
+    if(i>=7&&p.stops.at(-1)===i&&p.stops.length>=4){
+      // Prefer a useful trunk with several neighbourhoods, but stop
+      // before long remote extensions into expensive mountainous terrain.
+      const rank=p.cost/i +.205*Math.abs(i-12)-p.stops.length*.14
+      options.push({line:p,rank})
+    }
+    if(paths.length>=254)break
+  }
+ }
+ return options.sort((a,b)=>a.rank-b.rank)
+}
+
+function floorHeights({points,stops}:Path,ground:Ground){
+ const headings=points.slice(1).map(([x,z],i)=> Math.atan2(z-points[i][1],x-points[i][0]))
+ return stops.map(i=>{
+  const a=headings[Math.max(0,i-1)],b=headings[Math.min(i,headings.length-1)]
+  const turn=Math.atan2(Math.sin(a)+Math.sin(b),Math.cos(a)+Math.cos(b))
+  const [x,z]=points[i]
+  const p={x,z,turn,seed:0,y:railHeight}
+  const large=surveyConcourse(p,'exchange',ground)
+  const small=surveyConcourse(p,'arcade',ground)
+  return Math.max(-large.clearance,-small.clearance)+.55
+ })
+}
+
+// Never return a provisional route. Recheck every chord of the curved
+// deck including the overrun buffers, and verify the entire support
+// range of both station designs after the maximum grade is imposed.
+function check(path:Path,seed:number,{ground,clear,landside,offRoad}:Chart){
+ const {points,stops}=path
+ const floors=floorHeights(path,ground)
+ const plan=intercityPlan([{seed,points,stops,floors}],ground,clear)
+ for(const g of plan.guides){
+   let span=0
+   for(const p of g.nodes){
+     if(!landside(p.x,p.z,deckHalf+5)||p.y-ground(p.x,p.z)>79)return
+     // Short elevated crossings are admissible. No rail line may run
+     // along a roadway or obstruct the clear span over it.
+     if(!offRoad(p.x,p.z,deckHalf+4)){
+       if((span+=6)>134)return
+     }else span=0
+   }
+   for(const p of g.stations){
+     if(!surveyConcourse(p,'exchange',ground).fit||!surveyConcourse(p,'arcade',ground).fit)return
+   }
+ }
+ const feet=plan.guides.flatMap(g=>bearings(g,ground,clear))
+ for(let i=1;i<feet.length;i++)if(feet[i].distance-feet[i-1].distance>118)return
+ return plan
+}
+
+function result(plan:IntercityPlan,landside:Available):IntercityNetwork{
+ const feet=plan.guides.flatMap(g=>bearings(g,plan.ground,plan.clear).flatMap(p=>p.feet))
+ const supports:Available=(x,z,r)=>{
+  for(const p of feet){
+   const h=r+radius
+   if((p.x-x)**2+(p.z-z)**2<h*h)return false
+  }
+  return true
+ }
+ return {...plan,landside,supports}
+}
+
+/** Coordinates in site metres (east, MSL, south), exactly like LandData.
+ * Return true from avoid to reject an additional reserved disc. A region
+ * with no feasible path remains unserved instead of tunnelling a train
+ * through a slope or an occupied apron. */
+export function intercityNetwork(data:LandData,site:SitePlan,avoid?:Available):IntercityNetwork{
+ const chart=reserves(data,site,avoid)
+ const {ground,clear,landside}=chart
+ const seed=Math.imul(data.seed^0x6381,0x9e3779b1)>>>0
+ for(const [reach,limit,offset] of [[6900,23,0],[8800,26,.39],[11500,29,-.31]]){
+  const options=traverse(chart,reach,limit,offset)
+  for(const {line} of options.slice(0,12)){
+   const plan=check(line,seed,chart)
+   if(plan)return result(plan,landside)
+  }
+ }
+ return result(intercityPlan([],ground,clear),landside)
+}

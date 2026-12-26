@@ -8,7 +8,7 @@ import { gravelShader } from './gravel'
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
  * pixel only breaks up the borders and adds grain, with ten to
- * eighteen lookups of one small texture. */
+ * twenty lookups of one small texture. */
 export const vertexSource =
   lighting +
   curve +
@@ -64,6 +64,35 @@ vec4 varied(vec2 uv,vec2 dx,vec2 dy,float k){
   vec4 a=layer(uv+sin(vec2(3.,7.)*i),dx,dy),b=layer(uv+sin(vec2(3.,7.)*(i+1.)),dx,dy);
   return mix(a,b,smoothstep(.2,.8,f-.35*(a.z-b.z)));
 }
+// For level ground, which is seen from far above: copies at the corners of a
+// grid of triangles, each shifted and turned by a number of its own, and the
+// highest grain wins. So no distance shows a grid. Copies that hardly count
+// are not read.
+float lot(ivec2 c){
+  uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
+  uint h=(q.x^q.y)*1597334673u;
+  return float((h^(h>>16))&65535u)/65535.;
+}
+void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
+  weight*=weight;weight*=weight;
+  if(weight<.004)return;
+  float h=lot(corner),c=cos(h*6.2831853),s=sin(h*6.2831853);
+  mat2 turn=mat2(c,-s,s,c);
+  vec4 t=layer(turn*uv+fract(h*vec2(37.,91.)),turn*dx,turn*dy);
+  t.xy=(t.xy-.5)*turn+.5;
+  weight*=.15+t.z;
+  sum+=weight*t;all+=weight;
+}
+vec4 scattered(vec2 uv,vec2 dx,vec2 dy){
+  vec2 g=vec2(uv.x+uv.y*.57735,uv.y*1.1547)*1.3,c=floor(g),f=g-c;
+  ivec2 n=ivec2(c);
+  vec4 sum=vec4(0.);float all=0.;
+  bool upper=f.x+f.y>1.;
+  copy(uv,dx,dy,upper?n+1:n,abs(f.x+f.y-1.),sum,all);
+  copy(uv,dx,dy,n+ivec2(1,0),upper?1.-f.y:f.x,sum,all);
+  copy(uv,dx,dy,n+ivec2(0,1),upper?1.-f.x:f.y,sum,all);
+  return sum/all;
+}
 const mat2 oblique=mat2(.8,.6,-.6,.8);
 
 struct Wall{vec4 crag;vec4 chip;vec2 steep;};
@@ -101,20 +130,22 @@ void main(){
   vec2 px=dFdx(p.xz),py=dFdy(p.xz);
 
   // Level ground is seen from above, walls from the side they face.
-  vec4 broad=layer(p.xz*.00071,px*.00071,py*.00071);
+  vec4 broad=scattered(p.xz*.00071,px*.00071,py*.00071);
   vec2 bend=(broad.zw-.5);
   vec2 q=oblique*p.xz;vec2 qx=oblique*px,qy=oblique*py;
-  vec4 mid=varied(q*.0113+bend*.6,qx*.0113,qy*.0113,broad.z+broad.w);
+  vec4 mid=scattered(q*.0113+bend*.6,qx*.0113,qy*.0113);
+  // Some country is patchy and some is even. One mottling all over reads as a print.
+  mid.zw=.5+(mid.zw-.5)*mix(.35,1.15,smoothstep(.3,.7,broad.w))*mix(1.,.65,smoothstep(1500.,6000.,range));
   float wall=smoothstep(.2,.55,1.-n.y);
   vec3 grad=vec3(broad.x-.5,0.,broad.y-.5)*.35;
   vec2 level=((mid.xy*2.-1.)*oblique);
   vec4 fine=vec4(.5);
   if(near>0.){
-    fine=varied(p.xz*.117+mid.zw*.13,px*.117,py*.117,mid.w+broad.w);
+    fine=scattered(p.xz*.117+mid.zw*.13,px*.117,py*.117);
     level+=(fine.xy*2.-1.)*near;
     if(close>0.&&wall<1.){
       // Grain of a few millimetres, as fine as the gear of a ship.
-      vec4 grit=varied(q*.61+fine.zw*.1,qx*.61,qy*.61,fine.w+mid.w);
+      vec4 grit=scattered(q*.61+fine.zw*.1,qx*.61,qy*.61);
       level+=(grit.xy*2.-1.)*.8*close;
       fine.zw=mix(fine.zw,grit.zw,.4*close);
     }

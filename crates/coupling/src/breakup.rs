@@ -49,10 +49,17 @@ pub struct Wreck {
     pub body: Body,
     pub orientation: Rotation,
     pub spin: Vec3,
+    /// The center of mass in the frame of the design.
+    pub center_m: Point,
+    /// It has no part farther than this from its center of mass.
+    pub radius_m: f64,
+    /// A number to show to others. Its own number would tell them how many wrecks
+    /// this world has had.
+    pub handle: u64,
     /// False while it waits for its contact shape. It coasts until then.
     pub solid: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Why {
     /// Too small, too fast or too broken to stay solid.
@@ -64,7 +71,7 @@ pub enum Why {
 }
 /// Everything that left one ship or wreck at one instant, as a single body. Each
 /// part keeps the place it had in the design, seen from `center_m`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Debris {
     /// The ship or wreck it came from.
     pub from: u64,
@@ -96,12 +103,12 @@ pub struct Wreckage {
     pub(crate) wrecks: BTreeMap<u64, Wreck>,
     /// Ships and wrecks that wait for a contact shape, first come first served.
     waiting: VecDeque<u64>,
-    /// The number of the next wreck. Each group of craft that leaves the first region
-    /// takes a new block of numbers along, so no two regions ever give out the same.
-    /// 0 is a region that waits for its first group.
+    /// The number of the next wreck. A group of craft takes unused numbers along when it
+    /// leaves, so no two regions ever give out the same. 0 is a region without any.
     next: u64,
-    /// How many blocks this region has given away.
-    blocks: u64,
+    /// In the first region, where the numbers begin that no group has got yet. In any
+    /// other, where its own numbers end.
+    limit: u64,
     shed: Shed,
     #[serde(skip)]
     debris: Vec<Debris>,
@@ -117,7 +124,7 @@ impl Default for Wreckage {
             wrecks: BTreeMap::new(),
             waiting: VecDeque::new(),
             next: FIRST_WRECK,
-            blocks: 0,
+            limit: FIRST_WRECK + BLOCK,
             shed: Shed::default(),
             debris: vec![],
         }
@@ -129,7 +136,7 @@ impl PartialEq for Wreckage {
         self.wrecks == other.wrecks
             && self.waiting == other.waiting
             && self.next == other.next
-            && self.blocks == other.blocks
+            && self.limit == other.limit
             && self.shed == other.shed
     }
 }
@@ -154,7 +161,7 @@ impl Wreckage {
         self.shed.dry_kg += dry_kg;
         self.shed.fuel_mg += debris.fuel_mg;
         self.shed.cargo_mg += debris.cargo_mg;
-        debris.seed = mix(mix(debris.from) ^ debris.at_us as u64);
+        debris.seed = imprint(&debris.body, debris.spin, debris.at_us);
         self.debris.push(debris);
     }
     /// Take out the wrecks of this company, for a region that it enters. A wreck and its
@@ -162,10 +169,7 @@ impl Wreckage {
     pub(crate) fn part(&mut self, company: &BTreeSet<u64>, all: bool) -> Self {
         let first = self.is_first();
         let mut gone = Self::elsewhere();
-        if first {
-            self.blocks += 1;
-            gone.next = FIRST_WRECK + self.blocks * BLOCK;
-        }
+        (gone.next, gone.limit) = self.give(all);
         for id in std::mem::take(&mut self.waiting) {
             let goes = company.contains(&id);
             let list = if goes { &mut gone } else { &mut *self };
@@ -194,28 +198,61 @@ impl Wreckage {
     pub(crate) fn elsewhere() -> Self {
         Self {
             next: 0,
+            limit: 0,
             ..Self::default()
         }
     }
     fn is_first(&self) -> bool {
         self.next != 0 && block(self.next) == 0
     }
+    /// The numbers that this region may still use itself.
+    fn own(&self) -> std::ops::Range<u64> {
+        let end = if self.is_first() {
+            FIRST_WRECK + BLOCK
+        } else {
+            self.limit
+        };
+        self.next..end
+    }
+    /// Unused numbers for a group that leaves. The first region has a block for each. Any
+    /// other one gives a small part of its own, or all if no ship stays.
+    fn give(&mut self, all: bool) -> (u64, u64) {
+        if self.is_first() {
+            let Some(end) = self.limit.checked_add(BLOCK) else {
+                return (0, 0);
+            };
+            return (std::mem::replace(&mut self.limit, end), end);
+        }
+        let end = self.limit;
+        if all {
+            return (
+                std::mem::take(&mut self.next),
+                std::mem::take(&mut self.limit),
+            );
+        }
+        // Small, so that a region that sends away many groups never runs out.
+        self.limit = end - (end - self.next) / 64;
+        (self.limit, end)
+    }
     /// What comes along with an arrival besides the wrecks.
     pub(crate) fn join(&mut self, load: &Self) {
-        if load.next != 0 && !self.is_first() {
-            self.next = load.next;
+        let left = |w: &Self| w.limit.saturating_sub(w.next);
+        if !self.is_first() && left(load) > left(self) {
+            (self.next, self.limit) = (load.next, load.limit);
         }
         self.shed.parts += load.shed.parts;
         self.shed.dry_kg += load.shed.dry_kg;
         self.shed.fuel_mg += load.shed.fuel_mg;
         self.shed.cargo_mg += load.shed.cargo_mg;
     }
-    fn number(&mut self) -> Result<u64, String> {
-        if self.next == 0 {
-            return Err("a wreck in an empty region".into());
+    /// The last number stays unused, so `next` never leaves the block.
+    fn number(&mut self) -> Option<u64> {
+        let own = self.own();
+        if own.end - own.start < 2 {
+            return None;
         }
         self.next += 1;
-        Ok(self.next - 1)
+        Some(own.start)
     }
     pub(crate) fn wait(&mut self, id: u64) {
         if !self.waiting.contains(&id) {
@@ -230,7 +267,7 @@ impl Wreckage {
     ) -> Result<(), String> {
         let sound = |(&id, w): (&u64, &Wreck)| {
             id >= FIRST_WRECK
-                && (self.next == 0 || block(id) != block(self.next) || id < self.next)
+                && !self.own().contains(&id)
                 && w.solid == active(id)
                 && w.solid != self.waiting.contains(&id)
                 && !w.parts.is_empty()
@@ -241,12 +278,15 @@ impl Wreckage {
                     .iter()
                     .all(|m| w.parts.binary_search(&m.part).is_ok())
                 && w.body.mass_kg.is_finite()
+                && w.center_m.coords.norm().is_finite()
+                && w.radius_m.is_finite()
                 && w.body.r_m.norm().is_finite()
                 && w.body.v_m_s.norm().is_finite()
                 && w.spin.norm().is_finite()
                 && (w.orientation.quaternion().norm() - 1.).abs() < 1e-9
         };
-        if (1..FIRST_WRECK).contains(&self.next)
+        let numbered = self.next >= FIRST_WRECK && self.next <= self.limit;
+        if !(numbered || (self.next, self.limit) == (0, 0))
             || self.wrecks.len() > WRECKS
             || !self.wrecks.iter().all(sound)
             || self.waiting.len() > WRECKS + 128
@@ -266,6 +306,11 @@ fn mix(x: u64) -> u64 {
     let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
+}
+/// A number made only from what every viewer sees, so it gives nothing else away.
+fn imprint(body: &Body, spin: Vec3, at_us: i64) -> u64 {
+    let state = body.r_m.iter().chain(&body.v_m_s).chain(&spin);
+    state.fold(mix(at_us as u64), |h, x| mix(h ^ x.to_bits()))
 }
 
 impl Wreck {
@@ -498,6 +543,12 @@ impl<W: Wear> Space<W> {
         }
         Ok(())
     }
+    /// Where the center of mass of a ship is in the frame of its design, with its load.
+    /// A restored world knows it after its first tick.
+    pub fn center_of_mass(&self, id: u64) -> Option<Point> {
+        self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        self.whole(id).ok().map(|w| w.center_m)
+    }
     fn whole(&self, id: u64) -> Result<Whole, String> {
         let rig = &self.rigs[&id];
         let state = self.fleet.ships[&id].vehicle.state()?;
@@ -574,9 +625,12 @@ impl<W: Wear> Space<W> {
             if (body.v_m_s - ship_m_s).norm() > LEAVE_M_S {
                 continue;
             }
+            // Without a number it is debris, like a piece that finds no room.
+            let Some(wreck) = wreckage.number() else {
+                break;
+            };
             room -= 1;
             rest.retain(|i| parts.binary_search(i).is_err());
-            let wreck = wreckage.number()?;
             wreckage.wait(wreck);
             self.hulls.insert(wreck, hull);
             wreckage.wrecks.insert(
@@ -596,6 +650,9 @@ impl<W: Wear> Space<W> {
                     body,
                     orientation: whole.turn,
                     spin: whole.spin,
+                    center_m: hull.dry.local_com,
+                    radius_m: hull.bound_m,
+                    handle: imprint(&body, whole.spin, at_us),
                     solid: false,
                 },
             );
@@ -631,7 +688,7 @@ impl<W: Wear> Space<W> {
         let wreckage = &mut self.wear.damage_mut().ok_or("no wreckage")?.wreckage;
         let w = wreckage.wrecks.remove(&id).ok_or("unknown wreck")?;
         wreckage.waiting.retain(|&k| k != id);
-        let hull = self.hulls.remove(&id).ok_or("unprepared wreck")?;
+        self.hulls.remove(&id);
         if w.solid {
             self.island.remove(id)?;
         }
@@ -642,7 +699,7 @@ impl<W: Wear> Space<W> {
             at_us,
             parts: w.parts,
             body: w.body,
-            center_m: hull.dry.local_com,
+            center_m: w.center_m,
             orientation: w.orientation,
             spin: w.spin,
             fuel_mg: 0,
@@ -878,6 +935,34 @@ mod tests {
         let count = world.model.rigs[&1].cells.len();
         let record = world.model.wear.open(1, count, 3_000.);
         parts.iter().for_each(|&i| record.burn_through(i));
+    }
+
+    /// However craft split up and meet again, no two regions give out one number.
+    #[test]
+    fn no_two_regions_share_a_number() {
+        let mut all = vec![Wreckage::default()];
+        let mut used = BTreeSet::new();
+        for turn in 0..400_usize {
+            let from = turn * 7 % all.len();
+            let last = turn % 5 == 0;
+            let load = all[from].part(&BTreeSet::new(), last);
+            if turn % 3 == 0 {
+                let to = turn * 11 % all.len();
+                all[to].join(&load);
+            } else {
+                let mut new = Wreckage::elsewhere();
+                new.join(&load);
+                all.push(new);
+            }
+            for region in &mut all {
+                used.extend(region.number().inspect(|n| assert!(!used.contains(n))));
+                region.validate(|_| None, |_| false, |_| false).unwrap();
+            }
+        }
+        assert!(used.len() > 10_000);
+        let mut end = Wreckage::elsewhere();
+        (end.next, end.limit) = (FIRST_WRECK + BLOCK, FIRST_WRECK + BLOCK + 2);
+        assert!(end.number().is_some() && end.number().is_none());
     }
 
     /// The first region keeps its wrecks and its limit, whatever comes back to it.

@@ -6,10 +6,11 @@ pub mod breakup;
 pub mod damage;
 mod hull;
 mod manifest;
-mod outside;
+pub mod outside;
 pub use manifest::Way;
 pub use outside::{Outline, Region};
 pub mod rig;
+pub mod touch;
 pub mod traffic;
 use damage::{BEAT_US, Blow, Damage, Wear};
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
@@ -201,6 +202,13 @@ impl<W: Wear> Space<W> {
             }
         }
         Ok(inside)
+    }
+    /// No part of this ship is farther from its center of mass. A restored world knows
+    /// it after its first tick.
+    pub fn radius_m(&self, id: u64) -> Option<f64> {
+        let design = self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        // A broken ship is only as large as the hull that is left.
+        Some(self.hulls.get(&id).unwrap_or(&design.hull).bound_m)
     }
     fn compile(&mut self) -> Result<(), String> {
         if !self.compiled.is_empty() {
@@ -653,6 +661,8 @@ impl<W: Wear> Space<W> {
         record.is_some_and(|r| r.thrust == 0)
     }
 }
+/// The most craft in one world.
+const MOST: usize = 128;
 fn tell(
     out: &mut Emit,
     owner: Actor,
@@ -679,7 +689,7 @@ impl<W: Wear> Model for Space<W> {
             pop.validate(at)?
         }
         if self.rigs.len() != self.fleet.ships.len()
-            || self.rigs.len() > 128
+            || self.rigs.len() > MOST
             || self.active_count() > self.limit
             || self.island.at_us() != at
             || self.island.frame() != FRAME
@@ -868,6 +878,9 @@ impl<W: Wear> Model for Space<W> {
         let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks().keys());
         let ships = self.rigs.keys();
         ships.chain(wrecks.into_iter().flatten()).copied().collect()
+    }
+    fn room(&self) -> usize {
+        MOST.saturating_sub(self.rigs.len())
     }
     fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
         self.along(now, self.centre(ids)?)

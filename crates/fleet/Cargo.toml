@@ -11,6 +11,7 @@ gravity-authority={path="../authority"}
 gravity-dynamics={path="../dynamics"}
 gravity-flight={path="../flight"}
 gravity-regions={path="../regions"}
+gravity-spatial={path="../spatial"}
 serde.workspace=true
 bincode.workspace=true
 

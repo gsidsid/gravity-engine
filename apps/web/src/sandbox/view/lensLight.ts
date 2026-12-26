@@ -7,6 +7,8 @@ import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGener
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import { installVisibility } from '../visibility/index.ts'
+import { installRidges } from '../ridges/index.ts'
+import { dustUniforms, dustSamplers } from '../entrainment/index.ts'
 import { installIllumination } from '../illumination/index.ts'
 import { airFor, type Medium } from './weather'
 import { fixedPlacements } from '../optics/placements'
@@ -51,6 +53,7 @@ export function lensLight(scene:Scene,camera:Camera) {
   const incidence={...view.size}
   const releasePlacements=fixedPlacements(scene)
   const visibility=installVisibility(scene,camera)
+  const ridges=installRidges(scene,camera)
   const illumination=installIllumination(scene,camera)
   const make=(label:string, shader:keyof typeof shaders, size:typeof budget.size, uniforms:string[]=[], samplers:string[]=[], defines='')=>{
     const pass=new PostProcess(label,'gravity_'+shader,{
@@ -104,8 +107,8 @@ export function lensLight(scene:Scene,camera:Camera) {
     let field:PostProcess
     function volume(port:boolean){
       const pass=make(port?'Port atmosphere':'Air scattering','transport',incidence,
-        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift'],
-        ['bottom','bank','portFlux','sceneDepth','unlit',...(port?['portSun']:[])],port?'#define PORT_SHADOW':'')
+        ['projection','cameraWorld','clipRange','positionLocal','weather','tint','drift','sun','grid','altitudeMix','sequence','solar','withLift',...dustUniforms],
+        ['bottom','bank','portFlux','sceneDepth','unlit',...dustSamplers,...(port?['portSun']:[])],port?'#define PORT_SHADOW':'')
       pass.onApplyObservable.add(effect=>{
         depth(effect)
         history.bindProjection(effect)
@@ -194,7 +197,7 @@ export function lensLight(scene:Scene,camera:Camera) {
         return
       }
       const field=advanced?airFor(scene):undefined
-      air=field&&(field.amount>0||extractor)?field:undefined
+      air=field&&(field.amount>0||extractor||field.dust)?field:undefined
       const light=air?.port&&air.amount>0?scene.getLightByName('Sun'):undefined
       const sun=light?.shadowEnabled?light.getShadowGenerator() as ShadowGenerator|undefined:undefined
       sunMap=sun?.usePercentageCloserFiltering&&sun.getShadowMap()?sun:undefined
@@ -228,6 +231,7 @@ export function lensLight(scene:Scene,camera:Camera) {
       for(const stage of basic)stage.dispose()
       releasePlacements()
       visibility.dispose()
+      ridges.dispose()
       illumination.dispose()
       if(canvas){
         delete canvas.dataset.quality
