@@ -412,7 +412,7 @@ void main(){
   // Dry country is tan only where water is short.
   float watered=smoothstep(.3,.62,biome.x);
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
-  turfDark=mix(turfDark,vec3(.42,.34,.2),sere_);turfPale=mix(turfPale,vec3(.7,.6,.4),sere_);
+  turfDark=mix(turfDark,vec3(.39,.3,.15),sere_);turfPale=mix(turfPale,vec3(.65,.52,.3),sere_);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
   // At the rim of a desert there is water for a part of the ground only, and on
