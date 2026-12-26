@@ -20,7 +20,7 @@ export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Pla
  * come from the example `globe_sites`, see docs/design/biomes.md. */
 const sites:Record<string,[number,number][]>={
  // Valleys and high ground between the ranges, from the tropics to the cold.
- alpine:[[56.0731,-4.5729],[-48.1663,66.2896],[-48.7277,29.0924],[-47.3706,-74.1452],[-56.5725,107.9589],[-48.0804,-38.7570],[-56.6419,-62.0100],[-46.1164,150.1561]],
+ alpine:[[-56.5725,107.9589],[-48.1663,66.2896],[-47.3706,-74.1452],[-46.1164,150.1561],[-48.0804,-38.7570],[-56.6419,-62.0100],[-48.7277,29.0924]],
  // Broadleaf, boreal, tropical and dry woods.
  forest:[[49.0764,-13.6179],[55.7154,3.0901],[46.0889,-159.4797],[-7.5804,-24.7743],[-52.4589,-68.9821],[51.7284,127.5079],[-10.3552,-160.0461],[-47.9234,-111.3424]],
  // Prairie, savanna and high grassland.
