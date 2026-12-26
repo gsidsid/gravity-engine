@@ -265,7 +265,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
         const group = smooth((noise(X / 71 + 40.3, Z / 71 + 9.7) - 0.79) / 0.09)
         const lone =
-          grass * (1 - stand) * alive * sparse * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
+          grass * (1 - stand) * alive * sparse * smooth((kelvin - 277) / 6) * smooth((moist - 0.2) / 0.3) * (0.0012 + 0.055 * group)
         const scrub =
           life * (bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin)
         const density =
@@ -288,7 +288,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const xx = (i + first()) * plotSide + Math.cos(way) * off,
             zz = (j + first()) * plotSide + Math.sin(way) * off
           if (!mine(xx, zz)) continue
-          const height = 0.46 + rand() * 1.79
+          // In short summers most stay as low as the snow that shelters them.
+          const reach = rand(),
+            cool = 1 - smooth((kelvin - 272) / 12)
+          const height = (0.46 + reach * 1.79) * (1 - cool * (0.92 - 0.75 * reach ** 3))
           low ??= rivals(site(stand), 'low')
           shrub ??= shrubby(low)
           if (!shrub.length) continue
