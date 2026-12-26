@@ -197,7 +197,9 @@ export function createLand(
     guide.name = routeMapName
     guide.metadata = { districts: data.districts, grounds: 0 }
   }
-  if (guide) guide.metadata.grounds++
+  // A scene that closes takes this from the texture before the ground lets go.
+  const held: { grounds: number } | undefined = guide?.metadata
+  if (held) held.grounds++
   function substrate(maps: NonNullable<typeof paint.soil>) {
     const load = (name: string, pixels: Uint8Array) => {
       const t = RawTexture.CreateRGBATexture(
@@ -572,7 +574,7 @@ export function createLand(
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()
-      if (guide && !--guide.metadata.grounds) guide.dispose()
+      if (held && !--held.grounds) guide?.dispose()
       tile.dispose()
       duff?.litter.dispose()
       duff?.loam.dispose()
