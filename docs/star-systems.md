@@ -91,6 +91,9 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - Heights shrink by the square root of `bodies` and craters by `bodies`. They keep the shapes that they have at true size.
 - Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
 - A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
+- Air under 1 Pa counts as none.
+- Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
+- Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
 - Not there yet: dark plains and bright rays, terraces and peaks in the largest craters, beds of rock, polar caps, colours, canyons, thick air and seas.
 
 ```sh

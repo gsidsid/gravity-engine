@@ -1,5 +1,5 @@
 //! From a body of the factory to ground that a ship can stand on.
-use gravity_cosmos::factory::{Climate, Made, Settings, Wish};
+use gravity_cosmos::factory::{AirSettings, Climate, Gas, Made, Settings, Wish};
 use gravity_environment::planet::{Biome, Memo, Planet, Surface};
 use gravity_spatial::Vec3;
 
@@ -49,11 +49,16 @@ fn every_airless_and_thin_body_gets_ground_and_the_others_say_no() {
         let again = serde_json::to_string(&made.ground(body).unwrap()).unwrap();
         assert_eq!(text, again);
         let planet = ground.build().unwrap();
-        for up in around(40) {
+        let relief_m = planet.definition().relief_m;
+        let mut pressed = 0;
+        for up in around(100) {
             let s = planet.surface(up).unwrap();
-            let relief_m = planet.definition().relief_m;
             assert!((0.0..=relief_m).contains(&s.height_m), "{}", body.name);
+            // From here up, heights bend towards the limit.
+            pressed += usize::from(s.height_m > 0.7 * relief_m);
         }
+        println!("{} {pressed}%", body.name);
+        assert!(pressed < 30, "{}: {pressed}%", body.name);
     }
     assert!(done >= 18, "{done}");
 }
@@ -74,6 +79,30 @@ fn other_star_systems_get_ground_too() {
         }
     }
     assert!(done > 40, "{done}");
+}
+
+#[test]
+fn a_trace_of_air_on_a_small_body_is_no_trouble() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    for pressure_pa in [0.002, 0.05, 0.9, 1.1, 40.] {
+        for planet in &mut set.planets {
+            for moon in &mut planet.moons {
+                if ["Mimas", "Miranda", "Charon", "Moon"].contains(&moon.name.as_str()) {
+                    let gases = [(Gas::Nitrogen, 1.)].into();
+                    moon.air = Some(AirSettings { pressure_pa, gases });
+                    moon.because = Some("a test".into());
+                }
+            }
+        }
+        let made = set.make().unwrap();
+        for body in &made.bodies {
+            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+                let built = made.ground(body).and_then(|d| d.build());
+                built.unwrap_or_else(|e| panic!("{pressure_pa} Pa: {e}"));
+            }
+        }
+    }
 }
 
 #[test]

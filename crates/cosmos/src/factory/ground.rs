@@ -15,6 +15,12 @@ use rand::Rng;
 const GAS_J_MOL_K: f64 = 8.314_46;
 /// Mean fall of temperature with height, as a share of that in rising dry air.
 const LAPSE: f64 = 0.65;
+/// Air with less pressure counts as none.
+const LEAST_PA: f64 = 1.;
+/// Relief for each metre of the deepest crater.
+const ROOM: f64 = 5.;
+/// Highest relief, as a share of the radius.
+const MOST_RELIEF: f64 = 0.1;
 /// Air at the ground of the Earth.
 const EARTH_KG_M3: f64 = 1.22;
 
@@ -28,11 +34,17 @@ impl Made {
                 body.name, body.climate
             ));
         }
+        self.land(body).map_err(|e| format!("{}: {e}", body.name))
+    }
+
+    fn land(&self, body: &Body) -> Result<Definition, String> {
+        // Less than this lifts no dust and slows no ship.
+        let air = body.air.as_ref().filter(|a| a.pressure_pa >= LEAST_PA);
         let at = self.placed(body);
         let (radius_m, small) = (at.radius_m, self.settings.scale.bodies);
         let g = body.gravity_m_s2;
         let mut dice = chance(self.settings.seed, body.id, "ground");
-        let ground_kg_m3 = body.air.as_ref().map_or(0., |a| a.density_kg_m3);
+        let ground_kg_m3 = air.map_or(0., |a| a.density_kg_m3);
         let nature = Nature {
             radius_m,
             gravity_m_s2: g,
@@ -50,17 +62,25 @@ impl Made {
         // Craters keep the look they have at true size: on the Moon the bowls
         // end and the flat floors begin at 19 km, here at 3 km.
         let impacts = first.impacts.map(|i| {
-            let largest_m = (0.2 * radius_m).max(i.smallest_m);
-            Impacts {
+            let mut all = Impacts {
                 share: (1.2 * nature.age).min(1.),
-                largest_m,
+                largest_m: (0.2 * radius_m).max(i.smallest_m),
                 simple_m: (i.simple_m * small).max(100.),
                 ..i
+            };
+            // Weak gravity leaves deep bowls. The deepest must fit into the
+            // relief with room to spare, or the ground is pressed flat.
+            while ROOM * all.depth(all.largest_m) > MOST_RELIEF * radius_m
+                && 0.95 * all.largest_m > all.smallest_m
+            {
+                all.largest_m *= 0.95;
             }
+            all
         });
-        // The deepest crater must fit into the relief with room to spare.
         let deepest = impacts.map_or(0., |i| i.depth(i.largest_m));
-        let relief_m = relief_m.max(4. * deepest).clamp(50., 0.1 * radius_m);
+        let relief_m = relief_m
+            .max(ROOM * deepest)
+            .clamp(50., MOST_RELIEF * radius_m);
 
         let magma = Magma {
             // Basalt, or water with ammonia, which is as stiff.
@@ -70,7 +90,7 @@ impl Made {
         };
         let volcanoes = planet::Volcanoes::of(nature, magma)?.map(|v| {
             // Height and foot shrink alike, so a shield stays a shield.
-            let k = (0.6 * relief_m / v.height_m).min(1.);
+            let k = (0.4 * relief_m / v.height_m).min(1.);
             let largest_m = (v.largest_m * k).max(v.smallest_m);
             planet::Volcanoes {
                 height_m: v.height_m * k,
@@ -86,7 +106,7 @@ impl Made {
         } else {
             0.
         };
-        let scale_m = body.air.as_ref().map_or(0., |a| a.scale_height_m);
+        let scale_m = air.map_or(0., |a| a.scale_height_m);
         let dunes = Dunes::of(
             Sand {
                 gravity_m_s2: g,
@@ -121,7 +141,7 @@ impl Made {
         let wind = strong_m_s / 3.;
         let weather = (ground_kg_m3 > 0.).then(|| {
             // Nothing but dust and wind.
-            let mut all = Systems::temperate((0.1 * radius_m).clamp(10_000., 40_000.));
+            let mut all = Systems::temperate((0.1 * radius_m).clamp(1000., 40_000.));
             all.biomes.retain(|b, _| *b == Biome::Dune);
             all
         });
@@ -139,7 +159,7 @@ impl Made {
                 seed: dice.r#gen(),
                 equator_k: body.equator_k,
                 pole_k: body.pole_k,
-                lapse_k_per_km: body.air.as_ref().map_or(0., |a| LAPSE * a.lapse_k_per_km),
+                lapse_k_per_km: air.map_or(0., |a| LAPSE * a.lapse_k_per_km),
                 // None of it falls, so nothing is wet or white.
                 humidity: 0.,
                 wind_east_m_s: wind * heading.cos(),
@@ -156,14 +176,14 @@ impl Made {
             medium: None,
             globe: None,
         };
-        if let Some(air) = &body.air {
+        if let Some(air) = air {
             // Dry worlds have no sea level. What the body gives holds at the
             // mean height of its ground, so air and warmth reach below that.
             let level_m = mean_height(&made)?;
             let warmer = LAPSE * air.lapse_k_per_km * level_m * 1e-3;
             made.climate.equator_k += warmer;
             made.climate.pole_k += warmer;
-            made.climate.mixing_height_m += level_m;
+            made.climate.mixing_height_m = (scale_m + level_m).clamp(1., 1e6);
             made.air = self.column(body, level_m);
             made.medium = Some(Medium::new(gas(air), None, g, &made.air.layers[0]));
         }
