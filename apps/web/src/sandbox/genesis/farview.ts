@@ -191,7 +191,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     float rim=min(1.,length(rel));
     leafLight=vec4(broad?.12+.32*rim*rim:.09+.27*rim*rim,(broad?.42:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
     // Within a bough the outer and upper sprays shade the others.
-    leafLight*=broad?.6+.45*share_:.3+1.05*share_*share_*(.6+.4*e.w);
+    leafLight*=broad?.6+.45*share_:.45+.9*share_*share_*(.6+.4*e.w);
     trait=vec4(1.,.6*mix(.85,1.,share_),corner.w*.5+.5,corner.z);
     return;
   }
