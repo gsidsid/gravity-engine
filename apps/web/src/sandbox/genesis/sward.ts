@@ -390,7 +390,7 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * 0.5 * g.height_m * mix(0.22, 1, vigour * vigour)
+      long += w * 0.75 * g.height_m * mix(0.22, 1, vigour * vigour)
       wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
     })
     turned /= sum
@@ -489,7 +489,7 @@ export function* grass(
       // Rich, moist ground grows long blades, wear and drought keep them short.
       const { vigour, thirst, rich } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long = 0.5 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
+      const long = 0.75 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))

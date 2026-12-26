@@ -105,7 +105,7 @@ void main(){
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
   float here=sat((stays-rest.x*sown)/(.25*stays+1e-6));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float swell=min(6.,inversesqrt(share));
+  float swell=min(8.,pow(share,-.6));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here),wide=turn.y*turn.y*${f(widest)}*swell*here;
   // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
   float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
@@ -125,7 +125,7 @@ void main(){
   for(int i=0;i<4;i++){
     if(float(i)>=rows||i>last)break;
     float s=(float(i)+.5)/rows;
-    float down=lean+bend*s*(.5+.5*s)+drop*smoothstep(snap-.06,snap+.06,s);
+    float down=lean+bend*s*(.5+.5*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
     float w=way+veer*s;
     vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
     n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.3+s);
@@ -157,7 +157,7 @@ void main(){
   vec3 local=vec3(base.x+p.x,base.y+p.y,base.z+p.z);
   lit(local,lie.yz);
   float open=smoothstep(-.02,.16,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size));
-  bladeL=vec3(illumination.r*mix(.4,1.,open),illumination.g*mix(.3,1.,open),1.);
+  bladeL=vec3(illumination.r*mix(.5,1.,open),illumination.g*mix(.45,1.,open),1.);
   gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
 }
 `.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
@@ -231,6 +231,27 @@ vec4 chartLevel(vec2 p,int l,float texel){
   q-=i;
   ivec2 c=ivec2(i);
   return inside*mix(mix(chartTexel(c,l),chartTexel(c+ivec2(1,0),l),q.x),mix(chartTexel(c+ivec2(0,1),l),chartTexel(c+1,l),q.x),q.y);
+}
+// Tufts smaller than a texel, light tips and dark gaps. They come from the
+// place itself, so they never repeat, and end where a pixel holds several.
+float tuftHash(ivec2 c){
+  uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
+  uint h=(q.x^q.y)*1597334673u;
+  return float((h^(h>>16))&65535u)/65535.;
+}
+float tuftNoise(vec2 p){
+  vec2 i=floor(p),f=p-i;
+  f*=f*(3.-2.*f);
+  ivec2 c=ivec2(i);
+  return mix(mix(tuftHash(c),tuftHash(c+ivec2(1,0)),f.x),mix(tuftHash(c+ivec2(0,1)),tuftHash(c+1),f.x),f.y)-.5;
+}
+float tufts(vec2 p,float footprint){
+  float sum=0.;
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
+  sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
+  sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
+  return max(.25,1.+sum);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
