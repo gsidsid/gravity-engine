@@ -592,7 +592,9 @@ impl Land {
                 let at = mul(field, (1. + height.v / self.radius_m) / size);
                 let q = noise(self.seed ^ mix(0x4cf5 + octave), at).soft_abs(0.06);
                 // A block stands out from a wall and not up from it.
-                let deep = (0.29 + 0.08 * (slope - 1.).clamp(0., 2.)) * size * bare * shown;
+                // The smallest blocks stay low, or they add up to needles.
+                let part = 0.22 + 0.05 * (slope - 1.).clamp(0., 2.);
+                let deep = part * size * bare * shown * ramp(size, 0., 60.);
                 height.v += (0.3 - q.v) * deep;
                 height.g = add(height.g, tangent(base.n, mul(q.g, -deep / size)));
                 size *= 0.5;
