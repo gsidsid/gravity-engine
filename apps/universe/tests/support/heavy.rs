@@ -19,6 +19,8 @@ pub const CONTENT: &str = "heavy.1";
 /// What each step of a heavy region takes besides its own work, in milliseconds. A replay
 /// should not wait like the server did.
 pub static WAIT_MS: AtomicU64 = AtomicU64::new(0);
+/// How long the next step of a region with somebody in it takes, once.
+pub static ENTRY_MS: AtomicU64 = AtomicU64::new(0);
 
 /// The real physical world, where a region besides the sky has too much to do.
 #[derive(Clone, Serialize, Deserialize)]
@@ -44,7 +46,9 @@ impl Model for Heavy {
     }
     fn arrive(&mut self, from: i64, out: &mut Emit) -> Checked<()> {
         if self.heavy {
-            std::thread::sleep(Duration::from_millis(WAIT_MS.load(Relaxed)));
+            let first = !self.world.members().is_empty();
+            let more = if first { ENTRY_MS.swap(0, Relaxed) } else { 0 };
+            std::thread::sleep(Duration::from_millis(WAIT_MS.load(Relaxed) + more));
         }
         self.world.arrive(from, out)
     }
@@ -113,6 +117,9 @@ impl Adapter for Wrapped {
     }
     fn outline(&self, d: &Domain<Heavy>) -> Result<Outline> {
         Combined::Physical.outline(&plain(d))
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
     }
     fn look(
         &self,
