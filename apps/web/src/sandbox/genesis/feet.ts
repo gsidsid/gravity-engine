@@ -105,7 +105,7 @@ export function feet(out: Sheet, f: Foot) {
   for (let m = 1; m < grid.length; m++)
     for (let k = 0; k < sides && out.left() > 0; k++) {
       const e = (k + 1) % sides
-const v = (q: number, c = k) => clamp(1 - down[c][q] / long) * foot
+      const v = (q: number, c = k) => clamp(1 - down[c][q] / long) * foot
       put(grid[m][k], normals[m][k], shows.bark, tone, k / sides, v(m), own, f.around, all / 32)
       put(grid[m][e], normals[m][e], shows.bark, tone, (k + 1) / sides, v(m, e), own, f.around, all / 32)
       put(
@@ -177,10 +177,10 @@ const v = (q: number, c = k) => clamp(1 - down[c][q] / long) * foot
       // Shorter steps by the trunk, where the root bends down.
       const s = (i / steps) ** 1.35,
         next = ((i + 1) / steps) ** 1.35
-      const half = wide * (1.12 - s) ** 0.8 * (1 + 0.3 * bump(20, s))
+      const half = wide * (1.12 - s) ** 0.45 * (1 + 0.3 * bump(20, s))
       const crest =
         high * Math.exp(-6 * s) +
-        wide * (0.62 * (1 - s) - 0.42 * s * s + 0.3 * smooth(s * 6) * bump(40, s)) +
+        wide * (0.62 * (1 - s) - 1.3 * s * s + 0.3 * smooth(s * 6) * (1 - s) * bump(40, s)) +
         litter * (1 - s)
       const side: P = [-sin(heading), 0, cos(heading)],
         ahead: P = [cos(heading), 0, sin(heading)]

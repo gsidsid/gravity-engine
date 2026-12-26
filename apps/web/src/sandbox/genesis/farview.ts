@@ -5,7 +5,7 @@ import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
 import { bunches, lighted } from './leafview.ts'
 import { natives, organs } from './natives.ts'
-import { cuts, skinned } from './spray.ts'
+import { cuts, finer, skinned } from './spray.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
 // trees so that it draws sprays from the table of branches: same wind, light
@@ -253,6 +253,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec3 position,treeNormal;', 'attribute vec4 corner;' + table],
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
+      [finer, 'vec2 finer=vec2(0.);'],
       ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (standIn - 1) + ';'],
       [
         'organ=own;',

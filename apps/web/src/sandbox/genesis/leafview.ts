@@ -1,7 +1,7 @@
 import { before, splice, spliced } from '../light/splice.ts'
 import { box, corners, needleOf, wide } from './leafage.ts'
 import { natives, organs } from './natives.ts'
-import { skinned, type Source } from './spray.ts'
+import { finer, skinned, type Source } from './spray.ts'
 
 // Draws the lists of `leafage.ts` with the shader of the grown trees: the same
 // wind, ground, colour and snow. A leaf is a bent plate of its own that points
@@ -107,7 +107,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 
 /** Light through the crown, as its own leaves let it: a mean and a way. Leaves
  * that grew in the shade are darker and bluer than those at the rim. */
-export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),clamp(leafLight.x+.5*leafLight.z,.04,1.));tint*=mix(vec3(.6,.74,.8),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
+export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.14+.86*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.6,.74,.8),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
@@ -294,7 +294,8 @@ export const leaves = (room: number) =>
         ['attribute vec3 position,treeNormal;', ''],
         ['attribute vec4 trait;', ''],
         ['attribute vec4 own;', ''],
-        ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
+        [finer, 'vec2 finer=vec2(0.);'],
+      ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
         [
           'organ=own;',
           `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz-vec3(0.,.55*origin.w,0.);
