@@ -8,7 +8,7 @@ const send=async d=>{await self.onmessage({data:structuredClone(d)});const r=rep
 const file=new URL('saves.json',import.meta.url),out=process.argv[2]?JSON.parse(readFileSync(file)):{}
 const H=t=>t.craft.altitude_m-t.air.ground_m
 for(const [name,m,h,v,place] of [['ice10','ice',10,0],['dune10','dune',10,0],['forest10','forest',10,0],['ocean10','ocean',10,0],['ice30','ice',30,70],['dune30','dune',30,70],['forest30','forest',30,70],['ocean30','ocean',30,70],['meadow10','meadow',10,0],['meadow30','meadow',30,70],
- ['gsand10','dune',10,0,[-23.188,52.9814]],['gpan10','dune',10,0,[25.8649,-104.7515]],['gstone10','dune',10,0,[26.2901,-124.8136]],['gmeadow10','meadow',10,0,[42.2281,-139.4487]]].filter(r=>!process.argv[2]||r[0].startsWith(process.argv[2]))){
+ ['gsand10','dune',10,0,[-23.188,52.9814]],['gpan10','dune',10,0,[25.8649,-104.7515]],['gstone10','dune',10,0,[26.2901,-124.8136]],['gmeadow10','meadow',10,0,[42.2281,-139.4487]],['gnorth10','ice',10,0,[66,30]],['gtropic10','meadow',10,0,[2,20]]].filter(r=>!process.argv[2]||r[0].startsWith(process.argv[2]))){
  let t=(await send({kind:'reset',setup:{...S.preset(m),vehicle:'kestrel',...place?{globe:true,seed:2026,place:place.map(v=>Math.round(v*1e6))}:{}}})).tick
  try{ for(let i=0;i<40&&!t.air;i++)t=(await send({kind:'pilot',dt:.1,axes:[0,0,0],assist:true,throttle:0,samples:false})).tick; if(!t.air)throw Error('no air, alt '+t.craft.altitude_m)
  const f=local(t.craft.state.position_m)
