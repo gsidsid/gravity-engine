@@ -1,0 +1,287 @@
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import type { Material } from '@babylonjs/core/Materials/material'
+import { Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { Scene } from '@babylonjs/core/scene'
+import type { Part } from '../simulation/airframe'
+import { rotate } from '../simulation/frames'
+import { DEBRIS, type Hardware as Condition, type Quat, type Triple } from '../simulation/schema'
+import { finish } from '../view/slices'
+import { CHUNKS, cutHull, type Cuts, type Kind, pick, sizes, type Wreck } from './cuts'
+import { fall, type Ground, type Loose, loose } from './fall'
+
+// What broke off the ship. `hardware.parts` says which parts left and which of them
+// still hang together. Everything they need was cut before, so a break only picks
+// triangles and lets the pieces go.
+
+/** Chunks of destroyed parts that are drawn at once. Smaller bits are sparks and grit. */
+const MOST = 24
+/** What a ship that is already down shows at once, in seconds of falling. */
+const SETTLED_S = 16
+
+type Hardware = Pick<Condition, 'parts'>
+
+export type Surroundings = Ground & {
+  /** Place of the ship in the metres of the ground. */
+  origin_m: Triple
+  velocity_m_s: Triple
+  /** The clock jumped, as when a saved flight is opened. */
+  restored: boolean
+  /** The flight is over and the ship lies on the ground. */
+  ended: boolean
+  /** The flight is over, but the ship is still in the air. */
+  adrift: boolean
+  /** Time since the last picture, on the clock that the pieces follow. */
+  step_s: number
+  /** Speed of the blow. */
+  blow_m_s: number
+}
+export type Shed = (at: Triple, velocity: Triple, size_m: number) => void
+/** A mesh of its own that belongs to a part, such as a flap. */
+export type Limb = { part: number; mesh: Mesh }
+type Piece = { node: TransformNode; mesh?: Mesh; body: Loose; parts: ReadonlySet<number>; chunks?: readonly number[]; age: number }
+
+const chance = (seed: number) => {
+  const s = Math.sin(seed * 91.7 + 3.1) * 43758.5453
+  return s - Math.floor(s)
+}
+const around = (seed: number): Triple => [chance(seed) - 0.5, chance(seed + 0.3) - 0.5, chance(seed + 0.7) - 0.5]
+const plus = (a: Triple, b: Triple, k = 1): Triple => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
+
+export function createPieces(scene: Scene, root: TransformNode, material: Material, whole: () => Mesh, limbs: () => Limb[]) {
+  let parts: readonly Part[] = []
+  let work: ReturnType<typeof cutHull> | undefined
+  let cuts: Cuts | undefined
+  let buffers: Record<string, Buffer> | undefined
+  let key = '',
+    seen = false,
+    settling = false
+  let main: Mesh | undefined, rest: Loose | undefined
+  let pieces: Piece[] = []
+
+  function start() {
+    const mesh = whole()
+    const data = Object.fromEntries((Object.keys(sizes) as Kind[]).map((k) => [k, mesh.getVerticesData(k)!]))
+    work = cutHull({ data: data as Record<Kind, Float32Array>, index: mesh.getIndices()! }, parts)
+  }
+  function ready() {
+    if (!cuts) {
+      if (!work) start()
+      cuts = finish(work!)
+      work = undefined
+    }
+    if (!buffers) {
+      const engine = scene.getEngine()
+      buffers = {}
+      for (const k of Object.keys(sizes) as Kind[]) buffers[k] = new Buffer(engine, cuts.data[k], false, sizes[k])
+    }
+    return cuts
+  }
+  function draw(name: string, parent: TransformNode, wreck: Wreck) {
+    const index = pick(ready(), wreck)
+    if (!index.length) return
+    const mesh = new Mesh('Kestrel • ' + name, scene)
+    const engine = scene.getEngine()
+    for (const k of Object.keys(sizes) as Kind[])
+      mesh.setVerticesBuffer(new VertexBuffer(engine, buffers![k], k, false, false, sizes[k]))
+    mesh.setIndices(Uint32Array.from(index))
+    mesh.material = material
+    mesh.parent = parent
+    return mesh
+  }
+  /** Some of the corners of a mesh, in the axes of the ship. */
+  function points(meshes: (Mesh | undefined)[]) {
+    const out: Triple[] = []
+    for (const mesh of meshes) {
+      const at = mesh?.getVerticesData('position'),
+        index = mesh?.getIndices()
+      if (!at || !index) continue
+      const skip = Math.max(1, Math.floor(index.length / 900))
+      for (let i = 0; i < index.length; i += skip) out.push([at[index[i] * 3], at[index[i] * 3 + 1], at[index[i] * 3 + 2]])
+    }
+    return out
+  }
+  const turned = (): Quat => {
+    const q = root.rotationQuaternion ?? Quaternion.Identity()
+    return [q.x, q.y, q.z, q.w]
+  }
+
+  function release(name: string, wreck: Wreck, own: Limb[], seed: number, load: number, h: Hardware, s: Surroundings, shed?: Shed) {
+    const node = new TransformNode('Kestrel • ' + name, scene)
+    const mesh = draw(name, node, wreck)
+    for (const l of own) l.mesh.parent = node
+    const body = loose(points([mesh, ...own.map((l) => l.mesh)]), load)
+    body.at = [...s.origin_m]
+    body.turn = turned()
+    const away = rotate(body.turn, body.center)
+    const far = Math.max(0.5, Math.hypot(...away))
+    const out = away.map((v) => v / far) as Triple
+    const size = Math.sqrt(Math.max(...body.gyration) * 12)
+    const bend = [...wreck.parts].map((i) => h.parts?.[i]?.bend).find(Boolean)
+    if (s.ended) {
+      const speed = Math.min(60, s.blow_m_s)
+      body.speed = plus(
+        out.map((v) => v * speed * (0.1 + 0.3 * chance(seed))) as Triple,
+        [0.35 * s.velocity_m_s[0], speed * (0.05 + 0.25 * chance(seed + 5)), 0.35 * s.velocity_m_s[2]],
+      )
+      body.spin = around(seed).map((v) => (v * speed) / (1 + 0.4 * size)) as Triple
+    } else {
+      const ahead: Triple = s.adrift ? [0, 0, 0] : s.velocity_m_s
+      body.speed = plus(ahead, out, 2 + 4 * chance(seed))
+      if (bend) body.speed = plus(body.speed, rotate(body.turn, bend), 12)
+      body.spin = around(seed).map((v) => v * 4) as Triple
+      if (bend) body.spin = plus(body.spin, rotate(body.turn, [Math.sign(body.center[2]) * -Math.sign(bend[1]) * 1.6, 0, 0]))
+    }
+    // The body turns about its middle, while `at` is the origin of the ship.
+    pieces.push({ node, mesh, body, ...wreck, age: 0 })
+    shed?.(away, body.speed, Math.min(2, 0.4 * size))
+  }
+
+  function forget() {
+    for (const l of limbs()) l.mesh.parent = root
+    for (const p of pieces) {
+      p.mesh?.dispose()
+      p.node.dispose()
+    }
+    pieces = []
+    main?.dispose()
+    main = rest = undefined
+    whole().isVisible = true
+  }
+
+  function part(h: Hardware, before: string, s: Surroundings, shed?: Shed) {
+    const levels = h.parts!
+    const old = before ? before.split(',').map(Number) : levels.map(() => 0)
+    const held = new Set(levels.flatMap((l, i) => (l.away ? [] : [i])))
+    main?.dispose()
+    main = draw('what is left', root, { parts: held })
+    whole().isVisible = false
+    const fresh = levels.flatMap((l, i) => (l.away && !old[i] ? [i] : []))
+    // Pieces that left earlier in a restored flight are far behind.
+    if (!seen && !s.ended) {
+      for (const l of limbs()) l.mesh.setEnabled(held.has(l.part))
+      return
+    }
+    const own = limbs()
+    for (const n of new Set(fresh.map((i) => levels[i].away!))) {
+      const group = fresh.filter((i) => levels[i].away === n)
+      if (n !== DEBRIS) {
+        const set = new Set(group)
+        release('piece', { parts: set }, own.filter((l) => set.has(l.part)), n * 17 + group[0], 260, h, s, shed)
+        continue
+      }
+      const each = Math.max(1, Math.min(CHUNKS, Math.floor((MOST - pieces.length) / group.length)))
+      for (const i of group) {
+        const limb = own.filter((l) => l.part === i)
+        if (parts[i].hinge) {
+          release('flap', { parts: new Set([i]), chunks: [] }, limb, i, 70, h, s, shed)
+          continue
+        }
+        for (let c = 0; c < each; c++) {
+          const chunks = Array.from({ length: CHUNKS }, (_, k) => k).filter((k) => k % each === c)
+          if (!chunks.some((k) => cuts!.skin[i][k].length)) continue
+          release('chunk', { parts: new Set([i]), chunks }, c ? [] : limb, i * 7 + c, 90, h, s, shed)
+        }
+      }
+    }
+  }
+
+  return {
+    /** The hull was drawn anew. */
+    place(list: readonly Part[]) {
+      forget()
+      parts = list
+      cuts = work = undefined
+      for (const b of Object.values(buffers ?? {})) b.dispose()
+      buffers = undefined
+      key = ''
+    },
+    /** Cut the hull while nothing happens, a few milliseconds in each frame. */
+    prepare() {
+      if (cuts) return
+      if (!work) return start()
+      const until = performance.now() + 3
+      while (!cuts && performance.now() < until) {
+        const step = work.next()
+        if (step.done) cuts = step.value
+      }
+      if (cuts) work = undefined
+    },
+    get cuts() {
+      return cuts
+    },
+    get pieces(): readonly Piece[] {
+      return pieces
+    },
+    get main() {
+      return main
+    },
+    /** Node that carries a chunk of a part that broke off, if it is drawn. */
+    nodeOf: (i: number, chunk: number) =>
+      pieces.find((p) => p.parts.has(i) && (!p.chunks || p.chunks.includes(chunk)))?.node,
+    /** Node that carries a part now. */
+    carrier: (i: number) => pieces.find((p) => p.parts.has(i))?.node ?? root,
+    /** Returns true when the ship broke or was made whole. */
+    update(h: Hardware | undefined, s: Surroundings | undefined, shed?: Shed) {
+      if (s?.restored) seen = false
+      const gone = h?.parts?.some((p) => p.away)
+      const now = gone ? h!.parts!.map((p) => p.away ?? 0).join() : ''
+      let changed = false
+      if ((now !== key || (now && s?.restored)) && (s || !now)) {
+        const more = !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
+        if (!now || !more) forget()
+        for (const l of limbs()) l.mesh.setEnabled(true)
+        if (now) {
+          part(h!, more ? key : '', s!, seen ? shed : undefined)
+          settling = !seen && s!.ended
+        }
+        key = now
+        changed = true
+      }
+      seen = !!h
+      if (!s || !now) return changed
+      const dt = s.step_s
+      const air: Ground = s.adrift
+        ? // Ship and pieces fall together, and the thicker air holds the lighter ones back.
+          { ...s, gravity_m_s2: 0, wind_m_s: s.velocity_m_s.map((v) => -0.3 * v) as Triple, heightAt: () => NaN }
+        : s
+      const [x, y, z] = s.origin_m
+      if (s.ended && !rest && main) {
+        rest = loose(points([main, ...limbs().filter((l) => l.mesh.parent === root).map((l) => l.mesh)]), 900)
+        rest.at = [x, y, z]
+        rest.turn = turned()
+        rest.speed = [0.1 * s.velocity_m_s[0], 0, 0.1 * s.velocity_m_s[2]]
+      }
+      if (!s.ended) rest = undefined
+      const all = [...pieces.map((p) => p.body), ...(rest ? [rest] : [])]
+      // Without the ground there is nothing to fall on yet.
+      if (!s.ended || Number.isFinite(s.heightAt(x, z))) {
+        for (let t = settling ? SETTLED_S : 0; t > 0; t -= 1 / 60) for (const b of all) fall(b, 1 / 60, air)
+        settling = false
+        for (const b of all) fall(b, dt, air)
+      }
+      pieces = pieces.filter((p) => {
+        p.age += dt
+        p.node.position.set(p.body.at[0] - x, p.body.at[1] - y, p.body.at[2] - z)
+        p.node.rotationQuaternion = new Quaternion(...p.body.turn)
+        const lost = !s.ended && (p.age > 90 || p.node.position.length() > 6000)
+        if (lost) {
+          for (const l of limbs()) if (l.mesh.parent === p.node) l.mesh.parent = null
+          p.mesh?.dispose()
+          p.node.dispose()
+        }
+        return !lost
+      })
+      if (rest) {
+        root.position.set(rest.at[0] - x, rest.at[1] - y, rest.at[2] - z)
+        root.rotationQuaternion = new Quaternion(...rest.turn)
+      }
+      return changed
+    },
+    dispose() {
+      forget()
+      for (const b of Object.values(buffers ?? {})) b.dispose()
+    },
+  }
+}

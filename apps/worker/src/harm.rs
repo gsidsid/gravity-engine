@@ -5,8 +5,13 @@
 //! The four thermal nodes of the equipment model keep their temperatures. Within a node
 //! the parts that face the air carry its full load and the others less, so a belly can
 //! give way while the roof above it holds. A node is as strong as its weakest section.
+//!
+//! Wings and fins bend for good under more than they are built for, and snap off at the
+//! root when they are bent too far. A destroyed part lets go of its neighbours. What still
+//! hangs together splits as in shared worlds: the heaviest rest stays the craft, other
+//! large pieces fly on whole, and everything else is debris.
 use gravity_aero::hull::Hull;
-use gravity_assembly::wear::{absorb, fatigue, order, scorch};
+use gravity_assembly::wear::{PIECES, SOLID, absorb, fatigue, groups, heaviest, order, scorch};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +25,14 @@ const CRUSH: f64 = 200.;
 const LEE: f64 = 0.3;
 /// Where nodes begin, as a share of the length from the tail.
 const CUTS: [f64; 3] = [0.227, 0.63, 0.878];
+/// Bend of a foil for each second at twice its rating, and for a blow that takes all its
+/// strength, in rad.
+const BENDS: f64 = 0.35;
+const FOLDS: f64 = 0.7;
+/// A foil that is bent this far snaps off.
+const SNAPS: f64 = 0.5;
+/// Number in `Level::away` of all that is too small or too broken to stay in one piece.
+const DEBRIS: u8 = u8::MAX;
 const NOSE: usize = 0;
 const POD: usize = 2;
 const DRIVE: usize = 3;
@@ -33,6 +46,19 @@ pub(crate) struct Level {
     pub soot: f64,
     /// Side that the harm came from in body axes, weighted by how much each did.
     pub from: Vec3,
+    /// How far a wing or fin is bent at its root, in rad, and the way its tip went.
+    #[serde(default, skip_serializing_if = "straight")]
+    pub bend: Vec3,
+    /// 0 while the part is on the craft, then the number of the piece that it left with.
+    /// `DEBRIS` has no shape of its own any more.
+    #[serde(default, skip_serializing_if = "attached")]
+    pub away: u8,
+}
+fn straight(bend: &Vec3) -> bool {
+    *bend == Vec3::zeros()
+}
+fn attached(away: &u8) -> bool {
+    *away == 0
 }
 
 /// Where the hull struck something, in body axes.
@@ -56,6 +82,18 @@ struct Piece {
     share: f64,
     /// Part of the body. Wings and fins can break without taking the node along.
     body: bool,
+    /// Across the flat side of a foil.
+    flat: Vec3,
+    /// The part that a foil hangs on.
+    stem: Option<usize>,
+}
+
+/// A part of a craft as its maker describes it.
+pub(crate) struct Shape {
+    pub points_m: Vec<Vec3>,
+    pub foil: bool,
+    /// The part that it hangs on. Without it, parts are joined where they touch.
+    pub on: Option<usize>,
 }
 
 /// What the parts of a craft are and how they hang together.
@@ -112,20 +150,20 @@ impl Default for Frame {
 }
 
 impl Frame {
-    /// `parts` holds the corners of each part and whether it is a foil, in the order of
-    /// the part IDs of `hull`.
-    pub fn new(hull: &Hull, parts: Vec<(Vec<Vec3>, bool)>) -> Self {
+    /// `parts` are in the order of the part IDs of `hull`.
+    pub fn new(hull: &Hull, parts: Vec<Shape>) -> Self {
         let [rear, front] = hull.ends();
         let along = (front - rear).normalize();
         let mut pieces: Vec<Piece> = parts
             .into_iter()
-            .map(|(points_m, foil)| {
+            .map(|Shape { points_m, foil, on }| {
                 let middle = points_m.iter().sum::<Vec3>() / points_m.len() as f64;
                 let at = (middle - rear).dot(&along) / hull.length_m();
                 Piece {
                     node: DRIVE - CUTS.iter().filter(|c| at > **c).count(),
                     points_m,
                     body: !foil,
+                    stem: on,
                     ..Piece::default()
                 }
             })
@@ -138,8 +176,34 @@ impl Frame {
         for p in &mut pieces {
             p.share = area(p) / total;
         }
+        for p in pieces.iter_mut().filter(|p| !p.body) {
+            let widest = p.faces.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+            p.flat = widest.map_or(Vec3::y(), |f| f.0);
+        }
         let joints = joints(&pieces);
+        // From the body outwards, so that a flap hangs on its wing.
+        let root = pieces.iter().position(|p| p.body).unwrap_or(0);
+        let way = order(pieces.len(), joints.iter().copied(), root, |_| true);
+        for (at, &i) in way.iter().enumerate() {
+            if !pieces[i].body && pieces[i].stem.is_none() {
+                let on = |j: &&usize| {
+                    joints
+                        .iter()
+                        .any(|&[a, b]| [a, b] == [i, **j] || [b, a] == [i, **j])
+                };
+                pieces[i].stem = way[..at].iter().find(on).copied();
+            }
+        }
         Self { pieces, joints }
+    }
+
+    pub fn count(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// Without the shape of the hull there is nothing that could come off.
+    fn is_plain(&self) -> bool {
+        self.pieces.iter().any(|p| p.points_m.is_empty())
     }
 
     /// `wind` points towards the oncoming air, in body axes.
@@ -192,9 +256,15 @@ fn joints(pieces: &[Piece]) -> Vec<[usize; 2]> {
             .for_each(|g| *g = to);
         list.push([a, b]);
     };
+    for (i, p) in pieces.iter().enumerate() {
+        if let Some(on) = p.stem {
+            join(on, i, &mut group);
+        }
+    }
+    let free = |i: usize| pieces[i].stem.is_none();
     for b in 1..pieces.len() {
         for a in 0..b {
-            if gap(a, b) < 0.05 {
+            if free(a) && free(b) && gap(a, b) < 0.05 {
                 join(a, b, &mut group);
             }
         }
@@ -228,6 +298,18 @@ impl Level {
         self.from += from * taken;
         taken
     }
+    /// It stops where it snaps.
+    fn fold(&mut self, by: Vec3) {
+        self.bend = (self.bend + by).cap_magnitude(SNAPS);
+    }
+    fn snapped(&self) -> bool {
+        self.bend.norm() > SNAPS * (1. - 1e-9)
+    }
+}
+
+/// The side of a foil that something pushing towards `way` bends it to.
+fn yields(p: &Piece, way: Vec3) -> Vec3 {
+    p.flat * p.flat.dot(&way).signum()
 }
 
 impl Harm {
@@ -251,9 +333,14 @@ impl Harm {
         let near = |v: &Vec3, top: f64| (0. ..=top).contains(&v.norm());
         if parts.len() != frame.pieces.len()
             || marks.len() > MARKS
-            || !parts
-                .iter()
-                .all(|p| share(p.damage) && share(p.soot) && near(&p.from, 2.001))
+            || !parts.iter().all(|p| {
+                share(p.damage)
+                    && share(p.soot)
+                    && near(&p.from, 2.001)
+                    && near(&p.bend, SNAPS + 1e-9)
+                    && (p.away < PIECES as u8 || p.away == DEBRIS)
+            })
+            || parts.iter().all(|p| p.away > 0)
             || !marks.iter().all(|m| {
                 m.part < parts.len()
                     && near(&m.at_m, 200.)
@@ -277,14 +364,69 @@ impl Harm {
     pub fn reserve(&self, frame: &Frame) -> [f64; NODES] {
         let mut left = [1.; NODES];
         for (p, level) in frame.pieces.iter().zip(&self.parts).filter(|x| x.0.body) {
-            left[p.node] = f64::min(left[p.node], 1. - level.damage);
+            let own = if level.away > 0 {
+                0.
+            } else {
+                1. - level.damage
+            };
+            left[p.node] = f64::min(left[p.node], own);
         }
         left
     }
 
+    /// Share of the mass of the craft that is gone.
+    pub fn shed(&self, frame: &Frame) -> f64 {
+        let parts = frame.pieces.iter().zip(&self.parts);
+        let gone = parts.filter(|(_, l)| l.away > 0).map(|(p, _)| p.share);
+        gone.fold(0., |sum, share| sum + share)
+    }
+
+    /// Let go of what no longer holds.
+    fn part(&mut self, frame: &Frame) {
+        let list = &self.parts;
+        let held = |i: usize| list[i].away == 0 && list[i].damage < 1.;
+        let broken = |i: usize| list[i].away == 0 && (list[i].damage >= 1. || list[i].snapped());
+        if frame.is_plain() || !(0..list.len()).any(broken) {
+            return;
+        }
+        let mass = |g: &[usize]| g.iter().map(|&i| frame.pieces[i].share).sum::<f64>();
+        // A snapped foil keeps what hangs on it.
+        let lets = |i: usize, j: usize| list[i].snapped() && frame.pieces[j].stem != Some(i);
+        let joints = frame.joints.iter().copied();
+        let joints: Vec<_> = joints
+            .filter(|&[a, b]| !lets(a, b) && !lets(b, a))
+            .collect();
+        let mut pieces = groups(list.len(), &joints, held);
+        let kept = match heaviest(pieces.iter().map(|g| mass(g))) {
+            Some(i) => pieces.remove(i),
+            // Nothing is sound. One part still stands for the craft.
+            None => {
+                let rest: Vec<usize> = (0..list.len()).filter(|&i| list[i].away == 0).collect();
+                let most = heaviest(rest.iter().map(|&i| mass(&[i])));
+                most.map(|i| vec![rest[i]]).unwrap_or_default()
+            }
+        };
+        pieces.sort_by(|a, b| mass(b).total_cmp(&mass(a)));
+        let used = list.iter().map(|l| l.away).filter(|a| *a != DEBRIS).max();
+        let mut next = used.unwrap_or(0) + 1;
+        let mut away = vec![DEBRIS; list.len()];
+        for g in pieces {
+            if (next as usize) < PIECES && mass(&g) >= SOLID {
+                g.iter().for_each(|&i| away[i] = next);
+                next += 1;
+            }
+        }
+        for (i, level) in self.parts.iter_mut().enumerate() {
+            if level.away == 0 && !kept.contains(&i) {
+                level.away = away[i];
+            }
+        }
+    }
+
     /// Heat above the limit breaks a part at once.
     pub fn advance(&mut self, frame: &Frame, on: &Exposure, load: &Load) {
-        for (i, (p, level)) in frame.pieces.iter().zip(&mut self.parts).enumerate() {
+        let parts = frame.pieces.iter().zip(&mut self.parts).enumerate();
+        for (i, (p, level)) in parts.filter(|(_, (_, l))| l.away == 0) {
             let k = p.node;
             let facing = on.facing[i];
             let own = 1. - LEE * (1. - facing) * load.airborne[k];
@@ -297,8 +439,14 @@ impl Harm {
             let hot = 0.5 * (fatigue(before) + fatigue(after)) * load.dt;
             level.wear(if after >= 1. { 1. } else { hot }, side);
             let pressed = 0.5 * (load.pressure[k] * facing - 1.).max(0.).powi(2);
+            if !p.body {
+                // What has lost strength gives way sooner.
+                let over = load.pressure[k] * facing / (1. - 0.5 * level.damage) - 1.;
+                level.fold(yields(p, -on.air) * (BENDS * over.max(0.) * load.dt));
+            }
             level.wear(pressed * load.dt, on.air);
         }
+        self.part(frame);
     }
 
     /// The lowest parts of the hull take the blow, as deep as its speed crumples them,
@@ -307,7 +455,8 @@ impl Harm {
         let severity = 0.5 * blow.speed_m_s.powi(2) / BREAKS_J_KG;
         let up = blow.up.unwrap_or_default();
         let mut hits: Vec<Mark> = vec![];
-        let pieces = frame.pieces.iter().enumerate();
+        let held: Vec<bool> = self.parts.iter().map(|l| l.away == 0).collect();
+        let pieces = frame.pieces.iter().enumerate().filter(|(i, _)| held[*i]);
         let mut points: Vec<(f64, usize, Vec3)> = pieces
             .flat_map(|(i, p)| p.points_m.iter().map(move |at| (-at.dot(&up), i, *at)))
             .collect();
@@ -340,18 +489,29 @@ impl Harm {
             _ => POD,
         };
         let struck: Vec<usize> = match hits.as_slice() {
-            [] => vec![frame.pieces.iter().position(|p| p.node == end).unwrap_or(0)],
+            [] => {
+                let mut on = (0..frame.pieces.len()).filter(|&i| held[i]);
+                let any = on.clone().next().unwrap_or(0);
+                vec![on.find(|&i| frame.pieces[i].node == end).unwrap_or(any)]
+            }
             hits => hits.iter().map(|m| m.part).collect(),
         };
         let count = frame.pieces.len();
         for part in &struck {
-            let way = order(count, frame.joints.iter().copied(), *part, |_| true);
+            let way = order(count, frame.joints.iter().copied(), *part, |i| held[i]);
             absorb(
                 severity / struck.len() as f64,
                 &way,
                 |i| frame.pieces[i].share,
-                |i, amount| self.parts[i].wear(amount, -up),
+                |i, amount| {
+                    let taken = self.parts[i].wear(amount, -up);
+                    if !frame.pieces[i].body {
+                        self.parts[i].fold(yields(&frame.pieces[i], up) * (FOLDS * taken));
+                    }
+                    taken
+                },
             );
         }
+        self.part(frame);
     }
 }
