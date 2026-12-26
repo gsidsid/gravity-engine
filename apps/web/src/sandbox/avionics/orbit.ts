@@ -1,6 +1,7 @@
 import { clamp, mag, sub } from '../simulation/frames.ts'
-import type { Track, Triple } from '../simulation/schema.ts'
+import type { Track, Triple, Tick } from '../simulation/schema.ts'
 import type { Vertex, Waypoint } from '../maneuver/spline.ts'
+import type { Rejection } from './rejection.ts'
 import type { Course } from '../maneuver/path.ts'
 
 export type Circuit = { radius: number; clockwise: boolean; repeat: boolean }
@@ -63,4 +64,19 @@ export function nextCircuit(course: Course): Course | undefined {
     points: [point],
     nodes: [start, { ...end, time: end.time + period, via: rest.map(k => ({...k, time:k.time + period})) }],
   }
+}
+
+// Protect the rotating ~100 m habitat, allowing clearance for the ship.
+// A closed loop alone cannot verify an orbit. Check the whole flown arc,
+// including the seam on subsequent laps, with the same rule in both pilots.
+export function circuitViolation(
+  t: Tick, course: Course, trackingError: number,
+): Rejection | undefined {
+  const point = course.points.at(-1)!
+  if (!point.orbit) return
+  if (course.anchor.kind === 'station' && t.range < 125) return { cause: 'station' }
+  const end = course.nodes.at(-1)!
+  const entry = end.time - tau * point.orbit.radius / point.speed
+  if (t.craft.state.time_s >= entry - 1e-6 && trackingError > Math.max(3, point.orbit.radius * .06))
+    return { cause: 'arc', measured: trackingError }
 }
