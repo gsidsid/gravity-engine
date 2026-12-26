@@ -502,6 +502,16 @@ struct Rough {
     carved: Option<glacier::Carved>,
 }
 
+/// Ice at a pole.
+#[derive(Default)]
+struct Cap {
+    by: Grad,
+    ice: f64,
+    /// 0 at the edge to 1 where it is thickest.
+    full: f64,
+    dust: f64,
+}
+
 /// See [`Land::age`].
 struct Aged {
     height: Grad,
@@ -1068,8 +1078,19 @@ impl Land<'_> {
         mut height: Grad,
         spacing: f64,
     ) -> Aged {
+        let cap = if history.cap < 1. {
+            self.cap(history.cap, field, n, spacing)
+        } else {
+            Cap::default()
+        };
         let known = &mut memo.scars;
-        let marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        let mut marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        if cap.full > 0. {
+            // Deep ice has buried most craters. It thins out over so long a way
+            // that its own slope does not matter here.
+            let bare = 1. - 0.92 * cap.full;
+            (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
+        }
         height = height.scale(history.swell);
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
@@ -1152,7 +1173,7 @@ impl Land<'_> {
                 height = height.plus(by.scale(mare));
             }
         }
-        let crest = marks.rims[0] * (1. - mare) + marks.rims[1];
+        let mut crest = marks.rims[0] * (1. - mare) + marks.rims[1];
         // Regions that differ in rock and dust.
         let region = ramp(
             own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
@@ -1177,15 +1198,75 @@ impl Land<'_> {
             ground += (0.95 - ground) * 0.8 * of.frost;
             ground += (0.02 - ground) * of.lake;
         }
-        let tint = [
-            ground + (0.95 - ground) * marks.ray,
-            iron * (1. - marks.ray),
-            sulfur,
-        ];
+        ground += (0.95 - ground) * marks.ray;
+        iron *= 1. - marks.ray;
+        if cap.ice > 0. {
+            height = height.plus(cap.by);
+            height.g = tangent(n, height.g);
+            ground += (0.94 - 0.35 * cap.dust - ground) * cap.ice;
+            iron *= 1. - cap.ice * (1. - 0.6 * cap.dust);
+            crest *= 1. - cap.ice;
+        }
+        let tint = [ground, iron, sulfur];
         Aged {
             height,
             crest,
             tint,
+        }
+    }
+
+    /// Ice around the poles, from the latitude with sine `edge` on. Wind cut
+    /// troughs into it that wind around the pole and show dusty layers.
+    fn cap(&self, edge: f64, field: V, n: V, spacing: f64) -> Cap {
+        let high = n[2].abs();
+        if high < edge - 0.12 {
+            return Cap::default();
+        }
+        // Distance from the pole, 1 at the edge.
+        let wide = (1. - edge * edge).sqrt();
+        let q = (n[0] * n[0] + n[1] * n[1]).sqrt().max(1e-9);
+        let one = 1. / (wide * self.radius_m);
+        let far = Grad {
+            v: q / wide,
+            g: mul([n[0] / q, n[1] / q, 0.], one),
+        };
+        let part = |salt: u32, long: f64, high: f64| {
+            let k = 1. / (long * wide * self.radius_m);
+            let w = noise(self.seed ^ salt, mul(field, k));
+            Grad {
+                v: high * w.v,
+                g: mul(w.g, high * k),
+            }
+        };
+        let bays = part(0x1ce1, 0.7, 0.3).plus(part(0x1ce2, 0.17, 0.09));
+        let t = far.plus(bays);
+        let ice = 1. - ramp(t.v, 0.93, 1.);
+        let thick = (0.008 * wide * self.radius_m).min(0.12 * self.relief_m);
+        let dome = t.fade(0.55, 1.).scale(-1.).shift(1.);
+        // Troughs run out from the smooth middle as the arms of a pinwheel.
+        const ARMS: f64 = 7.;
+        let turns = {
+            let [x, y] = [n[0] / q, n[1] / q];
+            // An angle from 0 to 1 that needs no arc tangent.
+            let a = 0.25 * (1. - x / (x.abs() + y.abs()).max(1e-9));
+            let a = if y < 0. { 1. - a } else { a };
+            ARMS * a * n[2].signum()
+        };
+        let [_, sin] = turn(3.4 * far.v + 5. * bays.v + turns);
+        let cut = ramp(sin + 0.5 * bays.v, 0.24, 0.5)
+            * ramp(far.v, 0.15, 0.4)
+            * (1. - ramp(far.v, 0.8, 0.95));
+        let seen = shown(0.05 * wide * self.radius_m, spacing);
+        let cut = cut * seen * (1. - ramp(t.v, 0.8, 0.93));
+        let deep = 0.4 * thick;
+        Cap {
+            by: Grad {
+                v: thick * dome.v - deep * cut,
+                g: mul(dome.g, thick),
+            },
+            ice,
+            full: dome.v,
+            dust: 0.7 * cut,
         }
     }
 

@@ -129,6 +129,7 @@ impl Made {
                 0.4
             },
             vents: if hot(body) { 0.6 } else { 0. },
+            cap: cap(body),
             faults: faults(body, small, iron),
         };
         let mut impacts = Impacts {
@@ -319,6 +320,16 @@ impl Made {
             layers: layers.collect(),
         }
     }
+}
+
+/// Sine of the latitude from which water frost lasts all year in thin air.
+fn cap(body: &Body) -> f64 {
+    const LASTS_K: f64 = 194.;
+    if body.climate != Climate::Thin || !body.limits.water || body.pole_k >= LASTS_K {
+        return 1.;
+    }
+    let share = (body.equator_k - LASTS_K) / (body.equator_k - body.pole_k);
+    share.clamp(0.25, 1.).sqrt()
 }
 
 /// New lava and sulfur cover all that is older: Io.

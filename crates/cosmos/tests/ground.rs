@@ -214,6 +214,20 @@ fn mars_is_dry_dusty_and_neither_white_nor_green() {
         dusty += usize::from(s.biome == Biome::Dune);
     }
     assert!(dusty > 900, "{dusty}");
+    // Ice lies on both poles and nowhere else, and it is not a step.
+    for z in [-1., 1.] {
+        let soil = mars.surface(Vec3::new(0., 0., z)).unwrap().soil;
+        assert!(soil.pale > 0.85 && soil.iron < 0.1, "{soil:?}");
+        let mut last = None;
+        for i in 0..40_000 {
+            let a = f64::from(i) * 1e-5;
+            let s = mars.surface(Vec3::new(a.sin(), 0., z * a.cos())).unwrap();
+            let rise = last.map_or(0., |h: f64| (s.height_m - h).abs());
+            assert!(rise < 12., "{rise} m in 5 m at {i}");
+            last = Some(s.height_m);
+        }
+    }
+    assert!(mars.surface(Vec3::x()).unwrap().soil.iron > 0.7);
     // The air at the ground is that of the body, not that of the lowest pit.
     let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
     let mean = around(400)
