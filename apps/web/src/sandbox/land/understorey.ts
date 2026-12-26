@@ -2,6 +2,7 @@ import { beach, clearance, clamp, lattice, random, smooth, lush, sowing, elevati
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
+import type { Built, Slices } from '../view/slices.ts'
 
 // World-anchored turf is the short growth between the existing flowering
 // colonies. Keep each seeded 8 m tile while it intersects the moving view.
@@ -109,7 +110,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     }
   }
   let cache = new Map<number, ReturnType<typeof tile>>()
-  return (x: number, y: number, z: number, angle: number | null, close = true) => {
+  return function* (x: number, y: number, z: number, angle: number | null, close = true) {
     const near: number[] = [],
       far: number[] = [],
       bracken: number[] = [],
@@ -152,6 +153,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
           }
           const bed = saved ?? tile(i, j, shrubs)
           next.set(key, bed)
+          if (!saved) yield
           if (shrubs) fill(bed.grass, shoots, 91, heath, 19)
           else {
             fill(bed.grass, near, 32, far, 11.6)
@@ -179,17 +181,17 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     return { near, far, bracken, debris, roots, heath, shoots }
   }
 }
-export type Floor = ReturnType<ReturnType<typeof thickets>>
+export type Floor = Built<ReturnType<typeof thickets>>
 
 // Add local, world-fixed contact traces to the receiver already maintained
 // for taller grass. Broad tree occlusion is handled by the canopy texture.
-export function floorContacts(
+export function* floorContacts(
   field: Uint8Array,
   floor: Floor,
   cx: number,
   cz: number,
   sun: { x: number; y: number; z: number },
-) {
+): Slices<void> {
   const scale = maskSize / maskExtent
   const dx = -sun.x / Math.max(0.16, sun.y),
     dz = -sun.z / Math.max(0.16, sun.y)
@@ -221,6 +223,7 @@ export function floorContacts(
     floor.shoots,
   ]) {
     for (let i = 0; i < line.length; i += 8) {
+      if (i % 2048 === 0) yield
       const x = line[i],
         z = line[i + 2],
         h = line[i + 3],
