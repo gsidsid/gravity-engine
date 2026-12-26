@@ -1,0 +1,63 @@
+[
+  {
+    "name": "thunder",
+    "blows": "down", "wind_m_s": 26, "gusts_m_s": 9,
+    "showers_mm_h": 120, "cloud": 1, "top": 1, "lightning": 1,
+    "odds": 0.16,
+    "needs": [
+      { "of": "warm", "from": 8, "to": 24 },
+      { "of": "moist", "from": 0.08, "to": 0.48 },
+      { "of": "low", "from": -1, "to": 1, "least": 0.1 }
+    ],
+    "severity": [0.25, 1],
+    "fierce": [{ "of": "warm", "from": 8, "to": 24, "least": 0.7 }]
+  },
+  {
+    "name": "rain",
+    "blows": "round", "wind_m_s": 16, "gusts_m_s": 3,
+    "showers_mm_h": 60, "cloud": 1, "top": 0.75,
+    "odds": 0.3,
+    "needs": [
+      { "of": "warm", "from": -2, "to": 2 },
+      { "of": "moist", "from": 0.08, "to": 0.48 },
+      { "of": "low", "from": -1, "to": 1, "least": 0.1 }
+    ],
+    "severity": [0.1, 0.8],
+    "fierce": [{ "of": "moist", "from": 0.08, "to": 0.48, "least": 0.625 }]
+  },
+  {
+    "name": "snow",
+    "blows": "round", "wind_m_s": 22, "gusts_m_s": 4,
+    "snow_mm_h": 8, "cloud": 0.95, "top": 0.6,
+    "odds": 0.3,
+    "needs": [
+      { "of": "warm", "from": 2, "to": -2 },
+      { "of": "moist", "from": 0.08, "to": 0.48 },
+      { "of": "low", "from": -1, "to": 1, "least": 0.1 }
+    ],
+    "severity": [0.1, 0.8],
+    "fierce": [{ "of": "moist", "from": 0.08, "to": 0.48, "least": 0.625 }]
+  },
+  {
+    "name": "dust",
+    "blows": "along", "wind_m_s": 30, "gusts_m_s": 6,
+    "dust_kg_m3": 3e-4, "cloud": 0.3, "top": 0.35,
+    "odds": 0.3,
+    "needs": [
+      { "of": "loose", "from": 0, "to": 1 },
+      { "of": "wind", "from": 5, "to": 16, "least": 0.4 },
+      { "of": "warm", "from": -5, "to": 10 }
+    ],
+    "severity": [0.1, 1],
+    "fierce": [{ "of": "wind", "from": 5, "to": 16, "least": 0.6 }]
+  },
+  {
+    "name": "gale",
+    "blows": "along", "wind_m_s": 36, "gusts_m_s": 7,
+    "cloud": 0.4, "top": 0.8,
+    "odds": 0.19,
+    "needs": [{ "of": "wind", "from": 5, "to": 16, "least": 0.16 }],
+    "severity": [0.1, 1],
+    "fierce": [{ "of": "wind", "from": 5, "to": 16, "least": 0.6 }]
+  }
+]

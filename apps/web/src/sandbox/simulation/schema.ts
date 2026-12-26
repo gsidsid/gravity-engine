@@ -4,12 +4,13 @@ import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
-import {approaches,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
+import {approaches,siteFor,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
 import type {Trees} from './trees.ts'
+import {bodyOf} from './body.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
-export const RADIUS=6_371_000
+export {RADIUS} from './body.ts'
 // The first six values are for repeatable headless scenarios. Pilot thrust
 // always uses the actual inertial nose returned by the attitude integrator.
 export type Aim='prograde'|'retrograde'|'radial-out'|'radial-in'|'normal'|'anti-normal'
@@ -40,7 +41,7 @@ export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Tripl
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
 export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
  vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,height?:number,pod:Pod,fuel:number,shield?:number}
+export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,day?:number,height?:number,pod:Pod,fuel:number,shield?:number}
 /** Outside of the ship, one entry for each name in `skinNames`. */
 export type Skin={
  time_s:number,stagnation_w_m2:number,recovery_k:number,
@@ -49,7 +50,9 @@ export type Skin={
  skin:{temp_k:number,heat_w_m2:number,pressure_ratio:number,share:number}[],frost:Frost[]
 }
 /** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
-export type Ground={wet:number,water_mm:number,snow_m:number}
+export type Ground={wet:number,water_mm:number,snow_m:number,
+ /** Snow of the cold season on the land around, with heights above the sea. */
+ pack?:{depth_m:number,from_m:number,full_m:number}}
 /** The nearest ground that holds a ship, in east and south of the landing
  * chart, and the altitude to cross to it. */
 export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
@@ -106,11 +109,16 @@ export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
  const pod=MISSIONS[mission].pod
  const world=worldFor({mission})
- if(world)return {mission,pod,seed:world.seed,fuel:world.theme==='ocean'?1450:3100,shield:0}
+ if(world)return {mission,pod,seed:world.seed,...siteFor(mission),fuel:world.theme==='ocean'?1450:3100,shield:0}
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
  return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{}}
+}
+/** The flight that a save belongs to, without its state. */
+export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}:Save):Setup{
+ const all:Setup={mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}
+ return Object.fromEntries(Object.entries(all).filter(([,v])=>v!==undefined)) as Setup
 }
 export function clock(t:number) {
  const n=Math.floor(Math.max(0,t))
@@ -131,10 +139,11 @@ export function validHull(h?:HullShape){
 export function validSave(data:unknown):data is Save{
  if(!data||typeof data!=='object')return false
  const s=data as Save
+ const {radius_m}=bodyOf(s)
  const vector=(v:unknown,n=3)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite)
  const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
  Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
- Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
+ Math.hypot(...t.position_m)>=radius_m-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
  if(s.vehicle!==undefined&&!knownVehicle(s.vehicle))return false
  if(s.vehicle&&(!s.systems||!s.pose||!validFlight(s.systems,s.vehicle))||!s.vehicle&&s.systems!==undefined)return false
  const p=s.pose,a=s.air,h=s.hardware
@@ -177,7 +186,7 @@ export function validSave(data:unknown):data is Save{
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
    // Away from its port a ship flies over open land, and keeps its stand.
-   const world=worldFor({...s,place:undefined})
+   const world=worldFor({...s,place:s.globe?siteFor(s.mission)?.place:undefined})
    if(!world?.port||!hasStand(world.theme,s.stand))return false
  }
  return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&

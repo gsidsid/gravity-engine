@@ -1,7 +1,9 @@
+import { RADIUS } from '../simulation/body.ts'
+
 // Local weather uses the same tangent chart as World::support. The camera
 // moves in the ship's rebased frame, but a cloud stays fixed in the chart.
 // Unit meridian .5 is directly above the origin of that chart.
-const radiusKm = 6371
+const radiusKm = () => RADIUS / 1000
 export function cloudOrigin(meridian: number, latitude: number, centerX: number, centerZ: number) {
   const longitude = (meridian - 0.5) * 2 * Math.PI
   const east = Math.sin(longitude) * Math.cos(latitude)
@@ -9,8 +11,9 @@ export function cloudOrigin(meridian: number, latitude: number, centerX: number,
   const south = -Math.sin(latitude)
   // The gnomonic projection is only meaningful on the near hemisphere.
   // Beyond the landing chart continue on a bounded orthographic projection.
-  const scale = radiusKm / Math.max(up, 0.5)
-  return [east * scale - centerX * radiusKm, south * scale - centerZ * radiusKm] as const
+  const km = radiusKm(),
+    scale = km / Math.max(up, 0.5)
+  return [east * scale - centerX * km, south * scale - centerZ * km] as const
 }
 
 const molecularHeight = 8
@@ -25,8 +28,8 @@ export function opticalColumn(heightKm: number, visibilityKm: number, sunUp: num
   const extinction = Math.min(0.48, Math.max(0.004, 3.912 / Math.max(0.3, visibilityKm) - 0.012))
   const mist = Math.exp(-heightKm / aerosolHeight) * aerosolHeight * extinction
   const mu2 = Math.max(0, sunUp) ** 2
-  const beamAir = air / Math.sqrt(mu2 + molecularHeight / radiusKm)
-  const beamMist = mist / Math.sqrt(mu2 + aerosolHeight / radiusKm)
+  const beamAir = air / Math.sqrt(mu2 + molecularHeight / radiusKm())
+  const beamMist = mist / Math.sqrt(mu2 + aerosolHeight / radiusKm())
   return [air, mist, beamAir, beamMist] as const
 }
 

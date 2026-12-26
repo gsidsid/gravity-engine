@@ -23,7 +23,7 @@ const keep = 260
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
 /** How far stones sink at most when the camera is far from the ship. */
-const deepest = fall(16_000)
+const deepest = () => fall(16_000)
 
 type Node = RubbleKey & {
   name: string
@@ -55,10 +55,24 @@ export function createBoulders(
     options = {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
+      uniforms: [
+        ...common.uniforms,
+        'soil',
+        'arid',
+        'origin',
+        'aperture',
+        'smallest',
+        'extent',
+        'faced',
+      ],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial('Loose rock', scene, pipelineOf(scene) ? stones(rubbleShader) : rubbleShader, options)
+  const rock = new ShaderMaterial(
+    'Loose rock',
+    scene,
+    pipelineOf(scene) ? stones(rubbleShader) : rubbleShader,
+    options,
+  )
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,
@@ -173,7 +187,7 @@ export function createBoulders(
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
     const bounds = new BoundingInfo(
-      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest, (n.z - 0.02) * n.size - 3),
+      new Vector3((n.x - 0.02) * n.size - 3, d.low - deepest(), (n.z - 0.02) * n.size - 3),
       new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
     )
     n.meshes = materials.map((material) => {
@@ -332,7 +346,8 @@ export function createBoulders(
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
       // Lost graphics are followed by a new scene with its own rocks.
-      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost()) return
+      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
+        return
       faces = createFaces(scene, rocks, seed)
       for (const n of nodes.values()) face(n)
     },

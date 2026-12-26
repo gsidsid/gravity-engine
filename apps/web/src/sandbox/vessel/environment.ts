@@ -19,7 +19,8 @@ export function vesselCoating(root: TransformNode) {
   return coatings.get(root)
 }
 
-type Maps = { terrain: BaseTexture; clouds: BaseTexture; lights: BaseTexture }
+/** The planet and its clouds as `aloft/globe.ts` maps them. */
+type Maps = { land: BaseTexture; sky: BaseTexture }
 type Radiance = {
   gravityRadiance?: BaseTexture
   gravityRadianceTarget?: 'vessel' | 'none'
@@ -53,20 +54,12 @@ const frames = new WeakMap<Scene, Vector4>()
 const probes = new WeakMap<Scene, number[]>()
 const bindings = new WeakMap<ShaderMaterial, Maps>()
 function bindMaps(material: ShaderMaterial, maps: Maps | undefined) {
-  if (!maps?.terrain || !maps.clouds || !maps.lights) return
+  if (!maps?.land || !maps.sky) return
   const previous = bindings.get(material)
-  if (
-    previous?.terrain === maps.terrain &&
-    previous.clouds === maps.clouds &&
-    previous.lights === maps.lights
-  )
-    return
+  if (previous?.land === maps.land && previous.sky === maps.sky) return
   if (!previous) material.setDefine('EARTH_TEXTURES', true)
-  material
-    .setTexture('land', maps.terrain)
-    .setTexture('weather', maps.clouds)
-    .setTexture('cities', maps.lights)
-  // The horizon can replace its albedo instance in place on a system jump.
+  material.setTexture('land', maps.land).setTexture('weather', maps.sky)
+  // The horizon can replace a map when a finer one is there.
   bindings.set(material, { ...maps })
 }
 const surfaces = new WeakMap<Scene, Set<ShaderMaterial>>()
@@ -78,7 +71,6 @@ export function captureHorizon(
   center: Vector3,
   sun: Vector3,
   meridian: number,
-  elapsed: number,
   mode: number,
   latitude: number,
 ) {
@@ -87,7 +79,7 @@ export function captureHorizon(
   const probe = skyProbe(probes.get(scene)!, center, sun, mode > 1.5)
   const frame = frames
     .get(scene)!
-    .set(Math.cos(latitude), Math.sin(latitude), meridian, (elapsed * 0.0000008) % 1)
+    .set(Math.cos(latitude), Math.sin(latitude), meridian / (2 * Math.PI) + 0.5, 0)
   const maps = scene.getMaterialByName('Horizon')?.metadata as Maps | undefined
   for (const material of group) {
     bindMaps(material, maps)

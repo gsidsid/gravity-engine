@@ -297,6 +297,54 @@
           "shipSnow": 0
         },
         "show": 1
+      },
+      {
+        "name": "hull-near",
+        "on": "shuttle",
+        "eye": [-13.0, 19.2, 32.2],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0,
+          "shipWet": 1
+        }
+      },
+      {
+        "name": "hull-close",
+        "on": "shuttle",
+        "eye": [-7.8, 17.1, 26.5],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0,
+          "shipWet": 1
+        }
+      },
+      {
+        "name": "hull-close-damp",
+        "on": "shuttle",
+        "eye": [-7.8, 17.1, 26.5],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 0,
+          "wet": 0.5,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0,
+          "shipWet": 0.5
+        }
       }
     ]
   },

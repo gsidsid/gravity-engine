@@ -1,10 +1,12 @@
 //! The planet step, used for every round body a player can go to. Star and orbit
 //! give [`Place`]. Place and mass give [`Limits`]. A body is made within them.
 use super::air::{ground_k, thermostat_pa};
+use super::tides::{Kin, heat_w_m2 as tide_w_m2};
 use super::{
-    AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG, Star,
-    chance,
+    AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG,
+    Seasons, Star, chance, season,
 };
+use gravity_environment::planet::polar;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -44,7 +46,7 @@ impl Kind {
         }
     }
     /// Radius for a mass, both in Earths.
-    fn radius(self, mass: f64, bare_k: f64) -> f64 {
+    pub(super) fn radius(self, mass: f64, bare_k: f64) -> f64 {
         let stone = if mass > 0.05 {
             mass.powf(0.27)
         } else {
@@ -227,10 +229,13 @@ pub struct Body {
     pub spin: Spin,
     /// One turn against the stars. Negative turns backwards.
     pub spin_s: f64,
+    /// Against its own orbit.
     pub tilt_deg: f64,
+    /// Against the star.
+    pub seasons: Seasons,
     pub albedo: f64,
     pub mean_k: f64,
-    /// Mean of a summer day at the height of the plains.
+    /// Means of the year at the height of the plains.
     pub equator_k: f64,
     pub pole_k: f64,
     /// From the coldest to the warmest hour of a day.
@@ -242,6 +247,8 @@ pub struct Body {
     pub ice: f64,
     pub life: bool,
     pub activity: f64,
+    /// How far tides once split its crust, 0 to 1. The moon may be cold today.
+    pub kneaded: f64,
     /// Share of the craters of the Moon that wind, rain and lava left.
     pub craters: f64,
     pub rings: Option<RingSettings>,
@@ -266,7 +273,7 @@ impl Body {
         set: &BodySettings,
         star: &Star,
         place: &Place,
-        parent: Option<&Body>,
+        (parent, kin): (Option<&Body>, Kin),
         seed: u64,
         id: u16,
     ) -> Result<Self, String> {
@@ -286,6 +293,7 @@ impl Body {
         range("radius_km", set.radius_km, 100., 200_000.)?;
         range("water", set.water, 0., 0.7)?;
         range("tilt_deg", set.tilt_deg, 0., 180.)?;
+        range("near_phase", set.near_phase, 0., 1.)?;
         range("albedo", set.albedo, 0., 0.95)?;
         range("mean_k", set.mean_k, 2., 5000.)?;
         range("activity", set.activity, 0., 1.)?;
@@ -412,22 +420,27 @@ impl Body {
             ));
         }
         let drawn_tilt = dice.gen_range(0.0f64..6.).powi(2);
-        let tilt_deg = set.tilt_deg.unwrap_or(match spin {
-            Spin::Free => drawn_tilt,
-            _ => 0.,
-        });
+        let tilt_deg = set
+            .tilt_deg
+            .unwrap_or_else(|| season::tilt(kind, spin, drawn_tilt, seed, id));
+        let seasons = Seasons::of(set, star, parent, tilt_deg, distance_m, (seed, id));
 
-        // Heat from below: what is left of the start, and tides. The 0.015 is
-        // k2 / Q of a soft, half molten moon like Io. A cold one, which counts for
-        // locking above, is stiffer.
-        let tide = 10.5 * 0.015 / G
-            * (turn / orbit_s).powi(5)
-            * radius_m.powi(5)
-            * set.orbit.eccentricity.powi(2)
-            / (2. * turn * radius_m * radius_m);
+        // Heat from below: what is left of the start, and tides. A cold moon, which
+        // counts for locking above, is stiffer.
+        let tide = tide_w_m2(orbit_s, radius_m, set.orbit.eccentricity);
+        // Ice gives way at a third of the heat that rock needs.
+        let soft = if kind == Kind::Ice { 2. * tide } else { 0. };
         let left = 0.09 * set.mass_earth.powf(0.46) * (0.17 * (4.57 - star.age_gy)).exp();
+        // A large moon that runs backwards was caught, and the tides that made its
+        // orbit round melted it not long ago: Triton. That heat has left the ground
+        // but still moves it.
+        let caught = parent.is_some() && set.orbit.inclination_deg > 90. && radius_m > 5e5;
+        let caught = if caught { 0.1 } else { 0. };
         let heat_w_m2 = if kind.has_ground() { left + tide } else { 0. };
-        let activity = set.activity.unwrap_or(heat_w_m2 / (heat_w_m2 + 0.06));
+        let activity = set.activity.unwrap_or({
+            let moves = heat_w_m2 + caught + soft;
+            moves / (moves + 0.06)
+        });
 
         // Air, water and warmth.
         let water = set.water.unwrap_or(match kind {
@@ -549,7 +562,18 @@ impl Body {
             k if !k.has_ground() => 0.33,
             _ if haze => 0.75,
             Kind::Ice if pressure_pa > 1e4 => 0.25,
-            Kind::Ice => 0.35,
+            // Frost of nitrogen and methane comes back every winter.
+            Kind::Ice if pressure_pa > 0. && place.bare_k < 65. => 0.65,
+            // Old ice is dark with dust. Heat from below and snow from a sister
+            // moon make it bright again.
+            Kind::Ice => {
+                let luck = chance(seed, id, "albedo").gen_range(0.7..1.3);
+                let fresh = 0.75 * (activity - 0.25).max(0.) + 0.2 * kin.kneaded;
+                (luck * 0.14 + fresh + 0.45 * kin.snow).min(0.82)
+            }
+            _ if set.water.is_some_and(|w| w > 0.02) && place.bare_k < 200. && activity > 0.4 => {
+                0.6
+            }
             _ if pressure_pa < 100. => 0.12,
             _ if pressure_pa < 5000. => 0.25,
             _ => 0.3,
@@ -595,14 +619,15 @@ impl Body {
             slow
         };
         let swing_k = (noon_k - night_k.min(0.8 * noon_k)) * (day / (day + even));
-        let spread = mean_k * 0.24 * 8. / (8. + (even / 13.).powi(2));
+        // The Earth comes out at 300 K and 257 K, as in the balance of North.
+        let spread = mean_k * 0.24 * seasons.contrast() / (1. + 0.0036 * even * even);
         let (equator_k, pole_k) = (mean_k + 0.35 * spread, mean_k - 0.65 * spread);
 
         let liquid = if !kind.has_ground() {
             None
         } else if mean_k > 1400. {
             Some(Liquid::Rock)
-        } else if cover > 0. && Liquid::Water.stays(equator_k, pressure_pa) {
+        } else if cover > 0. && Liquid::Water.stays(equator_k.max(pole_k), pressure_pa) {
             Some(Liquid::Water)
         } else {
             [
@@ -617,14 +642,20 @@ impl Body {
             .map(|(l, _)| l)
         };
         // Seas freeze from the poles.
-        let frozen = ((271. - pole_k) / (equator_k - pole_k).max(1.)).clamp(0., 1.);
+        // On a world that lies on its side, from the equator.
+        let cold_k = pole_k.min(equator_k);
+        let on = |ice: &dyn Fn(f64, f64) -> f64| seasons.over([equator_k, pole_k], ice);
+        let (floes, sheets) = (
+            on(&|k, _| polar::pack(k).share),
+            on(&|k, warmest| polar::sheet(k, warmest)),
+        );
         let (sea, ice) = match liquid {
-            Some(Liquid::Water) => (cover, 0.3 * frozen),
+            Some(Liquid::Water) => (cover, cover * floes + (1. - cover) * sheets),
             Some(Liquid::Rock) => (0.6, 0.),
             // Little of it lies in the open on Titan.
             Some(_) => (0.02 * thick, 1.),
             None if kind == Kind::Ice => (0., 1.),
-            None if limits.water && pole_k < 271. => (0., cover * frozen),
+            None if limits.water && cold_k < 271. => (0., cover * floes),
             None => (0., 0.),
         };
         let climate = match liquid {
@@ -648,7 +679,7 @@ impl Body {
             None => 1. / (1. + (pressure_pa / 3000.).sqrt()),
         };
         let craters = if kind.has_ground() {
-            wear * (1. - activity).powi(2)
+            wear * (1. - activity).powi(2) * (1. - 0.4 * kin.kneaded)
         } else {
             0.
         };
@@ -694,6 +725,7 @@ impl Body {
             spin,
             spin_s,
             tilt_deg,
+            seasons,
             albedo,
             mean_k,
             equator_k,
@@ -705,6 +737,7 @@ impl Body {
             ice,
             life,
             activity,
+            kneaded: kin.kneaded,
             craters,
             rings: set.rings,
             exceptions,

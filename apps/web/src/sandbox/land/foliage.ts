@@ -57,6 +57,8 @@ vec3 barkTint(float species){
  return abs(species-3.)<.49?vec3(.417,.404,.369):vec3(.257,.206,.163);
 }
 `
+/** Clumps of the undergrowth have no height from this far. */
+export const clumpReach = 175
 export const vertexSource =
   lighting +
   planting +
@@ -76,6 +78,7 @@ void main(){
   float seed=detail.z, kind=detail.w;
   bool bankGrass=kind>7.5;
   clump=vec3(position.xy,bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.);
+  float straw=bankGrass?sat(2.5*fract(kind)*(.7+.6*fract(seed*41.7))):0.;
   if(bankGrass)kind=kind>8.5?7.:5.;
   float height=origin.w;
   vec3 p=landPoint(origin.xyz);
@@ -112,7 +115,7 @@ void main(){
     if(layer>.5){
       float angle=rotation+face*1.0472;
       axis=vec2(cos(angle),sin(angle));
-      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?175.:429.,range);
+      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?${clumpReach.toFixed(1)}:429.,range);
 #ifdef WOODLAND
       if(layer<1.5&&kind<3.5){
         // Neighboring planes sample different leaders of the same species.
@@ -150,6 +153,7 @@ void main(){
     if(bankGrass){
       float warm=texture2D(relief,origin.xz*.009).g;
       hue=mix(vec3(.097,.169,.081),vec3(.439,.376,.158),sat(1.27*warm+.41*fract(23.217*seed)-.34));
+      hue=mix(hue,mix(vec3(.4,.32,.15),vec3(.62,.5,.27),fract(23.217*seed)),straw);
 #ifdef MEADOW
       hue=mix(hue,vec3(.711,.529,.23),.73*smoothstep(.531,.741,warm));
 #endif
@@ -164,7 +168,7 @@ void main(){
 #ifdef WOODLAND
   if(layer>1.5 || kind>3.5){
     vec2 shade=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-    illumination.r*=1.-.86*sat(shade.r+.37*shade.g);
+    illumination.r*=1.-.86*dapple(p,sun,sat(shade.r+.37*shade.g));
     illumination.g*=1.-.42*shade.g;
   }
 #endif

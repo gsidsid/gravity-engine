@@ -1,8 +1,9 @@
+import { mu, spin } from './body.ts'
 import type { Triple, State, Quat, Tick, Pose } from './schema.ts'
 
+export { mu, spin }
+
 export const zero: Triple = [0, 0, 0]
-export const spin = 7.292115e-5
-export const mu = 3.986004418e14
 export const exhaust = 460 * 9.80665
 export const mag = (v: Triple) => Math.hypot(...v)
 export const scale = (v: Triple, k: number): Triple => [v[0] * k, v[1] * k, v[2] * k]

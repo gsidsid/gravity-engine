@@ -56,7 +56,7 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
           put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, own, around, rows / 32)
           put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
         }
-      else if (x.order === 0) feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, around, rows: rows / long })
+      else if (x.order === 0) feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, tall: o.height, around, rows: rows / long })
       last = now
     })
   }

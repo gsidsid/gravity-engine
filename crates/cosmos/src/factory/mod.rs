@@ -5,18 +5,24 @@
 //! that a smaller world keeps its light, warmth, air and gravity.
 mod air;
 mod generate;
+mod giant;
+mod ground;
 mod planet;
 mod scale;
+mod season;
 mod star;
+mod tides;
 
 pub use air::{Air, Gas, Liquid};
 pub use generate::Wish;
 pub use planet::{Body, Climate, Kind, Limits, Place, Spin, Zone};
 pub use scale::{Field, Placed, Scale};
+pub use season::Seasons;
 pub use star::{Stage, Star, StarClass};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tides::Kin;
 
 pub const G: f64 = 6.674_30e-11;
 pub const AU_KM: f64 = 1.495_978_707e8;
@@ -64,7 +70,7 @@ pub struct StarSettings {
 pub struct OrbitSettings {
     /// Mean distance from what it circles: the star, or its planet for a moon.
     pub distance_km: f64,
-    /// Used for tides. Bodies move on circles for now.
+    /// Used for tides, light and seasons. Bodies move on circles for now.
     #[serde(default)]
     pub eccentricity: f64,
     #[serde(default)]
@@ -98,6 +104,10 @@ pub struct BodySettings {
     pub spin_h: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tilt_deg: Option<f64>,
+    /// When a planet is closest to its star, as a share of its year from
+    /// midsummer in the north. The Earth has 0.54.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near_phase: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub albedo: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -171,7 +181,12 @@ impl Settings {
         let mut bodies: Vec<Body> = vec![];
         for (i, planet) in self.planets.iter().enumerate() {
             let around = |e| format!("{}: {e}", planet.name);
-            let place = Place::around_star(&star, planet.orbit.distance_km).map_err(around)?;
+            // A long orbit gets a little more light in a year than a round one.
+            let round = (1. - planet.orbit.eccentricity.powi(2))
+                .max(1e-3)
+                .powf(0.25);
+            let place =
+                Place::around_star(&star, planet.orbit.distance_km * round).map_err(around)?;
             // Its nearest point too must lie outside the star.
             let near_km = planet.orbit.distance_km * (1. - planet.orbit.eccentricity);
             Place::around_star(&star, near_km).map_err(around)?;
@@ -179,7 +194,8 @@ impl Settings {
             if i >= 60 || planet.moons.len() > 60 {
                 return Err(around("more than 60 planets or moons".into()));
             }
-            let made = Body::of(planet, &star, &place, None, self.seed, id).map_err(around)?;
+            let made = Body::of(planet, &star, &place, (None, Kin::default()), self.seed, id)
+                .map_err(around)?;
             let parent = bodies.len();
             bodies.push(made);
             for (j, moon) in planet.moons.iter().enumerate() {
@@ -188,8 +204,16 @@ impl Settings {
                     return Err(around("a moon has no moons or rings".into()));
                 }
                 let id = id + 1 + j as u16;
-                let made = Body::of(moon, &star, &place, Some(&bodies[parent]), self.seed, id)
-                    .map_err(around)?;
+                let kin = Kin::of(&planet.moons, j, &bodies[parent]);
+                let made = Body::of(
+                    moon,
+                    &star,
+                    &place,
+                    (Some(&bodies[parent]), kin),
+                    self.seed,
+                    id,
+                )
+                .map_err(around)?;
                 bodies.push(made);
             }
         }

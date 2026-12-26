@@ -109,13 +109,24 @@ test('fewer, wider blades cover the same ground', () => {
 })
 test('grass grows wherever it is warm and moist, in cool and in hot places', () => {
   for (const seed of [3, 5, 7, 26])
-    for (const kelvin of [276, 288, 298, 308]) {
+    for (const kelvin of [284, 288, 298, 308]) {
       const t = S.turf(root(seed))
       const s = { ...spot, kelvin }
       let sum = 0
       for (let i = 0; i < 40; i++) sum += S.stand(t, s, i * 1.7, i).grassy / 40
       assert.ok(sum > 0.5, `${sum} at ${kelvin} K in world ${seed}`)
     }
+})
+test('short summers leave thin sedge in wet places, and moss has the rest', () => {
+  const t = S.turf(root(5))
+  const mean = (moist, what) => {
+    let sum = 0
+    for (let i = 0; i < 60; i++)
+      sum += S.stand(t, { ...spot, kelvin: 274, moist }, i * 1.7, i)[what] / 60
+    return sum
+  }
+  assert.ok(mean(0.5, 'grassy') < 0.2)
+  assert.ok(mean(0.9, 'grassy') > 2 * mean(0.5, 'grassy'))
 })
 test('leaves of low herbs face the sky, so none is lit from below', () => {
   const f = S.herbs(S.turf(root(26)), land({ moist: 0.7 }), flat, 0, 0, 30, 30, () => 0.003)
@@ -126,4 +137,27 @@ test('leaves of low herbs face the sky, so none is lit from below', () => {
     assert.ok(f.normals[3 * v + 1] >= 0)
   })
   assert.ok(leaves > 1000)
+})
+
+test('grass on dry ground stands as straw, near and from afar', () => {
+  const t = S.turf(root(26)),
+    share = (sere) => {
+      const blades = grass(t, land({ kelvin: 294, moist: 0.38, sere }), 0, 0, 24, 24).filter(
+        (b) => b.kind === 0 && b.lean < 1.3,
+      )
+      return blades.filter((b) => b.age >= 0.75).length / blades.length
+    },
+    red = (sere) => {
+      let sum = [0, 0]
+      for (let i = 0; i < 80; i++) {
+        const c = S.canopy(t, { ...spot, kelvin: 294, moist: 0.38, sere }, spot.tone, i * 1.7, i).tone
+        sum = [sum[0] + c[0], sum[1] + c[1]]
+      }
+      return sum[0] / sum[1]
+    }
+  assert.ok(
+    share(1) > 0.7 && share(0) < 0.5 && share(1) > share(0.5),
+    [share(0), share(0.5), share(1)].join(),
+  )
+  assert.ok(red(1) > red(0) + 0.05, [red(0), red(1)].join())
 })

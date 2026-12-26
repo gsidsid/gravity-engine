@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
@@ -7,7 +7,8 @@ import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
-import type {Theme} from '../simulation/worlds.ts'
+import {portSeen,type Theme} from '../simulation/worlds.ts'
+import {goTo} from '../simulation/body.ts'
 import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
@@ -28,7 +29,6 @@ function nameOf(q:SurveyRequest){
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'gravel':return pieceName(world,'gravel',q.x,q.z)
-   case 'atlas':return pieceName(world,'atlas',q.width)
    case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
  }
 }
@@ -39,13 +39,14 @@ type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
 const towns=new Map<string,LandData['town']>()
 /** The port that this land was levelled for, if it shows from here. */
-function townOf({theme,seed,town}:SurveyRequest['world']){
- if(!town)return
- const key=JSON.stringify({theme,seed,port:true})
+function townOf(world:SurveyRequest['world']){
+ const port=portSeen(world)
+ if(!port)return
+ const key=JSON.stringify(port),{theme,seed,place}=port
  let data=towns.get(key)
  if(!data){
   const {districts,roads}=decodeSite(site_plan(key))
-  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,districts,roads})
+  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,place,districts,roads})
  }
  return data
 }
@@ -76,16 +77,28 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
  if(plan)lay_roads(key,plan)
  settle()
 }
+/** What is made here, one piece after another. Several jobs wait in this worker,
+ * and each pauses to be kept. Without this line the next one would start in that
+ * pause, and all of them would be sent only when the last is done. */
+let line=Promise.resolve()
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
+ let name:string|undefined
  try{
-    if(q.kind==='roads'){await pave(q.world,q.plan);return}
-    const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
+    if(q.kind==='roads'){goTo(q.world);await pave(q.world,q.plan);return}
+    name=nameOf(q)
+    const known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
       if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
+ }catch(error){send({kind:'failure',message:String(error)});return}
+ const task=q
+ line=line.then(()=>make(task,name))
+}
+async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
+ try{
     // These two need no engine.
     if(q.kind==='paint'){
       const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
@@ -94,12 +107,15 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }
     if(q.kind==='ground'){
       if(q.world.town)await ready
+      goTo(q.world)
       const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
     await ready
     await laid
+    // Not before the waits, in which a road plan for another planet may come.
+    goTo(q.world)
     const key=JSON.stringify(q.world)
     if(q.kind==='terrain'){
       const {part,parts}=q
@@ -107,9 +123,6 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const data=unpack(packed,parts>1?q:undefined)
       if(q.world.port&&!part)data.site=decodeSite(site_plan(key))
       await send({kind:q.kind,part,data},[packed.buffer],name)
-    }else if(q.kind==='atlas'){
-      const pixels=atlas(key,q.width)
-      await send({kind:q.kind,pixels,width:q.width},[pixels.buffer],name)
     }else if(q.kind==='seat'){
       const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
       await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)

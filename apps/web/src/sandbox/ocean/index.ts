@@ -27,6 +27,7 @@ import { createSpray } from './spray'
 import { airflowOf, airUniforms } from '../particles/airflow'
 import { pipelineOf } from '../light/pipeline'
 import * as traced from './surface'
+import { bend } from '../land/curve'
 import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
 import { surveyCoast } from './coast'
@@ -46,7 +47,7 @@ function sheet(scene: Scene, parent: TransformNode) {
   const indices = new Uint16Array((rings * 2 - 1) * segments * 3)
   let head = 0
   for (let r = 0; r < rings; r++) {
-    const radius = 8 * Math.expm1((Math.log1p(25600 / 8) * (r + 1)) / rings)
+    const radius = 8 * Math.expm1((Math.log1p(56000 / 8) * (r + 1)) / rings)
     const row = r * segments + 1
     for (let i = 0; i < segments; i++) {
       const theta = (Math.PI * 2 * i) / segments
@@ -301,6 +302,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ? { vertexSource: traced.vertexSource, fragmentSource: traced.fragmentSource }
       : { vertexSource, fragmentSource },
     {
+      defines: [bend()],
       attributes: ['position'],
       uniforms: [
         'world',

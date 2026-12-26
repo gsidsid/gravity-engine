@@ -4,7 +4,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { initSync } from '../src/pkg/gravity.js'
-import { preset, saveFrame, validSave, RADIUS, PODS } from '../src/sandbox/simulation/schema.ts'
+import { saveFrame, validSave, RADIUS, PODS } from '../src/sandbox/simulation/schema.ts'
 import { add, cross, mag, scale, spin, sub, unit, zero } from '../src/sandbox/simulation/frames.ts'
 import { horizonPose } from '../src/sandbox/flightdeck/regulation.ts'
 import { loadProgram, advanceProgram, nextPulse } from '../src/sandbox/simulation/guidance.ts'
@@ -15,7 +15,7 @@ import { orbitPoint } from '../src/sandbox/avionics/orbit.ts'
 import { telemetry } from '../src/sandbox/avionics/telemetry.ts'
 import { equipment, engines } from '../src/sandbox/avionics/vehicle.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
-import { contact } from './landing.mjs'
+import { contact, older } from './landing.mjs'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
 const before = globalThis.self
@@ -34,7 +34,7 @@ async function send(data) {
   return reply.tick ?? reply
 }
 const reset = (mission, changes = {}) =>
-  send({ kind: 'reset', setup: { ...preset(mission), vehicle: 'kestrel', ...changes } })
+  send({ kind: 'reset', setup: { ...older(mission), vehicle: 'kestrel', ...changes } })
 const trial = path => send({
   kind: 'plan', revision: 4, spec: { scope: 'local', dv: zero, delay: 0, throttle: 1, path },
 })

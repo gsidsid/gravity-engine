@@ -2,10 +2,10 @@
 // stand. Run under Node 24 after building the same WASM package as the sandbox.
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { contact, state, worst } from './landing.mjs'
+import { contact, flights, state, upright, worst } from './landing.mjs'
 import { stands } from '../src/sandbox/berths/operations.ts'
 import { suggestion } from '../src/sandbox/maneuver/path.ts'
-import { initialPose, zero } from '../src/sandbox/simulation/frames.ts'
+import { zero } from '../src/sandbox/simulation/frames.ts'
 import { preset, saveFrame } from '../src/sandbox/simulation/schema.ts'
 import { approaches, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { ground_seat, ground_stones, landscape } from '../src/pkg/gravity.js'
@@ -39,8 +39,9 @@ async function suggest(t) {
 async function hover(from, east, south, clearance) {
   const save = saveFrame(from)
   const ground = contact(worldFor(from.setup), east, south).height
-  const craft = { ...state(east, south, ground + clearance, -1), fuel_kg: save.craft.fuel_kg }
-  const pose = initialPose(craft, true, true)
+  const { place } = from.setup
+  const craft = { ...state(east, south, ground + clearance, -1, place), fuel_kg: save.craft.fuel_kg }
+  const pose = upright(east, south, ground + clearance, place)
   return (await send({ kind: 'restore', save: { ...save, craft, pose } }, 'tick')).tick
 }
 
@@ -50,16 +51,15 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
     const search = worst()
     let landed = 0
     let wet = 0
-    const seeds = [undefined, 1234]
+    const setups = flights(mission)
     const places = [0, 1, 2, 3]
-    for (const seed of seeds) {
-      const setup = { ...preset(mission), ...(seed === undefined ? {} : { seed }) }
+    for (const setup of setups) {
       const world = worldFor(setup)
       const from = await reset(setup)
       for (const k of places) {
         const [angle, r] = [2.4 * k + 0.3, 350 + 560 * k]
         const [east, south] = [Math.round(r * Math.cos(angle)), Math.round(r * Math.sin(angle))]
-        const at = `${mission} ${world.seed} at ${east} ${south}`
+        const at = `${mission} ${world.seed} ${world.place ?? ''} at ${east} ${south}`
         const ship = await hover(from, east, south, [25, 60, 140][k % 3])
         const { last, maneuver } = await suggest(ship)
         assert.equal(maneuver.enough, true, `${at}: ${maneuver.reason}`)
@@ -83,7 +83,7 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
     // A marsh has the most open water.
     assert.ok(mission === 'ocean' || wet <= (mission === 'marsh' ? 3 : 2), `${wet} on water`)
     // The others are told to climb, because all ground in reach is steep.
-    assert.ok(landed >= 0.6 * seeds.length * places.length, `${landed}`)
+    assert.ok(landed >= 0.6 * setups.length * places.length, `${landed}`)
   })
 
 /** The trees that the page plants on a world, and the rocks it draws. */

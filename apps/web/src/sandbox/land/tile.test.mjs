@@ -1,15 +1,16 @@
 import { reading } from './reading.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { curve, fall } from './curve.ts'
-import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { bend, curve, fall } from './curve.ts'
+import { globe, goTo, older } from '../simulation/body.ts'
+import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 32 * n),
+  const bytes = new Uint8Array(12 + 36 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -19,7 +20,7 @@ function packed(rise = 1) {
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
     bytes[12 + 20 * n + 4 * k + 2] = k % 251
-    for (let c = 0; c < 8; c++) bytes[12 + 24 * n + 8 * k + c] = 10 * c + (k % 7)
+    for (let c = 0; c < 12; c++) bytes[12 + 24 * n + 12 * k + c] = 10 * c + (k % 7)
   }
   return bytes
 }
@@ -56,6 +57,33 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
   assert.throws(() => decode(new Uint8Array(12 + 24 * side * side), key, () => 0))
+})
+
+test('a tile takes the covers of the coarser one along the rim they share', () => {
+  const key = { level: 2, x: -1, z: 3 },
+    own = decode(packed(), key, () => 0),
+    parent = decode(packed(), { level: 3, x: -1, z: 1 }, () => 0)
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++)
+      for (let c = 0; c < 4; c++) {
+        parent.pasture[4 * (j * side + i) + c] = i + 2 * j + c
+        parent.normal[4 * (j * side + i) + c] = i - j - c
+      }
+  // It is the south east quarter, so it starts at 32, 32 of the coarser tile.
+  const far = coarsened(key, own, parent)
+  for (const [i, j] of [
+    [0, 0],
+    [64, 64],
+    [10, 64],
+    [6, 8],
+  ]) {
+    const k = 4 * (j * side + i)
+    assert.deepEqual([...far.farPasture.slice(k, k + 4)], [0, 1, 2, 3].map((c) => 96 + i / 2 + j + c))
+    assert.deepEqual([...far.farNormal.slice(k, k + 4)], [0, 1, 2, 3].map((c) => i / 2 - j / 2 - c))
+    assert.equal(far.farState[k + 3], 2)
+  }
+  const alone = coarsened(key, own)
+  assert.deepEqual([alone.farPasture, alone.farArid, alone.farNormal], [own.pasture, own.arid, own.normal])
 })
 
 test('trees keep off steep ground, high ground and graded sites', () => {
@@ -104,17 +132,18 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   const axis = Float64Array.of(-100, 0, 100)
   const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
   const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
-  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0]
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0, 102, 0, 0, 51]
   const seat = {
     step: 16,
     heights: new Float32Array(25).fill(10),
-    cover: Uint8Array.from({ length: 500 }, (_, k) => ground[k % 20]),
+    cover: Uint8Array.from({ length: 600 }, (_, k) => ground[k % 24]),
   }
   const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
   assert.ok(read.go(5, -9))
   assert.deepEqual([read.moist(), read.rock(), read.kelvin()], [0.4, 0, 280])
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
   assert.deepEqual([read.iron(), read.depth(), read.pan(), read.yearly()], [0.2, 0, 1, 200])
+  assert.deepEqual([read.lava(), read.heat()], [0.4, 0.2])
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
   // Beyond the survey its rim is read, not the place that was asked before.
@@ -145,20 +174,38 @@ test('a port world keeps trees off its roads', () => {
 })
 
 test('far ground falls away with the planet, in the shader as in the formula', () => {
-  const radius = 6_371_000
-  for (const far of [100, 4550, 20_000, 32_000]) {
-    // The exact place of level ground seen from a ship over the site.
-    const exact = radius - (radius * radius) / Math.hypot(radius, far)
-    assert.ok(Math.abs(fall(far) - exact) < 0.01, `${far}: ${fall(far)} for ${exact}`)
+  for (const body of [older, globe]) {
+    goTo({ globe: body === globe || undefined })
+    const radius = body.radius_m
+    for (const far of [100, 4550, 20_000, 32_000]) {
+      // How far below the horizontal level ground is seen from a ship over the site.
+      const exact = (Math.hypot(radius, far) - radius) / far
+      assert.ok(Math.abs(fall(far) / far - exact) < 5e-6, `${far}: ${fall(far)}`)
+    }
+    // Every material gets the bend as a define when it is made.
+    assert.ok(curve.includes('*BEND;'))
+    const factor = Number(bend().split(' ')[2])
+    assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
   }
-  const factor = Number(curve.match(/\*([\d.e+-]+);/)[1])
-  assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
-  // Plants reach 4.55 km. There the bend is under a pixel of a 1080 line view.
-  assert.ok(fall(4550) < (4550 * 0.75) / 1080)
+  goTo()
 })
 
 test('a skirt reaches past the worst step between two levels', () => {
   const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
   const down = position[1] - position[3 * side * side + 1]
   assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
+})
+
+test('corners know whether a coarser tile touches them', () => {
+  // Four fine tiles, and a coarse one to the east of them.
+  const fine = [0, 1, 2, 3].map((k) => ({ level: 0, x: k & 1, z: k >> 1 }))
+  const seen = besideCoarser([...fine, { level: 1, x: 1, z: 0 }])
+  assert.equal(seen.get('0:0:0'), false)
+  assert.equal(seen.get('0:1:1'), false)
+  for (const z of [0, 1, 2]) assert.equal(seen.get(`0:2:${z}`), true)
+  assert.equal(seen.get('1:1:0'), false)
+  // West of zero the same holds, and over more than one level.
+  assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
+  // New ground starts as the coarse tile that it replaces.
+  assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
 })

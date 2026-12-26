@@ -1,5 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -127,6 +129,7 @@ export const cloudUniforms = [
   'cloudBend',
   'cloudSteps',
   'tick',
+  'planetKm',
 ]
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
@@ -137,6 +140,15 @@ export type CloudCover = {
   /** Tall, span, bite, water. */ style: Vector4
   /** Rolls, anvil, veil, standing waves. */ kind: Vector4
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
+  /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
+  /** The middle of the planet from the lens, metres, and the height of the lens. */ planet?: Vector4
+}
+export type CloudView = {
+  camera: Camera
+  /** Light, and the share of what lies behind that comes through. */ light: BaseTexture
+  /** Mean distance in km, times the share that the cloud covers. In green what the
+   * high ice covers, which the light has in it. */ away: BaseTexture
+  /** World directions to the picture. */ toScreen: Matrix
 }
 const covers = new WeakMap<Scene, CloudCover>()
 export const cloudCoverOf = (scene: Scene) => covers.get(scene)
@@ -163,19 +175,34 @@ vec3 drawn(vec3 q,float h,float much){
 }
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
-  float k=h/max(.05,g.y);
-  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h)*(1.-smoothstep(.6,1.,g.z));
+  float k=h/max(.05,g.y),wide=smoothstep(0.,.65,g.z);
+  // Heaps narrow towards their tops, a flat sheet stays full up to its lid.
+  float even=smoothstep(.4,1.,cloudBody.w*(1.-cloudKind.y));
+  float profile=1.28*smoothstep(0.,.8,g.x)-mix(k*sqrt(k),k*k*k*k*k,even)-1.3*smoothstep(mix(.62,.84,even),1.,h)*(1.-smoothstep(.6,1.,wide));
+  if(k>=1.2)profile=0.;
+  // The tower swells and narrows on its way up and opens into the ice. Bulges
+  // kilometres wide push its sides in and out, which only shows near the sides.
+  if(g.z>.2&&h>0.&&h<.85){
+    float side=g.z-.44-.14*smoothstep(.05,.45,h)+.14*smoothstep(.4,.72,h);
+    if(side>.26)profile=1.7;
+    else if(side>-.26)profile=max(profile,.5+4.5*side+1.35*(textureLod(cloudBase,q*vec3(.05,.065,.05)+.2,lod).g-.5));
+  }
   edge=0.;
+  float ice=0.;
   // Where a storm meets the lid of the weather it runs out flat to all sides,
   // thinner and more torn the further it gets.
-  if(g.z>0.&&h>.6&&h<1.){
-    float under=mix(.9,.62,g.z*g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
-    vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
-    float ice=smoothstep(.0,.75,1.25*sqrt(g.z)*plate-.62*(1.-f.g)-.38*(1.-e.r));
-    // An edge above one says that nothing is carved from it.
-    if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
+  if(g.z>0.&&h>.42&&h<1.&&profile<1.25){
+    // Its underside comes down to the tower like a funnel.
+    float under=.9-.28*wide*wide-.2*smoothstep(.4,.75,g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
+    float most=1.25*sqrt(wide)*plate;
+    if(most>.12){
+      vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
+      ice=smoothstep(.0,.75,most-.62*(1.-f.g)-.38*(1.-e.r));
+      // An edge above one says that nothing is carved from it.
+      if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
+    }
   }
-  if(profile<=0.||h<=0.||k>=1.2)return 0.;
+  if(profile<=0.||h<=0.){edge=2.;return .5*ice;}
   // Water condenses at one height, so the lowest part goes straight down to a
   // level base instead of closing to a ball.
   // Large clouds sag and billow below.
@@ -186,13 +213,14 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   // Small clouds have small heads, and those of a storm are kilometres wide.
   float small=1.-smoothstep(.3,.85,cloudStyle.y);
   if(small>.05)n=mix(n,textureLod(cloudBase,q*vec3(.31,.36,.31)+.6,lod+1.),.7*small);
-  if(g.z>.05)n=mix(n,textureLod(cloudBase,q*vec3(.055,.065,.055)+.2,lod),.65*g.z);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
   float sag=mix(.05,.2,heavy)*(1.-n.g);
   float foot=smoothstep(sag,sag+.03+.08*n.b,h);
   float d=shape-(1.-min(1.,profile*foot));
+  // No gap may open where the tower meets its ice.
+  if(.5*ice>d){edge=2.;return .5*ice;}
   edge=d;
   return d;
 }
@@ -253,7 +281,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float cosine=dot(d,toSun);
   // Once scattered, a few times, and so often that it has no direction left.
   vec3 lobes=vec3(min(2.6,.62*lobeOf(cosine,.72)+.38*lobeOf(cosine,-.22)),min(1.8,.75*lobeOf(cosine,.42)+.3),1.)*vec3(.36,.34,.36);
-  float trans=1.,mean=0.,t=start,fade=.018+.42/sight;
+  // From high above there is little air in front of the clouds. Those far off
+  // are left to the view of the whole planet.
+  float lofty=smoothstep(4.,11.,y);
+  float trans=1.,mean=0.,t=start,fade=mix(.018+.42/sight,.004,lofty);
   vec3 sum=vec3(0.);
   // Short steps left: every edge is walked slowly, clear air in strides.
   int slow=0;
@@ -271,17 +302,26 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     q.xz-=cloudLean*h;
     vec3 g=ground(q.xz);
     q.y=height;
+    // The ice that a storm spreads is soft and wide, and hides nothing small.
+    bool spread=g.z>0.&&h>.62;
+    // One stride back must stay short enough to be walked again in small steps.
+    float back=walk*1.5;
+    // Its thin edge keeps short strides, or it frays into rows of dots.
+    if(spread&&trans<.75)walk*=2.;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
-    if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
+    float kept=1.-lofty*smoothstep(40.,60.,length(d.xz)*t);
+    if(kept>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
-      t+=walk*(slow>0?1.:g.x<=0.&&(g.z<=0.||h<.66)?3.2:1.6);
+      // Between the low heads of a storm and its ice there is nothing to miss.
+      bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
+      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
       slow--;
       continue;
     }
     if(slow<=0){
       slow=4;
-      if(i>0){t=max(start,t-walk*1.5);continue;}
+      if(i>0){t=max(start,t-back);continue;}
     }
     slow=4;
     float folds=mix(mix(.8,.38,cloudLook.x),mix(1.15,1.4,cloudLook.x),smoothstep(.22,.66,crease));
@@ -290,14 +330,16 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // What lies behind much cloud adds little, and a flat sheet is even inside.
     int rays=trans>.6?5:trans>.25?4:3;
     if(cloudBody.w>.6)rays=3;
-    float grow=rays>4?2.3:rays>3?3.04:5.29;
+    if(spread){rays=2;far=.32;}
+    int near=g.z>0.?3:2;
+    float grow=rays>4?2.3:rays>3?3.04:rays>2?5.29:4.;
     for(int j=0;j<rays;j++){
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
       s.xz-=cloudLean*(hs-h);
       // The first steps stay under the same part of the cloud.
-      float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
+      float w=bodyAt(s,hs,j<near?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
       before=far;far*=grow;
     }
@@ -308,7 +350,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
     // Ice at the top is white in every light.
-    float icy=g.z*smoothstep(.55,.75,h);
+    float icy=smoothstep(0.,.5,g.z)*smoothstep(.36,.6,h);
     vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
     vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
     light=settled(light,skyC);
@@ -330,30 +372,44 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   return vec4(sum,1.-(1.-trans)*exp(-away*fade));
 }
 
+// The map repeats after a few kilometres, which would line the heads up in rays
+// towards the horizon. So the next patch of sky shows it turned another way.
+float headsAt(vec2 q,float lod,float patch_){
+  float a=patch_<1.?textureLod(cloudMap,q,lod).r:0.;
+  return patch_>0.?mix(a,textureLod(cloudMap,mat2(.36,.933,-.933,.36)*q*1.13+.37,lod).r,patch_):a;
+}
 // One height of heaps or folds, size in km. They change size as the low clouds
 // do, by one pattern fading into another.
-float heaps(vec2 q,float size,float lod){
+float heaps(vec2 q,float size,float lod,float patch_){
   float octave=log2(size/.45),whole=floor(octave+.001),part=smoothstep(.1,.9,octave-whole);
   // The map holds five heads across, so this many km are one whole map.
   q/=.45*exp2(whole)*9.;
-  float a=textureLod(cloudMap,q,lod).r;
-  return part>.004?mix(a,textureLod(cloudMap,q*.5,lod).r,part):a;
+  float a=headsAt(q,lod,patch_);
+  return part>.004?mix(a,headsAt(q*.5,lod,patch_),part):a;
 }
-// Water above a point in the middle layer, 0 to about 1.
-float middleAt(vec2 q,float lod){
+// What changes slowly in the middle layer: how much stands at a place, and how
+// its heaps are bent, so that a ray needs it only once.
+struct Middle{float c;vec4 wide;vec4 fold;};
+Middle placeAt(vec2 q){
   vec4 wide=textureLod(cloudMap,q*.0061+.17,2.),fold=textureLod(cloudMap,mat2(.6,.8,-.8,.6)*q*.021,2.);
   float place=.62*wide.g+.38*fold.g,cover=cloudMiddle.z;
   float gap=clamp(1.-cover,.004,.996);
-  float c=smoothstep(-.16,.2,place-(.5+.24*(pow(gap,.14)-pow(1.-gap,.14))));
-  vec2 bent=q+.35*vec2(fold.g,wide.r);
+  return Middle(smoothstep(-.16,.2,place-(.5+.24*(pow(gap,.14)-pow(1.-gap,.14)))),wide,fold);
+}
+// Water above a point in the middle layer, 0 to about 1.
+float waterOver(Middle m,vec2 q,float lod){
+  vec4 wide=m.wide,fold=m.fold;
+  float c=m.c;
+  vec2 bent=q+.35*vec2(fold.g,wide.r)+7.*(vec2(wide.a,wide.r)-.5);
   // Waves in the wind set the heaps in rows, more here than there. Their distance
   // stays about a kilometre: if it followed the weather, far rows would slide.
   float row=.5+.5*sin(dot(bent,vec2(.83,.5578))*5.984+5.*fold.g);
-  float grain=heaps(bent,cloudCell,lod)+.16*(row-.5)*smoothstep(.35,.6,wide.g);
+  float grain=heaps(bent,cloudCell,lod,smoothstep(.44,.56,fold.r))+.16*(row-.5)*smoothstep(.35,.6,wide.g);
   float mackerel=smoothstep(.30,.62,grain-.28*(1.-c))*c;
   float sheet=c*(.62+.5*fold.g+.25*(grain-.4));
   return mix(sheet,mackerel,smoothstep(.12,.6,cloudMiddle.w));
 }
+float middleAt(vec2 q,float lod){return waterOver(placeAt(q),q,lod);}
 // Lens clouds do not drift, so they stand in the chart of the ground.
 float lensAt(vec2 q){
   vec2 w=vec2(dot(q,lee),dot(q,vec2(-lee.y,lee.x)));
@@ -374,6 +430,71 @@ vec4 sheetLight(float water,float sunside,float thick,float heapy,float cosine,v
   float pass=exp(-depth),seen=exp(-t*fade);
   return vec4((1.-pass)*seen*light,1.-(1.-pass)*seen);
 }
+// The middle layer near the lens, with room inside: heaps have crowns and hollow
+// feet, a sheet has a soft top and hangs in folds. A ship can sink into it.
+vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float top,float heapy,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float fade,out float away){
+  float y=origin.y,e=d.y,a=(1.-e*e)*cloudBend,deep=top-bottom,start=0.,finish,down=crossing(y,e,bottom,a);
+  away=limit;
+  vec4 none=vec4(0.,0.,0.,1.);
+  if(y<bottom){start=down;finish=crossing(y,e,top,a);}
+  else if(y<=top)finish=e<0.&&down>=0.?down:crossing(y,e,top,a);
+  else{
+    start=crossing(y,e,top,a);
+    finish=down>=0.?down:start+20.;
+  }
+  if(start<0.||start>min(limit,34.))return none;
+  if(finish<0.)finish=start+20.;
+  finish=min(min(finish,start+20.),limit);
+  if(finish<=start)return none;
+  const float count=18.;
+  // Close to the lens the steps are short, and each is longer than the last.
+  float whole=finish-start,grow=pow((finish+.25)/(start+.25),1./count);
+  float thick=mix(5.5,2.6,heapy)*1.9/deep,cosine=dot(d,toSun),wide=1.-heapy;
+  float forward=min(2.4,.6*lobeOf(cosine,.72)+.4*lobeOf(cosine,-.2));
+  vec3 middle=origin+d*(start+.35*whole);
+  Middle place=placeAt(middle.xz);
+  float trans=1.,mean=0.,from=start;
+  vec3 sum=vec3(0.);
+  if(place.c>.002)for(int i=0;i<18;i++){
+    float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
+    from=to;
+    vec3 q=origin+d*t;
+    q.y=y+e*t+a*t*t;
+    float h=(q.y-bottom)/deep,lod=clamp(log2(max(t*.0022,.2*walk)/max(.1,cloudCell)*56.),0.,7.);
+    float w=waterOver(place,q.xz,lod);
+    if(w<=.01)continue;
+    float small=min(1.4,max(.5,cloudCell));
+    // Finer than the steps are long: frames with other steps add up.
+    vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
+    // Billows of all sizes stand on a sheet, and hang from it more softly.
+    float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
+    float crown=mix(.45+.5*lumps,.2+.45*w+.42*lumps,heapy),foot=mix(.22-.2*lumps*w,.42-.18*w-.42*lumps*w,heapy);
+    float room=h>.35?(h-.35)/max(.05,crown-.35):(.35-h)/max(.05,.35-foot);
+    // Shreds are torn from the rim, not from the middle.
+    if(walk<.7){
+      // The lens is near enough for the shreds of single heads.
+      vec4 f=textureLod(cloudFine,q*1.5/small,clamp(log2(walk*5.),0.,3.));
+      n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
+    }
+    float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
+    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
+    if(rho<=.003)continue;
+    float over=max(0.,crown-h)*deep/max(.3,toSun.y);
+    float side=waterOver(place,q.xz+toSun.xz/max(.22,toSun.y)*min(.5*deep,.3*cloudCell),lod);
+    float wet=1.5*thick*rho*(.5*over*w+.35*side*max(0.,crown-h)*deep);
+    vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*(.55+.6*clamp(h,0.,1.))+.35*floorC*(1.3-clamp(h,0.,1.));
+    // Folds between the heads lie in shade.
+    light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
+    float share=trans*(1.-exp(-rho*thick*walk));
+    sum+=share*exp(-t*fade)*light;
+    mean+=share*t;trans-=share;
+    if(trans<.02)break;
+  }
+  float solid=1.-trans;
+  if(solid<.002)return none;
+  away=mean/solid;
+  return vec4(sum,1.-solid*exp(-away*fade));
+}
 // Every layer in one direction, nearest first. \`still\` is the lens in the chart
 // of the ground, \`origin\` in the one that the wind moves.
 vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -381,19 +502,34 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   bool middling=cloudMiddle.z>.01,standing=cloudKind.w>.01;
   if(!middling&&!standing)return low;
   float a=(1.-d.y*d.y)*cloudBend,fade=.012+.2/sight,cosine=dot(d,toSun);
-  float H=mix(cloudMiddle.x,cloudMiddle.y,.4),t=crossing(origin.y,d.y,H,a);
-  if(t<0.||t>min(limit,240.))return low;
+  float heapy=smoothstep(.12,.6,cloudMiddle.w),bottom=cloudMiddle.x,top=max(cloudMiddle.y,bottom+max(.3,min(.8,.62*cloudCell)*heapy));
+  float H=mix(bottom,top,.4),t=crossing(origin.y,d.y,H,a);
+  // Close by the layer has room inside. Far off one sheet looks the same.
+  float flat_=t<0.?0.:smoothstep(16.,28.,t);
+  fade=mix(fade,.004,smoothstep(4.,11.,origin.y));
+  vec4 full=vec4(0.,0.,0.,1.);
+  float at=0.;
+  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4),skyC,floorC,toSun,fade,at);
+  if(t<0.||t>min(limit,240.)){
+    if(full.a>=1.)return low;
+    // The middle of the layer lies on the other side of the lens.
+    t=at;standing=false;
+  }
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.4);
   vec2 q=origin.xz+d.xz*t,way=toSun.xz/max(.18,toSun.y);
   float lod=clamp(log2(t*.0022/max(.1,cloudCell)*56.),0.,7.);
   vec4 mid=vec4(0.,0.,0.,1.);
-  if(middling&&(low.a>.004||origin.y>H)){
-    float deep=max(.06,.35*(cloudMiddle.y-cloudMiddle.x));
+  if(middling&&flat_>0.&&(low.a>.004||origin.y>H)){
+    float deep=max(.06,.35*(top-bottom));
     float w=middleAt(q,lod);
     // Seen flat, the far heaps hide the gaps between them.
     w=mix(w,max(w,middleAt(q+d.xz*deep*.5/max(.12,abs(d.y)),lod)),.5);
     float s=middleAt(q+way*max(deep,.22*cloudCell),lod);
-    mid=sheetLight(w,s,mix(5.5,2.2,smoothstep(.12,.6,cloudMiddle.w)),smoothstep(.12,.6,cloudMiddle.w),cosine,sunC,skyC,floorC,t,fade);
+    mid=sheetLight(w,s,mix(5.5,2.2,heapy),heapy,cosine,sunC,skyC,floorC,t,fade);
+  }
+  if(flat_<1.){
+    if(full.a<1.)t=mix(at,t,flat_);
+    mid=mix(full,mid,flat_);
   }
   if(standing){
     vec2 p=still.xz+d.xz*t;
@@ -404,16 +540,75 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
   cloudGap*=mid.a;
-  return origin.y>H&&d.y<0.?vec4(mid.rgb+mid.a*low.rgb,mid.a*low.a):vec4(low.rgb+low.a*mid.rgb,low.a*mid.a);
+  bool over=origin.y>H&&d.y<0.;
+  float first=(1.-low.a)*(over?mid.a:1.),second=(1.-mid.a)*(over?1.:low.a);
+  away=(away*first+t*second)/max(1e-4,first+second);
+  return over?vec4(mid.rgb+mid.a*low.rgb,mid.a*low.a):vec4(low.rgb+low.a*mid.rgb,low.a*mid.a);
 }
 `
 
-/** Draws the clouds of one view at half size, for the sky to look up. */
+/** Where the lens is among its clouds: `axes` are those of the clouds as directions
+ * of the picture, `lens` a place along them in the unit of the distances. */
+export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[] }
+
+/** Points of each block of four, one a frame, then again a little beside them. */
+const turns = [[0, 0], [1, 1], [1, 0], [0, 1]] as const
+
+// Only a quarter of the points is new in a frame. The others are found again where
+// they were in the frame before, and kept if the new ones around them agree.
+const keepShader = `
+precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 beside;
+varying vec2 vUV;
+uniform highp sampler2D newLight,newBeside,oldLight,oldBeside;
+uniform mat4 fromScreen,before;
+uniform mat3 turned;
+uniform vec3 went;
+uniform ivec2 turn;
+uniform float known,veiled;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/2,ivec2(0),size-1);
+  bool fresh=p-2*s==turn;
+  vec2 at=(.5*vec2(p-turn)+.5)/vec2(size);
+  light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
+  beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
+  if(known<.5)return;
+  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  // Clear sky is infinitely far away, and only turns.
+  float body=1.-light.a-veiled*beside.g,closer=body>.002?body/max(1e-6,beside.r):0.;
+  vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
+  vec2 seat=was.xy/max(1e-6,was.w);
+  if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
+  seat=seat*.5+.5;
+  vec4 low=light,high=light;
+  ivec2 middle=ivec2(floor(at*vec2(size)));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
+    low=min(low,v);high=max(high,v);
+  }
+  vec4 room=.12*(high-low)+.002,old=textureLod(oldLight,seat,0.),kept=clamp(old,low-room,high+room);
+  float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
+  vec4 there=textureLod(oldBeside,seat,0.);
+  // Distances are told apart from the cover before they are mixed.
+  float gone=1.-old.a-veiled*there.g,far_=body>.002?beside.r/body:gone>.002?there.r/gone:0.;
+  if(body>.002&&gone>.002)far_=mix(far_,there.r/gone,share*agree);
+  light=mix(light,kept,share);
+  beside=mix(beside,there,share*agree);
+  beside.r=far_*max(0.,1.-light.a-veiled*beside.g);
+}`
+
+/** Draws the clouds of one view at half size, for the sky to look up. `second`
+ * is the format of what the shader says beside their light, first the distance
+ * times the share that they cover. With `veiled` there is also ice in the light,
+ * whose distance is not in that, and whose share comes second. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
   uniforms: string[],
   samplers: string[],
+  second: number = Constants.TEXTUREFORMAT_R,
+  veiled = false,
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
@@ -425,65 +620,122 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
-  let target: RenderTargetWrapper | undefined
-  const texture = new BaseTexture(scene)
-  texture.name = 'Clouds'
-  texture.wrapU = texture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+  const keeper = new EffectWrapper({
+    engine,
+    name: 'cloud picture, kept',
+    fragmentShader: keepShader,
+    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
+    samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
+    useShaderStore: false,
+  })
+  let part: RenderTargetWrapper | undefined,
+    whole: RenderTargetWrapper[] = [],
+    count = 0,
+    seen: { camera: Camera; frame: number; place: CloudPlace } | undefined
+  const [texture, away] = ['Clouds', 'Distance of the clouds'].map((name) => {
+    const map = new BaseTexture(scene)
+    map.name = name
+    map.wrapU = map.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+    return map
+  })
   const toScreen = new Matrix(),
-    fromScreen = new Matrix()
+    fromScreen = new Matrix(),
+    before = new Matrix(),
+    aside = new Matrix(),
+    turned = new Float32Array(9)
+  const target = (width: number, height: number) =>
+    engine.createMultipleRenderTarget(
+      { width, height },
+      {
+        generateDepthBuffer: false,
+        generateMipMaps: false,
+        textureCount: 2,
+        types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
+        formats: [Constants.TEXTUREFORMAT_RGBA, second],
+        samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
+        label: 'cloud picture',
+      },
+      false,
+    )
+  const release = () => [part, ...whole].forEach((t) => t?.dispose())
+  const axis = (place: CloudPlace, i: number, k: number) => place.axes?.[i][k] ?? (i === k ? 1 : 0)
   return {
     texture,
+    away,
     /** World directions to the picture, as it was drawn. */ toScreen,
-    draw(camera: Camera, nudge: readonly [number, number], set: (effect: Effect) => void) {
-      if (!wrapper.effect.isReady()) return false
-      const w = Math.max(8, Math.ceil(engine.getRenderWidth(true) / 2)),
-        h = Math.max(8, Math.ceil(engine.getRenderHeight(true) / 2))
-      if (target?.width !== w || target.height !== h) {
-        target?.dispose()
-        target = engine.createRenderTargetTexture(
-          { width: w, height: h },
-          {
-            generateDepthBuffer: false,
-            generateMipMaps: false,
-            type: Constants.TEXTURETYPE_HALF_FLOAT,
-            format: Constants.TEXTUREFORMAT_RGBA,
-            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
-            label: 'cloud picture',
-          },
-        )
-        texture._texture = target.texture
+    draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
+      if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      if (part?.width !== w || part.height !== h) {
+        release()
+        part = target(w, h)
+        whole = [target(2 * w, 2 * h), target(2 * w, 2 * h)]
+        seen = undefined
       }
+      const frame = scene.getFrameId()
+      const old = seen?.camera === camera && frame - seen.frame <= 2 ? seen.place : undefined
+      before.copyFrom(toScreen)
       camera.getViewMatrix().getRotationMatrixToRef(toScreen)
       toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
-      // Another part of each pixel every frame, which the film adds up again.
+      const turn = turns[count & 3],
+        beside = count & 4 ? 0.5 : -0.5
       const m = toScreen.asArray()
+      const nudge = turn.map((v, i) => 1 - 2 * v + (i ? -beside : beside))
       for (let i = 0; i < 16; i += 4)
-        toScreen.setRowFromFloats(
+        aside.setRowFromFloats(
           i / 4,
-          m[i] + (nudge[0] * m[i + 3]) / w,
-          m[i + 1] + (nudge[1] * m[i + 3]) / h,
+          m[i] + (nudge[0] * m[i + 3]) / (2 * w),
+          m[i + 1] + (nudge[1] * m[i + 3]) / (2 * h),
           m[i + 2],
           m[i + 3],
         )
-      toScreen.invertToRef(fromScreen)
-      const before = engine._currentRenderTarget
-      engine.bindFramebuffer(target)
+      aside.invertToRef(fromScreen)
+      const [last, next] = count++ & 1 ? whole : [whole[1], whole[0]]
+      const bound = engine._currentRenderTarget
+      const gl = (engine as Engine)._gl as WebGL2RenderingContext
+      const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
+        engine.bindFramebuffer(to)
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+        quad.setViewport()
+        quad.applyEffectWrapper(by)
+        return by.effect
+      }
       quad.saveStates()
-      quad.setViewport()
-      quad.applyEffectWrapper(wrapper)
-      set(wrapper.effect)
-      wrapper.effect.setMatrix('fromScreen', fromScreen)
+      let effect = into(part, wrapper)
+      set(effect)
+      effect.setMatrix('fromScreen', fromScreen)
+      quad.draw()
+      effect = into(next, keeper)
+      toScreen.invertToRef(fromScreen)
+      effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
+      const went = [0, 0, 0]
+      if (old)
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++)
+            turned[3 * j + i] = [0, 1, 2].reduce((sum, k) => sum + axis(old, k, i) * axis(place, k, j), 0)
+          for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
+        }
+      effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
+      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', old ? 1 : 0).setFloat('veiled', veiled ? 1 : 0)
+      effect._bindTexture('newLight', part.textures![0])
+      effect._bindTexture('newBeside', part.textures![1])
+      effect._bindTexture('oldLight', last.textures![0])
+      effect._bindTexture('oldBeside', last.textures![1])
       quad.draw()
       quad.restoreStates()
-      if (before) engine.bindFramebuffer(before)
+      texture._texture = next.textures![0]
+      away._texture = next.textures![1]
+      seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens] } }
+      if (bound) engine.bindFramebuffer(bound)
       else engine.restoreDefaultFramebuffer()
       engine.setViewport(camera.viewport)
       scene.resetCachedMaterial()
       return true
     },
     dispose() {
-      target?.dispose()
+      release()
       wrapper.dispose()
+      keeper.dispose()
       quad.dispose()
     },
   }

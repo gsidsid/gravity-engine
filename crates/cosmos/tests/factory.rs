@@ -1,7 +1,11 @@
 use gravity_cosmos::{
     System,
-    factory::{Climate, Kind, Liquid, Made, Scale, Settings, Spin, Stage, StarClass, Wish, Zone},
+    factory::{
+        BodySettings, Climate, Kind, Liquid, Made, Scale, Settings, Spin, Stage, StarClass, Wish,
+        Zone,
+    },
 };
+use gravity_environment::planet::polar;
 
 const SOL: &[u8] = include_bytes!("../../../examples/systems/sol.json");
 const YEAR_US: i64 = 31_557_600_000_000;
@@ -240,7 +244,11 @@ fn every_seed_makes_a_system_that_ships_can_fly_in() {
                 assert!(air.pressure_pa <= b.limits.air_max_pa);
                 assert!(air.density_kg_m3 <= 100.);
             }
-            assert!(b.mean_k.is_finite() && b.pole_k <= b.equator_k && b.swing_k >= 0.);
+            assert!(
+                b.mean_k.is_finite()
+                    && (b.pole_k <= b.equator_k || b.seasons.tilt_deg.to_radians().sin() > 0.75)
+                    && b.swing_k >= 0.
+            );
             assert!((0. ..=1.).contains(&b.sea) && (0. ..=1.).contains(&b.ice));
             assert!(b.place.zone != Zone::Hot || b.liquid != Some(Liquid::Water));
         }
@@ -266,4 +274,71 @@ fn an_edit_stays_where_it_is() {
     let (a, b) = (set.make().unwrap(), other.make().unwrap());
     let changed = a.bodies.iter().zip(&b.bodies).filter(|(a, b)| a != b);
     assert!(changed.into_iter().all(|(a, _)| a.id / 100 == 2));
+}
+
+#[test]
+fn tilt_and_orbit_make_the_seasons() {
+    let made = sol().make().unwrap();
+    let earth = body(&made, "Earth").seasons;
+    // North pole at midsummer, equator over the year (Hartmann, 2016).
+    assert!((earth.light(90., 0.) * 340. - 524.).abs() < 12.);
+    assert_eq!(earth.light(80., 0.5), 0.);
+    assert!((earth.yearly(0.) * 340. - 417.).abs() < 6.);
+    assert!((earth.yearly(90.) * 340. - 173.).abs() < 6.);
+    // The whole ground gets the mean.
+    let all: f64 = (0..90)
+        .map(|i| (f64::from(i) + 0.5) / 45. - 1.)
+        .map(|z| earth.yearly(z.asin().to_degrees()))
+        .sum();
+    assert!((all / 90. - 1.).abs() < 0.01, "{}", all / 90.);
+    // Mars is near the Sun in the south's summer, which is hotter and shorter.
+    let mars = body(&made, "Mars").seasons;
+    let south = mars.light(-60., 0.5) / mars.light(60., 0.);
+    assert!((1.3..1.5).contains(&south), "{south}");
+    // Titan has the seasons of Saturn. The Moon follows the orbit of the Earth.
+    let titan = body(&made, "Titan").seasons;
+    assert!(titan.tilt_deg > 25. && titan.year_s > 29. * 365. * 86_400.);
+    assert!(body(&made, "Moon").seasons.tilt_deg < 1.);
+    // On its side, the poles of Uranus get more than the equator.
+    let uranus = body(&made, "Uranus");
+    assert!(uranus.seasons.yearly(90.) > uranus.seasons.yearly(0.));
+    assert!(uranus.pole_k > uranus.equator_k);
+    let moon = body(&made, "Moon");
+    assert!(moon.pole_k < 0.75 * moon.equator_k);
+}
+
+#[test]
+fn ice_at_the_poles_follows_from_star_distance_and_tilt() {
+    let made = |change: &dyn Fn(&mut BodySettings)| {
+        let mut settings = sol();
+        let earth = settings.planets.iter_mut().find(|p| p.name == "Earth");
+        change(earth.unwrap());
+        body(&settings.make().unwrap(), "Earth").clone()
+    };
+    let earth = made(&|_| {});
+    assert!(
+        (298. ..302.).contains(&earth.equator_k),
+        "{}",
+        earth.equator_k
+    );
+    assert!((254. ..260.).contains(&earth.pole_k), "{}", earth.pole_k);
+    // About a tenth of the Earth is under ice, and the sea is open to 65 degrees.
+    assert!((0.03..0.15).contains(&earth.ice), "{}", earth.ice);
+    let ends = [earth.equator_k, earth.pole_k];
+    let pack = |degrees: f64| {
+        let [yearly_k, _] = earth.seasons.warmth(ends, degrees.to_radians().sin());
+        polar::pack(yearly_k).share
+    };
+    assert!(pack(60.) == 0. && pack(74.) > 0.2 && pack(86.) > 0.9);
+
+    // Further from the star the ice comes down, nearer it goes.
+    let far = made(&|b| b.orbit.distance_km *= 1.04);
+    let near = made(&|b| b.orbit.distance_km *= 0.97);
+    assert!(far.ice > 1.5 * earth.ice, "{} {}", far.ice, earth.ice);
+    assert!(near.ice < 0.7 * earth.ice, "{} {}", near.ice, earth.ice);
+    // An upright planet has colder poles, one on its side the warmer ones.
+    let upright = made(&|b| b.tilt_deg = Some(0.));
+    assert!(upright.pole_k < earth.pole_k - 3. && upright.ice > earth.ice);
+    let lying = made(&|b| b.tilt_deg = Some(85.));
+    assert!(lying.pole_k > lying.equator_k + 5.);
 }

@@ -103,17 +103,16 @@ try {
   })
   await page.keyboard.up('i')
 
-  // Lost graphics come back with the whole scene, and the flight waits meanwhile.
+  // Lost graphics come back with the whole scene. The flight waits meanwhile
+  // and then goes on without a key press.
   await page.evaluate(() => {
     const lens = document.querySelector('#space').getContext('webgl2').getExtension('WEBGL_lose_context')
     window.interrupted = true
     addEventListener('webglcontextlost', () => setTimeout(() => lens.restoreContext(), 300), { capture: true, once: true })
     lens.loseContext()
   })
-  await until('graphics lost', (s) => s.scene !== 'ready')
-  const held = await until('graphics back', (s) => s.scene === 'ready', 240)
-  assert.equal(held.status, 'Paused')
-  await page.keyboard.press('p')
+  const held = await until('graphics lost', (s) => s.scene !== 'ready' && s.status === 'Paused')
+  await until('graphics back', (s) => s.scene === 'ready', 240)
   await until('clock runs again', (s) => +s.clock > +held.clock + 0.2)
 
   // The panel is larger than this view, so the button is pressed directly.

@@ -18,6 +18,10 @@ on:
       - apps/web/scripts/views/weather.json
       - .github/workflows/weather-pictures.yml
   workflow_dispatch:
+    inputs:
+      group:
+        description: Views from weather.json to take on main and on this branch, such as dry. None when empty.
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -87,11 +91,12 @@ jobs:
   # share the engine, so it takes one place in the queue and not two.
   compare:
     needs: [engine, checks]
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.group != ''
     runs-on: macos-15
     timeout-minutes: 45
     env:
       GRAVITY_BROWSER: chromium
+      GROUP: ${{ inputs.group || 'snow' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -118,13 +123,13 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           cp -R apps/web/src/pkg old/apps/web/src/pkg
           cp -R apps/web/scripts/views* apps/web/scripts/tour* old/apps/web/scripts/
-      - run: node apps/web/scripts/views.mjs apps/web/scripts/views/weather.json snow
+      - run: node apps/web/scripts/views.mjs apps/web/scripts/views/weather.json "$GROUP"
       - run: cd apps/web && node scripts/tour.mjs artifacts/views/land --only mountain
-        if: always()
-      - run: node old/apps/web/scripts/views.mjs old/apps/web/scripts/views/weather.json snow
+        if: always() && github.event_name == 'push'
+      - run: node old/apps/web/scripts/views.mjs old/apps/web/scripts/views/weather.json "$GROUP"
         if: always()
       - run: cd old/apps/web && node scripts/tour.mjs artifacts/views/land --only mountain
-        if: always()
+        if: always() && github.event_name == 'push'
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -151,6 +156,7 @@ jobs:
         group: [snow, ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
+      GROUP: ${{ inputs.group || 'snow' }}
     steps:
       - uses: actions/checkout@v7
         with:

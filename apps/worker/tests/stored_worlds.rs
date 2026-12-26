@@ -151,9 +151,10 @@ fn a_world_stored_by_the_first_version_keeps_every_bit_of_its_ground() {
         // the newer fields, because a flight cut has room for each, but
         // leaves them empty.
         let mut again = serde_json::to_string(&definition).unwrap();
-        for name in ["landform", "roads", "weather", "medium"] {
+        for name in ["landform", "roads", "weather", "medium", "globe"] {
             again = again.replace(&format!(",\"{name}\":null"), "");
         }
+        let again = again.replace(",\"places\":[]", "");
         assert_eq!(again, text, "{kind}");
         let planet = definition.build().unwrap();
         // A ship on either site still stands at its height.

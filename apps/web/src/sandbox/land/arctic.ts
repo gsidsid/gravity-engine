@@ -32,8 +32,8 @@ float sastrugi(vec2 p,float px){
 // It is laid out in the metres of the closest station of the planet, so it stays
 // where it is when a flight changes its chart. Where two of them meet runs a crack.
 // "sown" is 0 for all that is laid out this way, and the number of the chart for the rest.
-uniform vec4 homes[8];
-struct Home{vec2 p;vec2 turn;float edge;vec2 inward;};
+uniform vec4 homes[8],numbers[2];
+struct Home{vec2 p;vec2 turn;float edge;vec2 inward;uint key;};
 vec2 seenFrom(vec2 p,vec4 h){vec2 d=p-h.xy;return vec2(dot(d,h.zw),dot(d,vec2(-h.w,h.z)));}
 Home homeAt(vec2 p){
   uint chart=sown;sown=0u;
@@ -47,7 +47,7 @@ Home homeAt(vec2 p){
   if(abs(gap)<20.&&db<1e8)gap+=16.*swell(vec2(sum/67.,.37)).x+5.*swell(vec2(sum/13.,.71)).x;
   int own=gap>0.?first:last;
   vec4 h=homes[own];
-  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)));sown=chart;return answer;
+  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)),uint(numbers[own>>2][own&3]));sown=chart;return answer;
 }
 struct Wedge{float off;float id;float wide;vec2 inward;};
 Wedge wedges(vec2 p){
@@ -160,7 +160,7 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
     if(close_<=0.)break;
     vec4 b=clumps((p-in_*(k==0?.12:k==1?.3:k==2?.05:.021))/size,.05+.5*smoothstep(-.05,.35,mid_.y+.4*small.y),vec2(0.));
     // A film of air shows at its rim, and where the sun strikes it.
-    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*smoothstep(.32,.0,length(b.yz-.55*sun.xz));
+    float rim=length(b.yz),glow=.22+.6*smoothstep(.35,1.6,rim)+.9*(1.-smoothstep(0.,.32,length(b.yz-.55*sun.xz)));
     white+=close_*(1.-smoothstep(.02,.05,px))*(k==0?.12:k==1?.22:.5)*smoothstep(.0,.12+px/size,b.x)*glow*(.4+.6*b.w);
   }
   // Rime and blown grains lie in the shallow cups that summer left.
@@ -223,27 +223,45 @@ float frozen(float grade){
   return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
 }
 
+// Hummocks of peat and moss that frost pushes up: metres below their tops.
+// How many of them there are is for "mounded" to say.
+float hummocks(vec2 p){
+  uint chart=sown;sown=0u;
+  float s=swell(p/3.7+6.3).x+.45*swell(p/1.45+2.1).x;
+  sown=chart;
+  return .3*(1.-smoothstep(-.28,.22,s));
+}
+float mounded(float moist,float low){
+  return (1.-smoothstep(270.,277.,yearly()))*smoothstep(263.,270.,biome.z)*smoothstep(.25,.45,moist)*(1.-smoothstep(.55,.72,low));
+}
+
 // Relief that is finer than the triangles of the ground, for an eye close to it.
 // "at" is where the nearest crack was looked for. Around it the crack runs straight.
-struct Hewn{float snow;float cracked;float dry;float full;vec2 at;Wedge crack;};
+struct Hewn{float snow;float cracked;float dry;float full;vec2 at;Wedge crack;float mound;Home home;};
 float reliefAt(vec2 p,Hewn r,float px){
   float h=0.;
   if(r.snow>0.)h+=r.snow*(sastrugi(p,px)-.62);
   if(r.cracked>0.)h+=r.cracked*(wedged(abs(r.crack.off+dot(p-r.at,r.crack.inward)),r.crack.wide,r.dry)-.24);
+  if(r.mound>0.&&px<1.5){
+    vec2 d=p-r.at;
+    h-=r.mound*(1.-smoothstep(.4,1.5,px))*hummocks(r.home.p+vec2(dot(d,r.home.turn),dot(d,vec2(-r.home.turn.y,r.home.turn.x))));
+  }
   return h*r.full;
 }
 // Where a view ray meets the relief. The triangles lie at its highest parts, so
 // the ray goes on below them.
 vec2 meet(vec2 p,vec3 v,vec3 n,Hewn r,float px){
   float down=max(.05,dot(v,n)/n.y),far=min(1.1*r.full/down,14.),before=0.,hit=far,over=0.,under=0.;
-  for(int i=1;i<=18;i++){
-    float t=far*float(i)/18.;t*=.3+.7*t/far;
+  // The finest steps of the snow are for the light alone.
+  px=max(px,.36);
+  for(int i=1;i<=11;i++){
+    float t=far*float(i)/11.;t*=.3+.7*t/far;
     float gap=reliefAt(p-v.xz*t,r,px)+down*t;
     if(gap>0.){hit=t;under=gap;break;}
     before=t;over=gap;
   }
   // Between the last two steps the ground is nearly even, so aim at the crossing.
-  for(int i=0;i<4;i++){
+  for(int i=0;i<3;i++){
     float m=mix(before,hit,clamp(over/min(-1e-5,over-under),.08,.92)),gap=reliefAt(p-v.xz*m,r,px)+down*m;
     if(gap>0.){hit=m;under=gap;}else{before=m;over=gap;}
   }
@@ -251,10 +269,11 @@ vec2 meet(vec2 p,vec3 v,vec3 n,Hewn r,float px){
 }
 // Sunlight past the ridges on the way to a place.
 float past(vec2 p,vec3 n,Hewn r,float px){
+  px=max(px,.36);
   float h=reliefAt(p,r,px),climb=dot(sun,n)/n.y,dark=0.;
   if(climb<.02)return 1.;
-  for(int i=1;i<=7;i++){
-    float t=.09*float(i*i)+.06;
+  for(int i=1;i<=4;i++){
+    float t=.26*float(i*i)+.05;
     dark=max(dark,(reliefAt(p+sun.xz*t,r,max(px,.03*t))-h-climb*t-.012)/(.02+.05*t));
   }
   return 1.-sat(dark);

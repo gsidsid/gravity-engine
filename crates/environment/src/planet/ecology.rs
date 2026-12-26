@@ -68,6 +68,21 @@ impl Cover {
         Self::growing(k) * fade((rain - 0.15) / 0.2)
     }
 
+    /// Rock where it is steep and dust elsewhere, on a world without water.
+    pub(super) fn bare(outcrop: f64) -> Self {
+        let stone = fade((outcrop - 0.36) / 0.53);
+        Self {
+            meadow: 0.,
+            forest: 0.,
+            riparian: 0.,
+            steppe: 0.,
+            scrub: 0.,
+            desert: 1. - stone,
+            snow: 0.,
+            stone,
+        }
+    }
+
     pub(super) fn resolve(
         k: f64,
         rain: f64,

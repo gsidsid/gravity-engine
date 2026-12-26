@@ -16,7 +16,10 @@ function lots(i: number, j: number) {
   return lot
 }
 const wave = [0, 0]
+/** The same as `swell` of `ground.ts`, to the last lattice corner. */
 function swell(x: number, z: number) {
+  x *= 0.663
+  z *= 0.663
   const i = Math.floor(x),
     j = Math.floor(z),
     f = x - i,
@@ -25,10 +28,12 @@ function swell(x: number, z: number) {
     v = g * g * g * (g * (g * 6 - 15) + 10)
   wave[0] = wave[1] = 0
   for (let k = 0; k < 4; k++) {
-    const share = (k & 1 ? u : 1 - u) * (k > 1 ? v : 1 - v)
-    const [a, b] = lots(i + (k & 1), j + (k >> 1))
-    wave[0] += share * a
-    wave[1] += share * b
+    const right = k & 1,
+      up = k >> 1,
+      share = 2.56 * (right ? u : 1 - u) * (up ? v : 1 - v)
+    const [a, b] = lots(i + right, j + up)
+    wave[0] += share * (a * (f - right) + b * (g - up))
+    wave[1] += share * (a * (g - up) - b * (f - right))
   }
   return wave
 }
@@ -151,6 +156,16 @@ export function homeward(stations: readonly Seat[], x: number, z: number) {
   return { at: seenFrom(x, z, stations[own]), edge, gathers: gathers / all }
 }
 
+/** How far the land leans over 16 metres: 0 where it is level. */
+const steep = (height: (x: number, z: number) => number, x: number, z: number) =>
+  1 -
+  1 /
+    Math.hypot(
+      1,
+      (height(x + 8, z) - height(x - 8, z)) / 16,
+      (height(x, z + 8) - height(x, z - 8)) / 16,
+    )
+
 /** Share of a place that frost, water or bare silt takes from plants. `ground` stands
  * at the place already, `height` is that of the land in metres. */
 export function frost(data: { place?: Place; at?: readonly [number, number] }) {
@@ -168,14 +183,7 @@ export function frost(data: { place?: Place; at?: readonly [number, number] }) {
     // Nothing with roots lives where no summer day comes near to melting.
     const dead = 1 - smooth(263, 270, ground.kelvin())
     if (dead >= 1) return 1
-    const grade =
-      1 -
-      1 /
-        Math.hypot(
-          1,
-          (height(x + 8, z) - height(x - 8, z)) / 16,
-          (height(x, z + 8) - height(x, z - 8)) / 16,
-        )
+    const grade = steep(height, x, z)
     const { at, edge, gathers } = homeward(stations, x, z)
     const water =
       shore(...at, ground.moist(), grade, gathers, edge) - 12 * smooth(268, 271.5, ground.yearly())
@@ -185,5 +193,34 @@ export function frost(data: { place?: Place; at?: readonly [number, number] }) {
       (1 - smooth(0.02, 0.1, grade)) *
       (1 - smooth(-2.5, -1, water))
     return Math.max(dead, smooth(-0.3, 0.1, water), bare)
+  }
+}
+
+/** Metres that the hummocks of the shader lie below the drawn land at a place. */
+export function mounds(data: { place?: Place; at?: readonly [number, number] }) {
+  const stations = homes(data.place, data.at ?? [0, 0])
+  return (
+    ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
+    height: (x: number, z: number) => number,
+    x: number,
+    z: number,
+  ) => {
+    const year = ground.yearly(),
+      moist = ground.moist()
+    if (year <= 200 || year >= 277) return 0
+    const { at, gathers } = homeward(stations, x, z)
+    const grade = steep(height, x, z)
+    const low = year < 272 ? moist + gathers - 0.4 * smooth(0.002, 0.012, grade) : 0
+    const many =
+      (1 - smooth(270, 277, year)) *
+      smooth(263, 270, ground.kelvin()) *
+      smooth(0.25, 0.45, moist) *
+      (1 - smooth(0.55, 0.72, low)) *
+      (1 - smooth(0.03, 0.12, grade))
+    if (many <= 0) return 0
+    const s =
+      swell(at[0] / 3.7 + 6.3, at[1] / 3.7 + 6.3)[0] +
+      0.45 * swell(at[0] / 1.45 + 2.1, at[1] / 1.45 + 2.1)[0]
+    return many * 0.3 * (1 - smooth(-0.28, 0.22, s))
   }
 }

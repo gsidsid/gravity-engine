@@ -19,6 +19,15 @@ function frame(q:Q){
  return {nose:new V(0,0,-1).applyRotationQuaternion(q),roof:V.Up().applyRotationQuaternion(q)}
 }
 export const mapLens=():Lens=>({alpha:1.025,beta:.59,radius:5*RADIUS,roll:0,fov:.69})
+/** The first look at the planet: from between the ship and the sun, both of
+ * them unit vectors of the local chart, so that the ship's side is in view by
+ * daylight wherever a flight begins. */
+export function daylitLens(h:Frame,sun:V):Lens{
+ const at=h.up.map((up,i)=>.8*up+h.east[i]*sun.x+up*sun.y-h.north[i]*sun.z) as Triple
+ const length=Math.hypot(...at)
+ if(length<.05)return mapLens()
+ return {...mapLens(),alpha:Math.atan2(at[0],at[1]),beta:clamp(Math.acos(at[2]/length),.025,Math.PI-.025)}
+}
 
 // Frame the target above centre without moving the eye. ArcRotateCamera's
 // screen offset translates the view *after* terrain clearance and can sink

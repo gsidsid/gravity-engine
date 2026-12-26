@@ -53,6 +53,7 @@
       "radius_km": 6371.0,
       "spin_h": 23.9345,
       "tilt_deg": 23.44,
+      "near_phase": 0.54,
       "water": 0.00023,
       "life": true,
       "air": {
@@ -92,6 +93,7 @@
       "radius_km": 3389.5,
       "spin_h": 24.6229,
       "tilt_deg": 25.19,
+      "near_phase": 0.44,
       "air": {
         "pressure_pa": 636,
         "gases": {
@@ -143,8 +145,7 @@
           "mass_earth": 0.008034893,
           "kind": "rock",
           "radius_km": 1560.8,
-          "water": 0.08,
-          "albedo": 0.6
+          "water": 0.08
         },
         {
           "name": "Ganymede",
@@ -210,8 +211,7 @@
           },
           "mass_earth": 1.8089e-05,
           "kind": "ice",
-          "radius_km": 252.1,
-          "albedo": 0.81
+          "radius_km": 252.1
         },
         {
           "name": "Tethys",
@@ -401,7 +401,6 @@
       "radius_km": 1188.3,
       "spin_h": -153.29,
       "tilt_deg": 57.5,
-      "albedo": 0.6,
       "moons": [
         {
           "name": "Charon",

@@ -2,10 +2,12 @@
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
-import {attitudeOn,directionOn,felledOn,reseat,vectorOn} from './stations.ts'
-import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
-import {add,cross,spin,angle,body,direction,dot,initialPose,local,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
+import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {goTo} from './body.ts'
+import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
+import {sunOver} from './sun.ts'
+import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
 import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
@@ -37,7 +39,7 @@ let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
  return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
-  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel}))) as Flight
+  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel,globe:!!setup.globe}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 /** Parts that broke off, by their place in the airframe. */
@@ -116,9 +118,10 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
  if(!world)return
  const step_s=prior?craft.time_s-prior.time_s:0
  if(prior&&step_s<.0999)return prior
+ const sun=sunOver(world,craft.time_s)
  const reply=JSON.parse(skin(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
   time_s:craft.time_s,attitude_xyzw:pose.attitude_xyzw,omega_rad_s:pose.omega_rad_s,
-  sun_w_m2:scale(unit(morning[world.theme]),SUNLIGHT),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
+  sun_w_m2:scale(sun,sun[1]>0?SUNLIGHT:0),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
  return {...reply,time_s:craft.time_s} as Skin
 }
@@ -131,7 +134,7 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  if(!world||mag(craft.position_m)>RADIUS+30000)return
  const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
-  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,sunOver(world,time_s)[1])}))).ground}
  return below.ground
 }
 // How far a ship looks for a place to land. The place stays where it is, so
@@ -192,8 +195,8 @@ function havenOf(t:Tick,fresh:boolean):Haven|null|undefined{
 /** The first attitude of a flight, on any chart. */
 function worldPose(setup:Setup,s:State,landing:boolean,entry:boolean):Pose{
  if(!setup.place)return initialPose(s,landing,entry)
- const [vx,vy,vz]=local(s.position_m).project(surfaceVelocity(s)),r:Triple=[mag(s.position_m),0,0]
- const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[vy,vx,-vz])},landing,entry)
+ const {up,east,north}=seatOf(setup.place),v=surfaceVelocity(s),r:Triple=[mag(s.position_m),0,0]
+ const pose=initialPose({...s,position_m:r,velocity_m_s:add(cross([0,0,spin],r),[dot(v,up),dot(v,east),dot(v,north)])},landing,entry)
  return {...pose,attitude_xyzw:attitudeOn(setup.place,pose.attitude_xyzw)}
 }
 function make(setup:Setup):Tick {
@@ -201,12 +204,12 @@ function make(setup:Setup):Tick {
  if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
  let craft=solve(setup)
- const fixed=solve({mission:'station',pod:'freight',fuel:1})
+ const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
  const station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*v/r,v+.16,-.36],fuel_kg:0})
  const land=setup.mission==='landing',entry=setup.mission==='entry'
  if(setup.mission==='rescue')craft=solve(setup,{...craft.state,velocity_m_s:[-85,v-152,0]})
- if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,7.292115e-5*craft.state.position_m[0],0]:[-700,7600,0]})
+ if(land||entry)craft=solve(setup,{...craft.state,velocity_m_s:land?[-18,spin*craft.state.position_m[0],0]:[-700,7600,0]})
  const world=worldFor(setup),arrival=standApproach(setup)
  if(world){
    const {east,south,height,velocity:[vx,vy,vz]}=arrival??approachFor(setup.mission,setup.height)
@@ -559,6 +562,7 @@ function newRoads(setup:Setup){
  return world&&key?{world,numbers:planned_roads(key)}:undefined
 }
 function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
+ goTo(q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup)
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)
@@ -567,8 +571,8 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  if(q.kind==='reset')now=make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
-   const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...q.save.stand!==undefined?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...q.save.globe?{globe:q.save.globe}:{},...shield!==undefined?{shield}:{}}
+   const {mission,station,complete,air}=q.save
+   const setup=setupOf(q.save)
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(q.save.hardware?.shed??0))

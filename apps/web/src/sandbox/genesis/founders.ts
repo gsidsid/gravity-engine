@@ -87,7 +87,7 @@ export const founders = {
   }),
   kapok: founder({ // stands above a warm wet wood: a long clear stem under a wide crown
     height_m: 27, stout: 0.019, taper: 0.7, units: 17, bare: 0.55, whorl: 3.2, fork: 1.15, close: 0.1, reach: 0.62, apical: 0.3, middle: 0.35, orders: 3, ratio: 0.5, crowd: 2.1, flat: 0.35, up: 0.05, seek: 0.4, kink: 0.3, leaf_m: 0.17, leaves: 2.4, lean: 0.95,
-    slim: 0.32, widest: 0.5, tip: 1.7, gloss: 0.7, fold: 0.2, curl: 0.3, green: 0.4, dark: 0.7, turned: 0.6, bark: 0.35, pale: 0.6, warm_k: 299, width_k: 9, wet: 0.7, shade: 0.35, root_m: 0.4, wood: 0.6, cork: 0.15, yields: 0.7, strand: 2, tuft: 2,
+    slim: 0.32, widest: 0.5, tip: 1.7, gloss: 0.7, fold: 0.2, curl: 0.3, green: 0.4, dark: 0.7, turned: 0.6, bark: 0.35, pale: 0.6, warm_k: 299, width_k: 9, wet: 0.88, shade: 0.35, root_m: 0.4, wood: 0.6, cork: 0.15, yields: 0.7, strand: 2, tuft: 2,
   }),
   // Jointed stems
   bamboo: founder({
@@ -176,11 +176,40 @@ export const founders = {
   // Floor of warm wet woods
   ginger: founder({ // leaning canes with two rows of long leaves
     height_m: 1.5, stout: 0.0075, taper: 0.5, units: 13, stems: 9, splay: 0.45, bare: 0.12, orders: 0, up: 0.3, weep: 0.35, kink: 0.04, leaf_m: 0.4, leaves: 1, holds: 1, lean: 0.8, slim: 0.12, widest: 0.42, tip: 1.6, parallel: 0.6, gloss: 0.6, fold: 0.25, curl: 0.55, ripple: 0.05,
-    green: 0.3, dark: 0.5, turned: 0.2, bark: 0.6, warm_k: 299, width_k: 8, wet: 0.9, shade: 0.85, root_m: 0.12, wood: 0.35,
+    green: 0.3, dark: 0.5, turned: 0.2, bark: 0.6, warm_k: 299, width_k: 8, wet: 1, shade: 0.85, root_m: 0.12, wood: 0.35,
   }),
   taro: founder({ // heart-shaped blades on long stalks from the ground
-    height_m: 0.12, stout: 0.12, units: 4, stems: 2, splay: 0.6, orders: 0, leaves: 1, holds: 0.6, leaf_m: 0.42, lean: 0.4, slim: 0.42, widest: 0.3, tip: 1.3, heart: 0.9, stalk: 1.3, palm: 1, shield: 0.2, lobes: 5, cut: 0, curl: -0.5, fold: 0.18, ripple: 0.08, gloss: 0.45,
-    green: 0.35, dark: 0.65, turned: 0.4, warm_k: 299, width_k: 9, wet: 0.95, shade: 0.9, root_m: 0.08, wood: 0.1,
+    height_m: 0.2, stout: 0.12, units: 5, stems: 1, splay: 0.6, orders: 0, leaves: 1, holds: 0.8, leaf_m: 0.8, lean: 0.4, slim: 0.38, widest: 0.27, tip: 1.2, heart: 1, stalk: 1.2, curl: 0.45, fold: 0.22, ripple: 0.1, gloss: 0.2,
+    green: 0.35, dark: 0.65, turned: 0.4, warm_k: 299, width_k: 9, wet: 1, shade: 0.9, root_m: 0.08, wood: 0.1,
+  }),
+  rattan: founder({ // a palm that never lifts its stem: long arching leaves from the ground
+    height_m: 0.35, stout: 0.05, taper: 0.5, units: 9, stems: 1, bare: 0, orders: 0, up: 0.6, kink: 0.04, leaves: 1.2, holds: 0.9, leaf_m: 2.3, lean: 0.55, leaflets: 58, slim: 0.05, widest: 0.42, tip: 1.3, fold: 0.35, curl: 0.95, parallel: 1, stalk: 0.4,
+    gloss: 0.55, green: 0.38, dark: 0.6, turned: 0.4, bark: 0.5, warm_k: 299, width_k: 8, wet: 0.95, shade: 0.9, root_m: 0.2, wood: 0.4,
+  }),
+  banana: founder({ // paddles as long as a man, torn by the wind, on a stem of rolled leaves
+    height_m: 2.6, stout: 0.035, taper: 0.5, units: 14, stems: 2, splay: 0.25, bare: 0, orders: 0, up: 0.4, kink: 0.04, leaves: 0.8, holds: 0.35, coil: 0.3, leaf_m: 2, lean: 0.55, slim: 0.15, widest: 0.5, tip: 0.7, parallel: 0.8, split: 0.45, stalk: 0.2, fold: 0.3, curl: 0.8, ripple: 0.12,
+    gloss: 0.45, green: 0.25, dark: 0.35, turned: 0.7, bark: 0.3, pale: 0.3, warm_k: 300, width_k: 7, wet: 0.95, shade: 0.4, root_m: 0.25, wood: 0.15, yields: 0.9,
+  }),
+  heliconia: founder({ // stiff upright paddles and hanging red bracts
+    height_m: 1.1, stout: 0.011, taper: 0.6, units: 8, stems: 6, splay: 0.28, bare: 0.1, orders: 0, up: 0.5, kink: 0.03, leaves: 1, holds: 1, leaf_m: 0.75, lean: 0.5, slim: 0.14, widest: 0.45, tip: 1.2, parallel: 0.7, stalk: 0.3, fold: 0.3, curl: 0.5, gloss: 0.5,
+    green: 0.3, dark: 0.5, turned: 0.3, bloom: 0.38, spike: 1, scape: 0.7, petals: 3, petal_m: 0.06, hue: 0.4, warm_k: 300, width_k: 7, wet: 0.9, shade: 0.6, root_m: 0.12, wood: 0.35,
+  }),
+  shadewood: founder({ // stands under the great trees: a thin stem and large dark leaves
+    height_m: 9, stout: 0.0085, units: 15, bare: 0.35, whorl: 2, fork: 1.2, close: 0.2, reach: 0.34, apical: 0.6, middle: 0.4, orders: 3, ratio: 0.5, crowd: 1.2, flat: 0.5, up: 0.15, seek: 0.3, kink: 0.25, weep: 0.35, leaf_m: 0.24, leaves: 1.8, lean: 1, slim: 0.2, widest: 0.55, tip: 1.8,
+    gloss: 0.75, fold: 0.2, curl: 0.4, green: 0.4, dark: 0.75, turned: 0.6, bark: 0.4, pale: 0.55, warm_k: 299, width_k: 8, wet: 0.88, shade: 0.95, root_m: 0.25, wood: 0.6, cork: 0.1, yields: 0.8, strand: 2, tuft: 2,
+  }),
+  // Trees that stand in water
+  cypress: founder({ // feathery, on a swollen foot, rust red before it drops its needles
+    height_m: 21, stout: 0.02, taper: 1.1, units: 24, bare: 0.3, whorl: 2.6, fork: 1.45, close: 0.5, reach: 0.24, apical: 0.7, middle: 0.4, orders: 2, ratio: 0.42, crowd: 1.7, flat: 0.7, up: 0.1, seek: 0.3, kink: 0.25, weep: 0.5, leaf_m: 0.03, leaves: 3, lean: 1.2, slim: 0.018, tip: 0.8,
+    green: 0.2, dark: 0.3, turned: 0.9, bark: 0.45, pale: 0.5, warm_k: 291, width_k: 10, wet: 0.95, shade: 0.35, root_m: 0.3, wood: 0.6, cork: 0.5, yields: 0.3, strand: 7,
+  }),
+  alder: founder({ // round notched leaves, often several trunks from one stool
+    height_m: 15, stout: 0.012, units: 19, bare: 0.18, whorl: 2, fork: 0.95, close: 0.4, reach: 0.27, apical: 0.65, middle: 0.35, orders: 3, ratio: 0.5, crowd: 2, up: 0.25, kink: 0.25, weep: 0.4, leaf_m: 0.075, leaves: 2.2, lean: 1, slim: 0.46, widest: 0.6, tip: 0.4, teeth: 12, bite: 0.05, stalk: 0.3,
+    gloss: 0.5, green: 0.4, dark: 0.7, turned: 0.6, bark: 0.75, pale: 0.35, warm_k: 281, width_k: 7, wet: 0.95, shade: 0.3, root_m: 0.25, wood: 0.6, cork: 0.6, yields: 0.4, strand: 1.6, tuft: 2,
+  }),
+  mangrove: founder({ // a low dense crown on arching roots
+    height_m: 9, stout: 0.013, units: 13, bare: 0.32, whorl: 2.2, fork: 1.1, close: 0.2, reach: 0.42, apical: 0.3, middle: 0.5, orders: 3, ratio: 0.55, crowd: 1.6, flat: 0.2, up: 0.3, seek: 0.4, kink: 0.4, weep: 0.2, leaf_m: 0.11, leaves: 2.6, lean: 0.8, slim: 0.24, widest: 0.5, tip: 1.2,
+    gloss: 0.7, fold: 0.2, green: 0.3, dark: 0.5, turned: 0.6, bark: 0.4, pale: 0.4, warm_k: 299, width_k: 6, wet: 1, shade: 0.2, root_m: 0.2, wood: 0.7, cork: 0.2, yields: 0.6, strand: 2, tuft: 2, stilts: 0.9,
   }),
   // Wet ground
   bogmyrtle: founder({ // knee-high thicket on ground that never dries

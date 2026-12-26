@@ -1,7 +1,8 @@
-import { beach, clearance, clamp, lattice, random, smooth, elevation, type LandData } from './field.ts'
+import { beach, clearance, clamp, lattice, random, smooth, lush, sowing, elevation, type LandData } from './field.ts'
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
+import type { Built, Slices } from '../view/slices.ts'
 
 // World-anchored turf is the short growth between the existing flowering
 // colonies. Keep each seeded 8 m tile while it intersects the moving view.
@@ -11,13 +12,14 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
     ground = reading(data),
-    noise = lattice(data.seed ^ 0xab921)
+    seed = sowing(data),
+    noise = lattice(seed ^ 0xab921)
   function tile(i: number, j: number, heath: boolean) {
     const grass: number[] = [],
       ferns: number[] = [],
       fallen: number[] = []
     const rnd = random(
-      data.seed ^ Math.imul(i, 0x534dd261) ^ Math.imul(j, 0x621f03a7) ^ (heath ? 0xac23a : 0),
+      seed ^ Math.imul(i, 0x534dd261) ^ Math.imul(j, 0x621f03a7) ^ (heath ? 0xac23a : 0),
     )
     const side = heath ? 4 : 10,
       pitch = 8 / side
@@ -84,12 +86,19 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         continue
       }
       grass.push(x, h, z, height, u0, v0, rnd(), gold)
-      if (rnd() < (0.024 + 0.183 * woods + 0.063 * wet) * dense) {
+      // Ferns live in shade, and a few trees in grass make none. In the open they need ground that never dries.
+      if (rnd() < (0.024 * smooth((woods - 0.1) / 0.3) + 0.183 * woods * woods + 0.063 * smooth((wet - 0.62) / 0.25)) * dense) {
         const tall = (0.4 + 0.91 * rnd()) * (0.56 + 0.66 * spread),
           own = rnd()
-        const kind = company ? company.kind('fern', x, z) : -1
+        // The richer the wood, the more kinds stand between each other.
+        const mixed = company ? 90 * lush(ground.kelvin(), wet) * woods : 0
+        const kind = company ? company.kind('fern', x + mixed * (rnd() - 0.5), z + mixed * (rnd() - 0.5)) : -1
         if (!company) ferns.push(x, h, z, tall, u0, v0, own, gold)
-        else if (kind >= 0 && own < 0.4) ferns.push(x, h, z, company.height(kind, own * 2.5, x, z), u0, v0, (own * 97) % 1, kind)
+        else if (kind >= 0) {
+          // Where winter never stops them, leaves fill every place below the trees.
+          const full = 0.4 + 0.6 * lush(ground.kelvin(), wet) * woods
+          if (own < full) ferns.push(x, h, z, company.height(kind, own / full, x, z), u0, v0, (own * 97) % 1, kind)
+        }
       }
       if (rnd() < 0.0062 * woods * woods && slope < 0.22 && clearance(data, x, z) > 3.8)
         fallen.push(x, h, z, 0.43 + 1.07 * rnd(), u0, v0, rnd(), gold)
@@ -101,7 +110,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     }
   }
   let cache = new Map<number, ReturnType<typeof tile>>()
-  return (x: number, y: number, z: number, angle: number | null, close = true) => {
+  return function* (x: number, y: number, z: number, angle: number | null, close = true) {
     const near: number[] = [],
       far: number[] = [],
       bracken: number[] = [],
@@ -144,6 +153,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
           }
           const bed = saved ?? tile(i, j, shrubs)
           next.set(key, bed)
+          if (!saved) yield
           if (shrubs) fill(bed.grass, shoots, 91, heath, 19)
           else {
             fill(bed.grass, near, 32, far, 11.6)
@@ -171,17 +181,17 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     return { near, far, bracken, debris, roots, heath, shoots }
   }
 }
-export type Floor = ReturnType<ReturnType<typeof thickets>>
+export type Floor = Built<ReturnType<typeof thickets>>
 
 // Add local, world-fixed contact traces to the receiver already maintained
 // for taller grass. Broad tree occlusion is handled by the canopy texture.
-export function floorContacts(
+export function* floorContacts(
   field: Uint8Array,
   floor: Floor,
   cx: number,
   cz: number,
   sun: { x: number; y: number; z: number },
-) {
+): Slices<void> {
   const scale = maskSize / maskExtent
   const dx = -sun.x / Math.max(0.16, sun.y),
     dz = -sun.z / Math.max(0.16, sun.y)
@@ -213,6 +223,7 @@ export function floorContacts(
     floor.shoots,
   ]) {
     for (let i = 0; i < line.length; i += 8) {
+      if (i % 2048 === 0) yield
       const x = line[i],
         z = line[i + 2],
         h = line[i + 3],

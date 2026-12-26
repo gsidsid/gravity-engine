@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { grown, natives } from '../src/sandbox/genesis/natives.ts'
 import test from 'node:test'
+import { finish } from '../src/sandbox/view/slices.ts'
 import { crownSize, crownSpan, crownProjection, opacity } from '../src/sandbox/land/crownLight.ts'
-import { scatter, understory } from '../src/sandbox/land/scatter.ts'
+import { bedSide, scatter, undergrowth } from '../src/sandbox/land/scatter.ts'
 import { treeShape } from '../src/sandbox/land/tree.ts'
 import { thickets, floorContacts } from '../src/sandbox/land/understorey.ts'
 import { floorShape } from '../src/sandbox/land/bracken.ts'
@@ -40,7 +41,7 @@ function turf(plot) {
 }
 test('a clearing has continuous small growth between the larger colonies', () => {
   const data = slope()
-  const plot = thickets(data, [])(0, 145, 0, null)
+  const plot = finish(thickets(data, [])(0, 145, 0, null))
   const sites = turf(plot)
   const filled = new Set()
   for (const [x, , z] of sites)
@@ -62,7 +63,8 @@ test('a clearing has continuous small growth between the larger colonies', () =>
   }
 })
 test('approach plants and close shoots share stems across the descent', () => {
-  const place = thickets(slope(), [])
+  const beds = thickets(slope(), []),
+    place = (...at) => finish(beds(...at))
   const a = place(0, 184, 0, null)
   const b = place(0, 146, 0, null)
   assert.equal(a.shoots.length, 0)
@@ -81,7 +83,8 @@ test('approach plants and close shoots share stems across the descent', () => {
   assert.deepEqual(anchors(14), anchors(15))
 })
 test('camera travel, time skips and near/far reclassification preserve the shared roots', () => {
-  const window = thickets(slope(), [])
+  const beds = thickets(slope(), []),
+    window = (...at) => finish(beds(...at))
   const a = window(0, 145, 0, null)
   const b = window(9, 147, -3, null)
   const points = new Map(turf(b).map((p) => [p[0] + ' ' + p[2], p]))
@@ -96,19 +99,19 @@ test('camera travel, time skips and near/far reclassification preserve the share
   assert.ok(overlap > 2100)
   window(-3000, 144, 3000, 0.3)
   assert.deepEqual(a, window(0, 145, 0, null))
-  assert.notDeepEqual(a, thickets({ ...slope(), seed: 99 }, [])(0, 145, 0, null))
+  assert.notDeepEqual(a, finish(thickets({ ...slope(), seed: 99 }, [])(0, 145, 0, null)))
 })
 test('understorey honors mineral and snow regions and keeps surveyed aprons clear', () => {
   const data = slope()
   data.biomes.fill(0)
   for (let k = 0; k < data.biomes.length; k += 8) data.biomes[k + 7] = 1
-  assert.equal(turf(thickets(data, [])(0, 145, 0, null)).length, 0)
+  assert.equal(turf(finish(thickets(data, [])(0, 145, 0, null))).length, 0)
   const urban = {
     ...slope(-3200, 3100),
     port: true,
     districts: [{ x: -3200, z: 3100, halfX: 6, halfZ: 7 }],
   }
-  const shifted = thickets(urban, [])(-3200, 145, 3100, null)
+  const shifted = finish(thickets(urban, [])(-3200, 145, 3100, null))
   assert.ok(turf(shifted).length > 0)
   for (const [x, , z] of [
     ...turf(shifted),
@@ -118,17 +121,17 @@ test('understorey honors mineral and snow regions and keeps surveyed aprons clea
     ...records(shifted.shoots),
   ])
     assert.ok(clearance(urban, x, z) > 0.89)
-  assert.equal(turf(thickets({ ...slope(), port: true }, [])(0, 145, 0, null)).length, 0)
+  assert.equal(turf(finish(thickets({ ...slope(), port: true }, [])(0, 145, 0, null))).length, 0)
 })
 test('crown roots follow real trunks, with separate terrain contacts and projected shade', () => {
   const list = new Float32Array([0, 144, 0, 13, 0.5, 0.5, 0.741, 3, 2, 144, 1, 1, 0.5, 0.5, 0.145, 4])
-  const grove = thickets(slope(), [{ x: 0, z: 0, trees: list }])(0, 145, 0, null)
+  const grove = finish(thickets(slope(), [{ x: 0, z: 0, trees: list }])(0, 145, 0, null))
   assert.deepEqual(grove.roots, Array.from(list.slice(0, 8)))
   const image = () => new Uint8Array(maskSize * maskSize * 2)
   const a = image(),
     b = image()
-  floorContacts(a, grove, 0, 0, { x: 1, y: 0.5, z: 0 })
-  floorContacts(b, grove, 0, 0, { x: -1, y: 0.5, z: 0 })
+  finish(floorContacts(a, grove, 0, 0, { x: 1, y: 0.5, z: 0 }))
+  finish(floorContacts(b, grove, 0, 0, { x: -1, y: 0.5, z: 0 }))
   let shifted = 0
   for (let i = 0; i < a.length; i += 2) {
     if (a[i] !== b[i]) shifted++
@@ -182,7 +185,13 @@ test('the litter relief is reproducible with normals derived from its physical t
 
 test('flight clumps crowd in patches with open ground between and persist under camera travel', () => {
   const data = slope()
-  const fetch = (x) => records(understory(data, x, 0, 54)).filter((r) => r[7] >= 8)
+  const fetch = (x) => {
+    const grow = undergrowth(data),
+      list = []
+    for (let j = Math.floor(-54 / bedSide); j <= 54 / bedSide; j++)
+      for (let i = Math.floor((x - 54) / bedSide); i <= (x + 54) / bedSide; i++) list.push(...grow(i, j))
+    return records(list).filter((r) => r[7] >= 8 && Math.hypot(r[0] - x, r[2]) < 54)
+  }
   const a = fetch(0),
     b = fetch(19)
   const map = { east: data.axis, south: data.axis, vertices: data.vertices }

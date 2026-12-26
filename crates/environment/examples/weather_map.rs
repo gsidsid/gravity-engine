@@ -37,7 +37,7 @@ fn main() {
     let planet = terra(2026, air()).unwrap().build().unwrap();
     // Without places there is only the picture.
     let places: i32 = args.get(4).map_or(900, |a| a.parse().unwrap());
-    let mut table: BTreeMap<String, Vec<[f64; 18]>> = BTreeMap::new();
+    let mut table: BTreeMap<String, Vec<[f64; 20]>> = BTreeMap::new();
     let (mut asked, clock) = (0, std::time::Instant::now());
     for i in 0..places {
         let z = 1. - (2. * f64::from(i) + 1.) / f64::from(places);
@@ -45,14 +45,14 @@ fn main() {
         let r = (1. - z * z).sqrt();
         let up = Vec3::new(r * c, r * s, z);
         let region = planet.surface(up).unwrap().region(Some(12.));
-        let mut sum = [0.; 18];
+        let mut sum = [0.; 20];
         const TIMES: usize = 8;
         for k in 0..TIMES {
             let day = (k as f64 + 0.37) * 365.25 / TIMES as f64;
             let w = at(&planet, up, (day * DAY_US) as i64);
             asked += 1;
             let is = |v: bool| f64::from(u8::from(v));
-            let speed = w.steady_m_s[0].hypot(w.steady_m_s[2]);
+            let speed = w.ground_wind_m_s[0].hypot(w.ground_wind_m_s[1]);
             for (s, v) in sum.iter_mut().zip([
                 w.temperature_k - 273.15,
                 w.cloud,
@@ -72,6 +72,8 @@ fn main() {
                 is(w.storm == Some(Kind::Rain) || w.storm == Some(Kind::Snow)),
                 is(w.storm == Some(Kind::Dust)),
                 is(w.storm == Some(Kind::Gale)),
+                is(speed > 7.),
+                is(speed > 11.),
             ]) {
                 *s += v / TIMES as f64;
             }
@@ -81,12 +83,12 @@ fn main() {
     let each = clock.elapsed().as_secs_f64() * 1e6 / f64::from(asked);
     println!("{each:.0} us for each new place and time");
     println!(
-        "{:18}{:>4}  temp cloud clear overc conve  base   top g/m3 cirru  rain  snow   fog  wind  dust thund rain/ dust/  gale",
+        "{:18}{:>4}  temp cloud clear overc conve  base   top g/m3 cirru  rain  snow   fog  wind  dust thund rain/ dust/  gale   >7m  >11m",
         "", "n"
     );
     for (name, all) in &table {
         print!("{name:18}{:4} ", all.len());
-        for i in 0..18 {
+        for i in 0..20 {
             let mean = all.iter().map(|v| v[i]).sum::<f64>() / all.len() as f64;
             print!("{mean:6.*}", if [0, 9, 10].contains(&i) { 0 } else { 2 });
         }

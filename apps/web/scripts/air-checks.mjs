@@ -5,12 +5,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { initSync, outlook } from '../src/pkg/gravity.js'
-import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
+import { saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { morning, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { resolveHull } from '../src/sandbox/vessel/shape.ts'
 import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
 import { skinNames, skinOf } from '../src/sandbox/simulation/airframe.ts'
 import { body, dot, unit } from '../src/sandbox/simulation/frames.ts'
+import { older } from './landing.mjs'
 
 initSync({
   module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)),
@@ -24,7 +25,7 @@ async function ask(data) {
   assert.equal(reply.kind, 'tick', reply.message)
   return reply.tick
 }
-const start = (mission, extra = {}) => ask({ kind: 'reset', setup: { ...preset(mission), ...extra } })
+const start = (mission, extra = {}) => ask({ kind: 'reset', setup: { ...older(mission), ...extra } })
 const step = (dt, { axes = [0, 0, 0], throttle = 0, assist = true } = {}) =>
   ask({ kind: 'pilot', dt, axes, assist, throttle, samples: false })
 const slope = (t) => {

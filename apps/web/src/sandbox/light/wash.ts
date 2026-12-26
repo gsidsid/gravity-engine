@@ -44,6 +44,15 @@ export class Wash {
     for (let i = this.scars.length - 1; i >= 0; i--) if (this.scars[i].share <= 0) this.scars.splice(i, 1)
     this.pack()
   }
+  /** Share of the loose matter that is gone at a place on the site, 0 to 1. */
+  gone(x: number, z: number) {
+    let left = 1
+    for (const s of this.scars) {
+      const t = Math.min(1, Math.max(0, (Math.hypot(x - s.x, z - s.z) / s.radius - 0.7) / 0.4))
+      left *= 1 - s.share * (1 - t * t * (3 - 2 * t))
+    }
+    return 1 - left
+  }
   private pack() {
     this.packed.fill(0)
     this.scars.forEach((s, i) => {

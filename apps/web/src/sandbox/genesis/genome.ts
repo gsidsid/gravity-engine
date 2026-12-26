@@ -111,6 +111,7 @@ export const genes = {
   plume: [0, 1, 0.3], // loose, nodding seed heads
   pigment: [0, 1, 0.15], // what catches the light: green, red, black, pale
   mat: [0, 1, 0.3], // stems root as they creep: their feet cover the ground
+  stilts: [0, 1, 0.3], // roots leave the trunk high up and stand in the water
 } as const satisfies Record<string, readonly [number, number, number, 'log'?]>
 export type Gene = keyof typeof genes
 export type Genome = Record<Gene, number>
@@ -207,6 +208,7 @@ const plain: Genome = {
   plume: 0,
   pigment: 0,
   mat: 0,
+  stilts: 0,
 }
 export const founder = (g: Partial<Genome>): Genome => ({ ...plain, ...g })
 

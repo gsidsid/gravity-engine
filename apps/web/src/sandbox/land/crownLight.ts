@@ -45,6 +45,36 @@ vec2 crownShade(vec2 xz,vec2 broad){
   return broad;
 #endif
 }
+#ifdef WOODLAND
+float glade(vec2 q){
+  vec2 i=floor(q),f=q-i;f=f*f*(3.-2.*f);
+  vec4 h=fract(sin(mod(i.x+vec4(0.,1.,0.,1.),289.)*127.1+mod(i.y+vec4(0.,0.,1.,1.),283.)*311.7)*4375.85);
+  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+#endif
+/** The map knows which share of the sun the leaves above let through. On the
+ * floor of a wood that share is spots of full light, each a blurred picture of
+ * the sun, and shade between them. \`p\` lies on the same ray to the sun as the
+ * ground whose spots it takes. */
+float dapple(vec3 p,vec3 sun,float shade){
+#ifdef WOODLAND
+  float strength=length(crownFrame.zw);
+  vec2 axis=crownFrame.zw/max(.0001,strength);
+  vec2 from=vec2(dot(p.xz,vec2(axis.y,-axis.x)),dot(p.xz,axis))-crownFrame.xy;
+  float seen=strength*(1.-smoothstep(35.,85.,length(from)))*smoothstep(.04,.3,shade);
+  if(seen<.01)return shade;
+  float low=max(.2,sun.y);
+  vec2 q=p.xz-sun.xz/low*p.y;
+  // A low sun draws the spots out.
+  q=vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis)*mix(1.,low,.7));
+  float gaps=.62*glade(q*1.1)+.38*glade(q*3.7+17.3);
+  // Even a closed wood lets a tenth of the sun through, as small spots.
+  float limit=mix(.2,.67,shade);
+  return mix(shade,1.-smoothstep(limit-.05,limit+.07,gaps),seen*.92);
+#else
+  return shade;
+#endif
+}
 `
 
 // Orient the local image along the projected sun vector. Snapping its origin

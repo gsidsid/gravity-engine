@@ -6,7 +6,10 @@ import { RADIUS } from '../simulation/schema.ts'
  * a pixel wherever plants and buildings stand close enough to compare. */
 export const fall = (far: number, radius = RADIUS) => (far * far) / (2 * radius)
 
+/** Define for every material whose shader has `curve`, on the planet of now. */
+export const bend = () => `#define BEND ${(0.5 / RADIUS).toExponential(6)}`
+
 /** The same for a vertex shader. The ship is the origin of the world. */
 export const curve = `
-float fall(vec3 at){return dot(at.xz,at.xz)*${(0.5 / RADIUS).toExponential(6)};}
+float fall(vec3 at){return dot(at.xz,at.xz)*BEND;}
 `

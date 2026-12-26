@@ -4,7 +4,8 @@ Kestrel, Meridian, orbital controls and rendering are original project assets.
 
 The images in flights/ are desktop captures of the Gravity Engine sandbox.
 Playwright captured each flight, then Sharp resized and encoded it as JPEG.
-Earth, night lights and clouds in these scenes use the NASA imagery credited below.
+Earth, night lights and clouds in some of them use the NASA imagery credited below.
+The planet in the sandbox itself is generated.
 
 Cockpit and thruster effects generated with OpenAI Sound, edited and mixed for Gravity Engine.
 
@@ -13,19 +14,20 @@ The atmospheric, airframe, contact and spaceport effects in audio/field/ were
 generated with OpenAI Sound for Gravity Engine. Six source reels were edited
 into loops and one-shots for the simulator. See audio/field/credits.txt.
 
-Earth surface and cloud textures
+Earth surface and clouds in the flight images
 NASA Goddard Space Flight Center. Blue Marble, 2002.
 Imagery by Reto Stöckli. Enhancements by Robert Simmon.
 https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/
 https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/land_ocean_ice_2048.jpg
 https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.jpg
 
-NASA Earth Observatory, Black Marble 2016. Lighting, color and atmospheric effects are stylized for this simulation. No endorsement is implied.
+NASA Earth Observatory, Blue Marble Next Generation, August 2004, Reto Stöckli.
+https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/august/world.topo.bathy.200408.3x5400x2700.jpg
+
+NASA Earth Observatory, Black Marble 2016, Joshua Stevens. Lighting, color and atmospheric effects are stylized for this simulation. No endorsement is implied.
 https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
 
 Third-party software, fonts, imagery and licenses are listed in /credits.txt.
-
-Extended daylight, bathymetry and night imagery credits are in /planet/credits.txt.
 
 Surface recipes
 The ground, rock, concrete, asphalt and bark in the ray-traced view are generated.
