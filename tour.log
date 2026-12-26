@@ -1,0 +1,16 @@
+spaceport ready after 86.3 s
+show-survey still waits for ground
+show-survey median 160.2 ms, best 122.6 ms, load 63
+show-edge still waits for ground
+show-edge median 134.2 ms, best 98.6 ms, load 78
+show-apron-rain median 137.6 ms, best 101.1 ms, load 78
+port-survey median 117.0 ms, best 106.1 ms, load 74
+forest ready after 16.5 s
+forest has no light map
+show-forest median 89.1 ms, best 80.9 ms, load 63
+show-forest-floor median 128.1 ms, best 111.9 ms, load 61
+forest-ground median 349.2 ms, best 252.5 ms, load 64
+alpine ready after 16.7 s
+alpine has no light map
+mountain-far median 143.5 ms, best 88.5 ms, load 51
+mountain-near median 86.2 ms, best 69.8 ms, load 47
