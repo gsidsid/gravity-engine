@@ -215,6 +215,31 @@ impl<W: Wear> Space<W> {
     }
     /// The contact between these craft, for the region that they are about to enter.
     /// There is none if they touch nobody. A pair that touches can't be parted.
+    /// All in a contact that holds two ships or more, also if only wrecks are between them.
+    pub(super) fn fights(&self) -> BTreeSet<u64> {
+        let mut left = self.incident.clone();
+        let mut fights = BTreeSet::new();
+        while let Some(pair) = left.pop_first() {
+            let mut all = BTreeSet::from(pair);
+            loop {
+                let before = left.len();
+                left.retain(|pair| {
+                    let meets = pair.iter().any(|id| all.contains(id));
+                    if meets {
+                        all.extend(pair);
+                    }
+                    !meets
+                });
+                if left.len() == before {
+                    break;
+                }
+            }
+            if all.iter().filter(|id| self.rigs.contains_key(id)).count() > 1 {
+                fights.extend(all);
+            }
+        }
+        fights
+    }
     pub(super) fn touching(
         &self,
         ids: &BTreeSet<u64>,
@@ -226,10 +251,17 @@ impl<W: Wear> Space<W> {
         if incident.is_empty() {
             return Ok(None);
         }
-        // With their own orbit as guide they go back to the others, where a solver already
-        // runs. Two can't be joined.
-        if guide || !incident.iter().flatten().all(inside) {
+        if !incident.iter().flatten().all(inside) {
             return Err("CONTACT_CUSTODY".into());
+        }
+        // With their own orbit as guide they go back to the others, where a solver already
+        // runs. Two can't be joined. What a ship has with wrecks alone begins anew there.
+        if guide {
+            let fights = self.fights();
+            return match incident.iter().flatten().any(|id| fights.contains(id)) {
+                true => Err("CONTACT_CUSTODY".into()),
+                false => Ok(None),
+            };
         }
         let mut island = self.island.clone();
         for id in self.island.ids().filter(|id| !inside(id)) {

@@ -882,6 +882,10 @@ impl<W: Wear> Model for Space<W> {
     fn room(&self) -> usize {
         MOST.saturating_sub(self.rigs.len())
     }
+    fn size(&self, ids: &[u64]) -> usize {
+        // The oldest wrecks make room for others.
+        ids.iter().filter(|id| self.rigs.contains_key(id)).count()
+    }
     fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
         self.along(now, self.centre(ids)?)
     }
@@ -890,9 +894,9 @@ impl<W: Wear> Model for Space<W> {
         let touching = self.touching(&company, guide)?;
         let load = self.load(ids, &company, guide)?;
         let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
+        self.incident
+            .retain(|pair| !pair.iter().any(|id| company.contains(id)));
         if let Some(touching) = touching {
-            self.incident
-                .retain(|pair| !pair.iter().any(|id| company.contains(id)));
             bincode::serialize_into(&mut body, &touching).map_err(|e| e.to_string())?;
         }
         Ok((body, load.owners()))

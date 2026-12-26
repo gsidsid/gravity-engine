@@ -157,6 +157,9 @@ certain only when it is too late to leave, so a group has to leave while it appr
 - Split a group off when the measured load of its region, plus the estimated cost of the
   contact, no longer fits in a tick. Scale the estimate by measured over estimated cost so
   far. A docking that fits stays in the sky.
+- Wrecks are part of the group whose ships they can reach, and cost time like ships. Only
+  ships count for the room of a region and for a contact that keeps a group there: one that
+  pushes a wreck may return, and the solver begins that contact anew. Wrecks alone stay.
 - Merge a group back when it has not been in contact for a while and, even if all of it
   touched, would fit in half of the time that the sky has left. So a fleet that flies on
   in formation does not keep its slow clock. A ship that nobody can reach always returns.
@@ -255,7 +258,8 @@ What is missing:
   checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
   the speed can take minutes. The sky doesn't wait for that. Until then nobody sees the
   ships of the region, and their pilots look on from the sky.
-- In a world with `--damage` nothing splits by itself yet, because the planner does not know
-  wrecks and flying pieces. A `Control` can still do it.
+- In a world with `--damage`, the planner allows 20 m/s for the pieces of a ship that breaks
+  up. A small piece that is hit again before the next plan, 0.25 s later, can be faster than
+  that. It then stays in its own region, and passes through ships of others until it is moved.
 - One task does all orders, so a crossing into a slow region holds up the next one.
 - Reinforcements arrive sooner, as a slow fight sees it.
