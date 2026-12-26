@@ -25,6 +25,8 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
+import {spread} from '../genesis/natives'
+import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
 import {reveal} from './reveal'
 import {fall} from '../land/curve'
@@ -149,11 +151,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(web)yield* web.prepare()
    districts=belt;port=hub
  }
+ const tellTrees=()=>{if(land)keepTrees({world,list:treesOf(land.plants,spread)})}
  /** Plants and the port take longer than the ground they stand on. */
  function furnish(){
    if(!data||!land||seated<seat.heights.length)return
    conceal=reveal(scene,()=>standing,()=>close,build(data,land),function*(){if(wings)yield* rehearse(wings)},()=>{
-     land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
+     land!.unveil();tellTrees();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }
  const workers=crew(world,receive,onFailure)

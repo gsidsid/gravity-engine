@@ -2,11 +2,14 @@
 use super::{CELL_M, HALF, World};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Between the places that the search tries: never closer than this, and a
 /// fixed share of the distance further out, so that a long search stays short.
 const STEP_M: f64 = 4.;
 const SPREAD: f64 = 0.06;
+/// The share once only covered ground was found, to find small clearings.
+const FINE: f64 = 0.02;
 /// Steepest ground around a place, in degrees. A ship tips over at 15, and it
 /// neither stands exactly upright nor lands exactly on the mark.
 const LEVEL_DEG: f64 = 11.;
@@ -18,6 +21,52 @@ const CLEAR_M: f64 = 10.;
 const GATE_M: f64 = 16.;
 /// Between the points of a crossing where its height is checked.
 const GRAIN_M: f64 = 2.;
+
+/// Half the length of the largest ship, with a margin.
+const ROOM_M: f64 = 12.;
+/// Rocks at least this wide do not fit under a hull, so all of it stays clear
+/// of them. The feet stay clear of the smaller ones.
+const BLOCK_M: f64 = 1.5;
+const STONE_M: f64 = 0.5;
+/// Side of the squares that trees are looked up by.
+const PLOT_M: f64 = 32.;
+
+/// Trees around the ship: east, south, radius of the crown and height of the
+/// top above sea level.
+#[derive(Default)]
+pub(super) struct Trees {
+    plots: HashMap<[i32; 2], Vec<[f64; 4]>>,
+    widest: f64,
+}
+impl Trees {
+    pub fn new(list: &[f32]) -> Self {
+        let mut out = Self::default();
+        for tree in list.as_chunks::<4>().0 {
+            let tree = tree.map(f64::from);
+            out.widest = out.widest.max(tree[2]);
+            out.plots
+                .entry(Self::plot(tree[0], tree[1]))
+                .or_default()
+                .push(tree);
+        }
+        out
+    }
+    fn plot(x: f64, z: f64) -> [i32; 2] {
+        [x, z].map(|v| (v / PLOT_M).floor() as i32)
+    }
+    /// Top of the highest tree whose crown is within `gap` of a place.
+    fn top(&self, [x, z]: [f64; 2], gap: f64) -> f64 {
+        let far = self.widest + gap;
+        let [a, b] = Self::plot(x - far, z - far);
+        let [c, d] = Self::plot(x + far, z + far);
+        (b..=d)
+            .flat_map(|j| (a..=c).map(move |i| [i, j]))
+            .filter_map(|plot| self.plots.get(&plot))
+            .flatten()
+            .filter(|t| (t[0] - x).hypot(t[1] - z) < t[2] + gap)
+            .fold(f64::NEG_INFINITY, |top, t| top.max(t[3]))
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,9 +125,26 @@ impl World {
             .then_some(spot)
     }
 
+    /// Whether the feet and the hull stand clear of loose rock.
+    fn open(&self, at: [f64; 2]) -> bool {
+        let gap = |[x, z, r]: [f64; 3]| (x - at[0]).hypot(z - at[1]) - r;
+        let clear = |reach, least| {
+            super::stones::boulders(self, at, reach, least)
+                .is_ok_and(|list| list.into_iter().all(|rock| gap(rock) >= reach))
+        };
+        clear(FOOTING_M[1], STONE_M) && clear(ROOM_M, BLOCK_M)
+    }
+
     /// Lowest gate over `to` that a straight flight from `from` reaches clear
     /// of the ground, if there is one.
-    fn gate(&self, from: [f64; 2], altitude: f64, to: [f64; 2], ground: f64) -> Option<f64> {
+    fn gate(
+        &self,
+        from: [f64; 2],
+        altitude: f64,
+        to: [f64; 2],
+        ground: f64,
+        trees: &Trees,
+    ) -> Option<f64> {
         let low = ground + GATE_M;
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
         let n = (length / GRAIN_M).ceil().max(1.);
@@ -95,6 +161,10 @@ impl World {
             // A wall also needs room to the side. Most of the places that are
             // out of reach end here, before the ground is read.
             gate = gate.max(over(self.facilities.roof(at[0], at[1], CLEAR_M, CLEAR_M)));
+            // Trees around the start are beside the ship already.
+            if t * length > ROOM_M {
+                gate = gate.max(over(trees.top(at, ROOM_M / 2.)));
+            }
             if gate > most {
                 return None;
             }
@@ -107,33 +177,63 @@ impl World {
     }
 
     /// The nearest place to land for a ship at `from`, or `None` if all ground
-    /// in reach is too steep. Water is second to any dry place.
-    pub(super) fn haven(&self, from: [f64; 2], altitude: f64, reach: f64) -> Option<Haven> {
+    /// in reach is too steep. Level ground under trees or among rocks is second
+    /// to any open place, and water to any dry one.
+    pub(super) fn haven(
+        &self,
+        from: [f64; 2],
+        altitude: f64,
+        reach: f64,
+        trees: &Trees,
+    ) -> Option<Haven> {
         let below = self.spot(from)?;
-        if self.land.is_some() {
+        let mut second = None;
+        for spread in [SPREAD, FINE] {
+            // The finer search only looks for a clearing, where there is level
+            // ground at all.
+            if self.land.is_none() || spread == FINE && second.is_none() {
+                break;
+            }
             let mut r = 0.;
             while r <= reach {
-                let step = STEP_M.max(SPREAD * r);
+                let step = STEP_M.max(spread * r);
                 let count = (std::f64::consts::TAU * r / step).ceil().max(1.);
                 for k in 0..count as u32 {
                     let a = std::f64::consts::TAU * f64::from(k) / count;
                     let offset_m = [from[0] + r * a.cos(), from[1] + r * a.sin()];
+                    let wooded = trees.top(offset_m, ROOM_M).is_finite();
+                    if wooded && second.is_some() {
+                        continue;
+                    }
                     let Some(spot) = self.footing(offset_m) else {
                         continue;
                     };
-                    let gate_m = self.gate(from, altitude, offset_m, spot.height);
+                    let clear = !wooded && self.open(offset_m);
+                    if !clear && second.is_some() {
+                        continue;
+                    }
+                    let none = Trees::default();
+                    let above = if clear { trees } else { &none };
+                    let gate_m = self.gate(from, altitude, offset_m, spot.height, above);
                     if r > 0. && gate_m.is_none() {
                         continue;
                     }
-                    return Some(Haven {
+                    let found = Haven {
                         offset_m,
                         ground_m: spot.height,
                         water: false,
                         gate_m: gate_m.filter(|_| r > 0.),
-                    });
+                    };
+                    if clear {
+                        return Some(found);
+                    }
+                    second = Some(found);
                 }
                 r += step;
             }
+        }
+        if second.is_some() {
+            return second;
         }
         // The waves move on before the ship arrives, so aim at their mean.
         below.water.then_some(Haven {
@@ -171,7 +271,7 @@ mod tests {
                 let r = 700. + 230. * f64::from(k);
                 let from = [r * a.cos(), r * a.sin()];
                 let start = world.spot(from).unwrap().height + 40.;
-                let Some(haven) = world.haven(from, start, 400.) else {
+                let Some(haven) = world.haven(from, start, 400., &Trees::default()) else {
                     continue;
                 };
                 found += 1;
@@ -201,6 +301,50 @@ mod tests {
     }
 
     #[test]
+    fn a_landing_place_is_clear_of_trees_and_rocks() {
+        let world = WorldKey {
+            theme: Theme::Alpine,
+            seed: 7,
+            port: true,
+        }
+        .resolve()
+        .unwrap();
+        let bare = Trees::default();
+        let (mut moved, mut open) = (0, 0);
+        for k in 0..12 {
+            let a = f64::from(k) * 2.4;
+            let r = 700. + 230. * f64::from(k);
+            let from = [r * a.cos(), r * a.sin()];
+            let start = world.spot(from).unwrap().height + 60.;
+            let Some(first) = world.haven(from, start, 400., &bare) else {
+                continue;
+            };
+            open += u32::from(world.open(first.offset_m));
+            // One tree at that place, and a high one on the way to it.
+            let [x, z] = first.offset_m;
+            let top = first.ground_m + 15.;
+            let list = [x as f32 + 5., z as f32, 3., top as f32];
+            let trees = Trees::new(&list);
+            let next = world.haven(from, start, 400., &trees).unwrap();
+            let gap = (next.offset_m[0] - x - 5.).hypot(next.offset_m[1] - z) - 3.;
+            assert!(gap >= ROOM_M - 1e-3, "{gap}");
+            assert!(world.spot(next.offset_m).unwrap().tilt_deg <= LEVEL_DEG);
+            moved += 1;
+            // A forest without a clearing still has a place to land.
+            let list: Vec<f32> = (0..10_000)
+                .flat_map(|i| {
+                    let at = |i: i32| f64::from(i - 50) * 10.;
+                    let [x, z] = [from[0] + at(i % 100), from[1] + at(i / 100)];
+                    [x as f32, z as f32, 3., 5000.]
+                })
+                .collect();
+            let dense = world.haven(from, start, 400., &Trees::new(&list));
+            assert!(dense.is_some());
+        }
+        assert!(moved > 6 && open == moved, "{open} of {moved}");
+    }
+
+    #[test]
     fn the_sea_is_a_landing_place_only_without_dry_ground() {
         let key = |theme, seed| WorldKey {
             theme,
@@ -208,7 +352,9 @@ mod tests {
             port: false,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();
-        let haven = sea.haven([30., -20.], 200., 400.).unwrap();
+        let haven = sea
+            .haven([30., -20.], 200., 400., &Trees::default())
+            .unwrap();
         assert!(haven.water && haven.gate_m.is_none());
         assert_eq!(haven.offset_m, [30., -20.]);
     }
