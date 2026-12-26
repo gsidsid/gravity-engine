@@ -174,7 +174,12 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   const vec2 s=vec2(.013,.0016);
   vec2 turn=n.xz*n.xz;
   float east=smoothstep(.3,.7,turn.x/max(1e-6,turn.x+turn.y));
-  float a=layer(p.zy*s,dx.zy*s,dy.zy*s).z,b=layer(p.xy*s,dx.xy*s,dy.xy*s).z;
+  // Only bands a stride wide and more. Finer ones would be hairlines eight
+  // times as long as wide, like brush strokes.
+  vec2 ax=dx.zy*s,ay=dy.zy*s,bx=dx.xy*s,by=dy.xy*s;
+  ax.x+=ax.x<0.?-.016:.016;ay.y+=ay.y<0.?-.016:.016;
+  bx.x+=bx.x<0.?-.016:.016;by.y+=by.y<0.?-.016:.016;
+  float a=layer(p.zy*s,ax,ay).z,b=layer(p.xy*s,bx,by).z;
   return mix(b,a,east);
 }
 
@@ -241,7 +246,8 @@ void main(){
       vec3 w=furrows(oblique*at/11.,oblique*across);
       cut+=s*.4*vec3(w.x,w.yz*oblique);
     }
-    cut*=tilt*deep;
+    // Soil keeps the lines that water cuts. Loose blocks let it sink away.
+    cut*=tilt*deep*(1.-.85*smoothstep(.09,.2,1.-n.y));
     lie+=.12*cut.yz;
   }
   float wall=smoothstep(.2,.55,1.-n.y);
@@ -266,7 +272,11 @@ void main(){
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
-    face.lean*=bare;face.high*=bare;face.tone*=bare;
+    // Flat pictures of blocks turn into streaks where the eye skims over them.
+    // Real ones hide the gaps behind each other there and look even.
+    float clear_=mix(.22,1.,smoothstep(.04,.42,dot(n,v)));
+    face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
+    level*=mix(1.,clear_,bare);
   }
   grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;
 
@@ -296,7 +306,8 @@ void main(){
 
   // Loose stones run down the slope in bands, coarse beside fine.
   float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
-  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3));
+  // Between the stones that are drawn one by one lies broken rock.
+  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
@@ -525,7 +536,7 @@ void main(){
   }
 #endif
   // Gravel covers the ledges under it.
-  grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow)*(1.-.7*pebbles);
+  grad=grad*strength+face.lean*mix(mix(mix(.2,.75,scree),1.1,rock),.15,snow)*(1.-.7*pebbles);
   n=normalize(n+grad-dot(n,grad)*n);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
   hollow*=1.-.5*joint;
