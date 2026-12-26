@@ -387,7 +387,7 @@ impl Planet {
             || fade((zone.kelvin - 278. * rain.scale()) / (24. * rain.scale())),
             |r| r.convection,
         );
-        let layers = match regime.filter(|_| !dry) {
+        let mut layers = match regime.filter(|_| !dry) {
             Some(r) => self.layers(here, &zone, &r, tower, t)?.thinned(condenses),
             None => Layers::default(),
         };
@@ -409,7 +409,11 @@ impl Planet {
             warm: 0.,
         });
         let body = regime.body(humidity, cloud, force, storm_top);
-        let cloud_base_m = body.base_m;
+        // Every layer of cloud rises with the land under it.
+        let land_m = d.globe.map_or(0., |_| self.broad_land_m(here));
+        layers.middle.base_m += land_m;
+        layers.middle.top_m += land_m;
+        let cloud_base_m = land_m + body.base_m;
         let cloud_kind = if cloud < 0.05 {
             Cloud::Clear
         } else if storm.is_some_and(|k| d.weather.as_ref().is_some_and(|w| w.flashes(k))) {
@@ -420,7 +424,7 @@ impl Planet {
             Cloud::Cumulus
         };
         let cloud_top_m = if d.globe.is_some() {
-            body.top_m
+            land_m + body.top_m
         } else {
             storm_top.max(cloud_base_m + 400. + 2600. * cloud)
         };

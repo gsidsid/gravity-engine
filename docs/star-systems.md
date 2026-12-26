@@ -88,7 +88,7 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Old gullies | Thin air on a rocky body that could keep water |
 | Mountain chains | None. The land swells and sinks over a third of the radius |
 
-- Heights shrink by the square root of `bodies` and craters by `bodies`. They keep the shapes that they have at true size.
+- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and the body looks round from orbit.
 - Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
 - A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
 - Air under 1 Pa counts as none.
