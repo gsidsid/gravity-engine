@@ -27,6 +27,7 @@ jobs:
           cargo build --locked --release -p gravity-environment --example meet
           cp target/release/examples/meet out/meet-oldfloor
           git checkout crates
+          for v in round level; do python3 tools/meeting/variants.py $v; cargo build --locked --release -p gravity-environment --example meet; cp target/release/examples/meet out/meet-$v; git checkout crates; done
           git worktree add ../base "$BASE"
           mkdir -p ../base/crates/environment/examples
           cp crates/environment/examples/bits.rs ../base/crates/environment/examples/
@@ -39,12 +40,18 @@ jobs:
   why:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [meet, meet-round, meet-level]
+    env:
+      RAIN: "0.2"
     steps:
       - uses: actions/download-artifact@v4
         with: { name: out, path: out }
       - run: |
-          chmod +x out/*
-          export RAIN=0.2
-          for x in "lowmars 71271 10 3879.395" "lowmars 71271 10 24079.166" "mars 71271 10 3879.395" "earth 79190 9 23036.230" "earth 71271 4 40526.002" "earth 71271 4 44664.707" "earth 95028 0 41625.632" "coast 7919 10 48364.426"; do echo "== $x"; out/meet why $x; done
-          for w in lowmars mars titan earth coast; do for k in d di gd; do echo "== $w"; timeout 900 out/meet walk $w $k 12 12 60 5 | tail -1; done; done
+          chmod +x out/*; M=out/${{ matrix.way }}
+          for x in "lowmars 71271 10 3879.395" "lowmars 71271 10 24079.166" "earth 71271 4 40526.002" "coast 23757 5 56793.967" "coast 47514 0 38244.595" "earth 79190 9 23036.230" "earth 95028 0 41625.632"; do echo "== $x"; $M why $x | grep -E "^(vgdi|di|i|d):"; done
+          for w in "lowmars di" "mars di" "earth di" "earth i" "coast di"; do (timeout 2000 $M walk $w 24 12 60 5 > "w-$w.txt") & done; wait
+          for f in w-*; do echo "== $f"; tail -1 "$f"; done
