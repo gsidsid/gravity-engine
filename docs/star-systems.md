@@ -59,7 +59,7 @@ The exception is then listed in `Body::exceptions`. A changed body never changes
 - **Spin.** The time in which tides stop a body, against the age of the star. An orbit with an eccentricity over 0.1 gives three turns in two orbits, as Mercury.
 - **Heat from below.** What is left from the start by mass and age, plus tides. Io comes out active and the Moon dead.
 
-They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 11 of the 13. Triton and Pluto are about 20% off.
+They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 10 of the 13. Io is 12% off, Triton and Pluto about 20%.
 
 ## Scale
 
@@ -69,11 +69,11 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | --- | --- | --- |
 | `bodies` | 1/6.371 | Radii of planets and moons. The Earth gets 1,000 km, the Moon 273 km |
 | `stars` | 1/50 | Radius of the star. With 1/50 the Sun stays wider than Jupiter |
-| `orbits` | 1/100 | Distances from the star |
+| `orbits` | 1/50 | Distances from the star. Equal to `stars`, so the Sun looks as wide as it really does. At 3 g all the way, the closest trip to Mars takes 4 hours |
 | `moons` | 0.75 | Distances of moons and rings, in radii of the planet, are raised to this power |
 
 - A day that is not locked shrinks by the square root of `bodies`: 24 hours become 9.5. The spin then takes the same share off the weight as on the real planet.
-- A year shrinks by `orbits^1.5 / stars`, so an Earth year is 18 days.
+- A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
 ## Limits of this version

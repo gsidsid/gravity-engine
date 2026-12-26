@@ -58,18 +58,19 @@ impl Regime {
     pub fn body(&self, humidity: f64, cloud: f64, storm: f64, storm_top_m: f64) -> Body {
         let base_m = 150. + 3125. * (1. - humidity);
         // A sheet is thin. Towers stand taller the warmer and wetter the air is.
-        let tall = 350. + 900. * cloud + 5200. * self.convection.powi(2) * cloud.sqrt();
+        let own = self.cloud;
+        let tall = 350. + 900. * own + 5200. * self.convection.powi(2) * own.sqrt();
         let deep = 1100. * fade(self.falls_mm_h / 3.);
         let own = base_m + tall + deep;
+        // Groups are small where air rises, and one wide sheet where it lies still.
+        let sheet = (1. - self.convection).powi(2) * fade((self.cloud - 0.3) / 0.6);
+        let cell_m = 1500. + 3500. * self.convection + 34_000. * sheet;
         Body {
             base_m,
             top_m: own + (storm_top_m - own).max(0.) * storm,
             water_kg_m3: (0.06e-3 + 0.3e-3 * cloud + 0.7e-3 * self.convection * cloud)
                 * (1. + 1.4 * storm + 0.5 * fade(self.falls_mm_h / 4.)),
-            cell_m: 1500.
-                + 3500. * self.convection
-                + 34_000. * (1. - self.convection).powi(2) * fade((cloud - 0.3) / 0.6)
-                + 9000. * storm,
+            cell_m: cell_m + (8000. - cell_m) * storm * fade(2. * self.convection),
         }
     }
 }
@@ -316,6 +317,33 @@ mod tests {
             let mean = windy.sum::<f64>() / 200.;
             assert!((3. ..8.).contains(&mean), "{radius_m} {mean}");
         }
+    }
+
+    #[test]
+    fn a_shower_comes_nearer_and_does_not_switch_the_sky() {
+        let p = globe();
+        const MINUTE: i64 = 60_000_000;
+        let mut showers = 0;
+        for lon in [-139.4487, -20., 60.] {
+            let up = place(42.2281, lon);
+            let all: Vec<_> = (0..1440)
+                .map(|k| over(&p, up, 3000., k * 5 * MINUTE))
+                .collect();
+            for w in all.windows(3) {
+                let near = |x: f64, y: f64, most: f64, name: &str| {
+                    assert!((x - y).abs() < most, "{name}: {x} {y}");
+                };
+                near(w[0].cloud, w[2].cloud, 0.5, "cover");
+                near(w[0].cloud_top_m, w[2].cloud_top_m, 2800., "top");
+                near(w[0].cloud_cell_m, w[2].cloud_cell_m, 9000., "cell");
+            }
+            showers += all
+                .windows(2)
+                .filter(|w| w[0].rain_mm_h < 1. && w[1].rain_mm_h >= 1.)
+                .count();
+            assert!(all.iter().all(|w| w.rain_mm_h < 1. || w.cloud > 0.3));
+        }
+        assert!(showers > 3, "{showers}");
     }
 
     #[test]

@@ -6,7 +6,9 @@ import {
   lattice,
   random,
   smooth,
+  sowing,
   sown,
+  parched,
   elevation,
   barren,
   hollow,
@@ -23,14 +25,15 @@ import { reading } from './reading.ts'
 export function nursery(data: LandData, company?: Company) {
   const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
-  const soil = lattice(data.seed + 11041),
+  const seed = sowing(data)
+  const soil = lattice(seed + 11041),
     ground = reading(data),
     footing = reading(data),
     frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const sea = data.sea ?? -Infinity
-  const ice = theme === 'ice',
-    dry = theme === 'dune' || theme === 'badlands'
+  const ice = theme === 'ice' && !data.globe,
+    dry = !data.globe && parched(data, 1)
   const space = 2.75
   const limit = axis[n - 1],
     end = down[n - 1]
@@ -41,7 +44,7 @@ export function nursery(data: LandData, company?: Company) {
       reeds: number[] = []
     for (let j = 4 * row; j < 4 * row + 4; j++)
       for (let i = 4 * col; i < 4 * col + 4; i++) {
-        const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
+        const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ seed)
         const a = (i + rand()) * space,
           b = (j + rand()) * space
         if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
