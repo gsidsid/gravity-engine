@@ -15,6 +15,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
+import { bedTexels, gravelBed, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { Cut } from '../berths/foundations'
@@ -52,6 +53,7 @@ export function createLand(
   ask?: (key: TileKey) => void,
   loose?: (key: RubbleKey) => void,
   dug?: Cut[],
+  small?: (x: number, z: number) => void,
   made = prepare(data),
 ) {
   const { geometry, paint } = made
@@ -194,16 +196,67 @@ export function createLand(
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
   const nowhere = new Vector4(0, 0, maskExtent, 0)
   const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
+  const gravel = RawTexture.CreateRGBATexture(
+    gravelBed(data.seed),
+    bedTexels,
+    bedTexels,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  gravel.name = 'Basin • gravel'
+  gravel.wrapU = gravel.wrapV = Texture.WRAP_ADDRESSMODE
+  gravel.anisotropicFilteringLevel = 4
+  const chips = new Uint8Array(litterTexels * litterTexels * 2)
+  const strewn = new RawTexture(
+    chips,
+    litterTexels,
+    litterTexels,
+    Constants.TEXTUREFORMAT_RG,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  strewn.name = 'Basin • litter of loose rock'
+  strewn.wrapU = strewn.wrapV = Texture.CLAMP_ADDRESSMODE
+  /** Centre, width in metres, and one once stones are there. */
+  const strewnFrame = new Vector4(1e6, 0, litterMetres, 0)
+  const pebbled = RawTexture.CreateRGBATexture(
+    new Uint8Array(4 * mapTexels ** 2),
+    mapTexels,
+    mapTexels,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  pebbled.name = 'Basin • share of gravel'
+  pebbled.wrapU = pebbled.wrapV = Texture.CLAMP_ADDRESSMODE
+  /** Centre, width in metres, and one once the map is there. */
+  const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
   const charted = lawned(scene, data.theme)
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', ...(charted ? ['chartAt'] : [])]
+    const uniforms = [
+      ...common.uniforms,
+      'extent',
+      'aperture',
+      'focus',
+      'strewnFrame',
+      'pebbledFrame',
+      'smallest',
+      ...(charted ? ['chartAt'] : []),
+    ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
       scene,
-      rays ? ground(groundSource) : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
+      rays
+        ? ground(groundSource)
+        : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
       {
         ...common,
         defines: [
@@ -221,6 +274,9 @@ export function createLand(
           ...(charted ? ['chart'] : []),
           'cover',
           'shadows',
+          'gravel',
+          'strewn',
+          'pebbled',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -237,6 +293,14 @@ export function createLand(
     slopes.backFaceCulling = false
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
+    slopes
+      .setTexture('gravel', gravel)
+      .setTexture('strewn', strewn)
+      .setVector4('strewnFrame', strewnFrame)
+    slopes
+      .setTexture('pebbled', pebbled)
+      .setVector4('pebbledFrame', pebbledFrame)
+      .setFloat('smallest', 0.015)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
@@ -338,7 +402,8 @@ export function createLand(
     for (const material of [slopes, contact]) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
-      if (growth.turf) material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
+      if (growth.turf)
+        material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
     for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
@@ -346,8 +411,49 @@ export function createLand(
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
   }
+  let asked = '',
+    waiting = false
+  /** Ask for the gravel around the camera, again after every 48 m. */
+  function pebble(eye: Vector3) {
+    if (boulders) for (const m of [slopes, contact]) m.setFloat('smallest', boulders.smallest)
+    const step = 16 * mapMetres
+    const x = Math.round(eye.x / step) * 16,
+      z = Math.round(eye.z / step) * 16
+    // From high up the ground's own colour is all there is to see.
+    const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300
+    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > 6400)
+      return
+    asked = x + ' ' + z
+    waiting = true
+    small(x, z)
+  }
+  function receiveGravel(x: number, z: number, pixels: Uint8Array) {
+    waiting = false
+    pebbled.update(pixels)
+    pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
+  }
+  let litterOf = -1
+  /** Redraw the litter when the camera has moved on or other stones show. */
+  function litter(eye: Vector3) {
+    if (!boulders || boulders.stats.waiting) return
+    const moved = Math.max(Math.abs(eye.x - strewnFrame.x), Math.abs(eye.z - strewnFrame.y))
+    if (moved < 12 && litterOf === boulders.change) return
+    litterOf = boulders.change
+    strewnFrame.set(8 * Math.round(eye.x / 8), 8 * Math.round(eye.z / 8), litterMetres, 1)
+    strew(
+      chips,
+      boulders.around(strewnFrame.x, strewnFrame.y, litterMetres / 2),
+      strewnFrame.x,
+      strewnFrame.y,
+    )
+    strewn.update(chips)
+  }
   const last = new Vector3()
-  if (import.meta.env.DEV) Object.assign(globalThis, { __tiles: () => tiles?.stats, __ground: (x: number, z: number) => tiles?.height(x, z) })
+  if (import.meta.env.DEV) Object.assign(globalThis, {
+      __tiles: () => tiles?.stats,
+      __ground: (x: number, z: number) => tiles?.height(x, z),
+      __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w },
+    })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
@@ -385,6 +491,8 @@ export function createLand(
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       tiles?.update(eye, velocity)
       boulders?.update(eye, pixel)
+      litter(eye)
+      pebble(eye)
     },
     receive(key: TileKey, tile: TileData) {
       const height = tiles?.receive(key, tile)
@@ -393,12 +501,15 @@ export function createLand(
     },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    receiveGravel,
     get rubbleDone() {
       return boulders?.complete
     },
     get rubble() {
       return boulders?.stats
     },
+    /** Heights of the drawn tiles, for whatever meets the ground. */
+    heights: ledger?.texture,
     get tiles() {
       return tiles?.stats
     },
@@ -413,6 +524,9 @@ export function createLand(
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
+      gravel.dispose()
+      strewn.dispose()
+      pebbled.dispose()
       growth?.dispose()
       ledger?.texture.dispose()
       open.dispose()

@@ -117,6 +117,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
+   if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
      if(coming){coming.heights=reply.heights;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
@@ -156,7 +157,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      else send({world,kind:'tile',tile,to})
    }
    return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
-     digs(d)?foundations(portTheme(theme)):undefined,work)
+     digs(d)?foundations(portTheme(theme)):undefined,(x,z)=>send({world,kind:'gravel',x,z,to}),work)
  }
  function raise(d:Region,made?:Groundwork){
    if(world.theme!=='ocean'){
@@ -175,6 +176,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean=createOcean(scene,trialSea()??liquid[world.theme])
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea)
+   if(land?.heights)ocean.setGround(land.heights)
  }
  let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
  const ahead=new Vector3()
@@ -253,6 +255,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(digs(data))(excavate=excavation(land.root,portTheme(world.theme)))()
      if(wings)wings.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
+     if(land.heights)ocean?.setGround(land.heights)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
      land.unveil();old.dispose()

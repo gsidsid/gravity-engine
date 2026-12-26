@@ -19,9 +19,9 @@ export type Spot=readonly [number,number]
 /** `to` comes back with a tile, and tells which of two grounds asked for it. */
 export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan:Float64Array}|{kind:'paint'}|{kind:'ground',data:Region,at?:Spot}|
- {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'rubble',tile:RubbleKey,to?:number}
+ {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry']}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.

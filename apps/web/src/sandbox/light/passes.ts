@@ -477,7 +477,14 @@ void main(){
     light+=embers(skinHeat(lp,ln,grain)*(1.+.05*(1.-ao)))*(kind==2?.35:1.-.3*metal);
   }
   float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
-  light+=m.rgb*min(lobe(f0,rough,nv),max(f0,vec3(edge)))*mix(1.,occluded,.8)*(kind==3?.45:1.);
+  vec3 mirrored=min(lobe(f0,rough,nv),max(f0,vec3(edge)));
+  if(kind==5){
+    // Waves show the eye the faces that lean towards it, so a rough sea stays a
+    // better mirror at a glancing view than a rough plate (Bruneton 2010).
+    float slope=.7071*rough*rough;
+    mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
+  }
+  light+=m.rgb*mirrored*mix(1.,occluded,.8)*(kind==3?.45:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
