@@ -228,16 +228,19 @@ impl Planet {
             * calm
             * (1. - 0.75 * warm)
             * (1. - fade(falls_mm_h / 1.5));
+        // What people decided for this place comes last.
+        let own = self.places.weather_at(body);
         Ok(Regime {
             kelvin: kelvin - 3.5 * low * rain.scale(),
             wind_m_s,
             humidity,
             low,
-            cloud,
+            cloud: (cloud * own.cloud("low")).min(1.),
             convection,
-            cirrus,
-            falls_mm_h,
-            fog,
+            cirrus: (cirrus * own.cloud("veil")).min(1.),
+            // Without cloud there is no rain, and more cloud alone brings none.
+            falls_mm_h: falls_mm_h * own.cloud("low").min(1.),
+            fog: (fog * own.fog).min(1.),
             track,
             warm,
         })
@@ -272,6 +275,10 @@ impl Planet {
         ];
         let kinds = self.spec.weather.iter().flat_map(|w| &w.kinds);
         let mut all: Vec<_> = kinds.map(|k| k.chance(&causes)).collect();
+        let own = self.places.weather_at(origin);
+        for c in &mut all {
+            c.odds *= own.storm(c.kind.name());
+        }
         // There is room for one storm at a time.
         let sum: f64 = all.iter().map(|c| c.odds).sum();
         for c in &mut all {
