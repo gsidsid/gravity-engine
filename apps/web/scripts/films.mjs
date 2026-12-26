@@ -46,10 +46,10 @@ const server = await createServer({
       name: 'film-start',
       enforce: 'pre',
       transform(code, id) {
-        const head = 'export function approachFor(mission:string){'
+        const head = /export function approachFor\([^)]*\)\s*\{/
         if (!group.start || !/simulation\/worlds\.ts/.test(id)) return
-        if (!code.includes(head)) throw Error('The start of the flight found no place')
-        return code.replace(head, head + `return ${JSON.stringify(group.start)} as never;`)
+        if (!head.test(code)) throw Error('The start of the flight found no place')
+        return code.replace(head, (found) => found + `return ${JSON.stringify(group.start)} as never;`)
       },
     },
     { name: 'film-weather', enforce: 'post', transform: (code, id) => (/flight\.worker\.ts/.test(id) ? code + staging : undefined) },
