@@ -185,7 +185,7 @@ async function crew(flight) {
 function probe() {
   const L = window.__light, gl = document.querySelector('#space').getContext('webgl2')
   const buf = new Uint16Array(4e6 * 4), out = []
-  let n = 0
+  let n = 0, notes = 0
   const real = (h) => { const e = (h >> 10) & 31, f = h & 1023, s = h >> 15 ? -1 : 1; return e === 31 ? (f ? 'nan' : s < 0 ? '-inf' : 'inf') : +(s * (e ? 2 ** (e - 15) * (1 + f / 1024) : (2 ** -14 * f) / 1024)).toPrecision(4) }
   const peek = (target, k, x, y, bytes) => {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target._framebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT0 + k)
@@ -194,6 +194,24 @@ function probe() {
   }
   __scene.onAfterRenderObservable.add(() => {
     n++
+    const T = L.targets.paths, W = T.width, H = T.height
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T._framebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT0 + 2); gl.readPixels(0, 0, W, H, gl.RGBA, gl.HALF_FLOAT, buf)
+    for (let i = 0, told = 0; i < W * H && told < 4 && notes < 40; i++) {
+      const g = real(buf[i * 4])
+      if (!(g > 50)) continue
+      told++; notes++
+      const x = i % W, y = Math.floor(i / W), G = peek(T, 2, x, y), M = peek(T, 1, x, y), B = peek(T, 0, x, y)
+      const say = { x, y, guide: G, mirror: M, bounce: B }
+      if (G[0] >= 100) {
+        const web = L.web, tri = (G[0] - 100) * 2000 + G[1], solid = G[3] * 2000 + M[0], at = (k) => [...web.data.subarray(k * 4, k * 4 + 4)]
+        say.tri = tri; say.solid = solid
+        say.rows = [0, 1, 2].map((k) => at(tri + k)); say.info = at(solid + 3); say.matrix = [0, 1, 2].map((k) => at(solid + k))
+        say.mover = [...web.movers].find((p) => p.shape === say.info[1])?.mesh?.name
+        say.root = web.shapes[say.info[1]]?.root; say.size = web.shapes[say.info[1]]?.triangles.length
+        say.shapes = web.shapes.length
+      }
+      console.log('probe note ' + n + ' ' + JSON.stringify(say))
+    }
     const t = L.targets, was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), line = {}
     let spot
     for (const [name, target, count] of [['traced', t.paths, 3], ['past0', t.past[0], 3], ['past1', t.past[1], 3], ['wave0', t.wave[0], 2], ['wave1', t.wave[1], 2], ['lit', t.lit, 1]]) {

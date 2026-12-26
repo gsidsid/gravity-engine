@@ -61,11 +61,17 @@ vec3 skyward(vec3 d,float level){
   return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
 }
 mat3 turn;
+vec4 noteA=vec4(0.),noteB=vec4(0.);
 vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
   Hit h=castRay(o,d*turn_(),reach);
   travelled=h.solid<0?reach:h.t;
   // A short ray that ends under a roof has not found the sky.
-  if(h.solid<0)return skyward(d,level)*gain*(near?mix(.3,1.,open(o+(d*turn_())*reach)):1.);
+  if(h.solid<0){
+    float roofed=near?open(o+(d*turn_())*reach):2.;
+    vec3 s=skyward(d,level);
+    if(roofed<0.||any(lessThan(s,vec3(0.)))){noteA=vec4(-7.,roofed,s.x,s.y);noteB=vec4(d,level);}
+    return s*gain*(near?mix(.3,1.,roofed):1.);
+  }
   Matter m=matterAt(h,d*turn_());
   vec3 n=turn*m.normal;
   vec3 at=o+(d*turn_())*h.t+m.normal*(.01+.0004*h.t);
@@ -83,7 +89,9 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
     float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
-  return outgoing+m.glow*kindled;
+  vec3 whole=outgoing+m.glow*kindled;
+  if(!all(greaterThanEqual(whole,vec3(0.)))){noteA=vec4(floor(float(h.tri)/2000.),mod(float(h.tri),2000.),floor(float(h.solid)/2000.),mod(float(h.solid),2000.));noteB=vec4(lit,facing,dot(d,n),m.metal*10.+m.rough);}
+  return whole;
 }
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
@@ -171,6 +179,8 @@ void main(){
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
+  // Test only: the first pixels tell what sent light below zero.
+  if(noteA!=vec4(0.)){guide.xy=vec2(100.+noteA.x,noteA.y);guide.w=noteA.z;mirror=vec4(noteA.w,noteB.xyz);bounce=vec4(light,noteB.w);}
 }`.replaceAll('turn_()', 'turn')
 
 /** Blend this frame's paths into those of the same surface last frame. */
