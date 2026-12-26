@@ -283,7 +283,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     bool spread=g.z>0.&&h>.62;
     // One stride back must stay short enough to be walked again in small steps.
     float back=walk*1.5;
-    if(spread)walk*=2.;
+    // Its thin edge keeps short strides, or it frays into rows of dots.
+    if(spread&&trans<.75)walk*=2.;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
