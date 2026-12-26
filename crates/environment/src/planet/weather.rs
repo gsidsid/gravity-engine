@@ -132,6 +132,16 @@ impl Planet {
     /// Sample air and local observations at one epoch. Positions and returned
     /// air velocities use inertial axes relative to the planet centre.
     pub fn observe(&self, p: Vec3, t: i64) -> Result<(Air, Weather), String> {
+        self.observe_over(p, t, None)
+    }
+
+    /// The same where the height of the ground is known already.
+    pub(super) fn observe_over(
+        &self,
+        p: Vec3,
+        t: i64,
+        ground_m: Option<f64>,
+    ) -> Result<(Air, Weather), String> {
         let d = &self.spec;
         let radial = p.norm();
         if !(d.radius_m * 0.5..=1e14).contains(&radial) {
@@ -287,8 +297,12 @@ impl Planet {
             let body = rotate(at.up, -epoch * d.spin_rad_s);
             // Friction slows the wind within 400 m of the actual ground.
             let above = if height < d.relief_m + LAYER_M {
-                let ground = self.kept.lend(|memo| self.sample(body, FINE_M, memo));
-                (radial - d.radius_m - ground.height_m).max(0.)
+                let ground_m = ground_m.unwrap_or_else(|| {
+                    self.kept
+                        .lend(|memo| self.sample(body, FINE_M, memo))
+                        .height_m
+                });
+                (radial - d.radius_m - ground_m).max(0.)
             } else {
                 height
             };

@@ -9,6 +9,7 @@ pub mod bedrock;
 pub mod dust;
 mod ecology;
 mod globe;
+mod known;
 mod landform;
 pub mod mesh;
 mod patch;
@@ -23,6 +24,7 @@ mod weather;
 use crate::{column::Column, medium::Medium};
 pub use ecology::Cover;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
+use known::Known;
 pub use landform::{
     Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
     Volcanoes,
@@ -224,8 +226,10 @@ pub struct Planet {
     charts: Vec<Chart>,
     kept: Kept,
     /// Dusty ground by region, for the weather.
-    loose: dust::Loose,
-    births: storm::Births,
+    loose: Known<[i64; 3], [f64; 2]>,
+    /// Biomes, or the odds that a climate gives, where storms were born.
+    births: Known<[u64; 3], Biome>,
+    odds: Known<[u64; 3], Option<storm::Odds>>,
     roads: Option<Roadway>,
 }
 
@@ -341,8 +345,9 @@ impl Definition {
             spec: self,
             charts,
             kept: Kept::default(),
-            loose: dust::Loose::default(),
-            births: storm::Births::default(),
+            loose: Known::default(),
+            births: Known::default(),
+            odds: Known::default(),
             roads,
         })
     }

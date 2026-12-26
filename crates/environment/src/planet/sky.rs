@@ -130,7 +130,7 @@ impl Planet {
         let drive = 0.9 * moist + 0.62 * low * fade(moist / 0.25) + 0.16 * patch;
         let cloud = fade((drive + 0.12) / 1.02);
         let falls_mm_h =
-            5. * fade((drive - 0.72) / 0.6) * (1. - 0.5 * convection) * fade(moist / 0.3);
+            2.2 * fade((drive - 0.76) / 0.6) * (1. - 0.5 * convection) * fade(moist / 0.3);
         // High ice comes ahead of a low, and at times over a desert as well.
         let veil = noise(
             &self.weather,
@@ -149,8 +149,10 @@ impl Planet {
             zone.wind_m_s[0] + k * (round * north + 0.4 * east),
             zone.wind_m_s[1] + k * (0.4 * north - round * east),
         ];
-        let calm = 1. - fade((wind_m_s[0].hypot(wind_m_s[1]) - 2.5) / 6.);
-        let fog = fade((humidity - 0.76 + 0.12 * patch) / 0.2)
+        // Still wet air cools at the ground until it gives up its water, here
+        // more than there. Over warm land that hardly happens.
+        let calm = 1. - fade((wind_m_s[0].hypot(wind_m_s[1]) - 4.) / 9.);
+        let fog = fade((0.75 * damp + 0.25 * calm - 0.66 + 0.7 * patch) / 0.22)
             * calm
             * (1. - 0.75 * warm)
             * (1. - fade(falls_mm_h / 1.5));
@@ -173,7 +175,12 @@ impl Planet {
         let rain = self.spec.medium().condensate.unwrap_or(Substance::WATER);
         let zone = self.climate_at(origin)?;
         let r = self.regime(origin, &zone, born)?;
-        let [sand, clay] = self.loose_at(origin)?;
+        // Only dry land needs a look at its ground.
+        let [sand, clay] = if zone.moist < 0.45 {
+            self.loose_on(origin)
+        } else {
+            [0.; 2]
+        };
         let above = (r.kelvin - rain.melt_k) / rain.scale();
         let moist = fade((zone.moist - 0.08) / 0.4);
         let lift = 0.55 + 0.45 * r.low;
@@ -189,11 +196,11 @@ impl Planet {
         Ok([
             row(
                 Kind::Thunder,
-                0.24 * warm * moist * lift,
+                0.16 * warm * moist * lift,
                 0.25,
                 0.7 + 0.3 * warm,
             ),
-            row(cold, 0.42 * moist * lift, 0.1, 0.65 + 0.35 * moist),
+            row(cold, 0.3 * moist * lift, 0.1, 0.5 + 0.3 * moist),
             row(
                 Kind::Dust,
                 0.3 * (sand + 0.7 * clay).min(1.) * (0.4 + 0.6 * gusty) * fade((above + 5.) / 15.),
@@ -202,5 +209,125 @@ impl Planet {
             ),
             row(Kind::Gale, 0.03 + 0.16 * gusty, 0.1, 0.6 + 0.4 * gusty),
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        column::Layer,
+        planet::{Column, Weather, terra},
+    };
+
+    fn globe() -> Planet {
+        let layer = |height_m, density_kg_m3| Layer {
+            height_m,
+            density_kg_m3,
+            temperature_k: 288.,
+            sound_m_s: 340.,
+            wind_m_s: Vec3::zeros(),
+        };
+        let air = Column {
+            layers: vec![layer(0., 1.22), layer(120_000., 0.)],
+        };
+        terra(2026, air).unwrap().build().unwrap()
+    }
+    fn place(lat: f64, lon: f64) -> Vec3 {
+        let ((s, c), (y, x)) = (lat.to_radians().sin_cos(), lon.to_radians().sin_cos());
+        Vec3::new(c * x, c * y, s)
+    }
+    /// Weather above a place that turns with the planet.
+    fn over(p: &Planet, up: Vec3, height: f64, t: i64) -> Weather {
+        let turned = rotate(up, t as f64 * 1e-6 * p.spec.spin_rad_s);
+        p.observe(turned * (p.spec.radius_m + height), t).unwrap().1
+    }
+    const DAY: i64 = 86_400_000_000;
+
+    #[test]
+    fn the_climate_makes_the_weather_of_a_place() {
+        let p = globe();
+        let mean = |up: Vec3, of: fn(&Regime) -> f64| {
+            let zone = p.climate_at(up).unwrap();
+            let all = (0..60).map(|k| of(&p.regime(up, &zone, k * 6 * DAY).unwrap()));
+            all.sum::<f64>() / 60.
+        };
+        let (sand_sea, meadow) = (place(-23.188, 52.9814), place(42.2281, -139.4487));
+        assert!(mean(sand_sea, |r| r.cloud) < 0.25 && mean(meadow, |r| r.cloud) > 0.4);
+        assert!(mean(sand_sea, |r| r.falls_mm_h) < 0.01 && mean(sand_sea, |r| r.fog) < 0.02);
+        assert!(mean(sand_sea, |r| r.convection) > mean(meadow, |r| r.convection));
+        let kinds = |up: Vec3, kind: Kind| {
+            (0..40)
+                .map(|k| p.chances(up, k * 9 * DAY).unwrap())
+                .flat_map(|all| all.into_iter().filter(|c| c.kind == kind).map(|c| c.odds))
+                .sum::<f64>()
+                / 40.
+        };
+        assert!(kinds(sand_sea, Kind::Dust) > 0.05 && kinds(meadow, Kind::Dust) < 1e-6);
+        assert!(kinds(meadow, Kind::Rain) > 3. * kinds(sand_sea, Kind::Rain));
+        let cold = (0..200)
+            .map(|i| place(70., f64::from(i)))
+            .find(|&up| p.climate_at(up).unwrap().moist > 0.3)
+            .unwrap();
+        assert!(kinds(cold, Kind::Snow) > 0.03 && kinds(sand_sea, Kind::Snow) == 0.);
+        for i in 0..400 {
+            let z = 1. - (2. * f64::from(i) + 1.) / 400.;
+            let (s, c) = (f64::from(i) * 2.399963).sin_cos();
+            let r = (1. - z * z).sqrt();
+            let odds = p
+                .chances(Vec3::new(r * c, r * s, z), i64::from(i) * DAY)
+                .unwrap();
+            assert!(odds.iter().map(|c| c.odds).sum::<f64>() < 0.95);
+            assert!(
+                odds.iter()
+                    .all(|c| c.odds >= 0. && c.severity[0] <= c.severity[1])
+            );
+        }
+    }
+
+    #[test]
+    fn summer_changes_sides_after_half_a_year() {
+        let p = globe();
+        let kelvin = |lat: f64, day: i64| {
+            let up = place(lat, 30.);
+            let zone = p.climate_at(up).unwrap();
+            p.regime(up, &zone, day * DAY).unwrap().kelvin
+        };
+        assert!(kelvin(55., 0) > kelvin(55., 183) + 12.);
+        assert!(kelvin(-55., 0) < kelvin(-55., 183) - 12.);
+        assert!((kelvin(1., 0) - kelvin(1., 183)).abs() < 6.);
+    }
+
+    #[test]
+    fn weather_has_no_step_from_one_climate_to_the_next() {
+        let p = globe();
+        // From the pole over every belt to the other pole, 500 m at a time in
+        // stretches, at a height that is above all land.
+        for stretch in 0..18 {
+            let lat = |i: i32| 85. - 10. * f64::from(stretch) - 0.0045 * f64::from(i);
+            let all: Vec<_> = (0..60)
+                .map(|i| over(&p, place(lat(i), 70.), 4500., 7 * DAY))
+                .collect();
+            for (i, w) in all.windows(2).enumerate() {
+                let (a, b) = (&w[0], &w[1]);
+                let near = |x: f64, y: f64, most: f64, name: &str| {
+                    assert!((x - y).abs() < most, "{name} {stretch} {i}: {x} {y}");
+                };
+                near(a.cloud, b.cloud, 0.12, "cloud");
+                near(a.cloud_base_m, b.cloud_base_m, 90., "base");
+                near(a.cloud_top_m, b.cloud_top_m, 700., "top");
+                near(a.cloud_kg_m3 * 1e3, b.cloud_kg_m3 * 1e3, 0.2, "water");
+                near(a.convection, b.convection, 0.03, "convection");
+                near(a.cirrus, b.cirrus, 0.05, "cirrus");
+                near(a.temperature_k, b.temperature_k, 1.5, "warmth");
+                near(a.fog, b.fog, 0.1, "fog");
+            }
+        }
+        // The date turns smoothly as well, and the same instant is the same.
+        let up = place(48., 10.);
+        let now = over(&p, up, 4500., 100 * DAY);
+        let then = over(&p, up, 4500., 100 * DAY + 1_000_000);
+        assert!((now.cloud - then.cloud).abs() < 0.01);
+        assert_eq!(now, over(&globe(), up, 4500., 100 * DAY));
     }
 }
