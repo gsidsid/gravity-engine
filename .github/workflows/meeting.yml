@@ -36,6 +36,14 @@ jobs:
       - run: cargo clippy --locked -p gravity-environment --lib --tests
       - uses: actions/upload-artifact@v4
         with: { name: out, path: out }
+  why:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: out, path: out }
+      - run: chmod +x out/*; out/meet why coast 23757 5 56793.967
   look:
     needs: build
     runs-on: ubuntu-24.04
@@ -43,28 +51,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        world: [coast, titan, tiny, airless, pluto, moon]
+        world: [coast, earth, titan, tiny, moon, mars, lowmars]
+        rain: ["0.7", "0.2"]
+    env:
+      RAIN: ${{ matrix.rain }}
     steps:
       - uses: actions/download-artifact@v4
         with: { name: out, path: out }
       - run: |
           chmod +x out/*; M=out/meet; W=${{ matrix.world }}
-          (timeout 2400 $M stats $W 6000 > stats.txt 2>&1; echo "exit $?" >> stats.txt) &
-          (for x in "3 6 60 10" "4 4 60 10 V"; do timeout 1500 $M walk $W vgdi $x; echo "exit $?"; done > walk.txt 2>&1) &
-          (timeout 1500 $M flank $W 6; echo "before the fix"; timeout 1500 out/meet-oldfloor flank $W 6) > flank.txt 2>&1 &
-          wait; cat stats.txt walk.txt flank.txt
-  faults:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        names:
-          - "'none' 'ice at sea' 'airless first' 'sand under plants'"
-          - "'no dune biome' 'valley floor on lava' 'blocks from the slope of lava'"
-          - "'moraines from the slope of the rock' 'dunes in glacier valleys' 'dunes on fine land'"
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - run: rustup toolchain install 1.90.0 --profile minimal
-      - run: python3 tools/meeting/faults.py ${{ matrix.names }}
+          (timeout 2400 $M stats $W 12000 > stats.txt 2>&1) &
+          timeout 3000 $M walk $W vgdi 12 12 60 5 > walk.txt 2>&1 &
+          timeout 3000 $M walk $W vgdi 9 6 60 5 V > near.txt 2>&1 &
+          timeout 3000 $M walk $W i 12 12 60 5 > craters.txt 2>&1 &
+          wait; tail -n +2 stats.txt; tail -n 1 walk.txt; tail -n 1 near.txt; tail -n 1 craters.txt

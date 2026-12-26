@@ -32,7 +32,7 @@ impl W {
         let knot = |height_m, density_kg_m3| Layer { height_m, density_kg_m3, temperature_k: 270., sound_m_s: 330., wind_m_s: Vec3::zeros() };
         let air = if self.n.air_kg_m3 == 0. { vec![] } else { vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)] };
         Definition { version: VERSION, radius_m: self.n.radius_m, spin_rad_s: 0., relief_m: self.relief, range_m: self.range, sea_fraction: self.sea, seed,
-            climate: Climate { seed: 5, equator_k: 296., pole_k: 285., lapse_k_per_km: 0., humidity: 0.7, wind_east_m_s: 6., wind_north_m_s: 3., gust_m_s: 5., cell_m: 4500., mixing_height_m: 9000. },
+            climate: Climate { seed: 5, equator_k: 296., pole_k: 285., lapse_k_per_km: 0., humidity: std::env::var("RAIN").map_or(0.7, |t| t.parse().unwrap()), wind_east_m_s: 6., wind_north_m_s: 3., gust_m_s: 5., cell_m: 4500., mixing_height_m: 9000. },
             air: Column { layers: air }, grades: vec![], landform: Some(shape), weather: None }.build().unwrap()
     }
 }
@@ -100,6 +100,25 @@ fn main() {
             let q = |k: usize| slopes[(slopes.len() - 1) * k / 10000];
             worst.sort_by(|a, b| b.0.total_cmp(&a.0));
             println!("parts {} intervals {} slopes 50% {:.2} 99% {:.2} 99.9% {:.2} 99.99% {:.2} max {:.2}; steps {} worst {:?}", a[2], slopes.len(), q(5000), q(9900), q(9990), q(9999), q(10000), worst.len(), &worst[..worst.len().min(6)]);
+        }
+        // why NAME SEED LINE X: which parts make the step near X, on a line anywhere.
+        "why" => {
+            let (seed, line, x0) = (a[2].parse::<u32>().unwrap(), a[3].parse::<u32>().unwrap(), a[4].parse::<f64>().unwrap());
+            let up = spot(line * 37 + 11, 997);
+            let east = up.cross(&Vec3::new(0.1, 0.2, 1.)).normalize();
+            for keep in ["vgdi", "gdi", "vdi", "vgi", "vgd", "vi", "gi", "di", "i", "vg", "g", "v", "-"] {
+                let p = w.build(seed, only(full, keep));
+                let mut memo = Memo::default();
+                let mut at = |x: f64| { let t = x / w.n.radius_m; p.view(up * t.cos() + east * t.sin(), 8., &mut memo).unwrap() };
+                let mut most = (0., 0.);
+                for i in -2000..2000 {
+                    let x = x0 + f64::from(i) * 0.001;
+                    let gap = (at(x + 0.001).height_m - at(x).height_m).abs();
+                    if gap > most.0 { most = (gap, x) }
+                }
+                println!("{keep}: greatest rise within a millimetre {:.4} m at {:.3}", most.0, most.1);
+                if keep == "vgdi" { println!("{:?}\n{:?}", at(most.1), at(most.1 + 0.001)); }
+            }
         }
         // flank NAME SEEDS: what glaciers do to the ground where lava lies on it.
         "flank" => {
