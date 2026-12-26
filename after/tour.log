@@ -1,0 +1,18 @@
+spaceport ready after 64.7 s
+show-survey median 94.4 ms, best 84.8 ms, load 25
+forest ready after 15.0 s
+forest has no light map
+show-forest median 78.1 ms, best 74.9 ms, load 27
+show-forest-floor median 103.9 ms, best 92.7 ms, load 26
+snowport ready after 56.1 s
+show-snow-hall median 105.0 ms, best 90.5 ms, load 33
+alpine ready after 14.9 s
+alpine has no light map
+mountain-snow median 87.6 ms, best 77.1 ms, load 31
+marsh&at=-15.717,-155.628 ready after 15.0 s
+marsh&at=-15.717,-155.628 has no light map
+marsh-at median 127.2 ms, best 117.9 ms, load 47
+marsh-over median 85.9 ms, best 76.0 ms, load 43
+dune ready after 13.7 s
+dune has no light map
+shade-dune median 61.3 ms, best 52.4 ms, load 29
