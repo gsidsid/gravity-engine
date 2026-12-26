@@ -268,7 +268,7 @@ export function createLand(
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
-  const charted = lawned(scene, data.theme)
+  const charted = lawned(scene, geometry.climate, data.theme)
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
@@ -550,6 +550,10 @@ export function createLand(
     },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    /** Records of the plants that stand here, once they are planted. */
+    get plants() {
+      return growth?.patches ?? []
+    },
     receiveGravel,
     get rubbleDone() {
       return boulders?.complete
