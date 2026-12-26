@@ -50,18 +50,19 @@ function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,no
 // can raise or lower the land under it. Such a save shows another height for
 // the ground than the world has now. Stand a landed ship on the closest ground
 // that holds it, and lift a flying one clear of the hills. All other saves,
-// and everything but position and velocity, stay as they are.
-function settle(setup:Setup,craft:State,pose:Pose,air?:Air):State{
+// and everything but position and velocity, stay as they are. A ship on its
+// gear stands that much higher.
+function settle(setup:Setup,craft:State,pose:Pose,air?:Air,kit?:Propulsion):State{
  if(!worldFor(setup)||!air?.environment||air.ground_m===undefined||mag(craft.position_m)-RADIUS>boundary)return craft
  const nose=body(pose).nose,start=unit(craft.position_m)
  const ground=(up:Triple)=>atmosphere(setup,{...craft,position_m:scale(up,RADIUS+4900)},nose,0,0).ground_m??0
- const height=ground(start)
+ const height=ground(start),gear=air.support_m??0
  if(Math.abs(height-air.ground_m)<.01)return craft
  const place=(up:Triple,altitude:number):State=>({...craft,position_m:scale(up,RADIUS+altitude),
    velocity_m_s:cross([0,0,spin],scale(up,RADIUS+altitude))})
  if(!air.landed&&!air.crashed){
    const before=mag(craft.position_m)-RADIUS
-   const altitude=Math.max(before,height+Math.min(300,before-air.ground_m))
+   const altitude=Math.max(before,height+Math.max(gear+.05,Math.min(300,before-air.ground_m)))
    if(altitude===before)return craft
    return {...craft,position_m:scale(start,RADIUS+altitude)}
  }
@@ -70,12 +71,12 @@ function settle(setup:Setup,craft:State,pose:Pose,air?:Air):State{
    for(let ring=0;ring<=60;ring++)for(let k=0;k<(ring?8:1);k++){
      const angle=(k+ring%2/2)*Math.PI/4,r=ring*16
      const up=unit(add(scale(start,RADIUS),add(scale(east,r*Math.cos(angle)),scale(north,r*Math.sin(angle)))))
-     const stand=place(up,ground(up))
-     const reading=atmosphere(setup,stand,nose,0,0)
+     const stand=place(up,ground(up)+gear)
+     const reading=atmosphere(setup,stand,nose,0,0,undefined,undefined,kit)
      if(reading.landed&&!!reading.environment?.water===air.environment.water)return stand
    }
  }
- return place(start,height)
+ return place(start,height+gear)
 }
 // Heat, ice, snow and water on the outside, at most ten times a second of
 // flight. The state steps by simulated time, so a replay gives the same frames.
@@ -129,7 +130,7 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
 }
-function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin):Tick{
+function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
@@ -139,7 +140,7 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -183,8 +184,11 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const at=spec.at??now+spec.delay
  const delay=Math.max(0,at-now)
  if(!Number.isFinite(at)||!Number.isFinite(delay)||!Number.isFinite(spec.delay)||spec.delay<0||delay>43200||!(throttle>=.01&&throttle<=1)||!(mag(dv)<=12000))throw Error('Outside maneuver limits')
- const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose)
- if(spec.path)return flyPreview(t,spec,revision,pilot)
+ // The forecast never renders or returns exterior finish. Skip the
+ // independent frost / wetness simulation, keeping every force, actuator,
+ // thermal damage and contact step identical to the live pilot.
+ const advance:Step=(from,dt,power,nose)=>pilot(from,{kind:'pilot',dt,axes:zero,assist:spec.assist??true,throttle:power,samples:false},nose,true)
+ if(spec.path)return flyPreview(t,spec,revision,(from,command)=>pilot(from,command,undefined,true))
  if(spec.scope==='local')return neighborhood(t,spec,revision,advance)
  const {setup,craft}=t
  const {flight:f,entered}=coast(setup,craft,delay)
@@ -255,7 +259,7 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
  return reading
 }
 
-function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
+function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -394,7 +398,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin)
+ const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview)
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -440,7 +444,7 @@ function apply(q:Request):Reply {
    const {pod,fuel,mission,shield,station,complete,air}=q.save
    const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...shield!==undefined?{shield}:{}}
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
-   const craft=settle(setup,q.save.craft,pose,air)
+   const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)
    // A checkpoint can include a stale reading from before a skip to space.
    // Re-evaluate the sensors without advancing either clock or debiting fuel.

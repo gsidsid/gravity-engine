@@ -19,10 +19,15 @@ export function shapeApproach(
   if (point.land && (reach > 8 || drift > 6)) {
     // Brake over the selected site first. A single diagonal cubic can
     // enter a slope well short of the target even on a gentle approach.
-    const height = clamp(6 + reach * 0.075, 6, 36)
+    // Separate a fast, wings-level deceleration from the steep vertical
+    // descent. Diving during the stop can consume the entire lift budget
+    // and leave no vane authority for braking.
+    const height = Math.max(clamp(6 + reach * 0.075, 6, 36),
+      drift > 35 ? from.p[1] - end.p[1] - Math.min(90, reach / drift * 3) : 0)
+    const sink = Math.min(Math.sqrt(height), 6)
     const overhead: Vertex = {
       p: [end.p[0], end.p[1] + height, end.p[2]],
-      v: [0, -Math.sqrt(height), 0],
+      v: [0, -sink, 0],
       time: 0,
     }
     const distance = mag(sub(overhead.p, from.p))
@@ -31,7 +36,8 @@ export function shapeApproach(
     const brake = drift > 35 ? 2 * reach / drift : Math.sqrt(6 * reach / 2.65)
     overhead.time = from.time + Math.max(2, traverse, brake, gear)
     end.via = [overhead]
-    end.time = overhead.time + 2 * height / -overhead.v[1]
+    end.time = overhead.time + Math.min(2 * height / sink,
+      Math.max(Math.sqrt(6 * height / 2.25), 1.5 * height / 26))
   } else if (point.land) {
     // Allow a below-hover recovery to wait out real mechanical travel.
     end.time = Math.max(end.time, from.time + gear + 1)

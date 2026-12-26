@@ -23,9 +23,6 @@
   .waypoint-range {padding-left:6px}
   .waypoint[data-mode=orbit] .waypoint-name {display:none}
 }
-@media(max-width:54em) {
-  .map .waypoint[data-mode=orbit] {top:calc(var(--cap) + 44px);bottom:auto}
-}
 @media(max-width:48em) {
   .waypoint[data-mode=flight] {top:calc(var(--cap) + 124px)}
   .map .waypoint[data-mode=surface] {gap:8px}
@@ -37,11 +34,49 @@
   .waypoint[data-mode=flight] {left:50%;translate:-50% 0;top:calc(var(--cap) + 178px)}
   .map .waypoint[data-mode=surface] {gap:5px}
 }
-@media(max-width:30em) {
-  .map .waypoint[data-mode=orbit] {top:calc(var(--cap) + 111px)}
-}
 @media(max-width:22em) {
   .map .waypoint-name {display:none}
+}
+/* Keep the orbital editor, camera presets and six grips accessible while
+   a mark is active. The surface-only map has no burn instrument. */
+@media(max-width:56em) {
+  .map:has(.orbital-editor) .instruments {top:var(--cap)}
+  .map:has(.orbital-editor) .flight-readout {
+    top:calc(var(--cap) + 6px);left:auto;right:calc(var(--edge) + 84px);translate:none;
+  }
+}
+@media(max-width:43em) {
+  .map:has(.orbital-editor) .flight-readout>span:last-child {display:none}
+}
+@media(max-width:51em) {
+  .sandbox.map .map-view-controls {top:calc(var(--cap) + 36px)}
+  .map .waypoint[data-mode=orbit] {
+    left:auto;right:var(--map-trim);top:calc(var(--cap) + 36px);bottom:auto;translate:none;
+  }
+  .map .waypoint[data-mode=orbit] button {height:25px}
+}
+@media(min-width:35em) and (max-height:30em) and (max-width:54em), (min-width:51.01em) and (max-width:54em) {
+  .sandbox.map .map-view-controls {top:auto}
+  .map .waypoint[data-mode=orbit] {
+    left:calc(var(--edge) + 241px);right:auto;top:calc(var(--cap) + 4px);
+    bottom:auto;translate:none;gap:3px;
+  }
+  .map .waypoint[data-mode=orbit] .waypoint-range {display:none}
+  .map .waypoint[data-mode=orbit] button {width:24px;height:25px}
+}
+@media(max-width:31em) {
+  .map:has(.orbital-editor) .instruments {top:calc(var(--cap) + 36px)}
+  .map:has(.orbital-editor) .instruments .key {height:30px}
+  .map:has(.orbital-editor) .flight-readout {
+    top:calc(var(--cap) + 39px);left:51%;right:auto;translate:-50% 0;
+  }
+  .sandbox.map .map-view-controls button {font-size:0;gap:0;padding:0;width:28px}
+  .map .waypoint[data-mode=orbit] {
+    left:50%;right:auto;top:calc(var(--cap) + 165px);translate:-50% 0;
+  }
+}
+@media(max-width:31em) and (max-height:41em) {
+  .map .waypoint[data-mode=orbit] {top:calc(var(--cap) + 100px)}
 }
 @media(prefers-contrast:more) {
   .waypoint {background:#04121b;color:white}

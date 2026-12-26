@@ -13,6 +13,7 @@ export type Survey = Metric & {
   height: number
   radius: number
   interval: number
+  observer?: Triple
 }
 
 export function contourInterval(factor: number) {
@@ -93,6 +94,8 @@ export function renderSurvey(
   const metres = 1 / factor
   const extent = Math.min(width, height) * metres * .44
   const radiusSquared = radius * radius
+  const [sx, , sz] = view.observer ?? view.origin
+  const shiftX = c*(cx-sx) - s*(cz-sz), shiftZ = s*(cx-sx) + c*(cz-sz)
   image.fill(0)
   depth.fill(-Infinity)
 
@@ -101,7 +104,7 @@ export function renderSurvey(
   if (rise < .001) {
     for (let x = 0; x < width; x++) {
       const u = (x + .5 - view.x) * metres
-      if (Math.abs(u) > radius) continue
+      if ((u+shiftX)**2 + shiftZ**2 > radiusSquared) continue
       const east = cx + c * u, south = cz - s * u
       let h = soundingAt(map, east, south)
       if (!Number.isFinite(h) && map.regional) h = elevation(map.regional, east, south)
@@ -126,7 +129,7 @@ export function renderSurvey(
     const x = east - cx, y = h - cy, z = south - cz
     const forward = s * x + c * z
     return { x: view.x + factor * (c * x - s * z), y: view.y + factor * (rise * forward - down * y),
-      d: down * forward + rise * y, h, inside: x*x + z*z < .88 * radiusSquared }
+      d: down * forward + rise * y, h, inside: (east-sx)**2 + (south-sz)**2 < .88 * radiusSquared }
   }
   let cut: Elevations | undefined
   function triangle(a: Vertex, b: Vertex, q: Vertex, face: Face, grade = 0, light = 0, surveyed = 0) {
@@ -185,7 +188,7 @@ export function renderSurvey(
       for (let x = start, k = start + row * width; x < stop; x++, k++, d += ddx, fade += lightStep) {
         if (d <= depth[k]) continue
         const u = (x + .5 - view.x) * metres, along = rise * v + down * d
-        const range = inside ? 0 : u * u + along * along
+        const range = inside ? 0 : (u + shiftX)**2 + (along + shiftZ)**2
         if (range > radiusSquared) continue
         if (east && south) {
           const e = cx + c * u + s * along, z = cz - s * u + c * along
@@ -237,7 +240,7 @@ export function renderSurvey(
         const low = extents[k++], high = extents[k++]
         const x0 = east[cols[0]], x1 = east[cols[cols.length-1]]
         const u = (x1-x0) * .5, x = x0+u-cx
-        if (Math.abs(x) > radius + u || Math.abs(z) > radius + v) continue
+        if (Math.abs(x+cx-sx) > radius + u || Math.abs(z+cz-sz) > radius + v) continue
         const left = view.x + factor * (c*x - s*z)
         const half = factor * (Math.abs(c)*u + Math.abs(s)*v)
         if (left < -half || left > width+half) continue
@@ -277,7 +280,7 @@ export function renderSurvey(
   cut = undefined
 
   function slab(x: number, z: number, base: number, top: number, u: number, v: number, bevel: number, face: Face) {
-    if (Math.abs(x-cx) > radius + u || Math.abs(z-cz) > radius + v) return
+    if (Math.abs(x-sx) > radius + u || Math.abs(z-sz) > radius + v) return
     const outline = bevel ? [
       [-u+bevel,-v],[u-bevel,-v],[u,-v+bevel],[u,v-bevel],[u-bevel,v],[-u+bevel,v],[-u,v-bevel],[-u,-v+bevel],
     ] : [[-u,-v],[u,-v],[u,v],[-u,v]]
@@ -291,7 +294,7 @@ export function renderSurvey(
       triangle(roof[i], feet[j], roof[j], 'wall')
     }
   }
-  if (map.sea !== undefined) slab(cx, cz, sea, sea, radius, radius, 0, 'sea')
+  if (map.sea !== undefined) slab(sx, sz, sea, sea, radius, radius, 0, 'sea')
   if (map.site) {
     for (const [x,z,u,v,bevel,rise] of map.site.terraces ?? [])
       slab(x, z, map.site.base, map.site.base + rise, u, v, bevel, 'deck')
