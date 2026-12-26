@@ -392,7 +392,7 @@ export function* stands(
     }
     const mesh = blank(name),
       crown = leaves && blank(name + ' • leaves')
-    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
+    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
     const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, shown)
     mesh.material = mat
@@ -420,7 +420,7 @@ export function* stands(
     Object.assign(crowd, { x, y, z })
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
   }
-  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root

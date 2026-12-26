@@ -215,6 +215,9 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       next = add(next, [0, 1, 0], g.up * 0.42 * rate * (order ? lift : 1.6))
       next = add(next, at.toLight, g.seek * 0.33 * rate * (order ? lift : 0.35))
       if (load) next = add(next, [0, -1, 0], (load.sag * pull) / steps)
+      // A trunk that leans grows stronger wood on one side, which draws it back
+      // until its weight stands over the foot.
+      if (tree && !order) next = add(next, [base[0] - p[0], 0, base[2] - p[2]], (3.2 * rate) / height)
       // Weight bends long thin branches, more under strong gravity.
       const lever = order
         ? (length / Math.max(1e-4, radius)) * 0.0062

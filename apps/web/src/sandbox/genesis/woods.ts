@@ -13,6 +13,7 @@ import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, handover, quadsFrom, standIn, tile } from './farview'
 import { natives, wooded } from './natives'
 import type { Ask } from './order.worker'
+import { sprigmap } from './sprigmap'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -129,7 +130,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   })
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
-  material.setTexture('limbs', limbs).setTexture('roots', roots)
+  material.setTexture('limbs', limbs).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
 
   const near = slots(limbRoom),
     all = slots(bodyRoom)
