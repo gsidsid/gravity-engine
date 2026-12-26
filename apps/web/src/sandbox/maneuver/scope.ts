@@ -1,5 +1,6 @@
+import { chartPalette, type TerrainPalette } from '../avionics/terrainPalette'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { Forecast, Knot, Tick, Triple } from '../simulation/schema'
+import { pretty, type Forecast, type Knot, type Tick, type Triple } from '../simulation/schema'
 import type { Sounding } from '../simulation/relief'
 import { add, clamp, local, mag, scale, sub, zero } from '../simulation/frames'
 import { relativeFrame } from '../simulation/neighborhood'
@@ -8,7 +9,7 @@ import { contours } from '../view/contours'
 import type { scanner } from '../view/scan'
 import type { Point } from '../view/gizmo'
 import type { Chart, Plot } from './chart'
-import { onChart } from './chart'
+import { height, onChart } from './chart'
 import { available, lens, maxRange } from './lens'
 import { contact } from './sighting'
 import { dimensionGrid, scaleAndAxes, surveyGrid } from './grid'
@@ -17,13 +18,13 @@ import { apronDatum, selectedStand, stands } from '../berths/operations'
 import { compile, destination } from './path'
 import { shipAxes } from './attitude'
 import { trajectory } from './spline'
-import { trace, windows } from './trace'
+import { strokeRoute, trace, windows } from './trace'
 
 type Pointer = { id: number; x: number; y: number; pan: boolean }
 
-export function survey(scan: ReturnType<typeof scanner>) {
+export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette = chartPalette) {
   const view = lens(),
-    relief = contours()
+    relief = contours(palette)
   let drag: Pointer | undefined
   let prior = ''
   function down(e: PointerEvent) {
@@ -105,6 +106,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const inspector=document.querySelector('.path-sequence[data-detailed="true"]')?.getBoundingClientRect()
     const rect = available(w, h,inspector)
     const manipulating = !!drag || !!document.getElementById('maneuver-path')?.dataset.drag
+    const surface = { chart: map, stand: selectedStand(t.setup), ground: floor }
     const { az, el, span, factor, plane, origin, project, level, grid } = view.frame(
       rect,
       kind,
@@ -112,7 +114,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
       floor,
       !!map,
       bounds,
-      activePoint,manipulating,
+      activePoint,manipulating,p => height(surface, p),
     )
     const geometry: Chart = {
       az,
@@ -120,9 +122,8 @@ export function survey(scan: ReturnType<typeof scanner>) {
       span,
       factor,
       plane,
-      chart: map,
-      ground: floor,
-      stand: selectedStand(t.setup),
+      ...surface,
+      support: kind === 'surface' ? t.air?.support_m ?? 0 : undefined,
       visible: rect,
       scope: view,
       screen:p=>{const q=project(p);return {...q,x:q.x+left,y:q.y+top}},
@@ -131,14 +132,13 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const fs = legible(compact ? 10 : 12)
     const size = Math.min(rect.w, rect.h)
     surveyGrid(c, w, h, project, factor, origin, level, grid)
-    if (map && Math.abs(ship[1] - floor) <= maxRange) {
-      const extent = clamp(
-        (Math.max(w, h) / (factor * Math.max(0.38, Math.abs(Math.sin(el))))) * 0.71,
-        24,
-        maxRange,
-      )
-      relief.draw(c, map, project, [origin[0], level, origin[2]], extent, true, 0.68, now, ship)
-    }
+    const terrain = map && Math.abs(ship[1] - floor) <= maxRange ?
+      relief.draw(c, map, project, origin, { az, el, factor }, maxRange, true, .87, ship, !!drag) : undefined
+    if (terrain) {
+      geometry.pick = (x, y) => terrain.pick(x-left, y-top)
+      c.canvas.dataset.interval = String(terrain.interval)
+    } else delete c.canvas.dataset.interval
+    c.canvas.dataset.elevation = el.toFixed(4)
 
     const line = (a: Point, b: Point, color: string, thickness = 1) => {
       c.lineWidth = thickness
@@ -154,24 +154,8 @@ export function survey(scan: ReturnType<typeof scanner>) {
       c.arc(p.x, p.y, r, 0, 2 * Math.PI)
       c.stroke()
     }
-    const route = (points: Point[], ink: string, width: number, dash: number[] = []) => {
-      if (points.length < 2) return
-      c.save()
-      c.lineJoin = 'round'
-      c.lineCap = 'round'
-      c.strokeStyle = ink
-      c.lineWidth = width
-      c.beginPath()
-      c.moveTo(points[0].x, points[0].y)
-      for (let j = 1; j < points.length; j++) c.lineTo(points[j].x, points[j].y)
-      c.setLineDash(dash)
-      if (width > 1.25) {
-        c.shadowColor = ink
-        c.shadowBlur = 4
-      }
-      c.stroke()
-      c.restore()
-    }
+    const route = (points: Point[], ink: string, width: number, dash: number[] = []) =>
+      strokeRoute(c, points, span, terrain, ink, width, dash)
 
     // These are clearance limits from the live berth directory. The upper
     // aperture of a deep drop shaft is offset from the receiving deck.
@@ -195,6 +179,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
         )
           continue
         const active = t.setup.stand?.split('-')[0] === id
+        if (!active && !capital && terrain?.hidden(center)) continue
         const ink = active ? '#ffda93' : '#94d7da'
         const cut = Math.min(u, v) * 0.27
         const outline = [
@@ -239,7 +224,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const coastVisible = coast.filter((k) => mag(sub(k.p, ship)) < maxRange)
     route(
       trace(coastVisible, project, now),
-      course ? '#91c1d556' : '#92edfa',
+      course ? palette.drift : palette.coast,
       course ? 1 : 1.5,
       course ? [2, 6] : [],
     )
@@ -274,18 +259,18 @@ export function survey(scan: ReturnType<typeof scanner>) {
         }
       }
       const planned = trace(trajectory(course.nodes), project, now)
-      route(planned, '#001217bf', 4)
-      route(planned, risky ? '#b6dcea' : '#89fadd', 1.65, risky ? [6, 5] : [])
+      route(planned, palette.pathHalo, 4)
+      route(planned, risky ? palette.request : palette.path, 1.65, risky ? [6, 5] : [])
     }
     if (track?.planned?.length) {
       const computed = trace(track.planned, project, now, windows(forecast?.maneuver, track))
       // A successful solution often lies within a stroke of the request.
       // Showing both curves in that case creates a flickering dashed line.
       if (risky || !course || (report?.worstError ?? 0) * factor > 2.4) {
-        route(computed, risky ? '#ff9477' : '#eac290', 1.33, risky ? [] : [6, 5])
+        route(computed, risky ? palette.hazard : palette.trial, 1.33, risky ? [] : [6, 5])
         if (risky && computed.length > 1) {
           const tail = computed.at(-1)!
-          ring(tail, 5, '#ff9477')
+          ring(tail, 5, palette.hazard)
           if (Math.hypot(tail.x - project(ship).x, tail.y - project(ship).y) > 72) {
             c.save()
             c.fillStyle = '#ffac8d'
@@ -296,24 +281,10 @@ export function survey(scan: ReturnType<typeof scanner>) {
         }
       }
       c.save()
-      const drive = new Path2D(),
-        brake = new Path2D()
-      for (let i = 1; i < computed.length; i++) {
-        const a = computed[i - 1],
-          b = computed[i]
-        if (b.drive !== 0) {
-          const phase = b.drive > 0 ? drive : brake
-          phase.moveTo(a.x, a.y)
-          phase.lineTo(b.x, b.y)
-        }
-      }
-      c.strokeStyle = risky ? '#ff947782' : '#74efd272'
-      c.lineWidth = 5.6
-      c.lineCap = 'round'
-      c.stroke(drive)
-      c.strokeStyle = '#ffb35e89'
-      c.stroke(brake)
+      if (risky) c.globalAlpha *= .53
+      strokeRoute(c, computed, span, terrain, risky ? palette.hazard : palette.thrust, 5.6, [], 1)
       c.restore()
+      strokeRoute(c, computed, span, terrain, palette.retro, 5.6, [], -1)
     }
     const sky = local(t.craft.state.position_m)
     const chart = frame.basis(t)
@@ -325,12 +296,10 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const p = project(ship)
     const base = project([ship[0], map ? floor : level, ship[2]])
     c.save()
-    c.setLineDash([2, 4])
-    line(p, base, '#9ed7e7b0')
-    c.setLineDash([])
-    ring(base, 4, '#8ce1dd')
+    route([p,base], '#9ed7e7b0', 1, [2, 4])
+    if (!terrain?.hidden(base)) ring(base, 4, '#8ce1dd')
     c.restore()
-    const hull = clamp(12 * factor, clamp(size*.045,21,48), Math.max(size*.086,24))
+    const hull = clamp(scan.markerM * factor, clamp(size*.045,21,48), Math.max(size*.086,24))
     // A zoomed-in pilot still needs a bearing to the target and the next
     // gate. Clip their pennants to the clear area around the live ship.
     const direction=(at:Point, label:string, color:string)=>{
@@ -372,6 +341,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
         }
       } else {
         c.save()
+        if (terrain?.hidden(m)) c.globalAlpha *= .48
         c.translate(m.x, m.y)
         c.strokeStyle = '#ffdc9a'
         c.lineWidth = 1.3
@@ -431,8 +401,30 @@ export function survey(scan: ReturnType<typeof scanner>) {
     c.closePath()
     c.fill()
     c.restore()
-    if (course) onChart(c, project, course, now, level, true, plot, left, top, rect.w-(rect.right??0))
+    if (course) onChart(c, project, course, now, level, true, plot, left, top, rect.w-(rect.right??0),
+      {ground:geometry,relief:terrain,palette})
     if (rect.h > 360 && w>620) scaleAndAxes(c,{...rect,x:14,w:w-30},az,el,grid,factor,level,fs,w<960?136:80)
+    if (terrain && w > 620 && h > 420) {
+      const y = h - (w < 960 ? 155 : 98)
+      c.save()
+      c.font = fs + 'px "IBM Plex Mono",monospace'
+      c.shadowColor = '#021319'
+      c.shadowBlur = 4
+      c.textAlign = 'left'
+      c.fillStyle = palette.legend
+      const spacing = pretty(terrain.interval, terrain.interval < 1 ? 1 : 0) + ' m'
+      const label = map?.sea !== undefined && !map.base.east.length ? 'Mean sea level' :
+        el < .001 ? 'Section · '+spacing : spacing + ' contours'
+      c.fillText(label, 126, y)
+      if (el > .001 && map?.sea === undefined && span < 18_000) {
+        const x = 150 + c.measureText(label).width
+        c.fillStyle = palette.gentleChip
+        c.fillRect(x, y - fs*.67, fs*.65, fs*.65)
+        c.fillStyle = palette.gentleText
+        c.fillText('Gentle slope', x + fs + 2, y)
+      }
+      c.restore()
+    }
     c.canvas.dataset.origin = [p.x,p.y].map(n=>n.toFixed(3)).join(',')
     c.canvas.dataset.ownship = ship.join(',')
     c.canvas.dataset.mpp = String(1/factor)

@@ -11,7 +11,7 @@
 }
 .flight-actions,.flight-switchboard {
   position:absolute;z-index:4;right:var(--edge);top:calc(var(--cap) + 47px);
-  background:#05151fc9;border:1px solid #b2e6eb47;backdrop-filter:blur(12px);color:#d4e8eb;
+  background:var(--hud-glass,#05151fc9);border:1px solid #b2e6eb47;backdrop-filter:blur(12px);color:#d4e8eb;
   font:400 .735rem/1.35 var(--mono);pointer-events:auto
 }
 .flight-actions{height:32px;display:flex;align-items:stretch;font-size:.695rem;letter-spacing:.025em}

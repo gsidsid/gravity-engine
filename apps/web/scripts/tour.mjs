@@ -84,10 +84,11 @@ async function hooks(route) {
       'the camera',
     )
   // The ground is placed after the camera and moves with the ship, so the
-  // camera takes its place again once the ground has moved.
+  // camera takes its place again once the ground has moved. The offset that
+  // keeps a ship above the middle of the picture would lower it by metres.
   swap(
     /\bscene\.render\(\)/,
-    '(window.__lens && camera.seat && (camera.seat.eye.copyFrom(from(window.__lens.eye)), camera.getViewMatrix(true)), scene.render())',
+    '(window.__lens && camera.seat && (camera.seat.eye.copyFrom(from(window.__lens.eye)), camera.targetScreenOffset.set(0, 0), camera.getViewMatrix(true)), scene.render())',
     'the late camera',
   )
   await route.fulfill({ response, body })
@@ -106,7 +107,10 @@ function install() {
     if (!node) return p
     const m = node.computeWorldMatrix(true).m
     const [x, y, z] = [p[0], p[1] + up, p[2]]
-    return [0, 1, 2].map((i) => x * m[i] + y * m[4 + i] + z * m[8 + i] + m[12 + i])
+    const place = [0, 1, 2].map((i) => x * m[i] + y * m[4 + i] + z * m[8 + i] + m[12 + i])
+    // Ground far from the ship is drawn lower, as in land/curve.ts.
+    if (view.above && window.__land) place[1] -= (place[0] ** 2 + place[2] ** 2) / (2 * 6_371_000)
+    return place
   }
   let view
   Object.defineProperty(window, '__lens', {
@@ -169,9 +173,11 @@ async function survey(flight) {
     const [u, v] = [x / 8 - tx * 64, z / 8 - tz * 64]
     const [i, j] = [Math.min(63, Math.floor(u)), Math.min(63, Math.floor(v))]
     const at = (a, b) => h[b * 65 + a]
-    const near = at(i, j) * (1 - u + i) + at(i + 1, j) * (u - i)
-    const far = at(i, j + 1) * (1 - u + i) + at(i + 1, j + 1) * (u - i)
-    return near * (1 - v + j) + far * (v - j)
+    // The two triangles that are drawn.
+    const [a, b] = [u - i, v - j]
+    return a + b <= 1
+      ? at(i, j) * (1 - a - b) + at(i + 1, j) * a + at(i, j + 1) * b
+      : at(i + 1, j + 1) * (a + b - 1) + at(i + 1, j) * (1 - b) + at(i, j + 1) * (1 - a)
   }
 }
 

@@ -40,7 +40,7 @@ A new package or profile also needs a place in the coverage map and in `tools/va
 
 Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one.
 
-If your machine cannot run step 2, let GitHub do it, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
+If your machine cannot run steps 2 and 3, let GitHub do both, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
 
 ```sh
 gh workflow run short.yml --ref work/TASK -f base=work/graphics
@@ -55,6 +55,8 @@ gh workflow run sandbox.yml --ref work/TASK
 gh run list --workflow sandbox.yml --branch work/TASK
 gh run download RUN_ID --name browser-sandbox
 ```
+
+Workflows that take pictures use the same few Macs. Start them by hand, or on pushes to branches made for that kind of picture, such as `work/snow-*`. Never let them start on every push.
 
 Run this for every change that players can see, and look at the pictures yourself. Nobody else does it for you. Never quote speed from these machines.
 

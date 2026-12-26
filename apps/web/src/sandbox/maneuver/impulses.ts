@@ -2,7 +2,7 @@ import { delivered, elapsed } from '../simulation/burn.ts'
 import { add, body, dot, mag, scale, unit } from '../simulation/frames.ts'
 import type { relativeFrame } from '../simulation/neighborhood.ts'
 import { mainExhaust, liftExhaust } from '../avionics/propellant.ts'
-import { trimN } from '../flightdeck/regulation.ts'
+import { equipment } from '../avionics/vehicle.ts'
 import { PODS, type Tick } from '../simulation/schema.ts'
 import type { Firing } from './path.ts'
 
@@ -18,7 +18,8 @@ export function propulsion(before: Tick, after: Tick, frame: ReturnType<typeof r
   const axis = (name: keyof typeof bodyA) => unit(add(a.project(bodyA[name]), b.project(bodyB[name])))
   const forward = axis('nose')
   const force = after.craft.thrust_n
-  if (!after.actuators || before.setup.vehicle !== 'kestrel')
+  const fit = equipment(before.setup.vehicle)
+  if (!after.actuators || !fit.airControl)
     return { delta: scale(forward, main), peak: force, lift: false }
   const used = before.craft.state.fuel_kg - after.craft.state.fuel_kg
   const mass =
@@ -26,7 +27,7 @@ export function propulsion(before: Tick, after: Tick, frame: ReturnType<typeof r
   const lift = liftExhaust(before.setup) * Math.max(0, -Math.log1p(-used / mass) - main / mainExhaust(before.setup))
   const [x, y, z] = scale(
     after.actuators.trim,
-    (trimN * (elapsed(after) - elapsed(before))) / (mass - used * 0.5),
+    (fit.engines.trimN * (elapsed(after) - elapsed(before))) / (mass - used * 0.5),
   )
   const [along, across] = after.actuators.vanes
   const roof = axis('roof'), right = axis('right')
@@ -35,7 +36,7 @@ export function propulsion(before: Tick, after: Tick, frame: ReturnType<typeof r
     add(scale(forward, main + x), scale(roof, y)),
     add(scale(right, z), scale(liftAxis, lift)),
   )
-  const peak = Math.hypot(force, after.air?.ventral_n ?? 0, mag(after.actuators.trim) * trimN)
+  const peak = Math.hypot(force, after.air?.ventral_n ?? 0, mag(after.actuators.trim) * fit.engines.trimN)
   return { delta, peak, lift: lift > main && lift > 1e-6 }
 }
 
