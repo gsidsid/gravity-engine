@@ -555,7 +555,7 @@ impl Land<'_> {
         let bent: V = std::array::from_fn(|a| field[a] + self.range_m * bend[a].v);
         let long = dot(bent, bent).sqrt();
         let k = self.radius_m / long;
-        let width = |round: f64| 0.016 + 1.4 * round;
+        let width = |round: f64| 0.007 + 1.1 * round;
         let mut high = drain::high(
             self,
             &mut memo.valleys,
@@ -1062,7 +1062,7 @@ impl Land<'_> {
                 if s.ridged {
                     let q = facets(seed, at, (28. / size).clamp(0.3, 0.8));
                     let out = (1. + slope * slope).sqrt().min(1.4);
-                    let deep = 0.12 * out * ramp(size, 30., 200.) * size * bare * shown;
+                    let deep = 0.1 * out * ramp(size, 30., 200.) * size * bare * shown;
                     height.v += q.v * deep;
                     height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
                 } else {

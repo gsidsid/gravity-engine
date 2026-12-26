@@ -87,10 +87,10 @@ test('a ship leaves its port and finds it again', async () => {
 
 test('a ship close to the ground keeps the ground under it', async () => {
   const setup = preset('meadow')
-  const ground = solve(worldFor(setup), (await launch(setup, [9000, 3000], 9000, [0, 0, 0])).craft.state).ground_m
+  const ground = solve(worldFor(setup), (await launch(setup, [9000, 1000], 9000, [0, 0, 0])).craft.state).ground_m
   // The setup of a save is kept until a command moves the ship.
   const save = saveFrame(await send({ kind: 'reset', setup }))
-  const low = { ...save.craft, position_m: scale(directionOn(undefined, 9000, 3000), RADIUS + ground + 12) }
+  const low = { ...save.craft, position_m: scale(directionOn(undefined, 9000, 1000), RADIUS + ground + 12) }
   const craft = { ...low, velocity_m_s: scale(surfaceVelocity({ ...low, velocity_m_s: [0, 0, 0] }), -1) }
   await send({ kind: 'restore', save: { ...save, craft, pose: initialPose(craft, true, true) } })
   const next = await fly(0.1)

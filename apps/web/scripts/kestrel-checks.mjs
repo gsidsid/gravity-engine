@@ -125,7 +125,7 @@ test('stop and pass reach distinct terminal velocities on the real pilot', async
 })
 
 test('a measured slope, impossible deadline and insufficient tank cannot arm a descent', async () => {
-  const slope=await hover('forest')
+  const slope=await hover('forest',50,undefined,-400)
   assert.ok(slope.air.tilt_deg > equipment(slope.setup.vehicle).contact.maxTiltDeg, 'fixture must be a steep slope')
   const [x,,z]=relativeFrame(slope).position(slope)
   const unsafe=await trial(land(slope,[x,slope.air.ground_m,z]))
@@ -194,7 +194,7 @@ test('Meridian intercept, two full powered laps, reserve cutout and immediate ma
 test('a tall site and a moving sea use measured support through the flare', async () => {
   for(const mission of ['meadow','ocean']){
     // The meadow start itself is on a slope, with level ground beside it.
-    const t=await hover(mission,50,undefined,mission==='meadow'?50:0)
+    const t=await hover(mission,50,undefined,mission==='meadow'?-400:0)
     if (mission==='meadow') assert.ok(t.air.ground_m > 100 && t.air.tilt_deg < 15)
     else assert.ok(t.air.environment.water)
     const [x,,z]=relativeFrame(t).position(t)

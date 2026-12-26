@@ -227,7 +227,12 @@ fn swell(land: &Land, at: V) -> Grad {
 }
 /// Rise of the steepest flanks in one metre, as a share of the relief.
 fn most(land: &Land) -> f64 {
-    (RISE / land.range_m).min(STEEP / land.relief_m)
+    (RISE / land.range_m).min(STEEP / land.relief_m) * (1. - 0.3 * land.shape.wear)
+}
+/// Width of the curve from a valley floor to its flanks, in the size of the
+/// valley. Worn slopes ease out over a long way.
+fn foot(land: &Land) -> f64 {
+    0.075 + 0.17 * land.shape.wear
 }
 /// Height of the largest valleys, by the swell of the land.
 fn base(swell: Grad) -> Grad {
@@ -314,8 +319,8 @@ fn main(land: &Land, net: &mut Network, c: Cell) -> Option<Valley> {
         inverse: 1. / dot(along, along).max(1e-9),
         bed: low,
         fall: high - low,
-        floor: 0.02 * size,
-        foot: 0.10 * size,
+        floor: (0.018 + 0.05 * land.shape.wear) * size,
+        foot: foot(land) * size,
         depth: 0.5,
         size,
     })
@@ -335,12 +340,8 @@ fn branch(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valle
     let low = to.bed + to.fall * bed(part)[0];
     let along = add(at, mul(mouth, -1.));
     // On gentle land small valleys are only shallow.
-    let deep = (0.5 + 0.3 * luck[0])
-        * ramp(
-            lie.steep.v / most(land),
-            0.1 * level as f64,
-            0.45 + 0.15 * level as f64,
-        );
+    let (rise, l) = (lie.steep.v * land.relief_m, level as f64);
+    let deep = (0.5 + 0.3 * luck[0]) * ramp(rise, 0.1 * l, 0.2 + 0.23 * l);
     Some(Valley {
         mouth,
         along,
@@ -348,7 +349,7 @@ fn branch(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valle
         bed: low,
         fall: (1. - deep) * (view.cost - low).max(0.),
         floor: 0.,
-        foot: 0.10 * size,
+        foot: foot(land) * size,
         depth: 1.15 * (view.cost - low).max(0.),
         size,
     })
@@ -512,4 +513,86 @@ pub(super) fn high(
     };
     net.views = views;
     High { sharp, worn, flank }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Shape;
+    use super::*;
+
+    const SHAPE: Shape = Shape {
+        wear: 0.15,
+        erosion: 0.85,
+        gully_m: 1200.,
+        strata_m: 0.,
+        ridged: true,
+        impacts: None,
+        scarps: None,
+        glaciers: None,
+        volcanoes: None,
+        dunes: None,
+        rivers: None,
+        drained: false,
+        shores: None,
+    };
+    fn land(radius_m: f64, seed: u32) -> Land<'static> {
+        Land {
+            seed,
+            range_m: 7100.,
+            relief_m: 3100.,
+            shape: SHAPE,
+            radius_m,
+            plain: &|_| 0.,
+        }
+    }
+    fn spot(land: &Land, x: f64, y: f64) -> V {
+        let at = [land.radius_m, x, y];
+        mul(at, land.radius_m / dot(at, at).sqrt())
+    }
+    const ROUND: [f64; 2] = [0.02, 0.08];
+
+    #[test]
+    fn valleys_do_not_depend_on_who_asked_before() {
+        for land in [land(6_371_000., 7), land(60_000., 40)] {
+            let mut shared = Network::default();
+            for i in 0..60_i32 {
+                let at = spot(
+                    &land,
+                    f64::from(i * 7919 % 30_011),
+                    f64::from(i * 733 % 9001),
+                );
+                let a = high(&land, &mut shared, at, ROUND, 0.);
+                let b = high(&land, &mut Network::default(), at, ROUND, 0.);
+                assert_eq!((a.sharp.v, a.sharp.g), (b.sharp.v, b.sharp.g));
+                assert_eq!((a.worn.v, a.worn.g), (b.worn.v, b.worn.g));
+            }
+        }
+    }
+
+    #[test]
+    fn slopes_are_exact_and_the_ground_never_steps() {
+        for land in [land(6_371_000., 7), land(60_000., 40)] {
+            let mut net = Network::default();
+            let mut before: Option<f64> = None;
+            // Long lines cross the edges of blocks of every size.
+            for i in 0..30_000 {
+                let x = f64::from(i);
+                let here = high(&land, &mut net, spot(&land, x, 0.4 * x), ROUND, 0.).sharp;
+                let step = before.map_or(0., |b| (here.v - b).abs() * land.relief_m);
+                assert!(step < 3.5, "{step} m at {i}");
+                before = Some(here.v);
+                if i % 50 == 0 {
+                    let at = spot(&land, x, 0.4 * x);
+                    let mut go = |by: f64| {
+                        let to = add(at, [0., by, 0.]);
+                        high(&land, &mut net, to, ROUND, 0.).sharp.v
+                    };
+                    let (up, down) = (go(0.01), go(-0.01));
+                    let slope = (up - down) / 0.02 * land.relief_m;
+                    let told = here.g[1] * land.relief_m;
+                    assert!((slope - told).abs() < 0.01, "{slope} {told} at {i}");
+                }
+            }
+        }
+    }
 }
