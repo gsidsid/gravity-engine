@@ -460,7 +460,7 @@ vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
   float toward=max(0.,dot(normalize(P-eye),sunward));
   vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
   // With fine dust in the air as well, both take the same light.
-  if(dust.x>0.)glow=mix(glow,dustGlow(normalize(P-eye)),.65*smoothstep(.1,1.5,dust.x));
+  if(dust.x>0.)glow=mix(glow,dustGlow(normalize(P-eye)),.9*smoothstep(.1,2.5,dust.x));
   return mix(light,glow,lost);
 }
 vec3 lobe(vec3 f0,float rough,float nv){

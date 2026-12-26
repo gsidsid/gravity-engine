@@ -6,6 +6,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Shell, type V } from '../../vessel/geometry'
+import { uploadShell } from '../../vessel/upload'
 import { sides, type Region } from '../engineering'
 import { markReturns } from '../materials/returns'
 import type { Batch, Lot } from '../survey'
@@ -99,7 +100,8 @@ export function railworks(
     if (!items.length) return
     const g = new Shell(true)
     tool(g, region, fine)
-    const mesh = g.upload(
+    const mesh = uploadShell(
+      g,
       'District • ' + name + (fine ? '' : ' • approach'),
       root,
       root.getScene(),
