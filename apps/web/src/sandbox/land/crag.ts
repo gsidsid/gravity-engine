@@ -51,7 +51,6 @@ void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,mat2 t0,mat2 t1,m
 vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,mat2 t1,mat2 t2,float depth){
   float s1=pow(5.,-size-1.),s2=.2*s1;
   vec2 f,g,fx,fy;
-  mat2 plane=mat2(1.);
   vec2 from=vec2(0.);
   vec3 a=vec3(1.,0.,0.),b=vec3(0.,1.,0.);
   // The side that shows most decides. Its axes are those of rockAt.
@@ -62,7 +61,8 @@ vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,
   vec3 along=(v-n*dot(n,v))/max(dot(n,v),.2);
   f=vec2(dot(p,a),dot(p,b))+from;g=vec2(dot(along,a),dot(along,b));
   fx=vec2(dot(px,a),dot(px,b));fy=vec2(dot(py,a),dot(py,b));
-  // Heights in the texture are shares of its width.
+  // About a third of the height the picture stands for, and less for the largest
+  // blocks. At full height they swim, because the outline of the land stays flat.
   float h1=.13*share.y*depth/s1,h2=.05*share.x*depth/s2,top=.42*(h1+h2);
   mat2 m1=t1*s1,m2=t2*s2;
   float o1=(size+1.)*.37,o2=(size+2.)*.37;
