@@ -7,7 +7,8 @@ import { wear } from './wear'
 export const ablator =
   wear +
   String.raw`
-struct Ablator{vec3 albedo;float rough;float ao;vec3 bump;};
+// lag: how much hotter or cooler than its neighbours a spot runs.
+struct Ablator{vec3 albedo;float rough;float ao;vec3 bump;float lag;};
 // p and n in body axes, x forward. centre is where the nose's curve is struck
 // from, radius its size, block the width of one ring, all in metres. left is
 // the share of the coating that remains, px a pixel's width in metres.
@@ -83,6 +84,9 @@ Ablator ablatorAt(vec3 p,vec3 n,float centre,float radius,float block,float left
   slope+=vec2(pores-.5,fibre-.5)*mix(.1,.34,burn);
   s.bump=-(down*slope.x+round_*slope.y)*smoothstep(0.,.35*block,r);
   s.bump-=n*dot(s.bump,n);
+  // Blocks differ in density, streaks of soot shield what is under them, and
+  // proud filler and open cracks take more heat than the flat between.
+  s.lag=(batch-.5)*.04+(broad-.5)*.2+(dragged-.5)*.16+.06*filler*seen+.05*craze-.04*grey;
   return s;
 }
 `

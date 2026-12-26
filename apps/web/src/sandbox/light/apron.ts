@@ -30,7 +30,7 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
     vec2 o=abs(f-mid)-half_;
     float d=max(o.x,o.y),inside=clamp(.5-d/px,0.,1.);
     float kind=wearHash(cell+17.3);
-    vec3 fill=kind<.4?vec3(.034,.034,.035)*(.8+.5*fine):s.albedo*(kind<.75?1.32:.74)*(.94+.12*fine);
+    vec3 fill=kind<.4?vec3(.034,.034,.035)*(.8+.5*fine):s.albedo*(kind<.75?1.16:.86)*(.94+.12*fine);
     s.albedo=mix(s.albedo,fill,inside*.86);
     s.rough+=inside*(kind<.4?.05:-.05);
     float tar=apronLine(abs(d+.03*(some-.5)),.022+.02*wearHash(cell+2.),px);
@@ -55,7 +55,8 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
   }
 
   // Drops and pools. Fluids darken the ground and stay smoother than it.
-  for(int k=0;k<2;k++){
+  // Neither these nor the wheel marks below show once a pixel spans them.
+  if(px<.5)for(int k=0;k<2;k++){
     float size=k==0?6.3:2.1;
     vec2 q=p+float(k)*vec2(13.7,5.1);
     vec2 c=floor(q/size),v=q-c*size;
@@ -82,7 +83,7 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
   }
 
   // Turning wheels: two thin tracks on part of a circle, broken and faint.
-  for(int k=0;k<2;k++){
+  if(px<.5)for(int k=0;k<2;k++){
     float size=k==0?46.:31.;
     vec2 q=p+float(k)*vec2(17.,29.);
     vec2 c=floor(q/size),v=q-(c+.5)*size;
