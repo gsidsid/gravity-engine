@@ -12,6 +12,7 @@ const WATERED: Shape = Shape {
     erosion: 0.85,
     gully_m: 2400.,
     strata_m: 0.,
+    ridged: false,
     impacts: None,
     scarps: None,
     glaciers: None,
