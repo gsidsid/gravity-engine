@@ -3,6 +3,8 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { crag } from './crag'
+import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
@@ -43,13 +45,15 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  gravelShader +
+  crag +
   `
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -61,14 +65,6 @@ uniform float apronCorner;
   `
 #endif
 vec4 layer(vec2 uv,vec2 dx,vec2 dy){return textureGrad(skin,uv,dx,dy);}
-// The same layer without its repeat. Slow noise k picks between shifted
-// copies, and the change follows the higher grain, so no seam shows.
-vec4 varied(vec2 uv,vec2 dx,vec2 dy,float k){
-  k*=9.;
-  float i=floor(k),f=k-i;
-  vec4 a=layer(uv+sin(vec2(3.,7.)*i),dx,dy),b=layer(uv+sin(vec2(3.,7.)*(i+1.)),dx,dy);
-  return mix(a,b,smoothstep(.2,.8,f-.35*(a.z-b.z)));
-}
 // For level ground, which is seen from far above: copies at the corners of a
 // grid of triangles, each shifted and turned by a number of its own, and the
 // highest grain wins. So no distance shows a grid. Copies that hardly count
@@ -153,28 +149,13 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
   return top;
 }
 
-struct Wall{vec4 crag;vec4 chip;vec2 steep;};
-// Rock from one side: f runs along the wall and up it. Buttresses, joints and
-// chips are stretched differently, since joints run across the beds.
-Wall wallOf(vec2 f,vec2 fx,vec2 fy,vec2 bend,vec4 broad,vec4 mid,float close){
-  Wall o;
-  vec2 s=vec2(.0067,.0053);
-  o.crag=varied(f*s+bend*.31,fx*s,fy*s,broad.w+mid.z);
-  s=vec2(.041,.033);
-  o.chip=varied(f*s+o.crag.zw*.17,fx*s,fy*s,o.crag.w+broad.z);
-  // Sound slabs lie beside broken belts, never one roughness all over.
-  float broken=.55+.9*smoothstep(.3,.7,.6*o.crag.w+.4*broad.z);
-  o.steep=(o.crag.xy*2.-1.)*1.35+(o.chip.xy*2.-1.)*1.3*broken;
-  if(close>0.){
-    s=vec2(.23,.21);
-    vec4 grit=varied(oblique*f*s+o.chip.zw*.2,oblique*fx*s,oblique*fy*s,o.chip.w+o.crag.z);
-    o.steep+=((grit.xy*2.-1.)*oblique)*1.15*broken*close;
-    s=vec2(1.31,1.17);
-    vec4 grain=layer(f*s+grit.zw*.3,fx*s,fy*s);
-    o.steep+=(grain.xy*2.-1.)*.75*close*close;
-    o.chip.zw=mix(o.chip.zw,.7*grit.zw+.3*grain.zw,.5*close);
-  }
-  return o;
+// Bands that run down a slope, seen from the sides it looks to.
+float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
+  const vec2 s=vec2(.013,.0016);
+  vec2 turn=n.xz*n.xz;
+  float east=smoothstep(.3,.7,turn.x/max(1e-6,turn.x+turn.y));
+  float a=layer(p.zy*s,dx.zy*s,dy.zy*s).z,b=layer(p.xy*s,dx.xy*s,dy.xy*s).z;
+  return mix(b,a,east);
 }
 
 void main(){
@@ -185,7 +166,8 @@ void main(){
   vec3 v=eye/max(.01,range);
   float close=1.-smoothstep(110.,420.,range);
   float near=1.-smoothstep(900.,2800.,range);
-  vec2 px=dFdx(p.xz),py=dFdy(p.xz);
+  vec3 ddx=dFdx(p),ddy=dFdy(p);
+  vec2 px=ddx.xz,py=ddy.xz;
 
   // Level ground is seen from above, walls from the side they face.
   // Footing is the width of a pixel on the ground, a little short on the
@@ -254,47 +236,44 @@ void main(){
     }
   }
 
-  // A wall is seen from the sides it faces. Between two sides both are drawn
-  // and the rougher grain wins, so that no straight edge shows.
-  vec4 crag=vec4(.5),chip=vec4(.5);
-  if(wall>0.){
-    vec2 turn2=n.xz*n.xz;turn2*=turn2;
-    float east=smoothstep(.12,.88,turn2.x/max(1e-6,turn2.x+turn2.y)+.7*(mid.z-.5));
-    float dx=dFdx(p.y),dy=dFdy(p.y);
-    Wall a=Wall(vec4(.5),vec4(.5),vec2(0.)),b=a;
-    if(east>.01)a=wallOf(vec2(p.z,p.y),vec2(px.y,dx),vec2(py.y,dy),bend,broad,mid,close);
-    if(east<.99)b=wallOf(vec2(p.x+371.,p.y),vec2(px.x,dx),vec2(py.x,dy),bend,broad,mid,close);
-    crag=mix(b.crag,a.crag,east);
-    chip=mix(b.chip,a.chip,east);
-    vec2 u=a.steep*east,w=b.steep*(1.-east);
-    grad+=vec3(w.x,u.y+w.y,u.x)*wall;
-  }
-  grad.xz+=level*(1.-wall)*.62;
-
   float grade=1.-n.y;
+  // Rock begins well below the slope where it is bare everywhere, since its
+  // ledges and steps decide where anything can lie.
+  float bare=smoothstep(.09,.2,grade+.05*(mid.w-.5));
+  Rock face=Rock(vec3(0.),0.,0.,.5);
+  if(bare>0.){
+    face=rockAt(p,n,ddx,ddy,range,broad,mid);
+    face.lean*=bare;face.high*=bare;face.tone*=bare;
+  }
+  grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;
+
   float crest=side.w;
-  float jitter=(mix(mid.z+.12*cut.x,chip.z,wall)-.5)+.45*(fine.z-.5)*near;
+  float jitter=mid.z-.5+.12*cut.x+.45*(fine.z-.5)*near;
+  // The grade of the ledge or step itself, not of the whole mountain side.
+  vec3 stepped=normalize(n+(face.lean-dot(n,face.lean)*n)*.8);
+  float ledge=mix(grade,1.-stepped.y,.6*bare);
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
-  float rock=smoothstep(.17,.3,grade+.13*jitter+.16*crest+.09*(dry.w-.45));
-  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter)*smoothstep(.05,.16,grade));
+  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
+  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade));
   float scree=smoothstep(.075,.16,grade+.07*jitter)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
+  // Below a face the stones lie as steep as they can, and little grows there.
+  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*smoothstep(.15,-.25,crest+.5*(broad.w-.5)+.3*jitter));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
 
-  // Beds of the rock, a little folded, seen on walls only.
-  float bed=p.y*.0108+.9*broad.z+.22*mid.w;
-#ifdef DESERT
-  bed=p.y*.021+.4*broad.z+.05*mid.w;
-#endif
-  float beds=layer(vec2(bed,.37),vec2(dFdx(bed),0.),vec2(dFdy(bed),0.)).z;
-  float tone=sat(.5+1.05*(crag.z-.5)*wall+.8*(chip.z-.5)*wall+.55*(mid.z-.5)+.9*(beds-.5));
+  float tone=sat(.53+.85*face.tone+.55*face.high+.25*(mid.z-.5)*(1.-bare));
   vec3 stone=mix(rockLow,rockHigh,tone);
+  // Iron and lichen tint whole beds and belts, never a single stone.
+  float rust=.75*smoothstep(.52,.85,broad.z+.35*(face.hard-.5)+.2*face.tone);
+  stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
 
-  vec3 gravel=screeTint*(.72+.34*mid.z+.24*fine.z);
+  // Loose stones run down the slope in bands, coarse beside fine.
+  float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
+  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3));
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*fleck.y);
@@ -339,16 +318,36 @@ void main(){
   }
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
-#ifdef MARSH
-  float strand=1.-smoothstep(119.9,121.8,p.y+1.1*(fine.z-.5)+.7*(mid.z-.5));
+#ifdef SHORE
+  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+  // Stones too small for triangles, thicker around the large ones.
+  float joint=0.,pebbles=0.;
+  if(range<290.&&pebbledFrame.w>0.){
+    vec4 bed=pebbledAt(p.xz);
+    vec2 chips=strewnAt(p.xz);
+    joint=chips.y;
+    // Wind and water sort it into drifts, with sand or soil between.
+    float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
+    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Turf grows over all but the thick heaps. Bare walls keep none.
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+    if(share>.01){
+      Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
+      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      pebbles=g.cover;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
+      grad*=1.-.7*pebbles;
+      grad.xz+=g.lean*1.2;
+    }
+  }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
-  float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
+  float hold=smoothstep(.33,.17,ledge+.06*jitter+.14*crest);
   float snow=hold*smoothstep(.12,.42,dry.z+.34*(mid.w-.5)+.18*(broad.w-.5)-.12*crest);
   snow=smoothstep(.2,.8,snow+torn*snow*(1.-snow));
 #ifdef GLACIAL
@@ -356,7 +355,7 @@ void main(){
   ground=mix(ground,mix(vec3(.2,.39,.48),vec3(.62,.79,.85),tone),ice*.8);
 #endif
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
-  float strength=mix(mix(.5,.95,rock),.2,snow);
+  float strength=mix(.5,.2,snow);
 
 #if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
@@ -381,11 +380,13 @@ void main(){
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
 #endif
-  n=normalize(n+(grad-dot(n,grad)*n)*strength);
+  grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow);
+  n=normalize(n+grad-dot(n,grad)*n);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
-  float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
+  hollow*=1.-.5*joint;
+  float cavity=mix(1.,mix(.66+.68*mid.z,sat(.92+1.1*face.high),bare),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=p.xz/extent+.5;
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
   float shade=0.;
   if(inside>0.){
@@ -400,7 +401,7 @@ void main(){
   ground*=1.-.247*wet;
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
-#ifdef MARSH
+#ifdef SHORE
   slick=max(slick,strand);
 #endif
   slick=max(slick,.6*soilLight.z);

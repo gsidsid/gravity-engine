@@ -205,6 +205,7 @@ fn main() {
         strata_m: 0.,
         impacts: None,
         scarps: None,
+        drained: false,
     };
     let land = Land {
         seed,
