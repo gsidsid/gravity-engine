@@ -118,7 +118,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
     const [x, z] = owner.to(east, south)
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
-    if (h < sea - 0.6 || seeded(seed ^ 0x3b1, east, south) < beach(data, h, read.cover(5))) return
+    if (h < sea - 0.6) return
+    const washed = beach(data, h, read.cover(5))
+    if (washed && seeded(seed ^ 0x3b1, east, south) < washed) return
     // A sloping cell can span the entire flooded margin. Use the individual
     // root height for this test: sedges emerge through the surface, whereas
     // mature conifers need enough elevation to clear ordinary wave crests.
@@ -131,7 +133,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
     // Bare rock has no soil for a tree. Low wood holds on longer, in its cracks.
     const hardy = species >= grown ? !natives[species].tree : species > 3
     const bare = barren(data, x, z, read.cover(7))
-    if (seeded(seed ^ 0x51ab, east, south) < (hardy ? 1.02 * bare * bare : 1.15 * bare)) return
+    if (bare && seeded(seed ^ 0x51ab, east, south) < (hardy ? 1.02 * bare * bare : 1.15 * bare)) return
     const a = Math.floor(x / 384),
       b = Math.floor(z / 384)
     const key = a + b * 1000

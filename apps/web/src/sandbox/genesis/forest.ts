@@ -96,7 +96,7 @@ export function climates() {
       const place = { kelvin: cold + ((hot - cold) * (j + 0.5)) / tints, moist: (i + 0.5) / tints, rock: 0.2, slope: 0.15, shade: 0 }
       let list = rivals(place, 'tall')
       // Where no kind of the table does well, scatter.ts plants the first ones.
-      if (!list.length) list = [{ species: 1, well: 1 }, { species: 0, well: 1 }]
+      if (!list.length) list = [1, 0].map((species) => ({ species, well: 1, lead: 0 }))
       const put = (kinds: typeof list, half: number) => {
         let all = 0,
           h = 0
