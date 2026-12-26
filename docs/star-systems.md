@@ -77,6 +77,21 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
+## Giants
+
+`Made::giant` gives a planet without ground its clouds: a `gravity_environment::giant::Giant`, whose `colour` and `glow` answer for any place on it. Draw one with `cargo run --release -p gravity-cosmos --example giants -- examples/systems/sol.json Jupiter OUT.ppm`.
+
+| Look | Comes from |
+| --- | --- |
+| Number of bands | Spin, size and wind, after [Rhines](https://doi.org/10.1017/S0022112075001504). Less heat means less friction and faster wind, so cold planets get few wide bands |
+| Clouds on top | Warmth: blue methane under 80 K, brown and cream ammonia to 170 K, white water to 350 K, then clear deep blue, dark sodium at 1,000 K, rock clouds over 1,400 K |
+| Contrast, folds, storms | Heat from below, which falls with age and grows with mass. A planet that was knocked over has lost it: Uranus |
+| Haze | Warmth over gravity, so light planets are veiled: Saturn. Some between 230 and 750 K have yellow sulfur haze |
+| Own light | Over about 900 K. A locked one has a hot side whose middle the winds carry east |
+| Great storm, corners around the poles, red tar | Chance, more likely with heat from below or quick spin |
+
+Not yet: drawing them in the game, clouds that drift, flight into the air.
+
 ## Ground
 
 `Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
