@@ -112,6 +112,8 @@ export function frosted(
   x: number,
   z: number,
 ) {
+  // A survey without a yearly mean reads as 200 K.
+  if (ground.yearly() <= 200) return 0
   const cold = 1 - smooth(270, 277, ground.yearly())
   if (cold <= 0.01) return 0
   // Nothing with roots lives where no summer day comes near to melting.
