@@ -1,4 +1,4 @@
-import { clamp, exp, pow, rise, smooth } from './exact.ts'
+import { clamp, exp, mix, pow, rise, smooth } from './exact.ts'
 
 // A world is described by measurable quantities only. Nothing here or in the
 // processes asks what kind of world it is: no "desert", no "Mars". Which
@@ -78,6 +78,14 @@ export function regime(w: World) {
     rock = w.crust[0].rock
   // Culmann: the highest vertical wall that holds under its own weight.
   const wall = (r: Rock) => (3.85 * r.cohesion_pa * 4) / 4 / (r.density_kg_m3 * g)
+  // Deep down, weight closes the cracks, so the crust carries far more there
+  // than a wall does: 9 km on Earth, 26 km on Mars. Ice gives way sooner. Small
+  // bodies could hold anything, up to a share of their own size.
+  const deep = w.crust.reduce((a, b) => (b.thick_m > a.thick_m ? b : a)).rock
+  const carries = Math.min(
+    ((deep.grain === 'ice' ? 40 : 400) * deep.cohesion_pa) / (deep.density_kg_m3 * g),
+    0.3 * w.radius_m,
+  )
   const escape = Math.sqrt(2 * g * w.radius_m)
   // Impactors arrive if they are heavier than the air they sweep through.
   const column = w.air.pressure_pa / g,
@@ -136,13 +144,15 @@ export function regime(w: World) {
   // Craters that ground of this age holds, against ground of 3500 million
   // years (Neukum 2001): far more before that time than after it.
   const struck = (my: number) => 5.44e-14 * (exp(0.00693 * my) - 1) + 8.38e-7 * my
-  const airless = w.air.pressure_pa < 100
+  // How far the ground lies open to small impacts: 1 without air, 0 once the
+  // air stops them.
+  const bare = 1 - rise(w.air.pressure_pa, 5, 500)
   const weathers =
-    40 * frostwork + 110 * reaction + 0.02 * smooth(swing / 200) + (airless ? 0.0024 * w.impacts : 0)
+    40 * frostwork + 110 * reaction + 0.02 * smooth(swing / 200) + 0.0024 * bare * w.impacts
   // Frost, roots and swelling move soil evenly. Small impacts stir small
   // things more slowly than large ones (Fassett 2022).
   const kneads = 1e-6 * smooth(swing / 200) + 0.009 * Math.min(1, frostwork + reaction),
-    shakes = airless ? 5.5e-6 * w.impacts : 0
+    shakes = 5.5e-6 * bare * w.impacts
   const stirs = (cell: number) =>
     (kneads + shakes * pow(Math.min(1, (3 * cell) / 210), 0.9)) / (kneads + shakes + 1e-30)
   const abrades = 0.05 * wind
@@ -165,7 +175,7 @@ export function regime(w: World) {
     flux: w.impacts,
     /** Impacts since the ground formed, against the same time at today's rate. */
     early: (kneads + shakes * pow(Math.max(1, often), 0.2)) / (kneads + shakes + 1e-30),
-    shattered_m: airless ? Math.min(60, 9 * Math.sqrt((w.impacts * w.age_my * often) / 3500)) : 0,
+    shattered_m: bare * Math.min(60, 9 * Math.sqrt((w.impacts * w.age_my * often) / 3500)),
     fines: rise(escape, 2, 220),
     /** Wind: 0 still to 1 always moving, and the first wavelength of dunes. */
     wind,
@@ -185,11 +195,15 @@ export function regime(w: World) {
     /** Loose ground made per million years, in metres, on bare rock. */
     weathers,
     /** Depth of loose ground that keeps weather or small impacts off the rock. */
-    cover_m: airless ? 3 : 0.7,
+    cover_m: mix(0.7, 3, bare),
     /** Time in which fresh rock takes on the colour of its surroundings. */
-    fades_my: airless
-      ? 400 / Math.max(0.1, w.impacts)
-      : 2 / (0.05 + reaction + frostwork + 40 * abrades),
+    fades_my:
+      1 /
+      (bare * (Math.max(0.1, w.impacts) / 400) +
+        (1 - bare) * 0.5 * (0.05 + reaction + frostwork + 40 * abrades)),
+    bare,
+    /** Height above or below the level of the world that its crust can carry. */
+    carries_m: carries,
     /** Loose ground creeps downhill by frost, roots or shaking, in m2 per year
      * (Moon: 5.5e-6, Fassett and Thomson 2014), and the share of it that acts
      * on things a few cells wide. */

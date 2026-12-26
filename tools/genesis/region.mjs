@@ -13,7 +13,7 @@ const { block, hull } = await import(G + 'blocks.ts')
 // above the ground, downward look as a slope, and how far it zooms in.
 const views = {
   temperate: { cell: 60, far: [0.5, 0.95, 0, 900, 0.16, [3, 3]], near: [0.42, 0.62, 0.05, 60, 0.12, [5, 5]], stand: [0.42, 0.6, 0.1, 1.8, 0.08, [5, 6, 6]] },
-  lee: { cell: 250, far: [0.5, 0.98, 0, 3500, 0.2, [3, 3]], near: [0.5, 0.6, 0, 300, 0.15, [6, 5]], stand: [0.5, 0.6, 0, 1.8, 0.08, [6, 6, 6]] },
+  lee: { cell: 250, far: [0.3, 0.62, -0.06, 900, 0.06, [3, 3]], near: [0.5, 0.6, 0, 300, 0.15, [6, 5]], stand: [0.5, 0.6, 0, 1.8, 0.08, [6, 6, 6]] },
   moon: { cell: 70, far: [0.5, 0.98, 0, 2500, 0.3, [3, 3]], near: [0.4, 0.55, 0.05, 60, 0.12, [5, 5]], stand: [0.4, 0.5, 0.05, 1.7, 0.09, [5, 5, 5]] },
   asteroid: { cell: 1, far: [0.5, 1.05, 0, 120, 0.6, [3, 3]], near: [0.5, 0.6, 0, 14, 0.3, [5]], stand: [0.5, 0.6, 0, 1.7, 0.1, [6]] },
   mars: { cell: 70, far: [0.5, 0.98, 0, 1800, 0.25, [3, 3]], near: [0.5, 0.6, 0, 60, 0.12, [5, 5]], stand: [0.5, 0.6, 0, 1.9, 0.09, [6, 6, 6]] },
@@ -162,8 +162,8 @@ const lay = (q, x, z, size, lies, tone, m) => {
       const l = litter(g, p, x, z, detail), D = d / (l.largest / 1.6)
       if (luck > l.share * 0.16 * Math.exp(-q_(l.share) * D)) return
       const own = 1 + 0.35 * (draw(q, 8) - 0.5), m = size / Math.max(far, above) > 0.12 ? 14 : size / Math.max(far, above) > 0.035 ? 7 : 3
-      const rock = [0, 1, 2].map((c) => mix(l.rock.tone[c], l.rock.skin[c], clamp(r.skin * (1 - 0.6 * p.fresh) + 0.25 * draw(q, 9) + (w.air.pressure_pa < 100 ? 0.8 * (1 - p.fresh) : 0))) * own)
-      lay(q, x, z, size, l, { rock, dust: mineral(g, p, x, z, detail), dusty: w.air.pressure_pa < 100 ? 0.7 : 0.35 + r.haze }, m)
+      const rock = [0, 1, 2].map((c) => mix(l.rock.tone[c], l.rock.skin[c], clamp(r.skin * (1 - 0.6 * p.fresh) + 0.25 * draw(q, 9) + 0.8 * r.bare * (1 - p.fresh))) * own)
+      lay(q, x, z, size, l, { rock, dust: mineral(g, p, x, z, detail), dusty: mix(0.35 + r.haze, 0.7, r.bare) }, m)
     })
   }
 }

@@ -264,6 +264,27 @@ const faults: Process = {
   },
 }
 
+/** Mountains grow until their weight is more than the crust below can carry.
+ * From there on they spread and sink as fast as they rise. Friction also
+ * keeps blocks from standing steeper than loose ground over a whole region. */
+const burden: Process = {
+  name: 'burden',
+  deep: true,
+  rate: () => 1,
+  act(g) {
+    const { regime: r, n } = g
+    const most = Math.min(r.carries_m, r.wall_m + r.rest * 0.5 * g.whole)
+    for (let p = 0; p < n * n; p++) {
+      const h = top(g, p),
+        x = h / most,
+        x2 = x * x,
+        x4 = x2 * x2
+      // The eighth root leaves all but the highest ground as it is.
+      if (x2 > 0.04) g.rock[p] += h / Math.sqrt(Math.sqrt(Math.sqrt(1 + x4 * x4))) - h
+    }
+  },
+}
+
 /** Craters wider than D metres per square kilometre in 3500 million years on
  * the Moon: few large ones, very many small ones. Old ground holds no more
  * than the balance where each new one wipes out an old one (Trask 1966). */
@@ -1162,6 +1183,7 @@ export function temperature(g: Ground, p: number, h: number, sx: number, sz: num
 export const processes: Process[] = [
   uplift,
   faults,
+  burden,
   rainfall,
   impacts,
   weathering,
@@ -1241,9 +1263,10 @@ function run(g: Ground, steps: number, list: Process[]) {
       times[p.name] = (times[p.name] ?? 0) + performance.now() - t
     }
   }
-  // Streams have cut since the walls last fell.
+  // Streams have cut since the walls last fell, and debris weighs as much as rock.
   survey(g)
-  for (const { p, rate } of active) if (p === collapse) p.act(g, rate, 1 / steps, steps)
+  for (const last of [collapse, burden])
+    for (const { p, rate } of active) if (p === last) p.act(g, rate, 1 / steps, steps)
   tidy(g)
   return { ground: g, active: active.map((a) => ({ name: a.p.name, rate: a.rate })), times }
 }

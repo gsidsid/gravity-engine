@@ -85,7 +85,7 @@ export function place(g: Ground, x: number, z: number): Place {
   const gathers = read((q) => 1.6 * log2(1 + g.drain[q] / 12000)) - 2.2 * log2(0.04 + slope)
   const moist = clamp(
     (falls / (falls + dries + 1e-9)) * (0.72 + 0.06 * gathers) +
-      (level > -Infinity ? 0.7 * exp(-(height - level) / 2.5) : 0),
+      0.7 * read((q) => (g.pool[q] > -Infinity ? exp(-Math.max(0, height - g.pool[q]) / 2.5) : 0)),
   )
   const l = Math.sqrt(1 + slope * slope),
     [lx, ly, lz] = world.light.sun
