@@ -1,3 +1,4 @@
+import {bakeShell,shellMesh} from '../vessel/upload'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {Texture} from '@babylonjs/core/Materials/Textures/texture'
 import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
@@ -265,13 +266,13 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
      const shells=[]
      for(const fine of [true,false]){
        const shell=yield* liftCraft(lane.fleet,issue,fine)
-       shell.bake(true)
+       bakeShell(shell,true)
        shells.push(shell)
        yield
      }
      set=[]
      for(const [i,shell] of shells.entries()){
-       const mesh=yield* shell.build('Port • '+key+(i?' light':''),root,scene,paint,true)
+       const mesh=yield* shellMesh(shell,'Port • '+key+(i?' light':''),root,scene,paint,true)
        mesh.setEnabled(false)
        set.push(mesh)
        yield
@@ -359,7 +360,7 @@ export function* airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:Air
     const name='Port • '+lane.fleet+' '+i
     let mesh=meshTypes.get(key)?.clone(name,root,true)
     if(!mesh){
-       mesh=yield* supportCraft(lane.fleet,theme,issue).build(name,root,scene,paint,true)
+       mesh=yield* shellMesh(supportCraft(lane.fleet,theme,issue),name,root,scene,paint,true)
        meshTypes.set(key,mesh)
     }
     mesh.metadata={registration:i,skipRadiance:true}

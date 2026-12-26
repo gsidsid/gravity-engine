@@ -5,6 +5,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { tau } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { finish } from '../capsule/finish'
 import { flow } from '../capsule/flow'
 import { entryShield } from './shield'
@@ -30,7 +31,7 @@ function support(v: Vector3) {
 export function createHeat(scene: Scene, root: TransformNode) {
   const coating = finish(scene)
   registerReveal(root, coating.material)
-  const hardware = entryShield().upload('Kestrel • ablative shield', root, scene, coating.material)
+  const hardware = uploadShell(entryShield(), 'Kestrel • ablative shield', root, scene, coating.material)
   // Rays meet the shield as charred solid where it stands this frame.
   const pose = new Float32Array(16)
   const drop = webOf(scene)?.follow(
