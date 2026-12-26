@@ -542,6 +542,7 @@ fn an_airless_world_has_craters_and_no_sea_at_any_gravity() {
         largest_m: 9000.,
         smallest_m: 30.,
         simple_m: 15_000.,
+        history: None,
     };
     let heavy = Impacts {
         simple_m: 1000.,

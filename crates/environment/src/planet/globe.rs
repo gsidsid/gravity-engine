@@ -58,6 +58,9 @@ pub struct Zone {
 pub struct Soil {
     /// Grey to rust red.
     pub iron: f64,
+    /// Yellow sulfur around volcanoes.
+    #[serde(default)]
+    pub sulfur: f64,
     /// Dark basalt or peat to white salt, lime or quartz.
     pub pale: f64,
     /// Clay, silt, sand, gravel.
@@ -80,6 +83,7 @@ impl Soil {
         let of = |f: fn(&Self) -> f64| part(f(&a), f(&b), f(&c));
         Self {
             iron: of(|s| s.iron),
+            sulfur: of(|s| s.sulfur),
             pale: of(|s| s.pale),
             grain: of(|s| s.grain),
             depth: of(|s| s.depth),
