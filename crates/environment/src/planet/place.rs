@@ -90,8 +90,11 @@ pub struct Local {
     pub wind_m_s: Option<[f64; 2]>,
 }
 
+/// Low cloud with its steady rain, the layer in the middle, and high ice.
+const CLOUDS: [&str; 3] = ["low", "middle", "veil"];
+
 /// Factors on the weather that the climate gives: 0 for none, 1 for no change.
-/// The names are those of the kinds of cloud and storm.
+/// A cloud is `low`, `middle` or `veil`. A storm has the name of its kind.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factors {
@@ -244,11 +247,13 @@ impl Place {
                         .is_none_or(|w| w.iter().all(|&v| within(v, -100., 100.)))
             })
             && self.weather.as_ref().is_none_or(|w| {
-                w.clouds
-                    .values()
-                    .chain(w.storms.values())
-                    .chain([&w.fog, &w.dust])
-                    .all(|&v| factor(v))
+                let known = |name: &String| CLOUDS.contains(&name.as_str());
+                w.clouds.keys().all(known)
+                    && w.clouds
+                        .values()
+                        .chain(w.storms.values())
+                        .chain([&w.fog, &w.dust])
+                        .all(|&v| factor(v))
             })
             && self.light.is_none_or(|l| {
                 factor(l.strength)

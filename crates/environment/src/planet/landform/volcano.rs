@@ -59,8 +59,8 @@ const LOOSE: f64 = 0.6;
 const FLOWS: u32 = 5;
 const FINER: f64 = 0.42;
 /// Flows started in each cell, and the most that can cover one place.
-const STARTS: u32 = 2;
-const PILE: usize = 18;
+const STARTS: u32 = 4;
+const PILE: usize = 24;
 
 /// One draw from a hash, 0 to 1.
 fn part(h: u32, at: u32) -> f64 {
@@ -978,7 +978,7 @@ impl Volcanoes {
         }
         // Lava stops where its weight no longer moves it: thin on steep ground.
         let thick = self.flow_m * (0.1 * m.foot / m.high).clamp(0.3, 3.) * (1. - 0.6 * self.worn);
-        let slim = between(0.09, 0.4, m.stiff);
+        let slim = between(0.13, 0.42, m.stiff);
         let mut cell = 0.5 * m.foot;
         // A narrow flow has no room for tall blocks.
         let mut rough = 1.;
@@ -1024,7 +1024,9 @@ impl Volcanoes {
                     continue;
                 }
                 let half = half.min(0.8 * r * m.foot / m.narrow);
-                let wide = slim * half * (0.5 + 1.1 * part(h, 2));
+                // Most are narrow, and a few spread far to the sides.
+                let much = part(h, 2);
+                let wide = slim * half * (0.4 + 1.7 * much * much);
                 let [dx, dy] = m.down(centre);
                 let lean = 0.22 * o[2];
                 let k = 1. / (1. + lean * lean).sqrt();
@@ -1037,19 +1039,44 @@ impl Volcanoes {
                 let d = from(q, centre);
                 let s = d[0].scale(dx).plus(d[1].scale(dy));
                 let side = d[1].scale(dx).plus(d[0].scale(-dy));
+                // Nothing may be left of it where it is no longer looked for.
+                let rest = level(wide).shift(-0.02 * wide);
+                let free = lower(
+                    minus(rest, side.soft_abs(0.01 * wide)),
+                    length(d[0], d[1]).scale(-1.).shift(half),
+                    0.1 * wide,
+                );
                 let run = s.shift(half).scale(0.5 / half);
-                // Narrow where it left the vent, broad at the front.
-                let girth = run.scale(0.45).shift(0.55).scale(wide);
-                let past = above(s.shift(wide - half));
+                // Narrow where it left the vent, broad at the front, and pinched
+                // or swollen wherever the ground made it so.
+                let [swell, bay] = pair(h, d, 1.9 * wide);
+                let girth = run.scale(0.6).shift(0.3).times(swell.scale(0.9).shift(1.));
+                // Many part around a rise, and their arms spread apart.
+                let split = part(h, 7);
+                let side = if split < 0.55 {
+                    let from = between(0.25, 0.75, part(h, 8));
+                    let open = above(run.shift(-from)).scale(1.3 * wide);
+                    let lean = above(run.shift(-from)).scale((split - 0.27) * 1.6 * wide);
+                    let arm = side.plus(lean);
+                    let apart = minus(arm.soft_abs(0.12 * wide), open);
+                    let on = run.shift(-from).fade(0., 0.12);
+                    arm.plus(minus(apart, arm).times(on))
+                } else {
+                    side
+                };
+                // The front is a row of toes and not one round end.
+                let past = above(s.shift(wide - half).plus(bay.shift(0.5).scale(0.7 * wide)));
                 let across = length(past, side);
-                let inner = minus(girth, across);
+                let inner = minus(girth.scale(wide), across);
+                let inner = lower(inner, free, 0.1 * wide);
                 if inner.v <= 0. {
                     continue;
                 }
-                let tall = thick * (0.55 + 0.9 * part(h, 3));
+                // Few have a tall edge. Of most only another colour shows.
+                let tall = thick * (0.12 + 1.5 * part(h, 3) * part(h, 9));
                 // The front rests like rubble, however thick the flow is.
-                let bank = (2. * tall / 0.5).max(0.3 * wide).min(0.9 * wide);
-                let tall = tall.min(0.25 * bank);
+                let bank = (2. * tall / 0.5).max(0.16 * wide).min(0.6 * wide);
+                let tall = tall.min(0.22 * bank);
                 let e = above(inner.scale(-1. / bank).shift(1.));
                 let edge = e.times(e).scale(-1.).shift(1.);
                 let bed = above(inner.scale(1. / wide).shift(-0.3));

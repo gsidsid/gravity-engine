@@ -1185,6 +1185,20 @@ impl Land<'_> {
             // The noise lies between -0.6 and 0.6 for most places.
             let least = 0.55 - 1.1 * history.flood;
             let rise = bays.fade(least - 0.12, least + 0.12);
+            // Broken land at the shore makes bays, spurs and islands of all sizes.
+            let mut long = 0.13 * self.radius_m;
+            let mut high = 0.055 * history.swell * self.relief_m;
+            for octave in 0..6_u32 {
+                let seen = shown(0.5 * long, spacing);
+                if seen == 0. {
+                    break;
+                }
+                let by = part(0x2e21 + octave, long, high * seen);
+                height.v += by.v;
+                height.g = add(height.g, tangent(n, by.g));
+                long *= 0.43;
+                high *= 0.52;
+            }
             let gap = rise
                 .shift(-1.)
                 .scale(0.5 * self.relief_m)
