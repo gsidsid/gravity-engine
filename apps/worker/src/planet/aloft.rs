@@ -312,7 +312,7 @@ fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String>
         if wet {
             // The recipe keeps no height below its zero. The plain goes on.
             spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
-            spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
+            spot.ice = planet.sea_ice(n)[0];
             // What shows through shallow water.
             spot.colour = mix([0.3, 0.26, 0.18], [0.74, 0.8, 0.85], spot.ice);
             spot.rock = 0.;

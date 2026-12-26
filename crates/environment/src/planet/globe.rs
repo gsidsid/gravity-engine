@@ -278,7 +278,7 @@ impl Globe {
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
         let at = wave(seed, 18, field, 0.08 * radius_m).v
             + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
-        fade((at - 0.1) / 0.25) * (1. - fade((moist - 0.3) / 0.2))
+        fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
     /// How much iron the rock holds.
@@ -306,6 +306,17 @@ impl Globe {
     pub(super) fn basin(self, seed: u32, field: V) -> f64 {
         let at = wave(seed, 22, field, 21_000.).v + 0.35 * wave(seed, 23, field, 5300.).v;
         fade((at - 0.12) / 0.22)
+    }
+
+    /// How much of a sea is under pack ice where a summer day has a mean of
+    /// `kelvin` over land. The sea keeps warmth, so it freezes later than soil.
+    pub fn packed(kelvin: f64) -> f64 {
+        1. - fade((kelvin - 251.) / 9.)
+    }
+
+    /// How much ice sheets own the land, by the same measure.
+    pub(super) fn sheet(kelvin: f64) -> f64 {
+        1. - fade((kelvin - 257.) / 8.)
     }
 
     /// Moisture at which half of the fertile land is under trees. Warm air
@@ -362,7 +373,7 @@ impl super::Surface {
         let (c, k, m, s) = (self.cover, self.temperature_k, self.moisture, self.soil);
         if let Some(sea) = sea_m {
             if self.height_m < sea {
-                return if k < 271. { SeaIce } else { Sea };
+                return if Globe::packed(k) > 0.5 { SeaIce } else { Sea };
             }
             if self.height_m < sea + 6. && s.sand > 0.4 {
                 return Beach;
@@ -379,7 +390,8 @@ impl super::Surface {
         } else if most(s.pan) {
             ClayPan
         } else if most(c.stone) {
-            if s.pale < 0.12 {
+            // Level stone that nothing fell on is a flow.
+            if s.pale < 0.12 || self.rock < 0.1 && self.loose < 0.1 {
                 LavaField
             } else if s.iron > 0.6 && m < 0.35 {
                 RedBeds
