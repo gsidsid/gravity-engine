@@ -38,5 +38,10 @@
   { "name": "damage-broken", "flight": "forest", "on": "ship", "steps": [["wounds", null], ["key", "p"], ["wait", 500], ["wounds", {"rest": [0.12, 0.05], "parts": {"7": [0.6, 0.2, [1, 0, 0]], "8": [1, 0.4, [1, 0, 0], null, 255], "9": [0.75, 0.1, [0, -1, 0], [0, 0.45, 0.1], 1], "10": [0.45, 0.1, [0, -1, 0], [0, 0.3, 0]], "13": [0.4, 0, [0, -1, 0], null, 1]}}], ["wait", 500], ["key", "p"]], "eye": [21, 4, -27], "at": [-3, 2, -5], "fov": 0.85, "wait": 1 },
   { "name": "damage-broken-close", "flight": "forest", "on": "ship", "eye": [21, 2, -7], "at": [10, 0, 0], "fov": 0.55, "wait": 1 },
   { "name": "damage-crash", "flight": "forest", "on": "ship", "steps": [["wounds", null], ["key", "p"], ["fall"]], "eye": [17, 4, 24], "at": [0, -1, 0], "fov": 0.8, "wait": 1 },
-  { "name": "damage-crash-later", "flight": "forest", "on": "ship", "eye": [22, 5, -20], "at": [0, -1, 0], "fov": 0.8, "wait": 12 }
+  { "name": "damage-crash-later", "flight": "forest", "on": "ship", "eye": [22, 5, -20], "at": [0, -1, 0], "fov": 0.8, "wait": 12 },
+  { "name": "shade-dune", "flight": "dune", "on": "land", "eye": [-1800, 45, 160], "at": [-1650, 0, 300], "above": true, "wait": 5 },
+  { "name": "shade-dune-near", "flight": "dune", "on": "land", "eye": [-1800, 4, 160], "at": [-1740, 2, 215], "above": true, "wait": 5 },
+  { "name": "shade-badlands", "flight": "badlands", "on": "land", "eye": [-1800, 45, 160], "at": [-1960, 0, 20], "above": true, "wait": 5 },
+  { "name": "shade-ice", "flight": "ice", "on": "land", "eye": [-1800, 45, 160], "at": [-1740, 0, -20], "above": true, "wait": 5 },
+  { "name": "shade-meadow", "flight": "meadow", "on": "land", "eye": [-1800, 45, 160], "at": [-1680, 0, 300], "above": true, "wait": 5 }
 ]
