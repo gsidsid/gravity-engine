@@ -40,7 +40,9 @@ import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {createSurface,morning,surfaceLens} from './surface'
+import {sunOver} from '../simulation/sun'
+import type {WorldKey} from '../simulation/worlds'
+import {createSurface,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
@@ -221,8 +223,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const mode=()=>ctrl.view==='entry'||ctrl.view==='hangar'?ctrl.view:
    ctrl.camera!=='track'&&ctrl.camera!=='pilot'?ctrl.camera:
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
- /** Towards the sun. A world keeps its own hour, open space the season's sun. */
- const daylight=(horizon:ReturnType<typeof local>,world:{theme:keyof typeof morning}|undefined,light:number)=>world?from(morning[world.theme]).normalize():
+ /** Towards the sun. A place has the sun of its latitude and season. In a
+  * development build `window.__sun` sets another. */
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||sunOver(world,time)).normalize():
    V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
@@ -317,7 +320,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        active.beta=clamp(camera.beta,.025,Math.PI-.025)
      }
      if(map&&!aimed){
-       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed)))
+       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed),craft.state.time_s))
        aimed=true;enter(globe)
      }
      if(mapInput!==map){
@@ -509,7 +512,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
-  const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light)
+  const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light,craft.state.time_s)
   sun.direction.copyFrom(hangar?new V(-.4,-.74,.5):sunDir.negate())
   sun.diffuse.set(1,.856,.664);sun.intensity=hangar?1.8:2.65-.84*light
   rim.diffuse.set(.46,.76,.94);rim.intensity=hangar?.54:.19+.23*light

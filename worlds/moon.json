@@ -61,8 +61,15 @@
           "flood": 0.3701325136746476,
           "flood_m": 1957.59030006054,
           "iron": 0.1,
+          "lanes": null,
+          "pale": 0.5,
           "patchy": 0.4,
           "rays": 0.3,
+          "splash": 0.0,
+          "stains": [
+            null,
+            null
+          ],
           "swell": 0.10419587697185446,
           "vents": 0.0
         },

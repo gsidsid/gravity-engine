@@ -20,7 +20,7 @@ import {
 import type { Genome } from './genome.ts'
 import { plates } from './bark.ts'
 import { feet } from './feet.ts'
-import { leafletOf } from './leaf.ts'
+import { edgeOf, leafletOf } from './leaf.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -331,7 +331,15 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       tone: tone * (0.84 + 0.28 * t),
     }))
   }
-  type Row = { p: P; across: P; half: number; n: P; tone: number }
+  type Row = {
+    p: P
+    across: P
+    half: number
+    n: P
+    tone: number
+    /** Where its edges lie across the leaf, 0 to 1 where nothing is said. */ from?: number
+    to?: number
+  }
   function ribbon(
     rows: number,
     show: number,
@@ -345,10 +353,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       const b = at((i + 1) / rows),
         t0 = i / rows,
         t1 = (i + 1) / rows
-      put(add(a.p, a.across, -a.half), a.n, show, a.tone, 0, t0, own, count, width)
-      put(add(a.p, a.across, a.half), a.n, show, a.tone, 1, t0, own, count, width)
-      put(add(b.p, b.across, b.half), b.n, show, b.tone, 1, t1, own, count, width)
-      put(add(b.p, b.across, -b.half), b.n, show, b.tone, 0, t1, own, count, width)
+      put(add(a.p, a.across, -a.half), a.n, show, a.tone, a.from ?? 0, t0, own, count, width)
+      put(add(a.p, a.across, a.half), a.n, show, a.tone, a.to ?? 1, t0, own, count, width)
+      put(add(b.p, b.across, b.half), b.n, show, b.tone, b.to ?? 1, t1, own, count, width)
+      put(add(b.p, b.across, -b.half), b.n, show, b.tone, b.from ?? 0, t1, own, count, width)
       a = b
     }
   }
@@ -467,6 +475,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       (divided ? Math.min(1.25, wider) : wider)
     // Leaflets on both sides. A twice divided leaf has fewer and wider ones.
     const count = divided ? Math.max(3, g.leaflets / 2) * (l.open ? 0.6 : 1) : 0
+    // Across a broad blade counts its true width, so veins run straight through
+    // the seams between two cards of different widths.
+    const broad = !divided && g.slim > 0.105
     const row = (t: number, sideways: number): Row => {
       const i = Math.round(t * rows),
         { way, face } = ways[i]
@@ -487,6 +498,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
         half: half * w * (sideways ? 0.5 : 1),
         n,
         tone,
+        ...(broad && {
+          from: sideways > 0 ? 0 : sideways < 0 ? 1 - w : 0.5 - 0.5 * w,
+          to: sideways > 0 ? w : sideways < 0 ? 1 : 0.5 + 0.5 * w,
+        }),
       }
     }
     const show = (divided ? shows.frond : shows.strap) + aged(l.age)
@@ -646,13 +661,13 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 }
 /** Half width of a simple leaf at a share of its length, 1 at the widest. */
 function outline(g: Genome, t: number) {
-  const m = g.widest,
+  const [m, power] = edgeOf(g),
     low = t / m,
     high = (1 - t) / (1 - m)
   return Math.max(
     0.02,
     t < m
       ? pow(Math.max(0.08, 1 - (1 - low) * (1 - low)), 0.6)
-      : pow(1 - (1 - high) * (1 - high), 0.5 * g.tip + 0.12 * g.tip * g.tip),
+      : pow(1 - (1 - high) * (1 - high), power),
   )
 }
