@@ -1,0 +1,5 @@
+forest ready after 22.7 s
+forest has no light map
+tree-spruce-near median 258.1 ms, best 180.3 ms, load 96
+tree-spruce median 203.7 ms, best 143.7 ms, load 93
+tree-spruce-far median 155.4 ms, best 152.0 ms, load 83
