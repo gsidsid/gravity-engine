@@ -26,7 +26,9 @@ import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
-import type {Sounding} from '../simulation/relief'
+import {elevation,type Sounding} from '../simulation/relief'
+import {pipelineOf} from '../light/pipeline'
+import {stir} from '../light/dust'
 import {emptySeat,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
@@ -468,6 +470,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
      fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
+   }
+   const dusty=pipelineOf(scene)?.frame.dust
+   if(dusty){
+     if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
+       run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
+       thrust:power>.05?25+4*Math.max(0,40-clearance):0})
+     else dusty.loss_per_km=0
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
