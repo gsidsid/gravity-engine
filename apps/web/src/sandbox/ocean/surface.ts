@@ -72,6 +72,8 @@ vec2 groups(vec2 p){
   vec2 q=(p+shoreOrigin)*.0037;
   return 6.2831853*vec2(value(q)+.5*value(q*2.3+7.),value(q+31.)+.5*value(q*2.3+53.));
 }
+// Its crests also bend, so that no two trains keep crossing at the same angle.
+float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
 float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return 1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a);}
 struct Shore{float seconds;vec2 toward;float fetch_;};
 Shore shoreAt(vec2 at){
@@ -136,7 +138,7 @@ void main(){
     w.z*=grouped(set,i,far);
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    float angle=dot(w.xy,plane)+w.w;
+    float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
     y+=fade*w.z*sin(angle);
     curl+=w.xy*w.z*fade*cos(angle);
   }
@@ -191,7 +193,7 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
     w.z*=grouped(set,i,far);
-    float angle=dot(w.xy,p)+w.w,k=length(w.xy);
+    float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
     float y=w.z*sin(angle)*fade;
     height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;
@@ -272,7 +274,8 @@ void main(){
   vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
   float bent=value(chart*.0043)*3.+value(chart*.017)*.8;
   float film=value(vec2(row.x*.0031,row.y*.019+bent))*.6+value(vec2(row.x*.011,row.y*.061+bent*2.))*.4;
-  film=smoothstep(.56,.74,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
+  film+=.2*(value(chart*.11)-.5)+.12*(value(chart*.47)-.5);
+  film=smoothstep(.44,.92,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
   float rough_=mix(.55,1.5,smoothstep(.25,.75,gust));
   // Air dragged along by a ship that passes low is a gust of its own: ripples
   // rise under it within a second and break up the films.
@@ -284,7 +287,11 @@ void main(){
   float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
   vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
   if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py)*vec4(a0,a0,a0,1.);
-  if(pixel<6.)w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy,px,py)*vec4(a1,a1,a1,1.);
+  // Bent and uneven, or a small water shows one ripple all over.
+  vec2 stray=4.6*vec2(value(chart*.037),value(chart*.037+17.))+1.5*vec2(value(chart*.13),value(chart*.13+17.));
+  float lively=mix(.6,1.45,smoothstep(.15,.85,.4*value(row*vec2(.02,.05)+bent)+.35*value(moving*.09+5.)+.25*value(moving*.27+9.)));
+  a1*=mix(lively,1.,smoothstep(6.,30.,longest));a2*=mix(lively,1.,smoothstep(6.,30.,longest));
+  if(pixel<6.)w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy+stray,px,py)*vec4(a1,a1,a1,1.);
   if(pixel<.7)w2=patchwork(fine_,2,${patches[2].metres},p+.1*w1.xy,px,py)*vec4(a2,a2,a2,1.);
   // Short ripples ride on the crests and are stretched thin in the troughs.
   w2.xy*=1.+clamp(1.6*(crowd+w0.z*.08+w1.z*.6),-.5,.7);
@@ -293,7 +300,8 @@ void main(){
   float hidden=body.x*a0*a0*(1.-${share(0)})+body.y*a1*a1*(1.-${share(1)})+body.z*a2*a2*(1.-${share(2)});
 
   float damp=smoothstep(-.1,1.2,still/max(.1,surf.y));
-  slope*=mix(.25,1.,damp);
+  // Ice takes the short waves out of the water between the floes.
+  slope*=mix(.25,1.,damp)*(1.-.65*ice.x);
   vec4 wave=vec4(0.);
   if(still<14.*surf.y+1.){
     wave=breaker(p,s,still);
@@ -350,9 +358,32 @@ void main(){
   vec2 fp=chart+.35*slope;
   vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
   vec4 wide=texture2D(pattern,mat2(.6,-.8,.8,.6)*chart*.047+.02*slope);
-  float need=.12+.9*mix(weave.r,wide.r,.35);
+  // Froth: bubbles of all sizes, drawn out in streaks where exhaust drives it.
+  float grain=.5;
+  if(foam>.04&&pixel<.4){
+    float streak=.5;
+    if(gale>.03){
+      // Two sets of lumps slide outwards in turns, each smeared along its way.
+      vec2 along=blow.xz/max(.01,length(blow.xz));
+      streak=0.;
+      for(int k=0;k<2;k++){
+        float phase=fract(t*1.3+.5*float(k)),share_=1.-abs(2.*phase-1.);
+        vec2 q=chart-along*phase*4.5+float(k)*37.;
+        streak+=share_*(.24*(value(q*2.1)+value((q+along*.3)*2.1)+value((q+along*.6)*2.1))
+          +.14*(value(q*9.)+value((q+along*.09)*9.)));
+      }
+      streak=.5+(streak-.5)*1.5;
+    }
+    grain=.5*texture2D(pattern,fp*.83).a+.3*texture2D(pattern,mat2(.6,.8,-.8,.6)*fp*1.9).a+.2*texture2D(pattern,fp.yx*4.3).g;
+    grain=mix(grain,.45*grain+.65*streak,smoothstep(.15,.6,gale));
+    grain=mix(grain,.5,smoothstep(.1,.4,pixel));
+  }
+  float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain);
   float plain=smoothstep(.12,.9,pixel);
-  float cover=mix(smoothstep(need-.1,need+.12,foam),saturate(foam*.95-.06),plain);
+  // From afar a whitecap is a torn line along its crest, not a spot.
+  float torn_=.5*value(row*vec2(.55,.15)+bent)+.5*value(row*vec2(.19,.05)+7.);
+  float afar=saturate(foam*mix(.05,1.9,smoothstep(.4,.72,torn_))-.1);
+  float cover=mix(smoothstep(need-.1,need+.12,foam),mix(afar,saturate(foam*.95-.06),saturate(2.*foam-1.2)),plain);
   float thick=cover*mix(.45+.55*weave.a,1.,saturate(foam-.7));
 
   // Colour from below. Bubbles under old foam turn the water milky.
@@ -374,11 +405,14 @@ void main(){
     float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
     vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
     ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3));
-    // Ripples gather sunlight into a moving net, sharpest near its focus.
-    float blurred=log2(1.+abs(below-1.1)*1.6);
-    vec2 cp=b*.52+.05*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
+    // Ripples gather sunlight into a moving net. It is sharp near its focus,
+    // blurs and fades below, and is bright only where the ripples suit it.
+    float blurred=log2(1.5+abs(below-.6)*2.2);
+    vec2 cp=b*1.05+.09*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
     float one=texture2D(pattern,cp+t*vec2(.036,.022),blurred).b,two=texture2D(pattern,cp.yx*1.27-t*vec2(.029,.041),blurred).b;
-    float light=mix(1.,.55+1.15*(one+two)*.5+1.5*sqrt(one*two),smoothstep(.04,.5,below)*(1.-.75*plain));
+    float net=min(one,two);net*=sqrt(net);
+    float uneven=smoothstep(.2,.8,.55*value(b*.31+t*.11)+.45*value(b*1.1-t*.17));
+    float light=1.+(net*24./(1.+net*4.)-.9)*.3*(.08+.92*uneven*uneven)*smoothstep(.03,.4,below)*exp(-.3*below)*(1.-plain);
     vec3 through=exp(-min(vec3(60.),fade*below*(1./down2+1.15)));
     column=deep*(1.-through)+ground*light*through;
   }
@@ -390,17 +424,23 @@ void main(){
   float facing=(body.w-1.)/(body.w+1.);
   facing*=facing;
   float rough=pow(2.*(hidden+.00012+.0004*ruffle),.25);
-  // Grains of foam shade each other and round off the waves below them.
-  if(cover>.02&&pixel<.05){
-    vec2 e=vec2(.012,0.);
-    float c=texture2D(pattern,fp*.23).a;
-    vec2 relief=vec2(texture2D(pattern,(fp+e)*.23).a-c,texture2D(pattern,(fp+e.yx)*.23).a-c);
-    n=normalize(n-vec3(relief.x,0.,relief.y)*1.6*cover);
+  // Grains of froth shade each other and round off the waves below them.
+  if(cover>.02&&pixel<.4){
+    vec2 e=vec2(max(.012,.3*pixel),0.);
+    // Thick froth has no windows, only lumps and hollows.
+    thick=mix(thick,cover*(.62+.5*grain),saturate(1.6*foam-.7));
+    float c=texture2D(pattern,fp*.23).a+.4*texture2D(pattern,fp*.83).a;
+    vec2 relief=vec2(texture2D(pattern,(fp+e)*.23).a+.4*texture2D(pattern,(fp+e)*.83).a-c,
+      texture2D(pattern,(fp+e.yx)*.23).a+.4*texture2D(pattern,(fp+e.yx)*.83).a-c);
+    // It fills the ripples it lies on, and light seeps from lump to lump: only
+    // steep slopes turn from a low sun, and softly.
+    vec2 tilt=n.xz/n.y;
+    tilt*=mix(1.,1./(1.+length(tilt)*7.),cover*saturate(1.6*foam-.4));
+    n=normalize(vec3(tilt.x-relief.x*(.012/e.x)*cover,1.,tilt.y-relief.y*(.012/e.x)*cover));
   }
-  vec3 white=vec3(.76,.79,.79)*mix(.62,1.,thick);
+  vec3 white=vec3(.76,.79,.79)*mix(.62,1.,thick)*mix(1.,.3+1.1*smoothstep(.12,.8,grain),smoothstep(.02,.3,cover));
   float film2=smoothstep(0.,.06,depth);
   float veil=saturate(thick*1.15);
-  // The last centimetres dissolve, so the real ground shows through.
   if(ice.x>0.){
     // Floes stand out of the water by about a tenth of their thickness. The
     // eye meets the top first, then the wall below it.
@@ -422,7 +462,19 @@ void main(){
       // Snow lies on the old ice; the wind sweeps some of it bare. Rims are wet.
       float snow=smoothstep(.22,.42,bank+.2*ridge+.25*floe.y*(small?0.:1.))*smoothstep(.05,.9,floe.x);
       vec3 bare=mix(vec3(.22,.42,.47),vec3(.5,.63,.66),saturate(ice.y*.5+.4*value(at*.9)));
-      vec3 cap=mix(bare,vec3(.8,.83,.85),snow);
+      // Old snow is grey and packed in places, and rubble piles up along ridges.
+      float worn=.55*value(at*.043+floe.y*31.)+.3*value(at*.19)+.15*value(at*.83);
+      float rubble=smoothstep(.25,.8,ridge)*(1.-smoothstep(.1,.6,pixel));
+      vec3 cap=mix(bare,mix(vec3(.56,.62,.66),vec3(.82,.84,.85),smoothstep(.25,.62,worn)),snow);
+      vec2 lump=vec2(value(at*2.3+floe.y),value(at*2.3+floe.y+41.))-.5;
+      tilt+=lump*1.5*rubble;
+      // Crusts and grains, for an eye that stands on it.
+      float close=1.-smoothstep(.012,.06,pixel);
+      if(close>0.){
+        vec2 crust=vec2(value(at*6.+3.),value(at*6.+77.))+.6*vec2(value(at*23.),value(at*23.+51.))-.8;
+        tilt+=.22*close*crust;cap*=1.-.16*close*value(at*vec2(13.,17.));
+      }
+      cap=mix(cap,bare*1.15,.55*rubble*smoothstep(.45,.7,value(at*1.4+3.)));
       vec3 flat_=normalize(vec3(-tilt.x*snow,1.,-tilt.y*snow));
       if(on<=.5){
         // The wall: clear blue ice, dark where the water wets it.
@@ -436,8 +488,10 @@ void main(){
     float under_=saturate(1.+foot.x/(1.2*ice.y+.2));
     column=mix(column,vec3(.05,.17,.19),.7*under_*under_);
   }
+  // The last centimetres dissolve, so the real ground shows through.
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
   if(shelfBox.w>0.&&max(film2,veil*step(.0,depth))<=dither)discard;
-  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),veil>.5?0.:facing,1.,mix(1.,.8+.2*thick,cover),veil>.5?1.:5.,0.);
+  bool froth=veil+.5*(dither-.5)>.36;
+  lumenSurface(n,mix(column,white,veil),mix(clamp(rough,.09,.62),.88,veil),froth?0.:facing,1.,mix(1.,.8+.2*thick,cover),froth?1.:5.,0.);
   gl_FragColor=vec4(pow(glow*(1.-veil),vec3(1./2.2)),0.);
 }`
