@@ -14,6 +14,7 @@ on:
       - apps/web/src/sandbox/light/flakes.ts
       - apps/web/src/sandbox/light/matter.ts
       - apps/web/scripts/views.mjs
+      - apps/web/scripts/shaders.mjs
       - apps/web/scripts/views/weather.json
       - .github/workflows/weather-pictures.yml
   workflow_dispatch:
