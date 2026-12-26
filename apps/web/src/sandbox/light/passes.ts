@@ -344,9 +344,16 @@ float airPath(vec3 P,vec3 eye){
 vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
-  float depth=(km*.022+(.05+murk()+.09*airMass.y)*airPath(P,eye))*airMass.x;
+  float low=airPath(P,eye),fair=smoothstep(4.,20.,airMass.z);
   // Drops and flakes are far larger than a wavelength and take all colours alike.
-  vec3 left=exp(-depth*mix(vec3(1.),vec3(.72,.96,1.38),smoothstep(4.,20.,airMass.z)));
+  vec3 depth=(km*.022+(.05+murk()+.09*airMass.y)*low)*mix(vec3(1.),vec3(.72,.96,1.38),fair);
+  // Fair weather leaves a thin grey haze near the ground. The air itself, eight
+  // kilometres deep, scatters by the fourth power of the wavelength, so ranges
+  // turn blue with distance and pale only at the horizon. Dusty air stays as it is.
+  float up=max(0.,.5*(P.y+eye.y)-airMass.w);
+  vec3 clean=(.012+.35*murk()+.09*airMass.y)*low+km*exp(-up*.000125)*vec3(.0073,.0169,.0414);
+  depth=mix(depth,clean,fair*(1.-smoothstep(.05,.2,fogTint.r-fogTint.b)))*airMass.x;
+  vec3 left=exp(-depth);
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));

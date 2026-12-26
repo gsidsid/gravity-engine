@@ -11,6 +11,7 @@ import { motor, type MotorRole, type Terminal } from '../motorpool/index'
 import { traction, type Travel, type Odometer } from '../motorpool/traction'
 import { frames, belted, offset as rollingOffset } from '../motorpool/chassis'
 import { districts } from './layout'
+import { thicknessOf } from '../light/haze'
 
 // Projectors follow the physical nose and tail of the vehicle assigned to
 // each track. The keys die with the port even after a flight scene swap.
@@ -235,17 +236,21 @@ export function contact(scene: Scene, root: TransformNode, trucks: Motion[]) {
       uniform mat4 worldViewProjection;
       varying vec2 local;
       varying vec3 body;
+      varying float away;
       void main(){
         local=uv;
         body=chassis;
         centers=axle;
         lowBeam=cone;
         gl_Position=worldViewProjection*vec4(position,1.);
+        away=gl_Position.w;
       }`,
       fragmentSource: String.raw`
       precision highp float;
+      uniform float air;
       varying vec2 local;
       varying vec3 body;
+      varying float away;
       varying vec4 centers;
       varying vec4 lowBeam;
       void main(){
@@ -266,15 +271,17 @@ export function contact(scene: Scene, root: TransformNode, trucks: Motion[]) {
         vec2 rear=vec2(x-width+.349,z-tail+.023);
         float stop=exp(-1.1*rear.x*rear.x-.572*rear.y*rear.y);
         vec3 spill=head*lowBeam.rgb+stop*vec3(.244,.036,.009);
-        gl_FragColor=vec4(spill,occlusion);
+        gl_FragColor=vec4(spill,occlusion)*exp(-air*away);
       }`,
     },
     {
       attributes: ['position', 'uv', 'chassis', 'axle', 'cone'],
-      uniforms: ['worldViewProjection'],
+      uniforms: ['worldViewProjection', 'air'],
       needAlphaBlending: true,
     },
   )
+  const haze = thicknessOf(scene)
+  mat.onBindObservable.add(() => mat.getEffect()?.setFloat('air', haze.value))
   mat.alphaMode = Constants.ALPHA_PREMULTIPLIED_PORTERDUFF
   mat.backFaceCulling = false
   mat.disableDepthWrite = true
