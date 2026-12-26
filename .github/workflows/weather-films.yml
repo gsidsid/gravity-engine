@@ -10,6 +10,10 @@ on:
       - apps/web/scripts/views/films.json
       - .github/workflows/weather-films.yml
   workflow_dispatch:
+    inputs:
+      groups:
+        description: 'Groups of scenes to film, such as ["rain", "gale"]. All when empty.'
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -54,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [rain, blizzard, blizzard-wild, landing-snow, dust, water, gale, landing-wild]
+        group: ${{ fromJSON(inputs.groups || '["rain", "blizzard", "blizzard-wild", "landing-snow", "dust", "water", "gale", "landing-wild"]') }}
     env:
       GRAVITY_BROWSER: chromium
       HOMEBREW_NO_AUTO_UPDATE: 1
