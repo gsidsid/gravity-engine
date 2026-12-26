@@ -14,4 +14,11 @@ case "$profile" in
   *) echo "Unknown WASM profile" >&2; exit 2 ;;
 esac
 cargo build ${flag:+"$flag"} --locked --target wasm32-unknown-unknown --lib -p gravity-worker --features "${1:-trajectory,contact,surface}"
-"$bindgen" --target web --out-dir "${2:-apps/web/src/pkg}" --out-name gravity "$CARGO_TARGET_DIR/wasm32-unknown-unknown/$profile/gravity_worker.wasm"
+out=${2:-apps/web/src/pkg}
+# Every player downloads the web worker. Keep Rust stack names in debug
+# builds and the SDK, but omit the optional name table in the web release.
+set -- --target web --out-dir "$out" --out-name gravity
+if [ "$profile" = release ] && [ "$out" = apps/web/src/pkg ]; then
+    set -- "$@" --remove-name-section
+fi
+"$bindgen" "$@" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/$profile/gravity_worker.wasm"
