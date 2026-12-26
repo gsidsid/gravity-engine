@@ -1,10 +1,10 @@
 precision highp float;
 varying vec2 vUV;
-uniform sampler2D textureSampler, thickness, coating;
+uniform sampler2D textureSampler, thickness, coating, rime;
 uniform highp sampler2D rangeMap;
 // sheltering and environmental response are evaluated once per physics tick
 uniform vec4 surfaceState,slip,eyeSun;
-uniform vec2 weather;
+uniform vec3 weather;
 uniform vec3 depth;
 float sat(float x){return clamp(x,0.,1.);}
 float hash(vec2 q) {
@@ -77,21 +77,48 @@ void main(){
     vec2 j=floor(s);float chance=hash(j);
     vec2 a=fract(s)-.24-.5*vec2(hash(j+3.),hash(j+12.));
     float r=.085+.18*pow(hash(j-13.),2.75);
-    float b=step(1.-wet*.49,chance)*(1.-smoothstep(r*.12,r+.045,length(a)));
+    // Rain falls everywhere, meltwater stays near the ice it came from.
+    float near=1.-smoothstep(.0,.3,texture2D(rime,q).r*1.6-frost);
+    float held=wet*mix(1.,near,weather.z*(1.-sat(weather.x*3.)));
+    float b=step(1.-held*.49,chance)*(1.-smoothstep(r*.12,r+.045,length(a)));
     outColor*=1.-b*(.21+.14*bright);
     outColor+=vec3(.72,.91,1.)*b*(.25-.58*a.y/r)*(.37+.63*exposure);
   }
-  if(frost+fog>.003){
+  if(fog>.003){
+    // Breath-thin condensation, thickest along the cold frame.
     float sheet=turb(q*vec2(32.,18.));
-    float marble=turb(q*vec2(154.,86.)+sheet*3.);
     float cloud=fog*(.38+.92*sheet)*exp(-10.*edge);
-    float distance=edge+.11*(.5-sheet)+.045*(.5-marble);
-    float cold=1.-smoothstep(.108*frost-.026,.16*frost+.013,distance);
-    float melt=sat(frost*2.3)*cold;
-    float rime=melt*(.47*marble+.13*grain+patina.r*.86+.09);
-    vec3 ice=mix(vec3(.27,.41,.5),vec3(.82,.935,1.),.56*sheet+.42*grain);
-    outColor=mix(outColor,ice*(.38+.62*exposure),sat(rime+.29*cloud)*.94);
-    outColor+=melt*patina.r*vec3(.23,.28,.29)*(.58+.42*exposure);
+    outColor=mix(outColor,vec3(.6,.75,.84)*(.38+.62*exposure),sat(.29*cloud)*.94);
+  }
+  if(frost>.003){
+    // The map tells when ice reaches a spot. Coarse grains roughen the front.
+    vec2 ice=texture2D(rime,q).rg;
+    float thaw=weather.z;
+    float clump=field(q*vec2(330.,186.)),speck=field(q*vec2(1430.,804.));
+    float age=frost+.09*(ice.g-.5)+.05*(clump-.5)-ice.r*1.6;
+    if(age>-.03){
+      float thick=smoothstep(-.03,.15,age)*(.16+.84*(1.-exp(-3.4*max(age,0.))));
+      thick*=(.6+.42*ice.g)*(.6+.44*clump+.36*speck)*(1.-.45*thaw);
+      float veil=1.-exp(-2.6*thick);
+      // Ice scatters what stands behind it into an even, milky light.
+      float turn=6.28*hash(gl_FragCoord.xy),wide=.007+.03*veil;
+      vec3 milk=vec3(0.);
+      for(int i=0;i<6;i++){
+        float a=turn+2.4*float(i),r=wide*sqrt((float(i)+.5)/6.);
+        milk+=exterior(vec2(cos(a),sin(a)*1.78)*r);
+      }
+      milk/=6.;
+      float light=dot(milk,vec3(.3,.57,.13));
+      milk=mix(milk,vec3(light)*vec3(.95,1.,1.04),.5)*(.86+.1*veil);
+      milk+=vec3(.86,.94,1.)*(.03+.11*exposure*(1.-.6*light)+.13*highlight)*veil;
+      // Fibres catch the sun on one side. The relief stays faint.
+      vec2 lean=normalize(vec2(eyeSun.x,-eyeSun.y)+1e-3)*vec2(.0013,.0023);
+      float relief=ice.g-texture2D(rime,q+lean).g;
+      milk*=1.+(.2*relief+.12*(speck-.5))*(1.-.7*thaw);
+      // Melting ice turns glassy and dark at its rim.
+      milk*=1.-.22*thaw*(1.-smoothstep(0.,.09,age));
+      outColor=mix(outColor,milk,veil);
+    }
   }
   float residue=surfaceState.w;
   float scattered=(.039+.27*highlight+.15*bright)*(.38*patina.g+.21*patina.b);

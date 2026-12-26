@@ -30,6 +30,13 @@ export function beadField(){
       add(rng()*width,rng()*height,r)
     }
   }
+  // Meltwater gathers where the ice draws back, then runs like rain.
+  function thaw(f:Exposure,ice:(x:number,y:number)=>number){
+    for(let i=Math.min(3000,f.melt*70000);i>0;i--){
+      const x=rng(),y=rng(),gone=ice(x,y)-f.frost
+      if(gone>-.02&&gone<f.melt+.05)add(x*width,y*height,1.2+rng()**2*5.2)
+    }
+  }
   function step(f:Exposure,dt:number){
     carry+=f.rain*(140+Math.min(f.speed,145)*23)*dt
     if(carry>=1){sprinkle(Math.floor(carry));carry%=1}
@@ -70,13 +77,14 @@ export function beadField(){
     for(const b of beads)if(b.r)beads[j++]=b
     beads.length=j
   }
-  function advance(f:Exposure,dt:number,start=false){
+  function advance(f:Exposure,dt:number,start=false,ice?:(x:number,y:number)=>number){
     if(start||dt>4){
       beads.length=0;rng=noise(3741523);carry=0
       sprinkle(Math.floor(1340*f.wet))
       step(f,.01)
       return
     }
+    if(ice&&f.melt>0)thaw(f,ice)
     if(!beads.length&&!f.rain)return
     const count=Math.min(48,Math.ceil(60*dt))
     for(let i=0;i<count;i++)step(f,dt/count)
