@@ -5,6 +5,7 @@ import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { crag } from './crag'
+import { desertGLSL } from './desert'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
@@ -122,6 +123,9 @@ vec4 swell(vec2 q){
   vec2 v=mix(mix(a,b,u.x),mix(g,h,u.x),u.y);
   return vec4(v,d.x*mix(b.x-a.x,h.x-g.x,u.y),d.y*mix(g.x-a.x,h.x-b.x,u.x));
 }
+` +
+  desertGLSL +
+  `
 // Water cuts lines down a slope. Each cell of the lattice has furrows of its
 // own width and place that run downhill, and neighbours blend.
 vec3 furrows(vec2 q,vec2 across){
@@ -385,12 +389,31 @@ void main(){
     ground=mix(ground,mix(rockLow,rockHigh,t.w)*(.6+.9*t.x),.9*s);
     grad.xz-=t.yz*.5*s;
   }
+  // Clay that dried on level ground, and floors of stone where the wind took
+  // the sand away.
+  vec2 dryLight=vec2(1.);
+  float parting=dry.y*(1.-sat(living));
+  float pan=panned(parting,grade,crest,broad.z),blown=drifted(parting,pan,broad.w);
+  if(pan>.02){
+    Dried o=driedAt(p.xz,pan,footing,v,sun);
+    ground=mix(ground,clayOf(soil)*o.tone,o.whole);
+    grad.xz=mix(grad.xz,2.*o.lean,o.whole);
+    dryLight=mix(dryLight,vec2(o.lit,o.open),o.whole);
+    blown*=1.-o.whole;pan=o.whole;
+  }else pan=0.;
+  float floor_=smoothstep(.1,.6,parting)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
+  if(floor_>.02){
+    Dried o=pavedAt(p.xz,floor_*(.75+1.1*(mid.w-.5)),footing);
+    ground=mix(ground,mix(rockLow,rockHigh,.5)*o.tone,o.whole);
+    grad.xz=mix(grad.xz,2.*o.lean,.9*o.whole);
+    dryLight.y*=o.open;
+  }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
-  float sand=smoothstep(.08,.45,dry.y)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+  float sand=smoothstep(.08,.45,dry.y)*(.12+.88*blown)*(1.-pan)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
   for(int k=0;k<3&&sand>.01;k++){
     float wave=k==0?.14:k==1?1.3:11.;
-    float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?smoothstep(.3,.6,mid.w+.3*fleck.x):.8);
+    float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?.6*smoothstep(.5,.85,mid.w+.35*fleck.x+.5*(broad.z-.5)):.22*smoothstep(.35,.7,broad.w));
     if(s<=0.)continue;
     vec3 t=ripples(p.xz,wave);
     grad.xz-=t.yz*s*3.2;
@@ -452,7 +475,7 @@ void main(){
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*pan);
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
@@ -563,7 +586,7 @@ void main(){
 #endif
 
   // Everything above is the surface. Below is its light.
-  vec3 soilLight=vec3(1.,1.,0.);
+  vec3 soilLight=vec3(dryLight,0.);
   float wet=climateAir.y;
 // The chart brings leaves of its own.
 #if defined(FOREST_FLOOR)&&!defined(CHARTED)
@@ -578,7 +601,7 @@ void main(){
   // albedo. This forward path lights display colours, as for the blades.
   if(chartAt.z>0. && rock<1. && snow<1. && scree<1.){
     vec4 low=chartOf(p.xz);
-    float coverWeight=low.a*(1.-rock)*(1.-snow)*(1.-scree);
+    float coverWeight=low.a*(1.-pan)*(1.-rock)*(1.-snow)*(1.-scree);
     if(coverWeight>0.){
       float clumps=(.62+.3*mid.z+.46*fine.z)*tufts(p.xz,max(length(px),length(py)));
       ground=mix(ground,.75*sqrt(max(vec3(0.),low.rgb*clumps)),coverWeight);

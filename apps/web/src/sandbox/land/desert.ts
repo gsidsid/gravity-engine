@@ -7,6 +7,14 @@ import { cellsGLSL } from './cells.ts'
 export const desertGLSL =
   cellsGLSL +
   `
+/** Share of clay that dried here, and of sand that the wind laid. Guesses, until
+ * the survey tells both. */
+float panned(float arid,float grade,float crest,float slow){
+  return smoothstep(.3,.8,arid)*(1.-smoothstep(.0015,.009,grade))*smoothstep(.25,-.15,crest)*smoothstep(.36,.58,slow);
+}
+float drifted(float arid,float pan,float slow){return sat(arid*smoothstep(.3,.55,slow));}
+/** Clay is paler than the soil around it, for salt and lime dried with it. */
+vec3 clayOf(vec3 soil){float m=dot(soil,vec3(.35,.5,.15));return mix(soil,vec3(1.08,1.,.88)*m,.45)*1.08;}
 struct Dried{
   vec3 tone;   // times the colour of the clay
   vec2 lean;   // minus the slope
@@ -33,6 +41,7 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float dust=smoothstep(.12,.42,-slow.y+.5*mid.x)*(1.-.5*deep);
   uint key=77u;
   float size=16.,shade=1.;
+  float inside=0.;
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   for(int k=0;k<4;k++){
     if(footing>size*.5)break;
@@ -53,7 +62,7 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
       // Closer than a few pixels to a crack its walls can be told apart.
       if(half_>footing)to=intoCrack(edge,half_,down,c.out_,v,sun);
       float dark=exp(-.42*to.x*down/half_);
-      shade*=1.-.5*within*to.x;
+      shade*=1.-.5*within*to.x;inside=max(inside,within);
       sky*=mix(1.,dark,within);
       lit*=mix(1.,to.y,within);
     }
@@ -81,6 +90,8 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   shade*=1.+.05*sin(line)+.16*slow.y+.1*mid.y;
   float salt=smoothstep(.16,.42,slow.x+.3*mid.y-.25*small.x)*smoothstep(.5,1.,thick);
   o.tone=shade*mix(vec3(1.),vec3(1.12,1.15,1.2),salt);
+  // Below the pale crust the clay is damp and brown.
+  o.tone*=mix(vec3(1.),vec3(1.12,.94,.76),inside);
   o.open=sky;o.lit=lit;
   return o;
 }
