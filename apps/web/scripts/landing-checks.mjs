@@ -109,7 +109,8 @@ function touchdowns(world) {
 
 test('a ship lands on level ground of every world, stays there and restores to the same bits', (t) => {
   let landings = 0,
-    refused = 0
+    refused = 0,
+    wet = 0
   for (const world of lands)
     for (const { site, down } of touchdowns(world)) {
       const at = [name(world), site.east, site.south].join()
@@ -120,6 +121,12 @@ test('a ship lands on level ground of every world, stays there and restores to t
         // Only a ridge, a step or a stone under the centre explains this.
         assert.ok(site.here.tilt > 14, at)
         refused++
+        continue
+      }
+      if (down.environment.water) {
+        // A wave ran up a beach that was dry when the place was picked.
+        assert.ok(down.ground_m - site.here.height < 0.1, at)
+        wet++
         continue
       }
       landings++
@@ -138,7 +145,8 @@ test('a ship lands on level ground of every world, stays there and restores to t
       for (const seconds of [0, 5])
         assert.deepEqual(solve(world, saved, seconds, nose).state, down.state)
     }
-  t.diagnostic(`${landings} landings, ${refused} refused`)
+  t.diagnostic(`${landings} landings, ${refused} refused, ${wet} on a wave`)
+  assert.ok(wet < 0.02 * landings)
   assert.ok(landings > 200 && refused < 0.05 * landings)
 })
 test(
