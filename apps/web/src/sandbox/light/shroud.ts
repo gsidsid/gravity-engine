@@ -144,7 +144,7 @@ uniform sampler2D lit,air;
 void main(){
   vec4 a=texelFetch(air,ivec2(gl_FragCoord.xy),0);
   vec4 c=texelFetch(lit,ivec2(gl_FragCoord.xy),0);
-  outColor=vec4(pack(unpack(c.rgb)*a.a+a.rgb),1.);
+  outColor=vec4(pack(unpack(c.rgb)*a.a+a.rgb),c.a);
 }`
 
 /** Light from hot skin, and what heat leaves behind. T follows the curve the
