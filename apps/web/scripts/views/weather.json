@@ -192,5 +192,49 @@
         }
       }
     ]
+  },
+  "dry": {
+    "query": "flight=snowport",
+    "views": [
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "wet",
+        "weather": {
+          "rain": 0,
+          "wet": 0.75,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.75
+        }
+      },
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "damp",
+        "weather": {
+          "rain": 0,
+          "wet": 0.4,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.4
+        }
+      },
+      {
+        "eye": [-222, 7, -1166],
+        "at": [-203, 1, -1152],
+        "wait": 3,
+        "name": "last",
+        "weather": {
+          "rain": 0,
+          "wet": 0.15,
+          "snowDepth": 0,
+          "hoar": 0,
+          "shipWet": 0.15
+        }
+      }
+    ]
   }
 }
