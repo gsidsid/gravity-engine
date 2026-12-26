@@ -4,15 +4,59 @@ import { setTimeout as pause } from 'node:timers/promises'
 import test from 'node:test'
 import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
 import { keepRoads } from '../simulation/roadPlan.ts'
-import { seating, unpack } from '../simulation/survey.ts'
+import { seating, surveyAhead, unpack } from '../simulation/survey.ts'
 import { crew } from './crew.ts'
 
 initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
+test('a far approach starts at its first survey and never re-requests the same ground', () => {
+  const start = [-1722, 120]
+  const ahead = surveyAhead([0, 0], ...start, [3, -0.6, 0])
+  assert.deepEqual(ahead, [-1664, 128])
+  assert.equal(surveyAhead(ahead, ...start, [3, -0.6, 0]), undefined)
+  assert.equal(surveyAhead([0, 0], 0, 0, [1, 0, 1]), undefined)
+  assert.equal(surveyAhead([0, 0], ...start, [451, 0, 0]), undefined)
+  for (const [x, z] of [[-1900, 100], [18970, 19980], [0, -25140]]) {
+    const v = [270, 0, -360]
+    const place = surveyAhead([0, 0], x, z, v)
+    assert.ok(place.every(value => Math.abs(value) <= 20480 && value % 128 === 0))
+    assert.equal(surveyAhead(place, x, z, v), undefined)
+  }
+})
 const same = (a, b) =>
   assert.deepEqual(
     Buffer.from(a.buffer, a.byteOffset, a.byteLength),
     Buffer.from(b.buffer, b.byteOffset, b.byteLength),
   )
+
+test('the first window seats the plants there and shares a busy tile queue with stones', (t) => {
+  const old = globalThis.Worker, pending = [], history = []
+  t.after(() => {globalThis.Worker = old})
+  globalThis.Worker = class {
+    postMessage(q) { pending.push([this,q]); history.push(q) }
+    terminate() {}
+  }
+  const world = { theme:'alpine', port:false, seed:7 }, at = [-1536, 1280]
+  const team = crew(world, () => {}, assert.fail, at)
+  function next() {
+    const [worker,q] = pending.shift()
+    const data = q.kind === 'terrain' ? {kind:q.kind, part:q.part, data:{
+      east:new Float64Array(), vertices:new Float32Array(), biomes:new Float32Array(),
+    }} : q.kind === 'seat' ? {kind:q.kind, from:q.from, heights:new Float32Array((q.end-q.from)*seating.rows)}
+      : {kind:q.kind, tile:q.tile}
+    worker.onmessage({data})
+  }
+  while (pending.length) next()
+  for (const q of history) if(q.kind === 'terrain' || q.kind === 'seat') assert.deepEqual(q.at,at)
+  for (const kind of ['tile','rubble']) for (let x=0; x<24; x++)
+    team.ask({world,kind,tile:{level:1,x,z:0}})
+  const sent = history.length
+  for(let i=0; i<15; i++) next()
+  const jobs = history.slice(sent)
+  assert.equal(jobs.length,15)
+  assert.ok(jobs.filter(q=>q.kind==='rubble').length >= 3)
+  assert.ok(jobs.filter(q=>q.kind==='tile').length >= 10)
+  team.dispose()
+})
 
 /** Answers like the landscape worker, in an order of its own. */
 class Hand {

@@ -26,7 +26,7 @@ import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
-import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
+import {seating,surveyAhead,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
 import {spread} from '../genesis/natives'
@@ -57,9 +57,15 @@ export const morning:Record<Theme,Triple>={
 const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
 /** Development only: `?sea=methane` fills a world with another liquid. */
 const trialSea=():Sea|undefined=>import.meta.env.DEV?seas[new URLSearchParams(location.search).get('sea') as keyof typeof seas]:undefined
-/** When the survey follows the ship: metres from its middle, height above the
- * ground, speed in m/s, seconds to look ahead, and the grid its middles lie on. */
-const roaming={away:1500,height:6000,speed:450,lead:8,step:128}
+const roamingHeight=6000
+const origin:Spot=[0,0]
+/** A low approach may begin several kilometres from the site. Start with
+ * the exact window the flight would request as soon as scenery is ready. */
+function nextSurvey(middle:Spot,{air,craft}:Tick){
+ const a=air?.environment
+ if(!a||craft.altitude_m-(air?.ground_m??0)>=roamingHeight)return
+ return surveyAhead(middle,...a.offset_m,a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0])
+}
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -68,7 +74,7 @@ const mist:Record<Theme,Triple>={
 // The renderer receives one immutable planet description per flight. Terminate
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
-function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
+function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void,start:Spot){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
  // A port's deck is solid from the start. A ship close above it must see it.
@@ -80,7 +86,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // Plants stand around the middle of a survey. When the ship has come some way
  // from there, a second ground around the ship is made out of sight, with the
  // same plants wherever the two overlap, and takes the place of the first.
- let middle:Spot=[0,0],grounds=0
+ let middle=start,grounds=0
  let coming:{at:Spot,id:number,data?:Region,land?:ReturnType<typeof createLand>,heights?:Float32Array,stop?:()=>void}|undefined
  /** Tiles made lately. A new ground asks for the same ones as the last. */
  const made=new Map<string,TileData>(),keep=360
@@ -274,19 +280,16 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }}],e=>onFailure(String(e)))
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
- function advance(east:number,south:number,velocity:Triple){
+ function advance(sample:Tick){
    if(!whole||!land||coming)return
-   const speed=Math.hypot(velocity[0],velocity[2])
-   if(speed>roaming.speed||Math.hypot(east-middle[0],south-middle[1])<roaming.away)return
-   // A few seconds pass before it is there.
-   const place=(v:number,rate:number)=>roaming.step*Math.round(clamp((v+rate*roaming.lead)/20480,-1,1)*20480/roaming.step)
-   const at=[place(east,velocity[0]),place(south,velocity[2])] as const
+   const at=nextSurvey(middle,sample)
+   if(!at)return
    coming={at,id:++grounds}
    workers.move(at)
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=crew(world,receive,onFailure)
+ const workers=crew(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,landing?:LandingProjector){
    const {air,craft}=sample
@@ -355,7 +358,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         ground.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
         ground.update(time,weather,sun,undefined,landing)
       }
-      if(clearance<roaming.height)advance(east,south,a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0])
+      advance(sample)
       if(!standing)close=world.port&&clearance<60
       standing=!!land.tiles?.shown
       if(port&&data?.site){
@@ -422,7 +425,8 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
  const set=(t:Tick)=>{
    const world=worldFor(t.setup)
    if(JSON.stringify(world)!==JSON.stringify(current?.world)){
-     current?.dispose();current=world?region(scene,camera,world,report):undefined
+     current?.dispose()
+     current=world?region(scene,camera,world,report,world.theme==='ocean'?origin:nextSurvey(origin,t)??origin):undefined
    }
    return current
  }

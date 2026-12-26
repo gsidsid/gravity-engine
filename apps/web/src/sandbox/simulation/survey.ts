@@ -15,6 +15,17 @@ export type Region={
 export const seating={step:16,half:288,rows:577}
 /** Middle of a survey, metres east and south of the site. */
 export type Spot=readonly [number,number]
+/** The first survey and the ones made in flight follow the same grid. Keep
+ * the lead inside the replacement radius even at the highest tracking speed,
+ * so a paused flight never requests the same ground over and over. */
+export function surveyAhead(middle:Spot,east:number,south:number,velocity:readonly number[]):Spot|undefined{
+ const away=1500,step=128,limit=20480,speed=Math.hypot(velocity[0],velocity[2])
+ if(!(speed<=450&&Math.hypot(east-middle[0],south-middle[1])>=away))return
+ const lead=Math.min(8,(away-step)/Math.max(1,speed))
+ const place=(x:number,v:number)=>step*Math.round(Math.max(-limit,Math.min(limit,x+v*lead))/step)
+ const x=place(east,velocity[0]),z=place(south,velocity[2])
+ if(x!==middle[0]||z!==middle[1])return [x,z]
+}
 /** `to` comes back with a tile, and tells which of two grounds asked for it. */
 export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan:Float64Array}|
