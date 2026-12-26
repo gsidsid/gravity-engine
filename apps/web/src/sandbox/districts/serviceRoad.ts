@@ -218,11 +218,12 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
 }
 export type Lane = NonNullable<ReturnType<typeof lane>>
 
-export function serviceLanes(data: LandData) {
+export function* serviceLanes(data: LandData) {
   const { result } = spines(data)
   const lanes: Lane[] = []
   for (const [gate, { points }] of result) {
     for (const sign of [-1, 1]) {
+      yield
       const active = lane(data, gate, points, sign)
       if (active) lanes.push(active)
     }

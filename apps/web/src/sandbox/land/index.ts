@@ -16,6 +16,7 @@ import { locate } from './detail'
 import { createTiles } from './tiles'
 import type { TileData, TileKey } from './tile'
 import { stands } from './stands'
+import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
 import { maskExtent } from './groundcover'
 import { relief, skin } from './relief'
@@ -169,7 +170,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   }
   const duff = forestFloor ? substrate() : undefined
   /** Plants and stones, once the page has time for them. */
-  let growth: ReturnType<typeof stands> | undefined
+  let growth: Built<typeof stands> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -280,19 +281,19 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   }
   light(slopes)
   light(contact)
-  /** Build the plants out of sight. The heights under them join the survey. */
-  function plant(seat: LandData['seat']) {
+  /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
+  function* plant(seat: LandData['seat']) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
-    growth = stands(root, data, geometry.climate, tile, common)
+    const grown = yield* stands(root, data, geometry.climate, tile, common)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
-    for (const mesh of hidden) mesh.isVisible = false
+    growth = grown
     growth.materials.forEach(light)
     growth.place(fine)
     if (growth.fastLight)
       for (const material of growth.materials)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
-    if (last.lengthSquared()) growth.shade(last.x, last.y, last.z)
+    if (last.lengthSquared()) yield* growth.shading(last.x, last.y, last.z)
   }
   /** Show them, with the shade they cast on the ground. */
   function unveil() {
@@ -334,6 +335,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   }
   return {
     root,
+    data,
     update,
     setDetail,
     plant,
