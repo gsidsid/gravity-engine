@@ -1,6 +1,5 @@
 import type { LandData } from '../land/field.ts'
-import { portSite } from '../land/field.ts'
-import { elevation } from '../simulation/relief.ts'
+import { elevation, portSite } from '../land/field.ts'
 import { entrances, loadingOffset, type Entrance } from './entrances.ts'
 import { routes } from './routes.ts'
 import type { Pose } from '../port/fabrication'
@@ -55,14 +54,13 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
   const frost = data.theme === 'ice',
     dry = data.theme === 'badlands'
   const first = loadingOffset(data.theme, gate)
-  const survey = { east: data.axis, south: data.axis, vertices: data.vertices }
-  const datum = elevation(survey, 0, 0)
+  const datum = elevation(data, 0, 0)
   const { apron } = portSite(data.theme)
   const height = (u: number, v: number) => {
     const border = Math.max(Math.abs(u - apron[0]) - apron[2], Math.abs(v - apron[1]) - apron[3])
     const local = (u - x) * east + (v - z) * south
     const level = dry ? 0.032 : frost ? 0.077 : local < 14 ? 0.169 : 0.083
-    return elevation(survey, u, v) - datum + level * clamp(0, 1, (3 - border) / 9)
+    return elevation(data, u, v) - datum + level * clamp(0, 1, (3 - border) / 9)
   }
   const cumulative = [0]
   for (let i = 1; i < points.length; i++)

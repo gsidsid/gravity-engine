@@ -122,21 +122,6 @@ fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
         ),
     }
 }
-/// Pin the last interior row on each apron. Prevent the exterior slope
-/// and its sub-metre detail from leaking through the pavement at coarse LOD.
-pub(super) fn pin_edges(theme: Theme, axis: &mut [f64]) {
-    let (x, z, w, d, _) = apron(theme);
-    for edge in [x - w + 2., x + w - 2., z - d + 2., z + d - 2.] {
-        let i = axis.partition_point(|&p| p < edge);
-        let nearest = if edge - axis[i - 1] < axis[i] - edge {
-            i - 1
-        } else {
-            i
-        };
-        axis[nearest] = edge;
-    }
-}
-
 pub(super) fn hub(theme: Theme) -> Grade {
     let (x, z, w, d, _) = apron(theme);
     Grade {

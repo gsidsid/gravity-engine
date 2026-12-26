@@ -1,6 +1,6 @@
 # Endless plants, rocks and ground
 
-Work in progress. Nothing here is drawn in the game yet.
+Work in progress. Trees and loose stones are drawn in the sandbox.
 
 Every plant, leaf, stone and slab of rock is a pure function of a seed and a place. The same seed and place give the same result in any order. There is no list of finished shapes to repeat.
 
@@ -12,12 +12,28 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
 | Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
 | Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
+| Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris. Not yet compiled into the crate |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
 | Likeness | `variety.ts` | nearest-neighbour likeness, so that "nothing repeats" is a test |
 
 `tools/genesis/draw.sh` without arguments lists the offline pictures and measurements. They run on one processor core and need no browser. `node --test apps/web/src/sandbox/genesis/*.test.mjs` runs the tests.
+
+## Distant trees
+
+No picture of a species stands in for a tree. Each form is made from the same keys as the grown one, so a tree keeps its branches, colour and lean as it changes form.
+
+| Distance | Form | Cost of a tree |
+| --- | --- | --- |
+| to 47 m | grown in full | `grove.ts` |
+| 38 to 164 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 250 to 1300 triangles |
+| from 128 m | one quad. The shader looks for the crown along the line of sight in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
+| beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
+
+`node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` picks one form: 0 grown, 1 branches, 2 bodies. The tool also prints the covered area, mean tone and triangles. In the sandbox `?shared=1` shows the old shared pictures.
 
 ## Rules
 

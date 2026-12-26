@@ -15,7 +15,9 @@ import { barriers, transfer } from './industry'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { paving } from './paving'
-import { architecture, Works, cream, safety, oxide, tile, carbon, blue, steel } from './kit'
+import { webOf } from '../light/web'
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { architecture, portPaint, Works, cream, safety, oxide, tile, carbon, blue, steel } from './kit'
 import { hangar } from './halls'
 import { offices, tower } from './terminal'
 import { fuel, depot } from './freight'
@@ -107,7 +109,8 @@ export function createPort(scene: Scene, theme = 'alpine') {
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
   const lights = bakeSite(scene, works.lamps)
   flux.texture = lights
-  works.upload(facilities.material, root, 'Range')
+  const range = works.upload(facilities.material, root, 'Range')
+  webOf(scene)?.fix(range, new Float32Array(Matrix.Identity().m), portPaint(range))
   guidance.update(0, 0, 0)
   let time = 0
   return {

@@ -1,3 +1,6 @@
+import { webOf } from '../light/web'
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { pipelineOf } from '../light/pipeline'
 import type { Flux } from './irradiance'
 import { PortFinish } from './finish'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -451,7 +454,7 @@ export function paving(scene: Scene, root: TransformNode, flux: Flux) {
   surface.zOffsetUnits = -1
   const grit = concrete(scene)
   surface.detailMap.texture = grit
-  surface.detailMap.isEnabled = true
+  surface.detailMap.isEnabled = !pipelineOf(scene)
   surface.detailMap.diffuseBlendLevel = 0.694
   surface.detailMap.bumpLevel = 0.43
   const positions: number[] = [],
@@ -486,6 +489,10 @@ export function paving(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.material = surface
   mesh.parent = root
   mesh.isPickable = false
+  webOf(scene)?.fix(mesh, new Float32Array(Matrix.Identity().m), (_t, _index, out) => {
+    out.r = out.g = out.b = 0.56
+    out.rough = 0.8
+  })
   return () => {
     surface.dispose()
     diffuse.dispose()

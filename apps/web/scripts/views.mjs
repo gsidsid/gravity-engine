@@ -1,0 +1,81 @@
+// Takes pictures from fixed cameras, each under weather of its own.
+//   node scripts/views.mjs scripts/views/weather.json [group]
+// A file holds groups. Each opens the sandbox once: its page query, then its
+// views. `eye` and `at` are metres in the axes of the site, or of the parked
+// shuttle with `on: "shuttle"`. Pictures land in artifacts/views.
+import { createServer } from 'vite'
+import { chromium } from 'playwright'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+
+const [file, only] = process.argv.slice(2)
+if (!file) throw Error('usage: views.mjs FILE [GROUP]')
+const groups = JSON.parse(readFileSync(resolve(file), 'utf8'))
+if (only && !groups[only]) throw Error('No such group: ' + only)
+process.chdir(fileURLToPath(new URL('../', import.meta.url)))
+const out = 'artifacts/views/'
+mkdirSync(out, { recursive: true })
+
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
+let browser
+let failed = 0
+try {
+  await server.listen()
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port
+  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
+  for (const [name, group] of Object.entries(groups)) {
+    if (only && name !== only) continue
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    page.setDefaultTimeout(180000)
+    page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))
+    page.on('console', (m) => m.type() === 'error' && console.error('console: ' + m.text().slice(0, 800)))
+    await page.goto(`${url}/sandbox.html?${group.query}`)
+    await page.waitForSelector('#space[data-state=ready]')
+    console.log(
+      name,
+      await page.evaluate(() => {
+        const gl = __scene.getEngine()._gl
+        const info = gl.getExtension('WEBGL_debug_renderer_info')
+        return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+      }),
+    )
+    await page.keyboard.press('h')
+    await page.waitForFunction(() => __light.mapped)
+    for (const view of group.views) {
+      await page.evaluate((view) => {
+        const { frame } = __light
+        const Vector = frame.sunward.constructor
+        const parked = () => {
+          // The shuttle turns on its table, so its cameras turn with it.
+          const mesh = __scene.meshes.find((m) => m.name.startsWith('Frost • coolant shuttle'))
+          const world = mesh.computeWorldMatrix(true)
+          return world.constructor.FromArray(mesh._thinInstanceDataStorage.matrixData, 16).multiply(world)
+        }
+        const axes = view.on === 'shuttle' ? parked() : frame.site.getWorldMatrix()
+        const place = (p) => Vector.TransformCoordinates(new Vector(...p), axes).asArray()
+        window.__lens = { ...view, eye: place(view.eye), at: place(view.at) }
+        window.__weather = view.weather
+        window.__air = view.air
+        __light.cut()
+      }, view)
+      // Light gathers over frames, and a hosted machine draws few per second.
+      await page.waitForTimeout((view.wait ?? 1.5) * 1000)
+      await page.evaluate(
+        (frames) =>
+          new Promise((done) => {
+            const next = () => (frames-- ? requestAnimationFrame(next) : done())
+            requestAnimationFrame(next)
+          }),
+        view.frames ?? 32,
+      )
+      await page.screenshot({ path: `${out}${name}-${view.name}.jpg`, type: 'jpeg', quality: 90 })
+      console.log('  ' + view.name)
+    }
+    await page.close()
+  }
+} finally {
+  await browser?.close()
+  await server.close()
+}
+if (failed) process.exitCode = 1
