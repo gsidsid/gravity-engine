@@ -205,6 +205,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           own: Math.floor(draw(x.key, 80) * 65535),
           tone: 0.8,
           fine,
+          tall: H,
           around: ribs,
           rows: marks / long,
         })

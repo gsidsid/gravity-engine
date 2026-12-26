@@ -17,7 +17,7 @@ import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
 import { reading } from '../land/reading'
-import { beach, clearance, elevation, portSite, type LandData } from '../land/field'
+import { beach, clearance, elevation, lush, portSite, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -568,7 +568,8 @@ export function habitat(
       [
         top,
         water,
-        (1 - 0.55 * roof) * (1 - 0.45 * near),
+        // Under leaves that never fall it is too dark for grass.
+        (1 - (0.55 + 0.4 * lush(kelvin, wet)) * roof) * (1 - 0.45 * near),
         room <= 0
           ? 0
           : 0.7 *

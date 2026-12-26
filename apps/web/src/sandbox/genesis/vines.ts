@@ -20,6 +20,35 @@ type Host = {
   fine: boolean
 }
 
+/** A thin stem or root. Three sides look round at the width of a wrist. */
+export function strand(out: Sheet, own: Key, points: P[], radius: (t: number) => number, tone: number, last = 0) {
+  const sides = 3,
+    { put } = out,
+    code = Math.floor(draw(own, 80) * 65535)
+  let a = beside(unit(add(points[1], points[0], -1))),
+    from: { p: P; n: P }[] | undefined
+  points.forEach((p, i) => {
+    const way = unit(add(points[Math.min(points.length - 1, i + 1)], points[Math.max(0, i - 1)], -1)),
+      t1 = i / (points.length - 1),
+      t0 = (i - 1) / (points.length - 1)
+    a = unit(add(a, way, -dot(a, way)))
+    const b = cross(way, a)
+    const now = Array.from({ length: sides + 1 }, (_, k) => {
+      const t = ((k % sides) * 6.283185307179586) / sides
+      const n = add([a[0] * cos(t), a[1] * cos(t), a[2] * cos(t)], b, sin(t))
+      return { p: add(p, n, radius(t1) * (1 + 0.25 * bell(own, 100 + i))), n }
+    })
+    if (from)
+      for (let k = 0; k < sides && out.left() > last; k++) {
+        put(from[k].p, from[k].n, shows.bark, tone, k / sides, t0, code, 3, 0.6)
+        put(from[k + 1].p, from[k + 1].n, shows.bark, tone, (k + 1) / sides, t0, code, 3, 0.6)
+        put(now[k + 1].p, now[k + 1].n, shows.bark, tone, (k + 1) / sides, t1, code, 3, 0.6)
+        put(now[k].p, now[k].n, shows.bark, tone, k / sides, t1, code, 3, 0.6)
+      }
+    from = now
+  })
+}
+
 export function vines(out: Sheet, { key: tree, genome: g, height: H, axes, room, fine }: Host) {
   const key = child(tree, 880),
     much = climbed(g) * (0.35 + 0.65 * draw(key, 0))
@@ -29,33 +58,7 @@ export function vines(out: Sheet, { key: tree, genome: g, height: H, axes, room,
   const { put } = out
   const boughs = axes.filter((x) => x.order === 1 && x.points[x.points.length - 1][1] > 0.3 * H)
 
-  /** A stem without taper. Three sides look round at the width of a wrist. */
-  function rope(own: Key, points: P[], radius: number) {
-    const sides = 3,
-      code = Math.floor(draw(own, 80) * 65535)
-    let a = beside(unit(add(points[1], points[0], -1))),
-      from: { p: P; n: P }[] | undefined
-    points.forEach((p, i) => {
-      const way = unit(add(points[Math.min(points.length - 1, i + 1)], points[Math.max(0, i - 1)], -1))
-      a = unit(add(a, way, -dot(a, way)))
-      const b = cross(way, a)
-      const now = Array.from({ length: sides + 1 }, (_, k) => {
-        const t = ((k % sides) * 6.283185307179586) / sides + 0.7 * i
-        const n = add([a[0] * cos(t), a[1] * cos(t), a[2] * cos(t)], b, sin(t))
-        return { p: add(p, n, radius * (1 + 0.25 * bell(own, 100 + i))), n }
-      })
-      if (from)
-        for (let k = 0; k < sides && out.left() > last; k++) {
-          const t0 = (i - 1) / (points.length - 1),
-            t1 = i / (points.length - 1)
-          put(from[k].p, from[k].n, shows.bark, 0.6, k / sides, t0, code, 3, 0.6)
-          put(from[k + 1].p, from[k + 1].n, shows.bark, 0.6, (k + 1) / sides, t0, code, 3, 0.6)
-          put(now[k + 1].p, now[k + 1].n, shows.bark, 0.6, (k + 1) / sides, t1, code, 3, 0.6)
-          put(now[k].p, now[k].n, shows.bark, 0.6, k / sides, t1, code, 3, 0.6)
-        }
-      from = now
-    })
-  }
+  const rope = (own: Key, points: P[], radius: number) => strand(out, own, points, () => radius, 0.6, last)
   /** Leaves on both sides of a thin stem that lies along `way`. */
   function sprig(own: Key, at: P, way: P, face: P, long: number, tone: number) {
     if (out.left() <= last) return
