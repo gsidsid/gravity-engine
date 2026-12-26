@@ -202,7 +202,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
                 travel: 0.2,
             };
             let stone = Stone::new(k, i, &beds[i].1, 0.03, rest);
-            let d = |n| f64::from(skin::draw(k as u32, n)) - 0.5;
+            let d = |n| skin::draw(k as u32, n) - 0.5;
             let n = unit([d(1), 0.7, d(2)]);
             let c = colour(
                 &paints[i],

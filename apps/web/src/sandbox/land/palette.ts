@@ -19,7 +19,7 @@ const vec3 soilLow=vec3(.25,.2,.14),soilHigh=vec3(.44,.375,.26),turfLow=vec3(.10
 // a part of its own hue, or it looks strewn over a land that isn't its own.
 vec3 belong(vec3 tone){
   float light=dot(tone,vec3(.3,.59,.11));
-  vec3 here=mix(rockLow,rockHigh,.25+.75*smoothstep(.08,.48,light));
-  return mix(tone,here,.86);
+  vec3 here=mix(rockLow,rockHigh,.2+.8*smoothstep(.08,.5,light));
+  return mix(tone,here,.5);
 }
 `
