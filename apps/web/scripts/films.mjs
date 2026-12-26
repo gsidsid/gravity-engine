@@ -46,10 +46,10 @@ const server = await createServer({
       name: 'film-start',
       enforce: 'pre',
       transform(code, id) {
-        const head = 'export function approachFor(mission:string){'
+        const head = /export function approachFor\([^)]*\)\s*\{/
         if (!group.start || !/simulation\/worlds\.ts/.test(id)) return
-        if (!code.includes(head)) throw Error('The start of the flight found no place')
-        return code.replace(head, head + `return ${JSON.stringify(group.start)} as never;`)
+        if (!head.test(code)) throw Error('The start of the flight found no place')
+        return code.replace(head, (found) => found + `return ${JSON.stringify(group.start)} as never;`)
       },
     },
     { name: 'film-weather', enforce: 'post', transform: (code, id) => (/flight\.worker\.ts/.test(id) ? code + staging : undefined) },
@@ -151,8 +151,10 @@ async function crew(flight) {
     on ? down.add(code) : down.delete(code)
     window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true }))
   }
-  const f = (window.__fly = { v: 0, near: false, base: 60, goal: 50 })
-  let h0, t0
+  const tap = (code) => (key(code, true), key(code, false))
+  // The hover computer carries the ship. The pilot only asks it to climb or sink.
+  const f = (window.__fly = { v: 0, goal: 50, drive: 0 })
+  let h0, t0, geared
   __scene.onBeforeRenderObservable.add(() => {
     const e = document.querySelector('[data-clearance]')?.dataset,
       c = document.querySelector('[data-clock]')?.dataset
@@ -164,20 +166,17 @@ async function crew(flight) {
       if (t0 === undefined) [t0, h0] = [t, h]
       return
     }
-    f.v += ((h - h0) / (t - t0) - f.v) * 0.7
-    ;[h0, t0, f.h, f.t] = [h, t, h, t]
-    if (!f.near && h < f.goal + 5 && Math.abs(f.v) < 3) f.near = true
-    if (!f.near) {
-      key('ShiftLeft', now < 99)
-      key('Space', f.v < Math.max(-Math.sqrt(2.6 * Math.max(0, h - f.goal)), -12) + Math.max(0, f.goal - h) * 0.5)
-      return
-    }
-    const lift = Math.max(-2, Math.min(2, (f.goal - h) * 0.35)) - f.v
-    f.base += Math.max(-0.4, Math.min(0.4, lift * 0.15))
-    const want = Math.max(25, Math.min(100, f.base + lift * 9))
-    key('Space', f.v < 1.5)
-    key('ShiftLeft', want > now + 1.5)
-    key('ControlLeft', want < now - 1.5)
+    f.v = (h - h0) / (t - t0)
+    ;[h0, t0, f.h, f.t, f.mode] = [h, t, h, t, c.flight]
+    if (!geared && f.goal < 20 && +c.gear < 0.5) (geared = true), tap('KeyG')
+    // Where it would come to rest if the key were let go now.
+    const rest = h + (f.v * Math.abs(f.v)) / 5,
+      off = f.goal - rest
+    key('KeyI', off > 1.5)
+    key('KeyK', off < -1.5)
+    key('ShiftLeft', now < f.drive - 2)
+    key('ControlLeft', now > f.drive + 2)
+    key('Space', f.drive > 0)
   })
 }
 
@@ -216,19 +215,19 @@ try {
     for (let i = -settle; i < count; i++) {
       const t = i / rate
       const picture = await page.evaluate(
-        ([stage, t, goal, ms, shoot]) => {
+        ([stage, t, goal, drive, ms, shoot]) => {
           __stage(stage, Math.max(0, t))
-          __fly.goal = goal
+          Object.assign(__fly, { goal, drive })
           return __step(ms, shoot)
         },
-        [film.stage, t, hover.findLast(([s]) => s <= Math.max(0, t))[1], 1000 / rate, i >= 0],
+        [film.stage, t, hover.findLast(([s]) => s <= Math.max(0, t))[1], film.drive ?? 0, 1000 / rate, i >= 0],
       )
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
         const s = await page.evaluate(() => {
           const { weather: w, airborne: a } = __light.frame
           const r = (x) => +(+x).toFixed(2)
-          return JSON.stringify({ height: r(__fly.h), fall: r(__fly.v), clock: r(__fly.t), rain: r(w.rain), snow: r(w.snowfall), wet: r(w.wet), depth: r(w.snowDepth), hull: [r(w.shipSnow), r(w.shipWet)], wind: w.wind.map(r), air: [r(a.rain), r(a.snow), r(a.drift), r(a.amount)] })
+          return JSON.stringify({ height: r(__fly.h), fall: r(__fly.v), mode: __fly.mode, clock: r(__fly.t), rain: r(w.rain), snow: r(w.snowfall), wet: r(w.wet), depth: r(w.snowDepth), hull: [r(w.shipSnow), r(w.shipWet)], wind: w.wind.map(r), air: [r(a.rain), r(a.snow), r(a.drift), r(a.amount)] })
         })
         console.log(film.name, t.toFixed(1), s)
       }
