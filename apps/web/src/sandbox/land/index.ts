@@ -188,6 +188,7 @@ export function createLand(
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
+  const charted = newCover()
   const nowhere = new Vector4(0, 0, maskExtent, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
