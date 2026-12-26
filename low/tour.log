@@ -1,0 +1,8 @@
+spaceport ready after 86.0 s
+spaceport has no light map
+type-humilis  median 193.7 ms, best 149.5 ms, load 89
+type-congestus  median 163.8 ms, best 120.0 ms, load 78
+type-anvil  median 153.7 ms, best 116.2 ms, load 73
+type-anvilb  median 123.7 ms, best 109.7 ms, load 63
+type-stratus  median 152.5 ms, best 119.5 ms, load 61
+type-strato  median 152.4 ms, best 115.8 ms, load 54
