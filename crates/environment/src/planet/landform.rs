@@ -20,6 +20,7 @@ mod dunes;
 mod glacier;
 mod impact;
 mod nature;
+mod recent;
 mod river;
 mod scarp;
 mod shore;
@@ -415,7 +416,6 @@ impl Memo {
         self.all.len() <= LIGHT
             && self.paths.is_light()
             && self.rivers.is_light()
-            && self.valleys.is_light()
     }
 }
 #[derive(Debug, Default)]

@@ -10,12 +10,10 @@
 //! A valley hangs on a point in one cell of a lattice that the ground passes
 //! through. It looks only at larger valleys and only at a bounded piece of
 //! land, so every place can be worked out alone and in any order.
-use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, spread};
-use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
+use super::{Grad, Land, V, add, dot, hash, mix, mul, noise, ramp, recent::Recent, spread};
+use std::sync::Arc;
 
 type Cell = [i64; 3];
-type Map<K, T> = HashMap<K, T, BuildHasherDefault<Mixer>>;
 
 /// Sizes of valleys. The gullies continue below the smallest.
 const LEVELS: usize = 4;
@@ -38,16 +36,15 @@ const STEEP: f64 = 1.2;
 const LOW: f64 = 0.06;
 /// Mean height of flanks that smaller valleys have cut, against whole ones.
 const CUT: f64 = 0.75;
-/// Blocks to remember before starting afresh.
-const REMEMBER: usize = 1 << 14;
-/// Valleys to remember, about 60 MB. A map of the whole planet meets new ones at
-/// every place, and would fill the memory long before it has that many blocks.
-const HELD: usize = 1 << 18;
+/// Blocks, valleys and heads to remember, each twice: what was used lately, and
+/// what was used before that. A map of the whole planet meets new ones at every
+/// place, so nothing here may grow without end. All of it stays below 40 MB.
+const BLOCKS: usize = 7 << 8;
+const VALLEYS: usize = 7 << 12;
+const HEADS: usize = 7 << 10;
 /// Mean height of land over the floors of the largest valleys, by the rise of its
 /// flanks over the size of such a valley.
 const MEAN: f64 = 0.138;
-/// Pieces that are worth keeping between single queries.
-const LIGHT: usize = 1 << 16;
 
 /// The straight line of one valley.
 #[derive(Clone, Copy, Debug)]
@@ -123,25 +120,17 @@ impl Valley {
 
 #[derive(Debug, Default)]
 pub(super) struct Network {
-    blocks: Vec<Box<[Valley]>>,
-    known: Map<[u64; 2], u32>,
+    blocks: Recent<[u64; 2], Arc<[Valley]>, BLOCKS>,
     /// The block of the last place, by size. Samples come in rows.
-    last: [Option<(Cell, u32)>; LEVELS],
-    /// Heads of the largest valleys, and all smaller valleys.
-    heads: Map<Cell, Option<(V, f64)>>,
-    side: [Map<Cell, Option<Valley>>; LEVELS],
-    held: usize,
+    last: [Option<(Cell, Arc<[Valley]>)>; LEVELS],
+    /// Heads of the largest valleys, and all valleys by size and cell.
+    heads: Recent<Cell, Option<(V, f64)>, HEADS>,
+    side: Recent<[u64; 2], Option<Valley>, VALLEYS>,
     views: Vec<View>,
     /// Distance in metres between the places that are asked for. Rivers, glaciers
     /// and dunes on the way there read the land at wider spacings of their own.
     pub(super) asked_m: f64,
 }
-impl Network {
-    pub(super) fn is_light(&self) -> bool {
-        self.held <= LIGHT
-    }
-}
-
 /// Height as a share of the relief.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct High {
@@ -282,7 +271,7 @@ fn cap(land: &Land, lie: &Lie) -> Grad {
 /// The head of one of the largest valleys, with the height of its bed.
 fn head(land: &Land, net: &mut Network, c: Cell) -> Option<(V, f64)> {
     if let Some(known) = net.heads.get(&c) {
-        return *known;
+        return known;
     }
     let out = place(land, 0, size(land, 0), c)
         .map(|(at, luck)| (at, base(swell(land, at)).v + 0.02 * (1. + luck[0])));
@@ -291,16 +280,16 @@ fn head(land: &Land, net: &mut Network, c: Cell) -> Option<(V, f64)> {
 }
 
 fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valley> {
-    if let Some(known) = net.side[level].get(&c) {
-        return *known;
+    let key = key(level, c);
+    if let Some(known) = net.side.get(&key) {
+        return known;
     }
     let out = if level == 0 {
         main(land, net, c)
     } else {
         branch(land, net, level, c)
     };
-    net.held += 1;
-    net.side[level].insert(c, out);
+    net.side.insert(key, out);
     out
 }
 /// One of the largest valleys: down the steepest way to a neighbour.
@@ -373,8 +362,7 @@ fn lowest(
 ) -> Option<(View, Valley)> {
     let mut best: Option<(View, Valley)> = None;
     for l in 0..level {
-        let id = block(land, net, l, at);
-        for v in &net.blocks[id as usize] {
+        for v in block(land, net, l, at) {
             if let Some(view) = v.view(at, lie.steep.v)
                 && best.is_none_or(|b| view.cost < b.0.cost)
             {
@@ -386,41 +374,42 @@ fn lowest(
 }
 
 /// Every valley of one size that shapes the land in the block around a place.
-fn block(land: &Land, net: &mut Network, level: usize, at: V) -> u32 {
+/// Working one out changes which blocks of larger valleys were the last.
+fn block<'a>(land: &Land, net: &'a mut Network, level: usize, at: V) -> &'a [Valley] {
     let size = size(land, level);
     let c = at.map(|x| (x / size).floor() as i64);
-    if let Some((_, id)) = net.last[level].filter(|l| l.0 == c) {
-        return id;
+    if net.last[level].as_ref().is_none_or(|l| l.0 != c) {
+        let found = whole(land, net, level, size, c);
+        net.last[level] = Some((c, found));
     }
+    net.last[level].as_ref().map_or(&[], |l| &l.1)
+}
+/// The same for a block by its address.
+fn whole(land: &Land, net: &mut Network, level: usize, size: f64, c: Cell) -> Arc<[Valley]> {
+    // A head lies no farther from its block than this.
+    const REACH: i64 = 5;
     let key = key(level, c);
-    let id = if let Some(id) = net.known.get(&key) {
-        *id
-    } else {
-        // A head lies no farther from its block than this.
-        const REACH: i64 = 5;
-        let mut near = Vec::new();
-        cells(land, size, c, REACH, |o| near.push(o));
-        let mid = c.map(|x| (x as f64 + 0.5) * size);
-        let mut all = Vec::new();
-        for o in near {
-            if let Some(v) = valley(land, net, level, o) {
-                let from = add(mid, mul(v.mouth, -1.));
-                let part = (dot(from, v.along) * v.inverse).clamp(0., 1.);
-                let off = add(from, mul(v.along, -part));
-                // The corners of a block lie 0.87 sizes from its middle.
-                if dot(off, off).sqrt() < (HOLD[1] + 0.87) * size {
-                    all.push(v);
-                }
+    if let Some(known) = net.blocks.get(&key) {
+        return known;
+    }
+    let mut near = Vec::new();
+    cells(land, size, c, REACH, |o| near.push(o));
+    let mid = c.map(|x| (x as f64 + 0.5) * size);
+    let mut all = Vec::new();
+    for o in near {
+        if let Some(v) = valley(land, net, level, o) {
+            let from = add(mid, mul(v.mouth, -1.));
+            let part = (dot(from, v.along) * v.inverse).clamp(0., 1.);
+            let off = add(from, mul(v.along, -part));
+            // The corners of a block lie 0.87 sizes from its middle.
+            if dot(off, off).sqrt() < (HOLD[1] + 0.87) * size {
+                all.push(v);
             }
         }
-        net.held += all.len();
-        net.blocks.push(all.into_boxed_slice());
-        let id = net.blocks.len() as u32 - 1;
-        net.known.insert(key, id);
-        id
-    };
-    net.last[level] = Some((c, id));
-    id
+    }
+    let all: Arc<[Valley]> = all.into();
+    net.blocks.insert(key, all.clone());
+    all
 }
 
 /// The lowest of all views, rounded where others lie within `round` of it.
@@ -475,12 +464,6 @@ pub(super) fn high(
     [round, worn]: [f64; 2],
     spacing: f64,
 ) -> High {
-    if net.blocks.len() >= REMEMBER || net.held >= HELD {
-        *net = Network {
-            asked_m: net.asked_m,
-            ..Network::default()
-        };
-    }
     let mut lie = lie(land, at);
     // From far above even the largest valleys are smaller than a sample. Working
     // them out would cost most of all there, since no two samples share any.
@@ -505,9 +488,9 @@ pub(super) fn high(
     for _ in levels..LEVELS {
         lie.steep = lie.steep.scale(CUT);
     }
-    let mut ids = [0; LEVELS];
-    for (level, id) in ids[..levels].iter_mut().enumerate() {
-        *id = block(land, net, level, at);
+    // The smallest first, so that every level ends with the block of this place.
+    for level in (0..levels).rev() {
+        block(land, net, level, at);
     }
     let mut views = std::mem::take(&mut net.views);
     views.clear();
@@ -521,8 +504,8 @@ pub(super) fn high(
     });
     let mut low = cap.v;
     let wide = round.max(worn);
-    for id in &ids[..levels] {
-        for v in &net.blocks[*id as usize] {
+    for (_, block) in net.last[..levels].iter().flatten() {
+        for v in block.iter() {
             if let Some(view) = v.view(at, lie.steep.v)
                 && view.cost < low + wide
             {
@@ -627,18 +610,35 @@ mod tests {
             }
             println!("{near} {far} {rise} {}", MEAN + (near - far) / rise);
             assert!((near - far).abs() < 0.01, "{near} {far}");
+        }
+    }
+
+    #[test]
+    fn a_long_way_over_new_land_never_changes_it() {
+        for land in [land(6_371_000., 7), land(60_000., 40)] {
             // Apart from this one, no sample shares a valley with another.
-            let mut most = 0;
-            net.asked_m = 900.;
-            for i in 0..3000 {
+            let new = || Network {
+                asked_m: 900.,
+                ..Network::default()
+            };
+            let mut net = new();
+            let see = |net: &mut Network, i: u32| {
                 let q = f64::from(i) * 2.4;
                 let z = 1. - (2. * f64::from(i) + 1.) / 3000.;
                 let c = (1. - z * z).sqrt();
                 let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
-                high(&land, &mut net, at, ROUND, 900.);
-                most = most.max(net.held);
+                high(&land, net, at, ROUND, 900.).sharp
+            };
+            for i in 0..3000 {
+                let found = see(&mut net, i);
+                if i % 100 == 0 {
+                    assert_eq!(found.v.to_bits(), see(&mut new(), i).v.to_bits());
+                }
+                assert!(net.blocks.len() <= 2 * BLOCKS && net.side.len() <= 2 * VALLEYS);
+                assert!(net.heads.len() <= 2 * HEADS);
             }
-            assert!(most < 2 * HELD, "{most}");
+            // The walk was long enough to forget something.
+            assert!(net.side.len() > VALLEYS || land.radius_m < 1e6);
         }
     }
 
