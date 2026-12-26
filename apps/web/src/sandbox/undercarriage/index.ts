@@ -1,0 +1,89 @@
+import type { Scene } from '@babylonjs/core/scene'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { Shell } from '../vessel/geometry'
+import { vesselCoating } from '../vessel/environment'
+import { visibility } from '../vessel/reveal'
+import { lamps, motors, wells } from './fittings'
+import { articulated } from './articulation'
+import { truck } from './trucks'
+import { fraction } from './layout'
+import { outflow } from './exhaust'
+import { deckWash } from './wash'
+
+export type LandingPart = 'gear' | 'lights' | 'lift'
+export type LandingState = {
+  /** Measured extension and delivered lift fraction from the flight sample. */
+  gear: number
+  lift: number
+  lights: boolean
+  vanes?: [number, number]
+  /** Optical distance and centre to receiving plane, in metres. */
+  distance?: number
+  ground?: number
+}
+
+/** Register before the ship shadow pass, then update after every pose
+ * change. No private timeline. The worker or a restored sample owns it. */
+export function createUndercarriage(scene: Scene, root: TransformNode) {
+  const shared = vesselCoating(root)
+  const coating = shared ?? new StandardMaterial('Kestrel • landing equipment', scene)
+  const parts = new Map<AbstractMesh, LandingPart>()
+  const batches: { mesh: AbstractMesh; coarse: number; fine: number; closed: number }[] = []
+  function upload(shell: Shell, part: LandingPart, name: string, coarse: number, closed = 0) {
+    const mesh = shell.upload('Kestrel • ' + name, root, scene, coating, true)
+    parts.set(mesh, part)
+    batches.push({ mesh, coarse, closed, fine: shell.idx.length })
+    return mesh
+  }
+  function fixed(part: LandingPart, name: string, build: (g: Shell, trim: boolean) => void) {
+    const shell = new Shell(true)
+    build(shell, false)
+    const coarse = shell.idx.length
+    build(shell, true)
+    upload(shell, part, name, coarse)
+  }
+  fixed('gear', 'landing bays', wells)
+  fixed('lift', 'lift chambers', motors)
+  fixed('lights', 'approach lamps', lamps)
+  const move = articulated(truck, (shell, coarse, closed) =>
+    upload(shell, 'gear', 'landing trucks', coarse, closed),
+  )
+  const jets = outflow(scene, root)
+  const deck = deckWash(scene, root)
+  let previous = -1,
+    parked = false
+  function update(seconds: number, state: LandingState) {
+    const distance = state.distance ?? 0
+    const detail = distance > 740 ? 0 : distance > 135 ? 1 : 2
+    const stroke = fraction(state.gear)
+    if (previous !== detail || parked !== (stroke === 0)) {
+      previous = detail
+      parked = stroke === 0
+      for (const { mesh, coarse, fine, closed } of batches) {
+        mesh.setEnabled(detail > 0)
+        mesh.subMeshes[0].indexCount = parked && closed ? closed : detail === 1 ? coarse : fine
+      }
+    }
+    const active = detail > 0 && root.isEnabled() && visibility(root) > 0
+    const lights = active && state.lights === true
+    const lift = active ? fraction(state.lift) : 0
+    if (active) move(stroke)
+    const ground = active ? (state.ground ?? Infinity) : Infinity
+    jets.update(seconds, lights, lift, ground, state.vanes)
+    deck.update(stroke, lights, lift, ground, state.vanes)
+  }
+  update(0, { gear: 0, lift: 0, lights: false })
+  return {
+    update,
+    part: (mesh?: AbstractMesh | null) => (mesh ? parts.get(mesh) : undefined),
+    dispose() {
+      jets.dispose()
+      deck.dispose()
+      for (const mesh of parts.keys()) mesh.dispose()
+      parts.clear()
+      if (!shared) coating.dispose()
+    },
+  }
+}

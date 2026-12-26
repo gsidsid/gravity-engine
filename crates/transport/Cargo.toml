@@ -23,8 +23,11 @@ futures-util={version="0.3",optional=true}
 
 
 [features]
-server=["dep:gravity-store","dep:axum","dep:tokio","dep:uuid","dep:tracing","dep:serde_json","dep:hmac","dep:sha2"]
+server=["dep:gravity-store","dep:axum","dep:tokio","dep:uuid","dep:tracing","dep:serde_json","dep:hmac","dep:sha2","dep:rustix"]
 client=["dep:tokio","dep:tokio-tungstenite","dep:futures-util"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix={version="1",features=["process"],optional=true}
 
 [build-dependencies]
 prost-build="0.14"
