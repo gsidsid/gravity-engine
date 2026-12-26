@@ -221,6 +221,7 @@ pub struct Planet {
     weather: Perlin,
     charts: Vec<Chart>,
     kept: Kept,
+    births: storm::Births,
     roads: Option<Roadway>,
 }
 
@@ -336,6 +337,7 @@ impl Definition {
             spec: self,
             charts,
             kept: Kept::default(),
+            births: storm::Births::default(),
             roads,
         })
     }
