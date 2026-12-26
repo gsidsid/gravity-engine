@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { rubbleShader, shadeShader } from './rubble.glsl.ts'
+import { cell, quads } from './tile.ts'
 import { least, offSite, row, side, smallest, split, stride, top, unpackRubble } from './rubble.ts'
 
 /** Stones of two triangles each. The first `casting` of them cast a shade. */
@@ -81,4 +82,10 @@ test('stones and their shade bend down with far ground', () => {
     const drawn = [...vertexSource.matchAll(/worldViewProjection\*vec4\(([^)]*),1\.\)/g)].map((m) => m[1])
     assert.deepEqual(drawn, ['p-s.sunk'])
   }
+})
+
+test('a tile of stones never reaches over two ground tiles', () => {
+  // Stones wait for the finest ground at the middle of their tile, so all of
+  // the tile must lie on that one piece of ground.
+  assert.equal(side * 2 ** top, quads * cell)
 })
