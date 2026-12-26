@@ -70,11 +70,11 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     if(stands<1.&&rich>0.)turfy=mix(1.,tufts(p.xz,coarse),rich);
     if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
   }
-  vec3 cover_=low.rgb*weave*turfy;
+  vec3 cover_=low.rgb*weave*turfy*matted;
   if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
-  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gCrease=mix(gCrease,1.,low.a);
-  gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
+  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
+  gSun=mix(gSun,illumination.r*(1.-.91*shade)*mattedLight.x,low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,

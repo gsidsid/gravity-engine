@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { boils, frosted, shore, wedges } from './frost.ts'
+import { boils, frost, homeward, shore, wedges } from './frost.ts'
+import { between, homes, nearestStation, directionOn } from '../simulation/stations.ts'
 
 const flat = () => 0
+const frosted = frost({})
 const place = (yearly, moist, kelvin = 276) => ({ yearly: () => yearly, moist: () => moist, kelvin: () => kelvin })
 const share = (f) => {
   let sum = 0
@@ -41,10 +43,34 @@ test('the shader and the plants use the same numbers', () => {
   const glsl = readFileSync(new URL('./arctic.ts', import.meta.url), 'utf8'),
     script = readFileSync(new URL('./frost.ts', import.meta.url), 'utf8')
   const numbers = (text, from, to) =>
-    text.slice(text.indexOf(from), text.indexOf(to)).match(/\d*\.\d+/g).map(Number).filter((n) => n !== 0 && n !== 1 && n !== 0.5)
-  const drawn = new Set(numbers(glsl, 'float lowland(', '// Straight breaks'))
-  const planted = new Set(numbers(script, 'export function shore(', '/** Share of a place'))
+    text.slice(text.indexOf(from), text.indexOf(to)).match(/\d*\.\d+/g).map(Number).filter((n) => n !== 0 && n !== 1 && n !== 0.5 && n !== 0.001)
+  const drawn = new Set([
+    ...numbers(glsl, 'Home homeAt(', 'struct Wedge'),
+    ...numbers(glsl, 'float lowland(', '// Straight breaks'),
+  ])
+  const planted = new Set(numbers(script, 'const hollows', '/** Share of a place'))
   // The script writes mix(10, 1.7) as 10 - 8.3 of a share.
   if (planted.delete(8.3)) planted.add(1.7)
   assert.deepEqual([...drawn].sort(), [...planted].sort())
+})
+
+test('ponds and cracks stay where they are when a flight changes its chart', () => {
+  const a = nearestStation(directionOn(undefined, 40000, 7000)),
+    b = nearestStation(directionOn(a, 9000, 2000))
+  assert.notDeepEqual(a, b)
+  const to = between(a, b)
+  const first = homes(a, [4000, 1000]),
+    second = homes(b, to(4000, 1000))
+  let owners = new Set()
+  for (let i = 0; i < 400; i++) {
+    const x = 500 + (i % 20) * 400,
+      z = -1500 + Math.floor(i / 20) * 260
+    const here = homeward(first, x, z),
+      there = homeward(second, ...to(x, z))
+    owners.add(there.at.map((v, k) => Math.round((v - to(x, z)[k]) / 3000)).join())
+    // Two flat pictures of a sphere differ by some centimetres.
+    assert.ok(Math.hypot(here.at[0] - there.at[0], here.at[1] - there.at[1]) < 0.3, `${here.at} ${there.at}`)
+    assert.ok(Math.abs(here.gathers - there.gathers) < 0.002)
+  }
+  assert.ok(owners.size > 1, 'the places reach over a border')
 })

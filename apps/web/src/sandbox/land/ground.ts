@@ -7,6 +7,7 @@ import { lighting, air } from './atmosphere'
 import { palette } from './palette'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
+import { heathGLSL } from './heath'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
@@ -26,7 +27,7 @@ attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
-// Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
+// Iron, paleness, grain, depth. Bed clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
 void main(){
   illuminate(position,uv);
@@ -82,9 +83,10 @@ vec4 layer(vec2 uv,vec2 dx,vec2 dy){return textureGrad(skin,uv,dx,dy);}
 // grid of triangles, each shifted and turned by a number of its own, and the
 // highest grain wins. So no distance shows a grid. Copies that hardly count
 // are not read.
+uint sown;
 float lot(ivec2 c){
   uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
-  uint h=(q.x^q.y^uint(landed))*1597334673u;
+  uint h=(q.x^q.y^sown)*1597334673u;
   return float((h^(h>>16))&65535u)/65535.;
 }
 void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
@@ -115,7 +117,7 @@ const mat2 oblique=mat2(.8,.6,-.6,.8);
 // at every scale from half a kilometre down to what a pixel can show.
 vec2 lots(ivec2 c){
   uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
-  uint h=(q.x^q.y^uint(landed))*1597334673u;
+  uint h=(q.x^q.y^sown)*1597334673u;
   h^=h>>15;h*=2246822519u;h^=h>>13;
   return vec2(h&65535u,h>>16)/65535.-.5;
 }
@@ -193,6 +195,7 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 
 ` +
   arcticGLSL +
+  heathGLSL +
   `
 void main(){
   vec3 p=landPoint;
@@ -203,6 +206,7 @@ void main(){
 #endif
   // Taken before the colour of the soil gets the name.
   float gritty=soil.z;
+  sown=uint(landed);
   vec3 n=normalize(side.xyz);
   float range=length(eye);
   vec3 v=eye/max(.01,range);
@@ -216,17 +220,19 @@ void main(){
   // long side, where the picture is steadied over time.
   float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
-  Relief form=Relief(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)));
+  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
-  if(form.cracked>.01)form.crack=wedges(p.xz);
+  Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
+  if(yearly()<277.||dry.y>.05)home=homeAt(p.xz);
+  if(form.cracked>.01)form.crack=wedgeAt(home);
   float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
   form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
-  form.cracked*=1.-smoothstep(-.8,.8,lake(p.xz,marshy));
+  form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
   float shaded=1.;
   if(form.snow+form.cracked>.01){
     form.full=1.-smoothstep(38.,75.,range);
@@ -445,10 +451,15 @@ void main(){
 #else
   float pan=panned(parting,grade,crest,broad.z),blown=drifted(parting,pan,broad.w);
 #endif
+  // Laid out from the closest station, so it stays in place when a flight
+  // changes its chart.
+  uint chart_=sown;sown=home.key;
+  mat2 facing=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
+  vec3 sunHome=vec3(sun.xz*facing,sun.y).xzy,vHome=vec3(v.xz*facing,v.y).xzy;
   if(pan>.02){
-    Bed o=driedAt(p.xz,pan,footing,v,sun);
+    Bed o=driedAt(home.p,pan,footing,vHome,sunHome);
     ground=mix(ground,clayOf(soil)*o.tone,o.whole);
-    grad.xz=mix(grad.xz,2.*o.lean,o.whole);
+    grad.xz=mix(grad.xz,2.*(facing*o.lean),o.whole);
     dryLight=mix(dryLight,vec2(o.lit,o.open),o.whole);
     coarse_=mix(coarse_,o.rough,o.whole);
     blown*=1.-o.whole;pan=o.whole;
@@ -460,9 +471,9 @@ void main(){
 #endif
   if(floor_>.02){
     vec2 left_;
-    Bed o=pavedAt(p.xz,floor_*1.15,footing,v,sun,left_);
+    Bed o=pavedAt(home.p,floor_*1.15,footing,vHome,sunHome,left_);
     ground=mix(ground,mix(rockLow,rockHigh,.62)*o.tone,o.whole);
-    grad.xz=mix(grad.xz,2.*o.lean,o.whole);
+    grad.xz=mix(grad.xz,2.*(facing*o.lean),o.whole);
     dryLight*=mix(left_,vec2(o.lit,o.open),o.whole);
     stones=o.whole;
     coarse_=mix(coarse_,o.rough,o.whole);
@@ -490,11 +501,12 @@ void main(){
   // For an eye that stands on it. Beyond that a pixel holds many grains.
   float grains=max(sand,floor_)*(1.-smoothstep(.003,.0045,footing));
   if(grains>.02){
-    Bed o=sandAt(p.xz,footing,v,sun);
+    Bed o=sandAt(home.p,footing,vHome,sunHome);
     float w=grains*(1.-stones);
-    ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*o.lean*w;
+    ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*(facing*o.lean)*w;
     dryLight*=mix(vec2(1.),vec2(o.lit,o.open),w);
   }
+  sown=chart_;
   // Fields with cracks of ice between them, and what grows on them.
   float trough=0.;
   vec2 heave=vec2(0.);
@@ -510,11 +522,13 @@ void main(){
     grad.xz-=heave*1.6;
   }
   float cold=1.-smoothstep(270.,277.,yearly()),pond=0.,shoal=0.,claimed=0.;
+  // What the closest look adds to the plants that the chart has colours of.
+  vec3 matted=vec3(1.);vec2 mattedLight=vec2(1.);
   if(cold*living>.01){
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
     if(marshy>.5&&most>0.){
-      shore=lake(p.xz,marshy);
-      if(form.cracked>.01)shore=max(shore,pool(p.xz,form.crack,abs(form.crack.off+dot(p.xz-form.at,form.crack.inward)),marshy)-9.*(1.-sat(form.cracked*1.5)));
+      shore=lake(home.p,marshy);
+      if(form.cracked>.01)shore=max(shore,pool(home.p,form.crack,abs(form.crack.off+dot(p.xz-form.at,form.crack.inward)),marshy)-9.*(1.-sat(form.cracked*1.5)));
       shore-=12.*(1.-most);
     }
     float soft=.05+.5*footing;
@@ -522,8 +536,35 @@ void main(){
     vec3 low_=tundra(p.xz,biome.x+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
     // Peat moss along the water, green and wine red.
     low_=mix(low_,mix(vec3(.105,.115,.03),vec3(.15,.045,.03),smoothstep(-.1,.2,fleck.x+.5*(fine.z-.5))),.7*smoothstep(-1.6,-.2,shore));
-    float bare=smoothstep(-.03,.05,boils(p.xz))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
+    float bare=smoothstep(-.03,.05,boils(home.p)+(footing<.2?.16*swell(home.p/.29).x+.09*swell(home.p/.083).x:0.))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
     low_=mix(low_,vec3(.215,.19,.15)*(.8+.45*fine.z)*(1.-.25*biome.x),bare);
+    if(footing<.35){
+      sown=home.key;
+      mat2 turn_=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
+      vec3 sun_=vec3(sun.xz*turn_,sun.y).xzy,v_=vec3(v.xz*turn_,v.y).xzy;
+      float grown=cold*sat(living*1.3)*(1.-pond)*(1.-bare);
+      if(grown>.02){
+        Bed o=heathAt(home.p,sat(biome.x+.5*trough+.5*smoothstep(-2.5,-.1,shore)-.3*form.dry-.2),.85*(1.-smoothstep(272.,284.,biome.z)),footing,sun_);
+        matted=mix(vec3(1.),o.tone,grown);mattedLight=mix(vec2(1.),vec2(o.lit,o.open),grown);
+        low_*=o.tone;
+        grad.xz=mix(grad.xz,.3*grad.xz+2.*(turn_*o.lean),grown);
+        dryLight*=mattedLight;
+      }
+      if(bare>.02){
+        float inside=boils(home.p);
+        Bed o=heavedAt(home.p,inside,biome.x,footing,v_,sun_);
+        // Frost has pushed the stones out to the rim.
+        vec2 left_;
+        Bed w=pavedAt(home.p,.1+.75*exp(-pow((inside-.05)/.09,2.)),footing,v_,sun_,left_);
+        o.lit*=left_.x;o.open*=left_.y;
+        o.lean=mix(o.lean,w.lean,w.whole);o.tone=mix(o.tone,w.tone*vec3(.86,.92,1.05),w.whole);
+        o.open=mix(o.open,w.open,w.whole);o.lit=mix(o.lit,w.lit,w.whole);
+        low_*=mix(vec3(1.),o.tone,bare);
+        grad.xz=mix(grad.xz,.3*grad.xz+2.*(turn_*o.lean),bare);
+        dryLight*=mix(vec2(1.),vec2(o.lit,o.open),bare);
+      }
+      sown=chart_;
+    }
     ground=mix(ground,1.054*sqrt(low_),cold*max(bare,sat(living*1.3)*.9));
     ground=mix(ground,1.054*sqrt(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal)),pond);
     claimed=max(pond,bare);living*=1.-max(pond,bare);
@@ -638,7 +679,8 @@ void main(){
     // It fills the low parts of the rock first. So a field ends in a dusting
     // between stones, and near its rim the high ones still stand out.
     float relief=mix(.5+.6*(fine.z-.5)*near+.7*(mid.z-.5),tone,bare);
-    float over=edge+(.5-relief)*mix(.22,.5,bare);
+    // What is left on turf in spring has melted to smooth outlines.
+    float over=edge+(.5-relief)*mix(mix(.22,.05,sat(living)),.5,bare);
     snow=sheds*smoothstep(-soft,soft,over)*(1.-pond*smoothstep(271.,274.,biome.z));
     lip=snow*(1.-smoothstep(0.,.3,over));
     // Rock beside it is wet and dark, unless it is too cold to melt.
@@ -648,6 +690,19 @@ void main(){
     float e=max(.03,footing),h=sastrugi(p.xz,footing);
     vec2 ridge=vec2(sastrugi(p.xz+vec2(e,0.),footing)-h,sastrugi(p.xz+vec2(0.,e),footing)-h)/e;
     drift.xz=-lie*.7-ridge*mix(.5,1.6,packed);
+    if(footing<.12&&snow>0.){
+      Bed o=crustAt(p.xz,footing,sun);
+      drift.xz+=1.33*o.lean;
+      // What is left of a field ends in a rounded rim, a few fingers high.
+      vec2 step_=vec2(dFdx(over),dFdy(over));
+      float area=px.x*py.y-px.y*py.x;
+      if(abs(area)>1e-9){
+        vec2 up=vec2(py.y*step_.x-px.y*step_.y,px.x*step_.y-py.x*step_.x)/area;
+        up/=max(1.,length(up)*.12);
+        drift.xz-=up*.16*(1.-smoothstep(0.,.3,over))*(1.-smoothstep(.02,.1,footing));
+      }
+      dryLight=mix(dryLight,vec2(o.lit,o.open),snow);
+    }
   }
   // Melt water freezes where it seeps from a cold wall, in long sheets.
   float seep=(1.-smoothstep(268.,276.,biome.z))*(1.-snow)*smoothstep(.02,.4,dry.z);

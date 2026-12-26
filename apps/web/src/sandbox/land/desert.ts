@@ -4,7 +4,7 @@ import { reliefGLSL } from './pieces.ts'
 /** Ground of dry country. Fine clay settles where water stood and dried away.
  * It shrinks and splits: thick clay into large plates between deep cracks, a
  * thin skin into small chips that curl up at the rim. Every plate splits again,
- * and its cracks end at the older ones. Needs `swell` and `landed` of ground.ts. */
+ * and its cracks end at the older ones. Needs `swell` and `sown` of ground.ts. */
 export const desertGLSL =
   cellsGLSL +
   reliefGLSL +
@@ -28,7 +28,7 @@ Bed saltAt(vec2 p,float footing,vec3 v,vec3 sun){
   o.lean-=.05*small.zw;
   float ridge=0.;
   if(seen>0.){
-    Cell c=cellAt((p+.5*mid.xy+.12*small.xy)/size,91u+uint(landed),.9);
+    Cell c=cellAt((p+.5*mid.xy+.12*small.xy)/size,91u+sown,.9);
     float e=c.edge*size+.03*small.y,wide=.05+.05*max(0.,mid.y+.4),tall=.055*(.45+1.1*fract(float(c.key&255u)*.137))*(1.+.8*small.x);
     ridge=exp(-e*e/(wide*wide));
     o.lean-=seen*c.out_*2.*e/(wide*wide)*tall*ridge*.6;
@@ -66,7 +66,7 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   // How far each size of crack is open. Thin clay cannot carry large plates.
   float deep=smoothstep(.3,.95,seep),curls=smoothstep(.05,.3,slow.y+.3*mid.x)*(1.-.7*deep);
   float dust=smoothstep(.12,.42,-slow.y+.5*mid.x)*(1.-.5*deep);
-  uint key=77u+uint(landed);
+  uint key=77u+sown;
   float size=16.,shade=1.;
   float inside=0.;
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
@@ -170,8 +170,8 @@ Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
     size*=k==0?.27:.16;
   }
   Bed bits=level();vec2 left_=vec2(1.);
-  strewPieces(p,Pieces(.0125,.16,.5,.6,.7,.3),41u+uint(landed),footing,v,sun,bits,left_);
-  strewPieces(oblique*p,Pieces(.0052,.5,.5,.5,.7,.3),42u+uint(landed),footing,v,sun,bits,left_);
+  strewPieces(p,Pieces(.0125,.16,.5,.6,.7,.3),41u+sown,footing,v,sun,bits,left_);
+  strewPieces(oblique*p,Pieces(.0052,.5,.5,.5,.7,.3),42u+sown,footing,v,sun,bits,left_);
   o.lit*=left_.x;o.open*=left_.y;
   return laid(o,bits);
 }
@@ -183,12 +183,12 @@ Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
   vec4 slow=swell(p/9.7+7.3),mid=vec4(0.);
   if(footing<.6)mid=(1.-smoothstep(.3,.6,footing))*swell(p/1.3+2.9);
   float many=close_*sat(.78+1.1*slow.x+.8*mid.x);
-  strewPieces(p,Pieces(.21,.1*many,.4,1.,.6,.25),3u+uint(landed),footing,v,sun,o,left_);
-  strewPieces(oblique*p,Pieces(.095,.36*many,.4,1.,.6,.25),4u+uint(landed),footing,v,sun,o,left_);
-  strewPieces(p+3.,Pieces(.043,.8*many,.4,.95,.6,.25),5u+uint(landed),footing,v,sun,o,left_);
-  strewPieces(oblique*p+7.,Pieces(.0195,many,.42,.9,.55,.25),6u+uint(landed),footing,v,sun,o,left_);
-  strewPieces(p+1.3,Pieces(.0088,many,.45,.8,.5,.25),7u+uint(landed),footing,v,sun,o,left_);
-  strewPieces(oblique*p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(p,Pieces(.21,.1*many,.4,1.,.6,.25),3u+sown,footing,v,sun,o,left_);
+  strewPieces(oblique*p,Pieces(.095,.36*many,.4,1.,.6,.25),4u+sown,footing,v,sun,o,left_);
+  strewPieces(p+3.,Pieces(.043,.8*many,.4,.95,.6,.25),5u+sown,footing,v,sun,o,left_);
+  strewPieces(oblique*p+7.,Pieces(.0195,many,.42,.9,.55,.25),6u+sown,footing,v,sun,o,left_);
+  strewPieces(p+1.3,Pieces(.0088,many,.45,.8,.5,.25),7u+sown,footing,v,sun,o,left_);
+  strewPieces(oblique*p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+sown,footing,v,sun,o,left_);
   return o;
 }
 `

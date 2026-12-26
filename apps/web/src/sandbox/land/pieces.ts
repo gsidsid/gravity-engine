@@ -2,7 +2,7 @@
  * one function that returns a `Bed`, and `laid` puts one over another. The
  * pebbles are solid: the ray from the eye meets each one, and the sun throws
  * its shadow, so no picture and no marching is needed. Lengths are metres.
- * Needs `cellsGLSL`, and `swell` and `landed` of ground.ts. */
+ * Needs `cellsGLSL`, and `swell` of ground.ts. */
 export const reliefGLSL = `
 struct Bed{
   vec3 tone;   // times the colour of what the ground is made of
