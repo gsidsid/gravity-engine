@@ -11,29 +11,35 @@ export type LandData = {
   districts?: readonly District[]
   /** Laid by the simulation, on ground that is built for them. */
   roads?: readonly Road[]
+  /** East of every column of the survey, in site metres. */
   axis: Float64Array
+  /** South of every row. The same as `axis` for a survey around the site. */
+  south?: Float64Array
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
-  /** Heights every `step` metres in a square around the site, in rows. */
+  /** Middle of the survey, east and south. The site itself where it is left out. */
+  at?: readonly [number, number]
+  /** Heights every `step` metres in a square around that middle, in rows. */
   seat?: { step: number; heights: Float32Array }
 }
 
 /** Height of the ground as drawn. The survey axis widens away from the site,
  * so whatever stands on the ground asks the even grid where there is one. */
 export function elevation(data: LandData, x: number, z: number) {
-  const { seat, axis, vertices } = data
+  const { seat, axis, south = axis, vertices } = data
   if (seat) {
+    const [east, down] = data.at ?? [0, 0]
     const n = Math.round(Math.sqrt(seat.heights.length))
-    const u = x / seat.step + (n - 1) / 2,
-      v = z / seat.step + (n - 1) / 2
+    const u = (x - east) / seat.step + (n - 1) / 2,
+      v = (z - down) / seat.step + (n - 1) / 2
     if (u >= 0 && v >= 0 && u < n - 1 && v < n - 1) {
       const i = Math.floor(u),
         j = Math.floor(v)
       return triangle(seat.heights, n, j * n + i, u - i, v - j, 0, 1)
     }
   }
-  const find = (x: number) => {
+  const find = (axis: Float64Array, x: number) => {
     let a = 0,
       b = axis.length - 1
     while (b - a > 1) {
@@ -43,14 +49,14 @@ export function elevation(data: LandData, x: number, z: number) {
     }
     return a
   }
-  const i = find(x),
-    j = find(z)
+  const i = find(axis, x),
+    j = find(south, z)
   return triangle(
     vertices,
     axis.length,
     j * axis.length + i,
     clamp((x - axis[i]) / (axis[i + 1] - axis[i])),
-    clamp((z - axis[j]) / (axis[j + 1] - axis[j])),
+    clamp((z - south[j]) / (south[j + 1] - south[j])),
     0,
   )
 }
@@ -167,13 +173,14 @@ export function clearance(data: LandData, x: number, z: number) {
 }
 
 export function grid(data: LandData) {
-  const { axis, vertices, theme, biomes } = data
+  const { axis, south = axis, vertices, theme, biomes } = data
   const n = axis.length
   if (n < 2 || n > 1024 || vertices.length !== 4 * n * n || (biomes && biomes.length !== 8 * n * n))
     throw new RangeError('Invalid surface grid dimensions')
   for (let i = 0; i < n; i++)
-    if (!Number.isFinite(axis[i]) || (i > 0 && axis[i - 1] >= axis[i]))
-      throw new RangeError('Surface coordinates must increase')
+    for (const line of [axis, south])
+      if (!Number.isFinite(line[i]) || (i > 0 && line[i - 1] >= line[i]))
+        throw new RangeError('Surface coordinates must increase')
   const position = new Float32Array(3 * n * n),
     normal = new Float32Array(3 * n * n)
   const uv = new Float32Array(2 * n * n),
@@ -188,20 +195,20 @@ export function grid(data: LandData) {
     for (let i = 0; i < n; i++) {
       const k = j * n + i,
         x = axis[i],
-        z = axis[j],
+        z = south[j],
         h = vertices[k * 4]
       const a = Math.max(0, i - 1),
         b = Math.min(n - 1, i + 1),
         c = Math.max(0, j - 1),
         d = Math.min(n - 1, j + 1)
       let nx = (vertices[4 * (j * n + a)] - vertices[4 * (j * n + b)]) / (axis[b] - axis[a])
-      let nz = (vertices[4 * (c * n + i)] - vertices[4 * (d * n + i)]) / (axis[d] - axis[c])
+      let nz = (vertices[4 * (c * n + i)] - vertices[4 * (d * n + i)]) / (south[d] - south[c])
       // A basin stretches towards its outer rim. A 10 m central difference
       // interpolated for 100 m in the other direction draws a vertical comb.
       // Estimate the narrow tangent over a comparable physical baseline,
       // preserving the measured vertices and the detail of regular cells.
       const dx = axis[b] - axis[a],
-        dz = axis[d] - axis[c]
+        dz = south[d] - south[c]
       const aspect = Math.max(dx, dz) / Math.min(dx, dz)
       if (aspect > 1.75) {
         const radius = Math.min(18, Math.ceil(0.566 * aspect))
@@ -210,7 +217,7 @@ export function grid(data: LandData) {
           const lo = Math.max(0, j - radius),
             hi = Math.min(n - 1, j + radius)
           const broad =
-            (vertices[4 * (lo * n + i)] - vertices[4 * (hi * n + i)]) / (axis[hi] - axis[lo])
+            (vertices[4 * (lo * n + i)] - vertices[4 * (hi * n + i)]) / (south[hi] - south[lo])
           nz += (broad - nz) * weight
         } else {
           const lo = Math.max(0, i - radius),
@@ -250,7 +257,7 @@ export function grid(data: LandData) {
             if (col < 0 || col >= n || row < 0 || row >= n) break
             const dh = vertices[(row * n + col) * 4] - h
             const u = axis[col] - x,
-              v = axis[row] - z
+              v = south[row] - z
             slope = Math.max(slope, dh / Math.sqrt(u * u + v * v))
           }
           obstruction += slope / Math.sqrt(1 + slope * slope)
@@ -317,19 +324,22 @@ export function castShadows(
   up: number,
   south: number,
 ) {
-  const { axis, vertices } = data,
-    n = axis.length
+  const { axis: across, south: down = across, vertices } = data,
+    n = across.length
   const xMajor = Math.abs(east) > Math.abs(south)
   const major = xMajor ? east : south,
     minor = xMajor ? south : east
   const order = major > 0 ? -1 : 1
   const width = Math.max(0.00001, Math.abs(major))
+  // Along the light and across it.
+  const along = xMajor ? across : down,
+    axis = xMajor ? down : across
   const envelope = new Float32Array(n * n)
   const stride = xMajor ? 1 : n,
     lateral = xMajor ? n : 1
   for (let i = order === -1 ? n - 1 : 0; i >= 0 && i < n; i += order) {
     const last = i - order
-    const step = last < 0 || last >= n ? 0 : Math.abs(axis[i] - axis[last]) / width
+    const step = last < 0 || last >= n ? 0 : Math.abs(along[i] - along[last]) / width
     let col = 0
     for (let j = 0; j < n; j++) {
       const at = i * stride + j * lateral

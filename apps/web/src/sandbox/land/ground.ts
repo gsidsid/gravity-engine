@@ -48,7 +48,7 @@ varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -236,7 +236,7 @@ void main(){
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=p.xz/extent+.5;
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
   float shade=0.;
   if(inside>0.){

@@ -295,3 +295,34 @@ test('surveyed parcels clear vegetation and crowns across bin boundaries', () =>
     }
   assert.ok(count > 0)
 })
+
+test('a survey around another place finds the same plants', () => {
+  const land = (x, z) => 40 + 6 * Math.sin(x / 90) + 5 * Math.cos(z / 70)
+  const around = (at) => {
+    const line = (middle) => Float64Array.from({ length: 81 }, (_, i) => middle + (i - 40) * 16)
+    const [axis, south] = at.map(line)
+    const n = axis.length
+    const vertices = new Float32Array(4 * n * n)
+    const climate = new Float32Array(4 * n * n).fill(0.9)
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) vertices.set([land(axis[i], south[j]), 0.6, 0.05, 284], 4 * (j * n + i))
+    const found = new Map()
+    for (const p of scatter({ axis, south, vertices, seed: 7, theme: 'alpine', at }, climate).patches)
+      for (let k = 0; k < p.trees.length; k += 8) {
+        const [x, , z, height, , , shape, kind] = p.trees.subarray(k, k + 8)
+        found.set(x + ' ' + z, [height, shape, kind])
+      }
+    return found
+  }
+  const a = around([0, 0]),
+    b = around([384, -256])
+  let shared = 0
+  for (const [place, plant] of a) {
+    const [x, z] = place.split(' ').map(Number)
+    // Well inside both, where neither has thinned out yet.
+    if (x < -200 || x > 600 || z < -600 || z > 340) continue
+    assert.deepEqual(b.get(place), plant, place)
+    shared++
+  }
+  assert.ok(shared > 500)
+})

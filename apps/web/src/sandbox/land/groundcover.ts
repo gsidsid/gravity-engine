@@ -13,13 +13,14 @@ import { locate } from './detail.ts'
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
 export function nursery(data: LandData) {
-  const { axis, vertices, theme, biomes } = data
+  const { axis, south: down = axis, vertices, theme, biomes } = data
   const n = axis.length
   const soil = lattice(data.seed + 11041)
   const ice = theme === 'ice',
     dry = theme === 'dune' || theme === 'badlands'
   const space = 2.75
-  const limit = axis[n - 1]
+  const limit = axis[n - 1],
+    end = down[n - 1]
   const span = space * 4
   function sow(col: number, row: number) {
     const grasses: number[] = [],
@@ -30,12 +31,12 @@ export function nursery(data: LandData) {
         const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
         const a = (i + rand()) * space,
           b = (j + rand()) * space
-        if (a < axis[0] || b < axis[0] || a >= limit || b >= limit) continue
+        if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
         const u = locate(axis, a),
-          v = locate(axis, b)
+          v = locate(down, b)
         const k = v * n + u,
           du = (a - axis[u]) / (axis[u + 1] - axis[u]),
-          dv = (b - axis[v]) / (axis[v + 1] - axis[v])
+          dv = (b - down[v]) / (down[v + 1] - down[v])
         const weight = (channel: number, fallback: number) =>
           biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
         const h = elevation(data, a, b)
@@ -60,14 +61,14 @@ export function nursery(data: LandData) {
             clearance(data, east, south) <= 0 ||
             east < axis[0] ||
             east >= limit ||
-            south < axis[0] ||
-            south >= limit
+            south < down[0] ||
+            south >= end
           )
             return
           const col = locate(axis, east),
-            row = locate(axis, south)
+            row = locate(down, south)
           const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
-            t = (south - axis[row]) / (axis[row + 1] - axis[row])
+            t = (south - down[row]) / (down[row + 1] - down[row])
           const y = elevation(data, east, south)
           if (theme === 'marsh' && y + height < 119.48) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)

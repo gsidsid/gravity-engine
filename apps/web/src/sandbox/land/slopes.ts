@@ -30,7 +30,7 @@ varying vec4 biome,green,dry;
 uniform sampler2D relief,cover,shadows,reliefNormal;
 uniform vec4 focus,prevailing;
 ${front}
-uniform float extent;
+uniform vec3 extent;
 uniform vec4 aperture;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
@@ -85,7 +85,7 @@ vec3 tilt(vec3 p,vec3 w){
   return vec3(0.,x.y,x.x)*w.x + vec3(y.x,0.,y.y)*w.y + vec3(z,0.)*w.z;
 }
 float floorShade(vec2 p,float range,float grade,float woods,out float mulch){
-  vec2 q=p/extent+.5;
+  vec2 q=(p-extent.xy)/extent.z+.5;
   float fade=1.-smoothstep(.455,.5,max(abs(q.x-.5),abs(q.y-.5)));
   // These are projected silhouettes. A distant rock must not cast a dark
   // impression when its geometry is gone. Filter the short axis too as a
