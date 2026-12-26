@@ -13,4 +13,11 @@ const vec3 soilLow=vec3(.27,.29,.3),soilHigh=vec3(.47,.49,.49),turfLow=vec3(.2,.
 const vec3 rockLow=vec3(.17,.165,.158),rockHigh=vec3(.475,.46,.43),screeTint=vec3(.41,.395,.365);
 const vec3 soilLow=vec3(.25,.2,.14),soilHigh=vec3(.44,.375,.26),turfLow=vec3(.105,.165,.07),turfHigh=vec3(.36,.36,.17);
 #endif
+// Loose rock came off the rock of the place. It keeps its light and dark and
+// a part of its own hue, or it looks strewn over a land that isn't its own.
+vec3 belong(vec3 tone){
+  float light=dot(tone,vec3(.3,.59,.11));
+  vec3 here=mix(rockLow,rockHigh,.25+.75*smoothstep(.08,.48,light));
+  return mix(tone,here,.86);
+}
 `

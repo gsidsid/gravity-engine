@@ -210,14 +210,14 @@ void main(){
     joint=chips.y;
     // Wind and water sort it into drifts, with sand or soil between.
     float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
-    float share=bed.a*bed.a*(.12+.95*drift)+(.2+.55*bed.a)*chips.x*step(.004,bed.a);
+    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range));
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
-      vec3 chip=bed.rgb*(.5+1.*g.tone);
+      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
       pebbles=g.cover;
-      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.36*g.shade);
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
       grad*=1.-.7*pebbles;
       grad.xz+=g.lean*1.2;
     }
