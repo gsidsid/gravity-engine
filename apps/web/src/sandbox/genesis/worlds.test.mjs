@@ -112,14 +112,14 @@ const any = (seed) => {
     relief_m: span(27, 20, 6000), age_my: span(28, 1, 4500), impacts: span(29, 0.01, 20), sand_m: sand, sand_size_m: 2e-4, life: null,
   }
 }
-test('no world grows higher than its crust can carry', () => {
+test('no world grows higher than its crust can carry, or loses its relief', () => {
   for (let seed = 1; seed <= 48; seed++) {
     const w = any(seed), cell = Math.min(200, w.radius_m / 60), g = settle(w, 64, cell, 8).ground, carries = regime(w).carries_m
     let low = Infinity, high = -Infinity
     for (let p = 0; p < 64 * 64; p++) { const h = top(g, p); assert.ok(Number.isFinite(h) && g.loose[p] >= 0, w.name); low = Math.min(low, h); high = Math.max(high, h) }
     // Falling debris and crater rims may add a little on top.
-    if (process.env.SHOW) console.log(w.name, 'g', w.gravity_m_s2.toPrecision(2), 'R km', (w.radius_m/1e3).toPrecision(3), 'carries', carries.toPrecision(3), 'low', low.toPrecision(3), 'high', high.toPrecision(3), 'span', (64*cell).toPrecision(3))
-    assert.ok(process.env.SHOW || (high < 1.15 * carries && high - low < 2.3 * carries), `${w.name}: ${low} to ${high}, carries ${carries}`)
+    assert.ok(high - low > 0.15 * Math.min(w.relief_m, carries), `${w.name} is flat: ${high - low} m`)
+    assert.ok(high < 1.15 * carries && high - low < 1.3 * carries, `${w.name}: ${low} to ${high}, carries ${carries}`)
   }
   const earth = regime(worlds.temperate).carries_m, mars = regime(worlds.mars).carries_m
   assert.ok(earth > 8000 && earth < 11000 && mars > 20000 && mars < 32000, `${earth} ${mars}`)

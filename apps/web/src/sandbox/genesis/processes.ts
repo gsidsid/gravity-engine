@@ -274,13 +274,23 @@ const burden: Process = {
   act(g) {
     const { regime: r, n } = g
     const most = Math.min(r.carries_m, r.wall_m + r.rest * 0.5 * g.whole)
-    for (let p = 0; p < n * n; p++) {
-      const h = top(g, p),
-        x = h / most,
+    // The eighth root leaves all but the greatest loads as they are.
+    const holds = (h: number, m: number) => {
+      const x = h / m,
         x2 = x * x,
         x4 = x2 * x2
-      // The eighth root leaves all but the highest ground as it is.
-      if (x2 > 0.04) g.rock[p] += h / Math.sqrt(Math.sqrt(Math.sqrt(1 + x4 * x4))) - h
+      return h / Math.sqrt(Math.sqrt(Math.sqrt(1 + x4 * x4)))
+    }
+    // The region sinks as a whole, and its relief spreads without losing its form.
+    let mean = 0,
+      far = 0
+    for (let p = 0; p < n * n; p++) mean += top(g, p) / (n * n)
+    for (let p = 0; p < n * n; p++) far = Math.max(far, Math.abs(top(g, p) - mean))
+    const keeps = holds(mean, most * 0.5),
+      share = far > 0 ? holds(far, most * 0.5) / far : 1
+    for (let p = 0; p < n * n; p++) {
+      const h = top(g, p)
+      g.rock[p] += keeps + (h - mean) * share - h
     }
   },
 }
