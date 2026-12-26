@@ -15,6 +15,8 @@ export type Loads={
   /** Absent until the surfaces were steered once. */stick?:Triple
   /** Lift and side force per radian and Pa while the surfaces hold the angle. */
   slope_m2?:[number,number]
+  /** Lift per Pa nose first, with the surfaces holding that angle. */
+  rest_m2?:number
 }
 export type Airframe={
   parts:Part[]
@@ -23,6 +25,7 @@ export type Airframe={
   /** Stiffness of the weathercock in pitch and yaw, for 1 Pa. */
   stiffness_m3:[number,number]
   slope_m2:[number,number]
+  rest_m2:number
 }
 // Radius of gyration squared. The jets assume equal inertia about all axes.
 const GYRATION=18
@@ -30,7 +33,7 @@ const GYRATION=18
 const RATE=Math.PI/3
 const SETTLE=.35
 // Time in which the surfaces take up a new trim, in seconds.
-const TRIM=.07
+const TRIM=.055
 /** Travel and speed of the elevons and rudders. */
 export const elevon={travel:.45,rate:1.2},rudder={travel:.4,rate:1.2}
 export const inertia=(mass:number)=>mass*GYRATION
