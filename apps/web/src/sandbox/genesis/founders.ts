@@ -131,6 +131,22 @@ export const founders = {
     height_m: 0.42, stout: 0.008, units: 8, stems: 3, splay: 0.4, whorl: 0.6, fork: 0.5, reach: 0.3, orders: 1, up: 0.6, kink: 0.12, leaf_m: 0.045, leaves: 1.5, lean: 0.95, leaflets: 9, fan: 1, slim: 0.13, widest: 0.62, tip: 0.8, stalk: 1.1, fold: 0.3,
     green: 0.5, dark: 0.4, hairy: 0.25, bloom: 1, spike: 1, scape: 2.6, petals: 4, petal_m: 0.011, hue: 0.62, warm_k: 283, width_k: 10, wet: 0.35, shade: 0.15, root_m: 0.2, wood: 0.15,
   }),
+  buttercup: founder({ // glossy cups on thin forked stalks
+    height_m: 0.16, stout: 0.012, units: 6, stems: 4, splay: 0.45, whorl: 0.8, fork: 0.6, reach: 0.45, orders: 1, ratio: 0.8, up: 0.7, kink: 0.2, leaf_m: 0.05, leaves: 1, holds: 0.7, lean: 1.0, leaflets: 5, fan: 1, slim: 0.32, widest: 0.7, tip: 0.8, lobes: 3, cut: 0.6, stalk: 1,
+    green: 0.3, dark: 0.45, bloom: 1, scape: 1.6, petals: 5, petal_m: 0.012, disc: 0.4, hue: 0.2, warm_k: 283, width_k: 10, wet: 0.6, shade: 0.3, root_m: 0.07, wood: 0.1,
+  }),
+  cranesbill: founder({ // cut leaves and wide flowers of five petals
+    height_m: 0.2, stout: 0.011, units: 6, stems: 6, splay: 0.6, whorl: 0.8, fork: 0.7, reach: 0.4, orders: 1, ratio: 0.8, up: 0.5, kink: 0.25, leaf_m: 0.05, leaves: 1.4, holds: 0.8, lean: 1.1, leaflets: 7, fan: 1, slim: 0.3, widest: 0.7, tip: 0.9, lobes: 3, cut: 0.5, stalk: 1.2,
+    green: 0.3, dark: 0.4, hairy: 0.12, turned: 0.7, bloom: 0.9, scape: 1, petals: 5, petal_m: 0.019, disc: 0.12, hue: 0.76, warm_k: 285, width_k: 10, wet: 0.45, shade: 0.5, root_m: 0.1, wood: 0.12,
+  }),
+  bellflower: founder({
+    height_m: 0.22, stout: 0.007, units: 9, stems: 4, splay: 0.3, orders: 0, whorl: 0.6, fork: 0.5, reach: 0.2, up: 0.7, kink: 0.15, leaf_m: 0.045, leaves: 2.2, holds: 0.7, lean: 0.9, slim: 0.12, widest: 0.4, tip: 1,
+    green: 0.4, dark: 0.35, bloom: 1, spike: 0.5, scape: 0.9, petals: 5, petal_m: 0.016, disc: 0.1, hue: 0.6, warm_k: 280, width_k: 11, wet: 0.4, shade: 0.35, root_m: 0.06, wood: 0.1,
+  }),
+  poppy: founder({
+    height_m: 0.12, stout: 0.016, units: 6, stems: 3, splay: 0.4, orders: 0, leaves: 2, holds: 0.8, leaf_m: 0.12, lean: 0.9, leaflets: 9, slim: 0.12, widest: 0.5, tip: 0.8, teeth: 6, bite: 0.15, stalk: 0.3, curl: 0.4,
+    green: 0.4, dark: 0.3, hairy: 0.25, bloom: 0.8, scape: 3, petals: 4, petal_m: 0.034, disc: 0.3, hue: 0.4, warm_k: 288, width_k: 10, wet: 0.3, shade: 0.05, root_m: 0.08, wood: 0.1,
+  }),
   lotus: founder({ // the stalk joins the middle of the blade
     height_m: 0.1, stout: 0.05, units: 4, stems: 8, splay: 0.35, orders: 0, leaves: 0.7, holds: 0.6, leaf_m: 0.42, lean: 0.35, slim: 0.5, palm: 1, shield: 0.45, lobes: 17, cut: 0, curl: -0.65, fold: 0.05, ripple: 0.16, stalk: 1.4,
     green: 0.65, dark: 0.3, hairy: 0.15, bloom: 0.45, scape: 2, petals: 18, petal_m: 0.085, hue: 0.83, warm_k: 296, width_k: 9, wet: 1, shade: 0.1, root_m: 0.1, wood: 0.1,

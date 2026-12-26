@@ -1,3 +1,4 @@
+import { soaked, type Company } from './company.ts'
 import {
   clearance,
   clamp,
@@ -12,7 +13,8 @@ import { locate } from './detail.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
-export function nursery(data: LandData) {
+/** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
+export function nursery(data: LandData, company?: Company) {
   const { axis, vertices, theme, biomes } = data
   const n = axis.length
   const soil = lattice(data.seed + 11041)
@@ -77,6 +79,16 @@ export function nursery(data: LandData) {
         const shrubs = Math.floor(rand() + seedlings * 8.3 * smooth((thicket - 0.351) / 0.418))
         for (let l = 0; l < shrubs; l++) {
           const marsh = shore > 0.1 || wet > 0.225
+          if (company) {
+            const east = a + (rand() - 0.5) * 2.26,
+              south = b + (rand() - 0.5) * 1.79
+            const flooded = shore > 0.1 || rand() < soaked(company.moist(east, south))
+            // Few low bushes, and reeds only where the ground is soaked.
+            if (!flooded && (marsh || rand() > 0.12)) continue
+            const kind = company.kind(flooded ? 'wet' : 'low', east, south)
+            if (kind >= 0) plant(reeds, east, south, company.height(kind, rand(), east, south), kind)
+            continue
+          }
           plant(
             reeds,
             a + (rand() - 0.5) * 2.26,
@@ -101,13 +113,21 @@ export function nursery(data: LandData) {
         const richness =
           (theme === 'meadow' ? 1 : dry ? 0.16 : 0.41) *
           clamp(2.8 * meadow + 0.47 * woods + 0.62 * steppe)
-        const clusters = Math.floor(rand() + richness * 5.93 * blossom * density)
+        const clusters = Math.floor(rand() + richness * (company ? 1.5 : 5.93) * blossom * density)
         for (let l = 0; l < clusters; l++) {
           const east = a + (rand() - 0.5) * 2.5,
             south = b + (rand() - 0.5) * 3.1
           const palette = clamp(0.74 * color + 0.26 * rand())
           const count = 1 + Math.floor(rand() * 4)
-          for (let s = 0; s < count; s++)
+          const kind = company ? company.kind('bloom', east, south) : -1
+          if (company && kind < 0) continue
+          for (let s = 0; s < count; s++) {
+            if (company) {
+              const x = east + (rand() - 0.5) * 1.5,
+                z = south + (rand() - 0.5) * 1.5
+              plant(flowers, x, z, company.height(kind, rand(), x, z), kind)
+              continue
+            }
             plant(
               flowers,
               east + (rand() - 0.5) * 0.86,
@@ -115,6 +135,7 @@ export function nursery(data: LandData) {
               0.27 + 0.29 * rand() + 0.21 * blossom,
               palette,
             )
+          }
         }
       }
     return {
