@@ -55,6 +55,8 @@ impl Shape {
             impacts,
             scarps: None,
             glaciers: None,
+            volcanoes: None,
+            dunes: None,
         })
     }
 }

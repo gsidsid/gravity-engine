@@ -326,6 +326,8 @@ const ALPINE: Shape = Shape {
     impacts: None,
     scarps: None,
     glaciers: None,
+    volcanoes: None,
+    dunes: None,
 };
 
 #[test]

@@ -14,6 +14,8 @@ const WATERED: Shape = Shape {
     impacts: None,
     scarps: None,
     glaciers: None,
+    volcanoes: None,
+    dunes: None,
 };
 /// Water ice on Earth, with tongues that end in the valleys.
 const ALPS: Glaciers = Glaciers {
@@ -55,6 +57,7 @@ fn world(seed: u32, radius_m: f64, shape: Shape) -> Planet {
         },
         grades: vec![],
         landform: Some(shape),
+        weather: None,
     }
     .build()
     .unwrap()

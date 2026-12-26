@@ -16,7 +16,7 @@ use crate::column::Column;
 pub use ecology::Cover;
 use landform::Land;
 pub use landform::{
-    Cold, Glaciers, Ice, Impacts, Magma, Memo, Nature, Scarps, Shape, Volcanoes,
+    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Sand, Scarps, Shape, Volcanoes,
 };
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
@@ -165,6 +165,8 @@ struct Terrain {
     /// Shares of the ground under ice and under the rubble it dropped.
     ice: f64,
     till: f64,
+    /// Share under blown sand.
+    sand: f64,
     face: f64,
     loose: f64,
 }
@@ -311,6 +313,7 @@ impl Planet {
             uplift: 0.,
             ice: 0.,
             till: 0.,
+            sand: 0.,
             face: 0.,
             loose: 0.,
         }
@@ -378,6 +381,7 @@ impl Planet {
             uplift: g.uplift.clamp(0., 1.),
             ice,
             till,
+            sand: if height > 0. { g.sand } else { 0. },
             face: g.face,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
@@ -426,6 +430,7 @@ impl Planet {
             uplift,
             mut ice,
             mut till,
+            mut sand,
             mut face,
             mut loose,
         } = if let Some(shape) = d.landform {
@@ -448,6 +453,7 @@ impl Planet {
                 crest *= blend;
                 ice *= blend;
                 till *= blend;
+                sand *= blend;
                 face *= blend;
                 loose *= blend;
                 if distance == 0. {
@@ -502,6 +508,11 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
+        let cover = if sand > 0. {
+            cover.under_sand(sand)
+        } else {
+            cover
+        };
         let cover = if ice > 0. || till > 0. {
             cover.under(ice, till)
         } else {
@@ -528,3 +539,4 @@ impl Planet {
         (surface, natural)
     }
 }
+

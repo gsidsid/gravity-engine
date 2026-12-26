@@ -47,6 +47,16 @@ impl Cover {
         }
     }
 
+    /// The same ground with a share of it under blown sand.
+    pub(super) fn under_sand(self, sand: f64) -> Self {
+        let bare = self.under(0., sand);
+        Self {
+            desert: bare.desert + sand,
+            stone: self.stone * (1. - sand),
+            ..bare
+        }
+    }
+
     pub(super) fn resolve(
         k: f64,
         rain: f64,
