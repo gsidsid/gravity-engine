@@ -27,7 +27,7 @@ const points = Array.from({length: 8}, (_, i) => {
 export function temporalHistory(scene: Scene, camera: Camera, output: PostProcess) {
   const engine = scene.getEngine()
   const ship = scene.getTransformNodeByName('KESTREL')
-  const previous = Matrix.Identity(), previousHull = Matrix.Identity()
+  const previous = Matrix.Identity(), previousHull = Matrix.Identity(), current = Matrix.Identity()
   const projection = Matrix.Identity(), view = Matrix.Identity()
   const currentHull = Matrix.Identity(), toLocal = Matrix.Identity()
   const shipClip = Matrix.Identity(), worldClip = Matrix.Identity()
@@ -35,13 +35,14 @@ export function temporalHistory(scene: Scene, camera: Camera, output: PostProces
   const buffers: RenderTargetWrapper[] = []
   let width = 0, height = 0
   let medium: Medium | undefined, last: Medium | undefined
-  let frame = 0, time = 0, enabled = false, ready = false
+  let frame = 0, time = 0, enabled = false, ready = false, still = 0
   let jx = 0, jy = 0
   let deck: number | undefined, previousDeck: number | undefined
   let original: Matrix | undefined
 
   function reset(){
     ready = false
+    still = 0
     frame = 0
     previousDeck=undefined
   }
@@ -126,10 +127,17 @@ export function temporalHistory(scene: Scene, camera: Camera, output: PostProces
     // the lift moves. Only points on the table need the extra shift.
     const relative=deck!==undefined&&previousDeck!==undefined?previousDeck-deck-offset.y:0
     effect.setFloat2('liftMotion',deck??0,relative)
+    // Compare the restored, unjittered lens. Paused flight still allows
+    // panning, scrubbing, moving the service lift and streaming scenery.
+    scene.getViewMatrix().multiplyToRef(scene.getProjectionMatrix(),current)
+    const fixed=ready && current.equals(previous) && medium.anchor.equals(anchor) &&
+      previousHull.equals(currentHull) && deck===previousDeck && time===medium.time
+    still=fixed?Math.min(48,still+1):0
+    effect.setFloat('stillFrames',still)
     previousDeck=deck
     effect.setFloat4('resolve',jx,jy,ready?1:0,ship?.isEnabled()?1:0)
     effect._bindTexture('memory',buffers[(frame+1)%2].texture)
-    scene.getViewMatrix().multiplyToRef(scene.getProjectionMatrix(),previous)
+    previous.copyFrom(current)
     previousHull.copyFrom(currentHull)
     anchor.copyFrom(medium.anchor)
     time=medium.time
@@ -138,7 +146,7 @@ export function temporalHistory(scene: Scene, camera: Camera, output: PostProces
     frame++
   }
   return {
-    begin,bind,bindProjection,projection,disable,
+    begin,bind,bindProjection,projection,disable,reset,
     trackDeck(y:number){deck=y},
     get phase(){return (frame*.61803398875)%1},
     dispose(){ finish(); draw.remove();after.remove();restored.remove();release() }

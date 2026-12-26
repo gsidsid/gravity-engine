@@ -1,3 +1,5 @@
+import { lampsGLSL } from '../light/lamps'
+import { refraction } from './refraction'
 import { dustShader } from '../entrainment/index.ts'
 
 // Integrate transmittance and in-scattered light at low resolution. Store
@@ -29,8 +31,14 @@ uniform highp sampler2DShadow portSun;
 uniform mat4 solar;
 #endif
 ${dustShader}
+${lampsGLSL}
+${refraction}
 float noise(vec2 p){
-  return fract(52.982*fract(dot(p,vec2(.06711056,.00583715)))+sequence);
+  // Scramble the two pixel axes before phasing local contact samples.
+  // A linear screen ramp makes regular diagonal beats after upsampling.
+  vec3 h=fract(p.xyx*vec3(.1031,.1030,.0973));
+  h+=dot(h,h.yzx+33.33);
+  return fract((h.x+h.y)*h.z+sequence);
 }
 vec2 screen(vec3 p){return projection.xy*p.xy/max(.001,-p.z)+projection.zw;}
 float border(vec2 uv){
@@ -137,6 +145,25 @@ void main(){
   float visible=occlusion*shade;
   vec3 n=mat3(cameraWorld)*normal;
   if(n.y>.965*length(n))indirect+=reflection(viewPoint,viewRay,range,jitter);
+  if(jetInfo.x>.5){
+    vec2 bend=exhaustBend(ray,range);
+    vec3 P=cameraWorld[3].xyz+range*ray;
+    if(dot(P,P)<62.*62. || dot(bend,bend)>0.){
+      vec3 base=textureLod(unlit,vUV,0.).rgb;
+      if(dot(bend,bend)>0.){
+        vec3 bent=textureLod(unlit,vUV+bend,0.).rgb;
+        indirect+=visible*(bent*bent-base*base);
+      }
+      if(dot(P,P)<62.*62. && dot(n,n)>1.e-14){
+        vec3 N=normalize(n);
+        if(dot(N,ray)>0.)N=-N;
+        float wet=max(weather.z,smoothstep(.87,.995,N.y)*.43);
+        vec3 body=clamp(base*base*.53+.037,vec3(.037),vec3(.36));
+        vec3 spill=lampsAt(P,N,-ray,body,vec3(.042),mix(.52,.174,wet),false);
+        indirect+=spill*.28/(1.+spill*.21);
+      }
+    }
+  }
   if(withLift>.5){
     // Lift lighting is defined in the materials' display space. Expand
     // (T*C+L)^2 into a multiplier for C^2 and a local additive term so
@@ -166,20 +193,21 @@ void main(){
   directAir*=day*(1.-.64*weather.w);
   float trans=1.;
   vec3 scatter=vec3(0.);
-  int count=lengthM>650.?12:lengthM>80.?7:4;
-  float inv=1./float(count);
+  // Integrate the same depth intervals on adjacent rays. Only the last
+  // interval shortens as a surface crosses it. Shifting a whole column
+  // by one per-pixel random offset aliases distant banks into a screen grid.
+  float start=0.,span=13.;
   float density=weather.y*altitudeMix*.001;
   vec3 localOrigin=positionLocal-drift*vec3(1.,.043,1.);
-  vec3 march=ray*lengthM;
   vec3 lookup=localOrigin*vec3(.00057,.00143,.00061)+vec3(.255,.433,.208);
-  vec3 delta=march*vec3(.00057,.00143,.00061);
-  for(int i=0;i<12;i++){
-    if(i>=count||trans<.018)break;
-    float center=(float(i)+.5)*inv;
-    float t=center+(jitter-.5)*inv*.79;
-    float f=t*(.32+.68*t);
-    float segment=lengthM*inv*(.32+1.36*center);
-    vec3 pos=positionLocal+march*f;
+  vec3 delta=ray*vec3(.00057,.00143,.00061);
+  for(int i=0;i<16;i++){
+    if(start>=lengthM||trans<.018)break;
+    float segment=min(span,lengthM-start);
+    float mid=start+.5*segment;
+    start+=segment;
+    span=min(725.,1.46*span+7.);
+    vec3 pos=positionLocal+ray*mid;
     vec3 map=textureLod(bottom,pos.xz/12288.+.5,0.).rgb;
     // Blend out before clamped UVs would extrude the last row of
     // mountains and their shadows indefinitely beyond the survey.
@@ -188,7 +216,7 @@ void main(){
     float above=max(0.,pos.y-base);
     if(above>weather.x*7.)continue;
     float height=above/weather.x;
-    vec3 uv=lookup+delta*f;
+    vec3 uv=lookup+delta*mid;
     float rolls=textureLod(bank,uv,0.).r;
     float tufts=textureLod(bank,uv.zxy*vec3(3.2,2.1,3.7)+.26*rolls,0.).r;
     float eddy=smoothstep(.13,.94,rolls*.73+tufts*.49);
@@ -198,7 +226,7 @@ void main(){
     vec3 lamps=vec3(0.);
 #ifdef PORT_SHADOW
     if(day>0.){
-      vec3 shadow=(solar*vec4(f*march,1.)).xyz*.5+.5;
+      vec3 shadow=(solar*vec4(mid*ray,1.)).xyz*.5+.5;
       float edge=max(abs(shadow.x-.5),abs(shadow.y-.5));
       if(edge<.497&&shadow.z>0.&&shadow.z<1.){
         float cover=textureLod(portSun,shadow,0.);

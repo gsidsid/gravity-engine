@@ -16,7 +16,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { clearance, elevation, triangle, type LandData } from '../land/field'
+import { beach, clearance, elevation, portSite, triangle, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -37,7 +37,8 @@ import {
   type Plot,
   type Strewn,
 } from './pasture'
-import { grown, natives } from './natives'
+import { bladesGLSL } from './kinds'
+import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
 
 // Grass and litter around the camera. A worker sows square plots, one mesh
@@ -58,6 +59,7 @@ const ground = String.raw`
 uniform sampler2D cover;
 uniform vec3 extent;
 uniform highp sampler2D table;
+varying vec3 lawnEye;
 // Height of the drawn ground, and where the site's light map is read there.
 // The table has the samples of each plot, and wraps round.
 vec3 groundAt(vec2 xz,vec2 tile){
@@ -67,14 +69,13 @@ vec3 groundAt(vec2 xz,vec2 tile){
   ivec2 c=first+ivec2(i);
   vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
     mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
-  // A plot's mesh is moved to its place, so its own matrix would move this
-  // point twice and sink the grass, the more the further from the centre.
-  vec4 stood=vec4(landPoint(vec3(xz.x,g.x,xz.y)),1.);
-  g.x=stood.y+fall((world*stood).xyz)-fall((world*(stood-vec4(tile.x,0.,tile.y,0.))).xyz);
+  vec3 point=vec3(xz.x,g.x,xz.y);
+  g.x=rooted(point,point+site).y;
   return g;
 }
 vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
 void lit(vec3 p,vec2 grid){
+  lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
   vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
@@ -109,26 +110,44 @@ float profile(float kind,float t,float own){
 void main(){
   vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
   float t=position.y,rows=position.z;
+  // The horizontal distance is a lower bound on range. Reject only ranks
+  // outside even the unfaded share, with room for rounding in pow().
+  vec2 flatEye=cameraPosition.xz-(tile+foot)-site.xz;
+  float flatSq=dot(flatEye,flatEye),rank=rest.x*sown;
+  if(flatSq*rank>${f(thinning.most * thinning.from ** 2 + 0.001)}||flatSq>${f(thinning.reach ** 2 + 1)}){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
   vec3 lie=groundAt(tile+foot,tile);
   vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
   float range=length(cameraPosition-base-site);
   // Blades leave by rank and the others widen, as far as single ones show.
   float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
-  float here=sat((stays-rest.x*sown)/(.25*stays+1e-6));
+  float here=sat((stays-rank)/(.25*stays+1e-6));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
   float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
+  float way=6.2831853*turn.z;
+  vec2 ahead=vec2(cos(way),sin(way))*size;
+  float rise=groundAt(base.xz+ahead,tile).x-base.y;
+  // One bound for every vertex of a blade. Gusts turn equal-length steps,
+  // the ground can lift them by |rise| and the folded edge spans <2.5 widths.
+  // Use the actual pass matrix, including off-axis projections and jitter.
+  vec4 rootClip=worldViewProjection*vec4(base-vec3(tile.x,0.,tile.y),1.);
+  mat4 planes=transpose(worldViewProjection);
+  vec2 scale=vec2(length(planes[0].xyz),length(planes[1].xyz))+length(planes[3].xyz);
+  float radius=size+abs(rise)+2.5*wide+.02;
+  if(any(greaterThan(abs(rootClip.xy),rootClip.ww+radius*scale))){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
   // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
   float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
   float snap=floor(two/16.)/15.,drop=mod(two,16.)/15.*${f(ranges.drop[1])};
   float kind=step(128.,marks)*.5,own=mod(marks,128.)/127.;
   vec3 ink=vec3(floor(paint/2048.)/31.,mod(floor(paint/32.),64.)/63.,mod(paint,32.)/31.);
   ink*=ink;
-  float way=6.2831853*turn.z,lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
+  float lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
   float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
-  vec2 ahead=vec2(cos(way),sin(way))*size;
-  float rise=groundAt(base.xz+ahead,tile).x-base.y;
   vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
   // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
   vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
@@ -173,24 +192,45 @@ void main(){
   gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
 }
 `.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
-const bladeFragment =
-  air +
-  surface +
-  String.raw`
+// The worker stores linear reflectance. Match the display-space pigments
+// of bracken and its two-sided sunlight, wet sheen and cooler sky fill.
+const forward = String.raw`
+varying vec3 lawnEye;
+vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
+  vec3 v=normalize(lawnEye);
+  float wet=climateAir.y;
+  vec3 color=.75*sqrt(max(pigment,vec3(0.)))*(1.-.17*wet);
+  float incidence=dot(n,sun);
+  float back=pow(sat(-dot(v,sun)),5.);
+  float diffuse=mix(.036+.94*max(0.,incidence),.36+.61*abs(incidence)+.319*back,leaf);
+  vec3 fill=vec3(.672,.742,.804)*(.81+.19*n.y)*light.y;
+  vec3 direct=beamTint()*light.x;
+  float sheen=pow(sat(dot(n,normalize(v+sun))),mix(39.,91.,wet));
+  float glancing=pow(1.-sat(abs(dot(n,v))),3.);
+  color=color*(fill+direct*diffuse)+(.052+.23*wet)*sheen*direct;
+  color+=vec3(.024,.042,.054)*glancing*wet*light.y;
+  return vec4(haze(color),1.);
+}
+`
+const bladeFragment = (traced: boolean) =>
+  air + (traced ? surface : forward) + String.raw`
 varying vec3 bladeN,bladeS,tone;
 varying vec3 bladeL;
 void main(){
-  gN=normalize(normalize(bladeN)+bladeS);
-  gN.y=abs(gN.y);
-  gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
-  grow();gl_FragColor=vec4(0.);
+  vec3 n=normalize(normalize(bladeN)+bladeS);
+  n.y=abs(n.y);
+  ${traced ? `gN=n;gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
+  grow();gl_FragColor=vec4(0.);` : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.);'}
 }
 `
 const stillVertex =
   shared +
+  bladesGLSL +
   String.raw`
 attribute vec3 place;
 attribute vec4 facing,ink;
+attribute vec2 trim;
+flat varying vec4 leafCut;varying vec3 leafAt;
 varying vec3 normalAt,tone;
 varying vec4 state;
 ` +
@@ -204,24 +244,46 @@ void main(){
   p.y+=up;
   lit(p,lie.yz);
   normalAt=facing.xyz;tone=ink.rgb*ink.rgb;
+  int whose=int(facing.w*127.+.5);
+  leafCut=whose>0?kindBlade[whose-1]:vec4(0.);
+  float spot=floor(trim.x*255.+.5),row=floor(spot*.25);
+  leafAt=vec3(row/60.,(spot-4.*row-1.)*1.2*leafCut.x,trim.y);
   float open=smoothstep(-.02,.1,up);
   state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a,length(cameraPosition-p-site));
   gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
 }
 `
-const stillFragment =
+const stillFragment = (traced: boolean) =>
   air +
-  surface +
+  (traced ? surface : forward) +
+  bladesGLSL +
   String.raw`
 uniform vec4 prevailing;
+flat varying vec4 leafCut;varying vec3 leafAt;
 varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
-  float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
-  if(grain<smoothstep(${f(litterReach * 0.45)},${f(litterReach)},state.w))discard;
-  gN=normalize(normalAt);
-  gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
-  grow();gl_FragColor=vec4(0.);
+  // Only traced views accumulate time-varying coverage.
+  vec2 sampleAt=gl_FragCoord.xy${traced ? '+5.588238*floor(mod(prevailing.z*61.,64.))' : ''};
+  float grain=fract(52.9829189*fract(dot(sampleAt,vec2(.06711056,.00583715))));
+  if(grain<smoothstep(${f(litterReach * 0.75)},${f(litterReach)},state.w))discard;
+  vec3 tint=tone;
+  if(leafCut.x>0.){
+    // Stalk, blade, veins and what beetles have eaten, from its genes.
+    vec4 r=fract(leafAt.z*vec4(255.,97.3,43.7,161.9)*.618);
+    float w=abs(leafAt.y),side=leafAt.y>0.?1.:-1.,u=(leafAt.x-.13)/.87;
+    float fine=max(fwidth(leafAt.y),1e-4),half_=u>0.?max(bladeHalf(u,side,leafCut,r),.012):.012;
+    vec2 hole=vec2(u-.2-.6*r.y,leafAt.y-leafCut.x*(r.z-.5));
+    float cover=sat(.5+(half_-w)/fine);
+    if(r.w>.72)cover=min(cover,sat(.5+(length(hole)-.03-.07*r.x)/fine));
+    if(cover<=.04+.92*fract(grain+.37))discard;
+    float near=1.-smoothstep(.02,.12,fine);
+    float rib=1.-smoothstep(.008,.03,w),vein=.5+.5*cos((u-w*.75)*44.);
+    tint*=1.+near*(.35*rib+.16*(vein-.5)-.3*smoothstep(.55,1.,w/half_)*r.x);
+  }
+  ${traced ? `gN=normalize(normalAt);
+  gTone=tint;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
+  grow();gl_FragColor=vec4(0.);` : 'gl_FragColor=grassLight(tint,normalize(normalAt),state.xy,state.z);'}
 }
 `
 
@@ -305,7 +367,6 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 }
 `
 
-
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
 export function feet(woods: readonly { trees: Float32Array }[]) {
@@ -336,6 +397,43 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
         }
       }
     return near
+  }
+}
+
+/** Which trees drop their leaves on a place: kind and share, in pairs. */
+export function shedders(woods: readonly { trees: Float32Array }[]) {
+  const side = 16,
+    cells = new Map<number, number[]>()
+  const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
+  for (const { trees } of woods)
+    for (let k = 0; k < trees.length; k += 8) {
+      const kind = trees[k + 7],
+        tall = trees[k + 3]
+      const { tree, leaf } = natives[kind]
+      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
+      const held = cells.get(key)
+      if (held) held.push(trees[k], trees[k + 2], tall, kind)
+      else cells.set(key, [trees[k], trees[k + 2], tall, kind])
+    }
+  return (x: number, z: number) => {
+    const i = Math.floor(x / side),
+      j = Math.floor(z / side)
+    const sum = new Map<number, number>()
+    let all = 0
+    for (let b = j - 1; b <= j + 1; b++)
+      for (let a = i - 1; a <= i + 1; a++) {
+        const held = cells.get(cell(a, b)) ?? []
+        for (let k = 0; k < held.length; k += 4) {
+          // The wind carries them about as far as the tree is tall.
+          const off = Math.hypot(held[k] - x, held[k + 1] - z) / Math.min(side, 3 + held[k + 2])
+          if (off >= 1) continue
+          const share = held[k + 2] * (1 - off) ** 2
+          sum.set(held[k + 3], (sum.get(held[k + 3]) ?? 0) + share)
+          all += share
+        }
+      }
+    return [...sum].flatMap(([kind, share]) => [kind, share / all])
   }
 }
 
@@ -391,16 +489,19 @@ export function habitat(
     const worn = c(1 - room / (verge ? 25 : 9))
     // Bark, twigs and leaves pile up at a trunk, in shade and among roots.
     const near = room <= 0 ? 0 : foot(x, z)
+    const top = height(x, z)
+    // Waves turn the sand of a beach over and take what falls on it.
+    const settled = 1 - beach(data, top, share(5))
     out.set(
       [
-        height(x, z),
+        top,
         c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry)),
         (1 - 0.55 * wood) * (1 - 0.45 * near),
         room <= 0
           ? 0
-          : 0.7 * living * (1 - buried) * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
+          : 0.7 * settled * living * (1 - buried) * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
-        room <= 0 ? 0 : Math.max(0.85 * wood, 0.95 * near),
+        room <= 0 ? 0 : settled * Math.max(0.85 * wood, 0.95 * near),
         worn,
         c(Math.max(snow * 1.4, frost(read(2)))),
         read(2),
@@ -441,6 +542,7 @@ export function lawn(
   sheet: Vector3,
   /** Heights of the drawn tiles, from `land/footings.ts`. */
   terrain: BaseTexture,
+  traced: boolean,
   woods: readonly { trees: Float32Array }[] = [],
 ) {
   const scene = root.getScene(),
@@ -449,6 +551,7 @@ export function lawn(
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods))
+  const trees = shedders(woods)
   const world = data.seed >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
@@ -496,16 +599,17 @@ export function lawn(
     m.setTexture('cover', cover).setTexture('table', table).setTexture('terrain', terrain).setVector3('extent', sheet)
     return m
   }
+  const blades = bladeFragment(traced)
   const bladed = levels.map((l, k) =>
     make(
       'Lawn ' + k,
       bladeVertex,
-      bladeFragment,
+      blades,
       ['position', 'place', 'turn', 'form', 'rest'],
       true,
     ).setFloat('sown', shareAt(l.from)),
   )
-  const litter = make('Litter', stillVertex, stillFragment, ['place', 'facing', 'ink'], false)
+  const litter = make('Litter', stillVertex, stillFragment(traced), ['place', 'facing', 'ink', 'trim'], false)
   const materials = [...bladed, litter]
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
@@ -534,7 +638,11 @@ export function lawn(
   const chartAt = new Vector4()
   const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
 
-  const worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
+  // Skip only when the entire coarsest chart (including its last square)
+  // and every nearby plot are inside the uninterrupted apron.
+  const port = !traced && data.port ? portSite(data.theme) : undefined
+  const margin = Math.max(thinning.reach + 3 * span, Math.max(...texels) * (across / 2 + block))
+  let worker: Worker | undefined
   const waiting = new Map<number, (r: Answer) => void>()
   const stats = {
     sown: 0,
@@ -555,12 +663,14 @@ export function lawn(
     id: number,
     done: (r: Answer) => void,
   ) {
+    if (!worker) {
+      worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
+      worker.onmessage = complete
+    }
     waiting.set(id, done)
     worker.postMessage(task)
   }
-  worker.onmessage = ({
-    data,
-  }: MessageEvent<Answer & { ms: number }>) => {
+  function complete({ data }: MessageEvent<Answer & { ms: number }>) {
     if (gone) return
     stats.sown++
     stats.ms += data.ms
@@ -591,16 +701,27 @@ export function lawn(
   function settle(p: Held) {
     const slot = p.slot ?? new Float32Array(each * each * 4)
     let moved = !p.slot
+    let low = Infinity, high = -Infinity
     for (let k = 0; k < each * each; k++) {
       const x = (p.i + (k % each) / steps) * span,
         z = (p.j + Math.floor(k / each) / steps) * span,
         y = level(x, z)
+      low = Math.min(low, y)
+      high = Math.max(high, y)
       if (Math.abs(slot[4 * k] - y) > 0.001) moved = true
       slot[4 * k] = y
       if (!p.slot) {
         slot[4 * k + 1] = chartU(x, axis)
         slot[4 * k + 2] = chartU(z, down)
       }
+    }
+    // A finer tile can change the height by metres. The frustum and LOD
+    // tests must follow the roots even for plots that are already sown.
+    if (low !== p.low || high !== p.high) {
+      p.low = low
+      p.high = high
+      if (p.blades) bound(p.blades.mesh, p)
+      if (p.still) bound(p.still.mesh, p)
     }
     p.slot = slot
     const texture = table.getInternalTexture()
@@ -717,6 +838,7 @@ export function lawn(
       part('place', 0, 3, VertexBuffer.UNSIGNED_SHORT, true)
       part('facing', 8, 4, VertexBuffer.BYTE, true)
       part('ink', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+      part('trim', 6, 2, VertexBuffer.UNSIGNED_BYTE, true)
       shape.setIndices(strewn.indices, n)
       shape.applyToMesh(mesh)
       // Babylon only makes this by itself for meshes that have positions.
@@ -737,16 +859,18 @@ export function lawn(
     forward = Vector3.Forward(true)
   /** `x`, `y`, `z`: the camera in site metres. */
   function update(x: number, y: number, z: number) {
-    const air = airflowOf(scene)
-    for (const m of materials) m.setVector3('site', root.position)
-    for (const m of bladed) air.bind(m)
+    const paved = port && Math.abs(x - port.apron[0]) + margin + port.corner < port.apron[2] &&
+      Math.abs(z - port.apron[1]) + margin + port.corner < port.apron[3]
     const above = y - level(x, z)
     eye.set(x, y, z)
     scene.activeCamera?.getDirectionToRef(forward, gaze)
     wanted = []
-    const reach = Math.abs(above) < ceiling ? thinning.reach : 0
+    const reach = !paved && Math.abs(above) < ceiling ? thinning.reach : 0
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
+      const air = airflowOf(scene)
+      for (const m of materials) m.setVector3('site', root.position)
+      for (const m of bladed) air.bind(m)
       const i0 = Math.floor((x - reach) / span),
         i1 = Math.floor((x + reach) / span),
         j0 = Math.floor((z - reach) / span),
@@ -776,7 +900,7 @@ export function lawn(
                 const id = turn++
                 const ground = sample(i * span, j * span, span)
                 ask(
-                  { strew: { id, world, i, j, ground } },
+                  { strew: { id, world, i, j, ground, trees: trees((i + 0.5) * span, (j + 0.5) * span) } },
                   id,
                   ({ strewn }) => plots.get(key) === held && litters(held, strewn!),
                 )
@@ -788,10 +912,6 @@ export function lawn(
               go() {
                 held.asked = to
                 const ground = sample(i * span, j * span, span)
-                for (let k = 0; k < ground.length; k += channels) {
-                  held.low = Math.min(held.low, ground[k])
-                  held.high = Math.max(held.high, ground[k])
-                }
                 settle(held)
                 const id = turn++
                 ask(
@@ -820,15 +940,19 @@ export function lawn(
         p.strewn = false
       }
       stats.bytes += (p.blades?.bytes ?? 0) + (p.still?.bytes ?? 0)
+      // Cached plots outside the sowing circle retain their old near distance.
+      // Every root lies within 3.54 m of its centre, including the 0.5 m skirt.
+      // Keep the mesh ready for a reversal without submitting invisible plots.
+      const distant = off > reach + span
       if (p.blades && p.ranks) {
         // Only blades that some part of the plot is near enough to show.
         const fade = p.near < 0.6 * reach ? 1 : 1 - (p.near / reach - 0.6) / 0.4
         const part = Math.max(0, Math.min(1, (shareAt(p.near) * fade) / shareAt(levels[p.level].from)))
-        const count = p.ranks[Math.ceil(part * 32)]
+        const count = distant ? 0 : p.ranks[Math.ceil(part * 32)]
         p.blades.mesh.setEnabled(count > 0)
         if (count) p.blades.mesh.forcedInstanceCount = count
       }
-      p.still?.mesh.setEnabled(p.near < litterReach)
+      p.still?.mesh.setEnabled(!distant && p.near < litterReach)
       if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
         stats.draws++
         stats.blades += p.blades.mesh.forcedInstanceCount
@@ -840,8 +964,9 @@ export function lawn(
       }
     }
     // The chart follows in whole squares, and wraps round in its texture.
-    chartAt.set(x, z, above < 500 ? 1 : 0, above)
-    if (above < 500) {
+    const surveying = !paved && above < 500
+    chartAt.set(x, z, surveying ? 1 : 0, above)
+    if (surveying) {
       const wide = across / block
       texels.forEach((texel, scale) => {
         const side = texel * block
@@ -884,7 +1009,7 @@ export function lawn(
     if (texture)
       (engine as Engine).updateTextureData(texture, square, u * block, v * block, block, block)
   }
-  if (import.meta.env.DEV)
+  if (import.meta.env?.DEV)
     Object.assign(globalThis, {
       __lawn: { stats, root, height: level, at },
     })
@@ -897,7 +1022,7 @@ export function lawn(
     update,
     dispose() {
       gone = true
-      worker.terminate()
+      worker?.terminate()
       for (const p of plots.values()) clear(p)
       plots.clear()
       chart.dispose()

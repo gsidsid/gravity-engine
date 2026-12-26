@@ -163,8 +163,8 @@ vec4 breaker(vec2 at,Shore s,float depth){
   float w=(a<0.?exp(a*ahead):exp(-a*behind))*ends;
   float slope=(a<0.?ahead:-behind)*w/surf.x;
   float foam=broken*(a<0.?exp(a*70.):exp(-a*surf.x/surf.w))*strength;
-  // A wave of a hand's height only wets the shore, it does not turn white.
-  foam*=smoothstep(.12,.75,tall);
+  // A wave of a finger's height only wets the shore, it does not turn white.
+  foam*=smoothstep(.06,.34,tall);
   float x=saturate(a*2.);
   float sheet=a<0.?0.:tall*1.5*4.*x*(1.-x)*sqrt(1.-x)*exp(-max(0.,depth)/max(.02,tall*.7));
   return vec4(high*w*zone,high*slope*zone,foam*zone,sheet);
@@ -239,6 +239,7 @@ export const fragmentSource =
   `
 uniform vec3 cameraPosition,sun;
 uniform vec3 absorbs,scatters,bed;
+uniform vec2 gustOrigin;
 uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
 uniform float rain;
 uniform sampler2D pattern;
@@ -335,7 +336,7 @@ void main(){
   // Gusts darken the water in cat's paws. Films gathered in rows along the
   // wind calm it. Both reach the horizon, where single waves no longer show.
   vec2 down=wind>.2?airflow/wind:vec2(.8,.6);
-  vec2 moving=chart-airflow*t*.7;
+  vec2 moving=p+gustOrigin;
   float gust=value(moving*.0017)*.5+value(moving*.0061+3.)*.32+value(moving*.021+9.)*.18;
   vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
   float bent=value(chart*.0043)*3.+value(chart*.017)*.8;
@@ -483,7 +484,10 @@ void main(){
     vec2 toward=s.toward/max(1e-4,length(s.toward));
     float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
     vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
-    ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3));
+    ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3)*smoothstep(.3,1.6,below));
+    // At the edge it is the wet sand of the beach. Deeper, light that the water
+    // scatters back fills the gaps between the grains.
+    ground*=mix(1.,.6,smoothstep(.1,.22,bed.g)*(1.-smoothstep(.0,.8,below)));
     // Ripples gather sunlight into a moving net. It is sharp near its focus,
     // blurs and fades below, and is bright only where the ripples suit it.
     float blurred=log2(1.5+abs(below-.6)*2.2);

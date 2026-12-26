@@ -55,9 +55,13 @@ export class ApronVisibility extends MaterialPluginBase {
  uniform highp samplerCube apronField;
  #endif
  float apronShadow(vec3 world) {
+    if(apronParams.y<.5)return 0.;
+    vec3 delta=vEyePosition.xyz-world;
+    float r2=dot(delta,delta);
+    if(r2>=2704.)return 0.;
     vec3 uv=(apronFrame*vec4(world,1.)).xyz*.5+.5;
     vec3 edge=abs(uv-.5);
-    float f=apronParams.y*(1.-smoothstep(26.,52.,distance(vEyePosition.xyz,world)));
+    float f=1.-smoothstep(26.,52.,sqrt(r2));
     f*=1.-smoothstep(.42,.496,max(edge.x,max(edge.y,edge.z)));
     if(f<.001)return 0.;
     vec3 k=vec3(.57*apronParams.x,.57*apronParams.x,0.);

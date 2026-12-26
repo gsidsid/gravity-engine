@@ -1,6 +1,7 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import type { Engine } from '@babylonjs/core/Engines/engine'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -14,6 +15,8 @@ import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
+import { stones } from '../light/stones'
+import { pipelineOf } from '../light/pipeline'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
@@ -55,7 +58,7 @@ export function createBoulders(
       uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  const rock = new ShaderMaterial('Loose rock', scene, pipelineOf(scene) ? stones(rubbleShader) : rubbleShader, options)
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,
@@ -328,7 +331,8 @@ export function createBoulders(
     receive,
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
-      if (faces || engine.isWebGPU || engine.version < 2) return
+      // Lost graphics are followed by a new scene with its own rocks.
+      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost()) return
       faces = createFaces(scene, rocks, seed)
       for (const n of nodes.values()) face(n)
     },

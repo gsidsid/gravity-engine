@@ -1,6 +1,7 @@
 import { skin } from './bark.ts'
 import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
+import { outline } from './leaf.ts'
 import { grown, natives, organs, spread } from './natives.ts'
 
 // The table of kinds for shaders: colours and shapes from the genes, by the
@@ -15,6 +16,23 @@ const array = (type: string, name: string, rows: number[][]) =>
   `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.map((r) => (r.length > 1 ? `${type}(${r.map(float).join(',')})` : float(r[0]))).join(',')});\n`
 const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
 const col = (pick: (i: (typeof inks)[number]) => P) => inks.map(pick)
+
+/** Half width per length of a leaf on one side at a share `u` of its length.
+ * `cut` is a row of `kindBlade`, `r` belongs to the leaf. */
+export const bladesGLSL =
+  array('vec4', 'kindBlade', natives.map((s) => outline(s.genome))) +
+  `float bladeHalf(float u,float side,vec4 cut,vec4 r){
+  if(u<=0.||u>=1.)return 0.;
+  float x=u<cut.w?u/cut.w:(1.-u)/(1.-cut.w);
+  float h=pow(1.-(1.-x)*(1.-x),u<cut.w?.5+.25*r.x:.6+.35*r.y);
+  h*=1.+.05*sin(u*(34.+14.*r.z)+6.*r.w)+.07*sin(u*9.+side*3.14);
+  if(cut.y>1.){
+    float p=u*cut.y+.25*(r.z-.5)+.08*side*(r.w-.5);
+    h*=1.-cut.z*pow(.5+.5*cos(6.283185*p),1.4)*smoothstep(0.,.12,u)*(1.-smoothstep(.86,1.,u));
+  }
+  return cut.x*(.9+.2*r.y)*h;
+}
+`
 
 export const kindsGLSL =
   array(
@@ -89,6 +107,7 @@ export const kindsGLSL =
       g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
     ]),
   ) +
+  bladesGLSL +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
 bool kindGrown(float species){return species>${grown - 0.5};}
 /** Mean colour of a mass of leaves, which shade each other and turn their
