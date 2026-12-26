@@ -51,6 +51,18 @@ export function skin(
   const grid = new Array<V>((k + 1) * (n + 1))
   for (let j = 0, index = 0; j <= k; j++)
     for (let i = 0; i <= n; i++, index++) grid[index] = fn(i / n, j / k, depth)
+  const span = (a: V, b: V) => Math.hypot(...sub(b, a))
+  let plate: V | undefined
+  if (options.seam) {
+    // Joints count along the middle of the patch and bend with it.
+    let length = 0,
+      height = 0
+    const row = (k >> 1) * (n + 1),
+      column = n >> 1
+    for (let i = 0; i < n; i++) length += span(grid[row + i], grid[row + i + 1])
+    for (let j = 0; j < k; j++) height += span(grid[j * (n + 1) + column], grid[(j + 1) * (n + 1) + column])
+    plate = g.sheet(length, height)
+  }
   for (let j = 0; j <= k; j++)
     for (let i = 0; i <= n; i++) {
       const u = i / n,
@@ -80,6 +92,7 @@ export function skin(
         m,
         mark ? 0.004 + 0.992 * x : options.seam ? -5 - u : -1,
         mark ? (mark.row + 0.018 + 0.964 * v) / 8 : options.seam ? v : -1,
+        plate,
       )
       if (!i || !j) continue
       const a = base + (j - 1) * (n + 1) + i - 1,
