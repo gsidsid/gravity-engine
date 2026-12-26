@@ -64,11 +64,24 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
-      - run: |
+      - name: Take the pictures
+        run: |
           cd apps/web
           for style in calm fair bold towering; do
-            node scripts/tour.mjs "artifacts/clouds/$style" --only sky-a,sky-d --query "quality=high&clouds=$style" || true
+            node scripts/tour.mjs "artifacts/clouds/$style" --only sky-a,sky-d,show-survey --query "quality=high&clouds=$style" || true
           done
+      - name: Time the sky in main and here
+        run: |
+          git fetch -q --depth 1 origin main
+          git worktree add -q --detach old FETCH_HEAD
+          cp -r apps/web/src/pkg old/apps/web/src/pkg
+          ln -s "$PWD/apps/web/node_modules" old/apps/web/node_modules
+          ln -s "$PWD/apps/host/node_modules" old/apps/host/node_modules
+          cd apps/web
+          export SKYTIME=1
+          node scripts/tour.mjs artifacts/clouds/time-main --tree ../../old --only sky-d --query quality=high || true
+          node scripts/tour.mjs artifacts/clouds/time-bold --only sky-d --query "quality=high&clouds=bold" || true
+          node scripts/tour.mjs artifacts/clouds/time-calm --only sky-d --query "quality=high&clouds=calm" || true
       - name: Publish the pictures on their own branch
         if: always()
         env:
