@@ -1,8 +1,8 @@
 // Loads one flight many times, each in a new browser, and tells how often the
 // browser loses its graphics context, when, and what its graphics process says.
 //   node scripts/black.mjs FLIGHT TIMES
-// Three kinds of load take turns: as it is, without the watchdog that kills a
-// stalled graphics process, and without getting the cockpit ready in advance.
+// Three kinds of load take turns: as it is, without the second ground, and with
+// the time that the graphics card takes for each shader.
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { execSync } from 'node:child_process'
@@ -63,6 +63,72 @@ const watch = () => {
   requestAnimationFrame(tick)
   log.left = () => open.size
 }
+// Runs in the page: what every frame draws, by shader. A shader is named by its
+// size and the first pictures it reads. When asked, it also waits for the
+// graphics card after each shader, and so tells how long the card took for it.
+const trail = (timed) => {
+  const P = WebGL2RenderingContext.prototype, text = new WeakMap(), parts = new WeakMap(), names = new WeakMap(), used = new WeakSet()
+  const t = (window.__trail = { frames: [], slow: [] })
+  let now = {}, program, tiny, busy = false, since = 0, began = performance.now()
+  const wrap = (name, f) => { const g = P[name]; P[name] = function (...a) { if (!busy) f.call(this, a); return g.apply(this, a) } }
+  wrap('shaderSource', ([s, x]) => text.set(s, x))
+  wrap('attachShader', ([p, s]) => parts.set(p, (parts.get(p) ?? '') + (text.get(s) ?? '')))
+  const nameOf = (p) => {
+    if (!p) return '-'
+    if (!names.has(p)) {
+      const x = parts.get(p) ?? ''
+      names.set(p, Math.round(x.length / 1000) + 'k ' + [...new Set([...x.matchAll(/uniform [a-z ]*(?:sampler\w+) (\w+)/g)].map((m) => m[1]))].slice(0, 5).join(','))
+    }
+    return names.get(p)
+  }
+  const wait = (gl) => {
+    busy = true
+    const d = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), q = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), cut = gl.isEnabled(gl.SCISSOR_TEST), mask = gl.getParameter(gl.COLOR_WRITEMASK)
+    if (!tiny) {
+      const b = gl.getParameter(gl.RENDERBUFFER_BINDING), o = gl.createRenderbuffer()
+      tiny = gl.createFramebuffer()
+      gl.bindRenderbuffer(gl.RENDERBUFFER, o); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tiny); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, o)
+      gl.bindRenderbuffer(gl.RENDERBUFFER, b)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tiny); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true)
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1])
+    const pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack)
+    gl.colorMask(...mask); if (cut) gl.enable(gl.SCISSOR_TEST)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, d); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q)
+    busy = false
+  }
+  const close = (gl) => {
+    if (gl.isContextLost()) return void ((since = 0), (tiny = undefined))
+    if (!timed || !since || !window.__log?.whole || performance.now() < window.__log.whole + 5000) return void (since = 0)
+    wait(gl)
+    const ms = performance.now() - since, n = nameOf(program)
+    if (now[n]) now[n][3] = Math.round((now[n][3] ?? 0) + ms)
+    if (ms > 150) t.slow.push([Math.round(performance.now()), Math.round(ms), n, now[n]?.slice(0, 3)])
+    since = 0
+  }
+  wrap('useProgram', function ([p]) { if (p !== program) { close(this); program = p } })
+  const draw = (n, many) => wrap(n, function (a) {
+    const v = this.getParameter(this.VIEWPORT), w = (now[nameOf(program)] ??= [0, 0, 0]), first = !used.has(program ?? t)
+    if (first && program) used.add(program), (w.first = true)
+    const c = n.startsWith('drawArrays') ? a[2] : a[1]
+    w[0]++; w[1] += c * (many ? a[a.length - 1] : 1); w[2] += v ? (v[2] * v[3]) / 1e6 : 0
+    since ||= performance.now()
+  })
+  draw('drawArrays'); draw('drawElements'); draw('drawArraysInstanced', true); draw('drawElementsInstanced', true)
+  const tick = () => {
+    const at = performance.now(), dt = at - began
+    began = at
+    const list = Object.entries(now).map(([n, w]) => [n, w[0], w[1], +w[2].toFixed(1), w[3] ?? 0, w.first ? 'new' : ''])
+    t.frames.push([Math.round(at), Math.round(dt), list])
+    if (t.frames.length > 400) t.frames.shift()
+    now = {}
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
 const [flight = 'forest', times = '8'] = process.argv.slice(2)
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 // Straight down onto the pad at the port, a hover over the trees in the forest.
@@ -76,10 +142,8 @@ const server = await createServer({
       const head = /export function approachFor\([^)]*\)\s*\{/
       if (/view\/scene\.ts/.test(id)) {
         const get = 'rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true'
-        if (!code.includes(get) || !code.includes('rehearsed=false,screens=0')) throw Error('The cockpit is made ready elsewhere now')
-        return code
-          .replace(get, 'rehearsal??=(window.__fit=performance.now(),fitOut()),clamp((now-lastly)/3,4,40))){rehearsed=true;window.__fitted=performance.now()}')
-          .replace('rehearsed=false,screens=0', "rehearsed=location.search.includes('bare'),screens=0")
+        if (!code.includes(get)) throw Error('The cockpit is made ready elsewhere now')
+        return code.replace(get, 'rehearsal??=(window.__fit=performance.now(),fitOut()),clamp((now-lastly)/3,4,40))){rehearsed=true;window.__fitted=performance.now()}')
       }
       if (/simulation\/worlds\.ts/.test(id)) return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`)
     },
@@ -93,9 +157,9 @@ let ran = 0
 for (let i = 0; i < +times; i++) {
   const said = new Map()
   const note = (m) => { m = m.replace(/^.*?\] ?/, '').slice(0, 220); if (/gpu|metal|context|watchdog|memory|angle|lost/i.test(m)) said.set(m, (said.get(m) ?? 0) + 1) }
-  const kind = ['as it is', 'no watchdog', 'no cockpit'][i % 3], free = kind === 'no watchdog'
+  const kind = ['as it is', 'no second ground', 'measured'][i % 3]
   const browser = await chromium.launch({
-    channel: process.env.GRAVITY_BROWSER, args: ['--mute-audio', '--enable-logging=stderr', ...(free ? ['--disable-gpu-watchdog'] : [])],
+    channel: process.env.GRAVITY_BROWSER, args: ['--mute-audio', '--enable-logging=stderr'],
     logger: { isEnabled: (n) => n === 'browser', log: (_, __, m) => String(m).split('\n').forEach(note) },
   })
   const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(0)
@@ -106,10 +170,11 @@ for (let i = 0; i < +times; i++) {
     page.on('console', (m) => /context|lost|GL_|gpu/i.test(m.text()) && note('] page: ' + m.text()))
     page.on('pageerror', (e) => said.set('page error: ' + e.message.slice(0, 160), 1))
     await page.addInitScript(watch)
+    await page.addInitScript(trail, kind === 'measured')
     await page.addInitScript(() => {
       window.addEventListener('webglcontextlost', () => (window.__dark ??= performance.now() / 1000), true)
     })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}${kind === 'no cockpit' ? '&bare' : ''}`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}${kind === 'no second ground' ? '&skip=ground' : ''}`)
     await page.waitForFunction(() => window.__dark || document.querySelector('#space[data-state=ready]'))
     ready = at()
     await page.waitForFunction(() => window.__dark || !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 60000 }).catch(() => (state = 'ok, scenery unfinished'))
@@ -138,10 +203,18 @@ for (let i = 0; i < +times; i++) {
     const gpu = sh("ps -axo rss,command | grep 'type=gpu-process' | grep -v grep | sort -rn | head -1 | awk '{print int($1/1024)}'")
     console.log(`load ${i + 1}: ${state} | ${kind} | ready ${ready} s, scenery ${scenery} s | ${JSON.stringify(facts)} | gpu process ${gpu} MB | ${sh('sysctl -n vm.swapusage')}`)
     console.log('   run ' + JSON.stringify(run))
+    const passes = await page.evaluate(() => {
+      const t = window.__trail, end = (window.__dark ?? performance.now() / 1000) * 1000
+      const top = (l) => [...[...l].sort((a, b) => b[2] - a[2]).slice(0, 3), ...[...l].sort((a, b) => b[3] - a[3]).slice(0, 4), ...[...l].sort((a, b) => b[4] - a[4]).slice(0, 3), ...l.filter((x) => x[5]).slice(0, 8)].filter((x, i, a) => a.indexOf(x) === i)
+      const near = t.frames.filter((f) => f[0] < end + 200)
+      const odd = [...near.slice(-5), ...near.filter((f) => f[1] > 900)].filter((x, i, a) => a.indexOf(x) === i).slice(0, 12)
+      return { slow: [...t.slow].filter((x) => x[0] < end + 200).sort((a, b) => b[1] - a[1]).slice(0, 12), frames: odd.map(([at, ms, l]) => ({ at, ms, shaders: l.length, draws: l.reduce((n, x) => n + x[1], 0), points: l.reduce((n, x) => n + x[2], 0), top: top(l) })), whole: window.__log.whole }
+    })
+    for (const x of passes.slow) console.log('   slow ' + JSON.stringify(x))
+    for (const x of passes.frames) console.log('   frame ' + JSON.stringify(x).slice(0, 1500))
     if (facts.dark) {
       lost[kind] = (lost[kind] ?? 0) + 1
-      console.log(sh(`log show --last 90s --style compact --predicate 'eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS "IOGPU" OR eventMessage CONTAINS[c] "gpu restart" OR (process CONTAINS "Chrom" AND (eventMessage CONTAINS[c] "gpu" OR eventMessage CONTAINS[c] "metal"))' | tail -25 | cut -c1-260`).replace(/^/gm, '   system '))
-      console.log(sh('f=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1); echo "$f"; grep -E "termination|exception|asi|reason" "$f" | head -6 | cut -c1-300').replace(/^/gm, '   report '))
+      console.log(sh(`log show --last 90s --style compact --predicate 'process CONTAINS "Chrom" AND eventMessage CONTAINS "command buffer"' | tail -5 | cut -c1-260`).replace(/^/gm, '   system '))
     }
   } catch (e) {
     console.log(`load ${i + 1}: FAILED at ${at()} s, ready ${ready}: ${e.message.split('\n')[0].slice(0, 200)}`)
