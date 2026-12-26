@@ -3,7 +3,7 @@ import { splice, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
-import { grown, natives, organs } from './natives.ts'
+import { natives, organs } from './natives.ts'
 import { cuts } from './spray.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
@@ -182,7 +182,8 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
   }
   // A twig thinner than a pixel covers a part of it.
   float in_=clamp((edge+soft-ac)/(2.*soft),0.,1.)*min(1.,2.*edge/(edge+soft))*smoothstep(-.1*len-soft,.1*len+soft,a)*(1.-smoothstep(L+.2*len-soft,L+.5*len+soft,a));
-  if(in_>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,in_);
+  // Leaves that lean each their own way are darker on the whole than flat ones.
+  if(in_>best.a)best=vec4((broad?.42:.34)+.24*(r.x-.5)+.5*rag,1.,0.,in_);
 }
 varying float broadLeaved;
 vec4 twigAt(vec2 uv,float species){
@@ -282,8 +283,8 @@ uniform sampler2D bodies,habits;
 varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 ladenAt;
 // Needles or leaves; a cone, a ball or neither; reach; 0 old kind, 1 grown, 2 with a green stem.
 varying vec4 crownKind;
-// Height of the highest leaf, and of the middle of the card.
-varying vec2 crownSpan;
+// Height of the highest leaf, of the middle of the card, and fronds around the top.
+varying vec3 crownSpan;
 vec2 axisAt(float h){return 2.*h*(1.-h)*crownAxis.xy+h*h*(crownAxis.zw+crownOwn.zw);}
 // Smooth noise from integers, -1 to 1.
 float seedAt(ivec2 p,uint k){
@@ -331,6 +332,11 @@ vec3 crownAtSide(float turn_,float h){
     float drop=smoothstep(0.,.18,f)*(1.-f);
     rag=1.5*drop-.62+.55*lumps(vec2(turn_*13.,floor(tier)*5.3+.5),13,crownKey+31u);
   }else rag=.75*lumps(vec2(turn_*13.,h*15.),13,crownKey+31u);
+  // Long leaves spread from the stem, and the gaps between them widen outwards.
+  if(crownSpan.z>.5){
+    float ring=floor(h*9.),off=abs(fract(turn_*crownSpan.z+ring*.37+.12*rag)*2.-1.);
+    r.x*=mix(1.,.3,off*sqrt(off));
+  }
   rag*=crownFine;
   return vec3(r.x*max(.12,1.+.27*rag)*smoothstep(.0,.05,h),r.y,rag);
 }
@@ -414,13 +420,13 @@ void pose(){
   float round_=1.9*fract(grain*91.7)-.95;
   gN=stem?right*round_+lookAt*sqrt(1.-round_*round_):normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
   float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
-  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*1.6:hue*1.22*tone;
+  gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*1.6:hue*(genes?1.12:conifer?.98:1.04)*tone;
   // Genes give measured colours, the older kinds display colours.
   if(!genes)gTone=natural(gTone);
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  if(snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf);
 }
 `
@@ -432,8 +438,8 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec2 crownSpan;varying vec3 ladenAt;attribute vec2 plot;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
-      ['void main(){', 'void main(){\n  crownSpan=vec2(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);'],
+      before('void main(){', kindsGLSL + pushed + 'uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;attribute vec2 plot;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;\n'),
+      ['void main(){', 'void main(){\n  crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);'],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=habit.w>.5&&origin.w>=4.5,bankGrass=kind>7.5&&!tree_;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
@@ -454,7 +460,7 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
     vec2 bend_=direction*sat(prevailing.w*.091)*(.01+.012*wind_)+airPush((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
     float top_=texelFetch(habits,ivec2(kindAt(kind),0),0).a;
     if(plot.x>.5){int slot_=int(plot.x)-1;top_=texelFetch(bodies,ivec2((slot_%${tile.across})*${tile.wide}+2,(slot_/${tile.across})*${tile.high}+${levels}),0).g;}
-    crownSpan=genes?vec2(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.):vec2(${tallest},.5);
+    crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);
     if(genes)crownSpan.y=.5*crownSpan.x;
     float tall=crownSpan.y*length(d.xz)+reach*abs(d.y)+(crownKind.y>.5?.03:.11),broad_=reach+length(bend_);
     middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*origin.w;

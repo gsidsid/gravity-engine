@@ -8,7 +8,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { fullness, habits, levels, most, sides, type Far, type Tree } from './far'
+import { fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { bodyRoom, handover, share, tile } from './farview'
 import { natives } from './natives'
@@ -36,7 +36,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const W = tile.wide * tile.across,
     bodies = picture(new Uint8Array(W * tile.high * tile.down * 2), W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
-  const common = picture(habits(world), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
+  const common = picture(new Uint8Array(natives.length * levels * 4), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   const limbs = new RawTexture(new Uint32Array(most * limbRoom * 4), most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
@@ -173,7 +173,10 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     }
     stats.waiting = asked.size
   }
+  // Taking the mean of every species needs about 200 ms, so the worker does it.
+  worker.postMessage({ world, trees: [] } satisfies Request)
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+    if (data.habits) common.update(data.habits)
     stats.grown += data.ids.length
     stats.ms += data.ms
     data.ids.forEach((id, i) => {

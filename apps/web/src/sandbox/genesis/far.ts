@@ -48,7 +48,7 @@ export function person(t: Tree, world: number) {
   const key = address(child(root(world), 71), Math.round(t.x * 8), Math.round(t.z * 8))
   const g = individual(s, key, t.x, t.z)
   // The leaves of these are part of the shape.
-  if (s.form === 'boughs') g.leaves = 0
+  if (natives[t.species].form === 'boughs') g.leaves = 0
   g.bloom = 0
   g.orders = s.genome.orders
   g.reach = s.genome.reach * fullness(t.seed)
@@ -353,7 +353,7 @@ function body(list: (Bough & Partial<Piece>)[], trunk: P[], radius: number, heig
     const area = new Float32Array(levels)
     for (const b of list)
       for (let n = 0; n < 6; n++) {
-        const y = mix(b.foot[1], b.tip[1], (n + 0.5) / 6) + (2 * (b.middle[1] - 0.5 * (b.foot[1] + b.tip[1])))* (1 - Math.abs(n - 2.5) / 3)
+        const y = mix(b.foot[1], b.tip[1], (n + 0.5) / 6) + 2 * (b.middle[1] - 0.5 * (b.foot[1] + b.tip[1])) * (1 - Math.abs(n - 2.5) / 3)
         const l = Math.floor(clamp((y * H) / top, 0, 0.999) * levels)
         area[l] += ((b.length * H * 2 * b.half! * H) / 6) * (b.show === piece.stem ? 1 : b.show === piece.leaf ? 0.42 : 0.2)
       }
