@@ -39,7 +39,8 @@ let first = approach(&rock, now_us, body, 3600., Limit::Ground(5.), &mut 10_000)
 - **Rendezvous.** `Rendezvous::solve_in` in `gravity-guidance`. It follows the path to check clearance. When `exclusion_m` is smaller than the outer radius, the path must stay clear of both that ball and the real ground, through the maneuver and one more transfer time.
 - **Encounters.** Make a `Course` for each craft and pass them to `encounters::guard`.
 - **Landing.** Put the body in `planet.body` of a [surface scenario](surface.md). `mu_m3_s2` and `omega_rad_s` must match it.
-- **Your own primary.** Implement `Attractor`. Everything above takes `&dyn Attractor`, except landing.
+- **Shared worlds.** `Physical::around` or `Damaged::around` in [`gravity-coupling`](../crates/coupling) moves a world's ships around the body. Ships, wrecks and the contact solver feel its pull. A craft that reaches the real ground is lost there, and the wreck turns with the ground.
+- **Your own primary.** Implement `Attractor`. Everything above takes `&dyn Attractor`, except landing and shared worlds.
 
 ## Checks
 
@@ -52,12 +53,15 @@ let first = approach(&rock, now_us, body, 3600., Limit::Ground(5.), &mut 10_000)
 | The same path in ticks and in one step | 1.2e-9 m | 1e-5 m |
 | A planned rendezvous, flown in ticks | 0.001 m from its goal | 0.06 m |
 
+In a shared world, ships alone and in contact range stay within 2e-9 m of one long coast after 20 seconds.
+
 The two-body planner misses the same rendezvous by 15 m after 20 minutes.
 
 ```sh
 cargo test --locked --release -p gravity-dynamics --test irregular
 cargo test --locked --release -p gravity-guidance --test asteroid
 cargo test --locked --release -p gravity-aero --test irregular
+cargo test --locked --release -p gravity-coupling --test around
 python3 crates/dynamics/check_irregular.py      # needs numpy, scipy and polyhedral-gravity
 ```
 
@@ -73,6 +77,8 @@ The Python script does not call the engine. It recomputes the reference and comp
 | 3 outer radii | 3 µs | 3 µs |
 | 10 outer radii | 0.8 µs | 0.8 µs |
 
+A shared world with 100 ships near such a body takes 2.4 ms a tick at 320 triangles and 8.1 ms at 1,280.
+
 A two-body coast costs 1 µs there. Logarithms and angles in the field come from a portable library, so ordinary ticks give the same bits on every machine. Coasts of more than 0.05 s, and very fast ones, use the adaptive integrator, whose step control uses the system's math. They cost far more, so a host that ticks slower than 20 times a second should split its ticks.
 
 ## Limits
@@ -82,4 +88,4 @@ A two-body coast costs 1 µs there. Logarithms and angles in the field come from
 - `Vehicle` needs a gravitational parameter of at least 1 m³/s², that of a ball 240 m across at 2,000 kg/m³.
 - Landing needs a steady spin. Air on such a body is layered by distance from the center, and a generated `planet.world` with weather is refused.
 - Transfer searches, director scenarios, docking corridors, custody and interception still assume a point mass.
-- The shared multiplayer world does not use this yet.
+- The world server and its browser client cannot open such a shared world yet. A shared world around it has no landing: the ground destroys a craft. Craft cannot cross between regions there.

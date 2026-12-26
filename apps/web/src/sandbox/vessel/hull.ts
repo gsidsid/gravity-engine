@@ -3,7 +3,7 @@ import { type Shell, type Coating, type V, pi, add, mul, along, X } from './geom
 import { mix, ramp, pressureBody, resolveHull, defaultHull, type HullShape } from './shape'
 import { type Skin, skin, region, outward, pressure, recess, trace } from './skin'
 import { engines } from './drives'
-import { aerofoils } from './outfit'
+import { aerofoils, type Moving } from './outfit'
 
 export const bayHalf = 0.827
 const aft = (a: number) => -4.874 + 1.271 * Math.sin(a) ** 2
@@ -240,11 +240,12 @@ function pressureSkin(g: Shell, s: number, shape: HullShape) {
   }
 }
 
-export function chassis(g: Shell, input?: Partial<HullShape>) {
+/** `moving` takes the control surfaces of the left and the right side. */
+export function chassis(g: Shell, input?: Partial<HullShape>, moving?: readonly [Moving, Moving]) {
   const shape = resolveHull(input)
   for (const s of [-1, 1]) {
     pressureSkin(g, s, shape)
-    aerofoils(g, s, shape)
+    aerofoils(g, s, shape, moving?.[s < 0 ? 0 : 1])
   }
   engines(g, shape)
   const nose: V = [0, 0, 0]

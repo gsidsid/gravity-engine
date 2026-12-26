@@ -390,10 +390,7 @@ impl Simulation {
         }
         // Every break was selected against the same parent configuration.
         // Unpowered rigid splits commute and inherit the same velocity field.
-        for (id, (cause, event)) in changes {
-            last = Some(self.split(id, cause, false, Some(event), log)?);
-        }
-        Ok(last)
+        Ok(self.sever(changes, log)?.or(last))
     }
 
     fn closure(

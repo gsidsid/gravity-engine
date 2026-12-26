@@ -1,5 +1,4 @@
 import { liftN, trimN, type Instruments } from '../flightdeck/regulation.ts'
-import { airframeOf, type Airframe } from '../simulation/airframe.ts'
 import { add, body, clamp, cross, dot, mag, scale, sub, unit } from '../simulation/frames.ts'
 import type { Tick, Triple } from '../simulation/schema.ts'
 import { turnTo, type Attitude } from './attitude.ts'
@@ -12,19 +11,9 @@ export function inertial(basis: Basis, local: Triple): Triple {
   return add(scale(basis.east, local[0]), sub(scale(basis.up, local[1]), scale(basis.north, local[2])))
 }
 
-// Approximate attached-flow derivative after the stick has trimmed out the
-// restoring moment. For a tail at xT, sum(F*x) = 0 means its added load is
-// -sum(F*x)/xT. The actual deflections, gusts and stall still come from WASM.
-function liftSlope(model: Airframe, axis: 1 | 2) {
-  const arm = model.wings.find((w) => w.flap && w.normal[axis])?.offset_m[0]
-  if (!arm) return 0
-  return model.wings.reduce((sum, w) => {
-    if (!w.normal[axis]) return sum
-    const aspect = w.aspect_ratio
-    const slope = (2 * Math.PI * aspect) / (2 + Math.hypot(2, aspect))
-    return sum + slope * w.area_m2 * (1 - w.offset_m[0] / arm)
-  }, 0)
-}
+// Lift and side force per radian and Pa before the first steered step, which
+// brings the numbers of the air model.
+const unknown: [number, number] = [150, 60]
 
 export function cruiseFlow(t: Tick) {
   const air = t.air
@@ -69,13 +58,13 @@ export function cruise(
   // incidence, so aim slightly *above* the flow, not along the net force.
   const drive = dot(along, sub(request, inertial(basis, air)))
   const throttle = limit > 0 ? clamp(drive / limit) : 0
-  const model = airframeOf(t.setup.hull)
-  const incidence = (normal: Triple, axis: 1 | 2, max: number) => {
-    const gain = pressure * liftSlope(model, axis) + throttle * limit
+  const slope = t.air!.airframe?.slope_m2 ?? unknown
+  const incidence = (normal: Triple, axis: 0 | 1, max: number) => {
+    const gain = pressure * slope[axis] + throttle * limit
     return clamp(dot(normal, request) / Math.max(gain, 0.001), -max, max)
   }
-  const pitch = incidence(up, 1, 0.34)
-  const yaw = incidence(side, 2, 0.2)
+  const pitch = incidence(up, 0, 0.34)
+  const yaw = incidence(side, 1, 0.2)
   const dPitch = pitch - Math.asin(clamp(dot(nose, up), -1, 1))
   const dYaw = yaw - Math.asin(clamp(dot(nose, side), -1, 1))
   const [rollRate, yawRate, pitchRate] = t.pose.omega_rad_s

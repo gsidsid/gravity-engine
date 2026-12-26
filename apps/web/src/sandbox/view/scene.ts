@@ -423,7 +423,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     sun.diffuse.set(.38,.51,.76);sun.intensity=.042
     rim.intensity=.105;fill.intensity=.131
   }
-  vessel.update(elapsed,flight?power:0)
+  vessel.update(elapsed,flight?power:0,flight?sample.air?.airframe?.flaps_rad:undefined)
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)

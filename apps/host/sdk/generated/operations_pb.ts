@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file operations.proto.
  */
 export const file_operations: GenFile = /*@__PURE__*/
-  fileDesc("ChBvcGVyYXRpb25zLnByb3RvEhBncmF2aXR5Lm9yYml0LnYxIkAKCFNjaGVkdWxlEgwKBHBsYW4YASABKAkSJgoFYnVybnMYAiADKAsyFy5ncmF2aXR5LmZsaWdodC52MS5CdXJuIkkKCERvbmF0aW9uEhEKCXJlY2lwaWVudBgBIAEoBBIXCg9yZWNpcGllbnRfZXBvY2gYAiABKAQSEQoJYW1vdW50X21nGAMgASgEIqkBCgZBY3Rpb24SKQoDYXJtGAEgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5TY2hlZHVsZUgAEhAKBmNhbmNlbBgCIAEoCUgAEhIKCHRha2VvdmVyGAMgASgISAASEwoJb3Blbl9mZWVkGAQgASgISAASLAoGZG9uYXRlGAUgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5Eb25hdGlvbkgAQgsKCW9wZXJhdGlvbiJkCgZNYW51YWwSGQoMdGhyb3R0bGVfcHBtGAEgASgNSACIAQESLgoNaW5lcnRpYWxfYXhpcxgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzNCDwoNX3Rocm90dGxlX3BwbSLTAwoHT3duU2hpcBIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBINCgVmcmFtZRgEIAEoCRIrCgpwb3NpdGlvbl9tGAUgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxItCgx2ZWxvY2l0eV9tX3MYBiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21hc3Nfa2cYByABKAESDwoHZnVlbF9tZxgIIAEoBBIQCghzcGVudF9tZxgJIAEoBBIRCglmZWVkX29wZW4YCiABKAgSDwoHYnVybmluZxgLIAEoCBIPCgdwbGFubmVkGAwgASgIEg4KBmVuZ2luZRgNIAEoCRIbChN0cmFqZWN0b3J5X3JldmlzaW9uGA4gASgEEhMKC29ic2VydmVkX3VzGA8gASgDEhYKDnZhbGlkX3VudGlsX3VzGBAgASgDEhUKDWNvbnRhY3RfbGltaXQYESABKAgSFQoNcHJlZGljdGlvbl92MRgSIAEoDBIfChJtYW51YWxfZGVhZGxpbmVfdXMYEyABKANIAIgBAUIVChNfbWFudWFsX2RlYWRsaW5lX3VzIt8BCgtNZWFzdXJlbWVudBIOCgZoYW5kbGUYASABKAQSKwoKcG9zaXRpb25fbRgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSLQoMdmVsb2NpdHlfbV9zGAMgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxIRCglmbHV4X3dfbTIYBCABKAESEwoLb2JzZXJ2ZWRfdXMYBSABKAMSFgoOdmFsaWRfdW50aWxfdXMYBiABKAMSDQoFZnJhbWUYByABKAkSFQoNdW5jZXJ0YWludHlfbRgIIAEoASJRCgtTZXJ2aWNlTGluaxIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBIMCgRvcGVuGAQgASgIIoMCCgtFbmdpbmVlcmluZxIYChBvcmllbnRhdGlvbl94eXp3GAEgAygBEisKCnNwaW5fcmFkX3MYAiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21lbWJlcnMYAyABKA0SEwoLY29uc3RyYWluZWQYBCABKAgSDgoGZmFpbGVkGAUgASgIEhMKC3BlYWtfY29yZV9rGAYgASgBEhAKCHNwZW50X21qGAcgASgEEhwKD2xhc3RfY29udGFjdF91cxgIIAEoA0gAiAEBEg4KBnNraW5faxgJIAMoARIOCgZjb3JlX2sYCiADKAFCEgoQX2xhc3RfY29udGFjdF91c2IGcHJvdG8z", [file_flight_v1]);
+  fileDesc("ChBvcGVyYXRpb25zLnByb3RvEhBncmF2aXR5Lm9yYml0LnYxIkAKCFNjaGVkdWxlEgwKBHBsYW4YASABKAkSJgoFYnVybnMYAiADKAsyFy5ncmF2aXR5LmZsaWdodC52MS5CdXJuIkkKCERvbmF0aW9uEhEKCXJlY2lwaWVudBgBIAEoBBIXCg9yZWNpcGllbnRfZXBvY2gYAiABKAQSEQoJYW1vdW50X21nGAMgASgEIqkBCgZBY3Rpb24SKQoDYXJtGAEgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5TY2hlZHVsZUgAEhAKBmNhbmNlbBgCIAEoCUgAEhIKCHRha2VvdmVyGAMgASgISAASEwoJb3Blbl9mZWVkGAQgASgISAASLAoGZG9uYXRlGAUgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5Eb25hdGlvbkgAQgsKCW9wZXJhdGlvbiJkCgZNYW51YWwSGQoMdGhyb3R0bGVfcHBtGAEgASgNSACIAQESLgoNaW5lcnRpYWxfYXhpcxgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzNCDwoNX3Rocm90dGxlX3BwbSLTAwoHT3duU2hpcBIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBINCgVmcmFtZRgEIAEoCRIrCgpwb3NpdGlvbl9tGAUgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxItCgx2ZWxvY2l0eV9tX3MYBiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21hc3Nfa2cYByABKAESDwoHZnVlbF9tZxgIIAEoBBIQCghzcGVudF9tZxgJIAEoBBIRCglmZWVkX29wZW4YCiABKAgSDwoHYnVybmluZxgLIAEoCBIPCgdwbGFubmVkGAwgASgIEg4KBmVuZ2luZRgNIAEoCRIbChN0cmFqZWN0b3J5X3JldmlzaW9uGA4gASgEEhMKC29ic2VydmVkX3VzGA8gASgDEhYKDnZhbGlkX3VudGlsX3VzGBAgASgDEhUKDWNvbnRhY3RfbGltaXQYESABKAgSFQoNcHJlZGljdGlvbl92MRgSIAEoDBIfChJtYW51YWxfZGVhZGxpbmVfdXMYEyABKANIAIgBAUIVChNfbWFudWFsX2RlYWRsaW5lX3VzIt8BCgtNZWFzdXJlbWVudBIOCgZoYW5kbGUYASABKAQSKwoKcG9zaXRpb25fbRgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSLQoMdmVsb2NpdHlfbV9zGAMgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxIRCglmbHV4X3dfbTIYBCABKAESEwoLb2JzZXJ2ZWRfdXMYBSABKAMSFgoOdmFsaWRfdW50aWxfdXMYBiABKAMSDQoFZnJhbWUYByABKAkSFQoNdW5jZXJ0YWludHlfbRgIIAEoASJRCgtTZXJ2aWNlTGluaxIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBIMCgRvcGVuGAQgASgIIoMCCgtFbmdpbmVlcmluZxIYChBvcmllbnRhdGlvbl94eXp3GAEgAygBEisKCnNwaW5fcmFkX3MYAiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21lbWJlcnMYAyABKA0SEwoLY29uc3RyYWluZWQYBCABKAgSDgoGZmFpbGVkGAUgASgIEhMKC3BlYWtfY29yZV9rGAYgASgBEhAKCHNwZW50X21qGAcgASgEEhwKD2xhc3RfY29udGFjdF91cxgIIAEoA0gAiAEBEg4KBnNraW5faxgJIAMoARIOCgZjb3JlX2sYCiADKAFCEgoQX2xhc3RfY29udGFjdF91cyJmCgdIaXRNYXJrEgwKBHBhcnQYASABKA0SDQoFY2F1c2UYAiABKA0SDQoFYXRfdXMYAyABKAMSDwoHcG9pbnRfbRgEIAMoAhIOCgZub3JtYWwYBSADKAISDgoGc2l6ZV9tGAYgASgCImMKClNoaXBEYW1hZ2USDQoFcGFydHMYASABKA0SDgoGbGV2ZWxzGAIgASgMEigKBW1hcmtzGAMgAygLMhkuZ3Jhdml0eS5vcmJpdC52MS5IaXRNYXJrEgwKBGxvc3QYBCABKAhiBnByb3RvMw", [file_flight_v1]);
 
 /**
  * Flight is one replaceable feature. The frozen burn contract is shared with
@@ -389,4 +389,89 @@ export type Engineering = Message<"gravity.orbit.v1.Engineering"> & {
  */
 export const EngineeringSchema: GenMessage<Engineering> = /*@__PURE__*/
   messageDesc(file_operations, 7);
+
+/**
+ * @generated from message gravity.orbit.v1.HitMark
+ */
+export type HitMark = Message<"gravity.orbit.v1.HitMark"> & {
+  /**
+   * @generated from field: uint32 part = 1;
+   */
+  part: number;
+
+  /**
+   * 1 impact, 2 heat, 3 air load, 4 overload.
+   *
+   * @generated from field: uint32 cause = 2;
+   */
+  cause: number;
+
+  /**
+   * Zero for a ship in another region, whose clock may run at another rate.
+   *
+   * @generated from field: int64 at_us = 3;
+   */
+  atUs: bigint;
+
+  /**
+   * In the frame of the part, so that a mark moves with it.
+   *
+   * @generated from field: repeated float point_m = 4;
+   */
+  pointM: number[];
+
+  /**
+   * @generated from field: repeated float normal = 5;
+   */
+  normal: number[];
+
+  /**
+   * @generated from field: float size_m = 6;
+   */
+  sizeM: number;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.HitMark.
+ * Use `create(HitMarkSchema)` to create a new message.
+ */
+export const HitMarkSchema: GenMessage<HitMark> = /*@__PURE__*/
+  messageDesc(file_operations, 8);
+
+/**
+ * Lasting damage of one ship. A ship that was never harmed has no such message.
+ *
+ * @generated from message gravity.orbit.v1.ShipDamage
+ */
+export type ShipDamage = Message<"gravity.orbit.v1.ShipDamage"> & {
+  /**
+   * @generated from field: uint32 parts = 1;
+   */
+  parts: number;
+
+  /**
+   * Four bytes for each part, by ascending part number of the design: damage in
+   * 1/65535 (low byte first), cause as in HitMark, and char in 1/255.
+   *
+   * @generated from field: bytes levels = 2;
+   */
+  levels: Uint8Array;
+
+  /**
+   * @generated from field: repeated gravity.orbit.v1.HitMark marks = 3;
+   */
+  marks: HitMark[];
+
+  /**
+   * @generated from field: bool lost = 4;
+   */
+  lost: boolean;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.ShipDamage.
+ * Use `create(ShipDamageSchema)` to create a new message.
+ */
+export const ShipDamageSchema: GenMessage<ShipDamage> = /*@__PURE__*/
+  messageDesc(file_operations, 9);
 

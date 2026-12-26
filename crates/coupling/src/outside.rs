@@ -1,5 +1,6 @@
 //! How craft in one region look from another, whose clock may differ.
 use super::*;
+use damage::{Record, Wear};
 use gravity_fleet::Outside;
 
 /// All that the other regions of a world need of this one to show its craft. A server
@@ -11,7 +12,10 @@ pub struct Outline {
     orbit: Reference,
     /// Few craft differ in their frame, so each one only has a place in this list.
     frames: Vec<String>,
+    /// By ascending number.
     craft: Vec<Craft>,
+    /// Only of craft that were harmed, and whether each is lost.
+    damage: BTreeMap<u64, (Record, bool)>,
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Craft {
@@ -22,8 +26,10 @@ struct Craft {
     frame: u16,
     grounded: bool,
 }
-impl Physical {
+impl<W: Wear> Space<W> {
+    /// Refused for a world around a body, which stays in one region.
     pub fn outline(&self) -> Result<Outline, String> {
+        W::empty()?;
         let mut frames: Vec<String> = vec![];
         let mut craft = Vec::with_capacity(self.fleet.ships.len());
         for (&id, ship) in &self.fleet.ships {
@@ -50,11 +56,27 @@ impl Physical {
             orbit: self.reference,
             frames,
             craft,
+            damage: self.records(),
         })
     }
+    fn records(&self) -> BTreeMap<u64, (Record, bool)> {
+        let Some(damage) = self.wear().damage() else {
+            return BTreeMap::new();
+        };
+        let ships = self.rigs.iter();
+        ships
+            .filter_map(|(&id, rig)| Some((id, (damage.ship(id)?.clone(), rig.failed))))
+            .collect()
+    }
 }
-
 impl Outline {
+    pub fn shows(&self, id: u64) -> bool {
+        self.craft.binary_search_by_key(&id, |c| c.id).is_ok()
+    }
+    /// The damage of a craft and whether it is lost. `None` if it was never harmed.
+    pub fn damage(&self, id: u64) -> Option<(&Record, bool)> {
+        self.damage.get(&id).map(|(record, lost)| (record, *lost))
+    }
     /// The same craft on their way to the region of `guide`, whose orbit carries them.
     pub fn guided(self, guide: &Self) -> Self {
         Self {
