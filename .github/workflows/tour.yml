@@ -16,7 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: keep, ref: work/keep-land }
+          - { name: keep, ref: main }
           - { name: early, ref: work/early-land }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
