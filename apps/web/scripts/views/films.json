@@ -118,7 +118,7 @@
     ]
   },
   "blizzard-wild": {
-    "flight": "forest",
+    "flight": "forest&globe=0",
     "start": {
       "east": -778,
       "south": -2300,
@@ -364,7 +364,7 @@
     ]
   },
   "gale": {
-    "flight": "forest",
+    "flight": "forest&globe=0",
     "start": {
       "east": -778,
       "south": -2300,
@@ -546,7 +546,7 @@
     ]
   },
   "thaw-wild": {
-    "flight": "forest",
+    "flight": "forest&globe=0",
     "start": {
       "east": -778,
       "south": -2300,

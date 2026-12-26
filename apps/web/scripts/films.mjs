@@ -4,7 +4,8 @@
 // The weather is changed where the flight worker reports it. Plants, sea, dust,
 // snow, light and sky then react by themselves, just as to the simulated
 // weather. Only the push of the staged wind on the ship is missing.
-// A group names the flight, where it starts, and its films. `eye` and `at` are
+// A group names the flight, as in the address of the sandbox (`forest&globe=0` is
+// the old small world), where it starts, and its films. `eye` and `at` are
 // metres in the axes of the site, the land (heights above the ground) or the
 // ship. `stage` holds values over the seconds in `times`. `hover` is the height
 // to hold, as [second, height] steps. A height below zero lands.
@@ -104,11 +105,12 @@ function clock() {
 }
 
 /** Runs in the page: cameras, exact ground heights, and a pilot that holds a height. */
-async function crew(flight) {
+async function crew() {
   const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
+  const { launchParameters } = await import('/src/sandbox/simulation/launch.ts')
   const engine = await import('/src/pkg/gravity.js')
   await engine.default()
-  const world = JSON.stringify(worldFor({ mission: flight }))
+  const world = JSON.stringify(worldFor(launchParameters(location.search).setup))
   const ground = (x, z) => {
     const [tx, tz] = [Math.floor(x / 512), Math.floor(z / 512)]
     const bytes = engine.ground_tile(world, 0, tx, tz)
@@ -202,7 +204,7 @@ try {
     .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
     .catch(() => console.log('did not finish its scenery'))
   await page.waitForFunction(() => !window.__light || __light.mapped, null, { timeout: 30000 }).catch(() => console.log('no light map'))
-  await page.evaluate(crew, group.flight)
+  await page.evaluate(crew)
   await page.keyboard.press('h')
   await page.evaluate(() => __hold())
   await page.keyboard.press('p')
