@@ -60,6 +60,19 @@ finds the open rows and goes on. `audit` checks the rows against both histories.
 `Control::{split, merge}` is the way to give such orders. The table `regions` holds the open
 ones, and a restart opens them again at their own times.
 
+`server/plan.rs` gives them without anybody's help. Four times per second it hands the latest
+state of every region and its measured load to `Adapter::planner`, on a thread of its own. In
+a physical world that calls `touch` and `decide`. The planner looks ahead for the time
+between two plans, two of the slowest ticks and one second. An order can come too late, for
+example because a contact began. Then nothing changes and the next plan tries again.
+
+Before a group leaves, the server checks that the target has room for it. Only the server
+moves ships between regions, one group at a time, so the room is still there when they come.
+A region that is so slow that pilots would soon be dropped takes nobody in.
+
+`--one-clock` turns the planner off. The metrics count splits, merges and orders that could
+not be done, and give the speed of each open region. Pilots don't learn how many there are.
+
 A pilot follows their own ship. A client that names the feature `regions.1` gets a second
 `Welcome` on the same connection and starts again from the next frames. Any other client is
 closed with `moved` and joins again.
@@ -159,6 +172,10 @@ What is missing:
 
 ## Known limits
 
+- A large fleet that flies on in very tight formation keeps its region and its old lag if a
+  contact of all its ships would not fit into half of what the sky has left.
+- Two fights that approach each other while both are in contact stay in their own regions
+  until one of them parts. Their ships pass through each other for so long.
 - One very long tick is a visible freeze at any speed. Damage work has to keep single ticks
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from

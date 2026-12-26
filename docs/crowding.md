@@ -40,7 +40,7 @@ These times come from an Apple M2 with eight cores on 25 December 2026. The run 
 
 For uneven hulls of 32 parts, fast begins at about 3 m/s for each ship. When 32 of them met at 2 m/s, the slowest tick took 4 ms. At 3 m/s it took 17 ms, and at 5 m/s about 36 ms. Smaller parts start sooner: 16 ships of 64 parts needed 26 ms at 2 m/s.
 
-During such a tick the world slows for everyone, and it does not stop. With `--recover-stalls`, a tick from 500 ms to under 2 seconds holds the world instead.
+During such a tick the region of the fight slows, and with `--one-clock` the world slows for everyone. Neither stops. With `--recover-stalls`, a tick from 500 ms to under 2 seconds holds the world instead.
 
 In this test uneven four-metre hulls fly to one point, with damage off. Each row covers three seconds, which is 180 ticks.
 

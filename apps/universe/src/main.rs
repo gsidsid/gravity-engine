@@ -45,8 +45,8 @@ Operator
   --measure FROM TO       Report timings for these ticks
   --stop-at TICK          Stop after this tick
   --recover-stalls        Hold the world through a short stall instead of stopping.
-                          Only for a world with a single domain, so it implies
-                          --one-clock.
+                          The whole world then has one clock, as with the next
+                          flag.
   --one-clock             Never give a heavy fight a slower clock of its own. The
                           whole world slows instead. Physical worlds only.
   --help                  Show this text
