@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { finish } from '../view/slices.ts'
 import assert from 'node:assert/strict'
 import { natives } from '../genesis/natives.ts'
 import { company, soaked } from './company.ts'
@@ -45,7 +46,8 @@ test('a place has the same kinds in whatever order it is asked', () => {
 
 test('reeds stand in soaked ground and not in a dry meadow', () => {
   const c = company(data),
-    grow = nursery(data, c)
+    beds = nursery(data, c),
+    grow = (x, z) => finish(beds(x, z))
   const swims = (r) => ['reed', 'cattail', 'lotus'].includes(natives[r[7]].id)
   const dry = rows(grow(-120, 0).reeds).filter((r) => c.read(r[0], r[2]).moist < 0.6),
     wet = rows(grow(170, 0).reeds).filter((r) => soaked(c.read(r[0], r[2]).moist) > 0.9)

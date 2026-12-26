@@ -144,11 +144,17 @@ vec2 lots(ivec2 c){
 }
 // Two fields at once, and the slope of the first.
 vec4 swell(vec2 q){
+  // Every corner tilts its surroundings one way. Corners that lift them instead
+  // leave flat squares, which show wherever a patch ends at a sharp edge.
+  q*=.663;
   vec2 i=floor(q),f=q-i,u=f*f*f*(f*(f*6.-15.)+10.),d=30.*f*f*(f*(f-2.)+1.);
   ivec2 c=ivec2(i);
   vec2 a=lots(c),b=lots(c+ivec2(1,0)),g=lots(c+ivec2(0,1)),h=lots(c+1);
-  vec2 v=mix(mix(a,b,u.x),mix(g,h,u.x),u.y);
-  return vec4(v,d.x*mix(b.x-a.x,h.x-g.x,u.y),d.y*mix(g.x-a.x,h.x-b.x,u.x));
+  vec4 x=vec4(f.x,f.x-1.,f.x,f.x-1.),y=vec4(f.y,f.y,f.y-1.,f.y-1.),gx=vec4(a.x,b.x,g.x,h.x),gy=vec4(a.y,b.y,g.y,h.y);
+  vec4 w=vec4((1.-u.x)*(1.-u.y),u.x*(1.-u.y),(1.-u.x)*u.y,u.x*u.y),t=gx*x+gy*y;
+  vec2 lean=vec2(dot(w,gx)+d.x*mix(t.y-t.x,t.w-t.z,u.y),dot(w,gy)+d.y*mix(t.z-t.x,t.w-t.y,u.x));
+  // As high and as steep as it is wide: about .23 up and down.
+  return vec4(2.56*dot(w,t),2.56*dot(w,gx*y-gy*x),1.697*lean);
 }
 ` +
   desertGLSL +
@@ -363,7 +369,8 @@ void main(){
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
-  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y);
+  // A real cliff stays bare.
+  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y)*(1.-smoothstep(.3,.42,grade));
   float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
   float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
@@ -839,7 +846,8 @@ void main(){
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
-  float beam=illumination.r*shaded*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;
+  float flecked=dapple(p,sun,shade);
+  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.

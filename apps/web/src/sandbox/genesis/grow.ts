@@ -412,7 +412,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
         const end = on(1),
           long = g.scape * g.leaf_m * small * (1 + 0.15 * bell(k, 903))
         const up = stalk(k, end.p, end.d, long, Math.max(0.0012, long * 0.009), self)
-        flower(k, up, long, self)
+        flower(k, up, long, g.cob > 0.25 ? out.axes[out.axes.length - 1] : self)
       } else flower(k, on, length, self)
     }
   }
@@ -478,8 +478,21 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const tip = on(1)
     if (g.cob > 0.25) {
       const long = Math.min(length * 0.5, g.petal_m * 14) * g.cob,
-        from = on(1 - Math.min(0.6, long / length))
-      stalk(child(k, 5), from.p, from.d, long, g.petal_m * (0.6 + 0.5 * g.cob), stem, 0.04, 'cob')
+        // The stalk goes on through the club and ends in a thin spike above it.
+        top = 1 - 0.3 * Math.min(0.6, long / length),
+        steps = 6
+      const at = Array.from({ length: steps + 1 }, (_, i) => on(top - ((1 - i / steps) * long) / length))
+      out.axes.push({
+        order: levels + 1,
+        key: child(child(k, 5), 77),
+        points: at.map((o) => o.p),
+        radii: at.map(() => g.petal_m * (0.6 + 0.5 * g.cob)),
+        vigour: 1,
+        along: at[0].d,
+        stem,
+        share: 1,
+        part: 'cob',
+      })
       return
     }
     if (g.plume > 0.25) {
@@ -1279,7 +1292,7 @@ export function palette(g: Genome, key: Key) {
   const petal = wheel[i].map((c, q) => mix(c, wheel[i + 1][q], smooth(h - i))) as P
   // Seeds packed along a spike hide their pale stalks and are as dark as felt.
   const husk = Math.max(g.turned, smooth(g.cob * 3))
-  const seed: P = [mix(0.3, 0.16, husk), mix(0.22, 0.085, husk), mix(0.13, 0.04, husk)].map((c) => c * mix(1, 0.6, smooth(g.cob * 3))) as P
+  const seed: P = [mix(0.3, 0.16, husk), mix(0.22, 0.085, husk), mix(0.13, 0.04, husk)].map((c) => c * mix(1, 0.32, smooth(g.cob * 3))) as P
   const middle: P = g.hue > 0.45 && g.hue < 0.65 ? [0.12, 0.07, 0.03] : [0.72, 0.42, 0.03]
   const inner = bark.map((c, q) => mix(c * 1.5, [0.42, 0.24, 0.12][q], 0.6)) as P
   return {
