@@ -1,4 +1,4 @@
-use super::{Chart, FINE_M, Kind, Planet, Zone, dust, fade, noise, rotate, sky::Regime};
+use super::{Chart, FINE_M, Kind, Layers, Planet, Zone, dust, fade, noise, rotate, sky::Regime};
 use crate::{Air, Atmosphere, medium::Substance};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,8 @@ pub struct Weather {
     pub cloud_shear_m_s: [f64; 2],
     /// High thin ice cloud, 0 to 1. It is not part of `cloud`.
     pub cirrus: f64,
+    #[serde(flatten)]
+    pub layers: Layers,
     /// How thick the fog on low ground is, 0 to 1, and how deep it lies.
     pub fog: f64,
     pub fog_top_m: f64,
@@ -189,6 +191,7 @@ impl Planet {
                     convection: 0.,
                     cloud_shear_m_s: [0.; 2],
                     cirrus: 0.,
+                    layers: Layers::default(),
                     fog: 0.,
                     fog_top_m: 0.,
                     transport_m: [0.; 3],
@@ -289,6 +292,7 @@ impl Planet {
             (zone.moist + own * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
+        let mut tower = 0.;
         let (mut storm, mut storm_top) = (None, 0.);
         let (mut fog, mut fog_top_m) = (0., 0.);
         a.until_us = t.saturating_add(250000);
@@ -362,8 +366,9 @@ impl Planet {
             humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
             cloud = cloud.max(m.cloud);
             severity = m.severity;
+            tower = m.tower;
             storm = m.kind.filter(|_| severity > 0.01);
-            storm_top = m.cloud_top_m;
+            storm_top = d.globe.map_or(m.cloud_top_m, |_| m.smooth_top_m);
             // Extinction per metre over 3.912 gives the inverse of visibility.
             // What falls slowly stays in the air for longer and hides more.
             let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
@@ -382,6 +387,10 @@ impl Planet {
             || fade((zone.kelvin - 278. * rain.scale()) / (24. * rain.scale())),
             |r| r.convection,
         );
+        let layers = match regime.filter(|_| !dry) {
+            Some(r) => self.layers(here, &zone, &r, tower, t)?.thinned(condenses),
+            None => Layers::default(),
+        };
         let force = fade(2.5 * severity * f64::from(u8::from(storm_top > 0.)));
         let regime = regime.unwrap_or(Regime {
             kelvin: zone.kelvin,
@@ -393,6 +402,8 @@ impl Planet {
             cirrus: fade(0.45 + 0.9 * front),
             falls_mm_h: 0.,
             fog: 0.,
+            track: 0.,
+            warm: 0.,
         });
         let body = regime.body(humidity, cloud, force, storm_top);
         let cloud_base_m = body.base_m;
@@ -455,6 +466,7 @@ impl Planet {
                     -(c.wind_north_m_s - zone.wind_m_s[1]) * polar,
                 ],
                 cirrus: regime.cirrus * if dry { 0. } else { condenses },
+                layers,
                 fog,
                 fog_top_m,
                 transport_m: [

@@ -102,7 +102,7 @@ EXTRAS = {
     "conversion": ["examples/conversion"],
     "aero": ["examples/surface"],
     "workshop": ["examples/workshop", "tools/workshop.py"],
-    "cosmos": ["examples/exploration"],
+    "cosmos": ["examples/exploration", "examples/systems"],
     "guidance": ["examples/exploration"],
     "avionics": ["examples/avionics"],
     "interception": ["examples/interception"],
