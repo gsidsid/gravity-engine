@@ -755,9 +755,10 @@ impl Volcanoes {
         spacing: f64,
     ) -> Work {
         if m.cinder {
+            let (body, crust) = self.cinder(m, p, t, pile, spacing);
             return Work {
-                body: self.cinder(m, p, t, pile, spacing),
-                crust: cinders(m, t.v),
+                body,
+                crust,
                 on: fade((1.12 - t.v) / 0.2),
                 ..Work::default()
             };
@@ -1180,10 +1181,11 @@ impl Volcanoes {
                     };
                     let ((_, t), pile) = small.stand(d);
                     let share = fade((1.12 - t.v) / 0.2) * shown;
+                    let (body, crust) = self.cinder(&small, d, t, pile, spacing);
                     if share > top.map_or(0., |s| s.1) {
-                        top = Some((cinders(&small, t.v), share));
+                        top = Some((crust, share));
                     }
-                    out = out.plus(self.cinder(&small, d, t, pile, spacing).scale(shown));
+                    out = out.plus(body.scale(shown));
                 }
             }
             cell *= 0.45;
@@ -1191,18 +1193,69 @@ impl Volcanoes {
         (out, top)
     }
 
-    /// A pile of cinders with a bowl, often broken open by its own lava.
-    fn cinder(&self, m: &Mount, p: Place, t: Grad, h: Grad, spacing: f64) -> Grad {
+    /// A pile of cinders with a bowl, often broken open by its own lava. Rain
+    /// cuts its flanks, more with every year, and the walls of the bowl show
+    /// what it is made of: ledges of welded spatter over fans of loose cinders.
+    fn cinder(&self, m: &Mount, p: Place, t: Grad, h: Grad, spacing: f64) -> (Grad, Crust) {
         let (seed, foot) = (m.seed, m.foot);
         let draw = |k: u32| part(seed, 64 + k);
+        let mut crust = cinders(m, t.v);
         if t.v >= 1.15 {
-            return level(0.);
+            return (level(0.), crust);
         }
-        let q = stir(seed ^ 0x43, p, 0.4 * foot, 0.05 * foot);
-        let shown = shown(0.5 * foot, spacing);
+        let age = crust.age;
+        let seen = shown(0.5 * foot, spacing);
+        let edge = t.scale(-1.).shift(1.15).fade(0., 0.2);
+        let (r, way) = around(p);
+        // Furrows from the crest down. Some start even while it still grows.
+        let worn = (0.3 + self.worn) * (0.35 + 1.3 * age);
+        let env = t.fade(0.12, 0.45).times(edge);
+        let mut pile = h;
+        let mut furrow = 0.;
+        let mut share = 1.;
+        for (octave, turns) in [2.6, 6.3, 14.7, 33.].into_iter().enumerate() {
+            let shown = shown(0.8 * r.v / turns, spacing);
+            if shown == 0. || env.v == 0. {
+                break;
+            }
+            let salt = seed ^ mix(0x44 + octave as u32);
+            let rib = rib(salt, way, turns, t.scale(1.6 + 1.3 * octave as f64)).shift(-0.4);
+            pile = pile.plus(
+                rib.times(env)
+                    .times(r)
+                    .scale(0.3 / turns * worn.min(1.5) * shown),
+            );
+            furrow += share * rib.v * env.v * shown;
+            share *= 0.7;
+        }
+        // It slumped here and there, and the wind built one side higher.
+        for (k, wave) in [0.62, 0.23, 0.09].into_iter().enumerate() {
+            let wave = wave * foot;
+            let [lump, _] = pair(seed ^ mix(0x4a + k as u32), p, wave);
+            pile = pile.plus(lump.times(edge).scale(0.11 * wave * shown(wave, spacing)));
+        }
+        let [x, y, _] = spread(mix(seed ^ 0x4e));
+        let lee = way[0].scale(x).plus(way[1].scale(y));
+        let near = t.fade(0.02, 0.2).times(edge);
+        let lee = lee.times(near).scale(0.2).shift(1.);
+        pile = pile.times(lee);
+
         let wide = foot * (0.24 + 0.2 * draw(2));
         let rim = m.high * (1. - wide / foot);
         let floor = (rim - 0.38 * wide * (0.6 + 0.6 * draw(3))).max(0.05 * m.high);
+        let mut q = p;
+        for (k, (wave, by)) in [(0.55, 0.16), (0.21, 0.05), (0.08, 0.016)]
+            .into_iter()
+            .enumerate()
+        {
+            let shown = shown(wave * foot, spacing);
+            q = stir(
+                seed ^ mix(0x53 + k as u32),
+                q,
+                wave * foot,
+                by * foot * shown,
+            );
+        }
         let q = from(
             q,
             [0.12 * foot * (draw(4) - 0.5), 0.12 * foot * (draw(5) - 0.5)],
@@ -1216,10 +1269,67 @@ impl Volcanoes {
             slope: LOOSE,
             deep: 0.,
         };
-        let bowl = bowl.ground(q);
-        let cut = lower(h, bowl, 0.05 * m.high);
-        let foot = t.scale(-1.).shift(1.15).fade(0., 0.2);
-        h.plus(minus(cut, h).times(foot).scale(shown))
+        let mut bowl = bowl.ground(q);
+        let deep = (rim - floor).max(0.1 * wide);
+        let up = bowl.shift(-floor).scale(1. / deep);
+        let (r, way) = around(q);
+        // Chutes part the wall into ribs.
+        let wall = up.fade(0.1, 0.6);
+        for (octave, turns) in [3.4, 8.9, 21.].into_iter().enumerate() {
+            let shown = shown(0.8 * r.v / turns, spacing);
+            if shown == 0. || wall.v == 0. {
+                break;
+            }
+            let rib = rib(seed ^ mix(0x5a + octave as u32), way, turns, up.scale(0.7));
+            let cut = rib.shift(-0.4).times(wall).times(r);
+            bowl = bowl.plus(cut.scale(-0.42 / turns * shown));
+        }
+        // Spatter and lava that welded stand as broken ledges above the scree.
+        let mut rock: f64 = 0.;
+        for k in 0..3_u32 {
+            let salt = seed ^ mix(0x60 + k);
+            let turns = 1.1 + 0.9 * part(salt, 0);
+            let n = noise(salt, [way[0].v * turns, way[1].v * turns, 0.5]);
+            let g = add(mul(way[0].g, n.g[0] * turns), mul(way[1].g, n.g[1] * turns));
+            let there = Grad { v: n.v, g };
+            let whole = there.fade(-0.12, 0.18);
+            let tall = deep * (0.1 + 0.13 * part(salt, 1));
+            let shown = shown(2. * tall, spacing);
+            if shown == 0. || whole.v == 0. {
+                continue;
+            }
+            let from = [0.42, 0.66, 0.86][k as usize] + 0.1 * (part(salt, 2) - 0.5);
+            let [bite, _] = pair(salt ^ 0x17, q, 0.12 * foot);
+            let at = up
+                .shift(-from)
+                .plus(there.scale(0.25))
+                .plus(bite.scale(0.12));
+            let at = at.scale(deep / tall);
+            let face = at.fade(0., 0.6);
+            bowl = bowl.plus(face.times(whole).scale(tall * shown));
+            let band = fade((at.v + 0.12) / 0.15) * fade((0.8 - at.v) / 0.2);
+            rock = rock.max(band * whole.v * shown);
+        }
+        let cut = lower(pile, bowl, 0.015 * m.high);
+        let gone = minus(pile, bowl).v;
+        let inside = fade(gone / (0.03 * m.high) + 0.5) * edge.v;
+        let high = up.v.clamp(0., 1.3);
+
+        // Colours follow what the water sorted: washed furrows are pale, and the
+        // hot heart of the pile rusted. A gas that rose last stained the bottom.
+        let hue = noise(seed ^ 0x6d, [1.4 * way[0].v, 1.4 * way[1].v, 1.7 * t.v]).v;
+        let hot = part(seed, 70);
+        let rust = fade((hot - 0.15) / 0.4);
+        let sector = fade((hue + 0.35 * furrow + 0.35 * hot - 0.12) / 0.3);
+        crust.red = rust * (sector * fade((1. - t.v) / 0.5)).max(inside * fade(0.4 + 1.6 * hue));
+        crust.age = (age + (0.12 + 0.3 * age) * (-1.3 * furrow + 0.8 * hue)).clamp(0., 1.);
+        crust.ash = 1. - inside * (0.75 * rock).max(0.42 * fade((high - 0.35) / 0.3));
+        crust.heat = crust
+            .heat
+            .max(inside * 0.55 * fade((0.75 - age) / 0.4) * fade((0.4 - high) / 0.4));
+        // Whatever was done to it ends at its foot.
+        let done = minus(cut, h).times(edge);
+        (h.plus(done.scale(seen)), crust)
     }
 
     /// The summit falls into the chamber below it, once or many times.
