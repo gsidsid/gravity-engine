@@ -76,6 +76,7 @@ impl WorldKey {
             glaciers: None,
             volcanoes: None,
             dunes: None,
+            rivers: None,
         })
     }
     /// Mean level of open water, for the worlds that have some.

@@ -14,6 +14,24 @@ pub struct Nature {
     pub age: f64,
 }
 
+impl Nature {
+    pub(super) fn check(self) -> Result<(), String> {
+        if !(1000. ..=1e9).contains(&self.radius_m)
+            || !(1e-4..=1e3).contains(&self.gravity_m_s2)
+            || !(0. ..=1000.).contains(&self.air_kg_m3)
+            || !(0. ..=1.).contains(&self.liquid)
+            || !(0. ..=1.).contains(&self.age)
+        {
+            return Err("invalid nature of a world".into());
+        }
+        Ok(())
+    }
+    /// Nothing rains or flows without air above it.
+    pub(super) fn flow(self) -> f64 {
+        if self.air_kg_m3 > 0. { self.liquid } else { 0. }
+    }
+}
+
 impl Shape {
     /// A first shape for a world. An author may change any part of it. The
     /// numbers go into the definition, so a later rule never moves a world.
@@ -22,19 +40,11 @@ impl Shape {
             radius_m,
             gravity_m_s2,
             air_kg_m3,
-            liquid,
             age,
+            ..
         } = nature;
-        if !(1000. ..=1e9).contains(&radius_m)
-            || !(1e-4..=1e3).contains(&gravity_m_s2)
-            || !(0. ..=1000.).contains(&air_kg_m3)
-            || !(0. ..=1.).contains(&liquid)
-            || !(0. ..=1.).contains(&age)
-        {
-            return Err("invalid nature of a world".into());
-        }
-        // Nothing rains or flows without air above it.
-        let flow = if air_kg_m3 > 0. { liquid } else { 0. };
+        nature.check()?;
+        let flow = nature.flow();
         let wind = air_kg_m3 / (air_kg_m3 + 0.02);
         // Flowing liquid removes craters far faster than wind does.
         let share = age * (1. - flow) * (1. - 0.5 * wind);
@@ -57,6 +67,7 @@ impl Shape {
             glaciers: None,
             volcanoes: None,
             dunes: None,
+            rivers: None,
         })
     }
 }

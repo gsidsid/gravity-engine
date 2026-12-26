@@ -126,6 +126,7 @@ impl Relief<'_> {
             uplift: interpolate(|s| s.uplift),
             face: interpolate(|s| s.face),
             loose,
+            above_m: interpolate(|s| s.above_m),
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,

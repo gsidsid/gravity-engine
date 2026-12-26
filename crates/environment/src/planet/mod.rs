@@ -19,10 +19,11 @@ mod weather;
 
 use crate::column::Column;
 pub use ecology::Cover;
-use landform::Land;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Sand, Scarps, Shape, Volcanoes,
+    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape,
+    Volcanoes,
 };
+use landform::{HIGH_M, Land};
 
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
@@ -120,9 +121,20 @@ pub struct Surface {
     /// Share of the ground under fallen rock at rest, 0 to 1. The smooth
     /// grain of the contact surface makes room for solid stones by this much.
     pub loose: f64,
+    /// Height above the nearest river, in metres, up to 60 where none is
+    /// near. Below zero the ground is under its water.
+    #[serde(default = "far_above", skip_serializing_if = "is_far_above")]
+    pub above_m: f64,
     pub biome: Biome,
     pub cover: Cover,
     pub site: Option<u32>,
+}
+
+fn far_above() -> f64 {
+    HIGH_M
+}
+fn is_far_above(m: &f64) -> bool {
+    *m == HIGH_M
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +192,7 @@ struct Terrain {
     sand: f64,
     face: f64,
     loose: f64,
+    above: f64,
 }
 
 #[derive(Clone)]
@@ -373,12 +386,52 @@ impl Planet {
             sand: 0.,
             face: 0.,
             loose: 0.,
+            above: HIGH_M,
         }
     }
 
     /// No liquid stands on an eroded world with this share of sea.
     fn dry(&self) -> bool {
         self.spec.landform.is_some() && self.spec.sea_fraction == 0.
+    }
+
+    /// Height of the plains, as a share of the relief, and how far inland a
+    /// place lies.
+    fn level(&self, n: Vec3) -> (f64, f64) {
+        let shelf = self.shelf(n);
+        (self.base(shelf, self.warp(n)), shelf)
+    }
+    fn shelf(&self, n: Vec3) -> f64 {
+        let land = &self.land;
+        let continental = 0.50
+            + 0.46 * noise(land, n * 2.45 + Vec3::new(1.87, 3.1, -0.28))
+            + 0.16 * noise(land, n * 8.73 + Vec3::new(0.23, -4.7, 1.52));
+        continental - self.spec.sea_fraction
+    }
+    fn warp(&self, n: Vec3) -> Vec3 {
+        let (wet, land) = (&self.moisture, &self.land);
+        let p = n * (self.spec.radius_m / self.spec.range_m);
+        p + Vec3::new(
+            noise(wet, p * 0.84),
+            noise(land, p * 0.73),
+            noise(wet, p * 0.68 + Vec3::repeat(7.51)),
+        ) * 0.29
+    }
+    fn base(&self, shelf: f64, w: Vec3) -> f64 {
+        0.022 + 0.093 * shelf + 0.017 * noise(&self.moisture, w * 3.5)
+    }
+    /// The plain that eroded land stands on, as a share of the relief.
+    fn footing(&self, base: f64, shelf: f64, shape: Shape) -> f64 {
+        if self.dry() {
+            // No sea to be the lowest place. Lift the plains, so that the
+            // deepest crater still has a floor.
+            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
+            base.max(0.03) + 1.3 * deepest / self.spec.relief_m
+        } else {
+            // Towards a coast the land sinks as it is, so the sea runs up the
+            // valleys first and leaves the spurs as headlands and islands.
+            base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.)
+        }
     }
 
     /// Land shaped by water, impacts and time. See `landform`.
@@ -398,20 +451,18 @@ impl Planet {
             relief_m: d.relief_m,
             shape,
             radius_m: d.radius_m,
+            // The plain at another place. Only rivers look away from here.
+            plain: &|at| {
+                let n = Vec3::from(at) / d.radius_m;
+                let (base, shelf) = self.level(n);
+                d.relief_m * self.footing(base, shelf, shape)
+            },
         };
-        let g = land.ground(memo, (n * d.radius_m).into(), open, spacing);
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
-        let ground = if self.dry() {
-            // No sea to be the lowest place. Lift the plains, so that the
-            // deepest crater still has a floor.
-            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
-            base.max(0.03) + 1.3 * deepest / d.relief_m
-        } else {
-            // Towards a coast the land sinks as it is, so the sea runs up the
-            // valleys first and leaves the spurs as headlands and islands.
-            base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.)
-        };
+        let ground = self.footing(base, shelf, shape);
+        let field = (n * d.radius_m).into();
+        let g = land.ground(memo, field, d.relief_m * ground, open, spacing);
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -428,6 +479,8 @@ impl Planet {
         } else {
             bed * (1. - fade(slope / 0.5)) * (1. - fade(relief / 0.55))
         };
+        // Ground that a river can wet stays wet, whatever the climate.
+        let bank = bank + (1. - bank) * (1. - fade(g.above_m / 7.));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (fade(g.ice / 4.), g.till.clamp(0., 1.), g.sand)
@@ -445,6 +498,7 @@ impl Planet {
             till,
             sand,
             face: g.face,
+            above: g.above_m,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose * (1. - ice)).max(till)
@@ -465,16 +519,8 @@ impl Planet {
         let d = &self.spec;
         let wet = &self.moisture;
         let land = &self.land;
-        let continental = 0.50
-            + 0.46 * noise(land, n * 2.45 + Vec3::new(1.87, 3.1, -0.28))
-            + 0.16 * noise(land, n * 8.73 + Vec3::new(0.23, -4.7, 1.52));
-        let shelf = continental - d.sea_fraction;
-        let p = n * (d.radius_m / d.range_m);
-        let w = p + Vec3::new(
-            noise(wet, p * 0.84),
-            noise(land, p * 0.73),
-            noise(wet, p * 0.68 + Vec3::repeat(7.51)),
-        ) * 0.29;
+        let shelf = self.shelf(n);
+        let w = self.warp(n);
         let field = n * d.radius_m;
         let shelf_gain = fade(shelf / 0.19);
         let broken = noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4));
@@ -482,7 +528,7 @@ impl Planet {
             + 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
             + 0.26 * noise(land, field / 113.5))
         .clamp(0., 1.);
-        let base = 0.022 + 0.093 * shelf + 0.017 * noise(wet, w * 3.5);
+        let base = self.base(shelf, w);
         let climate = d.climate;
         let polar = n.z * n.z;
         let plain_k = climate.equator_k + (climate.pole_k - climate.equator_k) * polar;
@@ -499,6 +545,7 @@ impl Planet {
             mut sand,
             mut face,
             mut loose,
+            mut above,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -530,6 +577,7 @@ impl Planet {
                 sand *= blend;
                 face *= blend;
                 loose *= blend;
+                above = HIGH_M + (above - HIGH_M) * blend;
                 if distance == 0. {
                     site = Some(g.id);
                 }
@@ -551,7 +599,10 @@ impl Planet {
                 site = d.roads.as_ref().map(|r| r.id);
             }
         }
-        let moisture = (rain + 0.23 * bank + 0.23 * (stand - 0.5) - 0.21 * relief).clamp(0., 1.);
+        // Roots reach the water under a valley floor.
+        let seep = 0.12 * (1. - fade(above / 35.));
+        let moisture =
+            (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
         let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
             + 3.5 * noise(wet, n * 9.7)
             + 2.1 * broken)
@@ -593,6 +644,12 @@ impl Planet {
             stand,
             d.air.layers.is_empty(),
         );
+        let cover = if above < 0. {
+            // A river washes its bed clean.
+            cover.under(0., fade(above / -0.3))
+        } else {
+            cover
+        };
         let cover = if sand > 0. {
             cover.under_sand(sand)
         } else {
@@ -617,6 +674,7 @@ impl Planet {
             uplift,
             face,
             loose,
+            above_m: above,
             cover,
             site,
             biome,
@@ -655,6 +713,7 @@ mod tests {
             })
             .unwrap(),
             radius_m: 1e6,
+            plain: &|_| 0.,
         };
         // A long walk over new land fills a memo past its limit.
         let mut heavy = 0;
@@ -664,7 +723,7 @@ mod tests {
             let c = (1. - z * z).sqrt();
             let at = [c * q.cos(), c * q.sin(), z].map(|x| x * land.radius_m);
             let light = kept.lend(|memo| {
-                land.ground(memo, at, 1., FINE_M);
+                land.ground(memo, at, 0., 1., FINE_M);
                 memo.is_light()
             });
             heavy += usize::from(!light);
