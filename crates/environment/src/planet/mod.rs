@@ -693,18 +693,20 @@ impl Planet {
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
-        // walk, so what lies below it is filled.
+        // walk, so what lies below it is filled. Dunes wander over the clay and
+        // stand on it. They keep their height.
         let dry = arid * fade((shelf - 0.05) / 0.1);
-        let (mut height, mut slope, mut pan) = (height, slope, 0.);
+        let (mut height, mut slope, mut pan, mut filled) = (height, slope, 0., 0.);
         if dry > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own) + PAN_M;
-            let gap = full - height;
+            let gap = full - (height - g.piled);
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
-            height += dry * fill;
+            filled = dry * fill;
+            height += filled;
             // Clay lies in every small hollow. Samples far apart see the mean.
             let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
-            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
+            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
@@ -732,7 +734,10 @@ impl Planet {
             (
                 fade(g.ice / 4.),
                 g.till.clamp(0., 1.),
-                g.sand.max(strand.map_or(0., |s| s.sand)),
+                // Clay that lifts low land above the reach of the waves buries
+                // their sand.
+                g.sand
+                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5))),
             )
         } else {
             (0., 0., 0.)
