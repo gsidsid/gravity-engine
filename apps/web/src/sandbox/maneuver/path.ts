@@ -24,7 +24,7 @@ import {
   unit,
   zero,
 } from '../simulation/frames.ts'
-import { worldFor } from '../simulation/worlds.ts'
+import { validWorld, worldFor } from '../simulation/worlds.ts'
 import { type Waypoint, type Vertex, maxSpeed, validVector, sample, vertices } from './spline.ts'
 
 export type Path = { anchor: Anchor; points: Waypoint[] }
@@ -87,6 +87,7 @@ export function compile(t: Tick, path: Path): Course {
     !Number.isFinite(s.time_s) ||
     s.time_s > elapsed(t) + 0.001 ||
     s.time_s < 0 ||
+    !validWorld({ ...t.setup, place: anchor.place }) ||
     (anchor.kind !== 'surface' && points.at(-1)?.land)
   )
     throw RangeError('Invalid local reference')

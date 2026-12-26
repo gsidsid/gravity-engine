@@ -28,6 +28,7 @@ export function groundOf(world: WorldKey, d: Region, at?: Spot): LandData {
     theme: world.theme as LandData['theme'],
     seed: world.seed,
     port: world.port,
+    place: world.place,
     at,
     axis: d.east,
     south: d.south,

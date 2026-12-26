@@ -1,3 +1,4 @@
+import { groves } from './groves.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
@@ -205,7 +206,7 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
-  const noise = lattice(data.seed)
+  const { band, rim } = groves(data.seed, data.place)
   let head = 0
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -292,14 +293,8 @@ export function grid(data: LandData) {
       }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
-        const warp = 184 * noise(x / 289, z / 390)
-        const band =
-          0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-          0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-          0.144 * noise(x / 63, z / 92) +
-          0.139 * noise(z / 27, x / 46)
         const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
-        const preserve = smooth(clearance(data, x, z) / (54 + 135 * noise(x / 184, z / 143)))
+        const preserve = smooth(clearance(data, x, z) / rim(x, z))
         const woods = biomes
           ? clamp(
               0.186 * grass[4 * k] +
@@ -316,7 +311,7 @@ export function grid(data: LandData) {
           preserve *
           water *
           woods *
-          smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+          smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
       }
       climate[k * 4] = wet
       climate[k * 4 + 1] = rock

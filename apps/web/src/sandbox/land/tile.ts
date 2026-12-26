@@ -1,4 +1,5 @@
-import { clearance, clamp, lattice, smooth, type LandData } from './field.ts'
+import { groves } from './groves.ts'
+import { clearance, clamp, smooth, type LandData } from './field.ts'
 
 /** Quads along one side of a drawn tile, and metres between contact vertices. */
 export const quads = 64
@@ -37,21 +38,15 @@ export type TileData = {
 /** The share of a place under trees. Clearings follow slow noise, slope,
  * height and the survey, and keep off every graded site. */
 export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
-  const noise = lattice(data.seed)
+  const { band, rim } = groves(data.seed, data.place)
   const site = data as LandData
   return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
     const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
     if (!suitable || !woods) return 0
-    const warp = 184 * noise(x / 289, z / 390)
-    const band =
-      0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-      0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-      0.144 * noise(x / 63, z / 92) +
-      0.139 * noise(z / 27, x / 46)
     const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+    const share = suitable * water * woods * smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
     if (!share) return 0
-    return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))
+    return share * smooth(clearance(site, x, z) / rim(x, z))
   }
 }
 

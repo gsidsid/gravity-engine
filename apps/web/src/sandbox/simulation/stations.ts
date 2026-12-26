@@ -56,16 +56,22 @@ export function attitudeOn(place:Place|undefined,[x,y,z,w]:Quat):Quat{
  return times(times(b,a),[x,y,z,w])
 }
 
+const countOf=(row:number)=>Math.max(1,Math.round(4*rows*Math.cos(row*Math.PI/2/rows)))
+/** The station of a row that is some part of a turn around the planet. */
+function stationAt(row:number,turn:number):Place{
+ if(turn<=-.5)turn+=1
+ if(turn>.5)turn-=1
+ return [Math.round(row*90e6/rows)||0,Math.round(turn*360e6)||0]
+}
 /** The closest station of the grid. */
 export function nearestStation(direction:Triple):Place{
  const [x,y,z]=unit(direction)
- const row=Math.round(Math.asin(Math.max(-1,Math.min(1,z)))*2*rows/Math.PI),lat=row*90/rows
- const count=Math.max(1,Math.round(4*rows*Math.cos(lat*Math.PI/180)))
- let turn=Math.round(Math.atan2(y,x)*count/(2*Math.PI))/count
- if(turn<=-.5)turn+=1
- return [Math.round(lat*1e6)||0,Math.round(turn*360e6)||0]
+ const row=Math.round(Math.asin(Math.max(-1,Math.min(1,z)))*2*rows/Math.PI),count=countOf(row)
+ return stationAt(row,Math.round(Math.atan2(y,x)*count/(2*Math.PI))/count)
 }
 
+/** Whether two flights, or a flight and its ground, use the same chart. */
+export const sameChart=(a?:Place,b?:Place)=>a===b||!!a&&!!b&&a[0]===b[0]&&a[1]===b[1]
 type Seated={mission:string,seed?:number,place?:Place}
 /** The same flight on the chart that fits where the ship is now. The triangles
  * of two charts differ by a metre or so, so a ship close to the ground keeps
@@ -113,5 +119,48 @@ export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach
   if(name===String(place))return {owns:owners.size===1?()=>true:owns,to:(e:number,s:number)=>[e,s] as const,from:(e:number,s:number)=>[e,s] as const}
   const across=(a?:Place,b?:Place)=>(east:number,south:number)=>offsetOn(b,{position_m:directionOn(a,east,south),time_s:0})
   return {owns,to:across(owner,place),from:across(place,owner)}
+ })
+}
+/** Metres over which a slow pattern of one owner turns into the next one's. */
+const seam=1200
+const seats=new Map<string,ReturnType<typeof seatOf>>()
+const seatAt=(place?:Place)=>{
+ const name=String(place)
+ let seat=seats.get(name)
+ if(!seat){
+  if(seats.size>256)seats.clear()
+  seats.set(name,seat=seatOf(place))
+ }
+ return seat
+}
+/** The stations whose metres count at a place of a chart, with weights that add
+ * up to one and change slowly. For patterns that run on over a border, where
+ * `plots` would cut them off. */
+export function shares(place:Place|undefined,x:number,z:number):[weight:number,east:number,south:number][]{
+ const ease=(t:number)=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v)}
+ if(!place&&Math.hypot(x,z)<homestead-1000)return [[1,x,z]]
+ const seat=seatAt(place),p=unit(add(scale(seat.up,RADIUS),add(scale(seat.east,x),scale(seat.north,-z))))
+ const near:[Place|undefined,number][]=[]
+ const home=p[0]>0?ease((homestead-RADIUS*Math.hypot(p[1],p[2]))/1000):0
+ if(home>0)near.push([undefined,home])
+ if(home<1){
+  const middle=Math.round(Math.asin(Math.max(-1,Math.min(1,p[2])))*2*rows/Math.PI),found:[Place,number][]=[]
+  const turn=Math.atan2(p[1],p[0])/(2*Math.PI)
+  for(let row=Math.max(-rows,middle-1);row<=Math.min(rows,middle+1);row++){
+   const count=countOf(row),first=Math.floor(turn*count)
+   for(const k of new Set([first,first+1])){
+    const at=stationAt(row,k/count),{up}=seatAt(at)
+    found.push([at,RADIUS*Math.hypot(p[0]-up[0],p[1]-up[1],p[2]-up[2])])
+    if(count===1)break
+   }
+  }
+  const least=Math.min(...found.map(f=>f[1]))
+  const weights=found.map(([,d])=>ease(1-(d-least)/seam)),sum=weights.reduce((a,b)=>a+b)
+  found.forEach(([at],i)=>{if(weights[i]>0)near.push([at,(1-home)*weights[i]/sum])})
+ }
+ return near.map(([owner,weight])=>{
+  if(sameChart(owner,place))return [weight,x,z]
+  const {up,east,north}=seatAt(owner),height=dot(p,up)
+  return [weight,dot(p,east)*RADIUS/height,-dot(p,north)*RADIUS/height]
  })
 }
