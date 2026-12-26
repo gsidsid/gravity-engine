@@ -32,6 +32,7 @@ import { surveyCoast } from './coast'
 import { likeEarth, seas, type Sea } from './liquids'
 import type { Elevations } from '../simulation/relief'
 import { createSpindrift } from './spindrift'
+import type { Blast } from './wash'
 
 export type { OceanFrame } from './waves'
 
@@ -306,6 +307,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'seaState',
         'washOrigin',
         'washPhase',
+        'stir',
         'swells',
         rays ? 'gustOrigin' : 'drift',
         'airflow',
@@ -332,7 +334,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   mesh.material = water
   water.backFaceCulling = false
   const spray = createSpray(scene, root)
-  const spindrift = createSpindrift(scene, root, water)
+  const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
   const coast = bathymetry(scene, water)
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
@@ -364,6 +366,17 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       .setVector3('scatters', Vector3.FromArray(look.scatters))
       .setVector3('bed', Vector3.FromArray(look.bed))
   tint(sea)
+  // Exhaust that reaches the water, as the shared air field knows it.
+  function blasts(): Blast[] {
+    const { burning, density_kg_m3, thin } = airflowOf(scene)
+    if (thin) return []
+    return burning.flatMap(({ at, along, thrust_n }) => {
+      const height = (at[1] - root.position.y) / Math.max(0.01, -along[1])
+      if (along[1] > -0.17 || height > 150) return []
+      const push = Math.sqrt(thrust_n / density_kg_m3)
+      return [{ east: at[0] + along[0] * height, south: at[2] + along[2] * height, height: Math.max(2, height), push }]
+    })
+  }
   function update(state: OceanFrame) {
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
@@ -397,7 +410,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     if (contact) point.set(contactAt.x - offset[0], contactAt.y - offset[1])
     else point.setAll(0)
-    const wash = spindrift.update(state, packed)
+    const wash = spindrift.update(state, packed, rays ? blasts() : undefined)
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, height, clearance)

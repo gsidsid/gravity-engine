@@ -88,6 +88,7 @@ impl World {
         };
         let shape = Shape {
             strata_m: self.strata_m,
+            ridged: false,
             rivers: rivers.then(|| Rivers::of(nature).unwrap().unwrap()),
             ..Shape::of(nature).unwrap()
         };

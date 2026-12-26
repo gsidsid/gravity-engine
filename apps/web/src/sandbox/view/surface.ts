@@ -25,6 +25,7 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
+import {rehearse} from './rehearse'
 import {reveal} from './reveal'
 import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
@@ -156,7 +157,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function furnish(){
    if(!data||!land)return
    needsSeats=!world.port
-   conceal=reveal(scene,()=>standing&&(!needsSeats||seated===seat.heights.length),()=>close,build(data,land),()=>{
+   conceal=reveal(scene,()=>standing&&(!needsSeats||seated===seat.heights.length),()=>close,build(data,land),function*(){if(wings)yield* rehearse(wings)},()=>{
      land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }

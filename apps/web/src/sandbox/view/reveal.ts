@@ -11,11 +11,12 @@ const patience=30
 
 /** Add scenery to a view that is already on screen. While `veiled`, the loading
  * screen still covers it, and building may take as long as it needs. It is built out of
- * sight, a few pieces after each frame. When all of it can be drawn, `show` runs
+ * sight, a few pieces after each frame. Then `trial` does one piece in each frame.
+ * When all of it can be drawn, `show` runs
  * and the picture before it fades away on top. */
-export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,show:()=>void,fail:(e:unknown)=>void){
+export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,trial:()=>Slices<void>,show:()=>void,fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas()
- let still:HTMLCanvasElement|undefined,stopped=false,built=false,rested=performance.now()
+ let still:HTMLCanvasElement|undefined,stopped=false,built=false,trying:Slices<void>|undefined,rested=performance.now()
  let nextWarmup=0
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
@@ -34,6 +35,8 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:
      }
      // One that never comes must not hide the rest for good.
      if(!scene.isReady()&&performance.now()-rested<1000*patience)return
+     trying??=trial()
+     if(!trying.next().done)return
      scene.onAfterRenderObservable.remove(after)
      // A drawing buffer can only be read in the task that drew it.
      if(seen&&canvas.parentElement&&canvas.width){
@@ -52,5 +55,5 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:
      })
    }catch(e){scene.onAfterRenderObservable.remove(after);fail(e)}
  })
- return ()=>{stopped=true;scene.onAfterRenderObservable.remove(after);still?.remove()}
+ return ()=>{stopped=true;trying?.return();scene.onAfterRenderObservable.remove(after);still?.remove()}
 }
