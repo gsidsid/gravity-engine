@@ -1,5 +1,6 @@
 import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
+import { palette } from './palette.ts'
 
 const stoneOf = `
 attribute vec3 position,normal;
@@ -47,7 +48,7 @@ varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
-varying vec2 rest;
+varying vec4 rest;
 void main(){
   Stone s=read();
   vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
@@ -61,14 +62,14 @@ void main(){
   // The stone's own picture in the shared texture, if it has one.
   sheet=faced>.5?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
-  // Height over the ground in widths, and snow on the land around.
-  rest=vec2(dot(p-s.foot,s.up)/s.name.w,s.air.x);
+  // Height over the ground in widths, snow around, the width, water around.
+  rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
   seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
   illuminate(p,s.air.zw);
   gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
 }
 `,
-  fragmentSource: `${air}
+  fragmentSource: `${air}${palette}
 uniform sampler2D cover,grit;
 uniform highp sampler2D rock_tone,rock_form;
 flat varying vec4 sheet,turnOf;
@@ -82,7 +83,7 @@ varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
-varying vec2 rest;
+varying vec4 rest;
 void main(){
   float range=length(seenFrom);
   vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
@@ -101,6 +102,13 @@ void main(){
   relief=.55*fine.b+.45*coarse.b;
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
+
+  // Earth of the place: washed against the foot, dry dust on top and in pits.
+  float dry=sat(1.3-1.6*rest.w);
+  vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.9+.2*relief);
+  float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
+  float dust=.3*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.14*dry;
+  tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
