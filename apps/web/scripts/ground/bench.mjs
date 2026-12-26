@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { chromium } from 'playwright'
 const list = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
 const soft = process.argv[3] === 'soft'
-const browser = await chromium.launch(soft ? { executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : { channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
+const browser = await chromium.launch(soft ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } : { channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] })
 const page = await browser.newPage()
 const views = [['low', 1, [0, 1.7, 0], [9, 0, 6]], ['60m', 1, [0, 60, 0], [90, 0, 60]], ['stones', 0, [0, 1.7, 0], [9, 0, 6]], ['empty', 9, [0, 1.7, 0], [9, 0, 6]]]
 const out = await page.evaluate(({ list, views, W, H, rounds }) => {

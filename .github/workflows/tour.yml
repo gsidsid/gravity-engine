@@ -31,7 +31,8 @@ jobs:
       - name: Pieces of the ground shader
         run: |
           cd apps/web
+          set -o pipefail
           for round in 1 2; do
-            timeout 600 node scripts/ground/bench.mjs scripts/ground/variants.json | tee -a bench.log
+            node scripts/ground/bench.mjs scripts/ground/variants.json | tee -a bench.log
           done
           echo "::notice title=pieces::$(tr '\n' ';' < bench.log)"
