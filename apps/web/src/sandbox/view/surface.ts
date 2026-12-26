@@ -30,7 +30,7 @@ import type {Sounding} from '../simulation/relief'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
-import {summon} from './crew'
+import {spare,summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -518,7 +518,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
      current?.dispose();current=world?region(scene,camera,world,report):undefined
-   }
+   }else spare(worldFor(t.setup))
    return current
  }
  return {set,dispose(){current?.dispose();current=undefined}}
