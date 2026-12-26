@@ -3,7 +3,7 @@
 //! covers the whole sphere. Tiles of any fineness lie on the six faces of a cube
 //! around it, so a place always has the same tiles.
 use super::{Theme, WorldKey};
-use gravity_environment::planet::{Memo, Planet, Surface};
+use gravity_environment::planet::{Globe, Memo, Planet, Surface};
 use gravity_spatial::Vec3;
 use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
@@ -108,7 +108,7 @@ thread_local! {
 }
 
 fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let asked: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -171,7 +171,11 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
     // Stones that lie bare in a desert for ages get a dark coat, and hide most
     // of the soil between them.
-    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let arid = if key.globe {
+        1. - ease(m, 0.1, 0.4)
+    } else {
+        0.
+    };
     let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
     let rock = times(rock, coat);
     let stony = times(soil, mix([1.; 3], coat, 0.75));
@@ -180,8 +184,15 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // the darkest.
     let warm = ease(k, 284., 299.);
     let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
-    let lush = ease(m, 0.35, 0.75);
-    let grass = mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush);
+    let grass = if key.globe {
+        // Straw where water is short, as in land/sere.ts.
+        let lack = Globe::need(k) - m + 0.35 * (0.6 - s.soil.depth);
+        let sere = ease(lack, -0.08, 0.24) * ease(k, 279., 289.);
+        mix([0.06, 0.092, 0.027], [0.27, 0.185, 0.07], sere)
+    } else {
+        let lush = ease(m, 0.35, 0.75);
+        mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush)
+    };
     let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
     let reed = [0.045, 0.062, 0.026];
     let shrub = mix(soil, [0.07, 0.08, 0.03], 0.65);
@@ -295,13 +306,14 @@ pub(super) fn sky(
     if !(0. ..=1e12).contains(&seconds) {
         return Err("invalid weather time".into());
     }
-    let (_, planet) = planet(input)?;
+    let (key, planet) = planet(input)?;
+    let t = (seconds * 1e6) as i64 + key.start_us();
     let view = View::Whole { width };
     let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
+            let [cloud, heaped, ice] = planet.overcast(n, t)?;
             out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }
@@ -350,7 +362,7 @@ pub(super) fn chart(
         if wet {
             // The recipe keeps no height below its zero. The plain goes on.
             spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
-            spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
+            spot.ice = planet.sea_ice(n)[0];
         }
         Ok(spot)
     };

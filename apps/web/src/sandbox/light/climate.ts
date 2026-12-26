@@ -13,7 +13,10 @@ export type Air = {
   steady_m_s?: readonly number[]
 }
 /** The ground after the last hours of rain, thaw and drying. */
-export type Ground = { wet: number; water_mm: number; snow_m: number }
+export type Ground = { wet: number; water_mm: number; snow_m: number; pack?: Pack }
+/** Snow of the cold season: its depth high up, and the heights above the sea at
+ * which it begins and at which all of it lies. */
+export type Pack = { depth_m: number; from_m: number; full_m: number }
 /** Water, ice and snow on one part of a hull. */
 export type Coat = { ice_m: number; snow_m: number; wet: number }
 
@@ -35,7 +38,8 @@ export function falls(air: Air) {
 }
 
 /** `lasting`: snow that lies all year on this site, metres. `upper`: the parts of
- * the hull that face up. `height`: of the craft above the site, metres. */
+ * the hull that face up. `height`: of the craft above the site, metres. `sea`:
+ * height of the sea in the scene. */
 export function climate(
   into: Weather,
   time: number,
@@ -44,6 +48,7 @@ export function climate(
   ground?: Ground,
   upper: readonly Coat[] = [],
   height = 0,
+  sea = 0,
 ) {
   // The air is measured at the craft. Down at the site it is warmer.
   const lapse = 0.0065 * Math.min(11000, Math.max(0, height)),
@@ -60,6 +65,8 @@ export function climate(
     ? clamp(ground.wet * (0.75 + 0.25 * clamp(ground.water_mm / 2)))
     : 1 - Math.exp(-rain / 3)
   into.snowDepth = stepped(Math.max(lasting, ground?.snow_m ?? 0))
+  const pack = ground?.pack
+  into.pack = pack ? [stepped(pack.depth_m), pack.from_m + sea, pack.full_m + sea] : [0, 0, 1]
   // Damp air below freezing leaves needles on open metal. Rain melts them.
   into.hoar = clamp((272 - temperature) / 18) * ease(0.35, 0.7, air?.humidity ?? 0.8) * (1 - clamp(rain))
   into.shipSnow = mean(upper.map((c) => c.snow_m))

@@ -31,7 +31,7 @@ import {
   smoothShader,
   traceShader,
 } from './passes'
-import { calmWeather, roofShader, soakShader, type Weather } from './rain'
+import { calmWeather, deepest, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -227,7 +227,7 @@ export class Pipeline {
       })
     const eye = ['lens', 'clip', 'observer'],
       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-    const above = ['toSite', 'plan', 'fall'],
+    const above = ['toSite', 'plan', 'fall', 'pile'],
       sunny = ['sunAcross', 'sunUp', 'sunToward', 'sunBox']
     this.stages = {
       shroud: stage(
@@ -654,16 +654,20 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time, tide } = this.frame.weather
+    const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
-    effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    const most = deepest(this.frame.weather),
+      [high, from, full] = pack
+    effect.setFloat4('fall', wet, rain, most, time % 3600)
+    effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth, tide } = this.frame.weather
+    const { wet, tide } = this.frame.weather,
+      snowDepth = deepest(this.frame.weather)
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
