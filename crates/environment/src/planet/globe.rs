@@ -10,8 +10,8 @@
 //! What reaches a height uses only + - * /, square root and floor.
 use super::landform::{Grad, noise};
 use super::{
-    Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Shape, Shores,
-    Systems, VERSION, Volcanoes, fade,
+    Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Seasons, Shape,
+    Shores, Systems, VERSION, Volcanoes, fade,
 };
 use crate::column::Column;
 use serde::{Deserialize, Serialize};
@@ -175,23 +175,66 @@ impl Globe {
     pub(super) fn cold(self, seed: u32, radius_m: f64, field: V) -> f64 {
         let z = field[2] / radius_m;
         let p = z * z;
-        let own = wave(seed, 6, field, 0.42 * radius_m).v * 0.07
+        let own = wave(seed, 6, field, 0.42 * radius_m).v * 0.075
             + wave(seed, 7, field, 0.09 * radius_m).v * 0.03;
-        (0.14 * p + 0.86 * p * p * p + own * (1. - p)).clamp(0., 1.)
+        (0.12 * p + 0.88 * p * p * p * p.sqrt() + own * (1. - 0.4 * p)).clamp(0., 1.)
     }
 
-    /// Water that falls and stays, before the shape of the land moves it.
-    pub(super) fn moist(self, seed: u32, radius_m: f64, field: V, shelf: f64) -> f64 {
-        let s = (field[2] / radius_m).abs();
-        // Air rises and rains at the equator, sinks dry at the tropics, and
-        // rains again where it meets the cold.
-        let belt = 0.88 - 0.55 * fade(s / 0.42) + 0.4 * fade((s - 0.45) / 0.33)
-            - 0.4 * fade((s - 0.84) / 0.13);
-        let own = 0.46 * wave(seed, 8, field, 0.33 * radius_m).v
-            + 0.24 * wave(seed, 9, field, 0.075 * radius_m).v
-            + 0.13 * wave(seed, 10, field, 0.026 * radius_m).v
-            + 0.07 * wave(seed, 11, field, 0.009 * radius_m).v;
-        belt + own - 0.28 * fade((shelf - 0.05) / 0.3)
+    /// How far the land of a place lies above the edge of the continents.
+    /// Large plates first, then gulfs, bays and headlands.
+    pub(super) fn shelf(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        let mut length = 0.52 * radius_m;
+        let mut part = 0.4;
+        let mut sum = 0.;
+        for k in 0..8 {
+            sum += part * wave(seed, 30 + k, field, length).v;
+            length *= 0.47;
+            part *= if k == 0 { 0.62 } else { 0.56 };
+        }
+        sum
+    }
+
+    /// The sine of latitude that the winds of a place belong to. Land and sea
+    /// bend the belts, so none of them is a straight stripe.
+    pub(super) fn belt(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        field[2] / radius_m
+            + 0.17 * wave(seed, 8, field, 0.62 * radius_m).v
+            + 0.07 * wave(seed, 9, field, 0.21 * radius_m).v
+    }
+
+    /// Water that the air holds and drops over a year, where `rising` tells
+    /// how much of it rises. The wind brings it from the sea, `sea` in all
+    /// directions, and mountains on the way take it. `step` walks against the
+    /// wind.
+    pub(super) fn brought(
+        self,
+        rising: impl Fn(f64) -> f64,
+        sea: impl Fn(V) -> f64,
+        high: impl Fn(V) -> f64,
+        step: impl Fn(V) -> V,
+        sine: impl Fn(V) -> f64,
+        field: V,
+    ) -> f64 {
+        const STEPS: usize = 14;
+        let mut way = [field; STEPS];
+        for k in 1..STEPS {
+            way[k] = step(way[k - 1]);
+        }
+        let (mut held, mut before, mut lift) = (0.45, 0., 0.);
+        for at in way.iter().rev() {
+            let (wet, top) = (sea(*at), high(*at));
+            let up = (top - before).max(0.);
+            before = top;
+            // What woods breathe out rains again.
+            let lost = (1. - wet) * (0.11 - 0.075 * rising(sine(*at)));
+            held += wet * 0.42 * (1. - held);
+            lift = 0.4 * lift + up * held;
+            held *= (1. - lost) * (1. - 0.62 * up).max(0.2);
+        }
+        let rise = rising(sine(field));
+        // Warm wind from the sea rains on the coast even where air sinks.
+        let coast = held * held * held;
+        0.08 + rise * (0.52 + 0.52 * held) + 0.75 * (1. - rise) * coast + 0.35 * lift
     }
 
     /// Prevailing wind, east and north: trade winds, westerlies, polar easterlies.
@@ -210,9 +253,18 @@ impl Globe {
 
     /// How much sand a dry place could gather.
     pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 14, field, 0.07 * radius_m).v
-            + 0.4 * wave(seed, 15, field, 0.025 * radius_m).v;
-        fade((at + 1.4 * self.sand - 0.55) / 0.3)
+        let at = wave(seed, 14, field, 0.17 * radius_m).v
+            + 0.45 * wave(seed, 15, field, 0.055 * radius_m).v
+            + 0.14 * wave(seed, 26, field, 0.016 * radius_m).v;
+        fade((at + 1.4 * self.sand - 0.62) / 0.26)
+    }
+
+    /// Where dry land drains to, 0 to 1. Salt and clay end there.
+    pub(super) fn salty(self, seed: u32, radius_m: f64, field: V) -> f64 {
+        let at = wave(seed, 27, field, 0.085 * radius_m).v
+            + 0.4 * wave(seed, 28, field, 0.027 * radius_m).v
+            + 0.15 * wave(seed, 29, field, 0.009 * radius_m).v;
+        fade((at - 0.3) / 0.12)
     }
 
     /// How much young lava there is.
@@ -226,7 +278,7 @@ impl Globe {
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
         let at = wave(seed, 18, field, 0.08 * radius_m).v
             + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
-        fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
+        fade((at - 0.1) / 0.25) * (1. - fade((moist - 0.3) / 0.2))
     }
 
     /// How much iron the rock holds.
@@ -263,7 +315,14 @@ impl Globe {
     }
 
     /// Ground cover by climate. `stand` breaks woods and open land into groves.
-    pub(super) fn cover(k: f64, moist: f64, outcrop: f64, bank: f64, stand: f64) -> Cover {
+    /// From `far` away, 0 to 1, only their mean shows.
+    pub(super) fn cover(
+        k: f64,
+        moist: f64,
+        outcrop: f64,
+        bank: f64,
+        [stand, far]: [f64; 2],
+    ) -> Cover {
         let need = Self::need(k);
         let stone = fade((outcrop - 0.36) / 0.53);
         let snow = (1. - stone) * fade((276.5 - k) / 8.) * (0.08 + 0.92 * fade(moist / 0.42));
@@ -279,7 +338,7 @@ impl Globe {
         let fertile = lowland * grassy * growing;
         let forest = fertile
             * fade((k - 277.) / 5.)
-            * fade((moist + 0.3 * (stand - 0.5) - need + 0.05) / 0.16);
+            * fade((moist + 0.3 * (stand - 0.5) - need + 0.05 + 0.1 * far) / (0.16 + 0.2 * far));
         let dry = lowland - fertile;
         // Shrubs have the edge where summers are hot, and grass where they are not.
         let scrub = dry * fade((k - 284.) / 14.) * (0.35 + 0.5 * stand);
@@ -386,6 +445,9 @@ pub const SPIN_RAD_S: f64 = std::f64::consts::TAU / 28_800.;
 /// Mean level of its sea above the zero of heights.
 pub const SEA_M: f64 = 12.;
 
+/// The Earth's year at a fiftieth of its distance, about 156 days of this globe.
+pub const YEAR_S: f64 = 4_500_000.;
+
 /// A globe with the gravity, air and warmth of the Earth.
 pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
     let relief_m = 3900.;
@@ -393,7 +455,7 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
     let climate = Climate {
         seed: seed ^ 0x3f01_8f92,
         equator_k: 303.5,
-        pole_k: 236.,
+        pole_k: 244.,
         lapse_k_per_km: 6.3,
         humidity: 0.5,
         wind_east_m_s: 6.,
@@ -483,5 +545,9 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         medium: None,
         globe: Some(Globe::default()),
         places: vec![],
+        seasons: Some(Seasons {
+            year_s: YEAR_S,
+            ..Seasons::EARTH
+        }),
     })
 }

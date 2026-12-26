@@ -176,6 +176,8 @@ impl Made {
             weather,
             medium: None,
             globe: None,
+            places: vec![],
+            seasons: None,
         };
         if let Some(air) = air {
             // Dry worlds have no sea level. What the body gives holds at the
