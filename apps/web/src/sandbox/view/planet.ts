@@ -310,7 +310,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     },
   )
   maps.globe = globe
-  const moon = createMoon(scene, shader)
+  const moon = createMoon(scene, shader, () => globe.settled)
   scene.onDisposeObservable.addOnce(() => globe.dispose())
   let seed = 19331
   const pixels = Uint8Array.from({ length: 256 * 256 }, () => {

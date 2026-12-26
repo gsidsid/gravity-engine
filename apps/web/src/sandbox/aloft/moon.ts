@@ -46,8 +46,9 @@ function half(bits:number){
  return power?(bits&0x8000?-1:1)*2**(power-15)*(1+(bits&1023)/1024):0
 }
 
-/** Maps the Moon once, on a thread of its own that ends with it. */
-export function createMoon(scene:Scene,shader:ShaderMaterial){
+/** Maps the Moon once, on a thread of its own that ends with it.
+ * `free` tells that the planet has loaded, so the Moon takes no time from a first landing. */
+export function createMoon(scene:Scene,shader:ShaderMaterial,free:()=>boolean){
  const texture=(data:Uint8Array,wide:number)=>{
   const t=new RawTexture(data,wide,wide/2,Constants.TEXTUREFORMAT_RGBA,scene,wide>4,false,
    wide>4?Constants.TEXTURE_TRILINEAR_SAMPLINGMODE:Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
@@ -88,10 +89,12 @@ export function createMoon(scene:Scene,shader:ShaderMaterial){
  }
  scene.onDisposeObservable.addOnce(()=>{closed=true;worker?.terminate()})
  let asked=false
+ const patience=performance.now()+20_000
  /** `project` turns a direction of open space into east, up and south of the picture. */
  return (from:Triple,seconds:number,project:(v:Triple)=>Triple)=>{
   const seen=moonAt(seconds,from)
-  if(!asked){asked=true;survey()}
+  // A ship that never rests would keep the planet loading for ever.
+  if(!asked&&(free()||performance.now()>patience)){asked=true;survey()}
   place.set(...project(seen.way),seen.radius)
   const [e,n,o]=seen.axes.map(project)
   shader.setVector4('moon',place)
