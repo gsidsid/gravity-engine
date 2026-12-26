@@ -800,6 +800,8 @@ impl Planet {
             // The water sinks away towards drier land instead of thinning out.
             let sunk = 44. * (1. - plain * fade(spare / 0.1));
             let wet = marsh::flood(d.seed, field, height, full + 9. - sunk, spacing);
+            // Land that the marsh has raised is no longer a beach.
+            filled += (wet.height_m - height).max(0.);
             height = wet.height_m;
             slope *= wet.slope;
             pool = wet.pool_m;
