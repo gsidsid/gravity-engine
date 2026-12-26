@@ -1,3 +1,4 @@
+import { equipment } from '../avionics/vehicle.ts'
 import {align, body, clamp, mag, local, scale, add, mu, spin, surfaceVelocity, dot} from '../simulation/frames.ts'
 import {PODS,type Tick,type Request} from '../simulation/schema.ts'
 import {selectedStand} from './operations.ts'
@@ -12,8 +13,9 @@ export function finalApproach(t:Tick,dt:number):Extract<Request,{kind:'pilot'}>|
     a.crashed||a.failed||a.landed||t.hardware?.failed||t.craft.impact)return
   const {state,altitude_m}=t.craft
   const mass=state.fuel_kg+PODS[t.setup.pod].dry+a.thermal.coating_kg
-  const level=t.setup.vehicle==='kestrel'&&!!t.systems
-  const available=(level?260_000:200_000)*(t.hardware?.thrust_fraction??1)/mass
+  const level=!!equipment(t.setup.vehicle).airControl&&!!t.systems
+  const {liftN,mainN}=equipment(t.setup.vehicle).engines
+  const available=(level?liftN:mainN)*(t.hardware?.thrust_fraction??1)/mass
   const [x,z]=a.environment.offset_m
   const dx=stand.x-x,dz=stand.z-z
   const h=altitude_m-a.ground_m-(a.support_m??0)
