@@ -188,6 +188,8 @@ export function createTiles(
           normalized: true,
           useBytes: true,
           stride: 4,
+          // Or nobody frees it when the tile goes.
+          takeBufferOwnership: true,
         } as never),
         count,
       )
