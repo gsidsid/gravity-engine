@@ -123,7 +123,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
  // Glow around lamps costs too much time per frame to be on for everyone yet.
- if(lumen)lumen.haze.on=params.get('glow')==='on'
+ if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
@@ -441,6 +441,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
     const hour=frame.haze[0]?adaptation(frame.air):undefined
     frame.shown=hour?.shown??1
+    frame.kindled=hour?.kindled??1
     if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])
     const h=flight?sample.hardware:undefined
     const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)

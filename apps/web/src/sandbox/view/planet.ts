@@ -500,6 +500,9 @@ vec3 approach(vec3 d,float angle){
   vec3 disc=sunShare*(1.-wet);
   vec3 airlight=open;
   open=reveal(display(open)+sunlight*(.42*sunward+.66*exp(-angle*9.))*disc);
+  // Stars, once the sky is dark enough. Haze near the horizon and cloud hide them.
+  float night=1.-smoothstep(.0003,.02,skyShare);
+  if(night>0.&&wet<1.)open+=reveal(cosmos(d,max(.000001,length(dFdy(d)))))*(night*(1.-wet)*exp(-(.12+turbidity*1.24)/max(.03,e)))*pow(skyShare,.72*low);
   vec3 origin=vec3(-6371.*center.x,airborne,-6371.*center.z);
   // Thin feathered cloud sheet above the main deck.
   vec2 upper=origin.xz+d.xz*max(0.,9.4-airborne)/max(.049,e)-advection.xz*1.37;

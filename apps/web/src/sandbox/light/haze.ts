@@ -49,13 +49,17 @@ export function adaptation(air: Air) {
   const deck = Math.max(1 - Math.pow(air.cloud, 6), Math.min(1, beam) * 0.15) * (1 - 0.8 * air.precipitation)
   const shown = Math.max(0.02, Math.pow(sky, 0.28)) * (1 - 0.35 * air.precipitation)
   const real = daylight(air) / (115000 * Math.max(0.2, air.sunHeight))
+  const lamp = Math.min(24, Math.max(1, shown / Math.max(1e-6, real)))
   return {
     /** Factors for the direct sun, red, green and blue. */
     sun: sun.map((c) => c * open * deck) as [number, number, number],
     /** For surfaces and haze that were drawn for daylight. */
     shown,
     /** Scene light per cd/m². */
-    lamp: Math.min(24, Math.max(1, shown / Math.max(1e-6, real))) / 17900,
+    lamp: lamp / 17900,
+    /** For windows and lamp light drawn to be seen by day, where they are
+     * stronger than true. */
+    kindled: Math.pow(lamp, 0.6),
   }
 }
 
@@ -218,7 +222,9 @@ void main(){
   if(v.z>-clip.x*1.5)return;
   float share=length(e.axis),lobe=max(0.,-dot(e.axis,to/d))+.25*(1.-share);
   // Tangent of the angle that one drawn pixel covers.
-  float pixel=2.*lens.y/full.y,wide=max(e.radius/-v.z,.9*pixel);
+  float pixel=2.*lens.y/full.y;
+  // The burner of a marker lamp is smaller than its housing.
+  float wide=max((e.radius<.13?.35:1.)*e.radius/-v.z,.9*pixel);
   vec2 c=v.xy/-v.z/lens.xy-lens.zw;
   if(any(greaterThan(abs(c),vec2(1.05))))return;
   // Windows and panels wide enough to be seen as such are drawn by their own

@@ -78,6 +78,8 @@ export type LightFrame = {
   air: Air
   /** Brightness of things painted for daylight, 1 on a clear morning. */
   shown: number
+  /** Brightness of lit windows, panels and lamp light on surfaces, 1 by day. */
+  kindled: number
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
@@ -179,6 +181,7 @@ export class Pipeline {
       haze: [0, 0, 80, 0],
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
       shown: 1,
+      kindled: 1,
       flow: stillAir(),
       skin: [290, 290, 290, 290],
       char: 0,
@@ -222,7 +225,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -240,7 +243,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky'],
       ),
       resolve: stage(
@@ -778,6 +781,7 @@ export class Pipeline {
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
     effect.setFloat('sparing', flag(this.sparing && !this.reset))
+    effect.setFloat('kindled', frame.kindled)
     effect.setFloat('grounded', flag(this.grounded))
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
@@ -826,6 +830,7 @@ export class Pipeline {
     effect.setColor3('fogTint', this.scene.fogColor)
     effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
     effect.setFloat('shown', frame.shown)
+    effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)

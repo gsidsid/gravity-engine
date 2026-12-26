@@ -40,7 +40,7 @@ layout(location=2) out vec4 guide;` +
   reproject +
   String.raw`
 uniform sampler2D bouncePast,guidePast;
-uniform float sparing;
+uniform float sparing,kindled;
 uniform vec3 sunward,sunLight,ambientGain;
 uniform samplerCube sky;
 uniform float skyMips,sunSpread;
@@ -75,7 +75,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
     float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
-  return outgoing+m.glow;
+  return outgoing+m.glow*kindled;
 }
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
@@ -305,6 +305,7 @@ export const shadeShader =
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
+uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
 uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
 uniform float fogDensity,view;
@@ -409,7 +410,7 @@ void main(){
   float edge=mix(1.,.2,smoothstep(.35,.85,rough)*(1.-metal));
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
   // Hardly anything shines through what lies on a lamp or a window.
-  vec3 light=unpack(drawn.rgb)*(kind==4?.04:1.);
+  vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
   // The leaves of one spray share a normal here but point every way in truth:
   // a crown glitters a little and never flashes as one mirror.
   if(kind==3)D=.3183;
