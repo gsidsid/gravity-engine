@@ -584,6 +584,7 @@ impl Planet {
         kelvin - 2. - 17. * fade(cold / 0.5)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn soil(
         &self,
         field: Vec3,
