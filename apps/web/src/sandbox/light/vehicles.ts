@@ -41,8 +41,8 @@ void fleetWear(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 albedo,i
     float hue=max(albedo.r,max(albedo.g,albedo.b));
     float vivid=smoothstep(.35,.6,1.-min(albedo.r,min(albedo.g,albedo.b))/max(.004,hue));
     vec3 coat=b<.17?vec3(.46,.44,.38):b<.33?vec3(.33,.17,.025):b<.47?vec3(.045,.085,.12):b<.6?vec3(.21,.23,.23):b<.72?vec3(.075,.1,.06):b<.84?vec3(.24,.045,.022):vec3(.36,.12,.02);
-    albedo=mix(albedo,coat*clamp(g/.13,.45,1.6),vivid*step(.38,a)*.94);
-    albedo*=.8+.42*c;
+    albedo=mix(albedo,coat*clamp(g/.09,.6,1.5),vivid*step(.38,a)*.94);
+    albedo*=.92+.5*c;
     // Sun on the roof takes the colour and the gloss.
     float fade=(.2+.8*max(0.,n.y))*d*(.5+cloudy(st*.7));
     albedo=mix(albedo,vec3(dot(albedo,vec3(.3,.6,.1)))*1.15+.01,.35*fade);
