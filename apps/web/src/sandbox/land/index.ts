@@ -1,6 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
 import { routes, bins } from '../districts/routes'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -9,13 +10,25 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
-import { castShadows, grid, portSite, type LandData } from './field'
+import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
-import { stands } from './stands'
+import { locate } from './detail'
+import { createTiles } from './tiles'
+import { createBoulders } from './boulders'
+import type { RubbleData, RubbleKey } from './rubble'
+import type { Rocks } from './rockface'
+import type { Cut } from '../berths/foundations'
+import { footings } from './footings'
+import { cell, quads, type TileData, type TileKey } from './tile'
+import { lawned, stands } from './stands'
+import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
-import { relief, gradients } from './relief'
+import { maskExtent } from './groundcover'
+import { relief, skin } from './relief'
 import { bedSize, woodlandSoil } from './duff'
-import { vertexSource, fragmentSource } from './slopes'
+import * as groundSource from './ground'
+import { pipelineOf } from '../light/pipeline'
+import { ground } from '../light/ground'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -29,7 +42,16 @@ const colors = {
   marsh: [0.511, 0.607, 0.539],
 }
 
-export function createLand(scene: Scene, data: LandData) {
+/** With `ask`, the ground is drawn from fine tiles that follow the camera.
+ * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
+ * where a port has built below the ground. `loose` asks for loose rock. */
+export function createLand(
+  scene: Scene,
+  data: LandData,
+  ask?: (key: TileKey) => void,
+  loose?: (key: RubbleKey) => void,
+  dug?: Cut[],
+) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
   const surface = new Mesh('Geological surface', scene)
@@ -52,7 +74,8 @@ export function createLand(scene: Scene, data: LandData) {
     mesh.setVerticesData('uv', source.uv)
     mesh.setIndices(source.indices)
   }
-  bind(surface, geometry)
+  if (ask) surface.setEnabled(false)
+  else bind(surface, geometry)
   const n = data.axis.length
   const exp = RawTexture.CreateRGBATexture(
     geometry.illumination,
@@ -67,8 +90,9 @@ export function createLand(scene: Scene, data: LandData) {
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
   const size = 512
   const veins = relief(data.seed, size)
-  const gradientsMap = RawTexture.CreateRGBATexture(
-    gradients(veins, size),
+  const rays = !!pipelineOf(scene)
+  const skinMap = RawTexture.CreateRGBATexture(
+    skin(veins, size),
     size,
     size,
     scene,
@@ -76,9 +100,9 @@ export function createLand(scene: Scene, data: LandData) {
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
-  gradientsMap.name = 'Basin • mineral slopes'
-  gradientsMap.wrapU = gradientsMap.wrapV = Texture.WRAP_ADDRESSMODE
-  gradientsMap.anisotropicFilteringLevel = 4
+  skinMap.name = 'Basin • mineral skin'
+  skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
+  skinMap.anisotropicFilteringLevel = 4
   const tile = RawTexture.CreateRGBATexture(
     veins,
     size,
@@ -126,7 +150,7 @@ export function createLand(scene: Scene, data: LandData) {
   }
   let guide: RawTexture | undefined
   if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
-    const { pixels, rows } = routes(data, site).packing()
+    const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
       bins,
@@ -160,19 +184,29 @@ export function createLand(scene: Scene, data: LandData) {
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
   const duff = forestFloor ? substrate() : undefined
-  const growth = stands(root, data, geometry.climate, tile, common)
+  const ledger = ask ? footings(scene) : undefined
+  /** Plants and stones, once the page has time for them. */
+  let growth: Built<typeof stands> | undefined
+  let hidden: AbstractMesh[] = []
+  // Ground without plants has no shade of theirs.
+  const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
+  const nowhere = new Vector4(0, 0, maskExtent, 0)
+  let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
-  function geology(name: string) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
+  const charted = lawned(scene, data.theme)
+  function geology(name: string, tiled = false) {
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', ...(charted ? ['chartAt'] : [])]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource },
+      rays ? ground(groundSource) : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
       {
         ...common,
         defines: [
           ...defines,
+          ...(tiled ? ['#define TILED'] : []),
+          ...(charted ? ['#define CHARTED'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -180,10 +214,10 @@ export function createLand(scene: Scene, data: LandData) {
         uniforms,
         samplers: [
           ...common.samplers,
-          'relief',
+          'skin',
+          ...(charted ? ['chart'] : []),
           'cover',
           'shadows',
-          'reliefNormal',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -198,11 +232,13 @@ export function createLand(scene: Scene, data: LandData) {
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
-    slopes.setTexture('relief', tile).setTexture('cover', growth.cover).setFloat('extent', coverExtent)
-    slopes.setTexture('shadows', growth.shadows).setTexture('reliefNormal', gradientsMap)
+    slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
+    slopes.setTexture('shadows', open).setVector4('focus', nowhere)
+    // No cover is charted until the plants are there.
+    if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
-  const slopes = geology('Mountain ecology')
+  const slopes = geology('Mountain ecology', !!ask)
   const contact = geology('Contact ecology')
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
@@ -211,16 +247,43 @@ export function createLand(scene: Scene, data: LandData) {
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
+  const coordinate = (v: number) => {
+    const i = locate(data.axis, v)
+    return (i + clamp((v - data.axis[i]) / (data.axis[i + 1] - data.axis[i])) + 0.5) / n
+  }
+  const tiles =
+    ask &&
+    createTiles(
+      scene,
+      root,
+      slopes,
+      (position) => {
+        const uv = new Float32Array((position.length / 3) * 2)
+        for (let k = 0; 3 * k < position.length; k++) {
+          uv[2 * k] = coordinate(position[3 * k])
+          uv[2 * k + 1] = coordinate(position[3 * k + 2])
+        }
+        return uv
+      },
+      ask,
+      dug,
+      ledger,
+    )
+  const boulders =
+    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
+  for (const material of boulders?.materials ?? [])
+    material.setTexture('cover', open).setTexture('grit', skinMap).setFloat('extent', coverExtent)
   function setDetail(input?: LandDetail) {
     if (!input) {
-      growth.place()
+      fine = undefined
+      growth?.place()
       patch.setEnabled(false)
       slopes.setVector4('aperture', aperture.setAll(0))
       return
     }
-    const high = refine(data, geometry, input)
+    const high = (fine = refine(data, geometry, input, tiles?.height))
     bind(patch, high)
-    growth.place(high)
+    growth?.place(high)
     const { east, south } = input
     const end = east.length - 1
     // Retain only a narrow overlap at the shared, undisplaced edge.
@@ -236,24 +299,58 @@ export function createLand(scene: Scene, data: LandData) {
     air = new Vector3(),
     wind = new Vector4(),
     direction = new Vector2()
-  const materials = [slopes, contact, ...growth.materials]
-  for (const material of materials) {
+  const materials: ShaderMaterial[] = []
+  function light(material: ShaderMaterial) {
+    materials.push(material)
     material.setTexture('exposure', exp).setVector3('mist', sky)
     if (volume) material.setTexture('bank', volume)
+    if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
+  }
+  light(slopes)
+  light(contact)
+  boulders?.materials.forEach(light)
+  /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
+  function* plant(seat: LandData['seat']) {
+    data.seat = seat
+    const before = new Set(root.getChildMeshes())
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
+    hidden = root.getChildMeshes().filter((m) => !before.has(m))
+    growth = grown
+    if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
+    tiles?.settled(grown.settle)
+    growth.materials.forEach(light)
+    growth.place(fine)
     if (growth.fastLight)
-      material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
+      for (const material of growth.materials)
+        material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
+    if (last.lengthSquared()) yield* growth.shading(last.x, last.y, last.z)
+  }
+  /** Show them, with the shade they cast on the ground. */
+  function unveil() {
+    if (!growth) return
+    for (const mesh of hidden) mesh.isVisible = true
+    hidden = []
+    for (const material of [slopes, contact]) {
+      material.setTexture('shadows', growth.shadows)
+      material.setVector4('focus', growth.focus)
+      if (growth.turf) material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
+    }
+    for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
+      material.setTexture('cover', growth.cover)
+      if (growth.fastLight)
+        material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
+    }
   }
   const last = new Vector3()
+  if (import.meta.env.DEV) Object.assign(globalThis, { __tiles: () => tiles?.stats })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
       exp.update(geometry.illumination)
-      growth.shade(sun.x, sun.y, sun.z)
+      growth?.shade(sun.x, sun.y, sun.z)
       last.copyFrom(sun)
     }
-    growth.update()
-    slopes.setVector4('focus', growth.focus)
-    contact.setVector4('focus', growth.focus)
+    growth?.update()
     const [east, , south] = weather.wind_m_s
     wind.set(
       weather.transport_m?.[0] ?? east * weather.seconds,
@@ -273,9 +370,35 @@ export function createLand(scene: Scene, data: LandData) {
   }
   return {
     root,
+    data,
     update,
     setDetail,
+    plant,
+    unveil,
+    /** Choose tiles for a camera in site metres. `pixel` is the angle of one. */
+    follow(eye: Vector3, pixel = 0.001) {
+      tiles?.update(eye)
+      boulders?.update(eye, pixel)
+    },
+    receive(key: TileKey, tile: TileData) {
+      const height = tiles?.receive(key, tile)
+      const size = quads * cell
+      if (height) growth?.settle(key.x * size, key.z * size, size, height)
+    },
+    receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
+    receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    get rubbleDone() {
+      return boulders?.complete
+    },
+    get rubble() {
+      return boulders?.stats
+    },
+    get tiles() {
+      return tiles?.stats
+    },
     dispose() {
+      tiles?.dispose()
+      boulders?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()
@@ -283,8 +406,10 @@ export function createLand(scene: Scene, data: LandData) {
       tile.dispose()
       duff?.litter.dispose()
       duff?.loam.dispose()
-      gradientsMap.dispose()
-      growth.dispose()
+      skinMap.dispose()
+      growth?.dispose()
+      ledger?.texture.dispose()
+      open.dispose()
     },
   }
 }

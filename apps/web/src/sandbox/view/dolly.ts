@@ -20,9 +20,11 @@ function frame(q:Q){
 export const mapLens=():Lens=>({alpha:1.025,beta:.59,radius:5*RADIUS,roll:0,fov:.69})
 
 // One reversible optical path. Use metres in the local chart for both lenses
-// and only change units at the GPU boundary. Map orientation is inertial, so
+// and only change units at the GPU boundary. `ground` is the height of the land
+// at an offset east and south of the ship, from the same origin as the lens. Map orientation is inertial, so
 // a new flight sample or a change in time acceleration cannot turn the globe.
-export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,levelHorizon=false) {
+export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,
+ levelHorizon=false, ground?:(x:number,z:number)=>number) {
  const panel=1-smooth(.025,1,level)
  const seat=1-smooth(1.04,1.38,level)
  const reveal=smooth(1.225,1.405,level)
@@ -51,11 +53,6 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  const near=outward({...track,beta:lerp(track.beta,Math.min(track.beta,.925),lift)})
  near.y=Math.max(near.y,clamp((1-clearance)/track.radius,-.999,.96))
  near.normalize()
- const away=orientation(near,V.Up(),levelHorizon?0:track.roll)
- const outer=outward(globe)
- const eciBack:Triple=[outer.z,outer.x,outer.y]
- const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
- const fov=lerp(depth,globe.fov,smooth(3,3.75,level))
  // Zooming on the globe stays in its inertial frame. Even at closest
  // approach the eye remains outside the earth. A separate optical span
  // covers the entire hull, service platform and surrounding landscape.
@@ -68,6 +65,25 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    level<=lenses.nearOrbit?logLerp(far,closest,(level-3)/(lenses.nearOrbit-3)):
    level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
    mapRange*Math.exp(4.1*(level-4))
+ // The land can rise behind the ship. Swing the lens up over it, so that the
+ // ship stays in the middle.
+ const above=(d:V)=>{
+   const h=ground?.(d.x*range,d.z*range)??NaN
+   return Number.isFinite(h)?d.y*range-h-1.5:0
+ }
+ if(level>1.2&&level<=3&&above(near)<0){
+   const turn=Math.atan2(near.z,near.x),low=Math.asin(near.y),top=1.44
+   const at=(e:number)=>new V(Math.cos(turn)*Math.cos(e),Math.sin(e),Math.sin(turn)*Math.cos(e))
+   let a=low,b=low
+   while(b<top&&above(at(b))<0){a=b;b=Math.min(top,b+.06)}
+   for(let k=0;k<8;k++){const m=(a+b)/2;if(above(at(m))<0)a=m;else b=m}
+   near.copyFrom(at(b))
+ }
+ const away=orientation(near,V.Up(),levelHorizon?0:track.roll)
+ const outer=outward(globe)
+ const eciBack:Triple=[outer.z,outer.x,outer.y]
+ const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
+ const fov=lerp(depth,globe.fov,smooth(3,3.75,level))
  const towardEarth=smooth(closest*.072,closest*.992,range)
  const rotation=Q.Slerp(Q.Slerp(inner,away,path),scope,smooth(3.015,lenses.nearOrbit,level))
  const axes=frame(rotation)
@@ -81,6 +97,10 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  if(level>1.2&&eye.y < 1-floor&&range<2.2*RADIUS){
    const limit=Math.sqrt(Math.max(0,(RADIUS+Math.max(0,alt-floor)+1)**2-eye.x*eye.x-eye.z*eye.z))
    if(limit>0)eye.y=Math.max(eye.y,limit-radial)
+ }
+ if(level>1.2&&level<=3){
+   const h=ground?.(eye.x,eye.z)??NaN
+   if(eye.y<h+1)eye.y=h+1
  }
  const factor=Math.min(1,14500/range)
  const position=eye.scale(factor)

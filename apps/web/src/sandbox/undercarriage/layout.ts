@@ -29,6 +29,9 @@ export const pin = {
   tie: 0.322,
   lead: 0.147,
 }
+// Three pairs share the load at each pivot. With the arm folded the
+// top of a tire must stay below the hydraulic barrels at y = pin.y.
+export const wheels = { radius: 0.15, pitch: 0.492, track: 0.247 } as const
 export const shutter = { y: -2.596, hinge: 0.532, span: 0.525, half: 0.033 }
 const drop = landingGeometry.deployed + pin.y - pin.toe
 export const armLength = Math.hypot(drop, pin.x)

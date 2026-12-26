@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Weather and wings.** Worlds have rain, snow, thunder, dust storms and gales by biome, with gusts and wet ground. A world without air has none. Ships can have wings and control surfaces that lift, steer and stall. Their skin heats up, ices over, gets wet and dries. See [Planets](docs/planets.md) and [Surface flight](docs/surface.md).
+- **Roads in the ground.** The generator plans the roads of a port and cuts and banks them into the land, so ships, trucks and pictures use the same ground. A planet definition can have its own `roads`.
 - **Fights with a clock of their own.** When touching ships would take more time than a tick has, the server gives them a slower clock by itself. Everybody else goes on at full speed, and the ships come back when the fight is over. `--one-clock` turns this off, and worlds with `--damage` don't do it yet. See [Regions](docs/design/regions.md).
 - **Any air, any rain.** A planet can state its gas and the substance that rains and freezes, such as methane on Titan. See [Planets](docs/planets.md).
 - **Damage by degrees.** A physical world started with `--damage` wears ships down part by part. Hits and heat harm the parts they reach, an engine weakens before it fails, and everyone who can see the ship receives its damage. `apps/web/src/fleet` draws it, for ships of any shape. Older worlds keep their rules and can be upgraded. See [Damage by degrees](docs/ship-damage.md).

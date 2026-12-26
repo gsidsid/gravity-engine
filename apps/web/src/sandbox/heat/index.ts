@@ -1,3 +1,5 @@
+import { pipelineOf } from '../light/pipeline'
+import { webOf } from '../light/web'
 import { registerReveal, visibility } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -29,6 +31,26 @@ export function createHeat(scene: Scene, root: TransformNode) {
   const coating = finish(scene)
   registerReveal(root, coating.material)
   const hardware = entryShield().upload('Kestrel • ablative shield', root, scene, coating.material)
+  // Rays meet the shield as charred solid where it stands this frame.
+  const pose = new Float32Array(16)
+  const drop = webOf(scene)?.follow(
+    hardware,
+    pose,
+    () => (hardware.isEnabled() ? 1 : 0),
+    (_triangle, _index, out) => {
+      out.r = out.g = out.b = 0.2
+      out.rough = 0.9
+      out.metal = 0
+    },
+  )
+  const place =
+    drop &&
+    scene.onBeforeRenderObservable.add(() => {
+      const site = pipelineOf(scene)?.frame.site
+      const world = hardware.computeWorldMatrix(true)
+      const local = site?.isEnabled() ? world.multiply(Matrix.Invert(site.computeWorldMatrix(true))) : world
+      local.copyToArray(pose)
+    })
   const stream = new TransformNode('Kestrel • entry wind frame', scene)
   // The vessel's exterior is culled at the pilot eyepoint. Keep the
   // existing shock geometry alive there, with the same motion and phase.
@@ -55,6 +77,8 @@ export function createHeat(scene: Scene, root: TransformNode) {
     failed: boolean,
     velocity: Vector3,
     cockpit = 0,
+    /** False when the light pipeline draws the hot air itself. */
+    air = true,
   ) {
     const power = fraction(heat),
       remaining = fraction(shield)
@@ -81,13 +105,15 @@ export function createHeat(scene: Scene, root: TransformNode) {
     }
     const visible = visibility(root)
     const coverage = cockpit > 0 ? 1 : visible
-    plasma.update(phase, power * coverage, failed && coverage > 0, cockpit > 0)
+    plasma.update(phase, air ? power * coverage : 0, failed && coverage > 0, cockpit > 0)
     fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)
   return {
     update,
     dispose() {
+      drop?.()
+      if (place) scene.onBeforeRenderObservable.remove(place)
       hardware.dispose()
       mount.dispose()
       fragments.dispose()

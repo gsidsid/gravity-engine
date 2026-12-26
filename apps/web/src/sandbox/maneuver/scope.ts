@@ -16,6 +16,7 @@ import { worldFor } from '../simulation/worlds'
 import { apronDatum, selectedStand, stands } from '../berths/operations'
 import { compile, destination } from './path'
 import { shipAxes } from './attitude'
+import { trajectory } from './spline'
 import { trace, windows } from './trace'
 
 type Pointer = { id: number; x: number; y: number; pan: boolean }
@@ -88,7 +89,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const floor = t.air?.ground_m ?? 0
     const target =
       track?.target ?? (kind === 'station' ? zero : kind === 'surface' ? destination(t) : undefined)
-    const bounds = [ship, ...(course?.nodes ?? coast).map((k) => k.p)]
+    const bounds = [ship, ...(course ? trajectory(course.nodes) : coast).map((k) => k.p)]
     if (!course && track?.node) bounds.push(track.node)
     if (!course && track?.planned.length) bounds.push(track.planned.at(-1)!.p)
     if (
@@ -272,7 +273,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
           c.restore()
         }
       }
-      const planned = trace(course.nodes, project, now)
+      const planned = trace(trajectory(course.nodes), project, now)
       route(planned, '#001217bf', 4)
       route(planned, risky ? '#b6dcea' : '#89fadd', 1.65, risky ? [6, 5] : [])
     }

@@ -1,3 +1,6 @@
+import { roadside } from '../headhouses/roadside'
+import { pavement } from './connections'
+import { headhouses } from '../headhouses/index'
 import { approachHardware } from '../approachLights/projector'
 import { groundServices } from '../servicing/index'
 import { flightTerrace } from '../frontage/index'
@@ -11,6 +14,8 @@ import { portTheme, type PortTheme } from './reserve'
 /** Only mount hardware once its collision survey is present. A stale
  * browser cache should never show an invisible landing target as safe. */
 export function planArrivals(yard:Yard,theme:PortTheme,seed:number){
+  headhouses(yard,theme)
+  roadside(yard,pavement({theme}))
   heavyLaunch(yard,theme,seed)
   if(theme==='alpine')flightTerrace(yard,seed)
   apronsAndPads(yard,theme)

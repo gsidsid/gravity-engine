@@ -1,0 +1,304 @@
+import { child, clamp, fractal, mix, root, type Key } from './exact.ts'
+import { natives } from './natives.ts'
+import * as litter from './litter.ts'
+import * as sward from './sward.ts'
+
+// Ground cover for the graphics card, one square plot at a time. A plot is a
+// list of blades, which the vertex shader bends, and a mesh of what does not
+// bend: fallen leaves, twigs, clods, low herbs. A chart holds the colour of the same
+// ground from further off. All of it follows from seed and place.
+
+/** Side of a plot, and how finely the caller samples what it is like there. */
+export const span = 4
+export const steps = 4
+/** height, moist, light, soil, stone, shed, worn, frozen, kelvin, sand, clay,
+ * and the colour of the bare ground. */
+export const channels = 14
+
+/** Blades there are, blades that are drawn, and how far they reach. The
+ * shader holds the same rule, so a plot can be drawn at any distance beyond
+ * the one it was sown for. */
+export const thinning = { most: 0.26, from: 2.7, reach: 32 }
+export const shareAt = (d: number) =>
+  thinning.most * Math.min(1, Math.pow(thinning.from / Math.max(d, 1e-3), 2))
+/** Nearest distance a level serves, and its steps along a blade. */
+export const levels = [
+  { from: 0, rows: 3 },
+  { from: 4, rows: 3 },
+  { from: 7, rows: 2 },
+  { from: 11, rows: 1 },
+  { from: 17, rows: 1 },
+  { from: 24, rows: 1 },
+] as const
+/** What lies on the ground is built once for a plot and drawn this near. Then
+ * the smallest length that its leaves, wood, clods and herbs show. */
+export const litterReach = 7
+const smallest = { leaves: 0.018, wood: 0.03, clods: 0.03, herbs: 0.045 }
+
+export type Order = {
+  id: number
+  world: number
+  i: number
+  j: number
+  level: number
+  /** (steps + 1)² samples of `channels` numbers. */
+  ground: Float32Array
+}
+/** What does not bend on a plot: vertices of `vertexBytes` and triangles. */
+export type Strewn = { id: number; mesh: ArrayBuffer; indices: Uint16Array | Uint32Array }
+export type Plot = {
+  id: number
+  level: number
+  /** Records of `bladeBytes`, lowest rank first, and how many have a rank
+   * below k / 32 of the share this level was sown for. */
+  blades: ArrayBuffer
+  count: number
+  ranks: Uint32Array
+}
+export const bladeBytes = 16
+export const vertexBytes = 16
+
+/** Ranges of what a blade record holds in a byte or half of one. */
+export const ranges = {
+  lean: [-0.6, 2.4],
+  bend: [-0.6, 3.4],
+  twist: [-3.2, 3.2],
+  drop: [0, 2.2],
+} as const
+export const longest = 1.4,
+  widest = 0.03
+
+const cache = new Map<number, { key: Key; turf: sward.Turf; from: litter.Shedder[] }>()
+function flora(world: number) {
+  let f = cache.get(world)
+  if (!f) {
+    const key = child(root(world), 72)
+    const share = [0.12, 0.08, 0.2, 0.6]
+    f = {
+      key,
+      turf: sward.turf(key),
+      from: natives.slice(0, 4).map((s, i) => ({ genome: s.genome, key: s.key, share: share[i] })),
+    }
+    cache.set(world, f)
+  }
+  return f
+}
+
+/** Ground between the samples of an order. */
+export function field(key: Key, ground: Float32Array, x0: number, z0: number, side: number, n: number) {
+  const v = new Float64Array(channels)
+  const read = (x: number, z: number, many = channels) => {
+    const u = clamp((x - x0) / side) * n,
+      w = clamp((z - z0) / side) * n
+    const i = Math.min(n - 1, Math.floor(u)),
+      j = Math.min(n - 1, Math.floor(w))
+    const a = u - i,
+      b = w - j
+    const p = (j * (n + 1) + i) * channels,
+      q = p + (n + 1) * channels
+    for (let c = 0; c < many; c++)
+      v[c] =
+        (ground[p + c] * (1 - a) + ground[p + channels + c] * a) * (1 - b) +
+        (ground[q + c] * (1 - a) + ground[q + channels + c] * a) * b
+    return v
+  }
+  const cell = side / n
+  const edge = child(key, 73)
+  const land: sward.Land = (x, z) => {
+    const east = read(x + cell / 2, z, 1)[0] - read(x - cell / 2, z, 1)[0],
+      south = read(x, z + cell / 2, 1)[0] - read(x, z - cell / 2, 1)[0]
+    read(x, z)
+    const sx = east / cell,
+      sz = south / cell
+    return {
+      height: v[0],
+      slope: Math.sqrt(sx * sx + sz * sz),
+      sx,
+      sz,
+      moist: v[1],
+      light: v[2],
+      soil: v[3],
+      stone: v[4],
+      // Litter ends in tongues and islands, not along the smooth survey.
+      shed:
+        v[5] > 0
+          ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
+          : 0,
+      worn: v[6],
+      frozen: v[7],
+      kelvin: v[8],
+      sand: v[9],
+      clay: v[10],
+      pool: 0,
+      fresh: 0.35 * v[6],
+      tone: [v[11], v[12], v[13]],
+    }
+  }
+  return { land }
+}
+
+const byte = (v: number) => Math.round(clamp(v) * 255)
+const within = (v: number, [low, high]: readonly [number, number]) => byte((v - low) / (high - low))
+const ink = (v: number) => byte(Math.sqrt(clamp(v)))
+const flat = () => 0
+const word = (v: number) => Math.round(clamp(v) * 65535)
+// Feet stand up to a stride outside the plot, so places are kept with a margin.
+const place = (v: number) => word((v + 0.5) / (span + 1))
+
+export function sow(o: Order): Plot {
+  const { key, turf } = flora(o.world)
+  const x0 = o.i * span,
+    z0 = o.j * span
+  const { land } = field(key, o.ground, x0, z0, span, steps)
+  const share = shareAt(levels[o.level].from)
+  const n = Math.round(span / sward.tuft)
+  const list = [
+    ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
+      share,
+      cell: o.level < 2 ? 0.125 : 0.25,
+      // Most dead blades lie hidden. The chart has their colour.
+      thatch: 0.2,
+    }),
+  ].sort((a, b) => a.rank - b.rank)
+  const blades = new ArrayBuffer(list.length * bladeBytes)
+  const u16 = new Uint16Array(blades),
+    u8 = new Uint8Array(blades)
+  const ranks = new Uint32Array(33)
+  const half = (v: number) => Math.round(clamp(v) * 15)
+  list.forEach((b, i) => {
+    const q = i * bladeBytes
+    u16[q / 2] = place(b.x - x0)
+    u16[q / 2 + 1] = place(b.z - z0)
+    u8[q + 4] = ink(b.length / longest)
+    u8[q + 5] = ink(b.width / widest)
+    const way = b.way / 6.283185307179586
+    u8[q + 6] = Math.floor((way - Math.floor(way)) * 256)
+    u8[q + 7] = within(b.lean, ranges.lean)
+    u8[q + 8] = within(b.bend, ranges.bend)
+    u8[q + 9] = within(b.twist, ranges.twist)
+    u8[q + 10] = half(b.snap) * 16 + half(b.drop / ranges.drop[1])
+    // A dead blade needs one colour. A living one dries to straw.
+    const dead = b.age >= 1
+    u8[q + 11] = (b.kind === 1 ? 128 : 0) + Math.round(b.own * 127)
+    u8[q + 12] = byte(b.rank / share)
+    u8[q + 13] = dead ? 255 : Math.min(254, byte(b.age))
+    const c = dead ? b.old : b.fresh
+    const five = (v: number, top: number) => Math.round(Math.sqrt(clamp(v)) * top)
+    u16[q / 2 + 7] = five(c[0], 31) * 2048 + five(c[1], 63) * 32 + five(c[2], 31)
+    ranks[Math.min(32, Math.floor((b.rank / share) * 32) + 1)]++
+  })
+  for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
+  return { id: o.id, level: o.level, blades, count: list.length, ranks }
+}
+
+/** Fallen leaves, twigs, clods and low herbs of a plot. */
+export function strew(o: Omit<Order, 'level'>): Strewn {
+  const { key, turf, from } = flora(o.world)
+  const x0 = o.i * span,
+    z0 = o.j * span
+  const { land } = field(key, o.ground, x0, z0, span, steps)
+  const grid = (side: number) => {
+    const m = Math.round(span / side)
+    return [o.i * m, o.j * m, (o.i + 1) * m, (o.j + 1) * m] as const
+  }
+  const parts: {
+    positions: number[]
+    normals: number[]
+    indices: number[]
+    tones: number[]
+    kinds: number[]
+  }[] = [
+    litter.clods(key, land, flat, ...grid(litter.clump), () => smallest.clods),
+    sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
+  ]
+  if (o.ground.some((v, k) => k % channels === 5 && v > 0.02)) {
+    const { sheet, bed } = litter.leaves(
+      key,
+      land,
+      from,
+      flat,
+      x0,
+      z0,
+      span,
+      () => smallest.leaves,
+      0.016,
+    )
+    const low = (x: number, z: number) => litter.rests(bed, x, z)
+    parts.push(
+      sheet,
+      litter.twigs(key, land, from, low, ...grid(litter.snag), () => smallest.wood),
+    )
+  }
+  let v = 0,
+    t = 0
+  for (const p of parts) {
+    v += p.positions.length / 3
+    t += p.indices.length
+  }
+  const mesh = new ArrayBuffer(v * vertexBytes),
+    indices = v < 65536 ? new Uint16Array(t) : new Uint32Array(t)
+  const u16 = new Uint16Array(mesh),
+    i8 = new Int8Array(mesh),
+    u8 = new Uint8Array(mesh)
+  v = t = 0
+  for (const p of parts) {
+    for (const i of p.indices) indices[t++] = v + i
+    for (let i = 0; i < p.positions.length; i += 3, v++) {
+      const q = v * vertexBytes
+      u16[q / 2] = place(p.positions[i] - x0)
+      u16[q / 2 + 1] = place(p.positions[i + 2] - z0)
+      u16[q / 2 + 2] = word((p.positions[i + 1] + 0.05) / 0.5)
+      for (let c = 0; c < 3; c++) {
+        i8[q + 8 + c] = Math.round(p.normals[i + c] * 127)
+        u8[q + 12 + c] = ink(p.tones[i + c])
+      }
+      u8[q + 15] = p.kinds[i / 3] ? 255 : 0
+    }
+  }
+  return { id: o.id, mesh, indices }
+}
+
+/** The chart: squares of `block` texels, at three widths of a texel. */
+export const block = 16
+export const across = 128
+export const texels = [0.125, 0.5, 2] as const
+export type Survey = {
+  id: number
+  world: number
+  scale: number
+  i: number
+  j: number
+  ground: Float32Array
+}
+/** Colour of the ground cover as it leaves the ground, by the square root.
+ * The light stage finds part of the shade between blades by itself. The last
+ * channel is 128 and more: how much of the soil the cover hides. */
+export function survey(o: Survey): { id: number; pixels: Uint8Array } {
+  const { key, turf, from } = flora(o.world)
+  const texel = texels[o.scale],
+    side = texel * block
+  const x0 = o.i * side,
+    z0 = o.j * side
+  const { land } = field(key, o.ground, x0, z0, side, steps)
+  const pixels = new Uint8Array(block * block * 4)
+  const looks = Math.max(1, o.scale)
+  for (let j = 0; j < block; j++)
+    for (let i = 0; i < block; i++) {
+      const sum = [0, 0, 0]
+      let hides = 0
+      for (let n = 0; n < looks; n++) {
+        const x = x0 + (i + (n + 0.5) / looks) * texel,
+          z = z0 + (j + ((n * 0.618 + 0.5) % 1)) * texel
+        const s = land(x, z)
+        const wet = mix(1, 0.62, clamp(s.moist))
+        const soil = [s.tone[0] * wet, s.tone[1] * wet, s.tone[2] * wet] as const
+        const m = sward.canopy(turf, s, litter.carpet(key, s, from, soil, x, z), x, z)
+        for (let c = 0; c < 3; c++) sum[c] += (m.tone[c] * Math.pow(m.shade[c], 0.55)) / looks
+        hides += m.hides / looks
+      }
+      const q = (j * block + i) * 4
+      for (let c = 0; c < 3; c++) pixels[q + c] = ink(sum[c])
+      pixels[q + 3] = 128 + Math.round(127 * clamp(hides))
+    }
+  return { id: o.id, pixels }
+}

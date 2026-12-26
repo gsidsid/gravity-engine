@@ -11,7 +11,7 @@ const output = resolve(process.argv[2] ?? 'artifacts/local-nav')
 const tests = process.argv.slice(3)
 const run = tests.length
   ? tests
-  : ['station', 'guidance', 'numeric', 'impulse', 'snowport', 'dustport', 'touchdown', 'access']
+  : ['station', 'guidance', 'numeric', 'orbit', 'snowport', 'dustport', 'touchdown', 'access']
 await mkdir(output, { recursive: true })
 const server = await createServer({
   root: resolve(import.meta.dirname, '..'),
@@ -132,7 +132,7 @@ try {
       const time = await launch(
         test === 'touchdown'
           ? 'dustport'
-          : ['numeric', 'guidance', 'impulse'].includes(test)
+          : ['numeric', 'guidance', 'orbit'].includes(test)
             ? 'station'
             : test,
       )
@@ -247,13 +247,21 @@ try {
         await shot('infeasible')
         assert.ok(await button('Execute Maneuver').isDisabled())
         assert.equal(await field('clock'), time)
-      } else if (test === 'impulse') {
-        await click('Single impulse')
-        await wait('maneuver', 'none')
-        for (const name of ['East positive', 'North positive', 'Up negative']) await click(name)
-        await page.waitForSelector('.sequence[data-ready=true]')
-        await shot('impulse')
+      } else if (test === 'orbit') {
+        assert.equal(await page.locator('#node [data-arm]').count(), 0)
+        assert.equal(await button('Single impulse').count(), 0)
+        await click('Orbit target')
+        assert.equal(await get('Orbit radius').inputValue(), '300')
+        await click('Reverse orbit direction')
+        await click('Repeat')
+        assert.equal(await button('Repeat').getAttribute('aria-pressed'), 'false')
+        await ready()
+        await shot('circle')
         assert.ok(await button('Execute Maneuver').isEnabled())
+        await click('Reset route')
+        await ready()
+        assert.equal(await get('Orbit radius').count(), 0)
+        assert.equal(await field('clock'), time)
       } else {
         await shot(test)
         assert.ok(

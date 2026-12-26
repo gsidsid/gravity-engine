@@ -7,7 +7,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
 import { registerReveal } from '../vessel/reveal'
 import { floods } from './fittings'
-import { landingGeometry } from './layout'
+import { landingGeometry, wheels } from './layout'
 
 const vertexSource = `
   precision highp float;
@@ -45,9 +45,15 @@ const fragmentSource = `
   float shade(vec3 foot){
     vec3 delta=vec3(at.xy,abs(at.z))-foot;
     float h=max(0.,-delta.y);
-    vec2 edge=max(abs(delta.xz)-vec2(.515,.254),vec2(0.));
-    float w=.286+.68*h;
-    return exp(-dot(edge,edge)/(w*w))*(1.-smoothstep(.015,1.32,h));
+    // Resolve the six contact patches as the gear settles. The soft
+    // occlusion from the bogie remains visible between the tires.
+    vec2 d=abs(delta.xz);
+    vec2 wheel=vec2(min(d.x,abs(d.x-${wheels.pitch})),abs(d.y-${wheels.track}));
+    vec2 edge=max(wheel-vec2(.044,.067),vec2(0.));
+    float w=.074+.61*h;
+    vec2 body=max(d-vec2(.475,.142),vec2(0.));
+    float shadow=.67*exp(-dot(edge,edge)/(w*w))+.33*exp(-dot(body,body)/(.065+.58*h));
+    return shadow*(1.-smoothstep(.015,1.32,h));
   }
   void main(){
     vec3 up=vehicle[1].xyz;

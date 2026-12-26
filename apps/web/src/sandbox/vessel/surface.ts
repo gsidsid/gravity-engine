@@ -1,3 +1,6 @@
+import { pipelineOf } from '../light/pipeline'
+import { response, surfaceOutputs } from '../light/glsl'
+import { plating } from '../light/plating'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
 import type { Scene } from '@babylonjs/core/scene'
@@ -46,13 +49,22 @@ function detailSheet(pixels: Uint8Array, station: boolean) {
 const vertexSource = `
 precision highp float;
 attribute vec3 position,normal,bent,transfer;
+#ifndef STATION
+attribute vec3 plate;
+#endif
 uniform vec3 skyIrradiance[9];
 attribute vec4 color;
 attribute vec2 uv,uv2;
 uniform mat4 world,worldViewProjection;
 varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
+#ifndef STATION
+varying vec3 sheet;
+#endif
 void main(){
+#ifndef STATION
+  sheet=plate;
+#endif
   gl_Position=worldViewProjection*vec4(position,1.);
   local=position;
   n=mat3(world)*normal;
@@ -67,10 +79,18 @@ void main(){
 
 const fragmentSource = `
 precision highp float;
+#ifdef LUMEN
+${surfaceOutputs}
+${response}
+#ifndef STATION
+${plating}
+#endif
+#endif
 varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 uniform sampler2D marks;
 #ifndef STATION
+varying vec3 sheet;
 ${coverageGLSL}
 #endif
 #ifdef HARDWARE_RADIANCE
@@ -212,7 +232,12 @@ void main(){
   base*=atlas*atlas;
   if(kind>3.5){
     float signal=kind>5.5?.24+beacon*1.35:1.;
+    #ifdef LUMEN
+      gl_FragColor=vec4(pack(base*signal*4.),0.);
+      lumenSurface(N,vec3(.1),.4,0.,1.,1.,1.,0.);
+    #else
     gl_FragColor=vec4(sqrt(max(vec3(0.),base))*signal,1.);
+    #endif
     return;
   }
   float scale=.32;
@@ -230,10 +255,66 @@ void main(){
   }
   if(kind>3.5){
     float k=kind>5.5?.56+.8*beacon:(kind>4.5?.69+power*.73:1.);
-    gl_FragColor=vec4(base*k,1.);return;
+    #ifdef LUMEN
+      gl_FragColor=vec4(pack(pow(base,vec3(2.2))*k*k*6.),0.);
+      lumenSurface(N,vec3(.1),.3,0.,1.,1.,1.,1.);
+    #else
+    gl_FragColor=vec4(base*k,1.);
+    #endif
+    return;
   }
   base=pow(base,vec3(2.2));
   float scale=1.;
+#ifdef LUMEN
+  {
+    vec3 body=normalize(N*mat3(world)),bump=vec3(0.),glow=vec3(0.);
+    vec3 dpx=dFdx(local),dpy=dFdy(local);
+    float px=max(1e-5,.5*(length(dpx)+length(dpy))),solid=1.;
+    vec2 q=vec2(-detail.x-(detail.x< -4.?5.:2.),detail.y),qx=dFdx(q),qy=dFdy(q);
+    if(kind>2.5){solid=2.;base=vec3(.01,.013,.016);rough=kind<3.125?.02:.12;metal=0.;}
+    else if(kind>1.5){
+      // Foil blankets, quilted and creased.
+      vec3 k=local*vec3(21.,23.,23.);
+      bump=vec3(wearNoise(k),wearNoise(k+19.),wearNoise(k+43.))-.5;
+      k*=2.7;
+      bump=(bump+.45*(vec3(wearNoise(k),wearNoise(k+19.),wearNoise(k+43.))-.5))*.95*(1.-smoothstep(.01,.05,px));
+      base=clamp(base*vec3(1.25,.91,.59),0.,1.)*vec3(1.,.82,.5);rough=.3;metal=.95;
+    }else{
+      vec3 along=vec3(1.,0.,0.),down=normalize(cross(body,along)+vec3(0.,1e-4,0.)),size=vec3(0.,0.,floor(sheet.z+.5));
+      if(sheet.x>.05&&sheet.y>.05){
+        size.xy=sheet.xy;
+        float det=qx.x*qy.y-qx.y*qy.x;det=abs(det)<1e-14?1e-14:det;
+        along=normalize((dpx*qy.y-dpy*qx.y)/det);down=normalize((dpy*qx.x-dpx*qy.x)/det);
+      }
+      vec3 side=vec3(local.xy,abs(local.z));
+      // Three drives at the stern, and the mouths of the attitude jets.
+      float fire=smoothstep(-6.6,-11.6,local.x);
+      vec3 mouths[5]=vec3[5](vec3(-5.73,1.6,5.87),vec3(-5.73,-1.6,5.87),vec3(9.045,0.,2.6),vec3(-9.045,0.,6.6),vec3(-9.42,1.7,4.55));
+      float jet=0.;
+      for(int i=0;i<5;i++)jet=max(jet,lamp(side,mouths[i]+vec3(-.22,0.,0.),.62));
+      jet=max(jet,lamp(side,vec3(9.2,2.3,1.04),.55));
+      Harm harm=Harm(0.,0.,0.);
+      Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,px);
+      base=s.albedo;rough=s.rough;metal=s.metal;ao=s.ao;bump=s.bump;
+    }
+    N=normalize(N+mat3(world)*bump);
+    // Working lamps on the hull and the drives' own light on their cowls.
+    vec3 side=vec3(local.xy,abs(local.z));
+    float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
+    glow+=vec3(.024,.217,.77)*plume*(.053+.69*power)*.5;
+    vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
+    glow+=nav*(.023+.36*beacon)*lamp(side,vec3(-9.65,4.381,6.34),.363)*base;
+    glow+=vec3(1.,.55,.21)*base*(.55*lamp(side,vec3(-8.238,2.753,5.65),.55)+.2*lamp(side,vec3(-8.098,2.327,1.448),.45));
+    float reach=side.x-6.2,beam=smoothstep(-.12,.18,reach)*(1.-smoothstep(.64,2.51,reach));
+    beam*=exp(-sq((side.y-.537+.341*reach)/(.078+.42*max(.0,reach)))-19.*sq(side.z-2.476));
+    glow+=vec3(1.,.62,.3)*base*beam*.22;
+    vec3 nx=dFdx(N),ny=dFdy(N);
+    rough=sqrt(sqrt(clamp(pow(rough,4.)+min(.18,.25*(dot(nx,nx)+dot(ny,ny))),0.,1.)));
+    gl_FragColor=vec4(pack(glow),0.);
+    lumenSurface(N,base,rough,metal,1.,mix(.5,1.,ao),solid,1.);
+    return;
+  }
+#endif
 #endif
   // Object-locked mipmaps avoid crawling grain on panels smaller than a pixel.
   vec2 uv=vec2(local.x+.317*local.y,local.z+.761*local.y)*scale;
@@ -401,6 +482,10 @@ void main(){
   }
   float microShadow=sat(dot(N,normalize(key))+.18+ao);
   vec3 c=indirect*ao+bounce+direct*(.51+.32*ao)*(.69+.31*microShadow)+specular*mix(.217,1.,ao);
+#ifdef LUMEN
+  // The light stage supplies sun, sky and reflections. Keep the lamps.
+  c=vec3(0.);
+#endif
 #ifdef STATION
   float radius=length(local.xy);
   c+=vec3(.18,.237,.299)*base*max(0.,N.z)*ao*(.18+.82*pow(sat(dot(N,normalize(vec3(.132,.61,.534)))),3.));
@@ -422,7 +507,9 @@ void main(){
   // and suppress it inside a blocked pressure well.
   float grazing=sq(1.-nv)*(1.-nv)*(1.-.43*rough)*ao;
   float glint=smoothstep(-.124,.421,dot(normalize(key),N));
+#ifndef LUMEN
   c+=grazing*(.182*sky+.109*keyTint*glint*sunVisibility+.145*env);
+#endif
   float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
   float trace=lamp(side,vec3(-9.65,4.381,6.34),.363);
   vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
@@ -450,6 +537,22 @@ void main(){
   if(kind>1.5&&kind<2.5)c=mix(c,vec3(1.39,.695,.142)*dot(c,vec3(.49,.425,.085)),.47);
 
 #endif
+#ifdef LUMEN
+  {
+    float kindOut=1.,frame=1.;
+    vec3 albedo=clamp(base,0.,.92);
+    if(kind>2.5){kindOut=2.;albedo=vec3(.01,.013,.016);rough=kind<3.125?.02:.12;metal=0.;}
+    if(kind>1.5&&kind<2.5){metal=.95;albedo=clamp(base,0.,1.)*vec3(1.,.82,.5);}
+    #ifdef STATION
+      frame=0.;
+    #endif
+    vec3 nx=dFdx(N),ny=dFdy(N);
+    rough=sqrt(sqrt(clamp(pow(rough,4.)+min(.18,.25*(dot(nx,nx)+dot(ny,ny))),0.,1.)));
+    gl_FragColor=vec4(pack(max(c,vec3(0.))*.6),0.);
+    lumenSurface(N,albedo,rough,metal,1.,mix(.5,1.,ao),kindOut,frame);
+    return;
+  }
+#endif
   // A continuous highlight shoulder retains hot metallic detail in LDR.
   c=max(c,vec3(.0009));
   c=c/(1.+max(c-.735,vec3(0.)));
@@ -462,10 +565,10 @@ export function hardware(scene: Scene, name: string, pixels: Uint8Array, station
     scene,
     { vertexSource, fragmentSource },
     {
-      attributes: ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer'],
+      attributes: ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer', ...(station ? [] : ['plate'])],
       uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal'],
       samplers: ['marks'],
-      defines: station ? ['STATION'] : [],
+      defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
   )
   const marks = RawTexture.CreateRGBATexture(

@@ -59,6 +59,8 @@ fn world(seed: u32) -> Definition {
             mixing_height_m: d.next(5000., 12_000.),
         },
         air: Column { layers },
+        landform: None,
+        roads: None,
         grades: vec![Grade {
             id: 1,
             priority: 0,

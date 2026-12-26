@@ -7,53 +7,16 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { Shell, type V, X, Y, Z, add, mul, along, tau } from '../vessel/geometry'
+import { Shell, add, mul, along, tau } from '../vessel/geometry'
 import { vesselCoating } from '../vessel/environment'
 import { flightPaint as p } from '../vessel/finish'
+import { airflowOf } from '../particles/airflow'
+import { createExhaust } from '../particles/exhaust'
+import { attitudeJet } from '../particles/nozzle'
+import { pipelineOf } from '../light/pipeline'
 
-type Port = { mount: V; direction: V; command: V }
-
-// The gas exits along direction, so the impulse on the vehicle is opposite.
-// Each signed command opens a force-balanced couple, with torque r × -direction.
-// On the Z axis mirror both couples across the keel to cancel the roll component.
-export function layout(): Port[] {
-  const ports: Port[] = []
-  for (const sign of [-1, 1]) {
-    for (const s of [-1, 1]) {
-      const up = sign * s
-      ports.push({
-        mount: [-5.73, up * 1.424, s * 5.871],
-        direction: mul(Y, up),
-        command: mul(X, sign),
-      })
-      ports.push({
-        mount: [9.045 * s, 0, up * (s > 0 ? 2.389 : 6.36)],
-        direction: mul(Z, up),
-        command: mul(Y, sign),
-      })
-      const pitch = -up
-      for (const side of [-1, 1])
-        ports.push({
-          mount: [
-            9.42 * s,
-            pitch * (s < 0 ? 1.584 : pitch > 0 ? 2.176 : 1.748),
-            side * (s < 0 ? 4.55 : 1.04),
-          ],
-          direction: mul(Y, pitch),
-          command: mul(Z, sign),
-        })
-    }
-  }
-  return ports
-}
-
-export function exitPoint({ mount, direction, command }: Port) {
-  // Slide along the thrust axis only. This changes neither the signed
-  // lever arm nor torque r x F. Keep the physical and visible exit shared.
-  const pitch = direction[1] !== 0 && mount[0] > 0
-  const roll = command[0] !== 0
-  return add(mount, mul(direction, pitch ? 0.279 : roll ? 0.39 : 0.329))
-}
+import { layout, exitPoint, type Port } from './layout'
+export { layout, exitPoint } from './layout'
 
 function hardware(g: Shell, port: Port) {
   const direction = port.direction
@@ -234,13 +197,30 @@ export function createThrusters(scene: Scene, root: TransformNode) {
   gas.isPickable = false
   const output = new Vector3()
   gas.setEnabled(false)
+  const puffs = pipelineOf(scene)
+    ? createExhaust(
+        scene,
+        root,
+        'Kestrel • attitude jets, gas',
+        attitudeJet,
+        layout().map((port) => ({
+          at: exitPoint(port),
+          direction: port.direction,
+          radius: 0.19,
+          command: port.command,
+        })),
+        { recess: 0.2, small: true },
+      )
+    : undefined
   return {
     update(t: number, jets: readonly number[]) {
       output.set(value(jets[0]), value(jets[1]), value(jets[2]))
-      gas.setEnabled(output.lengthSquared() > 0)
+      puffs?.update(t, [output.x, output.y, output.z], airflowOf(scene))
+      gas.setEnabled(!puffs && output.lengthSquared() > 0)
       m.setVector3('jets', output).setFloat('t', Number.isFinite(t) ? t % tau : 0)
     },
     dispose() {
+      puffs?.dispose()
       gas.dispose()
       ports.dispose()
       m.dispose()

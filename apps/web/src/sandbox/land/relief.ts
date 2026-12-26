@@ -37,6 +37,19 @@ export function relief(seed: number, size: number) {
   return out
 }
 
+/** The same relief for one lookup: slope x and z, height, slow variation. */
+export function skin(map: Uint8Array, size: number) {
+  const slope = gradients(map, size),
+    out = new Uint8Array(size * size * 4)
+  for (let k = 0; k < out.length; k += 4) {
+    out[k] = slope[k]
+    out[k + 1] = slope[k + 1]
+    out[k + 2] = 0.62 * map[k] + 0.38 * map[k + 1]
+    out[k + 3] = map[k + 3]
+  }
+  return out
+}
+
 // Differentiate in texture space before mip generation. Screen-space height
 // derivatives create 2x2 blocks at grazing angles on detailed receding slopes.
 export function gradients(map: Uint8Array, size: number) {

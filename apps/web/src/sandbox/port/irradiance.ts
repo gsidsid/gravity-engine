@@ -1,3 +1,4 @@
+import { finish } from '../view/slices'
 import type { PracticalLight } from './practicals'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -33,7 +34,12 @@ function grid(site?: Site) {
   const step = Math.ceil(Math.max(site.name==='FROST'?36:35, (2 * x) / (width - 10), (2 * z) / (depth - 10), h / (height - 6)))
   return { base: -5 * step, step, west: -step * (width >> 1), north: -step * (depth >> 1) }
 }
-export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
+export function bakeSite(...input: Parameters<typeof bakingSite>) {
+  return finish(bakingSite(...input))
+}
+/** The same, piece by piece. */
+export function* bakingSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
+  let count = 0
   const { base, step, west, north } = grid(site)
   const cells = new Uint8ClampedArray(width * height * depth * 4)
   for (const {
@@ -43,6 +49,7 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
     mode,
   } of lamps) {
     if (mode === 1 || size < 1.99) continue
+    if (++count % 128 === 0) yield
     const a = (x - west) / step,
       b = (y - base) / step,
       c = (z - north) / step
@@ -65,6 +72,7 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
     if (hollow.has(envelope)) continue
     const [x, z, u, v, h] = envelope
     if (h < 5) continue
+    yield
     const a = (x - west) / step,
       c = (z - north) / step
     const reach = Math.min(37, 6 + 0.47 * h)
@@ -83,6 +91,7 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
         }
       }
   }
+  yield
   const volume = new RawTexture3D(
     new Uint8Array(cells.buffer),
     width,
@@ -99,9 +108,21 @@ export function bakeSite(scene: Scene, lamps: readonly Lamp[], site?: Site) {
   return volume
 }
 
-export function lightField(site?: Site) {
-  const { base, step, west, north } = grid(site)
-  return String.raw`
+/** Irradiance of the work lights alone, for surfaces shaded by the light stage. */
+export const lampField = (site?: Site) =>
+  place(
+    String.raw`
+  vec3 lumenLamps;
+  {
+    vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
+    vec4 field=texture(portFlux,fieldUV);
+    lumenLamps=(vec3(1.,.52,.2)*field.r+vec3(.42,.72,1.)*field.g)*.55;
+  }`,
+    site,
+  )
+export const lightField = (site?: Site) =>
+  place(
+    String.raw`
   vec3 fieldUV=(siteP-vec3($west,$base,$north)+$half)/vec3($sx,$sy,$sz);
   vec4 field=texture(portFlux,fieldUV);
   float shelter=field.b*.38+field.a*.213;
@@ -109,7 +130,12 @@ export function lightField(site?: Site) {
   vec3 sodium=vec3(1.,.488,.168),xenon=vec3(.378,.697,1.);
   vec3 bounce=sodium*field.r+xenon*field.g;
   color.rgb+=bounce*(baseColor.rgb*.599+vec3(.093));
-`
+`,
+    site,
+  )
+function place(code: string, site?: Site) {
+  const { base, step, west, north } = grid(site)
+  return code
     .replace('$half', (step * 0.5).toFixed(1))
     .replace('$base', base + '.')
     .replace('$west', west + '.')

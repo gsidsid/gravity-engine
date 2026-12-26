@@ -6,6 +6,7 @@ import type { LandData } from '../land/field'
 import type { Motion, Yard } from './fabrication'
 import { assignVehicle } from './traffic'
 import { timetable } from './schedule'
+import { finish } from '../view/slices'
 import { dutyOf } from '../dispatch/duties'
 import { lineHaul } from './linehaul'
 import type { Terminal } from '../motorpool/index'
@@ -34,18 +35,25 @@ function copperCrossing(tracks: readonly Motion[]) {
 
 /** Traffic on real inter-district links is separate from the local
  * numbered circuits. Vehicle selection does not depend on the seed. */
-export function regionalTimetable(data: LandData, inner: readonly Motion[]) {
+export function regionalTimetable(...input: Parameters<typeof scheduling>) {
+  return finish(scheduling(...input))
+}
+function* scheduling(data: LandData, inner: readonly Motion[]) {
   const ring = data.theme === 'badlands' ? copperCrossing(inner) : undefined
-  return serviceLanes(data)
-    .map((lane, i) => dispatch(lane, i, ring))
-    .filter((job) => job !== undefined)
+  const jobs: NonNullable<ReturnType<typeof dispatch>>[] = []
+  for (const [i, lane] of (yield* serviceLanes(data)).entries()) {
+    yield
+    const job = dispatch(lane, i, ring)
+    if (job) jobs.push(job)
+  }
+  return jobs
 }
 
-export function regionalTraffic(scene: Scene, yard: Yard, inner: readonly Motion[]) {
+export function* regionalTraffic(scene: Scene, yard: Yard, inner: readonly Motion[]) {
   const data = roadbed(scene)
   if (!data) return []
   const site: Terminal = data.theme === 'ice' ? 'frost' : data.theme === 'badlands' ? 'copper' : 'range'
-  const jobs = regionalTimetable(data, inner)
+  const jobs = yield* scheduling(data, inner)
   const routes: Motion[] = []
   for (const [i, job] of jobs.entries()) {
     const large = job.lane.hand > 0

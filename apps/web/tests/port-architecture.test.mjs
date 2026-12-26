@@ -23,9 +23,8 @@ const { parts, fittings } = await import('../src/sandbox/districts/hardware.ts')
 const { thermalRun, step } = await import('../src/sandbox/districts/rooftops.ts')
 const { routes } = await import('../src/sandbox/districts/routes.ts')
 const { courtyard, receiving } = await import('../src/sandbox/districts/courtyard.ts')
-const { serviceLanes } = await import('../src/sandbox/districts/serviceRoad.ts')
 const { portSite } = await import('../src/sandbox/land/field.ts')
-const { reserve, aprons } = await import('../src/sandbox/berths/reserve.ts')
+const { reserve } = await import('../src/sandbox/berths/reserve.ts')
 const { worldFor } = await import('../src/sandbox/simulation/worlds.ts')
 hooks.deregister()
 
@@ -235,10 +234,12 @@ test('loading branches clear structures and landing circles, beyond-survey insta
   const vertices = new Float32Array(axis.length ** 2 * 4)
   for (let i = 0; i < vertices.length; i += 4) vertices[i] = 180
   const d = district()
-  const land = { ...worlds[0], axis, vertices, districts: [d, remote] }
   const a = receiving(d)
   assert.deepEqual(a, d.stop)
-  const map = routes(land, portSite(land.theme))
+  // The survey plans the network. One road here leaves the receiving court.
+  const roads = [{ a, b: [a[0] + 300, a[1]], half: 7, endHalf: 7, offset: 0, deck: [180, 180] }]
+  const land = { ...worlds[0], axis, vertices, districts: [d, remote], roads }
+  const map = routes(land)
   assert.ok(map.sections.some((s) => s.a[0] === a[0] && s.a[1] === a[1]))
   assert.equal(courtyard(remote).paths.length, 0)
   assert.ok(map.courts.length >= 3)
@@ -265,16 +266,6 @@ test('loading branches clear structures and landing circles, beyond-survey insta
     for (let t = 0; t <= 1; t += 0.125) {
       assert.ok(buffer(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) >= 0)
     }
-  const stands = aprons(land.theme, land.districts)
-  const lanes = serviceLanes(land)
-  assert.ok(lanes.length > 0)
-  for (const { gate, stations } of lanes) {
-    const { x, z } = stations.at(-1)
-    assert.ok(
-      stands.some((s) => s.gate === gate && Math.hypot(s.x - x, s.z - z) < 20) ||
-        Math.hypot(x - d.x, z - d.z) < 400,
-    )
-  }
 })
 
 test('near construction follows actual walls and releases its shared meshes after the pass', () => {
