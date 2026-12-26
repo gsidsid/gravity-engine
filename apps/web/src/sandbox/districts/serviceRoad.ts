@@ -113,11 +113,22 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
       b = point(d + 2),
       len = gap(a, b)
     if (len < 0.001) break
-    // Trucks keep to the middle of their half, closer in on a narrow road.
-    const half = -table.roadClearance(u, v) - 4.2,
-      aside = hand * Math.min(5.7, 0.58 * half)
-    const p = u - (aside * (b[1] - a[1])) / len,
-      q = v + (aside * (b[0] - a[0])) / len
+    const right: Point = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len]
+    // In the dock, short of the road's end, the bays are as far apart as at the gate.
+    const [mx, mz] = d > 0 ? [u, v] : [x, z]
+    // The smooth line cuts the corners of the road. Depths under the pavement on
+    // both sides tell by how much, and how wide the road is.
+    const depth = (w: number) => -table.roadClearance(mx + w * right[0], mz + w * right[1]) - 4.2
+    const sides = [depth(-1.5), depth(1.5)]
+    const half = 1.5 + (sides[0] + sides[1]) / 2,
+      off = (sides[0] - sides[1]) / 2
+    // Trucks keep to the middle of their half, closer in on a narrow road. Both
+    // directions move over together where one would leave the pavement.
+    const lateral = Math.min(5.7, 0.58 * half)
+    const over = Math.sign(off) * Math.max(0, Math.abs(off) - Math.max(0, half - 1.7 - lateral))
+    const aside = hand * lateral - over
+    const p = u + aside * right[0],
+      q = v + aside * right[1]
     const prev = path.at(-1)
     if (prev && gap(prev, [p, q]) < 0.44) break
     if (table.roadClearance(p, q) > -5.844) break
