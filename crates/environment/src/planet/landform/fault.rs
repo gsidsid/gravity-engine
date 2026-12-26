@@ -34,6 +34,10 @@ pub struct Faults {
     pub dark: f64,
     /// Grey to rust red, for what lies on that floor.
     pub iron: f64,
+    /// The place around which they lie side by side, as a direction. Without it
+    /// they lie in regions all over the world.
+    #[serde(default)]
+    pub around: Option<V>,
 }
 
 /// Lines in one cell at most.
@@ -88,12 +92,16 @@ impl Faults {
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && (-1. ..=1.).contains(&self.dark)
+            && self.around.is_none_or(|a| (dot(a, a) - 1.).abs() < 1e-6)
     }
 
     fn cell(&self, seed: u32, radius_m: f64, id: [i64; 3], out: &mut Vec<Line>) {
         // As many as lie `spacing_m` apart at their usual length.
         let count = (self.length_m / (0.7 * self.spacing_m)).min(MOST);
-        let axis = unit(spread(mix(seed ^ 0x77e1)));
+        let mut axis = unit(spread(mix(seed ^ 0x77e1)));
+        if let Some(at) = self.around {
+            axis = unit(add(axis, mul(at, -dot(axis, at))));
+        }
         for n in 0..count.ceil() as u32 {
             let h = hash(seed ^ mix(0x3b07 + n), id[0], id[1], id[2]);
             let more = mix(h ^ 0x5bd1_e995);
@@ -112,11 +120,14 @@ impl Faults {
             // The noise lies between -0.6 and 0.6 for most places.
             let level = 0.55 - 1.1 * self.share;
             let region = mul(up, 1.7);
-            let open = ramp(
-                noise(seed ^ mix(0x91f3), region).v,
-                level - 0.05,
-                level + 0.25,
-            );
+            let open = match self.around {
+                Some(at) => ramp(dot(up, at), 0.8, 0.9),
+                None => ramp(
+                    noise(seed ^ mix(0x91f3), region).v,
+                    level - 0.05,
+                    level + 0.25,
+                ),
+            };
             if open == 0. {
                 continue;
             }
@@ -314,6 +325,7 @@ mod tests {
             twin: 0.,
             dark: 0.3,
             iron: 0.5,
+            around: None,
         };
         for twin in [0., 1.] {
             let faults = Faults { twin, ..faults };
