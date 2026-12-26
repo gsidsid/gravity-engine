@@ -85,16 +85,26 @@ void main(){
   vec2 e=vec2(CELL,0.);
   float spread=0.;
   vec2 near=abs(site-before.xy);
-  if(max(near.x,near.y)<SPAN*.5-2.*CELL)
-    spread=(textureLod(bodyMap,(site+e)/SPAN,0.).z-textureLod(bodyMap,(site-e)/SPAN,0.).z
-      +textureLod(bodyMap,(site+e.yx)/SPAN,0.).w-textureLod(bodyMap,(site-e.yx)/SPAN,0.).w)/(2.*CELL);
-  float squeeze=exp(-dt*clamp(spread,-1.6,2.5));
+  if(max(near.x,near.y)<SPAN*.5-2.*CELL){
+    vec4 E=textureLod(bodyMap,(site+e)/SPAN,0.),W=textureLod(bodyMap,(site-e)/SPAN,0.);
+    vec4 S=textureLod(bodyMap,(site+e.yx)/SPAN,0.),N=textureLod(bodyMap,(site-e.yx)/SPAN,0.);
+    spread=(E.z-W.z+S.w-N.w)/(2.*CELL);
+    // Eddies as large as the layer is thick mix it sideways, most of all where
+    // two winds meet, so nothing stands there like a wall.
+    float mixing=min(.6,dt*(.5+.12*length(v)+1.5*max(0.,-spread)*CELL)*min(thick,8.)*4./(CELL*CELL));
+    vec4 around=.25*(E+W+S+N);
+    amount=mix(amount,around.x,mixing);
+    thick=mix(thick,max(.3,around.y),mixing*step(1e-3,around.x));
+    v=mix(v,around.zw,mixing*.5);
+  }
+  // A tall pile rolls over and falls back instead of growing on.
+  float squeeze=exp(-dt*clamp(spread,-1.1,2.5)*(spread<0.?1.-smoothstep(4.,13.,thick):1.));
   amount*=squeeze;
   float speed=length(v);
-  thick=thick*squeeze+dt*(.075*speed+.25+1.6*ruled*(1.-ruled))*(1.-smoothstep(10.,24.,thick));
+  thick=thick*squeeze+dt*(.075*speed+.25+1.6*ruled*(1.-ruled))*(1.-smoothstep(8.,18.,thick));
 
   // It settles, faster from a thin slow layer, and mixes into the clear air.
-  amount*=exp(-dt*(.035+.16/max(1.,thick)*(1.-smoothstep(3.,12.,speed))+.05*smoothstep(8.,26.,thick)));
+  amount*=exp(-dt*(.035+.16/max(1.,thick)*(1.-smoothstep(3.,12.,speed))+.06*smoothstep(7.,18.,thick)));
 
   // What the exhaust tears off here, as long as something lies here.
   vec4 foot=airAt(vec3(here.x,ground+.3,here.y));
@@ -117,10 +127,10 @@ void main(){
   }
   if(amount<2e-4){amount=0.;thick=.45;tone=cover.rgb;}
 
-  // The pattern lags the air a little, so that it is stretched less.
-  way+=vec4(v,v)*dt*.8;
+  // The pattern lags fast air, or it would be squeezed into rows.
+  way+=vec4(v,v)*dt/(1.+pow(length(v)/16.,1.5));
   way*=1.-turn.xxyy;
-  outBody=vec4(min(amount,30.),clamp(thick,.3,24.),v);
+  outBody=vec4(min(amount,30.),clamp(thick,.3,18.),v);
   outWay=clamp(way,-400.,400.);
   outBed=vec4(tone,gone);
 }`
@@ -164,7 +174,7 @@ void main(){
   float behind=abs(texelFetch(surfaceGuide,ivec2(gl_FragCoord.xy),0).z);
   float t0=.5,t1=behind>0.?behind:1e4;
   // Inside the map, and between the lowest ground and the highest dust.
-  vec3 low=vec3(middle.z-SPAN*.5+4.,bounds.y,middle.w-SPAN*.5+4.),high=vec3(middle.z+SPAN*.5-4.,bounds.z+70.,middle.w+SPAN*.5-4.);
+  vec3 low=vec3(middle.z-SPAN*.5+4.,bounds.y,middle.w-SPAN*.5+4.),high=vec3(middle.z+SPAN*.5-4.,bounds.z+50.,middle.w+SPAN*.5-4.);
   vec3 inv=1./(d+vec3(lessThan(abs(d),vec3(1e-6)))*1e-6),n=min((low-eye)*inv,(high-eye)*inv),m=max((low-eye)*inv,(high-eye)*inv);
   t0=max(t0,max(n.x,max(n.y,n.z)));t1=min(t1,min(m.x,min(m.y,m.z)));
   outColor=vec4(0.);
@@ -181,7 +191,7 @@ void main(){
     vec2 uv=mapAt(p.xz);
     vec4 body=textureLod(bodyMap,uv,0.);
     float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
-    float thick=max(.45,body.y),top=thick*3.1,stride=1.4+.035*t*unit;
+    float thick=max(.45,body.y),top=thick*2.8,stride=1.4+.035*t*unit;
     if(body.x<.0015||up>top){
       // Nothing here. Go on, faster the further the layer is below.
       t+=max(stride,(up-top)*.6)/unit;
@@ -192,7 +202,7 @@ void main(){
     float h=max(0.,up)/thick;
     float puff=billow(p,uv*SPAN,up,way,true);
     // Lumps push the top up and down, and holes open in what is thin.
-    float lump=.35+1.45*puff;
+    float lump=.45+1.15*puff;
     float dense=profile(h/lump);
     float eaten=smoothstep(0.,.5,dense-(1.-puff)*(.3+.6*min(1.,h)));
     float rho=body.x/thick*eaten*2.6;
@@ -203,9 +213,9 @@ void main(){
       float above=body.x*exp(-1.6*h*h)*(1.-.55*min(1.,h));
       float relief=billow(p+sunward*thick*.5,uv*SPAN+sunward.xz*thick*.5,up+sunward.y*thick*.5,way,false);
       float tau=(above/max(.16,sunward.y)*.55+rho*thick*.5)*(.35+1.3*relief);
-      float direct=.72*exp(-tau)+.28*exp(-tau*.22);
+      float direct=.62*exp(-tau)+.38/(1.+.4*tau);
       vec3 tone=textureLod(bedMap,uv,0.).rgb;
-      vec3 light=sunLight*.3183*direct*forward+skyLight*(.45+.55*exp(-above*.8))*(.75+.4*puff);
+      vec3 light=sunLight*.3183*direct*forward+skyLight*(.55+.45*exp(-above*.6))*(.75+.4*puff);
       // Snow absorbs next to nothing, so light bounces on inside the cloud.
       light+=skyLight*.35*tone*tone*tone*tone;
       vec3 f=flameAt-p;
