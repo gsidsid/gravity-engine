@@ -184,7 +184,7 @@ export function validSave(data:unknown):data is Save{
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
    // Away from its port a ship flies over open land, and keeps its stand.
-   const world=worldFor({...s,place:undefined})
+   const world=worldFor({...s,place:s.globe?siteFor(s.mission)?.place:undefined})
    if(!world?.port||!hasStand(world.theme,s.stand))return false
  }
  return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&

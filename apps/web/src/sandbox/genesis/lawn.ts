@@ -18,6 +18,7 @@ import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
+import { sere } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
@@ -573,8 +574,7 @@ export function habitat(
     // In a glade there is light, and little falls. Wet ground turns what fell
     // to soil within the year, so moss and grass come through.
     const roof = room <= 0 || !wood ? 0 : wood * (0.2 + 0.8 * crown(x, z))
-    // Halfway between desert and wood a summer lasts longer than the water, and
-    // grass turns gold. The small worlds were surveyed wetter.
+    // The small worlds were surveyed wetter.
     const drunk = data.globe ? 0.02 + 1.1 * c(wet) : 0.3 + 0.85 * c(wet)
     const water = c((drunk + 0.12 * share(2)) * (1 - 0.72 * dry))
     // Needles sour the soil of cold woods, also between the trees. Moss and low
@@ -599,7 +599,7 @@ export function habitat(
             sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
-            (1 - 0.6 * dry) *
+            (1 - (data.globe ? 0.85 : 0.6) * dry) *
             (1 - 0.5 * near) *
             (1 - 0.82 * sour) *
             (verge ? 1 - 0.7 * worn : 1),
@@ -611,6 +611,9 @@ export function habitat(
         c(0.2 + 0.7 * dry),
         0.35,
         ...soils,
+        data.globe
+          ? sere(kelvin, wet, ground.depth())
+          : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32)),
       ],
       at,
     )

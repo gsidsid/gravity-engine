@@ -137,6 +137,9 @@ impl Made {
             },
             vents: if hot(body) { 0.6 } else { 0. },
             cap: cap(body),
+            cut: cut(body),
+            // Blobs of soft ice that rose through the crust, 35 km apart.
+            dimple_m: if soft(body) { 35e3 * small } else { 0. },
             faults: faults(body, small, iron),
         };
         let mut impacts = Impacts {
@@ -261,6 +264,7 @@ impl Made {
             weather,
             medium: None,
             globe: None,
+            places: vec![],
         };
         // Lava filled the low land of rocky bodies while they were warm. What
         // heat is left tells how much of them.
@@ -331,12 +335,22 @@ impl Made {
 
 /// Sine of the latitude from which water frost lasts all year in thin air.
 fn cap(body: &Body) -> f64 {
-    const LASTS_K: f64 = 194.;
+    const LASTS_K: f64 = 191.5;
     if body.climate != Climate::Thin || !body.limits.water || body.pole_k >= LASTS_K {
         return 1.;
     }
     let share = (body.equator_k - LASTS_K) / (body.equator_k - body.pole_k);
     share.clamp(0.25, 1.).sqrt()
+}
+
+/// Spirals in polar ice take dust and air that can carry it: Mars, not Triton.
+fn cut(body: &Body) -> f64 {
+    let pressure_pa = body.air.as_ref().map_or(0., |a| a.pressure_pa);
+    if body.kind == Kind::Ice {
+        0.
+    } else {
+        (pressure_pa / 300.).clamp(0., 1.)
+    }
 }
 
 /// New lava and sulfur cover all that is older: Io.
@@ -347,6 +361,11 @@ fn hot(body: &Body) -> bool {
 /// Tides knead a thin shell of ice over water: Europa.
 fn cracked(body: &Body) -> bool {
     matches!(body.kind, Kind::Ice | Kind::Rock) && body.ice > 0.5 && body.activity > 0.4
+}
+
+/// So cold that nitrogen lies there as ice, and warm enough inside to move it.
+fn soft(body: &Body) -> bool {
+    cracked(body) && body.mean_k < 65.
 }
 
 /// Where the crust of a body broke. Lengths are true ones, made smaller.
@@ -397,6 +416,12 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
         ..plain
     };
     match body.kind {
+        // The same ridges, but frost hides what wells up.
+        _ if soft(body) => [
+            line([0.5, 16., 420., 1500.], 1., crack(0.12)),
+            line([0.3, 9., 260., 900.], 0.7, crack(0.08)),
+            None,
+        ],
         // Brown salt wells up through the cracks, between two ridges.
         _ if cracked(body) => [
             line([0.4, 38., 210., 1700.], 1., crack(0.85)),

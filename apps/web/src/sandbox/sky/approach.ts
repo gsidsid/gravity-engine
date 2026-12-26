@@ -5,6 +5,8 @@ export const cloudBank = `
 uniform vec4 opticalColumn,cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
+// How far away the clouds of the last look are on average, km.
+float bankAway;
 vec4 bankAt(vec3 d,float shift){
   float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
   float day=smoothstep(-.14,.15,sun.y);
@@ -15,9 +17,8 @@ vec4 bankAt(vec3 d,float shift){
   vec3 beam=(sunlight*day+warm*.92);
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
-  float away;
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
-  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
 }
 // Gradient noise that steps by the golden ratio from frame to frame.
 float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
@@ -111,6 +112,9 @@ vec3 approach(vec3 d,float angle,float pixel){
     sky+=(1.-day)*.47*stars*stars*smoothstep(.04,.21,e);
   }
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
+  // By day the air in front outshines all but its brightest parts.
+  vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
+  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
   // A sheared cirrus layer softens both the solar disc and night stars.
   float veil=0.;
   if(e>.05&&rain<1.){

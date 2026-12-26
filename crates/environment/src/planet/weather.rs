@@ -77,6 +77,8 @@ pub struct Weather {
     pub wind_m_s: [f64; 3],
     /// The same wind without gusts, for drawings that add gusts of their own.
     pub steady_m_s: [f64; 3],
+    /// The same ten metres above the ground, wherever it is asked, east and south.
+    pub ground_wind_m_s: [f64; 2],
     pub cloud: f64,
     /// Strength of rain and snow together, 0 to 1, for display.
     pub precipitation: f64,
@@ -125,6 +127,8 @@ pub struct Weather {
 /// Depth of the layer that the ground slows, and the length of its roughness.
 const LAYER_M: f64 = 400.;
 const ROUGH_M: f64 = 0.5;
+/// The same for snow, sand and water.
+const BARE_M: f64 = 0.004;
 
 pub(super) fn rotate_x(v: Vec3, theta: f64) -> Vec3 {
     let (s, c) = theta.sin_cos();
@@ -169,6 +173,7 @@ impl Planet {
                 Weather {
                     wind_m_s: [0.; 3],
                     steady_m_s: [0.; 3],
+                    ground_wind_m_s: [0.; 2],
                     cloud: 0.,
                     precipitation: 0.,
                     visibility_m: 1e7,
@@ -275,7 +280,9 @@ impl Planet {
         let (drift, eddy) = (epoch * 0.0055).sin_cos();
         let q = p * 3.9 + Vec3::new(8.35 + eddy * 8., drift * 8., height * 0.00047);
         let g = c.gust_m_s;
+        // East and north mean nothing at the very pole.
         let polar = (1. - u.z * u.z).max(0.).sqrt();
+        let polar = d.globe.map_or(polar, |_| fade(polar / 0.06));
         let gust_e = noise(field, q);
         let gust_n = noise(field, q + Vec3::new(4.93, 3.6, -8.02));
         let gust_u = noise(field, q * 1.6 + Vec3::repeat(5.1));
@@ -297,20 +304,30 @@ impl Planet {
         let (mut fog, mut fog_top_m) = (0., 0.);
         a.until_us = t.saturating_add(250000);
         let mut steady = wind;
+        let mut ground_wind_m_s = [wind[0], wind[2]];
         if let Some(systems) = &d.weather {
             let body = rotate(at.up, -epoch * d.spin_rad_s);
             // Friction slows the wind within 400 m of the actual ground.
-            let above = if height < d.relief_m + LAYER_M {
-                let ground_m = ground_m.unwrap_or_else(|| {
+            let ground_m = (height < d.relief_m + LAYER_M).then(|| {
+                ground_m.unwrap_or_else(|| {
                     self.kept
                         .lend(|memo| self.sample(body, FINE_M, memo))
                         .height_m
-                });
-                (radial - d.radius_m - ground_m).max(0.)
-            } else {
-                height
+                })
+            });
+            let above = ground_m.map_or(height, |m| (radial - d.radius_m - m).max(0.));
+            // Forest brakes it far more than snow, sand or water.
+            let rough_m = match d.globe {
+                Some(_) => {
+                    let warm = fade((zone.kelvin - rain.melt_k) / (12. * rain.scale()));
+                    let land = ground_m.map_or(1., |m| fade(m / 30.));
+                    let grown = fade((zone.moist - 0.12) / 0.45) * warm * land;
+                    BARE_M * (ROUGH_M / BARE_M).powf(grown)
+                }
+                None => ROUGH_M,
             };
-            let slow = ((above / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p()).min(1.);
+            let holds = |m: f64| ((m / rough_m).ln_1p() / (LAYER_M / rough_m).ln_1p()).min(1.);
+            let slow = holds(above);
             let lift = fade(above / 150.);
             let along = d.globe.map(|_| {
                 let speed = wind[0].hypot(wind[2]);
@@ -337,8 +354,8 @@ impl Planet {
                 *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
             }
             // The wind at ten metres sets sand in motion, wherever it is asked.
-            let ten = (10. / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p();
-            let blows = ten * (fair[0] + m.wind[0]).hypot(fair[1] + m.wind[2]);
+            ground_wind_m_s = [fair[0] + m.wind[0], fair[1] + m.wind[2]].map(|v| v * holds(10.));
+            let blows = ground_wind_m_s[0].hypot(ground_wind_m_s[1]);
             // Warm air holds more water.
             let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
                 .exp()
@@ -447,6 +464,7 @@ impl Planet {
             Weather {
                 wind_m_s: wind,
                 steady_m_s: steady,
+                ground_wind_m_s,
                 cloud,
                 precipitation,
                 visibility_m: visible,

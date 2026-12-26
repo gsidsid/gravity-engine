@@ -1,4 +1,5 @@
 import { clamp, woodland } from './field.ts'
+import { soilBytes } from '../simulation/survey.ts'
 
 export { woodland }
 
@@ -36,6 +37,7 @@ export type TileData = {
   earth: Uint8Array
   /** Dried clay, glacier ice, blown sand, yearly mean from 200 to 327.5 K. */
   state: Uint8Array
+  burnt: Uint8Array
   low: number
   high: number
 }
@@ -80,11 +82,32 @@ float coarser(float level,float away){
   float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
   return smoothstep(.87,1.,away/ends);
 }`
+/** The corners of tiles, and whether one of `others` that is coarser touches them, as
+ * "level:x:z", counted in tiles of that level. While tiles load this happens far
+ * closer than the distance at which they fade. */
+export function besideCoarser(tiles: Iterable<TileKey>, others = tiles) {
+  const drawn = new Set<string>(),
+    seen = new Map<string, boolean>()
+  for (const t of others) drawn.add(`${t.level}:${t.x}:${t.z}`)
+  for (const t of tiles)
+    for (let k = 0; k < 4; k++) {
+      const x = t.x + (k & 1),
+        z = t.z + (k >> 1),
+        name = `${t.level}:${x}:${z}`
+      if (seen.has(name)) continue
+      let coarse = false
+      for (let q = 0; q < 4 && !coarse; q++)
+        for (let up = 1; t.level + up <= top && !coarse; up++)
+          coarse = drawn.has(`${t.level + up}:${(x - (q & 1)) >> up}:${(z - (q >> 1)) >> up}`)
+      seen.set(name, coarse)
+    }
+  return seen
+}
 /** Unpack the ground that the contact lattice sent for one tile. */
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes.byteLength !== 12 + 32 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
+  if (bytes.byteLength !== 12 + (24 + soilBytes) * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
   const low = view.getFloat32(4, true),
     high = view.getFloat32(8, true)
   const position = new Float32Array(3 * corners),
@@ -94,7 +117,8 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     arid = new Uint8Array(4 * corners),
     climate = new Uint8Array(4 * corners),
     earth = new Uint8Array(4 * corners),
-    state = new Uint8Array(4 * corners)
+    state = new Uint8Array(4 * corners),
+    burnt = new Uint8Array(4 * corners)
   const step = cell * 2 ** key.level
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
@@ -123,8 +147,9 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       for (let i = 0; i < 4; i++) {
         pasture[4 * k + i] = c(i)
         arid[4 * k + i] = c(i + 4)
-        earth[4 * k + i] = bytes[soils + 8 * k + i]
-        state[4 * k + i] = bytes[soils + 8 * k + i + 4]
+        earth[4 * k + i] = bytes[soils + soilBytes * k + i]
+        state[4 * k + i] = bytes[soils + soilBytes * k + i + 4]
+        burnt[4 * k + i] = bytes[soils + soilBytes * k + i + 8]
       }
       const wet = bytes[airs + 4 * k],
         rock = bytes[airs + 4 * k + 1]
@@ -142,9 +167,9 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state, burnt]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
+  return { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low: low - drop, high }
 }
 
 export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>
