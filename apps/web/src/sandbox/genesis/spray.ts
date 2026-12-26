@@ -348,11 +348,10 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       if(gap<0.)who=other;
       vec2 cut=furrow(gap,half_);
       open_=min(1.,cut.x*mix(.5,1.,torn));plate_=1.-open_;
-      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=vec3(0.),f3=vec3(0.);
-      // Grain is worked out only where it can be seen.
+      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=fibre(p*vec2(13.,3.1),around*13.,key+14u),f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
+      // Worked out everywhere: with a branch around the finer two, Apple's cards
+      // drew the leaves of ferns in glowing blue.
       float near2=1.-smoothstep(.25,.8,13.*foot.x),near3=1.-smoothstep(.25,.8,31.*foot.x);
-      if(near2>0.)f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
-      if(near3>0.)f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
       strand_=.6*f1.x+.7*f2.x*near2+.5*f3.x*near3;
       // The face of a plate is a stack of thin layers that broke off in turn.
       float s=2.6*(f1.x+.6*bend.x+who.x)+1.5*min(abs(gap),.45),e=fract(s);
