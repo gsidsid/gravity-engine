@@ -155,6 +155,36 @@ vec4 frond(vec2 uv,uint key){
   leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
 }
+/** A branch of a loose seed head: threads that sweep forward, each with a row of
+ * slim husks and pale hair between them. */
+vec4 tassel(vec2 uv,uint key){
+  vec4 r=fate(key,1u);
+  float N=organ.z*1023.98,x=uv.x*2.-1.,v=uv.y;
+  x+=.22*sin(v*3.+6.28*r.x)*v;
+  float d=abs(x),wide=(.35+.65*smoothstep(0.,.3,v))*pow(max(0.,1.-v),.55),foot=max(length(dFdx(vec2(d,v))),length(dFdy(vec2(d,v))));
+  if(d>=wide)return vec4(0.);
+  float cover=0.,tone=.5;
+  // Threads start all along the branch and overlap.
+  for(int j=0;j<2;j++){
+    float s=(v-d*(j==0?.85:1.5))*N+(j==0?0.:.5),i=floor(s);
+    if(s<0.)continue;
+    vec4 h=fate(key,uint(int(i)*4+j*2+(x>0.?1:0)+300));
+    float c=s-i-.5+(h.x-.5)*.5,reach_=wide*(.6+.4*h.y);
+    if(d>reach_)continue;
+    float q=d*(9.+4.*h.z)+h.w,k=fract(q)-.5,near_=foot*N;
+    float husk=1.-smoothstep(.75,1.+near_*2.,length(vec2((c-.12*(mod(floor(q),2.)*2.-1.))/.24,k/.46)));
+    float thread=1.-smoothstep(.03,.05+near_*.6,abs(c));
+    float hair=.28*(1.-smoothstep(.1,.5,abs(c)))*step(.45,fate(key,uint(int(q*7.)+int(i)*61+j*977)).x);
+    float here=max(max(husk,thread*.8),hair);
+    here=mix(here,.62,smoothstep(.35,1.1,near_));
+    if(here>cover){cover=here;tone=.36+.2*h.z+.12*husk+.2*hair;}
+  }
+  cover=max(cover,1.-smoothstep(.012,.02+foot,d));
+  // From purple brown when young to straw.
+  leafHue=mix(vec3(.6,.44,.4),vec3(.95,.86,.74),r.y*r.y);
+  organFlesh=true;
+  return vec4(tone,1.,0.,cover);
+}
 vec4 lobed(vec2 uv,uint key){
   float count=max(1.,organ.z*1023.98);
   bool round_=organCut.w>.5;
@@ -263,6 +293,7 @@ vec4 organAt(vec2 uv,float species,vec3 n){
   if(organKind<5.5)return bristle(uv,key);
   if(organKind<6.5)return blossom(uv,key);
   organFlesh=true;
+  if(organ.w>0.&&organ.z>0.){organN=n;return tassel(uv,key);}
   // A single seed or cone is a card with round ends, an ear is a tube.
   vec2 e=uv*2.-1.;
   float whole=organ.z>0.?1.-smoothstep(.8,1.,dot(e,e)):1.;
