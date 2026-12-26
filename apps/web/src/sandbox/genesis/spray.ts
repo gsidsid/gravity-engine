@@ -1,4 +1,4 @@
-import { splice } from '../light/splice.ts'
+import { splice, spliced } from '../light/splice.ts'
 import { kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
 
@@ -303,7 +303,7 @@ vec3 organTint(float code,float species,float seed){
 `
 export type Source = { vertexSource: string; fragmentSource: string }
 /** Turns the shader of the shared near trees into one for grown trees. */
-export function sprays({ vertexSource, fragmentSource }: Source): Source {
+export const sprays = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       [
@@ -388,4 +388,4 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
       ['gAo=illumination.g*bough.y', 'gAo=(1.-.5*barkDepth)*illumination.g*bough.y'],
     ]),
   }
-}
+})

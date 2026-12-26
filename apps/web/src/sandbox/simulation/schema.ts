@@ -1,3 +1,4 @@
+import {knownVehicle} from '../avionics/vehicle.ts'
 import {validFlight,type FlightState,type Instruments,type Switches,type Nozzles,type Vehicle} from '../flightdeck/regulation.ts'
 import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
@@ -102,7 +103,7 @@ export function validSave(data:unknown):data is Save{
  const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
  Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
  Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
- if(s.vehicle!==undefined&&s.vehicle!=='kestrel'&&s.vehicle!=='lander')return false
+ if(s.vehicle!==undefined&&!knownVehicle(s.vehicle))return false
  if(s.vehicle&&(!s.systems||!s.pose||!validFlight(s.systems,s.vehicle))||!s.vehicle&&s.systems!==undefined)return false
  const p=s.pose,a=s.air,h=s.hardware
  if(h!==undefined){

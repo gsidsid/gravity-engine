@@ -1,8 +1,11 @@
+import { equipment, knownVehicle } from '../src/sandbox/avionics/vehicle.ts'
+import { themeFor, themeStyle, amber, daylight } from '../src/sandbox/avionics/theme.ts'
 // Small deterministic checks for the instrument computer. Real powered
 // trajectories, landing contacts and overrides use scripts/kestrel-checks.mjs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flightMonitor, fuelFraction, sounding } from '../src/sandbox/avionics/alerts.ts'
+import { fuelFraction, telemetry } from '../src/sandbox/avionics/telemetry.ts'
+import { flightMonitor, standardAlerts, sounding } from '../src/sandbox/avionics/alerts.ts'
 import { annunciator } from '../src/sandbox/avionics/chime.ts'
 import { shapeApproach } from '../src/sandbox/avionics/approach.ts'
 import { orbitPoint, shapeOrbit, nextCircuit } from '../src/sandbox/avionics/orbit.ts'
@@ -162,4 +165,25 @@ test('only the fitted Kestrel has the high impulse main and lift feeds', () => {
   const dv=mainExhaust(kestrel)*Math.log(13900/8900)
   assert.ok(dv>9000&&dv<9800)
   assert.ok(liftExhaust(kestrel)>3*liftExhaust({vehicle:'lander'}))
+})
+
+test('readouts and thresholds can vary without changing saved state or physical ratings', () => {
+  const start = sensors({ height: 44, down: false, fuel: 1150 })
+  const copy = structuredClone(start)
+  const alternate = flightMonitor({ ...standardAlerts, fuel: [.25, .29], lowM: [60, 70] })
+  assert.deepEqual(flightMonitor().sample(start), [])
+  assert.deepEqual(alternate.sample(start).map(w => w.code), ['reserve', 'low'])
+  assert.equal(telemetry(start).gear.requested, false)
+  assert.equal(telemetry(start).gear.extension, 0)
+  assert.equal(telemetry(start).clearanceM, 44)
+  assert.equal(telemetry(start).fraction, .23)
+  assert.equal(telemetry({...start, setup:{...start.setup,vehicle:'lander'}}).gear, undefined)
+  assert.deepEqual(start, copy)
+  assert.equal(knownVehicle('__proto__'),false)
+  assert.throws(()=>equipment('unknown'))
+  assert.equal(themeFor('unknown'),daylight)
+  assert.equal(themeFor('amber'),amber)
+  assert.notEqual(themeStyle(amber)['--ice'], themeStyle(daylight)['--ice'])
+  assert.notDeepEqual(amber.terrain.contour,daylight.terrain.contour)
+  assert.equal(amber.terrain.hazard,daylight.terrain.hazard)
 })
