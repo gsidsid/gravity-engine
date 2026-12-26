@@ -1,0 +1,8 @@
+meadow ready after 26.6 s
+meadow has no light map
+show-meadow median 97.0 ms, best 91.1 ms, load 33
+show-meadow-air median 75.0 ms, best 65.7 ms, load 30
+forest ready after 17.3 s
+forest has no light map
+show-forest median 96.2 ms, best 83.8 ms, load 33
+show-forest-floor median 110.6 ms, best 99.4 ms, load 34
