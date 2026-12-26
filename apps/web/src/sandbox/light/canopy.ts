@@ -29,12 +29,15 @@ type Bindable = {
 export const canopyUniforms = ['laden', 'ladenPlace', 'ladenTone', 'ladenScars'] as const
 
 export class Canopy {
-  /** Load of an open crown, 0 to 1, hoar on needles, how gusty it has been, spare. */
+  /** Load of an open crown, 0 to 1, hoar on needles, how gusty it has been,
+   * and the depth on open ground, metres. */
   readonly laden = { x: 0, y: 0, z: 0, w: 0 }
   readonly place = { x: 0, y: 0, z: 0, w: 0 }
   readonly tone = { x: 0.86, y: 0.885, z: 0.92, w: 0.82 }
   readonly scars = new Array<number>(scarLimit * 4).fill(0)
   private last = NaN
+  private lay = 0
+  private counted = 0
 
   update(e: Exposure, matter: Deposit, hoar: number) {
     const dt = e.time_s - this.last
@@ -46,11 +49,19 @@ export class Canopy {
     const strip = Math.max(0, e.wind_m_s - 12) ** 2 * 4e-5
     const loss = e.wind_m_s * byWind + melts + thaw + strip
     const gain = e.fall_mm_h / 3600 / fill_mm
+    // Snow that came to lie beyond what was seen falling fell in between. The
+    // depth is told in steps, so what fell counts until the next one, in mm.
+    if (dt >= 0 && dt < 5) this.counted = Math.min(3, this.counted + (dt * e.fall_mm_h) / 3600)
+    const more = Math.max(0, e.depth_m - this.lay) * 100,
+      missed = Math.max(0, more - this.counted)
+    this.counted = Math.max(0, this.counted - more)
+    this.lay = e.depth_m
     let load = this.laden.x
     if (dt >= 0 && dt < 5) {
       // Exact for a steady hour, so the frame rate does not matter.
       const rate = gain + loss
       if (rate > 0) load = gain / rate + (load - gain / rate) * Math.exp(-rate * dt)
+      load += (1 - load) * (1 - Math.exp(-missed / fill_mm))
     } else {
       // No past is known: snow of this depth fell, and the wind of now blew for
       // some hours since.
@@ -61,6 +72,7 @@ export class Canopy {
     this.laden.x = Math.min(1, Math.max(0, load))
     this.laden.y = hoar
     this.laden.z = Math.min(1, e.wind_m_s / 20)
+    this.laden.w = e.depth_m
     Object.assign(this.tone, { x: matter.fresh[0], y: matter.fresh[1], z: matter.fresh[2], w: matter.rough })
   }
   /** `origin` is the scene origin on the site. Scars come in site axes. */
@@ -103,6 +115,28 @@ float snowLoad(vec3 world,float hold,float shelter){
     if(c.w>0.)load*=1.-c.w*(1.-smoothstep(.7,1.1,length(site.xz-c.xy)/c.z+.3*luck));
   }
   return load*mix(.35,1.,hold);
+}
+`
+/** After canopyGLSL, for what grows low. How far the snow has buried the foot
+ * of a plant that is `tall` metres high, and what the part above it carries. */
+export const buriedGLSL = String.raw`
+float buried(vec3 at,float tall){
+  if(laden.w<=0.)return 0.;
+  // The wind fills hollows and sweeps humps, and snow presses grass down.
+  float lie=laden.w*(.55+.9*ladenNoise(at*.43));
+  for(int i=0;i<${scarLimit};i++){
+    vec4 c=ladenScars[i];
+    if(c.w>0.)lie*=1.-c.w*(1.-smoothstep(.7,1.1,length(at.xz-c.xy)/c.z));
+  }
+  return lie*(1.+.6*smoothstep(.1,.5,tall));
+}
+// \`above\` is the height over the snow, \`flat_\` how level the blade lies.
+float caught(vec3 at,float above,float flat_){
+  if(laden.w+laden.x<=.002)return 0.;
+  float luck=ladenNoise(at*9.)-.5;
+  float drift=smoothstep(0.,.02,laden.w)*(1.-smoothstep(.0,.09,above+.07*luck));
+  float load=clamp(laden.x*(1.+luck),0.,1.);
+  return max(drift,load*smoothstep(1.-.95*load,1.15-.75*load,flat_+.5*luck));
 }
 `
 /** `float snowPlant(...)` for the fragment shader, after canopyGLSL. Whitens
