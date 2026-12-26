@@ -3,7 +3,9 @@ import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 
@@ -304,3 +306,84 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   return vec4(sum,1.-(1.-trans)*exp(-away*fade));
 }
 `
+
+/** Draws the clouds of one view at half size, for the sky to look up. */
+export function createCloudPicture(
+  scene: Scene,
+  fragmentShader: string,
+  uniforms: string[],
+  samplers: string[],
+) {
+  const engine = scene.getEngine()
+  const quad = new EffectRenderer(engine)
+  const wrapper = new EffectWrapper({
+    engine,
+    name: 'cloud picture',
+    fragmentShader,
+    uniformNames: [...uniforms, 'fromScreen'],
+    samplerNames: samplers,
+    useShaderStore: false,
+  })
+  let target: RenderTargetWrapper | undefined
+  const texture = new BaseTexture(scene)
+  texture.name = 'Clouds'
+  texture.wrapU = texture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+  const toScreen = new Matrix(),
+    fromScreen = new Matrix()
+  return {
+    texture,
+    /** World directions to the picture, as it was drawn. */ toScreen,
+    draw(camera: Camera, nudge: readonly [number, number], set: (effect: Effect) => void) {
+      if (!wrapper.effect.isReady()) return false
+      const w = Math.max(8, Math.ceil(engine.getRenderWidth(true) / 2)),
+        h = Math.max(8, Math.ceil(engine.getRenderHeight(true) / 2))
+      if (target?.width !== w || target.height !== h) {
+        target?.dispose()
+        target = engine.createRenderTargetTexture(
+          { width: w, height: h },
+          {
+            generateDepthBuffer: false,
+            generateMipMaps: false,
+            type: Constants.TEXTURETYPE_HALF_FLOAT,
+            format: Constants.TEXTUREFORMAT_RGBA,
+            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
+            label: 'cloud picture',
+          },
+        )
+        texture._texture = target.texture
+      }
+      camera.getViewMatrix().getRotationMatrixToRef(toScreen)
+      toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
+      // Another part of each pixel every frame, which the film adds up again.
+      const m = toScreen.asArray()
+      for (let i = 0; i < 16; i += 4)
+        toScreen.setRowFromFloats(
+          i / 4,
+          m[i] + (nudge[0] * m[i + 3]) / w,
+          m[i + 1] + (nudge[1] * m[i + 3]) / h,
+          m[i + 2],
+          m[i + 3],
+        )
+      toScreen.invertToRef(fromScreen)
+      const before = engine._currentRenderTarget
+      engine.bindFramebuffer(target)
+      quad.saveStates()
+      quad.setViewport()
+      quad.applyEffectWrapper(wrapper)
+      set(wrapper.effect)
+      wrapper.effect.setMatrix('fromScreen', fromScreen)
+      quad.draw()
+      quad.restoreStates()
+      if (before) engine.bindFramebuffer(before)
+      else engine.restoreDefaultFramebuffer()
+      engine.setViewport(camera.viewport)
+      scene.resetCachedMaterial()
+      return true
+    },
+    dispose() {
+      target?.dispose()
+      wrapper.dispose()
+      quad.dispose()
+    },
+  }
+}

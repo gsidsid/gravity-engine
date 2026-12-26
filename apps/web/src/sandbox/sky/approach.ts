@@ -1,9 +1,38 @@
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
-export const approach = `
+/** The clouds in one direction, lit by the hour and the haze of the place. */
+export const cloudBank = `
 uniform vec4 opticalColumn,cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
+vec4 bankAt(vec3 d,float shift){
+  float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
+  float day=smoothstep(-.14,.15,sun.y);
+  float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
+  float wet=sat(.67*cloud*cloud+.66*rain);
+  vec3 sunlight=vec3(1.12,1.11,1.14)*exp(-rayleigh*cloudDeck.z-cloudDeck.w);
+  vec3 warm=vec3(1.,.233,.062)*dusk;
+  vec3 beam=(sunlight*day+warm*.92);
+  vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
+  vec3 below=groundHaze*groundHaze*.13*day;
+  float away;
+  return cloudLight(vec3(cloudOrigin.x,altitude,cloudOrigin.y)-advection,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),away);
+}
+// Gradient noise that steps by the golden ratio from frame to frame.
+float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+`
+export const approach = `
+#ifndef WEBGL2
+uniform vec4 opticalColumn;
+uniform vec4 cloudDeck;
+uniform vec2 cloudOrigin;
+uniform vec3 groundHaze;
+#else
+// Clouds are drawn at half size beforehand, and found again by direction.
+uniform sampler2D cloudPicture;
+uniform mat4 cloudView;
+uniform float cloudDrawn;
+#endif
 
 // Single scattering in two exponential layers, with the light evaluated
 // higher up for molecular scattering than for the aerosol near the camera.
@@ -42,20 +71,17 @@ vec3 approach(vec3 d,float angle,float pixel){
   vec3 tint=arid?vec3(1.12,.69,.375):vec3(1.,.976,.917);
   float sunward=exp(-angle*2.);
   vec3 source=exp(-rayleigh*opticalColumn.z-opticalColumn.w);
-  vec3 sunlight=vec3(1.12,1.11,1.14)*exp(-rayleigh*cloudDeck.z-cloudDeck.w);
   vec3 warm=vec3(1.,.233,.062)*dusk;
   float skyward=max(.0,e);
   vec3 ambient=vec3(.066,.107,.179)+.24*haze;
 
   vec4 bank=vec4(0.,0.,0.,1.);
 #ifdef WEBGL2
-  vec3 beam=(sunlight*day+warm*.92);
-  vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
-  vec3 below=haze*.13*day;
-  float away;
-  // Gradient noise that steps by the golden ratio from frame to frame.
-  float shift=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);
-  bank=cloudLight(vec3(cloudOrigin.x,altitude,cloudOrigin.y)-advection,d,1e3,shift,beam,above,below,sun,rain,range,away);
+  vec4 there=cloudView*vec4(d,0.);
+  vec2 seat=there.xy/max(1e-5,there.w);
+  // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
+  if(cloudDrawn>.5&&there.w>0.&&max(abs(seat.x),abs(seat.y))<1.&&angle>.0055)bank=textureLod(cloudPicture,seat*.5+.5,0.);
+  else bank=bankAt(d,cloudShift());
 #endif
   vec3 sky=vec3(0.);
   if(day>0.){

@@ -1,11 +1,12 @@
 import { turbulentClouds } from '../sky/turbulence'
-import { approach } from '../sky/approach'
+import { approach, cloudBank } from '../sky/approach'
 import {
   clouds,
   cloudSamplers,
   cloudSize,
   cloudStyle,
   cloudUniforms,
+  createCloudPicture,
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
@@ -18,6 +19,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 
 export type PlanetWeather = {
@@ -416,6 +418,9 @@ vec3 surface(vec3 d,float t){
   vec3 sea=vec3(.023,.116,.21)+vec3(.016,.172,.219)*(.32*high+.51*ridge+.13*grit)+vec3(1.,.87,.74)*sunlit*(.27+.65*grit);
   return mix(mix(soil,sea,water),airHorizon,1.-exp(-t*465.));
 }
+#ifdef WEBGL2
+${cloudBank}
+#endif
 ${approach}
 void main(){
   vec3 d=normalize(sight);
@@ -484,6 +489,22 @@ void main(){
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
 }`
+// The same clouds alone, over the whole view.
+const cloudOnly = `
+precision highp float;precision highp int;
+varying vec2 vUV;
+uniform mat4 fromScreen;
+uniform vec3 sun,climate,advection;
+uniform float height;
+const vec3 rayleigh=vec3(.005802,.013558,.0331);
+float sat(float x){return clamp(x,0.,1.);}
+${clouds}
+${cloudBank}
+void main(){
+  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  gl_FragColor=bankAt(normalize(p.xyz/p.w),cloudShift());
+}`
+const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
 // Rendering can sample a full cloud bank with a single trilinear lookup.
 function cumulus(scene: Scene) {
@@ -545,6 +566,9 @@ function cumulus(scene: Scene) {
   volume.name = 'Drifting vapour'
   return volume
 }
+const steps = 72
+// Quarters of a pixel of the small picture, in the units of the screen.
+const nudges = [[-0.5, -0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, 0.5]] as const
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -577,8 +601,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'opticalColumn',
         'cloudDeck',
         ...cloudUniforms,
+        'cloudView',
+        'cloudDrawn',
       ],
-      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', ...cloudSamplers],
+      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -639,12 +665,43 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const style = new Vector4()
   const look = new Vector4()
   const lens = new Vector3()
+  const toSun = new Vector3()
+  let aloft = 0,
+    low = false
   const scape = engine.version > 1 ? createCloudscape(scene) : undefined
   if (scape) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
     setCloudCover(scene, { map: scape.map, body, style, lens })
+    const picture = createCloudPicture(scene, cloudOnly, [...bankUniforms, ...cloudUniforms], cloudSamplers)
+    scene.onDisposeObservable.addOnce(() => picture.dispose())
+    let drawn: Camera | undefined
+    shader.setTexture('cloudPicture', noise)
+    scene.onBeforeDrawPhaseObservable.add(() => {
+      const camera = scene.activeCamera!
+      drawn = undefined
+      if (!(body.z > 0.01 && low && scape.ready && sky.isEnabled())) return
+      const ready = picture.draw(camera, nudges[count & 3], (effect) => {
+        effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
+        effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
+        effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
+        effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
+        effect.setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setTexture('cloudBase', scape.base)
+        effect.setTexture('cloudFine', scape.fine)
+        effect.setTexture('cloudMap', scape.map)
+      })
+      if (ready) drawn = camera
+    }, undefined, true)
+    shader.onBindObservable.add(() => {
+      const effect = shader.getEffect()
+      const here = !!drawn && !scene.metadata?.portCapture && scene.activeCamera === drawn
+      effect?.setFloat('cloudDrawn', here ? 1 : 0)
+      if (!here) return
+      effect?.setMatrix('cloudView', picture.toScreen)
+      effect?.setTexture('cloudPicture', picture.texture)
+    })
   }
   shader.setFloat('grain', 0.006)
   sky.material = shader
@@ -711,7 +768,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, storm))
       shader.setVector4('cloudStyle', style.set(cloudSize.tall, cloudSize.span, cloudStyle.bite, cloudStyle.water))
       shader.setVector4('cloudLook', look.set(cloudStyle.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))
-      shader.setFloat('cloudSteps', scape?.ready ? 72 : 0)
+      shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
       shader.setVector3(
@@ -722,6 +779,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       )
       lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
     } else body.z = 0
+    toSun.copyFrom(sun)
+    aloft = height
+    low = mode < 0.5 && height < 10600
     sky.position.copyFrom(eye)
     shader
       .setFloat('site', site ? 1 : 0)
