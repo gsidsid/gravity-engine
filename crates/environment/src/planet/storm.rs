@@ -120,6 +120,8 @@ pub(super) struct Mix {
     /// Strength of the tallest thunderstorm.
     pub tower: f64,
     pub cloud_top_m: f64,
+    /// The same without a step where one storm outgrows another.
+    pub smooth_top_m: f64,
     pub kind: Option<Kind>,
 }
 
@@ -552,7 +554,7 @@ impl Planet {
         t: i64,
     ) -> Mix {
         let mut m = Mix::default();
-        let (mut clear, mut shake, mut worst) = (1., 0., 0.);
+        let (mut clear, mut shake, mut worst, mut parts) = (1., 0., 0., 0.);
         self.each_storm(body.up, 0., t, |s, away| {
             let x = away / s.radius_m;
             let bump = (1. - x * x).max(0.).powi(2);
@@ -597,12 +599,18 @@ impl Planet {
             // Cloud covers the sky before the wind arrives.
             m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));
             clear *= 1. - level;
+            let part = level.powi(4);
+            parts += part;
+            m.smooth_top_m += part * s.top_m;
             if level > worst {
                 worst = level;
                 m.kind = Some(s.kind);
                 m.cloud_top_m = s.top_m;
             }
         });
+        if parts > 0. {
+            m.smooth_top_m /= parts;
+        }
         m.turbulence = shake.sqrt();
         m.severity = 1. - clear;
         m

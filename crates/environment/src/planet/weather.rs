@@ -368,7 +368,7 @@ impl Planet {
             severity = m.severity;
             tower = m.tower;
             storm = m.kind.filter(|_| severity > 0.01);
-            storm_top = m.cloud_top_m;
+            storm_top = d.globe.map_or(m.cloud_top_m, |_| m.smooth_top_m);
             // Extinction per metre over 3.912 gives the inverse of visibility.
             // What falls slowly stays in the air for longer and hides more.
             let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
