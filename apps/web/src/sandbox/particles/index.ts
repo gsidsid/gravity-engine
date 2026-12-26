@@ -75,7 +75,9 @@ function build(scene: Scene, ship: TransformNode) {
   const between = (a: number, b: number) => a + (b - a) * rand()
   const flame: Lamp = { from: new Vector3(), to: new Vector3(), color: [0, 0, 0], radius: 1.2, reach: 130 }
   const exit = new Vector3(), along = new Vector3()
-  const glow = { at: new Vector3(), light: new Vector3(), from: exit, along, length: 0 }
+  // The lift engines burn in a row under the belly and shine as one long lamp.
+  const under: Lamp = { from: new Vector3(), to: new Vector3(), color: [0, 0, 0], radius: 1, reach: 70 }
+  const glow = { at: new Vector3(), light: new Vector3(), from: new Vector3(), along: new Vector3(), length: 0 }
 
   /** Whole events due now, at `rate` per second. */
   function due(kind: keyof typeof owed, rate: number) {
@@ -153,9 +155,10 @@ function build(scene: Scene, ship: TransformNode) {
   }
 
   function lightUp(s: Surroundings) {
+    glow.light.setAll(0)
+    lightBelly(s)
     if (s.throttle < 0.005) {
       pipeline?.lamps.delete(flame)
-      glow.light.setAll(0)
       return
     }
     const g = expand(mainEngine, s.throttle, s.pressure_pa)
@@ -169,11 +172,34 @@ function build(scene: Scene, ship: TransformNode) {
     flame.color[1] = k * (11 + 117 * thick)
     flame.color[2] = k * (17 + 211 * thick)
     pipeline?.lamps.add(flame)
-    Vector3.LerpToRef(flame.from, flame.to, 0.6, glow.at)
+    shine(flame, Vector3.Lerp(flame.from, flame.to, 0.6), exit, along, Math.min(38, hit))
+  }
+
+  function lightBelly(s: Surroundings) {
+    const jets = air.burning.filter((j) => j !== main), power = Math.min(1, (s.lift?.thrust_n ?? 0) / 260000)
+    if (!jets.length || power < 0.01) return void pipeline?.lamps.delete(under)
+    const fore = jets[0], aft = jets[jets.length - 1]
+    // The gas shines for a few metres, less far when the ground is closer.
+    const deep = Math.min(0.4 + 2 * Math.sqrt(power), Math.max(0.3, 0.5 * (fore.at[1] - fore.ground_m)))
+    for (const [end, { at, along: way }] of [[under.from, fore], [under.to, aft]] as const)
+      end.set(at[0] + way[0] * deep, at[1] + way[1] * deep, at[2] + way[2] * deep)
+    const k = power * (1 + 0.05 * Math.sin(clock * 67) + 0.04 * Math.sin(clock * 103 + 1))
+    under.color = [k * 42, k * 64, k * 92]
+    pipeline?.lamps.add(under)
+    const middle = Vector3.Center(under.from, under.to), way = Vector3.FromArray(fore.along)
+    shine(under, middle, middle.subtract(way.scale(deep)), way, 2 * deep)
+  }
+
+  /** The brighter engine lights the dust, and parts it into before and behind. */
+  function shine(lamp: Lamp, at: Vector3, from: Vector3, way: Vector3, length: number) {
     // Dust scatters the light many times over, and the hot core is nearly white.
-    const [red, green, blue] = flame.color, even = 0.3 * red + 0.59 * green + 0.11 * blue
+    const [red, green, blue] = lamp.color, even = 0.3 * red + 0.59 * green + 0.11 * blue
+    if (even <= glow.light.y) return
     glow.light.set(even + 0.12 * (red - even), even + 0.12 * (green - even), even + 0.12 * (blue - even))
-    glow.length = Math.min(38, hit)
+    glow.at.copyFrom(at)
+    glow.from.copyFrom(from)
+    glow.along.copyFrom(way)
+    glow.length = length
   }
 
   /** Without air, exhaust drives dust out along the ground as a thin, fast
@@ -232,7 +258,7 @@ function build(scene: Scene, ship: TransformNode) {
       // A moving jet meets fresh ground all the time, so it throws up more, and
       // leaves it behind sooner.
       const moving = Math.min(1, Math.hypot(s.velocity_m_s[0], s.velocity_m_s[2]) / 50)
-      for (let n = due('wash', (5 + 85 * vigour) * (1 + 0.8 * moving) * share); n > 0; n--) {
+      for (let n = due('wash', (8 + 142 * vigour) * (1 + 0.8 * moving) * share); n > 0; n--) {
         // Most is torn loose where the wash is fastest, a little further out.
         const r = reach * (0.08 + 0.72 * rand() ** 1.3), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
@@ -241,12 +267,15 @@ function build(scene: Scene, ship: TransformNode) {
         const y = s.heightAt(ox + x, oz + z)
         if (!Number.isFinite(y)) continue
         const [u, , w] = air.at([x, y - oy + 0.5, z])
-        const size = (2 + 4.6 * rand() ** 1.6) * (0.7 + 0.5 * vigour)
+        // A wide thin veil joins the denser billows into one cloud.
+        const veil = rand() < 0.35
+        const size = (veil ? between(6, 10) : 1.6 + 5.4 * rand() ** 1.6) * (0.7 + 0.5 * vigour)
         puffs.add({
           x: ox + x, y: y + size * 0.3, z: oz + z,
           vx: u * 0.55, vy: between(0.2, 1.8), vz: w * 0.55,
           age: 0, life: between(5, 9.5) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.8, 1.7),
-          matter: between(0.75, 1.5) * size * size * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
+          most: veil ? 0.25 : 0.5,
+          matter: (veil ? between(0.15, 0.35) : between(0.25, 0.95)) * size * size * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
           tone: shaded(g.tone), lift: between(0, 1.6), seed: rand(), floor: y,
         })
       }
@@ -274,7 +303,7 @@ function build(scene: Scene, ship: TransformNode) {
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13) * Math.min(1, 0.25 + cold),
+          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13) * Math.min(1, 0.25 + cold), most: 0.4,
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }
@@ -301,7 +330,7 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.add({
         x: ox + x, y: y + 0.4, z: oz + z,
         vx: vx * between(0.18, 0.42) - vz * out, vy: between(2, 8.5) * Math.sqrt(force), vz: vz * between(0.18, 0.42) + vx * out,
-        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(2.6, 5) * size * size * Math.sqrt(force) * g.thick,
+        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(2.6, 5) * size * size * Math.sqrt(force) * g.thick, most: 0.8,
         tone: shaded(g.tone), lift: between(1, 3), seed: rand(), floor: y,
       })
       for (let i = 0; i < 3; i++)
@@ -401,6 +430,7 @@ function build(scene: Scene, ship: TransformNode) {
     dispose() {
       active.delete(scene)
       pipeline?.lamps.delete(flame)
+      pipeline?.lamps.delete(under)
       puffs.dispose()
       grit.dispose()
     },

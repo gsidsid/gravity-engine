@@ -24,6 +24,8 @@ export type Puff = {
   spread: number
   /** Optical depth times area, so a growing parcel thins. */
   matter: number
+  /** The most optical depth one body may show. Thin matter needs many of them. */
+  most?: number
   tone: readonly [number, number, number]
   /** Upward pull of warm gas, m/s2 while young. */
   lift: number
@@ -32,7 +34,7 @@ export type Puff = {
 }
 /** The burning exhaust: its light, and the line it burns along. */
 export type Flame = { at: Vector3; light: Vector3; from: Vector3; along: Vector3; length: number }
-export const puffLimit = 420
+export const puffLimit = 900
 const stride = 16
 
 const vertexSource = String.raw`
@@ -118,7 +120,9 @@ float bodyAt(vec2 q,float seed,float age,bool fine){
     n+=(grain-.5)*mix(.3,.17,close);
   }
   float ball=1.-r2;
-  return max(0.,ball*(1.+.5*ball)-2.35*(1.-n)*(1.15-.55*ball))*ball*rim*1.75;
+  float left=max(0.,ball*(1.+.5*ball)-2.35*(1.-n)*(1.15-.55*ball)+.12);
+  // Thins out gently, so that neighbours run into one cloud.
+  return left*left/(left+.3)*ball*rim*2.2;
 }
 void main(){
   float seed=vState.y,age=vState.x;
@@ -290,9 +294,11 @@ export function createPuffs(scene: Scene) {
       const x = p.x - ox, y = p.y - oy, z = p.z - oz
       const ahead = flame ? before(x, y, z, p.size, eye, flame) : 0
       const seen = flame ? thick * (1 - 0.8 * ahead * covers(x, y, z, p.size, eye, flame.at)) : thick
+      // A cloud is dense because many bodies overlap, not because one is solid.
+      const most = p.most ?? 2, depth = most * (1 - Math.exp(-seen / share / most))
       for (const l of layers) {
         const part = l === front ? ahead : 1 - ahead
-        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, seen / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
+        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, depth, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
       }
     }
     for (const { mesh, buffer, data, n } of layers) {
