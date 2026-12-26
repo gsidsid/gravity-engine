@@ -428,6 +428,13 @@ void main(){
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
   rock*=1.-heaped;scree*=1.-heaped;
 
+  // Grass that a dry season turned to straw, first on crowns and thin soil.
+  float depth_=soil.w;
+#ifdef GLOBE
+  float sere_=sereAt(biome.z,biome.x,depth_,200.+127.5*lasting.w,.25*(broad.w-.5)+.4*(mid.w-.5)+.12*crest+.1*fleck.y);
+#else
+  const float sere_=0.;
+#endif
   float tone=sat(.53+.85*face.tone+.55*face.high+.25*(mid.z-.5)*(1.-bare));
   vec3 stone=mix(rockLow,rockHigh,tone);
   // Iron and lichen tint whole beds and belts, never a single stone.
@@ -436,7 +443,7 @@ void main(){
   stone*=.86+.28*broad.w;
 #ifdef GLOBE
   // Ledges in a slope are low and old: sun and lichen have bleached them.
-  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*gentle*(1.-.6*sat(1.4*biome.w)));
+  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*max(gentle,sere_)*(1.-.6*sat(1.4*biome.w)));
 #endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
@@ -445,7 +452,7 @@ void main(){
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
 #ifdef GLOBE
   // What broke off a ledge has its colour, with earth and dead grass between.
-  gravel=mix(gravel,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*gentle);
+  gravel=mix(gravel,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*max(gentle,sere_));
 #endif
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
@@ -453,13 +460,6 @@ void main(){
   parched=mix(sat(parched),smoothstep(.3,.7,parched),.3);
   // Wind sorts loose sand until one grain looks much like the next.
   float dryness=sat(parched+.5*(fine.z-.5));
-  // Grass that a dry season turned to straw, first on crowns and thin soil.
-  float depth_=soil.w;
-#ifdef GLOBE
-  float sere_=sereAt(biome.z,biome.x,depth_,200.+127.5*lasting.w,.25*(broad.w-.5)+.4*(mid.w-.5)+.12*crest+.1*fleck.y);
-#else
-  const float sere_=0.;
-#endif
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
   // Roots and litter darken it wherever grass stands.
   soil*=1.-.3*sere_;
