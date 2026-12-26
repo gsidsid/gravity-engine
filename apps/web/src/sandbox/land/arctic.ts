@@ -32,8 +32,8 @@ float sastrugi(vec2 p,float px){
 // It is laid out in the metres of the closest station of the planet, so it stays
 // where it is when a flight changes its chart. Where two of them meet runs a crack.
 // "sown" is 0 for all that is laid out this way, and the number of the chart for the rest.
-uniform vec4 homes[8];
-struct Home{vec2 p;vec2 turn;float edge;vec2 inward;};
+uniform vec4 homes[8],numbers[2];
+struct Home{vec2 p;vec2 turn;float edge;vec2 inward;uint key;};
 vec2 seenFrom(vec2 p,vec4 h){vec2 d=p-h.xy;return vec2(dot(d,h.zw),dot(d,vec2(-h.w,h.z)));}
 Home homeAt(vec2 p){
   uint chart=sown;sown=0u;
@@ -47,7 +47,7 @@ Home homeAt(vec2 p){
   if(abs(gap)<20.&&db<1e8)gap+=16.*swell(vec2(sum/67.,.37)).x+5.*swell(vec2(sum/13.,.71)).x;
   int own=gap>0.?first:last;
   vec4 h=homes[own];
-  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)));sown=chart;return answer;
+  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)),uint(numbers[own>>2][own&3]));sown=chart;return answer;
 }
 struct Wedge{float off;float id;float wide;vec2 inward;};
 Wedge wedges(vec2 p){
