@@ -51,6 +51,12 @@ for(const save of new Set(list.map(j=>j.save??'start'))){
   await p.setViewportSize({width:w,height:h});await p.evaluate(ms=>window.__slow(ms),j.fine??8);await frames(j.settle??40)
   if(j.toWhirl!==undefined){say('whirl',JSON.stringify(await p.evaluate((N0)=>{const d=window.__light.frame.dust,T=d.turns;if(!T.splice0){T.splice0=1;T.splice=function(i,n,a,b,s,t){return Array.prototype.splice.call(this,i,n,a,b,.9,t)}}
 const w=d.whirls,N=N0,i=N*4,h=w[i+3],s=window.__light.frame.sunward,far=1.5*h+30;window.__view.eye=[w[i]-far*.75,w[i+1]+5,w[i+2]+far*.65];window.__view.at=[w[i],w[i+1]+.5*h,w[i+2]];return [N,w.slice(i,i+4),s.asArray(),T.slice(0)]},j.toWhirl)));await frames(40)}
+  if(j.cost)say('cost ms per frame',JSON.stringify(await p.evaluate(async loads=>{
+   const block=n=>new Promise(d=>{const t=Date.now(),e=window.__frames+n,go=()=>window.__frames>=e?d((Date.now()-t)/(window.__frames-e+n)):requestAnimationFrame(go);go()})
+   const seen=loads.map(()=>[])
+   for(let k=0;k<10;k++)for(const i of loads.keys()){window.__view.air.dust_kg_m3=loads[(i+k)%loads.length];await block(4);seen[(i+k)%loads.length].push(await block(25))}
+   return seen.map((v,i)=>{v.sort((a,b)=>a-b);return [loads[i],+v[4].toFixed(2),+v[1].toFixed(2),+v[8].toFixed(2)]})
+  },j.cost)))
   const st=await p.evaluate(async()=>{const c=document.querySelector('#space').dataset;const {airflowOf}=await import('/src/sandbox/particles/airflow.ts');const a=airflowOf(window.__scene);const f=window.__light?.frame;return {weather:f?.weather,air:f?.airborne,h:c.clearance,burn:a.burning.map(j=>[(j.thrust_n/1000|0),j.ground_m.toFixed(1),...j.at.map(x=>x.toFixed(1))].join(' ')),wind:[a.wind.x,a.wind.z],cam:window.__scene.activeCamera.globalPosition.asArray().map(x=>+x.toFixed(1)),status:document.querySelector('main').dataset.status}})
   await p.screenshot({path:`${out}/${j.name}.jpg`,type:'jpeg',quality:92});say(j.name,JSON.stringify(st))
  }

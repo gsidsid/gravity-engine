@@ -114,7 +114,13 @@
     "water_mm": 0,
     "snow_m": 0
    }
-  }
+  },
+  "cost": [
+   0,
+   6.6e-08,
+   7e-07,
+   1.5e-05
+  ]
  },
  {
   "name": "long-strong",
