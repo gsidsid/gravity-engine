@@ -11,6 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { camera, response } from './glsl'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
+import { advance, type Slices } from '../view/slices'
 import { daylight as shares } from '../view/planet'
 
 /** What the air between the lens and a lamp is like. */
@@ -346,6 +347,9 @@ export class Haze {
   private readonly live: Table
   private hearth?: Hearth
   private signature = ''
+  private place?: number
+  private search?: Slices<void>
+  private last = performance.now()
   private moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
   private hidden: AbstractMesh[] = []
   private readonly site = Matrix.Identity()
@@ -387,26 +391,46 @@ export class Haze {
   }
 
   /** Look for sources again when the site or its buildings have changed. */
-  private survey(site: TransformNode) {
+  private look(site: TransformNode) {
+    // One search ends before the next begins, unless its site is gone.
+    if (this.search && this.place === site.uniqueId) return
     const meshes = this.scene.meshes.filter((m) => m.material && (m.material.name === optics || m.material.name === finishes))
     const signature = site.uniqueId + '/' + this.web.root + '/' + meshes.length
     if (signature === this.signature) return
     this.signature = signature
+    if (this.place !== site.uniqueId) {
+      this.show()
+      this.moving = []
+      this.hearth = undefined
+    }
+    this.place = site.uniqueId
+    this.search = this.survey(site, meshes)
+  }
+  /** A large port takes much longer than one frame. What was found before stays
+   * until all of it is known. */
+  private *survey(site: TransformNode, meshes: AbstractMesh[]): Slices<void> {
     const back = Matrix.Invert(site.computeWorldMatrix(true)),
-      list: number[] = []
-    this.moving = []
-    this.show()
+      list: number[] = [],
+      hidden: AbstractMesh[] = [],
+      moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
     for (const mesh of meshes) {
+      if (mesh.isDisposed()) continue
       const toSite = mesh.computeWorldMatrix(true).multiply(back)
       if (mesh.material!.name === optics) {
-        this.hidden.push(mesh)
-        if (mesh.getVertexBuffer('position')?.isUpdatable()) this.moving.push({ mesh, toSite })
+        hidden.push(mesh)
+        if (mesh.getVertexBuffer('position')?.isUpdatable()) moving.push({ mesh, toSite })
         else this.lamps(mesh, toSite, (v) => list.push(...v))
       } else if (!/ (fittings|services|motion)$/.test(mesh.name)) this.windows(mesh as Mesh, toSite, list)
+      yield
     }
     for (const { embers, matrices, count } of this.web.glowing())
       for (let i = 0; i < count; i++) placeEmbers(embers, matrices, i * 16, list)
-    this.hearth = new Hearth(list)
+    yield
+    const hearth = yield* Hearth.from(list)
+    this.show()
+    this.hidden.push(...hidden)
+    this.moving = moving
+    this.hearth = hearth
     this.still.halo.from.x = this.still.core.from.x = Infinity
   }
   /** Marker lamps are drawn as four corners around one place. */
@@ -452,7 +476,12 @@ export class Haze {
   /** Before the scene is drawn: choose what to draw from this place. */
   prepare(site: TransformNode | undefined, eye: Vector3) {
     const active = this.on && !!site?.isEnabled() && this.web.ready && this.ready
-    if (active && this.tick++ % 30 === 0) this.survey(site!)
+    if (active && this.tick++ % 30 === 0) this.look(site!)
+    const now = performance.now(),
+      gap = now - this.last
+    this.last = now
+    // Slow frames take larger pieces, or the search would take minutes there.
+    if (active && this.search && advance(this.search, Math.min(100, Math.max(3, gap * 0.15)))) this.search = undefined
     for (const mesh of this.hidden) mesh.isVisible = !active
     this.active = active && !!this.hearth
     if (!this.active) return
