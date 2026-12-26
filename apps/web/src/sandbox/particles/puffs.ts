@@ -289,6 +289,19 @@ export function createPuffs(scene: Scene) {
     return w * w * (3 - 2 * w)
   }
 
+  /** Light from the sky, and the colour of the air in between. */
+  function lighting() {
+    const c = scene.fogColor, lin = (v: number) => (v ** 2.2 * 0.6) / Math.max(0.12, 1.05 - v ** 2.2)
+    tint.set(lin(c.r), lin(c.g), lin(c.b))
+    // Light reaches a cloud from all of the sky, so it is paler than the haze at
+    // the horizon, most of all when that is blue with depth.
+    const even = 0.3 * tint.x + 0.59 * tint.y + 0.11 * tint.z
+    sky.set(even, even, even)
+    Vector3.LerpToRef(tint, sky, 0.6, sky)
+    sky.scaleInPlace(0.8)
+    return { sky, tint }
+  }
+
   const order: { p: Puff; deep: number; thick: number }[] = []
   function draw(air: Airflow, flame?: Flame) {
     const camera = scene.activeCamera
@@ -340,16 +353,9 @@ export function createPuffs(scene: Scene) {
     // Blended meshes are drawn from far to near. The shader ignores these places.
     back.mesh.position.set(eye.x, eye.y - 1e5, eye.z)
     front.mesh.position.copyFrom(eye)
-    const f = pipeline?.frame, c = scene.fogColor
+    const f = pipeline?.frame
     if (f) material.setVector3('sunward', f.sunward).setColor3('sunLight', f.sun)
-    const lin = (v: number) => (v ** 2.2 * 0.6) / Math.max(0.12, 1.05 - v ** 2.2)
-    tint.set(lin(c.r), lin(c.g), lin(c.b))
-    // Light reaches a cloud from all of the sky, so it is paler than the haze at
-    // the horizon, most of all when that is blue with depth.
-    const even = 0.3 * tint.x + 0.59 * tint.y + 0.11 * tint.z
-    sky.set(even, even, even)
-    Vector3.LerpToRef(tint, sky, 0.6, sky)
-    sky.scaleInPlace(0.8)
+    lighting()
     material.setVector3('skyLight', sky).setVector3('airTint', tint)
     material.setVector4('fog', { x: scene.fogMode ? scene.fogDensity : 0, y: 0, z: 0, w: 0 } as never)
     material.setVector3('flameAt', flame?.at ?? Vector3.ZeroReadOnly)
@@ -372,6 +378,7 @@ export function createPuffs(scene: Scene) {
     hide,
     step,
     draw,
+    lighting,
     dispose() {
       release?.()
       for (const l of layers) {

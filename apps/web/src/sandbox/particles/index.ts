@@ -9,7 +9,8 @@ import { water, type Ground } from './ground'
 import { liftNozzles, liftRadius } from './nozzles'
 import { expand, mainEngine } from './nozzle'
 import { Loose } from './loose'
-import { createPuffs, puffLimit } from './puffs'
+import { createLayer } from './layer'
+import { createPuffs } from './puffs'
 import { createSwept } from './swept'
 
 // Everything the ship stirs up. `feed` runs before the ship is drawn and tells
@@ -72,8 +73,8 @@ function build(scene: Scene, ship: TransformNode) {
   let now: Surroundings | undefined, main: Jet | undefined
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
-  const loose = new Loose(), swept = createSwept(scene, loose)
-  const owed = { wash: 0, grains: 0, steam: 0, wake: 0, smoke: 0, chips: 0 }
+  const loose = new Loose(), layer = createLayer(scene), swept = layer && createSwept(scene)
+  const owed = { wash: 0, grains: 0, wake: 0, smoke: 0, chips: 0 }
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const between = (a: number, b: number) => a + (b - a) * rand()
   const flame: Lamp = { from: new Vector3(), to: new Vector3(), color: [0, 0, 0], radius: 1.2, reach: 130 }
@@ -107,6 +108,7 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.clear()
       grit.clear()
       loose.clear()
+      layer?.clear()
       clock = s.time_s
     }
     // Contact stops the clock of the flight. What hangs in the air still settles.
@@ -266,60 +268,18 @@ function build(scene: Scene, ship: TransformNode) {
       const reach = Math.min(wash.radius_m, 62)
       // Fastest wind on the ground against the wind that lifts this bed.
       const vigour = Math.min(1, ((3.76 * force) / h / below.lifts_m_s - 1) / 4)
-      // A moving jet meets fresh ground all the time, so it throws up more, and
-      // leaves it behind sooner.
-      const moving = Math.min(1, Math.hypot(s.velocity_m_s[0], s.velocity_m_s[2]) / 50)
-      // Leave room in the air for what comes next.
-      const room = Math.min(1, 3 * (1 - puffs.live.length / puffLimit))
-      for (let n = due('wash', (8 + 122 * vigour) * (1 + 0.8 * moving) * share * room); n > 0; n--) {
-        // Most is torn loose close to the foot of the jet, where the wash is
-        // fastest, as long as something lies there.
-        const r = Math.min(0.2 * h, 0.3 * reach) + 0.75 * reach * rand() ** 1.7, a = wrap(rand())
-        const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
-        const g = s.groundAt(ox + x, oz + z)
-        if (rand() > g.dust * (1 - loose.gone(ox + x, oz + z))) continue
-        const y = s.heightAt(ox + x, oz + z)
-        if (!Number.isFinite(y)) continue
-        const [u, v, w, rule] = air.at([x, y - oy + 0.3, z])
-        if (rule < 0.2) continue
-        loose.take(ox + x, oz + z, g.stock ?? Infinity)
-        // It leaves the ground as a thin fast sheet and widens on its way out.
-        const size = between(0.7, 1.7), full = between(3.5, 7.5) * (0.7 + 0.5 * vigour)
-        puffs.add({
-          x: ox + x, y: y + size * 0.25, z: oz + z,
-          vx: u * 0.7, vy: v * 0.1, vz: w * 0.7, climb: 0, dawn: 0.35,
-          age: 0, life: between(8, 17) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.5, 1.5),
-          most: 0.42 * Math.min(1, Math.sqrt(g.thick)),
-          matter: between(0.25, 0.9) * full * full * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
-          tone: shaded(g.tone), lift: between(0, 1.2), seed: rand(), floor: y,
-        })
-      }
       for (let n = due('grains', 190 * vigour * share); n > 0; n--) {
         const r = reach * (0.05 + 0.5 * rand()), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z), y = s.heightAt(ox + x, oz + z)
         if (rand() > g.dust * (1 - loose.gone(ox + x, oz + z)) || !Number.isFinite(y)) continue
+        loose.take(ox + x, oz + z, g.stock ?? Infinity)
         const [u, , w] = air.at([x, y - oy + 0.3, z]), k = between(0.25, 0.8)
         grit.add({
           x: ox + x, y: y + 0.05, z: oz + z,
           vx: u * k, vy: between(0.5, 2 + 0.16 * Math.hypot(u, w)), vz: w * k,
           age: 0, life: between(0.7, 2.4), size: g.grain_m * between(0.4, 1.6) ** 2,
           drag: between(0.5, 2.2), tone: shaded(g.tone, 0.75), hot_k: 0, floor: y, bounce: g.wet ? 0 : 0.28,
-        })
-      }
-    }
-    // The exhaust is water vapour. Near cold ground it turns to white steam.
-    const power = jet === main ? s.throttle : Math.min(1, jet.thrust_n / 130000)
-    const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20)) + (below.wet ? 0.15 : 0)
-    if (h < 55 && !air.thin) {
-      for (let n = due('steam', 15 * Math.min(1.2, cold) * power * share * (1 - h / 60)); n > 0; n--) {
-        const a = wrap(rand()), r = between(5, 11) + h * 0.35
-        const x = jet.at[0] + jet.along[0] * h + Math.cos(a) * r, z = jet.at[2] + jet.along[2] * h + Math.sin(a) * r
-        const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
-        puffs.add({
-          x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(1, 1.8), spread: between(1.4, 2.4), dawn: 0.6, matter: between(6, 13) * Math.min(1, 0.25 + cold), most: 0.4,
-          tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }
     }
@@ -401,18 +361,28 @@ function build(scene: Scene, ship: TransformNode) {
     if (dt > 0) {
       if (s.near) {
         blown(s)
+        // The exhaust is water vapour, which turns white over cold ground.
+        const cold = Math.min(1, Math.max(0, (284 - s.temperature_k) / 20))
+        layer?.step(dt, air, air.burning.some((j) => j.ground_m > -1e5 && !!air.scours(j, 6)), cold, s.heightAt, s.groundAt)
         if (!s.ended) dragged(s)
       }
       if (s.failed && !s.ended) shed(s)
       puffs.step(dt, air, s.gravity_m_s2, s.near ? s.heightAt : undefined)
       grit.step(dt, air, s.gravity_m_s2)
     }
-    if (!shown || !s.near) swept?.hide()
-    else swept?.draw(s.origin_m, clock, s.groundAt(s.origin_m[0], s.origin_m[2]).stock === undefined ? 0 : 1, s.heightAt)
     if (!shown) {
       puffs.hide()
       grit.hide()
+      layer?.hide()
+      swept?.hide()
       return
+    }
+    if (s.near) {
+      layer?.draw(air, puffs.lighting(), glow.light.x > 0 ? glow : undefined)
+      swept?.draw(layer?.marks)
+    } else {
+      layer?.hide()
+      swept?.hide()
     }
     puffs.draw(air, glow.light.x > 0 ? glow : undefined)
     grit.draw(air, s.ended ? [0, 0, 0] : s.velocity_m_s)
@@ -449,6 +419,7 @@ function build(scene: Scene, ship: TransformNode) {
       pipeline?.lamps.delete(flame)
       pipeline?.lamps.delete(under)
       swept?.dispose()
+      layer?.dispose()
       puffs.dispose()
       grit.dispose()
     },
