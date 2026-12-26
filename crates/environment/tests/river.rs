@@ -121,6 +121,8 @@ impl World {
             roads: None,
             medium: None,
             globe: None,
+            places: vec![],
+            seasons: None,
         }
         .build()
         .unwrap()

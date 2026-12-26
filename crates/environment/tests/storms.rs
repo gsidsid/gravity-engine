@@ -48,6 +48,8 @@ fn recipe(weather: Option<Systems>) -> Definition {
         weather,
         medium: None,
         globe: None,
+        places: vec![],
+        seasons: None,
     }
 }
 fn turn(v: Vec3, t: i64) -> Vec3 {

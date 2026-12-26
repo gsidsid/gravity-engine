@@ -27,6 +27,7 @@ mod shore;
 mod vent;
 mod volcano;
 use super::globe::Globe;
+use super::place::Places;
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
@@ -447,6 +448,8 @@ pub struct Land<'a> {
     pub radius_m: f64,
     /// Belts of mountains and plains, for a land with more than one kind.
     pub globe: Option<Globe>,
+    /// Where people decided how high the mountains are.
+    pub places: &'a Places,
     /// Height of the plain that the land stands on, for a place in metres.
     /// Rivers follow it to the sea.
     pub plain: &'a dyn Fn(V) -> f64,
@@ -588,6 +591,7 @@ impl Land<'_> {
         let full = up.v;
         if let Some(globe) = self.globe {
             let gain = globe.gain(self.seed, self.radius_m, field);
+            let gain = self.places.gain(field, self.radius_m, gain);
             up = up.times(gain);
             wide = wide.times(gain);
             flank *= gain.v;

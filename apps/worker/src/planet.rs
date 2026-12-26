@@ -3,6 +3,7 @@
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
 mod haven;
+mod home;
 mod roads;
 mod settlement;
 mod solid;
@@ -54,7 +55,7 @@ pub(crate) struct WorldKey {
 /// Turns the axes of a chart, up, east and north at its station, into those of
 /// the planet.
 #[derive(Clone, Copy)]
-struct Seat {
+pub(crate) struct Seat {
     up: Vec3,
     east: Vec3,
     north: Vec3,
@@ -211,7 +212,9 @@ impl WorldKey {
     }
     fn recipe(self) -> Result<Definition, String> {
         if self.globe {
-            return terra(self.seed, crate::descent::atmosphere());
+            let mut planet = terra(self.seed, crate::descent::atmosphere())?;
+            planet.places = home::places()?.to_vec();
+            return Ok(planet);
         }
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
             match self.theme {
@@ -251,16 +254,14 @@ impl WorldKey {
             sea_fraction: if sea { 1. } else { 0.23 },
             climate,
             air: crate::descent::atmosphere(),
-            grades: if !self.port {
-                vec![]
-            } else {
-                vec![settlement::hub(self.theme)]
-            },
+            grades: vec![],
             landform,
             roads: None,
             weather: Some(Systems::temperate(40_000.)),
             medium: None,
             globe: None,
+            places: vec![],
+            seasons: None,
         })
     }
 
@@ -275,10 +276,10 @@ impl WorldKey {
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
             }
-            if self.globe && (self.port || self.town || self.theme == Theme::Ocean) {
-                return Err("the globe has only wild land".into());
+            if self.globe && self.theme == Theme::Ocean {
+                return Err("the globe has no world of open sea".into());
             }
-            if self.port && self.place.is_some() {
+            if self.port && !self.globe && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
             }
             if self.town && (self.port || self.place.is_none()) {
@@ -287,21 +288,41 @@ impl WorldKey {
             let seat = self.place.map(Seat::new).transpose()?;
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe()?;
-            let (facilities, planet) = if self.town {
-                let port = Self {
+            // On the globe the land around a port is level from wherever it is
+            // seen, whatever the flight is.
+            let port = if self.globe {
+                let up = seat.map_or(Vec3::x(), |s| s.up);
+                home::port_near(up, recipe.radius_m)?.map(|p| Self {
+                    theme: p.layout,
+                    port: true,
+                    town: false,
+                    place: Some(p.at),
+                    ..self
+                })
+            } else {
+                (self.port || self.town).then_some(Self {
                     port: true,
                     town: false,
                     place: None,
                     ..self
-                };
-                let planet = port.resolve()?.planet.definition().clone().build()?;
-                let site = settlement::Site::design(self, &mut recipe, &axis, None)?;
-                (site, planet)
-            } else {
-                let laid = LAID.take().filter(|(key, _)| *key == self);
-                let laid = laid.map(|(_, roads)| roads);
-                let site = settlement::Site::design(self, &mut recipe, &axis, laid)?;
-                (site, recipe.build()?)
+                })
+            };
+            if self.port && port != Some(self) {
+                return Err("no spaceport of this kind stands here".into());
+            }
+            let (facilities, planet) = match port {
+                Some(port) if self.port => {
+                    let plan = settlement::Plan::of(port)?;
+                    let laid = LAID.take().filter(|(key, _)| *key == self);
+                    let laid = laid.map(|(_, roads)| roads);
+                    let site = settlement::Site::design(&plan, &mut recipe, &axis, laid)?;
+                    (site, recipe.build()?)
+                }
+                Some(port) => {
+                    let planet = port.resolve()?.planet.definition().clone().build()?;
+                    (settlement::Site::none(), planet)
+                }
+                None => (settlement::Site::none(), recipe.build()?),
             };
             let land = if self.theme == Theme::Ocean {
                 None

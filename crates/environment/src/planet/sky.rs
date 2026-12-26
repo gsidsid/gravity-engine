@@ -6,7 +6,8 @@
 //! and highs and lows, sized by the planet, pass over it. Clouds, rain, fog
 //! and the odds of each kind of storm all follow from these three.
 use super::{
-    Chart, Planet, Zone, fade, kinds::Causes, noise, rotate, storm::Odds, weather::rotate_x,
+    Chart, Planet, Seasons, Zone, fade, kinds::Causes, noise, rotate, storm::Odds,
+    weather::rotate_x,
 };
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
@@ -81,11 +82,14 @@ impl Regime {
 }
 
 impl Planet {
+    fn year(&self) -> Seasons {
+        self.spec.seasons.unwrap_or(Seasons::EARTH)
+    }
+
     /// How far into its summer a place is: 1 in the middle of it, -1 in the
     /// middle of winter. The north has its summer at time zero.
     fn summer(&self, body: Vec3, t: i64) -> f64 {
-        const YEAR_S: f64 = 365.25 * 86_400.;
-        let turn = (t as f64 * 1e-6 / YEAR_S * std::f64::consts::TAU).cos();
+        let turn = self.year().turn(t as f64 * 1e-6);
         turn * (2. * fade((body.z / 0.3 + 1.) / 2.) - 1.)
     }
 
@@ -148,6 +152,10 @@ impl Planet {
         let z = body.z.abs();
         let summer = self.summer(body, t);
         let kelvin = zone.yearly_k + (zone.kelvin - zone.yearly_k) * summer;
+        let kelvin = match d.seasons {
+            Some(s) => kelvin + s.nearer(kelvin, t as f64 * 1e-6),
+            None => kelvin,
+        };
         // Lows are deep between the trade winds and the pole, and weak elsewhere.
         let track = 0.35 + 0.65 * fade((z - 0.4) / 0.2) * (1. - 0.4 * fade((z - 0.85) / 0.1));
         let air = self.air(body, t);
@@ -395,9 +403,9 @@ mod tests {
             .build()
             .unwrap();
         assert!(
-            !serde_json::to_string(globe().definition())
+            serde_json::to_string(globe().definition())
                 .unwrap()
-                .contains("\"kinds\"")
+                .contains("\"kinds\":null")
         );
         let ember = Kind::new("ember").unwrap();
         let days = |up: Vec3| {

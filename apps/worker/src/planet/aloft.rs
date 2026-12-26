@@ -42,7 +42,7 @@ impl View {
     /// from the prime meridian eastwards. Then come the north and the south.
     /// A tile may lie past the edge of its face, up to half a face away.
     fn tile([face, level]: [u32; 2], [x, y]: [i32; 2]) -> Result<Self, String> {
-        let most = 2 * REACH << level.min(FINEST);
+        let most = (2 * REACH) << level.min(FINEST);
         if face > 5 || level > FINEST || [x, y].iter().any(|v| !(-most..most).contains(v)) {
             return Err("tile outside the planet".into());
         }
@@ -59,7 +59,7 @@ impl View {
             up,
             east,
             south: east.cross(&up),
-            step: 1. / f64::from(TILE as i32 * REACH << level),
+            step: 1. / f64::from((TILE as i32 * REACH) << level),
             from: [x, y].map(|v| i64::from(v) * i64::from(TILE)),
         })
     }

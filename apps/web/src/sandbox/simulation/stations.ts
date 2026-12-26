@@ -1,6 +1,7 @@
+import {anchors} from './body.ts'
 import {RADIUS,type Felled,type Quat,type State,type Triple} from './schema.ts'
 import {add,cross,dot,scale,spin,unit} from './frames.ts'
-import {approaches,worldFor,type Place} from './worlds.ts'
+import {approaches,portOf,worldFor,type Place} from './worlds.ts'
 
 // Ground is known on square charts, each around a station. The stations lie on
 // a fixed grid over the whole planet, about 10 km apart, and a chart reaches
@@ -85,7 +86,7 @@ export function felledOn(from:Place|undefined,to:Place|undefined,list:readonly F
   return {...f,at:[x,z],way:[(u-x)/long,(v-z)/long]}
  }).filter(f=>f.way.every(Number.isFinite))
 }
-type Seated={mission:string,seed?:number,place?:Place}
+type Seated={mission:string,seed?:number,place?:Place,globe?:true}
 /** The same flight on the chart that fits where the ship is now. The triangles
  * of two charts differ by a metre or so, so a ship close to the ground keeps
  * the ones that it stands on or is about to touch. */
@@ -94,15 +95,17 @@ export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,c
  const away=(place?:Place)=>Math.hypot(...offsetOn(place,state))
  const port=approaches[setup.mission as keyof typeof approaches].port
  const home=port?harbour:reach
- const near=away(setup.place)<(altitude_m>lofty?300000:setup.place?reach:home)
  // A port only stands on the chart that every flight to it begins on.
- const back=!!setup.place&&away()<home*.8
+ const base=setup.globe?portOf(setup.mission)?.place:undefined
+ const based=!setup.globe||base?sameChart(setup.place,base):false
+ const near=away(setup.place)<(altitude_m>lofty?300000:based?home:reach)
+ const back=!based&&(!setup.globe||!!base)&&away(base)<home*.8
  // Its buildings are solid on that chart only, so a ship that comes in low
  // changes too, unless it is about to touch the ground.
  if(clearance_m<(port&&back?6:40)&&away(setup.place)<edge)return setup
  if(near&&!(port&&back))return setup
  const {place:_,...rest}=setup
- if(back)return rest as S
+ if(back)return {...rest,...base?{place:base}:{}} as S
  const place=nearestStation(turned(state.position_m,-spin*state.time_s))
  return setup.place&&place.every((v,i)=>v===setup.place![i])?setup:{...setup,place}
 }
@@ -115,10 +118,24 @@ export type Plot={
  /** Whether it owns a place, given in its own metres. */
  owns:(east:number,south:number)=>boolean
 }
-/** Around the first site, the chart that a flight begins on owns the land. */
+/** Around a port, its own chart owns the land. */
 const homestead=9000
-const ownerOf=(direction:Triple):Place|undefined=>
- direction[0]>0&&RADIUS*Math.hypot(direction[1],direction[2])<homestead?undefined:nearestStation(direction)
+/** Metres from a direction to the axis through a station. */
+function beside([x,y,z]:Triple,[a,b,c]:Triple){
+ return x*a+y*b+z*c>0?RADIUS*Math.hypot(y*c-z*b,z*a-x*c,x*b-y*a):Infinity
+}
+let estates:{of:typeof anchors,seats:Seat[]}|undefined
+/** The charts of the ports on this planet. */
+function ported(){
+ if(estates?.of!==anchors)estates={of:anchors,seats:anchors.map(place=>({place,...seatOf(place)}))}
+ return estates!.seats
+}
+const estateOf=(direction:Triple)=>ported().find(s=>beside(direction,s.up)<homestead)
+const ownsEstate=(place?:Place)=>anchors.some(a=>sameChart(a,place))
+const ownerOf=(direction:Triple):Place|undefined=>{
+ const estate=estateOf(direction)
+ return estate?estate.place:nearestStation(direction)
+}
 /** Metres on one chart to those on another. Both are flat pictures of one sphere
  * seen from its centre, so nine numbers join them. */
 export function between(a:Place|undefined,b:Place|undefined){
@@ -135,7 +152,8 @@ export function between(a:Place|undefined,b:Place|undefined){
  * land ends at two parallels and two meridians, which needs no angles. */
 function holds(owner:Place|undefined){
  const {up,east,north}=seatOf(owner)
- const near2=(homestead/RADIUS)**2,rows=rowsOn()
+ const near2=(homestead/RADIUS)**2,rows=rowsOn(),estate=ownsEstate(owner)
+ const close=ported().filter(s=>beside(up,s.up)<60000).map(s=>s.up)
  const {row,column,count}=cellOf(up)
  const sine=(r:number)=>r>=rows?2:r<=-rows?-2:Math.sin(r*Math.PI/2/rows)
  const low=sine(row-.5),high=sine(row+.5)
@@ -143,8 +161,10 @@ function holds(owner:Place|undefined){
  const [wx,wy]=side(column-.5),[ex,ey]=side(column+.5)
  return (e:number,s:number)=>{
   const x=up[0]*RADIUS+east[0]*e-north[0]*s,y=up[1]*RADIUS+east[1]*e-north[1]*s,z=up[2]*RADIUS+east[2]*e-north[2]*s
-  const flat=x*x+y*y,all=flat+z*z,home=x>0&&y*y+z*z<near2*all
-  if(!owner||home)return !owner&&home
+  const flat=x*x+y*y,all=flat+z*z
+  let home=false
+  for(const [a,b,c] of close)home||=x*a+y*b+z*c>0&&(y*c-z*b)**2+(z*a-x*c)**2+(x*b-y*a)**2<near2*all
+  if(estate||home)return estate&&home
   const sin=z/Math.sqrt(all)
   // A pole has one station for the whole turn.
   return sin>=low&&sin<high&&(count===1||wx*y-wy*x>=0&&ex*y-ey*x<0)
@@ -173,7 +193,7 @@ export const numberOf=(place:Place|undefined)=>place?(Math.imul(place[0],0x27d4e
  * cosine and sine of the turn between both, and a number of its own. Always in the same order, for
  * patterns that a shader lays out in the metres of the closest one. */
 export function homes(place:Place|undefined,[x,z]:readonly [number,number],most=8):[number,number,number,number,number][]{
- const found=new Map<string,Place|undefined>([['',undefined]])
+ const found=new Map<string,Place|undefined>(anchors.map(a=>[a?String(a):'',a]))
  for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){
   const near=nearestStation(directionOn(place,x+4000*i,z+4000*j))
   found.set(String(near),near)
@@ -218,23 +238,22 @@ function neighbours(middle:number,turn:number):Seat[]{
 let ground:Seat|undefined
 /** The chart in use hardly ever changes. */
 const seatAt=(place?:Place)=>ground&&sameChart(ground.place,place)?ground:ground={place,...seatOf(place)}
-const home=seatOf()
 const ease=(t:number)=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v)}
 /** The stations whose metres count at a place of a chart, with weights that add
  * up to one and change slowly. For patterns that run on over a border, where
  * `plots` would cut them off. */
 export function shares(place:Place|undefined,x:number,z:number):[weight:number,east:number,south:number][]{
- if(!place&&Math.hypot(x,z)<homestead-1000)return [[1,x,z]]
+ if(Math.hypot(x,z)<homestead-1000&&ownsEstate(place))return [[1,x,z]]
  const {up,east,north}=seatAt(place),long=Math.sqrt(RADIUS*RADIUS+x*x+z*z)
  const px=(up[0]*RADIUS+east[0]*x-north[0]*z)/long,py=(up[1]*RADIUS+east[1]*x-north[1]*z)/long,pz=(up[2]*RADIUS+east[2]*x-north[2]*z)/long
  const list:[number,number,number][]=[]
- const add=(weight:number,seat?:Seat)=>{
-  if(sameChart(seat?.place,place)){list.push([weight,x,z]);return}
-  const {up:u,east:e,north:n}=seat??home,height=px*u[0]+py*u[1]+pz*u[2]
+ const add=(weight:number,seat:Seat)=>{
+  if(sameChart(seat.place,place)){list.push([weight,x,z]);return}
+  const {up:u,east:e,north:n}=seat,height=px*u[0]+py*u[1]+pz*u[2]
   list.push([weight,(px*e[0]+py*e[1]+pz*e[2])*RADIUS/height,-(px*n[0]+py*n[1]+pz*n[2])*RADIUS/height])
  }
- const own=px>0?ease((homestead-RADIUS*Math.hypot(py,pz))/1000):0
- if(own>0)add(own)
+ const estate=estateOf([px,py,pz]),own=estate?ease((homestead-beside([px,py,pz],estate.up))/1000):0
+ if(estate)add(own,estate)
  if(own<1){
   const near=neighbours(Math.round(Math.asin(Math.max(-1,Math.min(1,pz)))*2*rowsOn()/Math.PI),Math.atan2(py,px)/(2*Math.PI))
   const away=near.map(({up:u})=>RADIUS*Math.sqrt((px-u[0])**2+(py-u[1])**2+(pz-u[2])**2))

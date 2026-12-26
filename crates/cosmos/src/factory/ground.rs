@@ -253,6 +253,8 @@ impl Made {
             weather,
             medium: None,
             globe: None,
+            places: vec![],
+            seasons: None,
         };
         // Lava filled the low land of rocky bodies while they were warm. What
         // heat is left tells how much of them.

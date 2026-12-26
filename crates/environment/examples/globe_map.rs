@@ -1,8 +1,10 @@
 //! Maps one globe: its regions as a picture, and how much of the land each has.
 //!   cargo run --release -p gravity-environment --example globe_map -- OUT.ppm [WIDTH] [SEED]
+//! With `look` after the seed the picture has the colours of the land and shade.
 //! With `find` after the seed it lists some places of each region instead, from as
 //! many random ones as WIDTH says, with the ground as it is and not as a map shows it.
 use gravity_environment::column::{Column, Layer};
+use gravity_environment::planet::globe::RADIUS_M;
 use gravity_environment::planet::*;
 use gravity_spatial::Vec3;
 use std::collections::BTreeMap;
@@ -62,6 +64,40 @@ fn color(r: Region) -> [u8; 3] {
     }
 }
 
+/// What a place looks like from high above.
+fn painted(s: &Surface, plain_m: f64, rise: f64) -> [u8; 3] {
+    let mix = |a: [f64; 3], b: [f64; 3], k: f64| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k);
+    if s.height_m < SEA_M {
+        let depth = (-plain_m / 900.).clamp(0., 1.).sqrt();
+        let sea = mix([58., 128., 142.], [14., 38., 82.], depth);
+        let ice = ((271.5 - s.temperature_k) / 3.).clamp(0., 1.);
+        return mix(sea, [205., 220., 230.], ice).map(|v| v as u8);
+    }
+    let sand = mix([206., 184., 142.], [186., 116., 76.], s.soil.iron);
+    let warm = ((s.temperature_k - 288.) / 14.).clamp(0., 1.);
+    let layers = [
+        mix([112., 128., 70.], [150., 144., 78.], warm),
+        mix([48., 72., 50.], [34., 74., 34.], warm),
+        [66., 92., 58.],
+        [168., 156., 104.],
+        [142., 132., 86.],
+        sand,
+        [240., 243., 247.],
+        mix([112., 106., 100.], [140., 92., 70.], s.soil.iron),
+    ];
+    let mut c = [0.; 3];
+    for (layer, k) in layers.iter().zip(s.cover.layers()) {
+        c = [0, 1, 2].map(|i| c[i] + k * layer[i]);
+    }
+    let c = mix(
+        mix(c, [226., 196., 138.], 0.8 * s.soil.sand),
+        [226., 218., 200.],
+        s.soil.pan,
+    );
+    let light = (1. + 2.2 * rise).clamp(0.55, 1.35);
+    c.map(|v| (v * light).min(255.) as u8)
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     let wide: usize = args.get(2).map_or(1024, |a| a.parse().unwrap());
@@ -72,6 +108,8 @@ fn main() {
         return find(&planet, wide, shown);
     }
     let high = wide / 2;
+    // A map shows what its pixels can hold.
+    let step = std::f64::consts::TAU * RADIUS_M / wide as f64;
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
     let rows: Vec<Vec<(Region, Surface)>> = std::thread::scope(|s| {
         let jobs: Vec<_> = (0..work)
@@ -85,7 +123,7 @@ fn main() {
                             let mut memo = Memo::default();
                             let row = (0..wide).map(move |x| {
                                 let lon = 360. * (x as f64 + 0.5) / wide as f64 - 180.;
-                                let s = planet.view(at(lat, lon), 700., &mut memo).unwrap();
+                                let s = planet.view(at(lat, lon), step, &mut memo).unwrap();
                                 (s.region(Some(SEA_M)), s)
                             });
                             (y, row.collect())
@@ -98,6 +136,7 @@ fn main() {
         all.sort_by_key(|r| r.0);
         all.into_iter().map(|r| r.1).collect()
     });
+    let look = args.get(4).is_some_and(|a| a == "look");
     let mut out = format!("P6 {wide} {high} 255\n").into_bytes();
     let (mut land, mut total) = (0., 0.);
     let mut share = BTreeMap::<Region, f64>::new();
@@ -106,8 +145,17 @@ fn main() {
         let w = (180. * ((y as f64 + 0.5) / high as f64 - 0.5))
             .to_radians()
             .cos();
-        for (r, s) in row {
-            out.extend(color(*r));
+        for (x, (r, s)) in row.iter().enumerate() {
+            out.extend(if look {
+                let lon = 360. * (x as f64 + 0.5) / wide as f64 - 180.;
+                let lat = 90. - 180. * (y as f64 + 0.5) / high as f64;
+                let next = &row[(x + 1) % wide].1;
+                let below = &rows[(y + 1).min(high - 1)][x].1;
+                let rise = (2. * s.height_m - next.height_m - below.height_m) / step;
+                painted(s, planet.plain_m(at(lat, lon)), rise)
+            } else {
+                color(*r)
+            });
             total += w;
             if !matches!(r, Region::Sea | Region::SeaIce) {
                 land += w;

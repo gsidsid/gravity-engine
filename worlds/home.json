@@ -1,0 +1,59 @@
+{
+  "seed": 2026,
+  "places": [
+    {
+      "id": "range-04",
+      "kind": "spaceport",
+      "name": "Range 04",
+      "at": [47.3657, 78.1223],
+      "area": { "round_m": 9000, "edge_m": 9000 },
+      "climate": { "kelvin": 289, "moist": 0.55, "wind_m_s": [3, 0] },
+      "light": { "strength": 1, "colour": [1, 0.82, 0.6], "width_m": 9000 },
+      "data": { "layout": "alpine", "seed": 7 }
+    },
+    {
+      "id": "frost-terminal",
+      "kind": "spaceport",
+      "name": "Frost terminal",
+      "at": [69.5277, 96.918],
+      "area": { "round_m": 9000, "edge_m": 9000 },
+      "climate": { "kelvin": 259, "moist": 0.45 },
+      "light": { "strength": 0.8, "colour": [0.8, 0.9, 1], "width_m": 9000 },
+      "data": { "layout": "ice", "seed": 50 }
+    },
+    {
+      "id": "copper-terminal",
+      "kind": "spaceport",
+      "name": "Copper terminal",
+      "at": [22.0186, -131.3093],
+      "area": { "round_m": 9000, "edge_m": 9000 },
+      "climate": { "kelvin": 301, "moist": 0.14 },
+      "light": { "strength": 0.9, "colour": [1, 0.72, 0.45], "width_m": 9000 },
+      "data": { "layout": "badlands", "seed": 39 }
+    },
+    {
+      "id": "range-04-east",
+      "kind": "land",
+      "name": "Range 04, eastern wall",
+      "at": [47.3657, 79.73],
+      "area": { "half_m": [5500, 20000], "edge_m": 6000 },
+      "ground": { "mountain": { "height": 0.85 } }
+    },
+    {
+      "id": "range-04-north",
+      "kind": "land",
+      "name": "Range 04, northern foothills",
+      "at": [48.45, 77.6],
+      "area": { "half_m": [14000, 5500], "edge_m": 6000 },
+      "ground": { "mountain": { "height": 0.5 } }
+    },
+    {
+      "id": "copper-crater",
+      "kind": "land",
+      "name": "Verdigris Crater",
+      "at": [23.45, -131.0],
+      "area": { "round_m": 1500, "edge_m": 2400 },
+      "ground": { "crater": { "depth_m": 330, "rim_m": 80 } }
+    }
+  ]
+}
