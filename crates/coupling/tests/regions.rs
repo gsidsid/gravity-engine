@@ -327,26 +327,19 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     let near = region(&start, &[1, 2, 3]);
     let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
     let near = step(&near, &[arrive(&cargo[0])]).0;
-    let sky = |world, universe_us| Region {
-        world,
-        universe_us,
-        rate: 1.,
-        sky: true,
-        left: false,
-    };
     // It has done 60 ticks in the time of 240, evenly.
     let (slow, far) = (run(near.clone(), 60), run(far, 240));
-    let view = sky(&far.model, far.now);
+    let view = Region {
+        now: far.now,
+        orbit: &far.model.reference,
+        universe_us: far.now,
+        rate: 1.,
+        sky: true,
+    };
     let seen = |world: &World, late_us: i64| {
         let due = far.now - late_us;
-        let other = Region {
-            world: &world.model,
-            universe_us: due,
-            rate: 0.25,
-            sky: false,
-            left: false,
-        };
-        view.sees(&other).unwrap()
+        let other = world.model.outline().unwrap();
+        view.sees(&other, due, 0.25, false, 200_000).unwrap()
     };
     let now = seen(&slow, 0);
     let older = seen(&run(near, 59), 66_667);
@@ -361,13 +354,15 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
     }
     // From inside, a craft outside is as far away as the other way round.
     let inside = Region {
-        world: &slow.model,
+        now: slow.now,
+        orbit: &slow.model.reference,
         universe_us: far.now,
         rate: 0.25,
         sky: false,
-        left: false,
     };
-    let out = inside.sees(&view).unwrap();
+    let outline = far.model.outline().unwrap();
+    let out = inside.sees(&outline, far.now, 1., true, 200_000);
+    let out = out.unwrap();
     let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
     let back = (state(&far, 4).r_m - now[&1].body.r_m).norm();
     assert!((there - back).abs() < 1e-6, "{there} {back}");
@@ -639,20 +634,23 @@ fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
     let view = |n: usize| {
         let universe_us = far[n].now;
         let sky = Region {
-            world: &far[n].model,
+            now: far[n].now,
+            orbit: &far[n].model.reference,
             universe_us,
             rate: 1.,
             sky: true,
-            left: false,
         };
         let slow = Region {
-            world: &near[n].model,
+            now: near[n].now,
+            orbit: &near[n].model.reference,
             universe_us,
             rate: RATE,
             sky: false,
-            left: false,
         };
-        (sky.sees(&slow).unwrap(), slow.sees(&sky).unwrap())
+        let [inside, outside] = [&near[n], &far[n]].map(|w| w.model.outline().unwrap());
+        let from_sky = sky.sees(&inside, universe_us, RATE, false, 200_000);
+        let from_slow = slow.sees(&outside, universe_us, 1., true, 200_000);
+        (from_sky.unwrap(), from_slow.unwrap())
     };
     let (before, after) = (view(0), view(1));
     let check = |a: Body, b: Body, dt: f64| {
@@ -674,19 +672,19 @@ fn a_craft_between_two_regions_flies_on() {
     use gravity_coupling::Region;
     let start = run(sky(), 30);
     let now = run(start.clone(), 60);
-    let seen = |left| {
-        let sky = |world, universe_us, left| Region {
-            world,
-            universe_us,
+    let last = start.model.outline().unwrap();
+    let seen = |ahead_us| {
+        let view = Region {
+            now: now.now,
+            orbit: &now.model.reference,
+            universe_us: now.now,
             rate: 1.,
             sky: true,
-            left,
         };
-        let view = sky(&now.model, now.now, false);
-        let craft = view.sees(&sky(&start.model, start.now, left)).unwrap();
+        let craft = view.sees(&last, start.now, 1., true, ahead_us).unwrap();
         let miss = |id: &u64| (craft[id].body.r_m - state(&now, *id).r_m).norm();
         craft.keys().map(miss).fold(0., f64::max)
     };
-    assert!(seen(true) < 1e-3, "{}", seen(true));
-    assert!(seen(false) > 100.);
+    assert!(seen(2_000_000) < 1e-3, "{}", seen(2_000_000));
+    assert!(seen(200_000) > 100.);
 }

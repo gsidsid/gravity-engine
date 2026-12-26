@@ -189,7 +189,7 @@ export function forecast(
     request: {
       job: String(job),
       source: {
-        scope: cut.session,
+        scope: scope(cut),
         subject: String(s.subject),
         generation: String(cut.welcome.generation),
         owner_epoch: String(s.ownerEpoch),
@@ -221,12 +221,14 @@ export function forecast(
     },
   }
 }
+/** Another region has its own time, so a forecast from before the move is out of date. */
+const scope = ({ session, moves }: Cut) => (moves ? `${session}.${moves}` : session)
 export type Forecast = ReturnType<typeof forecast>
 export type Origin = Forecast['request']['source']
 export function current(source: Origin, cut: Cut) {
   const { ship: s } = project(cut)
   return (
-    source.scope === cut.session &&
+    source.scope === scope(cut) &&
     source.generation === String(cut.welcome.generation) &&
     source.subject === String(s.subject) &&
     source.owner_epoch === String(s.ownerEpoch) &&
