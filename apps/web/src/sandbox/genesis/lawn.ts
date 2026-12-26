@@ -369,22 +369,22 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
     for(int k=0;k<4;k++){
       vec2 cell=base+vec2(k&1,k>>1);
       ivec2 c=ivec2(cell)*4;
+      if(tuftHash(c+ivec2(0,1))>1.15*cover)continue;
       vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),tuftHash(c+ivec2(2,0)),tuftHash(c+ivec2(3,0)));
-      vec4 t=vec4(tuftHash(c+ivec2(0,1)),tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)),tuftHash(c+ivec2(3,1)));
-      if(t.x>1.15*cover)continue;
+      vec2 t=vec2(tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)));
       vec2 d=u-cell-r.xy;
       float turn=6.2832*r.z,len=.72+.28*r.w;
       vec2 way=vec2(cos(turn),sin(turn));
       float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
       if(a<=0.||a>=1.)continue;
-      vec4 cut=kindBlade[shedKinds[t.y>.8?int(19.99*(t.y-.8)):own]];
+      vec4 cut=kindBlade[shedKinds[t.x>.8?int(19.99*(t.x-.8)):own]];
       float side=w>0.?1.:-1.,b=(a-.14)/.86;
       w=abs(w);
       float fine=footprint/(size*len)+.01,half_=max(bladeHalf(b,side,cut,r),.014);
       float on=sat(.5+(half_-w)/fine);
       if(on<=0.)continue;
       float shows=1.-smoothstep(.03,.14,fine);
-      vec3 dye=mix(low,high,t.z*t.z+.12)*(.7+.15*float(l));
+      vec3 dye=mix(low,high,t.y*t.y+.12)*(.7+.15*float(l));
       dye*=1.+shows*(.35*(1.-smoothstep(.008,.03,w))+.12*cos((b-w*.75)*44.)-.25*smoothstep(.6,1.,w/half_));
       near=mix(near,dye,on);
     }
