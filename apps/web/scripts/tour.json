@@ -1,216 +1,224 @@
 [
- {
-  "name": "show-meadow",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   300,
-   1.8,
-   300
-  ],
-  "at": [
-   330,
-   1.2,
-   200
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "show-forest",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   -900,
-   124,
-   -2000
-  ],
-  "at": [
-   1200,
-   60,
-   -4200
-  ],
-  "above": true,
-  "fov": 0.9,
-  "wait": 5
- },
- {
-  "name": "show-forest-floor",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   -640,
-   1.8,
-   -2380
-  ],
-  "at": [
-   -600,
-   4,
-   -2470
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "tree-spruce-near",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   -934.9,
-   1.9,
-   -2737.9
-  ],
-  "at": [
-   -934.9,
-   3.9,
-   -2732.9
-  ],
-  "above": true,
-  "fov": 0.85,
-  "wait": 5
- },
- {
-  "name": "tree-spruce",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   -1575.8,
-   1.9,
-   1484.4
-  ],
-  "at": [
-   -1570.1,
-   7.4,
-   1498.3
-  ],
-  "above": true,
-  "fov": 0.95,
-  "wait": 5
- },
- {
-  "name": "tree-spruce-far",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   -2083.2,
-   2.5,
-   1680.2
-  ],
-  "at": [
-   -2062.1,
-   8.5,
-   1629.4
-  ],
-  "above": true,
-  "fov": 0.6,
-  "wait": 5
- },
- {
-  "name": "tree-birch",
-  "flight": "forest",
-  "on": "land",
-  "eye": [
-   92.1,
-   1.9,
-   -1064.4
-  ],
-  "at": [
-   80,
-   5.2,
-   -1069.4
-  ],
-  "above": true,
-  "fov": 0.95,
-  "wait": 5
- },
- {
-  "name": "tree-maple-near",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   -629.9,
-   1.9,
-   -54.5
-  ],
-  "at": [
-   -625.3,
-   4.1,
-   -56.4
-  ],
-  "above": true,
-  "fov": 0.85,
-  "wait": 5
- },
- {
-  "name": "tree-maple",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   -368.1,
-   1.9,
-   -994.6
-  ],
-  "at": [
-   -381.9,
-   4.9,
-   -988.8
-  ],
-  "above": true,
-  "fov": 0.95,
-  "wait": 5
- },
- {
-  "name": "tree-maple-far",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   1494.1,
-   2.5,
-   -580.5
-  ],
-  "at": [
-   1439.1,
-   6.3,
-   -580.5
-  ],
-  "above": true,
-  "fov": 0.6,
-  "wait": 5
- },
- {
-  "name": "tree-oak",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   482.2,
-   1.9,
-   -610.3
-  ],
-  "at": [
-   471.6,
-   6.9,
-   -620.9
-  ],
-  "above": true,
-  "fov": 0.95,
-  "wait": 5
- },
- {
-  "name": "tree-oak-bark",
-  "flight": "meadow",
-  "on": "land",
-  "eye": [
-   430.1,
-   1.6,
-   -588.5
-  ],
-  "at": [
-   427.7,
-   1.4,
-   -589.5
-  ],
-  "above": true,
-  "fov": 0.9,
-  "wait": 5
- }
+  {
+    "name": "show-meadow",
+    "flight": "meadow",
+    "on": "land",
+    "eye": [
+      300,
+      1.8,
+      300
+    ],
+    "at": [
+      330,
+      1.2,
+      200
+    ],
+    "above": true,
+    "wait": 5
+  },
+  {
+    "name": "show-forest",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -900,
+      124,
+      -2000
+    ],
+    "at": [
+      1200,
+      60,
+      -4200
+    ],
+    "above": true,
+    "fov": 0.9,
+    "wait": 5
+  },
+  {
+    "name": "show-forest-floor",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -640,
+      1.8,
+      -2380
+    ],
+    "at": [
+      -600,
+      4,
+      -2470
+    ],
+    "above": true,
+    "wait": 5
+  },
+  {
+    "name": "tree-spruce-near",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -82.2,
+      1.9,
+      -259.9
+    ],
+    "at": [
+      -77.2,
+      3.5,
+      -259.9
+    ],
+    "above": true,
+    "fov": 0.85,
+    "wait": 5,
+    "land": "BorealForest 1"
+  },
+  {
+    "name": "tree-spruce",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      681.3,
+      1.9,
+      -75.2
+    ],
+    "at": [
+      681.3,
+      4.6,
+      -90.2
+    ],
+    "above": true,
+    "fov": 0.95,
+    "wait": 5,
+    "land": "BorealForest 1"
+  },
+  {
+    "name": "tree-spruce-far",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      678.1,
+      2.5,
+      -76.2
+    ],
+    "at": [
+      623.1,
+      6.9,
+      -76.2
+    ],
+    "above": true,
+    "fov": 0.6,
+    "wait": 5,
+    "land": "BorealForest 1"
+  },
+  {
+    "name": "tree-birch",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      139.2,
+      1.9,
+      334.3
+    ],
+    "at": [
+      139.2,
+      5.8,
+      320.3
+    ],
+    "above": true,
+    "fov": 0.95,
+    "wait": 5,
+    "land": "BroadleafForest 1"
+  },
+  {
+    "name": "tree-maple-near",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -24.7,
+      1.9,
+      -396.5
+    ],
+    "at": [
+      -29.3,
+      5.6,
+      -394.5
+    ],
+    "above": true,
+    "fov": 0.85,
+    "wait": 5,
+    "land": "BroadleafForest 1"
+  },
+  {
+    "name": "tree-maple",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -513.2,
+      1.9,
+      332.9
+    ],
+    "at": [
+      -498.2,
+      5.1,
+      332.9
+    ],
+    "above": true,
+    "fov": 0.95,
+    "wait": 5,
+    "land": "BroadleafForest 1"
+  },
+  {
+    "name": "tree-maple-far",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -258.7,
+      2.5,
+      193.4
+    ],
+    "at": [
+      -309.5,
+      6.7,
+      172.3
+    ],
+    "above": true,
+    "fov": 0.6,
+    "wait": 5,
+    "land": "BroadleafForest 1"
+  },
+  {
+    "name": "tree-oak",
+    "flight": "forest",
+    "on": "land",
+    "eye": [
+      -1.5,
+      1.9,
+      -552.3
+    ],
+    "at": [
+      -7.7,
+      6.2,
+      -567.1
+    ],
+    "above": true,
+    "fov": 0.95,
+    "wait": 5,
+    "land": "BroadleafForest 1"
+  },
+  {
+    "name": "tree-oak-bark",
+    "flight": "meadow",
+    "on": "land",
+    "eye": [
+      430.1,
+      1.6,
+      -588.5
+    ],
+    "at": [
+      427.7,
+      1.4,
+      -589.5
+    ],
+    "above": true,
+    "fov": 0.9,
+    "wait": 5
+  }
 ]
