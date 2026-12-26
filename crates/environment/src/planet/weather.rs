@@ -308,7 +308,12 @@ impl Planet {
             };
             let slow = ((above / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p()).min(1.);
             let lift = fade(above / 150.);
-            let mut m = self.storm_mix(Chart::new(body, d.radius_m)?, above, height, t);
+            let along = d.globe.map(|_| {
+                let speed = wind[0].hypot(wind[2]);
+                [wind[0], wind[2]].map(|v| v / speed.max(1.))
+            });
+            let chart = Chart::new(body, d.radius_m)?;
+            let mut m = self.storm_mix(chart, above, height, along, t);
             if dry {
                 (m.showers_mm_h, m.snow_mm_h, m.cloud) = (0., 0., 0.);
             }

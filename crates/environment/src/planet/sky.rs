@@ -3,7 +3,7 @@
 //! numbers, not code of its own.
 //!
 //! The climate says what is usual at a place, the date moves it through the year,
-//! and highs and lows of some hundred kilometres pass over it. Clouds, rain, fog
+//! and highs and lows, sized by the planet, pass over it. Clouds, rain, fog
 //! and the odds of each kind of storm all follow from these three.
 use super::{
     Chance, Chart, Kind, Planet, Zone, fade, noise, rotate, storm::Odds, weather::rotate_x,
@@ -11,13 +11,14 @@ use super::{
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
 
-/// Size of highs and lows, and the days in which one becomes another.
-const FRONT_M: f64 = 1_100_000.;
-const FRONT_DAYS: f64 = 3.;
+/// Size of highs and lows in radii of the planet. On an Earth it is 1,100 km.
+const FRONT: f64 = 0.1727;
 /// Winds of a deep low, m/s.
 const LOW_M_S: f64 = 11.;
-/// How far apart the pressure is compared to find that wind.
-const REACH_M: f64 = 90_000.;
+/// One low becomes another in the time in which its wind crosses it this often.
+const CROSSINGS: f64 = 2.6;
+/// How far apart the pressure is compared to find that wind, in sizes of a low.
+const REACH: f64 = 0.082;
 
 /// What the climate, the date and the passing weather make of a place, before
 /// any storm. All of it is smooth in place and time.
@@ -81,8 +82,8 @@ impl Planet {
     /// Pressure as a number from -1 in a high to 1 in a low. `air` drifts with
     /// the current that carries clouds and storms.
     fn low(&self, air: Vec3, t: i64) -> f64 {
-        let p = air * (self.spec.radius_m / FRONT_M);
-        let shift = t as f64 * 1e-6 / (FRONT_DAYS * 86_400.);
+        let p = air / FRONT;
+        let shift = t as f64 * 1e-6 * LOW_M_S / (CROSSINGS * FRONT * self.spec.radius_m);
         let field = &self.weather;
         let v = noise(field, p + Vec3::new(31.7, shift, -8.3))
             + 0.45 * noise(field, p * 2.3 + Vec3::new(-shift, 5.9, 12.1));
@@ -134,15 +135,16 @@ impl Planet {
         // High ice comes ahead of a low, and at times over a desert as well.
         let veil = noise(
             &self.weather,
-            air * (d.radius_m / 260_000.) + Vec3::new(-14.2, 6.6, 9.1),
+            air / (0.236 * FRONT) + Vec3::new(-14.2, 6.6, 9.1),
         );
         let cirrus = fade((0.3 + 0.4 * low + 1.1 * veil) / 0.95);
         // The turning planet makes the air circle a low, and friction lets it
         // cross to the middle. At the equator it only crosses.
         let chart = Chart::new(body, d.radius_m)?;
-        let east = self.low(self.air(chart.direction(REACH_M, 0.), t), t) - here;
-        let south = self.low(self.air(chart.direction(0., REACH_M), t), t) - here;
-        let k = track * LOW_M_S * FRONT_M / REACH_M * 0.18;
+        let reach_m = REACH * FRONT * d.radius_m;
+        let east = self.low(self.air(chart.direction(reach_m, 0.), t), t) - here;
+        let south = self.low(self.air(chart.direction(0., reach_m), t), t) - here;
+        let k = track * LOW_M_S / REACH * 0.18;
         let round = 0.9 * (2. * fade((body.z / 0.2 + 1.) / 2.) - 1.) * d.spin_rad_s.signum();
         let north = -south;
         let wind_m_s = [
@@ -217,10 +219,13 @@ mod tests {
     use super::*;
     use crate::{
         column::Layer,
-        planet::{Column, Weather, terra},
+        planet::{Column, Definition, Weather, terra},
     };
 
     fn globe() -> Planet {
+        sized(6_371_000.)
+    }
+    fn sized(radius_m: f64) -> Planet {
         let layer = |height_m, density_kg_m3| Layer {
             height_m,
             density_kg_m3,
@@ -231,7 +236,9 @@ mod tests {
         let air = Column {
             layers: vec![layer(0., 1.22), layer(120_000., 0.)],
         };
-        terra(2026, air).unwrap().build().unwrap()
+        let earth = terra(2026, air).unwrap();
+        let spec = Definition { radius_m, ..earth };
+        spec.build().unwrap()
     }
     fn place(lat: f64, lon: f64) -> Vec3 {
         let ((s, c), (y, x)) = (lat.to_radians().sin_cos(), lon.to_radians().sin_cos());
@@ -286,6 +293,47 @@ mod tests {
     }
 
     #[test]
+    fn highs_and_lows_grow_with_the_planet() {
+        for radius_m in [6_371_000., 2_000_000., 700_000.] {
+            let p = sized(radius_m);
+            // Count how often the pressure turns along a circle.
+            let at = |k: i32| p.low(place(50., 0.05 * f64::from(k)), 0);
+            let turns = (0..7200).filter(|&k| at(k) * at(k + 1) < 0.).count();
+            assert!((8..40).contains(&turns), "{radius_m} {turns}");
+            // Their winds are as strong on any of them.
+            let windy = (0..200).map(|k| {
+                let up = place(50., 1.8 * f64::from(k));
+                let zone = p.climate_at(up).unwrap();
+                let [e, n] = p.regime(up, &zone, 0).unwrap().wind_m_s;
+                (e - zone.wind_m_s[0]).hypot(n - zone.wind_m_s[1])
+            });
+            let mean = windy.sum::<f64>() / 200.;
+            assert!((3. ..8.).contains(&mean), "{radius_m} {mean}");
+        }
+    }
+
+    #[test]
+    fn a_dust_storm_blows_along_the_wind_of_the_desert() {
+        let p = globe();
+        let sand_sea = place(-23.188, 52.9814);
+        let height = p.surface(sand_sea).unwrap().height_m + 12.;
+        let speed = |w: &Weather| w.steady_m_s[0].hypot(w.steady_m_s[2]);
+        let all: Vec<_> = (0..400)
+            .map(|k| over(&p, sand_sea, height, k * 78_900_000_000))
+            .collect();
+        let calm = all.iter().filter(|w| w.storm.is_none());
+        let most = calm.map(speed).fold(0., f64::max);
+        let mut storms = 0;
+        for w in &all {
+            if w.storm == Some(Kind::Dust) && w.severity > 0.3 {
+                assert!(speed(w) > most, "{} {most}", speed(w));
+                storms += 1;
+            }
+        }
+        assert!(storms >= 2);
+    }
+
+    #[test]
     fn summer_changes_sides_after_half_a_year() {
         let p = globe();
         let kelvin = |lat: f64, day: i64| {
@@ -300,29 +348,33 @@ mod tests {
 
     #[test]
     fn weather_has_no_step_from_one_climate_to_the_next() {
-        let p = globe();
-        // From the pole over every belt to the other pole, 500 m at a time in
-        // stretches, at a height that is above all land.
-        for stretch in 0..18 {
-            let lat = |i: i32| 85. - 10. * f64::from(stretch) - 0.0045 * f64::from(i);
-            let all: Vec<_> = (0..60)
-                .map(|i| over(&p, place(lat(i), 70.), 4500., 7 * DAY))
-                .collect();
-            for (i, w) in all.windows(2).enumerate() {
-                let (a, b) = (&w[0], &w[1]);
-                let near = |x: f64, y: f64, most: f64, name: &str| {
-                    assert!((x - y).abs() < most, "{name} {stretch} {i}: {x} {y}");
-                };
-                near(a.cloud, b.cloud, 0.12, "cloud");
-                near(a.cloud_base_m, b.cloud_base_m, 90., "base");
-                near(a.cloud_top_m, b.cloud_top_m, 700., "top");
-                near(a.cloud_kg_m3 * 1e3, b.cloud_kg_m3 * 1e3, 0.2, "water");
-                near(a.convection, b.convection, 0.03, "convection");
-                near(a.cirrus, b.cirrus, 0.05, "cirrus");
-                near(a.temperature_k, b.temperature_k, 1.5, "warmth");
-                near(a.fog, b.fog, 0.1, "fog");
+        for radius_m in [6_371_000., 2_000_000.] {
+            let p = sized(radius_m);
+            let step = (500. / radius_m).to_degrees();
+            // From the pole over every belt to the other pole, 500 m at a time in
+            // stretches, at a height that is above all land.
+            for stretch in 0..18 {
+                let lat = |i: i32| 85. - 10. * f64::from(stretch) - step * f64::from(i);
+                let all: Vec<_> = (0..60)
+                    .map(|i| over(&p, place(lat(i), 70.), 4500., 7 * DAY))
+                    .collect();
+                for (i, w) in all.windows(2).enumerate() {
+                    let (a, b) = (&w[0], &w[1]);
+                    let near = |x: f64, y: f64, most: f64, name: &str| {
+                        assert!((x - y).abs() < most, "{name} {stretch} {i}: {x} {y}");
+                    };
+                    near(a.cloud, b.cloud, 0.12, "cloud");
+                    near(a.cloud_base_m, b.cloud_base_m, 90., "base");
+                    near(a.cloud_top_m, b.cloud_top_m, 700., "top");
+                    near(a.cloud_kg_m3 * 1e3, b.cloud_kg_m3 * 1e3, 0.2, "water");
+                    near(a.convection, b.convection, 0.03, "convection");
+                    near(a.cirrus, b.cirrus, 0.05, "cirrus");
+                    near(a.temperature_k, b.temperature_k, 1.5, "warmth");
+                    near(a.fog, b.fog, 0.1, "fog");
+                }
             }
         }
+        let p = globe();
         // The date turns smoothly as well, and the same instant is the same.
         let up = place(48., 10.);
         let now = over(&p, up, 4500., 100 * DAY);

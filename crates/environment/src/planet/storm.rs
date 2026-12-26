@@ -539,7 +539,16 @@ impl Planet {
     }
 
     /// `height` is above the ground, `altitude` above the reference sphere.
-    pub(super) fn storm_mix(&self, body: Chart, height: f64, altitude: f64, t: i64) -> Mix {
+    /// Dust storms and gales blow `along` the wind of the place, east and south,
+    /// or each its own way without it.
+    pub(super) fn storm_mix(
+        &self,
+        body: Chart,
+        height: f64,
+        altitude: f64,
+        along: Option<[f64; 2]>,
+        t: i64,
+    ) -> Mix {
         let mut m = Mix::default();
         let (mut clear, mut shake, mut worst) = (1., 0., 0.);
         self.each_storm(body.up, 0., t, |s, away| {
@@ -563,8 +572,9 @@ impl Planet {
                     m.wind[2] -= v * e;
                 }
                 Kind::Dust | Kind::Gale => {
-                    m.wind[0] += k.wind * level * s.heading.cos();
-                    m.wind[2] += k.wind * level * s.heading.sin();
+                    let [east, south] = along.unwrap_or([s.heading.cos(), s.heading.sin()]);
+                    m.wind[0] += k.wind * level * east;
+                    m.wind[2] += k.wind * level * south;
                 }
                 Kind::Thunder => {
                     let core = (0.3 * s.radius_m).min(2500.);
