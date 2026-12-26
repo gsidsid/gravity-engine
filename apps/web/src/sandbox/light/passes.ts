@@ -163,14 +163,15 @@ void main(){
   // Light that enters foam and water in the open spreads below the surface and
   // comes out again in the shade of a ship.
   if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
-  light*=min(1.,6./max(.001,luminance(light)));
+  // Below zero, the smoothing would divide by nothing.
+  light=max(light,vec3(0.));light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
   if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
-    seen*=min(1.,14./max(.001,luminance(seen)));
+    seen=max(seen,vec3(0.));seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
   // One path without a value would blot out a whole square once it is smoothed.
