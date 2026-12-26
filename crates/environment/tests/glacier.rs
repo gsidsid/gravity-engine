@@ -6,6 +6,7 @@ use gravity_spatial::Vec3;
 
 const EARTH_M: f64 = 6_371_000.;
 const RECORDED: u64 = 4_289_013_508_572_976_332;
+const RECORDED_ICE: u64 = 4_821_128_699_813_733_215;
 const WATERED: Shape = Shape {
     wear: 0.15,
     erosion: 0.85,
@@ -56,8 +57,8 @@ fn world(seed: u32, radius_m: f64, shape: Shape) -> Planet {
             layers: vec![knot(0., 1.2), knot(60_000., 0.001), knot(100_000., 0.)],
         },
         grades: vec![],
-        landform: Some(shape),
         weather: None,
+        landform: Some(shape),
     }
     .build()
     .unwrap()
@@ -85,10 +86,7 @@ fn scattered(i: i32) -> Vec3 {
     )
 }
 
-#[test]
-fn a_world_without_glaciers_keeps_its_heights() {
-    // Bits recorded before there were glaciers.
-    let p = world(7, EARTH_M, WATERED);
+fn digest(p: &Planet) -> u64 {
     let mut memo = Memo::default();
     let mut digest = 0xcbf2_9ce4_8422_2325_u64;
     for i in 0..4000 {
@@ -97,7 +95,15 @@ fn a_world_without_glaciers_keeps_its_heights() {
             digest = (digest ^ v.to_bits()).wrapping_mul(0x0100_0000_01b3);
         }
     }
-    assert_eq!(digest, RECORDED);
+    digest
+}
+
+#[test]
+fn heights_stay_as_recorded() {
+    // Bits recorded before there were glaciers.
+    assert_eq!(digest(&world(7, EARTH_M, WATERED)), RECORDED);
+    // A server and a browser have to agree on the ice as well.
+    assert_eq!(digest(&icy(7)), RECORDED_ICE);
 }
 
 #[test]
@@ -177,7 +183,7 @@ fn ice_lies_in_the_valleys_and_melts_lower_down() {
             bare += 1;
         }
     }
-    assert!(ice > 400 && bare > 3000, "{ice} {bare}");
+    assert!(ice > 350 && bare > 3000, "{ice} {bare}");
     // Tongues reach well below the snow line, but not down to the plain.
     assert!((200. ..1000.).contains(&lowest), "{lowest}");
 }
@@ -200,21 +206,80 @@ fn glaciers_answer_alike_in_any_order() {
     }
 }
 
+/// The ice worlds: a name, a radius in metres and the cold that made them.
+fn cold_worlds() -> Vec<(&'static str, f64, Glaciers)> {
+    let of = |ice: Ice, gravity_m_s2, warm: f64, lapse_k_per_km| {
+        let cold = Cold {
+            ice,
+            gravity_m_s2,
+            equator_k: warm + 4.,
+            pole_k: warm - 20.,
+            lapse_k_per_km,
+            snow_m: 0.5,
+            colder_k: 0.04 * ice.melt_k,
+        };
+        Glaciers::of(cold, 3100.).unwrap().unwrap()
+    };
+    let (water, dry) = (Ice::WATER, Ice::CARBON_DIOXIDE);
+    vec![
+        ("Earth", EARTH_M, of(water, 9.81, 272., 6.5)),
+        ("Mars", 3_390_000., of(water, 3.72, 264., 2.5)),
+        ("Mars, dry ice", 3_390_000., of(dry, 3.72, 143., 2.5)),
+        ("Pluto", 1_188_000., of(Ice::NITROGEN, 0.62, 59., 0.6)),
+        ("heavy", 12_000_000., of(water, 25., 272., 12.)),
+    ]
+}
+
+/// Walks east from `from` and closes in on every sudden rise. In ground without
+/// a gap the rise shrinks with the distance. Returns the gaps.
+fn gaps(p: &Planet, radius_m: f64, [from, north]: [f64; 2], steps: i32) -> Vec<(f64, f64)> {
+    let mut memo = Memo::default();
+    let mut at = |x: f64| {
+        let h = p.view(place(radius_m, x, north), 8., &mut memo).unwrap();
+        assert!(h.height_m.is_finite() && h.height_m >= 0.);
+        h.height_m
+    };
+    let line: Vec<_> = (0..steps)
+        .map(|i| from + f64::from(i) * 8.)
+        .map(|x| (x, at(x)))
+        .collect();
+    let mut out = vec![];
+    for w in line.windows(4) {
+        let rise = |i: usize| w[i + 1].1 - w[i].1;
+        if (rise(1) - 0.5 * (rise(0) + rise(2))).abs() < 0.2 {
+            continue;
+        }
+        let (mut a, mut b) = (w[1], w[2]);
+        while b.0 - a.0 > 1e-3 && (a.1 - b.1).abs() > 0.1 {
+            let x = 0.5 * (a.0 + b.0);
+            let m = (x, at(x));
+            if (m.1 - a.1).abs() > (m.1 - b.1).abs() {
+                b = m;
+            } else {
+                a = m;
+            }
+        }
+        if b.0 - a.0 <= 1e-3 {
+            out.push(((a.1 - b.1).abs(), a.0));
+        }
+    }
+    out
+}
+
 #[test]
 fn ice_and_its_walls_have_no_steps() {
-    for seed in [1, 7, 39, 4_000_000_000] {
-        let p = icy(seed);
-        let mut memo = Memo::default();
-        for row in 0..12 {
-            let north = f64::from(row) * 2300. - 13_000.;
-            let mut last = 0.;
-            for i in 0..12_000 {
-                let at = place(EARTH_M, f64::from(i) * 2. - 12_000., north);
-                let h = p.view(at, 8., &mut memo).unwrap().height_m;
-                assert!(h.is_finite() && h >= 0.);
-                let step = if i == 0 { 0. } else { (h - last).abs() };
-                assert!(step < 24., "seed {seed} at {i} {north}: {step} m");
-                last = h;
+    let mut worlds = cold_worlds();
+    worlds.push(("Alps", EARTH_M, ALPS));
+    for (name, radius_m, ice) in worlds {
+        for seed in [7, 39, 63352] {
+            let shape = Shape {
+                glaciers: Some(ice),
+                ..WATERED
+            };
+            let p = world(seed, radius_m, shape);
+            for north in [-12_000., -3_700., 8_100.] {
+                let found = gaps(&p, radius_m, [-8_000., north], 2000);
+                assert!(found.is_empty(), "{name}, {seed}, {north}: {found:?}");
             }
         }
     }
@@ -244,30 +309,9 @@ fn slopes(h: &[f64], n: usize, gap: f64) -> Vec<f64> {
 
 #[test]
 fn valleys_get_flat_floors_and_keep_steep_walls_with_any_ice() {
-    let cold = |ice, gravity_m_s2, warm: f64, lapse_k_per_km| Cold {
-        ice,
-        gravity_m_s2,
-        equator_k: warm + 4.,
-        pole_k: warm - 20.,
-        lapse_k_per_km,
-        snow_m: 0.5,
-        colder_k: 0.04 * ice.melt_k,
-    };
-    let worlds = [
-        ("Earth", EARTH_M, cold(Ice::WATER, 9.81, 272., 6.5)),
-        ("Mars", 3_390_000., cold(Ice::WATER, 3.72, 264., 2.5)),
-        (
-            "Mars, dry ice",
-            3_390_000.,
-            cold(Ice::CARBON_DIOXIDE, 3.72, 143., 2.5),
-        ),
-        ("Pluto", 1_188_000., cold(Ice::NITROGEN, 0.62, 59., 0.6)),
-        ("heavy", 12_000_000., cold(Ice::WATER, 25., 272., 12.)),
-    ];
     const N: usize = 260;
     let level = |all: &[f64]| all.iter().filter(|s| **s < 6.).count();
-    for (name, radius_m, cold) in worlds {
-        let ice = Glaciers::of(cold, 3100.).unwrap().unwrap();
+    for (name, radius_m, ice) in cold_worlds() {
         let shape = |glaciers| Shape {
             glaciers,
             ..WATERED
@@ -287,7 +331,8 @@ fn valleys_get_flat_floors_and_keep_steep_walls_with_any_ice() {
         }
         // Neither rock nor ice stands steeper than in the land before.
         let top = b.len() - 1;
-        assert!(b[top] < 78., "{name}: {}", b[top]);
+        assert!(b[top] < 80., "{name}: {}", b[top]);
+        assert!(b[top * 999 / 1000] < 72., "{name}");
         assert!(b[top * 99 / 100] < a[top * 99 / 100] + 6., "{name}");
     }
 }

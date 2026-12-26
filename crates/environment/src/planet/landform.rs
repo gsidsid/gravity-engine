@@ -593,6 +593,7 @@ impl Land {
             crest *= 1. - work.scour;
             carved = Some((glaciers, work));
         }
+        let lean = height.g;
         if let Some(impacts) = &s.impacts {
             let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
             height.v += dug.v;
@@ -631,7 +632,13 @@ impl Land {
             let thick = 0.23 * scarps.height_m;
             height = self.beds(field, height, thick, 2.2, part(slope_at(&height)));
             if thick > 6. * spacing {
-                height = self.beds(field, height, 0.19 * thick, 1.9, 0.7 * part(slope_at(&height)));
+                height = self.beds(
+                    field,
+                    height,
+                    0.19 * thick,
+                    1.9,
+                    0.7 * part(slope_at(&height)),
+                );
             }
         }
         // Bare rock breaks into blocks that follow no fall line. They are found
@@ -660,7 +667,7 @@ impl Land {
         // Ice and sand lie on the finished rock.
         let mut ice = glacier::Cover::default();
         if let Some((glaciers, carved)) = &carved {
-            ice = glaciers.cover(self, carved, height, spacing);
+            ice = glaciers.cover(self, carved, height, lean, spacing);
             height = height.plus(ice.by);
         }
         let mut sand = 0.;
