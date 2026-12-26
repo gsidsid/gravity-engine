@@ -209,6 +209,11 @@ export function stand(t: Turf, s: Spot, x: number, z: number): Stand {
   const grass = grassAt(t, s, x, z)
   return { ...grass, ...herbAt(t, s, x, z, grass.grassy), ...mossAt(t, s, x, z, grass.grassy) }
 }
+/** Share of the soil that grass, moss and herbs hide at a point. */
+export function hides(t: Turf, s: Spot, x: number, z: number) {
+  const { grassy, mossy, herby } = stand(t, s, x, z)
+  return 1 - (1 - 0.8 * clamp(grassy)) * (1 - clamp(mossy)) * (1 - 0.5 * clamp(herby))
+}
 const patch = (k: Key, x: number, z: number, m: number) =>
   fractal(child(k, 77), x / m, 0.4, z / m, 3, 0.62)
 /** What stones, wear and fallen leaves leave of the ground. Leaves smother
@@ -514,8 +519,7 @@ export function* grass(
       // Rich, moist ground grows long blades, wear and drought keep them short.
       const { vigour, thirst, rich, tall } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long =
-        0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
+      const long = 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
