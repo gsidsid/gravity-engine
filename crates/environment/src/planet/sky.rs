@@ -504,7 +504,7 @@ mod tests {
         let sand_sea = place(-23.188, 52.9814);
         let height = p.surface(sand_sea).unwrap().height_m + 12.;
         let speed = |w: &Weather| w.steady_m_s[0].hypot(w.steady_m_s[2]);
-        let all: Vec<_> = (0..400)
+        let all: Vec<_> = (0..3200)
             .map(|k| over(&p, sand_sea, height, k * 78_900_000_000))
             .collect();
         let calm = all.iter().filter(|w| w.storm.is_none());
@@ -516,7 +516,7 @@ mod tests {
                 storms += 1;
             }
         }
-        assert!(storms >= 2);
+        assert!(storms >= 5, "{storms}");
     }
 
     #[test]
