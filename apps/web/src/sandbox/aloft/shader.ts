@@ -178,7 +178,7 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   vec3 view=-ray,h=normalize(view+sun);
   // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
   float gust=.4*around(at,60.,seen)+.3*around(at.zxy,17.,seen)+.18*around(at,5.,seen)+.12*around(at.yzx,1.3,seen);
-  float rough=.018+.05*smoothstep(.36,.64,gust);
+  float rough=.011+.034*smoothstep(.36,.64,gust);
   float c=max(.02,dot(n,h)),c2=c*c;
   float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
   float slant=sat(dot(n,view)),bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
