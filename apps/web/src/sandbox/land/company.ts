@@ -10,7 +10,11 @@ export type Part = 'bloom' | 'fern' | 'low' | 'wet'
 const fits: Record<Part, (species: number) => boolean> = {
   // A cactus flowers too, but does not stand in drifts of flowers.
   bloom: (s) => natives[s].genome.bloom > 0.4 && natives[s].genome.height_m < 0.8 && !natives[s].genome.swell,
-  fern: (s) => natives[s].genome.bloom < 0.1 && natives[s].leaf === organs.frond,
+  // What lives in the shade of trees: ferns, and broad leaves close to the ground.
+  fern: (s) => {
+    const { bloom, shade, height_m, mat } = natives[s].genome
+    return bloom < 0.1 && (natives[s].leaf === organs.frond || (shade > 0.8 && height_m < 0.6 && !mat))
+  },
   // Taller ones are shrubs, which stand in the records of `scatter.ts`.
   low: (s) => natives[s].genome.height_m < 0.6 && (!fits.bloom(s) || natives[s].genome.mat > 0.15),
   wet: () => true,
