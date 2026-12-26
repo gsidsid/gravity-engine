@@ -180,8 +180,9 @@ struct Watched {
     /// All craft that were in some region, and the most that were in one together.
     left: BTreeSet<u64>,
     together: usize,
-    /// The least speed of the sky over a second in which a region was open.
-    sky: f64,
+    /// The speed of the sky over each second or more in which a region was open, and the
+    /// tick at its end.
+    sky: Vec<(f64, i64)>,
     /// The most that a region was behind the sky, in seconds.
     behind_s: f64,
     regions: BTreeSet<String>,
@@ -208,11 +209,7 @@ async fn follow(
         if wall > 1. {
             if since.2 > 0 && !open.is_empty() {
                 let speed = (now - since.1) as f64 / 1e6 / wall;
-                seen.sky = if seen.sky == 0. {
-                    speed
-                } else {
-                    seen.sky.min(speed)
-                };
+                seen.sky.push((speed, (now - EPOCH) * 60 / 1_000_000));
             }
             since = (Instant::now(), now, open.len());
         }
@@ -235,7 +232,9 @@ fn check(seen: &Watched) -> Result<()> {
     // Only the fleets went, and both to one place.
     ensure!(seen.left == (1..=16).collect(), "{seen:?}");
     ensure!(seen.together == 16, "{seen:?}");
-    ensure!(seen.sky > 0.95, "everybody else ran at {}", seen.sky);
+    let slowest = seen.sky.iter().map(|s| s.0).reduce(f64::min);
+    let slowest = slowest.context("no region was open for a second")?;
+    ensure!(slowest > 0.95, "everybody else ran at {:?}", seen.sky);
     Ok(())
 }
 /// Replays every region and checks that nothing was lost or doubled.
