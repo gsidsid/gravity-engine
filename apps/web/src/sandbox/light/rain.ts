@@ -354,6 +354,9 @@ void main(){
     albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
     // Rough ground only darkens. It turns to a mirror where water stands.
     float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    // The leaves of a spray share a normal but point every way, so they never
+    // mirror the sky together.
+    if(kind==3)sheen=max(sheen,.52);
     rough=mix(rough,min(rough,sheen),damp);
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){

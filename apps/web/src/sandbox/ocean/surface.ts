@@ -387,7 +387,7 @@ void main(){
     slope+=wash*(.62*(vec2(value(q),value(q+43.))-.5)+.5*(vec2(value(r),value(r+43.))-.5));
   }
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
-  hidden+=.02*gale+.012*wash;
+  hidden+=.02*gale+.06*wash;
   if(rain>0.){
     float hit=saturate(rain/14.),close=1.-smoothstep(18.,55.,dist);
     if(close>0.)slope+=.3*close*rings(chart,t,.12+.8*hit);
@@ -422,7 +422,7 @@ void main(){
   foam=max(foam,wave.z*1.1);
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
-  foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.45*smoothstep(.45,1.,wash)),.55*gale*gale)));
+  foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.12*smoothstep(.45,1.,wash)),.55*gale*gale)));
   // A line of froth marks the edge of the sheet on the sand.
   // It is a hand wide, and small waves leave gaps in it.
   float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
