@@ -1,0 +1,17 @@
+spaceport ready after 50.1 s
+show-survey median 72.6 ms, best 66.1 ms, load 21
+spaceport PAGE ERROR Cannot read properties of null (reading 'updateRawTexture')
+show-edge still waits for ground
+show-edge median 40.8 ms, best 3.1 ms, load 13
+alpine ready after 9.9 s
+alpine has no light map
+show-scree median 58.6 ms, best 55.3 ms, load 15
+mountain-far median 58.2 ms, best 53.8 ms, load 16
+mountain-near median 57.5 ms, best 52.0 ms, load 18
+mountain-ground median 63.0 ms, best 59.7 ms, load 19
+ice ready after 9.8 s
+ice has no light map
+ice-range median 46.5 ms, best 42.6 ms, load 25
+badlands ready after 12.2 s
+badlands has no light map
+badlands-range median 49.2 ms, best 42.9 ms, load 27
