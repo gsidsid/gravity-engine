@@ -1,6 +1,7 @@
 //! Draws the ground of one body from above, lit from the left: the whole
 //! body, 150 km, 20 km and 3 km wide.
-//!   cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Moon OUT.ppm [LAT,LON]
+//!   cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Moon OUT.ppm [LAT,LON [KM]]
+//! With a width in kilometres it draws that one window instead of four.
 use gravity_cosmos::factory::Settings;
 use gravity_environment::planet::{Memo, Planet, Soil};
 use gravity_spatial::Vec3;
@@ -91,10 +92,15 @@ fn main() {
     let planet = definition.build().unwrap();
     let wide = 2.05 * planet.definition().radius_m;
     let start = std::time::Instant::now();
-    let views = [wide, 150e3f64.min(0.6 * wide), 20e3, 3e3].map(|w| window(&planet, up, w));
-    let each = start.elapsed().as_secs_f64() / (12 * SIDE * SIDE) as f64;
+    let widths = args
+        .get(5)
+        .map_or(vec![wide, 150e3f64.min(0.6 * wide), 20e3, 3e3], |km| {
+            vec![1e3 * km.parse::<f64>().unwrap()]
+        });
+    let views: Vec<_> = widths.iter().map(|&w| window(&planet, up, w)).collect();
+    let each = start.elapsed().as_secs_f64() / (3 * views.len() * SIDE * SIDE) as f64;
     println!("{:.1} µs for each height, all cores", 1e6 * each);
-    let mut out = format!("P6 {} {SIDE} 255\n", 4 * SIDE).into_bytes();
+    let mut out = format!("P6 {} {SIDE} 255\n", views.len() * SIDE).into_bytes();
     for y in 0..SIDE {
         for view in &views {
             for pixel in &view[y * SIDE..(y + 1) * SIDE] {
