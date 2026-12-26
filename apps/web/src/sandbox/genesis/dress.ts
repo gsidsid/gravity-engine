@@ -2,6 +2,7 @@ import {
   add,
   bell,
   beside,
+  child,
   clamp,
   cos,
   cross,
@@ -19,6 +20,7 @@ import {
 import type { Genome } from './genome.ts'
 import { plates } from './bark.ts'
 import { feet } from './feet.ts'
+import { leafletOf } from './leaf.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -237,14 +239,44 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     if (x.order === 1) {
       if (fine) card(0.4 * bell(x.key, 71), 0.3, 2, g.leaf_m, 0)
       else {
-        const organ = broad ? g.leaf_m * 2 : needle(g.leaf_m, long)
-        card(0.35 * bell(x.key, 72), broad ? 0.95 : 0.72, 3, organ, 1)
-        card(1.35 + 0.3 * bell(x.key, 73), broad ? 0.85 : 0.42, 2, organ, 2)
+        const organ = needle(g.leaf_m, long)
+        if (broad) twiggy(x, long)
+        else {
+          card(0.35 * bell(x.key, 72), 0.72, 3, organ, 1)
+          card(1.35 + 0.3 * bell(x.key, 73), 0.42, 2, organ, 2)
+        }
       }
     }
     if (x.order === 0)
       for (let i = 0; i < 2; i++)
         card(i * 1.57, 0.5, 2, g.leaf_m * (fine ? 1 : 2.4), 5 + i, Math.max(0, x.points.length - 4))
+  }
+  /** A branch as its leafy end and the twigs beside it. One card for all of it
+   * would be as flat and as even as the frond of a fern. */
+  function twiggy(x: Axis, long: number) {
+    const n = x.points.length - 1,
+      twigs = 4,
+      organ = Math.max(g.leaf_m * 1.5, 0.045 * long)
+    const add_ = (line: Axis, cost: number, width: number, roll: number) =>
+      parts.push({ cost, key: line.key, draw: (w) => spray(line, roll, width * w, cost, organ, 1, 0) })
+    add_(x, 2, 0.42, 0.6 * bell(x.key, 72))
+    for (let i = 0; i < twigs; i++) {
+      const key = child(x.key, 700 + i)
+      const t = (i + 0.35 + 0.6 * draw(key, 0)) / (twigs + 0.4),
+        j = Math.min(n - 1, Math.floor(t * n))
+      const step = add(x.points[j + 1], x.points[j], -1),
+        way = unit(step),
+        level = unit(cross(way, Math.abs(way[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0]))
+      // They leave to both sides in turn, and somewhat up or down.
+      const out_ = turn(level, way, (i % 2 ? 3.14159 : 0) + 0.95 * bell(key, 1))
+      const angle = 0.75 + 0.2 * bell(key, 2)
+      const long_ = long * (0.62 - 0.36 * t) * (0.75 + 0.5 * draw(key, 3))
+      const from = add(x.points[j], step, t * n - j)
+      const ahead = unit(add([way[0] * cos(angle), way[1] * cos(angle), way[2] * cos(angle)], out_, sin(angle)))
+      const middle = add(from, ahead, 0.5 * long_)
+      const end = add(add(from, ahead, long_), [0, 1, 0], long_ * (0.12 * bell(key, 4) - 0.45 * g.weep))
+      add_({ ...x, key, order: 2, points: [from, middle, end] }, 1, 0.85, 1.2 * bell(key, 5))
+    }
   }
   /** A card along a twig, bent where the twig bends. */
   function spray(
@@ -393,7 +425,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const tone = depth(l.at) * (0.92 + 0.16 * draw(l.key, 81)),
       own = code(l)
     const half =
-      (divided ? 0.4 : g.slim * (1 + 0.11 * bell(l.key, 1)) * (g.roll > 0.12 ? 1 - 0.6 * g.roll : 1)) *
+      (divided ? 1.11 * leafletOf(g) : g.slim * (1 + 0.11 * bell(l.key, 1)) * (g.roll > 0.12 ? 1 - 0.6 * g.roll : 1)) *
       l.length *
       (divided ? Math.min(1.25, wider) : wider)
     // Leaflets on both sides. A twice divided leaf has fewer and wider ones.

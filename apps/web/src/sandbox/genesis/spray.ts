@@ -71,7 +71,16 @@ vec4 twigAt(vec2 uv,float species){
   vec4 r=fate(key,1u);
   vec2 p=vec2((uv.x-.5)*W,uv.y);
   p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
-  float foot=max(length(dFdx(uv*vec2(W,1.))),length(dFdy(uv*vec2(W,1.))));
+  vec2 dx=dFdx(uv*vec2(W,1.)),dy=dFdy(uv*vec2(W,1.));
+  float foot=max(length(dx),length(dy)),lean=1.;
+  if(broad){
+    // How far the card leans away from the eye: 1 seen flat, 0 along its plane.
+    // Leaves on a twig face all ways, but a card seen along its plane closes to
+    // a streak. So it goes, and one that leans much keeps its leaves apart.
+    float area=abs(dx.x*dy.y-dx.y*dy.x),sum=dot(dx,dx)+dot(dy,dy);
+    lean=2.*area/max(1e-12,sum+sqrt(max(0.,sum*sum-4.*area*area)));
+    foot=min(foot,1.6*sqrt(area));
+  }
   vec4 best=vec4(0.);
   float T=broad?5.+floor(3.*r.z):8.+floor(5.*r.z),phi=broad?.85:.92;
   leavesOn(p.y,p.x,.97,key,N,broad,foot,best);
@@ -91,6 +100,7 @@ vec4 twigAt(vec2 uv,float species){
     if(a>0.&&a<L&&abs(c)<max(.3*foot,.004*(1.-a/L)+.0012))best=vec4(.4,.2,0.,1.);
     leavesOn(a,c,L,key+uint(int(i)*2+s+1)*7919u,N,broad,foot,best);
   }
+  best.a*=smoothstep(.13,.22,lean);
   return best;
 }
 `
@@ -127,7 +137,9 @@ vec4 frond(vec2 uv,uint key){
     cover-=gap*mix(1.,.8,blur);
   }
   float in_=1.-smoothstep(w-foot*N*.6,w+foot*N*.6+1e-4,abs(c));
-  cover*=mix(in_,min(1.,2.*w),blur);
+  // Too far off to tell leaflets apart, the frond is whole and darker. A share of
+  // light through every pixel would make it a veil.
+  cover*=mix(in_,smoothstep(.36,.6,2.*w),blur);
   leafHue=vec3(.9+.2*h.z);
   leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
