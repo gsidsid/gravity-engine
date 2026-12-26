@@ -333,6 +333,14 @@ fn look<A: Adapter>(
     let own = v.seen(sky(&region.domain));
     app.adapter.look(own, &others, actor, ahead)
 }
+/// The speed as pilots see it, in steps of 5, so that a small change does not tell them
+/// of something hidden nearby. Normal speed is 0.
+fn shown(rate: f64) -> u32 {
+    match (rate * 20.).round() as u32 * 5 {
+        100.. => 0,
+        speed => speed.max(5),
+    }
+}
 impl Stream {
     /// Another region goes on from here, with a clock that may be behind.
     fn restart(&mut self) {
@@ -464,6 +472,7 @@ impl Stream {
             history_gap: gap,
             probe: self.serial,
             omitted,
+            speed: shown(v.rate),
             ..Default::default()
         };
         let (chunks, full) = match &mut self.ahead {

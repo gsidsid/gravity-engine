@@ -46,6 +46,7 @@ use end::End;
 pub use mesh::{Mesh, Secret};
 use mesh::{Outlines, Peers};
 mod operator;
+mod pace;
 mod regions;
 pub use regions::{Control, Orders, control};
 use regions::{Hub, Open, Passed, Passing, Post, Region, Time};
