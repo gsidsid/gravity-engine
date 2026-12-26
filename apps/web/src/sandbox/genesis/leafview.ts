@@ -118,7 +118,10 @@ export const bunches = String.raw`
 vec4 bunch(vec3 n){
   uint key=uint(leafOwn.x);
   vec2 p=leafUv,dx=dFdx(p),dy=dFdy(p);
-  float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,half_=leafForm.z,shoot=leafForm.w;
+  float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,shoot=leafForm.w,
+    // Thinner than a pixel leaves can't be told apart, but they still hide what
+    // is behind them, so they are drawn as wide as that.
+    half_=leafForm.z<-.5?leafForm.z:max(leafForm.z,min(.3,.85*foot));
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
   float open=1.,top=-1.,tone=.5,own_=.5;vec3 lean=n;vec4 r=fate(key,2u);
   vec2 cell=floor(p/.72-.5);
@@ -149,7 +152,7 @@ vec4 bunch(vec3 n){
       comb=(abs(fract(s)-.5)*2.-.45)*(1.-smoothstep(.25,.8,foot*3.6/half_));
       w*=1.+.55*min(0.,comb)*smoothstep(.2,1.,abs(off)/w)-.12;
     }
-    float in_=clamp((w-abs(off))/max(foot,1e-4)+.5,0.,1.)*min(1.,2.*w/foot);
+    float in_=clamp((w-abs(off))/max(foot,1e-4)+.5,0.,1.)*min(1.,2.6*w/foot);
     // The rim of a shoot is needles with light between them.
     if(shoot>.5)in_*=1.-.8*smoothstep(.3,1.,abs(off)/w+.35*(fate(key^uint(i),uint(int(t*31.)+(off>0.?64:128))).x-.5));
     open*=1.-in_;
@@ -158,6 +161,15 @@ vec4 bunch(vec3 n){
       tone=mix(.5+.16*h.z+.1*(1.-smoothstep(0.,.03+foot,abs(off))),(.33+.24*h.z)*(1.-.35*abs(off)/w)*(1.+.7*comb),shoot);
       lean=n+mix(1.5,.9,shoot)*((h.y-.5)*across+(h.z-.5)*along)+across*off/w*mix(-.25,.9,shoot);
     }
+  }
+  // Leaves smaller than a pixel: the share of the bunch that they cover.
+  float haze=smoothstep(.35,.9,foot);
+  if(haze>0.){
+    float turn_=atan(p.y,p.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z))+.45;
+    // They sit in tufts with gaps between, and the rim frays.
+    vec2 q=p*.62+r.xy*7.;ivec2 tuft=ivec2(floor(q+.35*sin(q.yx*2.7)));
+    float full=fate(key,uint(tuft.x*127+tuft.y*3301+90000)).x;
+    open=mix(open,1.-mix(.12,.94,step(.34,full))*clamp((rim-length(p)-.5*full)/max(foot,.3)+.5,0.,1.),haze);
   }
   lean=normalize(lean);
   organN=shoot>.5?normalize(lean+vec3(0.,.25,0.)):dot(lean,eye)<0.?-lean:lean;

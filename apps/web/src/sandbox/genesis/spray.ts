@@ -488,7 +488,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ],
       [
         'if(scale.x>.5&&twig.a<.412)discard;',
-        'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.)))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
+        'if(scale.x>.5&&twig.a<=.04+.92*fract(grainAt(gl_FragCoord.xy+vec2(37.,17.))+organ.x*397.))discard;\n // Each leaf has a pattern of its own, so that leaves behind a gap fill it.\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
       ],
       [
         'gTone=natural(skin*mix(.9,1.22,leaf));',
