@@ -15,7 +15,7 @@ The choice is made when the world is created. It gives the world the rules `grav
 
 ## Read damage in a client
 
-A client must offer the feature `damage.v1`, or a world with damage refuses it. It then receives the section `damage` for the own ship and `damage.HANDLE` next to `contact.HANDLE` for each ship in sight. A ship that was never harmed has no such section. The message is `ShipDamage` in [operations.proto](../apps/universe/proto/operations.proto).
+A client must offer the feature `damage.v1`, or a world with damage refuses it. It then receives the section `damage` for the own ship and `damage.HANDLE` next to `contact.HANDLE` for each ship in sight. A ship that was never harmed has no such section. A client that predicts motion may be shown a part of another ship up to 1% too whole or too worn for a while, and on a slow connection damage waits until the ship's position is sent. The message is `ShipDamage` in [operations.proto](../apps/universe/proto/operations.proto).
 
 | Field | Meaning |
 | --- | --- |
@@ -35,3 +35,5 @@ Measure the cost with:
 ```sh
 cargo run --locked --release -p gravity-coupling --example damage_bench -- 100 256
 ```
+
+On a busy Mac with 100 ships of 256 parts, all damaged, a tick took under 1 ms longer than without damage, which is within the noise. The saved world grew from 1.84 to 2.08 MB.

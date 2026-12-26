@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 pub const ENGINEERING: &str = "engineering.v1";
 pub const PHYSICAL_RULES: &str = "gravity.physical.1.5.0";
 /// Lasting damage for each part, sent to every pilot who can see the ship.
-pub const DAMAGE: &str = "damage.v1";
+pub const DAMAGE: &str = gravity_foresight::DAMAGE;
 /// The rules of [`Worn`] worlds. A saved physical world stays under
 /// [`PHYSICAL_RULES`] until its operator upgrades it.
 pub const DAMAGE_RULES: &str = "gravity.physical.1.6.0";
@@ -96,25 +96,6 @@ pub fn report<W: Wear>(d: &Domain<Space<W>>) -> Result<Value> {
         "survey":p.survey.as_ref().map(|s|json!({"quiet":s.quiet,"pulses":s.pulses,"activations":s.activations,
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
-}
-fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections {
-    if let Some(id) = world.fleet.subject(actor) {
-        let r = &world.rigs[&id];
-        let reading = api::Engineering {
-            orientation_xyzw: canonical(&r.orientation).into(),
-            spin_rad_s: Some(vector(r.spin)),
-            members: r.cells.len() as u32,
-            constrained: world.is_active(id),
-            failed: r.failed,
-            peak_core_k: r.core_peak(),
-            spent_mj: r.consumed_mj,
-            last_contact_us: r.last_hit_us,
-            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
-            core_k: r.cells.iter().map(|t| t.core_k).collect(),
-        };
-        view.insert("systems".into(), payload(ENGINEERING, &reading));
-    }
-    view
 }
 impl Adapter for Combined {
     type Simulation = Physical;
