@@ -1,5 +1,15 @@
 import { turbulentClouds } from '../sky/turbulence'
-import { approach } from '../sky/approach'
+import { approach, cloudBank } from '../sky/approach'
+import {
+  clouds,
+  cloudSamplers,
+  cloudUniforms,
+  createCloudPicture,
+  createCloudscape,
+  setCloudCover,
+} from '../sky/cloudscape'
+import { RADIUS } from '../simulation/schema'
+import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -9,6 +19,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 
 export type PlanetWeather = {
@@ -21,8 +32,15 @@ export type PlanetWeather = {
   /** The same for the clouds in the sky, which are laid out from the whole planet. */
   aloft_m?: readonly [number, number, number]
   seconds: number
-  /** Dust in the air, on worlds where the ground decides it. */
-  dust_kg_m3?: number
+  /** Where the climate and the land decide and not the theme. */
+  local?: import('../simulation/weather').Local
+  /** Colours of this air, from `airColours`. */
+  colours?: ReturnType<typeof import('../simulation/weather').airColours>
+  /** Heights of the cloud layer above the reference sphere, and its kind. */
+  base_m?: number
+  top_m?: number
+  kind?: 'clear' | 'cumulus' | 'stratus' | 'storm'
+  clouds?: CloudAir
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
   /** Equirectangular sRGB albedo. North at v=1, prime meridian at u=0.5. */
   map?: BaseTexture
@@ -52,6 +70,7 @@ uniform vec3 climate, advection;
 uniform sampler2D terrain, lights, clouds, noiseMap;
 #ifdef WEBGL2
 uniform highp sampler3D cloudVolume;
+${clouds}
 #endif
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 const vec3 airHorizon=vec3(.73,.795,.832);
@@ -404,6 +423,9 @@ vec3 surface(vec3 d,float t){
   vec3 sea=vec3(.023,.116,.21)+vec3(.016,.172,.219)*(.32*high+.51*ridge+.13*grit)+vec3(1.,.87,.74)*sunlit*(.27+.65*grit);
   return mix(mix(soil,sea,water),airHorizon,1.-exp(-t*465.));
 }
+#ifdef WEBGL2
+${cloudBank}
+#endif
 ${approach}
 void main(){
   vec3 d=normalize(sight);
@@ -472,6 +494,22 @@ void main(){
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
 }`
+// The same clouds alone, over the whole view.
+const cloudOnly = `
+precision highp float;precision highp int;
+varying vec2 vUV;
+uniform mat4 fromScreen;
+uniform vec3 sun,climate,advection;
+uniform float height;
+const vec3 rayleigh=vec3(.005802,.013558,.0331);
+float sat(float x){return clamp(x,0.,1.);}
+${clouds}
+${cloudBank}
+void main(){
+  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  gl_FragColor=bankAt(normalize(p.xyz/p.w),cloudShift());
+}`
+const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
 // Rendering can sample a full cloud bank with a single trilinear lookup.
 function cumulus(scene: Scene) {
@@ -530,9 +568,12 @@ function cumulus(scene: Scene) {
     Texture.BILINEAR_SAMPLINGMODE,
   )
   volume.wrapU = volume.wrapV = volume.wrapR = Texture.WRAP_ADDRESSMODE
+  volume.name = 'Drifting vapour'
   return volume
 }
-
+const steps = 72
+// Quarters of a pixel of the small picture, in the units of the screen.
+const nudges = [[-0.5, -0.5], [0.5, 0.5], [0.5, -0.5], [-0.5, 0.5]] as const
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -564,8 +605,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudOrigin',
         'opticalColumn',
         'cloudDeck',
+        ...cloudUniforms,
+        'cloudView',
+        'cloudDrawn',
+        'cloudHigh',
       ],
-      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume'],
+      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -620,7 +665,56 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
+  // Valley mist and coasts seen from orbit are made of this one.
   if (engine.version > 1) shader.setTexture('cloudVolume', cumulus(scene))
+  const body = new Vector4()
+  const style = new Vector4()
+  const look = new Vector4()
+  const lean = new Vector2()
+  const kind = new Vector4()
+  const middle = new Vector4()
+  let cell = 1
+  const lens = new Vector3()
+  const toSun = new Vector3()
+  let aloft = 0,
+    low = false
+  const scape = engine.version > 1 ? createCloudscape(scene) : undefined
+  if (scape) {
+    shader.setTexture('cloudBase', scape.base)
+    shader.setTexture('cloudFine', scape.fine)
+    shader.setTexture('cloudMap', scape.map)
+    setCloudCover(scene, { map: scape.map, body, style, kind, lens })
+    const picture = createCloudPicture(scene, cloudOnly, [...bankUniforms, ...cloudUniforms], cloudSamplers)
+    scene.onDisposeObservable.addOnce(() => picture.dispose())
+    let drawn: Camera | undefined
+    shader.setTexture('cloudPicture', noise)
+    scene.onBeforeDrawPhaseObservable.add(() => {
+      const camera = scene.activeCamera!
+      drawn = undefined
+      if (!(Math.max(body.z, middle.z, kind.w) > 0.01 && low && scape.ready && sky.isEnabled())) return
+      const ready = picture.draw(camera, nudges[count & 3], (effect) => {
+        effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
+        effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
+        effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
+        effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
+        effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)
+        effect.setFloat('cloudCell', cell).setFloat('cloudBend', 500 / RADIUS)
+        effect.setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setTexture('cloudBase', scape.base)
+        effect.setTexture('cloudFine', scape.fine)
+        effect.setTexture('cloudMap', scape.map)
+      })
+      if (ready) drawn = camera
+    }, undefined, true)
+    shader.onBindObservable.add(() => {
+      const effect = shader.getEffect()
+      const here = !!drawn && !scene.metadata?.portCapture && scene.activeCamera === drawn
+      effect?.setFloat('cloudDrawn', here ? 1 : 0)
+      if (!here) return
+      effect?.setMatrix('cloudView', picture.toScreen)
+      effect?.setTexture('cloudPicture', picture.texture)
+    })
+  }
   shader.setFloat('grain', 0.006)
   sky.material = shader
   const themes = {
@@ -639,6 +733,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const column = new Vector4()
   const deck = new Vector4()
   const origin = new Vector2()
+  let count = 0
   return (
     eye: Vector3,
     center: Vector3,
@@ -672,10 +767,30 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'opticalColumn',
         column.set(...opticalColumn(height * 0.001, visibility_m * 0.001, sun.y)),
       )
-      shader.setVector4(
-        'cloudDeck',
-        deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
-      )
+      const { base_m = 1200, top_m = base_m + 1800 } = weather
+      const [base, thickness, ...dimmed] = cloudLayer(base_m * 0.001, top_m * 0.001, visibility_m * 0.001, sun.y)
+      const top = base + thickness
+      shader.setVector4('cloudDeck', deck.set(base, thickness, ...dimmed))
+      const { convection, anvil: spread } = weather.clouds ?? {}
+      // The climate gives amounts that change smoothly. Older worlds only name a kind.
+      const storm = Math.max(spread ?? Number(weather.kind === 'storm'), Math.min(1, Math.max(0, (precipitation - 0.25) * 2)))
+      // A sheet of cloud closes more of its gaps than single heaps do.
+      const cover = Math.min(1, cloud * (1.3 - 0.12 * (convection ?? Number(weather.kind !== 'stratus'))))
+      const form = cloudForm(weather.clouds ?? {}, storm, top - base, cloudStyle)
+      shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, form.even))
+      shader.setVector4('cloudStyle', style.set(cloudSize.tall, form.span, form.bite, form.water))
+      shader.setVector4('cloudLook', look.set(form.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))
+      shader.setVector2('cloudLean', lean.set(...form.lean))
+      const { rolls = 0, anvil = 0, veil = 0, wave = 0, middle: second } = weather.clouds ?? {}
+      shader.setVector4('cloudKind', kind.set(rolls, anvil, veil, wave))
+      // Lenses hang at the height of the middle layer, also where that is empty.
+      const { cover: share = 0, base_m: from = 3200, top_m: to = from + 250, cell_m = 500, convection: lively = 0 } = second ?? {}
+      shader.setVector4('cloudMiddle', middle.set(from * 0.001, to * 0.001, share, lively))
+      shader.setFloat('cloudCell', (cell = Math.min(8, Math.max(0.3, cell_m * 0.001))))
+      shader.setFloat('cloudBend', 500 / RADIUS)
+      shader.setFloat('cloudHigh', weather.clouds?.cirrus ?? -1)
+      shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
+      shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
       shader.setVector3(
         'advection',
@@ -683,7 +798,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           ? advection.set(...travel).scaleInPlace(0.001)
           : advection.set(...wind).scaleInPlace(seconds * 0.001),
       )
-    }
+      lens.set(origin.x - advection.x, height * 0.001, origin.y - advection.z)
+    } else body.z = middle.z = kind.w = 0
+    toSun.copyFrom(sun)
+    aloft = height
+    low = mode < 0.5 && height < 10600
     sky.position.copyFrom(eye)
     shader
       .setFloat('site', site ? 1 : 0)

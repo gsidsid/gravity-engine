@@ -166,6 +166,21 @@ export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach
   return {owns,to:between(owner,place),from:between(place,owner)}
  })
 }
+/** The stations around a place of a chart: metres east and south of the chart,
+ * cosine and sine of the turn between both. Always in the same order, for
+ * patterns that a shader lays out in the metres of the closest one. */
+export function homes(place:Place|undefined,[x,z]:readonly [number,number],most=8):[number,number,number,number][]{
+ const found=new Map<string,Place|undefined>([['',undefined]])
+ for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){
+  const near=nearestStation(directionOn(place,x+4000*i,z+4000*j))
+  found.set(String(near),near)
+ }
+ return [...found].map(([name,owner])=>{
+  const to=between(owner,place),[a,b]=to(0,0),[c,d]=to(1000,0),long=Math.hypot(c-a,d-b)
+  return {name,away:Math.hypot(a-x,b-z),seat:[a,b,(c-a)/long,(d-b)/long] as [number,number,number,number]}
+ }).filter(({away})=>away<20000).sort((a,b)=>a.away-b.away).slice(0,most)
+  .sort((a,b)=>a.name<b.name?-1:1).map(({seat})=>seat)
+}
 /** Metres over which a slow pattern of one owner turns into the next one's. */
 const seam=1200
 type Seat=ReturnType<typeof seatOf>&{place?:Place}

@@ -2,7 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
-import { frosted } from './frost.ts'
+import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import {
   barren,
@@ -62,6 +62,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
@@ -291,7 +292,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const xx = (i + first()) * plotSide + Math.cos(way) * off,
             zz = (j + first()) * plotSide + Math.sin(way) * off
           if (!mine(xx, zz)) continue
-          const height = 0.46 + rand() * 1.79
+          // In short summers most stay as low as the snow that shelters them.
+          const reach = rand(),
+            cool = 1 - smooth((kelvin - 272) / 12)
+          const height = (0.46 + reach * 1.79) * (1 - cool * (0.92 - 0.75 * reach ** 3))
           low ??= rivals(site(stand), 'low')
           shrub ??= shrubby(low)
           if (!shrub.length) continue
@@ -394,6 +398,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const list: number[] = [],
     noise = lattice(seed + 539),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
   if (floor) banks(data, x, z, span, list)
@@ -519,6 +524,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
   const read = reading(data)
+  const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48,
