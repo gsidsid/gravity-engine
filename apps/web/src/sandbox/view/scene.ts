@@ -43,6 +43,7 @@ import {reference} from '../simulation/neighborhood'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
+import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
@@ -375,11 +376,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const map=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
     const [x,,z]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-east,0,-south]
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
+    // The wind of a picture test moves the air as well, not only the flakes.
+    const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
     effects.feed({
       time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:[-x,altitude+foot,-z],
-      wind_m_s:env?.wind_m_s??[0,0,0],...column,temperature_k:env?.temperature_k??288,
+      wind_m_s:breeze??env?.wind_m_s??[0,0,0],...column,temperature_k:env?.temperature_k??288,
       velocity_m_s:horizon.project(surfaceVelocity(craft.state)),
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
+      lift:flight&&air?.ventral_n?{thrust_n:air.ventral_n,speed_m_s:engines(sample.setup).liftExhaust,vanes:sample.actuators?.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!map&&clearance<400,
       heightAt:(e,s)=>{const h=map?soundingAt(map,e,s):NaN;return map?.sea===undefined?h:h>map.sea?h:map.sea},
       groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,
