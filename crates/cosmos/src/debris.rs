@@ -452,6 +452,8 @@ pub const LOOSE: usize = 256;
 pub const PARTS: usize = 8;
 /// A part of a part of a part no longer breaks, it only bounces.
 pub const DEPTH: u8 = 3;
+/// Pieces under this share of its radius do not trouble a guest or loose piece.
+pub const PEBBLE: f64 = 1. / 64.;
 /// Smaller parts are dust.
 pub const DUST_M: f64 = 0.25;
 /// Of the speed at which two pieces meet, this share is left when they part.
@@ -500,6 +502,8 @@ pub struct Events {
     pub dust: Vec<Puff>,
     /// Numbers of pieces that broke.
     pub broken: Vec<u64>,
+    /// So many pieces were near that small ones were not looked at.
+    pub cut: bool,
 }
 
 /// The disturbed part of a belt around some guests. Save it whole. Pieces fly
@@ -555,18 +559,32 @@ impl Fray {
         -self.anchor_m * (drift.look.mu_m3_s2 / self.anchor_m.norm().powi(3))
     }
 
-    /// The untouched pieces of the belt near a place.
-    pub fn quiet(&self, drift: &Drift, at_m: Vec3, reach_m: f64, limit: usize) -> Near {
-        let mut near = drift.near(at_m, reach_m, 0., self.at_s, limit);
+    /// The untouched pieces of the belt near a place, down to a radius.
+    pub fn quiet(
+        &self,
+        drift: &Drift,
+        at_m: Vec3,
+        reach_m: f64,
+        least_m: f64,
+        limit: usize,
+    ) -> Near {
+        let mut near = drift.near(at_m, reach_m, least_m, self.at_s, limit);
         near.pieces.retain(|(id, _)| !self.taken.contains(id));
         near
     }
 
-    /// Moves everything on by `step_s`, at most a tenth of a second, and handles
-    /// what touches. Guests move by the host: it passes where they are at the end
-    /// of the step.
-    pub fn step(&mut self, drift: &Drift, step_s: f64, guests: &[Guest]) -> Result<Events, String> {
-        if !(1e-6..=0.1).contains(&step_s) || guests.len() > 64 {
+    /// Moves everything on to `elapsed_s` on the clock of [`Drift::near`], at most
+    /// a tenth of a second, and handles what touches. Guests move by the host: it
+    /// passes where they are at that time.
+    pub fn step(
+        &mut self,
+        drift: &Drift,
+        elapsed_s: f64,
+        guests: &[Guest],
+    ) -> Result<Events, String> {
+        // The clock is never a sum of steps, which would drift.
+        let step_s = elapsed_s - self.at_s;
+        if !(1e-6..=0.100_001).contains(&step_s) || guests.len() > 64 {
             return Err("step of 1 µs to 0.1 s with up to 64 guests".into());
         }
         let sane = |g: &Guest| {
@@ -579,14 +597,16 @@ impl Fray {
         }
         let mut events = Events::default();
         // All fall together: tides over a few kilometres are left out.
-        let gained = self.pull(drift) * step_s;
+        let before = self.pull(drift);
+        let moved = 0.5 * before * step_s * step_s;
+        self.anchor_m += self.anchor_m_s * step_s + moved;
+        let gained = 0.5 * (before + self.pull(drift)) * step_s;
+        self.anchor_m_s += gained;
         for l in self.loose.values_mut() {
-            l.piece.position_m += (l.piece.velocity_m_s + 0.5 * gained) * step_s;
+            l.piece.position_m += l.piece.velocity_m_s * step_s + moved;
             l.piece.velocity_m_s += gained;
         }
-        self.anchor_m += (self.anchor_m_s + 0.5 * gained) * step_s;
-        self.anchor_m_s += gained;
-        self.at_s += step_s;
+        self.at_s = elapsed_s;
 
         // Wake what a guest or a loose piece is about to touch.
         let movers: Vec<_> = guests
@@ -598,7 +618,9 @@ impl Fray {
             }))
             .collect();
         for (at, speed, radius) in movers {
-            for (id, piece) in self.quiet(drift, at, radius, 20_000).pieces {
+            let near = self.quiet(drift, at, radius, PEBBLE * radius, 100_000);
+            events.cut |= near.cut;
+            for (id, piece) in near.pieces {
                 if (piece.velocity_m_s - speed).dot(&(piece.position_m - at)) < 0. {
                     self.taken.insert(id);
                     self.add(Loose { piece, depth: 0 });
@@ -645,7 +667,7 @@ impl Fray {
             ) else {
                 continue;
             };
-            // The smaller one takes most of the blow for each kilogram.
+            // The same energy for each kilogram, but neither goes free.
             let share = q.mass_kg / (p.mass_kg + q.mass_kg);
             self.strike(
                 a,
@@ -758,10 +780,16 @@ impl Fray {
             })
             .collect();
         // What the parts gained, the whole must not gain.
-        let solid: f64 = parts.iter().sum();
+        let solid: f64 = parts.iter().sum::<f64>().max(1e-9);
+        let aside = made
+            .iter()
+            .map(|m| (m.position_m - p.position_m) * m.mass_kg)
+            .sum::<Vec3>()
+            / solid;
         let excess: Vec3 = made.iter().map(|m| m.velocity_m_s * m.mass_kg).sum();
         for m in &mut made {
-            m.velocity_m_s += p.velocity_m_s - excess / solid.max(1e-9);
+            m.velocity_m_s += p.velocity_m_s - excess / solid;
+            m.position_m -= aside;
         }
         if left > 0. {
             events.dust.push(puff(&p, left, p.velocity_m_s));

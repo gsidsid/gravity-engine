@@ -125,7 +125,14 @@ fn plough(speed: f64, steps: usize) -> (Fray, usize, usize, usize) {
     };
     let (mut knocks, mut broken, mut most) = (0, 0, 0);
     let step = 0.02;
-    for _ in 0..steps {
+    for n in 0..steps {
+        if n == steps / 2 {
+            // A saved fray goes on as if never saved.
+            let text = serde_json::to_string(&fray).unwrap();
+            let back: Fray = serde_json::from_str(&text).unwrap();
+            assert_eq!(back, fray);
+            fray = back;
+        }
         guest.position_m += guest.velocity_m_s * step;
         let before = fray.clone();
         let momentum = |f: &Fray| -> (f64, Vec3) {
@@ -137,7 +144,7 @@ fn plough(speed: f64, steps: usize) -> (Fray, usize, usize, usize) {
                 )
             })
         };
-        let events = fray.step(drift, step, &[guest]).unwrap();
+        let events = fray.step(drift, (n + 1) as f64 * step, &[guest]).unwrap();
         // Newly woken pieces bring their own mass, so compare only other steps.
         if fray.taken == before.taken {
             let (m0, p0) = momentum(&before);
@@ -181,12 +188,44 @@ fn a_slow_ship_pushes_and_a_fast_one_breaks() {
         "{knocks} {broken} {most}"
     );
 
-    // It is the same again, and a saved fray goes on as if never saved.
+    // It is the same again.
     assert_eq!(plough(1500., 200).0, fray);
-    let text = serde_json::to_string(&fray.loose).unwrap();
-    let back: std::collections::BTreeMap<u64, gravity_cosmos::debris::Loose> =
-        serde_json::from_str(&text).unwrap();
-    assert_eq!(back, fray.loose);
+}
+
+#[test]
+fn a_fray_stays_with_its_ring_and_its_clock() {
+    // The rings of Saturn turn fast enough to show errors.
+    let drift = &fields()[3];
+    let start = 1e9;
+    let at = busy(drift);
+    let mut fray = Fray::new(drift, at, start);
+    // One stone far above the ring, at rest beside the anchor.
+    let (_, mut stone) = drift.near(at, 60., 0., start, 3_000_000).pieces[0];
+    let speed = (drift.look().mu_m3_s2 / at.norm()).sqrt();
+    stone.position_m = at + Vec3::z() * 500.;
+    stone.velocity_m_s = Vec3::new(-at.y, at.x, 0.) * (speed / at.norm());
+    let loose = gravity_cosmos::debris::Loose {
+        piece: stone,
+        depth: 0,
+    };
+    fray.loose.insert(0, loose);
+    for n in 1..=36_000 {
+        let events = fray.step(drift, start + f64::from(n) * 0.1, &[]).unwrap();
+        assert!(!events.cut);
+    }
+    let now = fray.loose[&0].piece.position_m - Vec3::z() * 500.;
+    let off = now.norm() - at.norm();
+    assert!(off.abs() < 1., "{off} m off its circle after an hour");
+
+    // A huge guest meets what is large enough to matter to it, all of it.
+    let guest = Guest {
+        position_m: at,
+        velocity_m_s: Vec3::x() * 1e4,
+        radius_m: 100.,
+        mass_kg: 1e9,
+    };
+    let mut fray = Fray::new(drift, at, 0.);
+    assert!(!fray.step(drift, 0.01, &[guest]).unwrap().cut);
 }
 
 #[test]
@@ -211,8 +250,8 @@ fn a_moving_piece_wakes_its_neighbours() {
         depth: 0,
     };
     fray.loose.insert(0, loose);
-    for _ in 0..600 {
-        fray.step(drift, 0.05, &[]).unwrap();
+    for n in 1..=600 {
+        fray.step(drift, f64::from(n) * 0.05, &[]).unwrap();
     }
     assert!(fray.taken.len() > 1);
     assert!(fray.loose.len() > 1);

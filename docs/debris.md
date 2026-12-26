@@ -15,7 +15,7 @@ use gravity_cosmos::debris::*;
 let drift = Drift::new(Look::of(&field, mu_m3_s2, seed))?; // field from Made::fields()
 let seen = drift.near(position_m, 3000., 0., elapsed_s, 2_000_000);  // to draw
 let mut fray = Fray::new(&drift, position_m, elapsed_s);             // around ships
-let events = fray.step(&drift, 0.02, &guests)?;                      // knocks and dust
+let events = fray.step(&drift, elapsed_s + 0.02, &guests)?;          // knocks and dust
 ```
 
 ## How it works
@@ -47,4 +47,5 @@ One core of a cloud machine, at the busiest places of our solar system:
 - Nothing draws them, and no ship meets them outside the tests. A ship is a ball here. The host gets `Knock` with place and push, and has to apply it to the real ship.
 - Pieces collide as balls and do not rub, so hits do not change their spin.
 - Loose pieces fly straight, seen from a point that falls with the belt. That is good for a few kilometres and minutes.
-- A guest that crosses its own size in one step can pass through small pieces. Use shorter steps for fast ships.
+- Two things that cross their two radii together within one step can pass through each other. Use shorter steps for fast ships.
+- A ship does not feel pieces under 1/64 of its own radius. `Events::cut` says when even larger ones were too many to look at.
