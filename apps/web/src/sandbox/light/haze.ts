@@ -320,8 +320,9 @@ void main(){
   if(shows<=0.)return;
   vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   vCore=e.color*min(light,400.)*shows;
-  // Panels and windows shine to one side, marker lamps all around.
-  float dazzle=glare*(1.-smoothstep(.02,.2,share))*min(1.6,pow(.25*e.power/(beam.z*2200.),.35))*exp(-beam.x*d);
+  // Panels and windows shine to one side, marker lamps all around. Fades out
+  // before the limit above, where a lamp is no longer drawn.
+  float dazzle=glare*smoothstep(.004,.02,light)*(1.-smoothstep(.02,.2,share))*min(1.6,pow(.25*e.power/(beam.z*2200.),.35))*exp(-beam.x*d);
   vGlare=e.color*dazzle*shows;
   float span=max(2.4*wide,dazzle>.01?.0085+min(.03,.7/d):0.);
   vWide=span/(2.4*wide);
