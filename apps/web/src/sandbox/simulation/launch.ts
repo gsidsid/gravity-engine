@@ -1,6 +1,13 @@
 import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
-import {selectedStand,type LandingSetup} from '../berths/operations.ts'
-import {worldFor,validWorld,type Place} from './worlds.ts'
+import {standApproach,selectedStand,type LandingSetup} from '../berths/operations.ts'
+import {surveyAhead} from './survey.ts'
+import {approachFor,worldFor,validWorld,type Place} from './worlds.ts'
+
+/** Start the land builders at the flight's approach, including training stands. */
+export function initialSurvey(setup:LandingSetup){
+ const {east,south,velocity}=standApproach(setup)??approachFor(setup.mission,setup.height)
+ return surveyAhead([0,0],east,south,velocity)
+}
 
 export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const url=new URLSearchParams(query)

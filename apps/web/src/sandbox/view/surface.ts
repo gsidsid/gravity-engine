@@ -31,7 +31,8 @@ import type {Sounding} from '../simulation/relief'
 import {seating,surveyAhead,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {crew} from './crew'
+import {initialSurvey} from '../simulation/launch'
+import {summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -64,10 +65,14 @@ const roamingHeight=6000
 const origin:Spot=[0,0]
 /** A low approach may begin several kilometres from the site. Start with
  * the exact window the flight would request as soon as scenery is ready. */
-function nextSurvey(middle:Spot,{air,craft}:Tick){
+function nextSurvey({setup,air,craft}:Tick){
  const a=air?.environment
  if(!a||craft.altitude_m-(air?.ground_m??0)>=roamingHeight)return
- return surveyAhead(middle,...a.offset_m,a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0])
+ // Reuse the launch survey, which can start before wind at the ship
+ // is known. Restoring a distant save needs the actual ship position.
+ const start=initialSurvey(setup)??origin
+ if(Math.hypot(a.offset_m[0]-start[0],a.offset_m[1]-start[1])<1500)return start
+ return surveyAhead(origin,...a.offset_m,a.relative_air_m_s?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0])
 }
 /** Metres from the middle of its chart at which a ground is out of sight for
  * good, and height below which a ship needs one. */
@@ -137,7 +142,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(made.size>keep)made.delete(made.keys().next().value!)
      groundOf(reply.to)?.receive(reply.tile,reply.data);return
    }
-   if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
+   if(reply.kind==='rocks'){
+     rocks=reply.rocks
+     // The first ground is drawn before anything is built for its rocks.
+     if(standing)land?.receiveRocks(rocks)
+     coming?.land?.receiveRocks(rocks)
+     return
+   }
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
@@ -338,7 +349,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const parts=scenery()
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
- const workers=crew(world,receive,onFailure,start)
+ const workers=summon(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,landing?:LandingProjector){
    const {air,craft}=sample
@@ -416,6 +427,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       if(clearance<roamingHeight)advance(sample,east,south,[x,y,z])
       if(!standing)close=docked&&clearance<60
+      if(!standing&&land.tiles?.shown&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.shown
       const built=port?.root??sketch?.root
       if(built&&chart.port&&data?.site){
@@ -495,7 +507,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
  const set=(t:Tick)=>{
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
-     current?.dispose();current=world?region(scene,camera,world,report,world.theme==='ocean'?origin:nextSurvey(origin,t)??origin):undefined
+     current?.dispose();current=world?region(scene,camera,world,report,world.theme==='ocean'?origin:nextSurvey(t)??origin):undefined
    }
    return current
  }
