@@ -1,0 +1,34 @@
+<!doctype html><body style="margin:0;background:#222"><canvas id=c width=800 height=450></canvas><script type=module>
+import { Engine } from '@babylonjs/core/Engines/engine'
+import { Scene } from '@babylonjs/core/scene'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
+const canvas = document.querySelector('#c')
+const engine = new Engine(canvas, false, { preserveDrawingBuffer: true })
+window.shoot = async (file, views, frames = 16, style) => {
+  if (style) Object.assign((await import('/src/sandbox/sky3/cloudscape.ts')).cloudStyle, style)
+  const { createPlanet } = await import('/src/sandbox/view/' + file + '.ts')
+  const scene = new Scene(engine); scene.useRightHandedSystem = true
+  const camera = new FreeCamera('c', Vector3.Zero(), scene); camera.fov = .85; camera.minZ = .1; camera.maxZ = 5000
+  const faults = [], planet = createPlanet(scene, (s) => faults.push(s))
+  for (let i = 0; i < 400 && !scene.isReady(); i++) await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => setTimeout(r, 1500))
+  const gl = engine._gl, W = canvas.width, H = canvas.height, out = {}
+  for (const v of views) {
+    const h = v.height ?? 3, sun = new Vector3(...v.sun).normalize(), look = new Vector3(...v.look).normalize()
+    camera.setTarget(look); if (v.fov) camera.fov = v.fov; else camera.fov = .85; scene.fogColor.set(...(v.fog ?? [.63, .687, .698]))
+    const w = { cloud: .6, precipitation: 0, wind_m_s: [6, 0, 2], visibility_m: 43000, transport_m: [v.drift ?? 0, 0, 0], seconds: 100, theme: 'alpine', ...v.weather }
+    const sum = new Float32Array(W * H * 4), px = new Uint8Array(W * H * 4)
+    const one = () => { planet(Vector3.Zero(), new Vector3(-(v.x ?? 0) / 6371, -(1 + h / 6371000), -(v.z ?? 0) / 6371), new Vector3(0, 1, 0), sun, .5, 100, 0, 0, true, w); scene.render(); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px) }
+    one(); one()
+    for (let i = 0; i < frames; i++) { one(); for (let k = 0; k < sum.length; k++) sum[k] += px[k] }
+    const times = []; for (let i = 0; i < 12; i++) { const t = performance.now(); one(); times.push(performance.now() - t) } const ms = times.sort((a, b) => a - b)[3]
+    const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; const g = c2.getContext('2d'), im = g.createImageData(W, H)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ((H - 1 - y) * W + x) * 4, b = (y * W + x) * 4; for (let j = 0; j < 3; j++) im.data[b + j] = sum[a + j] / frames; im.data[b + 3] = 255 }
+    g.putImageData(im, 0, 0); out[v.name] = { url: c2.toDataURL('image/jpeg', .92), ms }
+  }
+  scene.dispose(); return { out, faults, errors: gl.getError() }
+}
+window.ready = true
+</script>

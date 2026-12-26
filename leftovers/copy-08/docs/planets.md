@@ -1,0 +1,54 @@
+# Planets
+
+Start with [a complete recipe and contact tests](../crates/environment/tests/planet.rs). The [Rust module](../crates/environment/src/planet) has no browser, graphics or game dependencies.
+
+## Make a world
+
+1. Set `Definition` version, seed, radius, rotation, relief, feature scale, water fraction, climate and air column. Keep the full recipe with the world. A seed alone cannot recover an edited recipe.
+2. Give each `Grade` a stable ID, surface direction, footprint, elevation, shoulder and priority. Higher priority wins overlaps, then higher ID. Keep the building footprint inside the flat part. `build()` validates before publishing.
+3. Sample `surface(direction)` in the rotating body frame. Use its continuous eight-channel vegetation, rock and snow weights for material blending. Use `observe(position, epoch_us)` for inertial air velocity, local weather and visibility. Lengths are metres, temperatures are kelvins.
+4. Stream `TileKey` children on the six cube faces. For descent use `patch(center, axes)` and `relief(spacing, amplitude)`. A detail window samples the same signed lattice as `contact`. Preserve the mesh diagonal, transform to body coordinates and reject points outside coverage.
+5. For water, validate a `Sea` and sample in local east/south metres at elapsed **seconds**. Use the higher of solid and water contact, including wave normal and vertical speed. Visual capillary waves do not change hull contact.
+
+## Give it weather
+
+Set `Definition.weather` to a [`Systems`](../crates/environment/src/planet/storm.rs) table. Without it a planet has only the wind, clouds and showers of its climate, and results stay as they were. `Systems::temperate(spacing_m)` is a table for an Earth-like planet.
+
+- Each biome lists the storms that it can form: `rain`, `thunder`, `snow`, `dust` or `gale`, each with odds and a range of severity from 0 to 1. A biome without an entry forms none.
+- The biome under the centre when a storm starts decides its kind. The storm then drifts with the prevailing wind, so a dust storm can cross a coast.
+- `placed` adds a storm at a chosen place and time, for a scenario or an event.
+- A planet without air has no weather. Very thin air carries no liquid rain and little dust. The same snowstorm falls as rain in warm air.
+
+A storm is computed from the seed, the place and the time in whole microseconds. Nothing is stored or stepped. Save only the definition.
+
+| Call | Use |
+| --- | --- |
+| `observe(position, epoch_us)` | Air and [`Weather`](../crates/environment/src/planet/weather.rs) at one point: wind, gust strength, rain and snow in mm/h, dust in kg/m³, visibility, cloud, storm kind, severity from 0 to 1 and the same as a level from `calm` to `extreme` |
+| `storms(direction, reach_m, epoch_us)` | Storms nearby, with centre, radius, top, age and velocity, for a radar, a forecast or distant clouds |
+| `lightning(direction, reach_m, from_us, until_us)` | Flashes in up to one minute. They do no damage |
+| `ground_weather(direction, epoch_us)` | Wet ground from 0 to 1 and depth of fresh snow. It samples 32 times, so call it per place and not per ship |
+
+The browser worker returns the last three together from `outlook`. Weather does not change the collision mesh.
+
+## Heat, ice and water on a ship
+
+[`skin`](../crates/environment/src/skin.rs) computes what the air does to each part of a hull. Describe a part as a `Patch` with its position, normal, area and edge radius, and the air as a `Flow`.
+
+- `Patch::load` gives the heat path and the force. Heat flows toward the temperature of air brought to rest, so the same law cools a ship at low speed and heats it on entry. It is an engineering estimate for air and does not resolve shocks between parts.
+- `Frost::advance` grows ice from cloud droplets and freezing rain, settles snow on upward faces, wets the skin in rain and removes all three by melting, airflow and drying. Drying depends on sunlight, humidity, temperature and speed. Store `Frost` per part.
+
+Ice adds no weight and does not reduce lift. Water does not run between parts.
+
+## Fly the result
+
+[World recipes and wire format](../apps/worker/src/planet.rs) serve [flight physics](../apps/worker/src/descent.rs) and the [visual worker](../apps/web/src/sandbox/view/landscape.worker.ts). The sandbox uses the +X equatorial site with east +Y, up +X and south −Z. [Settlement recipes](../apps/worker/src/planet/settlement.rs) select the Range, Frost or Copper apron. Store each structure as `[east, south, halfWidth, halfDepth, roofAboveApron]` in its layout file. Rebuild the worker after editing a survey.
+
+`site_plan(JSON.stringify(world))` returns version 1 with the authored `central` list and procedural `districts`. Each district supplies its own `base` elevation, seed and list of blocks in absolute chart coordinates. The flight solver sweeps against the same rectangles that the cockpit plots. Match each pad edge to an interior mesh row and test custom seeds for pavement leaks.
+
+Add an approach in [worlds.ts](../apps/web/src/sandbox/simulation/worlds.ts). Test the seam after a detail swap, a shallow crossing, a missed approach and a restore. The example streams detail inside one roughly 41 km landing region. It rejects low flight outside that region. Traffic, stones and plants are visual. The port uses conservative collision envelopes.
+
+```sh
+cargo test --locked -p gravity-environment --test planet --test storms --test wing --test skin
+GRAVITY_WASM_PROFILE=release tools/wasm.sh
+node --test --test-concurrency=1 apps/web/scripts/{planet,port,navigation}-checks.mjs apps/web/src/sandbox/land/field.test.mjs
+```

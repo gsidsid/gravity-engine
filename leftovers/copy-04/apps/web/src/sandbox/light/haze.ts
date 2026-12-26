@@ -1,0 +1,403 @@
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import type { Scene } from '@babylonjs/core/scene'
+import { camera, response } from './glsl'
+import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
+import type { Web } from './web'
+
+/** What the air between the lens and a lamp is like. */
+export type Air = {
+  /** Distance at which a dark object fades from sight, metres. */
+  sight_m: number
+  /** Cloud cover and falling weather, 0 to 1. */
+  cloud: number
+  precipitation: number
+  /** Sine of the sun's height, and its strength against the one on Earth. */
+  sunHeight: number
+  sunshine: number
+  /** How far forward the grains in the air scatter, 0 to 1. Drops and flakes
+   * are much larger than light waves and scatter mostly ahead. */
+  forward: number
+}
+
+/** Light on level ground under a clear or covered sky, lux. Clear sky after the
+ * IES daylight formulas, cloud after Kasten and Czeplak, twilight as a fall of
+ * a factor of ten for each 2.8 degrees below the horizon. */
+export function daylight({ sunHeight, sunshine, cloud, precipitation }: Air) {
+  const h = Math.max(-1, Math.min(1, sunHeight)), degrees = (Math.asin(h) * 180) / Math.PI
+  const clear = h > 0
+    ? 133000 * Math.exp(-0.21 / Math.max(0.03, h)) * h + 800 + 15500 * Math.sqrt(h)
+    : 800 * Math.pow(10, Math.max(-6, degrees) * 0.36)
+  return clear * sunshine * (1 - 0.75 * Math.pow(cloud, 3.4)) * (1 - 0.7 * precipitation)
+}
+/** Luminance in cd/m² that one unit of scene light stands for. Sunlight enters
+ * the scene with one fixed strength, so the scale moves with the hour and the
+ * weather as the eye does. Lit streets keep it from falling without end. */
+export function sceneUnit(air: Air) {
+  const level = daylight(air) / (115000 * Math.max(0.2, air.sunHeight))
+  return 17900 * Math.max(0.004, Math.min(1, level))
+}
+
+const sources = String.raw`
+uniform highp sampler2D embers;
+uniform mat4 siteToWorld;
+uniform vec4 beam;       // extinction per metre, forward share, scene units per candela, faintest halo
+uniform float clock;
+struct Ember{vec3 at;float power;vec3 color;float radius;vec3 axis;float beat;};
+Ember emberAt(int i){
+  int w=textureSize(embers,0).x/3;
+  ivec2 p=ivec2((i%w)*3,i/w);
+  vec4 a=texelFetch(embers,p,0),b=texelFetch(embers,p+ivec2(1,0),0),c=texelFetch(embers,p+ivec2(2,0),0);
+  Ember e;
+  e.at=(siteToWorld*vec4(a.xyz,1.)).xyz;e.power=a.w*beam.z;
+  e.color=b.rgb;e.radius=b.a;e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
+  // The same beat as the lamps on the ground.
+  float level=1.;
+  if(e.beat>2.5)level=.72+1.02*pow(max(0.,cos((e.beat-3.)*18.84956+clock*9.)),9.);
+  else if(e.beat>1.5)level=.89+.145*cos(clock*3.);
+  else if(e.beat>.5)level=.28+.82*pow(max(0.,cos(clock*4.+(e.beat-1.)*12.56637)),8.);
+  e.power*=level;
+  return e;
+}
+`
+const vertexHead = `
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform highp sampler2D depthMap;
+uniform vec2 full;
+`
+const seen = String.raw`
+// How much of the source shows past the things in front of it. A wide ring of
+// samples lets it fade behind an edge instead of going out.
+float showing(vec2 uv,float depth,float ring){
+  float sum=0.,all=0.;
+  for(int i=0;i<12;i++){
+    float a=2.39996*float(i),r=ring*sqrt((float(i)+.5)/12.);
+    vec2 p=uv+r*vec2(cos(a)*full.y/full.x,sin(a));
+    if(any(lessThan(p,vec2(0.)))||any(greaterThanEqual(p,vec2(1.))))continue;
+    all+=1.;
+    sum+=step(depth*.985-.6,metres(texelFetch(depthMap,ivec2(p*full),0).r));
+  }
+  return all>0.?sum/all:1.;
+}
+`
+
+/** Light that the air around a source sends to the lens. */
+const haloVertex = vertexHead + camera + sources + seen + String.raw`
+flat out vec3 vAt,vLight,vAxis;
+flat out vec4 vSpan;     // radius, reach, share that shows, distance
+void main(){
+  Ember e=emberAt(gl_InstanceID);
+  vec3 eye=observer[3].xyz,to=e.at-eye;
+  vec3 v=to*mat3(observer);            // view axes: x right, y up, -z ahead
+  float d=length(to);
+  float lost=exp(-.45*beam.x*d);
+  // Distance from the source at which its halo is no longer worth drawing.
+  float reach=beam.x*e.power*lost*.55/beam.w;
+  reach=min(reach,min(4./beam.x,900.));
+  vSpan=vec4(max(.05,e.radius),reach,1.,d);
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
+  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  if(reach<.4||v.z>reach){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // Smaller than a pixel, the lamp itself says it all.
+  if(-v.z>reach*1.25+clip.x){
+    vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
+    if(r.y*full.y<1.2){gl_Position=vec4(2.,2.,2.,1.);return;}
+    vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
+    gl_Position=vec4(c+corner*r,0.,1.);
+  }else{
+    if(v.z<-clip.x){
+      vec2 c=v.xy/-v.z/lens.xy-lens.zw;
+      if(all(lessThan(abs(c),vec2(1.))))vSpan.z=showing(c*.5+.5,-v.z,.02);
+    }
+    gl_Position=vec4(corner,0.,1.);
+  }
+}`
+const haloFragment = String.raw`
+precision highp float;
+precision highp int;
+uniform highp sampler2D depthMap;
+uniform vec2 full;
+uniform vec4 beam;
+uniform float frame;
+flat in vec3 vAt,vLight,vAxis;
+flat in vec4 vSpan;
+layout(location=0) out vec4 outColor;
+` + camera + String.raw`
+float phase(float mu,float g){float k=1.+g*g-2.*g*mu;return .0795775*(1.-g*g)/(k*sqrt(k));}
+void main(){
+  vec2 size=full*.5,uv=gl_FragCoord.xy/size;
+  float depth=metres(texelFetch(depthMap,min(ivec2(gl_FragCoord.xy)*2,ivec2(full)-1),0).r);
+  vec3 ray=mat3(observer)*viewRay(uv);
+  float along=length(ray),wall=depth*along;ray/=along;
+  vec3 to=vAt-observer[3].xyz;
+  float b=dot(to,ray),off=sqrt(max(1e-6,dot(to,to)-b*b));
+  if(off>=vSpan.y){discard;}
+  float D=max(off,vSpan.x*.5);
+  // What stands in front of the source also shades the air before it.
+  float open=mix(vSpan.z,1.,smoothstep(-1.5,1.5,wall-b));
+  if(open<.004){discard;}
+  // Steps of equal angle seen from the source (Kulla and Fajardo) fall where
+  // the light is.
+  float from=atan(-b,D),upto=atan(min(wall,b+6.*vSpan.y)-b,D);
+  float shift=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(frame,64.),vec2(.06711056,.00583715))));
+  float sum=0.;
+  const int steps=4;
+  float axis=length(vAxis);
+  for(int i=0;i<steps;i++){
+    float a=mix(from,upto,(float(i)+shift)/float(steps)),t=b+D*tan(a);
+    vec3 w=to-ray*t;float r=max(length(w),1e-3);w/=r;
+    float mu=dot(w,ray);
+    float lobe=max(0.,-dot(vAxis,w))+.25*(1.-axis);
+    // Light scattered a little aside still arrives, so less than half of the
+    // extinction is lost to a halo.
+    float p=beam.y*phase(mu,.82)+(1.-beam.y)*phase(mu,.2);
+    sum+=lobe*p*exp(-.45*beam.x*(max(t,0.)+r));
+  }
+  float edge=1.-off*off/(vSpan.y*vSpan.y);
+  sum*=(upto-from)/(float(steps)*D)*beam.x*edge*edge*open;
+  outColor=vec4(vLight*max(sum,0.),1.);
+}`
+
+/** The lamps themselves. One that is smaller than a pixel is drawn as large as
+ * a pixel, with the light it has. */
+const coreVertex = vertexHead + camera + sources + seen + String.raw`
+out vec2 vAcross;
+flat out vec3 vCore;
+void main(){
+  Ember e=emberAt(gl_InstanceID);
+  vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
+  float d=max(.2,length(to));
+  gl_Position=vec4(2.,2.,2.,1.);
+  if(v.z>-clip.x*1.5)return;
+  float share=length(e.axis),lobe=max(0.,-dot(e.axis,to/d))+.25*(1.-share);
+  // Tangent of the angle that one drawn pixel covers.
+  float pixel=2.*lens.y/full.y,wide=max(e.radius/-v.z,.9*pixel);
+  // Panels wide enough to be seen as such are drawn by their own surface.
+  float small=1.-smoothstep(1.4,3.,e.radius/(-v.z*pixel));
+  if(small<=0.)return;
+  float light=e.power*lobe*exp(-beam.x*d)/(d*d*3.14159*wide*wide);
+  if(light<.004)return;
+  vec2 c=v.xy/-v.z/lens.xy-lens.zw;
+  float shows=showing(c*.5+.5,-v.z,.0035)*small;
+  if(shows<=0.)return;
+  vAcross=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  vCore=e.color*min(light,400.)*shows;
+  gl_Position=vec4(c+vAcross*1.5*wide/lens.xy,0.,1.);
+}`
+const coreFragment = String.raw`
+precision highp float;
+in vec2 vAcross;
+flat in vec3 vCore;
+layout(location=0) out vec4 outColor;
+void main(){
+  float d=length(vAcross)*1.5;
+  outColor=vec4(vCore*(1.-smoothstep(.7,1.5,d)),1.);
+}`
+
+/** Adds both to the shaded frame. */
+export const mistShader = String.raw`
+precision highp float;
+precision highp int;
+in vec2 vUV;
+layout(location=0) out vec4 outColor;
+uniform sampler2D lit,halo,core;
+uniform highp sampler2D depthMap;
+uniform vec2 full;
+` + camera + response + String.raw`
+void main(){
+  ivec2 q=ivec2(gl_FragCoord.xy),size=textureSize(halo,0);
+  float z=metres(texelFetch(depthMap,q,0).r);
+  vec2 at=(vec2(q)+.5)*.5-.5,f=fract(at);
+  ivec2 i=ivec2(floor(at));
+  vec3 sum=vec3(0.);float w=0.;
+  for(int j=0;j<4;j++){
+    ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
+    float y=metres(texelFetch(depthMap,min(t*2,ivec2(full)-1),0).r);
+    float k=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)/(.02+abs(1./y-1./z)*min(y,z)*4.)+1e-5;
+    sum+=texelFetch(halo,t,0).rgb*k;w+=k;
+  }
+  outColor=vec4(pack(unpack(texelFetch(lit,q,0).rgb)+sum/w+texelFetch(core,q,0).rgb),1.);
+}`
+
+const LIMIT = 3072,
+  WIDE = 256
+const optics = 'Apron • approach optics',
+  finishes = 'Industrial finishes'
+
+/** Finds the light sources of a site and draws the light they leave in the air. */
+export class Haze {
+  /** Switches for measuring and comparing. */
+  on = true
+  halos = true
+  cores = true
+  /** Development: replaces parts of the simulated air. */
+  trial?: Partial<Air>
+  private readonly effects: { halo: Effect; core: Effect }
+  private readonly vao: WebGLVertexArrayObject
+  private readonly still: { texture: RawTexture; data: Float32Array; count: number }
+  private readonly live: { texture: RawTexture; data: Float32Array; count: number }
+  private hearth?: Hearth
+  private signature = ''
+  private moving: { mesh: AbstractMesh; toSite: Matrix }[] = []
+  private hidden: AbstractMesh[] = []
+  private readonly seenFrom = new Vector3(Infinity, 0, 0)
+  private readonly site = Matrix.Identity()
+  private tick = 0
+  private threshold = 0.004
+  constructor(private readonly scene: Scene, private readonly engine: Engine, private readonly web: Web) {
+    const make = (vertexSource: string, fragmentSource: string, uniformsNames: string[]) =>
+      engine.createEffect(
+        { vertexSource, fragmentSource },
+        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
+        engine,
+      )
+    const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'frame']), core: make(coreVertex, coreFragment, shared) }
+    this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
+    const table = (name: string) => {
+      const data = new Float32Array(LIMIT * EMBER)
+      const texture = new RawTexture(data, WIDE * 3, LIMIT / WIDE, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
+      texture.name = name
+      return { texture, data, count: 0 }
+    }
+    this.still = table('Light • lamps and windows')
+    this.live = table('Light • moving lamps')
+  }
+  get ready() {
+    return this.effects.halo.isReady() && this.effects.core.isReady()
+  }
+  get count() {
+    return { found: this.hearth?.size ?? 0, drawn: this.still.count, moving: this.live.count }
+  }
+
+  /** Look for sources again when the site or its buildings have changed. */
+  private survey(site: TransformNode) {
+    const meshes = this.scene.meshes.filter((m) => m.material && (m.material.name === optics || m.material.name === finishes))
+    const signature = site.uniqueId + '/' + this.web.root + '/' + meshes.length
+    if (signature === this.signature) return
+    this.signature = signature
+    const back = Matrix.Invert(site.computeWorldMatrix(true)),
+      list: number[] = []
+    this.moving = []
+    this.show()
+    for (const mesh of meshes) {
+      const toSite = mesh.computeWorldMatrix(true).multiply(back)
+      if (mesh.material!.name === optics) {
+        this.hidden.push(mesh)
+        if (mesh.getVertexBuffer('position')?.isUpdatable()) this.moving.push({ mesh, toSite })
+        else this.lamps(mesh, toSite, (v) => list.push(...v))
+      } else if (!/ (fittings|services|motion)$/.test(mesh.name)) this.windows(mesh as Mesh, toSite, list)
+    }
+    for (const { embers, matrices, count } of this.web.glowing())
+      for (let i = 0; i < count; i++) placeEmbers(embers, matrices, i * 16, list)
+    this.hearth = new Hearth(list)
+    this.seenFrom.x = Infinity
+  }
+  /** Marker lamps are drawn as four corners around one place. */
+  private lamps(mesh: AbstractMesh, toSite: Matrix, add: (v: number[]) => void) {
+    const p = mesh.getVerticesData('position'), rgb = mesh.getVerticesData('color'), uv = mesh.getVerticesData('uv')
+    if (!p || !rgb || !uv) return
+    const at = new Vector3()
+    for (let i = 0; i < p.length / 3; i += 4) {
+      Vector3.TransformCoordinatesFromFloatsToRef(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], toSite, at)
+      const [r, g, b] = [0, 1, 2].map((j) => Math.pow(rgb[i * 3 + j], 2.2)), k = 1 / Math.max(1e-3, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+      // Four times the candela: a source without an axis sends a quarter each way.
+      add([at.x, at.y, at.z, 4 * candelaOf(uv[i * 4 + 2]), r * k, g * k, b * k, 0.12, 0, 0, 0, uv[i * 4 + 3]])
+    }
+  }
+  /** District walls say in their finish which of them have windows. About a
+   * tenth of the rooms are lit, and glass is three quarters of the wall. */
+  private windows(mesh: Mesh, toSite: Matrix, list: number[]) {
+    const p = mesh.getVerticesData('position'), finish = mesh.getVerticesData('uv2'), index = mesh.getIndices()
+    const places = mesh.thinInstanceCount ? mesh.thinInstanceGetWorldMatrices() : []
+    if (!p || !finish || !index || !places.length) return
+    // Rooms on the ice worlds are lit colder, as in the finish itself.
+    const season = (mesh.material as unknown as { _vectors2?: Record<string, { x: number }> })._vectors2?.season
+    const cold = (season?.x ?? 0) > 0.5
+    const kindling = new Kindling(1e9)
+    for (let i = 0; i < index.length; i += 3) {
+      const kind = Math.round(finish[index[i] * 2 + 1])
+      const light = kind === 1 || kind === 2 ? 400 * 0.08 : kind === 9 ? 400 * 0.12 : kind === 7 ? 600 : 0
+      if (light) kindling.add(p, index[i] * 3, index[i + 1] * 3, index[i + 2] * 3, cold ? [0.56, 0.84, 1] : [0.92, 0.7, 0.45], light)
+    }
+    const embers = kindling.take()
+    if (!embers.length) return
+    for (const place of places) placeEmbers(embers, place.multiply(toSite).m, 0, list)
+  }
+
+  /** The old sprites stand in whenever this stage does not draw. */
+  private show() {
+    for (const mesh of this.hidden) mesh.isVisible = true
+    this.hidden.length = 0
+  }
+
+  /** Before the scene is drawn: choose what to draw from this place. */
+  prepare(site: TransformNode | undefined, eye: Vector3) {
+    const active = this.on && !!site?.isEnabled() && this.web.ready && this.ready
+    if (active && this.tick++ % 30 === 0) this.survey(site!)
+    for (const mesh of this.hidden) mesh.isVisible = !active
+    this.active = active && !!this.hearth
+    if (!this.active) return
+    this.site.copyFrom(site!.computeWorldMatrix(true))
+    const at = Vector3.TransformCoordinates(eye, Matrix.Invert(this.site))
+    // A few metres change nothing for a far group, but near ones split.
+    if (Vector3.DistanceSquared(at, this.seenFrom) > 4) {
+      this.seenFrom.copyFrom(at)
+      this.still.count = this.hearth!.pick([at.x, at.y, at.z], 0.012, this.still.data, LIMIT)
+      this.still.texture.update(this.still.data)
+    }
+    let n = 0
+    for (const { mesh, toSite } of this.moving)
+      if (mesh.isEnabled()) this.lamps(mesh, toSite, (v) => n < LIMIT && this.live.data.set(v, n++ * EMBER))
+    this.live.count = n
+    if (n) this.live.texture.update(this.live.data)
+  }
+  active = false
+
+  /** Halos or lamps into the bound target, which is cleared first. */
+  draw(kind: 'halo' | 'core', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, frame: number, see: (e: Effect) => void) {
+    const { engine } = this,
+      gl = engine._gl as WebGL2RenderingContext
+    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
+    if (!(kind === 'halo' ? this.halos : this.cores)) return
+    const effect = this.effects[kind]
+    const now = { ...air, ...this.trial }
+    engine.enableEffect(effect)
+    engine.setAlphaMode(Constants.ALPHA_ONEONE)
+    engine.depthCullingState.depthTest = false
+    engine.depthCullingState.cull = false
+    see(effect)
+    effect._bindTexture('depthMap', depth)
+    effect.setFloat2('full', full[0], full[1])
+    effect.setMatrix('siteToWorld', this.site)
+    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, 1 / sceneUnit(now), this.threshold)
+    effect.setFloat('clock', time % (2 * Math.PI))
+    if (kind === 'halo') effect.setFloat('frame', frame)
+    engine.applyStates()
+    engine.bindVertexArrayObject(this.vao, null as never)
+    for (const { texture, count } of [this.still, this.live]) {
+      if (!count) continue
+      effect._bindTexture('embers', texture.getInternalTexture())
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    }
+    ;(engine as unknown as { _unbindVertexArrayObject(): void })._unbindVertexArrayObject()
+    engine.setAlphaMode(Constants.ALPHA_DISABLE)
+  }
+  dispose() {
+    this.show()
+    this.still.texture.dispose()
+    this.live.texture.dispose()
+    this.effects.halo.dispose()
+    this.effects.core.dispose()
+    ;(this.engine._gl as WebGL2RenderingContext).deleteVertexArray(this.vao)
+  }
+}

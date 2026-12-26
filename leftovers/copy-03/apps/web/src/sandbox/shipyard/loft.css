@@ -1,0 +1,227 @@
+/* Extend only the workshop that actually hosts the editor. */
+.yard:has(> .loft-editor) {
+  gap: clamp(8px, 1.18vh, 14px);
+  padding: clamp(10px, 1.48vh, 18px) clamp(12px, 1.12vw, 22px);
+  background: #08151af5;
+  border-left-color: #416069;
+  text-shadow: none;
+}
+.loft-editor {
+  --chart-ink: #b1cbd0;
+  --chart-dim: #79969c;
+  --chart-rule: #293e45;
+  --chart-cut: #edbc72;
+  --chart-line: #aedbda;
+  display: grid;
+  min-width: 0;
+  color: var(--chart-ink);
+  font: 400 clamp(11px, 0.78vw, 13px)/1.2 var(--mono);
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+  border-block: 1px solid var(--chart-rule);
+}
+.loft-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-width: 26px;
+  color: var(--chart-ink);
+  gap: 6px;
+}
+.loft-editor button:not(:disabled):hover {
+  color: white;
+  background: #1a3037;
+}
+.loft-editor button:focus-visible,
+.loft-editor [tabindex]:focus-visible {
+  outline: 1px solid var(--chart-line);
+  outline-offset: -1px;
+}
+.loft-editor button svg {
+  width: 15px;
+  height: 15px;
+}
+.loft-head,
+.loft-views,
+.loft-tools,
+.loft-station {
+  display: flex;
+  align-items: center;
+}
+.loft-head,
+.loft-station {
+  height: clamp(29px, 3.6vh, 38px);
+}
+.loft-head {
+  justify-content: space-between;
+}
+.loft-tools,
+.loft-views {
+  height: 100%;
+}
+.loft-tools button {
+  width: clamp(26px, 1.91vw, 36px);
+}
+.loft-views button {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0 clamp(6px, 0.62vw, 12px);
+  color: var(--chart-dim);
+  font-weight: 500;
+}
+.loft-views button[aria-pressed='true'] {
+  color: var(--chart-cut);
+  box-shadow: inset 0 -2px var(--chart-cut);
+}
+.loft-editor .loft-plot {
+  display: block;
+  width: 100%;
+  height: clamp(142px, 23.4vh, 270px);
+  stroke-width: 1;
+  background: #061014;
+}
+.loft-lines path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  fill: none;
+}
+.loft-lines .loft-foil {
+  stroke: #749ea4;
+  fill: #11252a;
+}
+.loft-lines .loft-shell {
+  stroke: #add5d3;
+  fill: #1c353b;
+  stroke-width: 1.3;
+}
+.loft-detail {
+  stroke: #45676d;
+}
+.loft-datum {
+  stroke: #75999d8a;
+  stroke-dasharray: 6 3 1 3;
+}
+.loft-stock {
+  stroke: #b7cfd275;
+  stroke-dasharray: 2 3;
+}
+.loft-slice {
+  stroke: var(--chart-cut);
+  stroke-width: 1.4;
+}
+.loft-ruler {
+  font-size: 10.8px;
+  fill: currentColor;
+  color: var(--chart-dim);
+}
+.loft-handle {
+  color: var(--chart-line);
+  cursor: ns-resize;
+}
+.loft-handle[data-axis='x'] {
+  cursor: ew-resize;
+}
+.loft-handle[data-axis='xy'] {
+  cursor: nesw-resize;
+}
+.loft-handle:is([data-pick='true'], [data-drag='true'], :hover, :focus-visible) {
+  color: var(--chart-cut);
+}
+.loft-arrows {
+  opacity: 0;
+}
+.loft-handle:is(:hover, :focus-visible, [data-drag='true']) .loft-arrows {
+  opacity: 1;
+}
+.loft-station {
+  gap: 3px;
+}
+.loft-station output {
+  color: var(--chart-cut);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+.loft-station span {
+  color: var(--chart-dim);
+  padding-left: 0.6em;
+}
+.loft-station button:last-child {
+  margin-left: auto;
+  padding-inline: 6px;
+}
+.loft-fields {
+  padding-block: clamp(3px, 0.55vh, 8px);
+  border-top: 1px solid var(--chart-rule);
+}
+.loft-field {
+  display: grid;
+  grid-template-columns: 6.2em 1fr 5.25em;
+  align-items: center;
+  gap: 1em;
+  height: clamp(21px, 2.69vh, 30px);
+  padding: 0 0.4em;
+  cursor: ew-resize;
+}
+.loft-field:is(:hover, :focus-visible, [data-live='true']) {
+  color: white;
+  background: #162b31;
+}
+.loft-field[data-live='true'] .loft-value {
+  color: var(--chart-cut);
+}
+.loft-value {
+  color: #dfebed;
+  text-align: right;
+  white-space: nowrap;
+}
+.loft-track {
+  height: 2px;
+  background: #2c444b;
+  color: #8ebbbf;
+}
+.loft-track i {
+  display: block;
+  position: relative;
+  height: 100%;
+  background: currentColor;
+}
+.loft-track i::after {
+  content: '';
+  position: absolute;
+  right: -2px;
+  top: -4px;
+  width: 4px;
+  height: 10px;
+  background: currentColor;
+}
+.loft-field[data-section='true'] .loft-track {
+  color: #c49f6a;
+}
+.loft-field:is(:hover, :focus-visible, [data-live='true']) .loft-track {
+  color: var(--chart-cut);
+}
+@media (max-height: 800px) {
+  .yard:has(> .loft-editor) {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .loft-editor .loft-plot {
+    height: 21vh;
+  }
+  .loft-head,
+  .loft-station {
+    height: 27px;
+  }
+  .loft-field {
+    height: 20px;
+  }
+}
+.loft-editor .loft-handle:focus {
+  outline: none;
+}
+.loft-handle:focus-visible .loft-arrows {
+  stroke: currentColor;
+  stroke-width: 0.8;
+}

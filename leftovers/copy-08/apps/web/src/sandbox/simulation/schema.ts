@@ -1,0 +1,124 @@
+import type { Path, Course, Evaluation } from '../maneuver/path.ts'
+import {resolveHull,type HullShape} from '../vessel/shape.ts'
+import {skinNames,type Frost,type Loads} from './airframe.ts'
+import {approaches,validWorld,worldFor,type Environment} from './worlds.ts'
+export type Triple=[number,number,number]
+export type Quat=[number,number,number,number]
+export const RADIUS=6_371_000
+// The first six values are for repeatable headless scenarios. Pilot thrust
+// always uses the actual inertial nose returned by the attitude integrator.
+export type Aim='prograde'|'retrograde'|'radial-out'|'radial-in'|'normal'|'anti-normal'
+export const AIM={prograde:1,retrograde:1,'radial-out':1,'radial-in':1,normal:1,'anti-normal':1}
+export type Pod='freight'|'tanker'|'survey'
+export type View='flight'|'map'|'hangar'|'entry'
+export const PODS={
+ freight:{title:'Freight',label:'Cargo rack',dry:12600,fuel:8000},
+ tanker:{title:'Tanker',label:'Range tanks',dry:10800,fuel:15000},
+ survey:{title:'Survey',label:'Sensor array',dry:8900,fuel:5000},
+} as const
+export const MISSIONS={
+ station:{title:'Station approach',pod:'freight',alt:420000,e:0,rate:1,aim:'prograde'},
+ entry:{title:'Atmospheric entry',pod:'survey',alt:75000,e:0,rate:1,aim:'prograde'},
+ landing:{title:'Final descent',pod:'survey',alt:190,e:0,rate:1,aim:'radial-out'},
+ raise:{title:'High transfer',pod:'tanker',alt:380000,e:.025,rate:1,aim:'prograde'},
+ rescue:{title:'Last periapsis',pod:'survey',alt:380000,e:0,rate:1,aim:'prograde'},
+ escape:{title:'Breakaway',pod:'tanker',alt:550000,e:.38,rate:1,aim:'prograde'},
+ ...approaches,
+} as const
+export type Mission=keyof typeof MISSIONS
+export type State={position_m:Triple,velocity_m_s:Triple,fuel_kg:number,time_s:number}
+export type Flight={
+ state:State,path_m:Triple[],altitude_m:number,speed_m_s:number,periapsis_m:number,
+ apoapsis_m:number|null,period_s:number|null,delta_v_m_s:number,thrust_n:number,impact:boolean
+}
+export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Triple}
+export type Thermal={skin_k:number,core_k:number,coating_kg:number}
+export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
+ vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
+export type Setup={mission:Mission,hull?:HullShape,seed?:number,pod:Pod,fuel:number,shield?:number}
+/** Outside of the ship, one entry for each name in `skinNames`. */
+export type Skin={
+ time_s:number,stagnation_w_m2:number,recovery_k:number,
+ flow:{velocity_m_s:Triple,density_kg_m3:number,temperature_k:number,mach:number,up:Triple,
+  water_kg_m3:number,snow_kg_m3:number,humidity:number,sun_w_m2:Triple},
+ skin:{temp_k:number,heat_w_m2:number,pressure_ratio:number,share:number}[],frost:Frost[]
+}
+export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
+export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
+export type Save=Setup&{version:1,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+export type Knot={time:number,p:Triple}
+export type Track={
+ kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
+ desired?:Knot[],axes:[Triple,Triple,Triple],closest?:Knot,target?:Triple,end?:'contact'|'failure'
+}
+// at is a fixed simulation epoch. Headless callers can still request a relative delay.
+export type NodeSpec={path?:Path,dv:Triple,delay:number,throttle:number,at?:number,assist?:boolean,scope?:'local'|'orbit'}
+export type Maneuver=NodeSpec&{course?:Course,evaluation?:Evaluation,at:number,point:State,direction:Triple,duration:number,enough:boolean,reason?:'atmosphere'|'impact'|'duration'|'fuel'|'late'|'drive'|'failure'|'precision'|'bounds'}
+export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boolean}|
+ {kind:'pilot',dt:number,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
+ {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
+ {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
+ {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
+export type Tick={setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
+export type Reply={kind:'tick',tick:Tick}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
+// The thermal reserve persists after a skip back out of the atmosphere.
+export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
+export function preset(mission:Mission):Setup{
+ const pod=MISSIONS[mission].pod
+ const world=worldFor({mission})
+ if(world)return {mission,pod,seed:world.seed,fuel:world.theme==='ocean'?1450:3100,shield:0}
+ return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
+}
+export function saveFrame(t:Tick):Save{
+ return {...t.setup,version:1,craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{}}
+}
+export function clock(t:number) {
+ const n=Math.floor(Math.max(0,t))
+ return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(k=>String(k).padStart(2,'0')).join(':')
+}
+const formatters=Array.from({length:5},(_,d)=>new Intl.NumberFormat('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}))
+export const pretty=(v:number,d=0)=>formatters[d].format(v)
+export const rangeLabel=(m:number)=>m<1000?pretty(m,0)+' m':pretty(m/1000,m<10000?2:1)+' km'
+export const orbitLabel=(m:number|null)=>m===null?'Escape':pretty(m/1000,0)+' km'
+// Check normalized, finite section dimensions without relying on member order.
+export function validHull(h?:HullShape){
+ if(h===undefined)return true
+ if(!h||!Array.isArray(h.sections)||h.sections.length<2||h.sections.length>64)return false
+ const q=resolveHull(h)
+ const same=(a:object,b:object)=>!!b&&typeof b==='object'&&Object.entries(a).every(([k,v])=>k==='sections'||Reflect.get(b,k)===v)
+ return same(q,h)&&q.sections.length===h.sections.length&&q.sections.every((s,i)=>same(s,h.sections[i]))
+}
+export function validSave(data:unknown):data is Save{
+ if(!data||typeof data!=='object')return false
+ const s=data as Save
+ const vector=(v:unknown,n=3)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite)
+ const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
+ Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
+ Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
+ const p=s.pose,a=s.air,h=s.hardware
+ if(h!==undefined){
+   const fraction=(v:number)=>Number.isFinite(v)&&v>=0&&v<=1
+   if(!h||typeof h.failed!=='boolean'||!fraction(h.thrust_fraction)||!fraction(h.rcs_fraction)||
+    ![h.nose,h.cabin,h.pod,h.drive].every((part,i)=>part&&part.limit_k===[1350,460,475,1150][i]&&
+      Number.isFinite(part.temp_k)&&part.temp_k>=1&&part.temp_k<=1e6&&fraction(part.heat)&&fraction(part.integrity)))return false
+ }
+ if(p!==undefined&&(!p||!vector(p.attitude_xyzw,4)||Math.abs(Math.hypot(...p.attitude_xyzw)-1)>1e-6||
+ !vector(p.omega_rad_s)||p.omega_rad_s.some(v=>Math.abs(v)>25)||!vector(p.jets)||!Number.isFinite(p.rcs_kg)||p.rcs_kg<0||p.rcs_kg>100))return false
+ if(a!==undefined&&(!a||!a.thermal||![a.thermal.skin_k,a.thermal.core_k,a.thermal.coating_kg,a.heat_w,a.dynamic_pressure_pa,
+ a.airspeed_m_s,a.vertical_m_s,a.horizontal_m_s,a.thrust_n].every(Number.isFinite)||a.thermal.skin_k<=0||
+ a.thermal.core_k<=0||a.thermal.coating_kg<0||a.thermal.coating_kg>(s.shield??0)||
+ ![a.failed,a.landed,a.crashed].every(v=>typeof v==='boolean')))return false
+ const f=a?.airframe
+ if(f!==undefined&&(!f||!vector(f.flaps_rad,7)||f.flaps_rad.some(v=>Math.abs(v)>.45)||!vector(f.air_rad_s2)||
+  f.air_rad_s2.some(v=>Math.abs(v)>1000)||!vector(f.stick)||f.stick.some(v=>Math.abs(v)>1)))return false
+ const within=(v:number,top:number)=>Number.isFinite(v)&&v>=0&&v<=top
+ if(s.skin!==undefined&&(!s.skin||!within(s.skin.time_s,s.craft?.time_s)||!Array.isArray(s.skin.frost)||
+  s.skin.frost.length!==skinNames.length||
+  !s.skin.frost.every(f=>f&&within(f.ice_m,.05)&&within(f.snow_m,.3)&&within(f.wet,1))))return false
+ if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
+ return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&
+ typeof s.complete==='boolean'&&Number.isFinite(s.fuel)&&s.fuel>=1&&s.fuel<=PODS[s.pod].fuel&&
+ (s.shield===undefined||Number.isFinite(s.shield)&&s.shield>=0&&s.shield<=500)&&row(s.craft)&&row(s.station)&&
+ s.station.fuel_kg===0&&s.craft.time_s===s.station.time_s&&s.craft.fuel_kg<=s.fuel
+}
