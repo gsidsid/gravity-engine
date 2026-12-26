@@ -28,7 +28,7 @@ attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state;
 #ifdef TILED
-attribute vec4 farPasture,farArid,farState;
+attribute vec4 farNormal,farPasture,farArid,farState;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -52,9 +52,9 @@ void main(){
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 #ifdef TILED
   // Coarse ground knows no small hollows, so it is drier and holds less snow.
-  // A tile takes on the covers of the coarser one before they meet.
+  // A tile takes on the covers and slopes of the coarser one before they meet.
   float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
-  green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
+  side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
   biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
 #endif
 }

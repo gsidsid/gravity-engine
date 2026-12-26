@@ -345,7 +345,7 @@ export function createLand(
         ],
         attributes: [
           ...['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
-          ...(tiled ? ['farPasture', 'farArid', 'farState'] : []),
+          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState'] : []),
         ],
         uniforms,
         samplers: [

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -60,25 +60,30 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
 })
 
 test('a tile takes the covers of the coarser one along the rim they share', () => {
-  const parent = packed(),
-    n = side * side
+  const key = { level: 2, x: -1, z: 3 },
+    own = decode(packed(), key, () => 0),
+    parent = decode(packed(), { level: 3, x: -1, z: 1 }, () => 0)
   for (let j = 0; j < side; j++)
-    for (let i = 0; i < side; i++) for (let c = 0; c < 8; c++) parent[12 + 8 * n + 8 * (j * side + i) + c] = i + 2 * j + c
-  // The south east quarter, so its middle is at 32, 32 of the coarser tile.
-  const d = decode(packed(), { level: 2, x: -1, z: 3 }, () => 0, parent)
+    for (let i = 0; i < side; i++)
+      for (let c = 0; c < 4; c++) {
+        parent.pasture[4 * (j * side + i) + c] = i + 2 * j + c
+        parent.normal[4 * (j * side + i) + c] = i - j - c
+      }
+  // It is the south east quarter, so it starts at 32, 32 of the coarser tile.
+  const far = coarsened(key, own, parent)
   for (const [i, j] of [
     [0, 0],
     [64, 64],
     [10, 64],
     [6, 8],
   ]) {
-    const k = 4 * (j * side + i),
-      at = 32 + i / 2 + 2 * (32 + j / 2)
-    assert.deepEqual([...d.farPasture.slice(k, k + 4), ...d.farArid.slice(k, k + 4)], [0, 1, 2, 3, 4, 5, 6, 7].map((c) => at + c))
-    assert.equal(d.farState[k + 3], 2)
+    const k = 4 * (j * side + i)
+    assert.deepEqual([...far.farPasture.slice(k, k + 4)], [0, 1, 2, 3].map((c) => 96 + i / 2 + j + c))
+    assert.deepEqual([...far.farNormal.slice(k, k + 4)], [0, 1, 2, 3].map((c) => i / 2 - j / 2 - c))
+    assert.equal(far.farState[k + 3], 2)
   }
-  const alone = decode(packed(), { level: 6, x: 0, z: 0 }, () => 0)
-  assert.deepEqual(alone.farPasture, alone.pasture)
+  const alone = coarsened(key, own)
+  assert.deepEqual([alone.farPasture, alone.farArid, alone.farNormal], [own.pasture, own.arid, own.normal])
 })
 
 test('trees keep off steep ground, high ground and graded sites', () => {

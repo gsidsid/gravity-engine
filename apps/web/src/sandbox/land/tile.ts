@@ -28,11 +28,6 @@ export type TileData = {
   shape: Uint8Array
   /** Meadow, forest, riparian, steppe. */
   pasture: Uint8Array
-  /** The covers as the next coarser tile has them, the same eight in the same
-   * order. Then its moisture, glacier ice and blown sand, and the level. */
-  farPasture: Uint8Array
-  farArid: Uint8Array
-  farState: Uint8Array
   /** Scrub, desert, snow, stone. */
   arid: Uint8Array
   /** Moisture, bare rock, temperature from 200 to 327.5 K, tree cover. */
@@ -85,9 +80,8 @@ float coarser(float level,float away){
   float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
   return smoothstep(.87,1.,away/ends);
 }`
-/** Unpack the ground that the contact lattice sent for one tile. `parent` holds the
- * bytes of the coarser tile that this one is a quarter of. */
-export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>, parent?: Uint8Array): TileData {
+/** Unpack the ground that the contact lattice sent for one tile. */
+export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (bytes.byteLength !== 12 + 32 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
@@ -100,10 +94,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     arid = new Uint8Array(4 * corners),
     climate = new Uint8Array(4 * corners),
     earth = new Uint8Array(4 * corners),
-    state = new Uint8Array(4 * corners),
-    farPasture = new Uint8Array(4 * corners),
-    farArid = new Uint8Array(4 * corners),
-    farState = new Uint8Array(4 * corners)
+    state = new Uint8Array(4 * corners)
   const step = cell * 2 ** key.level
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
@@ -142,25 +133,6 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       climate[4 * k + 2] = bytes[airs + 4 * k + 2]
       const grove = clamp((0.186 * c(0) + 1.23 * c(1) + 0.72 * c(2) + 0.067 * c(4)) / 255)
       climate[4 * k + 3] = 255 * woods(x, z, h, up, wet / 255, rock / 255, grove)
-      // Every second place is one of the coarser tile, the others lie between two or four.
-      const i0 = (key.x & 1) * (quads / 2) + (i >> 1),
-        j0 = (key.z & 1) * (quads / 2) + (j >> 1)
-      const a = j0 * side + i0,
-        b = a + (i & 1),
-        c0 = a + (j & 1) * side,
-        d = c0 + (i & 1)
-      const far = (at: number, wide: number) =>
-        parent
-          ? (parent[at + wide * a] + parent[at + wide * b] + parent[at + wide * c0] + parent[at + wide * d] + 2) >> 2
-          : bytes[at + wide * k]
-      for (let i = 0; i < 4; i++) {
-        farPasture[4 * k + i] = far(covers + i, 8)
-        farArid[4 * k + i] = far(covers + 4 + i, 8)
-      }
-      farState[4 * k] = far(airs, 4)
-      farState[4 * k + 1] = far(soils + 5, 8)
-      farState[4 * k + 2] = far(soils + 6, 8)
-      farState[4 * k + 3] = key.level
     }
   // Where levels meet, an edge can stand above its neighbour's. On the most
   // broken land that is 2.7 cells for one level and 4 for two.
@@ -170,7 +142,46 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate, earth, state, farPasture, farArid, farState]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return { position, normal, crest, shape, pasture, arid, climate, earth, state, farPasture, farArid, farState, low: low - drop, high }
+  return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
+}
+
+export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>
+/** What the next coarser tile has at the vertices of this one: normal and crest,
+ * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
+ * second vertex is one of that tile, the others lie between two or four. */
+export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
+  const farNormal = new Int8Array(4 * corners),
+    farPasture = new Uint8Array(4 * corners),
+    farArid = new Uint8Array(4 * corners),
+    farState = new Uint8Array(4 * corners)
+  const east = (key.x & 1) * (quads / 2),
+    south = (key.z & 1) * (quads / 2)
+  const at = (j: number, i: number) => 4 * ((south + j) * side + east + i)
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++) {
+      const k = 4 * (j * side + i)
+      const a = at(j >> 1, i >> 1),
+        b = at(j >> 1, (i + 1) >> 1),
+        c = at((j + 1) >> 1, i >> 1),
+        d = at((j + 1) >> 1, (i + 1) >> 1)
+      const far = (kind: keyof Covers, n: number) =>
+        parent ? (parent[kind][a + n] + parent[kind][b + n] + parent[kind][c + n] + parent[kind][d + n] + 2) >> 2 : own[kind][k + n]
+      for (let n = 0; n < 4; n++) {
+        farNormal[k + n] = far('normal', n)
+        farPasture[k + n] = far('pasture', n)
+        farArid[k + n] = far('arid', n)
+      }
+      farState[k] = far('climate', 0)
+      farState[k + 1] = far('state', 1)
+      farState[k + 2] = far('state', 2)
+      farState[k + 3] = key.level
+    }
+  for (let k = 0; k < ring; k++) {
+    const a = 4 * rim(k),
+      b = 4 * (side * side + k)
+    for (const channel of [farNormal, farPasture, farArid, farState]) channel.copyWithin(b, a, a + 4)
+  }
+  return { farNormal, farPasture, farArid, farState }
 }
