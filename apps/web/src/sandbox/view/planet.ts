@@ -167,6 +167,8 @@ void main(){
       vec3 glow=vec3(1.,.93,.79)*(.058*exp(-angular*4.5)+.246*exp(-angular*25.)+.94*exp(-angular*90.));
       color+=enabled*mix(fire,glow+vec3(5.4*discLight),orbit)*visibility;
     }
+    // The low sky knows no land. It only lies over that at the horizon.
+    if(ground)weatherMix*=1.-smoothstep(0.,.14,sqrt(max(0.,b*b-c)))*smoothstep(3.7,4.4,km);
     if(weatherMix>0.)color=mix(color,approach(d,angular,pixel),weatherMix);
   }
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);

@@ -165,10 +165,16 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // Display values as in land/palette.ts, squared to light.
     let iron = iron.clamp(0., 1.).powf(0.6);
     let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
-    let hue = mix([1.02, 1., 0.95], [1.27, 0.94, 0.68], iron);
+    let hue = mix([1.02, 1., 0.95], [1.4, 0.92, 0.6], iron);
     let rock = light(hue.map(|h| h * (0.09 + 0.75 * pale) * 0.78));
-    let dust = mix([1.07, 1., 0.84], [1.3, 0.92, 0.55], iron);
+    let dust = mix([1.07, 1., 0.84], [1.46, 0.88, 0.46], iron);
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
+    // Stones that lie bare in a desert for ages get a dark coat, and hide most
+    // of the soil between them.
+    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let coat = mix([1.; 3], [0.61, 0.5, 0.42], arid);
+    let rock = times(rock, coat);
+    let stony = times(soil, mix([1.; 3], coat, 0.75));
     let sand = light(mix([0.7, 0.61, 0.46], [0.72, 0.56, 0.37], iron));
     // Leaves darken with the warmth and the water of a wood, and needles are
     // the darkest.
@@ -183,7 +189,7 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let snow = [0.8, 0.84, 0.88];
     let ice = [0.52, 0.66, 0.76];
     let bare = mix(
-        soil,
+        mix(stony, soil, s.soil.pan),
         sand,
         if key.globe {
             s.soil.sand

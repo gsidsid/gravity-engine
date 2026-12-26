@@ -120,7 +120,8 @@ float column(float x,float h,float c){
 }
 // Clear dry air, a little thinner than over an Earth.
 const vec3 airy=rayleigh*.8,blueing=airy*8.;
-const float hazing=.085;
+// Haze softens what lies far below. Close to the ground it is that of the place.
+float hazing=.085;
 // Sunlight that reaches a height in km, with the sun at the cosine c.
 vec3 sunAt(float km,float c){
   float air=column(planetKm*.125,km*.125,c);
@@ -285,6 +286,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
   float cover=h<.55?1.:sat((1.-past)*blur);
   float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
+  hazing=mix(.04,.085,smoothstep(7.,60.,h*planetKm));
   behind=vec3(1.);
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
@@ -321,6 +323,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       behind*=1.-veil;
     }
   }
-  return light*passes+haze;
+  // The eye opens a little on the way down, to that of someone on the ground.
+  return (light*passes+haze)*mix(vec3(1.36,1.33,1.35),vec3(1.),smoothstep(7.,40.,h*planetKm));
 }
 `
