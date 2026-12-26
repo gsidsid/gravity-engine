@@ -4,6 +4,7 @@
 //! Only processes that could have worked there are switched on. All numbers go
 //! into the definition, so a later rule never moves a stored world.
 use super::{Body, Climate, Gas, Kind, Made, chance};
+use crate::interest::{Interest, survey};
 use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
@@ -38,6 +39,12 @@ impl Made {
             ));
         }
         self.land(body).map_err(|e| format!("{}: {e}", body.name))
+    }
+
+    /// Up to `each` places for every purpose, see [`crate::interest`].
+    pub fn interests(&self, body: &Body, each: usize) -> Result<Vec<Interest>, String> {
+        let planet = self.ground(body)?.build()?;
+        survey(&planet, body.kind == Kind::Ice || cracked(body), each)
     }
 
     fn land(&self, body: &Body) -> Result<Definition, String> {

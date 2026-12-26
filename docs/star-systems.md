@@ -109,6 +109,24 @@ cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.j
 
 draws the body and windows of 150, 20 and 3 km, and prints the definition.
 
+## Points of interest
+
+`Made::interests` surveys a finished body and proposes places as entries for the [list of places](design/places.md), with the kind `interest`. `interest::survey` does the same for any planet, the home planet too.
+
+| Purpose | Looks for |
+| --- | --- |
+| `spaceport` | Wide level ground near the equator |
+| `base` | Level ground with many kinds of ground in reach |
+| `industry` | Level ground beside something rare on that planet |
+| `city` | Mild, level land by water and growth, under air |
+| `sight` | The highest and lowest place, the greatest wall, the hearts of rare land |
+
+Each entry has a score, the height, the slope and what is in reach: water, ice, sand, sulfur, iron, basalt, fresh rock, growth. Ores are not known yet, so `finds` tells what the ground looks like from orbit. A new purpose is one more case in `crates/cosmos/src/interest.rs`.
+
+```sh
+cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
+```
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
