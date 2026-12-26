@@ -18,7 +18,7 @@ import { gardener, grove, type Near } from '../genesis/grove'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
-import { lawn } from '../genesis/lawn'
+import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
 import { canopyOf, canopyUniforms } from '../light/canopy'
@@ -61,13 +61,17 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
+// Somewhere it is warm enough for a blade of grass.
+function thaws(climate: Float32Array) {
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+  return false
+}
 /** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
  * shared tussocks, to compare pictures and frame times. */
-export function lawned(scene: Scene, theme: LandData['theme']) {
+export function lawned(scene: Scene, climate: Float32Array) {
   const ask = new URLSearchParams(location.search)
-  if (theme === 'ice' || ask.has('shared') || ask.get('lawn') === 'old') return false
-  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
-  // At most seven vertex samplers for the lawn, and eight fragment plus
+  if (!thaws(climate) || ask.has('shared') || ask.get('lawn') === 'old') return false
+  // At most seven vertex samplers for the lawn, and up to fourteen fragment plus
   // two vertex samplers when the ground has roads, litter and cloud shadows.
   const engine = scene.getEngine()
   const caps = engine.getCaps()
@@ -76,8 +80,8 @@ export function lawned(scene: Scene, theme: LandData['theme']) {
     caps.textureFloat &&
     typeof Worker !== 'undefined' &&
     caps.maxVertexTextureImageUnits >= 7 &&
-    caps.maxTexturesImageUnits >= 8 &&
-    caps.maxCombinedTexturesImageUnits >= 10
+    caps.maxTexturesImageUnits >= 14 &&
+    caps.maxCombinedTexturesImageUnits >= 16
   )
 }
 // The shared atlas has eight columns. Indices 8 and 9 have a different
@@ -201,7 +205,7 @@ export function* stands(
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
-    lawned(scene, data.theme)
+    lawned(scene, climate)
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
@@ -562,6 +566,7 @@ export function* stands(
   }
   return {
     materials,
+    patches,
     turf,
     cover,
     shadows,
