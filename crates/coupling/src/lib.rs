@@ -3,7 +3,7 @@
 mod manifest;
 mod outside;
 pub use manifest::Way;
-pub use outside::Region;
+pub use outside::{Outline, Region};
 pub mod rig;
 pub mod touch;
 pub mod traffic;

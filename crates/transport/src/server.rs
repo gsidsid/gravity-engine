@@ -41,13 +41,16 @@ use uuid::Uuid;
 
 mod end;
 mod gate;
+mod mesh;
 use end::End;
+pub use mesh::{Mesh, Secret};
+use mesh::{Outlines, Peers};
 mod operator;
 mod pace;
 mod plan;
 mod regions;
 pub use regions::{Control, Orders, control};
-use regions::{Hub, Open, Passing, Post, Region, Time};
+use regions::{Hub, Open, Passed, Passing, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -296,15 +299,22 @@ struct View<M> {
     work: pace::Work,
 }
 impl<M: Model> View<M> {
-    fn seen(&self, sky: bool) -> Seen<'_, M> {
+    fn seen(&self, sky: bool) -> Seen<'_, Domain<M>> {
         Seen {
             state: &self.state,
             universe_us: self.universe_us,
             rate: self.rate,
             sky,
+            ahead_us: 0,
             only: None,
         }
     }
+}
+/// Where a pilot is served.
+enum Place<M: Model> {
+    Here(Arc<Region<M>>),
+    /// On another machine. The flag is set if the pilot's own entity is there.
+    There(String, bool),
 }
 enum Ingress<M: Model> {
     /// The flag is set for a pilot who comes from another region of this server.
@@ -333,6 +343,7 @@ struct App<A: Adapter> {
     adapter: A,
     settings: Settings,
     universe: String,
+    /// The region whose clock is that of the universe. It can run on another machine.
     domain: String,
     grants: Mutex<BTreeMap<String, (Actor, Instant)>>,
     capacity: Arc<Semaphore>,
@@ -340,6 +351,11 @@ struct App<A: Adapter> {
     view: watch::Receiver<Arc<View<A::Simulation>>>,
     regions: watch::Receiver<Open<A::Simulation>>,
     entered: watch::Receiver<u64>,
+    outlines: Outlines<A>,
+    /// The other machines, if there can be any.
+    peers: Option<Arc<Peers<A>>>,
+    holding: Option<gravity_store::Holding>,
+    time: Arc<Time>,
     passing: Arc<Passing<A::Simulation>>,
     stats: Arc<Counters>,
 }
@@ -349,6 +365,44 @@ impl<A: Adapter> App<A> {
         let open = self.regions.borrow().clone();
         let here = |r: &&Arc<Region<_>>| self.adapter.home(&r.view.borrow().state, actor);
         open.iter().find(here).cloned()
+    }
+    /// Where the pilot's own entity is, if any machine has it.
+    fn place(&self, actor: Actor) -> Option<Place<A::Simulation>> {
+        if let Some(region) = self.home(actor) {
+            return Some(Place::Here(region));
+        }
+        let machine = self.peers.as_ref()?.home(actor)?;
+        Some(Place::There(machine, true))
+    }
+    /// Waits for the pilot's own entity, which should be here or arrive soon.
+    async fn arrival(&self, actor: Actor) -> Result<Place<A::Simulation>> {
+        let wait = async {
+            loop {
+                // Look at this server first. What others have told can be a moment old.
+                if let Some(region) = self.home(actor) {
+                    return Place::Here(region);
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                if self.home(actor).is_none()
+                    && let Some(place) = self.place(actor)
+                {
+                    return place;
+                }
+            }
+        };
+        Ok(timeout(TIMEOUT, wait).await.map_err(|_| End::Late)?)
+    }
+    fn sky_here(&self) -> Option<Arc<Region<A::Simulation>>> {
+        let open = self.regions.borrow();
+        open.iter().find(|r| r.domain == self.domain).cloned()
+    }
+    /// Where pilots without an entity look on.
+    fn sky(&self) -> Option<Place<A::Simulation>> {
+        if let Some(region) = self.sky_here() {
+            return Some(Place::Here(region));
+        }
+        let machine = self.peers.as_ref()?.runs(&self.domain)?;
+        Some(Place::There(machine, false))
     }
     fn origin<'a>(&self, headers: &'a HeaderMap) -> Option<&'a str> {
         let s = headers.get(header::ORIGIN)?.to_str().ok()?;
@@ -479,7 +533,7 @@ pub async fn run<A: Adapter>(
     adapter: A,
     settings: Settings,
 ) -> Result<()> {
-    serve(listeners.into(), journal, adapter, settings, None).await
+    serve(listeners.into(), journal, adapter, settings, None, None).await
 }
 /// Like [`run`], for a world that can be divided into regions while it runs.
 pub async fn run_regions<A: Adapter>(
@@ -489,7 +543,37 @@ pub async fn run_regions<A: Adapter>(
     settings: Settings,
     orders: Orders,
 ) -> Result<()> {
-    serve(listeners.into(), journal, adapter, settings, Some(orders)).await
+    serve(
+        listeners.into(),
+        journal,
+        adapter,
+        settings,
+        Some(orders),
+        None,
+    )
+    .await
+}
+/// Like [`run_regions`], for a server that runs one region of a universe next to other
+/// machines. The journal comes from a [`gravity_store::Host`], and so does the
+/// [`Mesh::holding`], which the caller has to keep. Regions that other machines had are
+/// not taken over yet.
+pub async fn run_mesh<A: Adapter>(
+    listeners: impl Into<Listeners>,
+    journal: Journal<A::Simulation>,
+    adapter: A,
+    settings: Settings,
+    orders: Orders,
+    mesh: Mesh,
+) -> Result<()> {
+    serve(
+        listeners.into(),
+        journal,
+        adapter,
+        settings,
+        Some(orders),
+        Some(mesh),
+    )
+    .await
 }
 async fn serve<A: Adapter>(
     listeners: Listeners,
@@ -497,11 +581,15 @@ async fn serve<A: Adapter>(
     adapter: A,
     settings: Settings,
     orders: Option<Orders>,
+    mesh: Option<Mesh>,
 ) -> Result<()> {
     let Listeners { pilots, operator } = listeners;
     let operator_ip = operator.as_ref().map(TcpListener::local_addr).transpose()?;
     settings.check(pilots.local_addr()?.ip(), operator_ip.map(|a| a.ip()))?;
     ensure!(journal.rules() == adapter.rules(), "server settings");
+    if let Some(mesh) = &mesh {
+        Peers::<A>::check(mesh)?;
+    }
     let stop = stop_signal()?;
     ensure!(
         settings
@@ -518,18 +606,47 @@ async fn serve<A: Adapter>(
         }
     }
     let (tx, rx) = mpsc::channel(1024);
-    let (publish, view) = watch::channel(Arc::new(regions::opening(&journal, 0).await?));
     let stats = Arc::new(Counters::default());
     let time = Arc::new(Time::new(Instant::now(), journal.state().now));
     let passing = Arc::new(Passing::default());
     let (enter, entered) = watch::channel(0);
     let entered_tx = Arc::new(enter);
-    let sky = Region {
+    let universe = journal.key().universe.clone();
+    let mut domain = journal.key().domain.clone();
+    let mut lag_us = 0;
+    // Everything for the other machines ends with this.
+    let mut meshed = tokio::task::JoinSet::new();
+    let peers = mesh.as_ref().map(|mesh| {
+        let leads = mesh.sky == domain;
+        let (time, entered) = (time.clone(), entered_tx.clone());
+        let peers = Peers::new(mesh, &universe, &adapter, time, leads, entered);
+        let peers = Arc::new(peers);
+        meshed.spawn(peers.clone().search(journal.pool().clone()));
+        domain.clone_from(&mesh.sky);
+        peers
+    });
+    let leads = domain == journal.key().domain;
+    if let Some(peers) = peers.as_ref().filter(|_| !leads) {
+        let universe_us = match peers.universe_us(TIMEOUT).await {
+            Some(at_us) => at_us,
+            None => {
+                // Nobody has the clock now. Go on from where it was saved last.
+                let sky = gravity_store::Key::new(&universe, &domain)?;
+                let at_us = gravity_store::position(journal.pool(), &sky).await?;
+                time.set(Instant::now(), at_us);
+                at_us
+            }
+        };
+        lag_us = (universe_us - journal.state().now).max(0);
+    }
+    let opening = regions::opening(&journal, lag_us).await?;
+    let (publish, view) = watch::channel(Arc::new(opening));
+    let first = Region {
         domain: journal.key().domain.clone(),
         tx: tx.clone(),
         view: view.clone(),
     };
-    let (open, regions) = watch::channel(Arc::new(vec![Arc::new(sky)]));
+    let (open, regions) = watch::channel(Arc::new(vec![Arc::new(first)]));
     let (failed, mut failures) = mpsc::unbounded_channel();
     let hub = Hub::new(
         journal.pool().clone(),
@@ -542,26 +659,36 @@ async fn serve<A: Adapter>(
         open,
         entered_tx.clone(),
         failed,
+        peers.clone(),
     );
     let orders = orders.unwrap_or_else(|| control().1);
-    let planner = (settings.regions && !settings.recover_stalls)
+    // Its orders start and end in the sky.
+    let planner = (settings.regions && !settings.recover_stalls && leads)
         .then(|| adapter.planner())
         .flatten();
     let (plan_regions, plan_stats) = (regions.clone(), stats.clone());
+    let (machines, holding) = mesh.map(|m| (m.listener, m.holding)).unzip();
     let app = Arc::new(App {
         adapter,
         settings: settings.clone(),
-        universe: journal.key().universe.clone(),
-        domain: journal.key().domain.clone(),
+        universe,
+        domain,
         grants: Default::default(),
         capacity: Arc::new(Semaphore::new(settings.max_sessions)),
         tx,
         view,
         regions,
         entered,
+        outlines: Default::default(),
+        peers,
+        holding,
+        time: time.clone(),
         passing: passing.clone(),
         stats: stats.clone(),
     });
+    if let Some(listener) = machines {
+        meshed.spawn(mesh::run(listener, app.clone()));
+    }
     let router = Router::new()
         .route("/grant/{actor}", post(grant::<A>).options(preflight::<A>))
         .route("/ws", get(socket::<A>))
@@ -580,11 +707,11 @@ async fn serve<A: Adapter>(
     let (done_tx, done_rx) = oneshot::channel();
     let (exit_tx, exit_rx) = oneshot::channel();
     let post = Post {
-        sky: true,
+        sky: leads,
         time,
+        lag_us,
         passing,
         first: None,
-        lag_us: 0,
         entered: entered_tx,
     };
     let join = regions::spawn(journal, settings, stats, rx, publish, exit_rx, post, |r| {
@@ -618,5 +745,6 @@ async fn serve<A: Adapter>(
     let _ = hub.await;
     // Every pilot holds a permit until the socket is closed. Give them time to say why.
     let _ = timeout(end::PARTING * 2, capacity.acquire_many(sockets)).await;
+    meshed.shutdown().await;
     result
 }

@@ -75,7 +75,7 @@ A single pause of the computer or the database is not a slow step. After a short
 
 If the computer pauses during a step, the server can't tell the two apart and treats it as a slow step. The world goes on later than planned and does not stop. With `--recover-stalls`, one such pause from 500 ms to under 2 seconds holds the world instead.
 
-A restart computes the ticks since the last checkpoint again, up to 30 seconds of world time, before pilots can join. After a slow crowd that takes as long as it did the first time.
+A restart computes the ticks since the last checkpoint again before pilots can join. A checkpoint comes every 30 seconds of world time, and also once the ticks since the last one took a second to compute. So a restart computes about one second, also after a slow crowd.
 
 ## How it is measured
 

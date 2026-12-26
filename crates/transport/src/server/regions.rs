@@ -30,7 +30,7 @@ impl<M: Model> Region<M> {
     }
     /// Like [`Self::enqueue`], but waits for room. What has left one region must get to
     /// the other, also while that one is busy.
-    async fn order(&self, body: Ingress<M>) -> Result<()> {
+    pub async fn order(&self, body: Ingress<M>) -> Result<()> {
         let received = Instant::now();
         let sent = self.tx.send(Queued { received, body }).await;
         sent.ok().context(GONE)
@@ -69,7 +69,7 @@ impl Time {
 /// would vanish from every view until they enter.
 pub(super) struct Passing<M>(RwLock<Vec<Arc<Passed<M>>>>);
 pub(super) struct Passed<M> {
-    passage: String,
+    pub passage: String,
     pub ids: Vec<u64>,
     /// The last state with them, in the region they left.
     pub view: Arc<View<M>>,
@@ -110,6 +110,12 @@ impl<M> Passing<M> {
             let _ = p.entered.set(Instant::now());
         }
     }
+    /// Another machine has them now. The hub sends one group after the other.
+    fn over_there(&self) {
+        for p in &*self.0.read().unwrap() {
+            p.entered.get_or_init(Instant::now);
+        }
+    }
     /// The oldest first. Read the regions before this, or an entity can be in neither.
     pub fn all(&self) -> Vec<Arc<Passed<M>>> {
         let all = self.0.read().unwrap();
@@ -132,6 +138,12 @@ pub(super) struct Post<M> {
 enum Order {
     Split(Vec<u64>, Option<String>, oneshot::Sender<Result<String>>),
     Merge(String, Option<Vec<u64>>, oneshot::Sender<Result<()>>),
+    Pass(
+        String,
+        Option<Vec<u64>>,
+        String,
+        oneshot::Sender<Result<()>>,
+    ),
 }
 /// Moves entities between the regions of a running server.
 #[derive(Clone)]
@@ -168,8 +180,18 @@ impl Control {
         self.0.send(order).await.ok().context(GONE)?;
         rx.await.context(GONE)?
     }
+    /// Sends entities from a region of this server to one on whichever machine runs it.
+    /// One of the two has to be the sky. `ids` names those that leave the sky. Any other
+    /// region sends everything it has, and `ids` is `None`.
+    pub async fn pass(&self, from: &str, ids: Option<Vec<u64>>, to: &str) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        let order = Order::Pass(from.into(), ids, to.into(), tx);
+        self.0.send(order).await.ok().context(GONE)?;
+        rx.await.context(GONE)?
+    }
 }
 const GONE: &str = "the server has stopped";
+const ELSEWHERE: &str = "the first region runs on another machine";
 
 struct Running {
     exit: oneshot::Sender<()>,
@@ -189,6 +211,7 @@ pub(super) struct Hub<A: Adapter> {
     /// The end of a writer that nobody asked to end.
     pub failed: mpsc::UnboundedSender<anyhow::Error>,
     running: BTreeMap<String, Running>,
+    peers: Option<Arc<Peers<A>>>,
 }
 impl<A: Adapter> Hub<A> {
     #[allow(clippy::too_many_arguments)]
@@ -203,6 +226,7 @@ impl<A: Adapter> Hub<A> {
         open: Sender<Open<A::Simulation>>,
         entered: Arc<Sender<u64>>,
         failed: mpsc::UnboundedSender<anyhow::Error>,
+        peers: Option<Arc<Peers<A>>>,
     ) -> Self {
         Self {
             pool,
@@ -221,6 +245,7 @@ impl<A: Adapter> Hub<A> {
             entered,
             failed,
             running: BTreeMap::new(),
+            peers,
         }
     }
     fn sky(&self) -> Arc<Region<A::Simulation>> {
@@ -317,7 +342,10 @@ impl<A: Adapter> Hub<A> {
         }
     }
     async fn work(&mut self, orders: Orders) {
-        if let Err(error) = self.reopen().await {
+        // Another machine may run them, or be about to.
+        if self.peers.is_none()
+            && let Err(error) = self.reopen().await
+        {
             let _ = self
                 .failed
                 .send(error.context("a region could not be opened again"));
@@ -338,6 +366,9 @@ impl<A: Adapter> Hub<A> {
                     self.stats.moved(&self.stats.merges, merged.is_ok());
                     let _ = done.send(merged);
                 }
+                Order::Pass(from, ids, to, done) => {
+                    let _ = done.send(self.send(&from, ids, &to).await);
+                }
             }
         }
     }
@@ -356,13 +387,36 @@ impl<A: Adapter> Hub<A> {
         let region = open.iter().skip(1).find(|r| r.domain == domain);
         region.cloned().context("no such region")
     }
+    /// The region whose clock is that of the universe.
+    fn sky_name(&self) -> String {
+        match &self.peers {
+            Some(peers) => peers.sky().to_owned(),
+            None => self.sky().domain.clone(),
+        }
+    }
+    async fn send(&self, from: &str, mut ids: Option<Vec<u64>>, to: &str) -> Result<()> {
+        let sky = self.sky_name();
+        ensure!(
+            ids.is_some() == (from == sky) && (from == sky) != (to == sky),
+            "entities leave the sky by name, and other regions all at once for the sky"
+        );
+        if let Some(ids) = &mut ids {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        let open = self.open.borrow().clone();
+        let from = open.iter().find(|r| r.domain == from);
+        self.pass(from.context("no such region here")?, ids, to, None)
+            .await
+    }
     async fn split(&mut self, mut ids: Vec<u64>, into: Option<String>) -> Result<String> {
         ids.sort_unstable();
         ids.dedup();
         let sky = self.sky();
+        ensure!(sky.domain == self.sky_name(), ELSEWHERE);
         if let Some(domain) = into {
-            let region = self.region(&domain)?;
-            self.pass(&sky, Some(ids), &region, None).await?;
+            self.region(&domain)?;
+            self.pass(&sky, Some(ids), &domain, None).await?;
             return Ok(domain);
         }
         let mut view = sky.view.clone();
@@ -388,8 +442,7 @@ impl<A: Adapter> Hub<A> {
         let journal = Journal::region(self.pool.clone(), key, &rules, world).await?;
         let (first, begins) = oneshot::channel();
         self.start(journal, 0, Some(begins)).await?;
-        let region = self.region(&domain)?;
-        let moved = self.pass(&sky, Some(ids), &region, Some(first)).await;
+        let moved = self.pass(&sky, Some(ids), &domain, Some(first)).await;
         if moved.is_err() {
             self.close(&domain).await?;
         }
@@ -397,8 +450,9 @@ impl<A: Adapter> Hub<A> {
     }
     async fn merge(&mut self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let sky = self.sky();
+        ensure!(sky.domain == self.sky_name(), ELSEWHERE);
         let region = self.region(domain)?;
-        self.pass(&region, ids, &sky, None).await?;
+        self.pass(&region, ids, &sky.domain, None).await?;
         // The last state came before the answer that they have left.
         if region.view.borrow().state.model.members().is_empty() {
             self.close(domain).await?;
@@ -410,25 +464,31 @@ impl<A: Adapter> Hub<A> {
     ///
     /// Only this puts entities into a region, one group at a time, so the room that it sees
     /// is still there when they come. Whoever adds ships to the sky in another way has to
-    /// leave room for all that are away.
+    /// leave room for all that are away. It can't see the room on another machine.
     async fn pass(
         &self,
         from: &Region<A::Simulation>,
         ids: Option<Vec<u64>>,
-        to: &Region<A::Simulation>,
+        target: &str,
         first: Option<oneshot::Sender<i64>>,
     ) -> Result<()> {
-        let count = |ids: &Vec<u64>| ids.len();
-        let all = || from.view.borrow().state.model.members().len();
-        let count = ids.as_ref().map_or_else(all, count);
-        let view = to.view.borrow().clone();
-        // A full region lets nobody in for as long as it stays that slow.
-        let full = view.work.full && to.domain != self.sky().domain;
-        ensure!(count <= view.state.model.room() && !full, "no room");
+        let open = self.open.borrow().clone();
+        let to = open.iter().find(|r| r.domain == target);
+        let machine = self.peers.as_ref().and_then(|p| p.runs(target));
+        ensure!(to.is_some() || machine.is_some(), "no such region");
+        if let Some(to) = to {
+            let count = |ids: &Vec<u64>| ids.len();
+            let all = || from.view.borrow().state.model.members().len();
+            let count = ids.as_ref().map_or_else(all, count);
+            let view = to.view.borrow().clone();
+            // A full region lets nobody in for as long as it stays that slow.
+            let full = view.work.full && target != self.sky_name();
+            ensure!(count <= view.state.model.room() && !full, "no room");
+        }
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
-            target: to.domain.clone(),
+            target: target.into(),
             fresh: first.is_some(),
             done: left_tx,
         };
@@ -437,9 +497,16 @@ impl<A: Adapter> Hub<A> {
             if let Some(first) = first {
                 let _ = first.send(left_us);
             }
-            let (tx, entered) = oneshot::channel();
-            to.order(Ingress::Expect(tx)).await?;
-            entered.await.context(GONE)?;
+            if let Some(to) = to {
+                let (tx, entered) = oneshot::channel();
+                to.order(Ingress::Expect(tx)).await?;
+                entered.await.context(GONE)?;
+            } else if let Some(peers) = &self.peers {
+                let entered = peers.announce(target).await;
+                // Also if that machine is gone. Then so are the entities, for now.
+                self.passing.over_there();
+                entered?;
+            }
         }
         Ok(())
     }

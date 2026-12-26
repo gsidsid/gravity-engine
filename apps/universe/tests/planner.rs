@@ -443,12 +443,13 @@ fn place(world: &Domain<Physical>) -> Place<'_, Physical> {
         load: Duration::from_millis(3),
     }
 }
-fn seen(world: &Domain<Physical>) -> Seen<'_, Physical> {
+fn seen(world: &Domain<Physical>) -> Seen<'_, Domain<Physical>> {
     Seen {
         state: world,
         universe_us: world.now,
         rate: 1.,
         sky: true,
+        ahead_us: 0,
         only: None,
     }
 }

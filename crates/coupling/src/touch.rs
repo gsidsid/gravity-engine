@@ -139,13 +139,13 @@ impl Physical {
     }
 }
 impl Region<'_> {
-    /// Its craft at this time of the universe, as if they had always shared its clock. So
+    /// The craft of `world`, its state, at this time of the universe, as if they had always shared its clock. So
     /// craft of several regions can be compared.
-    pub fn craft(&self, universe_us: i64) -> Result<Vec<Craft>, String> {
+    pub fn craft(&self, world: &Physical, universe_us: i64) -> Result<Vec<Craft>, String> {
         let on = ((universe_us - self.universe_us) as f64 * self.rate.clamp(0., 1.)).round();
-        let guide = &self.world.reference;
-        let way = Way::along(guide, self.world.now() + on as i64, universe_us)?;
-        let mut all = self.world.craft()?;
+        let guide = self.orbit;
+        let way = Way::along(guide, self.now + on as i64, universe_us)?;
+        let mut all = world.craft()?;
         for c in all.iter_mut().filter(|c| !c.grounded) {
             let (r, v) = (c.body.r_m, c.body.v_m_s);
             let (r, v) = coast(guide.mu, r.into(), v.into(), on / 1e6)?;

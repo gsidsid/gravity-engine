@@ -2,7 +2,7 @@
 //! database packages compile without Rapier or this application root.
 use crate::*;
 use gravity_coupling::{
-    Physical, Region, fixture,
+    Outline, Physical, Region, fixture,
     touch::{self, Ahead, Load, Memory, Rules},
     traffic::Survey,
 };
@@ -112,13 +112,13 @@ fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections 
     }
     view
 }
-fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
+fn region<'a>(s: &Seen<'a, Domain<Physical>>) -> Region<'a> {
     Region {
-        world: &s.state.model,
+        now: s.state.now,
+        orbit: &s.state.model.reference,
         universe_us: s.universe_us,
         rate: s.rate,
         sky: s.sky,
-        left: s.only.is_some(),
     }
 }
 /// How long a group has to be fit to return to the sky before it does.
@@ -132,8 +132,9 @@ impl Planner<Physical> for Watch {
         let now_us = sky.seen.universe_us;
         let mut craft = vec![];
         for place in places {
-            let seen = region(&place.seen);
-            craft.extend(seen.craft(now_us).map_err(anyhow::Error::msg)?);
+            let world = &place.seen.state.model;
+            let seen = region(&place.seen).craft(world, now_us);
+            craft.extend(seen.map_err(anyhow::Error::msg)?);
         }
         let ahead = Ahead {
             seconds: ahead.as_secs_f64(),
@@ -170,6 +171,7 @@ impl Planner<Physical> for Watch {
 }
 impl Adapter for Combined {
     type Simulation = Physical;
+    type Outline = Outline;
     fn features(&self) -> &[&str] {
         &[FEATURE, ENGINEERING]
     }
@@ -208,18 +210,22 @@ impl Adapter for Combined {
     fn home(&self, world: &Domain<Physical>, actor: Actor) -> bool {
         world.model.fleet.subject(actor).is_some()
     }
+    fn outline(&self, world: &Domain<Physical>) -> Result<Outline> {
+        world.model.outline().map_err(anyhow::Error::msg)
+    }
     fn look(
         &self,
-        own: Seen<Physical>,
-        others: &[Seen<Physical>],
+        own: Seen<Domain<Physical>>,
+        others: &[Seen<Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
         let (state, own) = (own.state, region(&own));
         let mut outside = std::collections::BTreeMap::new();
-        for other in others {
-            let mut seen = own.sees(&region(other)).map_err(anyhow::Error::msg)?;
-            if let Some(ids) = other.only {
+        for o in others {
+            let seen = own.sees(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
+            let mut seen = seen.map_err(anyhow::Error::msg)?;
+            if let Some(ids) = o.only {
                 seen.retain(|id, _| ids.contains(id));
             }
             outside.extend(seen);

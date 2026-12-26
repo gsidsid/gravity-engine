@@ -12,6 +12,7 @@ const receiver = `export default async () => {}
 export class Receiver {
   static foresees() { return ['stub.1'] }
   welcome() {}
+  restart() {}
   receive(bytes) { this.bytes = bytes; return new Uint8Array() }
   take() { return this.bytes }
   invalidate() {}
@@ -115,6 +116,7 @@ const known = {
   busy: 'the server is too busy',
   late: 'the server took too long to answer',
   replaced: 'the same pilot joined again',
+  moved: 'the ship entered a region that this client cannot follow',
   stopping: 'the server is stopping',
   internal: 'the server had a fault',
 }

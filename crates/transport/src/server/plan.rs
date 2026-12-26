@@ -1,6 +1,7 @@
 //! Asks the world's planner a few times per second which entities need a clock of their
 //! own, and gives the orders. It reads published states only, so no writer waits for it.
 use super::*;
+use crate::Place;
 use tracing::{debug, warn};
 
 /// The time between the starts of two plans, if the orders of the first take less.
