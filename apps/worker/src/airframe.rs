@@ -45,6 +45,8 @@ struct Summary {
     stiffness_m3: [f64; 2],
     /// Lift and side force per radian while the controls hold the angle.
     slope_m2: [f64; 2],
+    /// Lift nose first while the stick holds that angle, for 1 Pa.
+    rest_m2: f64,
 }
 
 struct Design {
@@ -147,6 +149,7 @@ impl Design {
                 reach_m3: Vec3::zeros(),
                 stiffness_m3: [0.; 2],
                 slope_m2: [0.; 2],
+                rest_m2: 0.,
             },
         };
         made.summary = made.measure()?;
@@ -198,7 +201,14 @@ impl Design {
             };
             slope_m2[k] = force + hold * moved[axis].dot(&-from);
         }
+        let rest = ahead(Vec3::zeros())?;
+        let hold = if reach_m3.z > 1e-6 {
+            -rest.1.z / reach_m3.z
+        } else {
+            0.
+        };
         Ok(Summary {
+            rest_m2: rest.0.y + hold * moved[2].y,
             reach_m3,
             stiffness_m3,
             slope_m2,
