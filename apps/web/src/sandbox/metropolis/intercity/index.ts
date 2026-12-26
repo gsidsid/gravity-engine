@@ -1,8 +1,11 @@
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { type Motion, Yard } from '../../port/fabrication'
-import { architecture, Works } from '../../port/kit'
-import { lighting } from '../../port/guidance'
+import { Works } from '../../port/kit'
+import { lighting } from '../../port/optics'
+import { raiseAtOnce } from '../../port/raise'
+import { architecture } from '../../port/sheets'
+import { uploadWorks } from '../../port/upload'
 import { carriage, doors } from '../../dispatch/rollingStock'
 import { service } from './service'
 import { Rig, brake, diode, fore } from '../../motorpool/shop'
@@ -88,8 +91,8 @@ export function intercity(
   terminals(yard, plan.guides, shoe)
   const nearby = fittings(plan.guides, supports, root, materials.material, shoe)
   const runs = trainsets(plan, yard, region === 'ice')
-  for (const g of plan.guides) deck(g, shoe).upload(materials.material, root, 'Intercity • dual rail')
-  yard.build(root, materials)
+  for (const g of plan.guides) uploadWorks(deck(g, shoe), materials.material, root, 'Intercity • dual rail')
+  const standing = raiseAtOnce(yard, root, materials)
   const lights = lighting(scene, root, work, [], yard.movingLights)
   return {
     root,
@@ -99,7 +102,7 @@ export function intercity(
     update(time: number, eye: Eye) {
       flux.time = time % (2 * Math.PI * 1000)
       nearby(eye)
-      yard.update(time, true)
+      standing.update(time, true)
       lights.update(time, 0, 0)
     },
     dispose() {

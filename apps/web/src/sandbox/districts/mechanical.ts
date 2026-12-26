@@ -19,6 +19,7 @@ import {
   type V,
   type Coating,
 } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { graphite, steel, white, brass, lantern, sides, type Region } from './engineering'
 import type { Batch, Lot } from './survey'
 
@@ -400,7 +401,7 @@ function layer(
 ) {
   const g = new Shell(true)
   draw(g, region)
-  const mesh = g.upload('District • ' + name, root, root.getScene(), mat)
+  const mesh = uploadShell(g, 'District • ' + name, root, root.getScene(), mat)
   markReturns(mesh)
   mesh.isPickable = false
   mesh.alwaysSelectAsActiveMesh = true
