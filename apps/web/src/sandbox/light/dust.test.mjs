@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearAir, lossOf, sightWithout, stir, whirlCount, whirlsNear } from './dust.ts'
+import { clearAir, lossOf, sightWithout, stir, toneOf, whirlCount, whirlsNear } from './dust.ts'
+import { hydrometeors } from '../simulation/weather.ts'
+import { lay } from '../particles/ground.ts'
 
 const calm = { temperature_k: 308, precipitation: 0, wind_m_s: [3, 0, 2] }
 const scene = (air, more = {}) => ({
@@ -54,4 +56,33 @@ test('a dust devil moves without a jump, and a jet nearby tears it apart', () =>
   stir(torn, { ...near, thrust: 5000 })
   assert.ok(still.turns[2] > 0 && torn.turns.every((v, i) => i % 4 !== 2 || v === 0))
   assert.equal(still.whirls.length, 4 * whirlCount)
+})
+
+const land = ({ iron = 0.5, pale = 0.6, pan = 0, sand = 0, desert = 0 }) => ({
+  go: () => true, iron: () => iron, pale: () => pale, pan: () => pan, sand: () => sand, cover: (kind) => (kind === 5 ? desert : 0),
+})
+
+test('dust has the colour of the soil', () => {
+  const [salt, rust, lava] = [toneOf(0.1, 0.95), toneOf(0.95, 0.4), toneOf(0.08, 0.04)]
+  const sum = (c) => c[0] + c[1] + c[2]
+  assert.ok(sum(salt) > sum(rust) && sum(rust) > sum(lava))
+  assert.ok(rust[0] / rust[2] > 2 && salt[0] / salt[2] < 1.4)
+  for (let iron = 0; iron <= 1; iron += 0.1) for (let pale = 0; pale <= 1; pale += 0.1)
+    assert.ok(toneOf(iron, pale).every((v) => v > 0.02 && v < 0.65))
+  const red = clearAir(), old = clearAir()
+  stir(red, scene({ dust_kg_m3: 1e-6 }, { soils: land({ iron: 0.95, pale: 0.4, sand: 1 }) }))
+  assert.ok(Math.abs(red.tone[0] - rust[0]) < 1e-9 && red.bare === 1)
+  stir(old, scene({ dust_kg_m3: 1e-6 }))
+  assert.equal(old.bare, undefined)
+})
+
+test('on the globe the ground and not the theme decides what flies', () => {
+  const wind = [16, 0, 0]
+  assert.equal(hydrometeors('dune', 300, 0, wind, 0).drift, 0)
+  const drift = (d) => hydrometeors('meadow', 300, 0, wind, d).drift
+  assert.equal(drift(1e-7), 0)
+  assert.ok(drift(7e-7) > 0.05 && drift(2.9e-6) > drift(7e-7) && drift(1e-3) <= 0.56)
+  const tone = toneOf(0.5, 0.63)
+  const desert = lay('meadow', { soil: { bare: 1, tone } }), turf = lay('dune', { soil: { bare: 0, tone } })
+  assert.ok(desert.dust === 1 && turf.dust < 0.3 && desert.lifts_m_s < turf.lifts_m_s)
 })

@@ -54,7 +54,7 @@ function siteOf(key:string,world:SurveyRequest['world']){
  if(!site){
   const plan=world.port?decodeSite(site_plan(key)):undefined
   const town=townOf(world)
-  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,town,
+  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,globe:world.globe,town,
    districts:plan?.districts,roads:plan?.roads}
   if(sites.size>3)sites.clear()
   sites.set(key,site={wood:woodland(data),clear:world.port||town?offSite(data):undefined})
@@ -125,7 +125,7 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
-      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer),name)
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid,data.earth,data.state].map(a=>a.buffer as ArrayBuffer),name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
       await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)

@@ -941,7 +941,8 @@ export class Pipeline {
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 && stock ? loft.drift * loft.amount : 0, gale)
     effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
-    effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
+    const blown = loft.loose === deposits.sand ? frame.dust.tone : loft.loose.fresh
+    effect.setFloat3('sweepTint', blown[0], blown[1], blown[2])
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
     effect.setArray4('whirls', frame.dust.whirls)

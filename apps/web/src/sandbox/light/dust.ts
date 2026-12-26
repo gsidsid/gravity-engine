@@ -12,6 +12,9 @@ export type DustyAir = {
   /** Share of light that a kilometre of air takes at the ground. */
   loss_per_km: number
   tone: [number, number, number]
+  /** Share of the ground under the craft that is loose and dry, on a world that
+   * says what its soil is. */
+  bare?: number
   /** Height of the ground near the craft, in the picture. */
   foot: number
   /** How far the wind has blown, east and south, in the axes of the picture. */
@@ -20,9 +23,19 @@ export type DustyAir = {
   whirls: number[]
   turns: number[]
 }
+/** What the land says about its soil at a place. See land/reading.ts. */
+export type Soils = {
+  go(east: number, south: number): boolean
+  iron(): number
+  pale(): number
+  pan(): number
+  sand(): number
+  cover(kind: number): number
+}
+
 export const clearAir = (): DustyAir => ({
   loss_per_km: 0,
-  tone: [0.36, 0.245, 0.145],
+  tone: toneOf(0.5, 0.63),
   foot: 0,
   run: [0, 0],
   whirls: Array(4 * whirlCount).fill(0),
@@ -47,6 +60,36 @@ export function lossOf(dust_kg_m3: number, above_m: number) {
 export function sightWithout(sight_km: number, dust_kg_m3: number) {
   const other = 3.912 / sight_km - shadow_m2_kg * 1000 * dust_kg_m3
   return 3.912 / Math.max(3.912 / 80, other)
+}
+
+/** Colour of dust, linear, from the iron in the ground and how pale it is. */
+export function toneOf(iron: number, pale: number): [number, number, number] {
+  const grey = 0.1 + 0.32 * pale
+  return [grey * (1.02 + 0.36 * iron), grey * (0.97 - 0.26 * iron), grey * (0.9 - 0.52 * iron)]
+}
+/** The haze comes from all the land around, not from the spot below. */
+const around: readonly [number, number][] = [
+  [0, 0],
+  [1500, 0],
+  [-1500, 0],
+  [0, 1500],
+  [0, -1500],
+]
+function soilOf(into: DustyAir, soils: Soils, at: readonly [number, number]) {
+  let iron = 0,
+    pale = 0,
+    all = 0
+  for (const [i, [x, z]] of around.entries()) {
+    soils.go(at[0] + x, at[1] + z)
+    const bare = clamp(soils.sand() + soils.pan() + 0.5 * soils.cover(5))
+    if (!i) into.bare = bare
+    // Bare ground gives the dust. Where there is none, any soil will do.
+    const share = bare + 0.01
+    iron += share * soils.iron()
+    pale += share * soils.pale()
+    all += share
+  }
+  into.tone = toneOf(iron / all, pale / all)
 }
 
 function chance(a: number, b: number, c: number, d: number) {
@@ -100,7 +143,7 @@ export function whirlsNear(east: number, south: number, seconds: number, air: We
  * same chart. `floor`: height of the ground at a place, in the picture. */
 export function stir(
   into: DustyAir,
-  { air, at, above_m, seconds, sunHeight, cloud, run, floor, thrust }: {
+  { air, at, above_m, seconds, sunHeight, cloud, run, floor, thrust, soils }: {
     air: Weather & { dust_kg_m3?: number }
     at: readonly [number, number]
     above_m: number
@@ -111,10 +154,15 @@ export function stir(
     floor: (east: number, south: number) => number
     /** Radius around the craft in which its exhaust stirs the air. */
     thrust: number
+    /** Only where the world says what its soil is. */
+    soils?: Soils
   },
 ) {
   const loss = lossOf(air.dust_kg_m3 ?? 0, above_m)
   into.loss_per_km = loss < 0.002 ? 0 : loss
+  into.bare = undefined
+  if (soils) soilOf(into, soils, at)
+  else into.tone = toneOf(0.5, 0.63)
   into.foot = floor(at[0], at[1])
   if (!Number.isFinite(into.foot)) into.loss_per_km = 0
   into.run = [run[0] - at[0], run[2] - at[1]]

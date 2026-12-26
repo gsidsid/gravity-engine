@@ -9,7 +9,7 @@ const side = quads + 1
 /** A tile as the contact lattice sends it, for a plane that rises to the east. */
 function packed(rise = 1) {
   const n = side * side
-  const bytes = new Uint8Array(12 + 24 * n),
+  const bytes = new Uint8Array(12 + 32 * n),
     view = new DataView(bytes.buffer)
   view.setUint32(0, n, true)
   view.setFloat32(4, 100, true)
@@ -19,6 +19,7 @@ function packed(rise = 1) {
     bytes[12 + 8 * n + 8 * k + 1] = 255
     view.setInt8(12 + 4 * n + 4 * k + 3, (k % side) - 32)
     bytes[12 + 20 * n + 4 * k + 2] = k % 251
+    for (let c = 0; c < 8; c++) bytes[12 + 24 * n + 8 * k + c] = 10 * c + (k % 7)
   }
   return bytes
 }
@@ -51,8 +52,10 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   assert.equal(d.climate[3], 127)
   assert.deepEqual([d.crest[0], d.crest[side - 1], d.crest.length], [-32, 32, side * side])
   assert.deepEqual([d.shape[2], d.shape[4 * 9 + 2], d.shape.length], [0, 9, 4 * side * side])
+  assert.deepEqual([...d.earth.slice(4 * 9, 4 * 10)], [2, 12, 22, 32])
+  assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
-  assert.throws(() => decode(new Uint8Array(12 + 20 * side * side), key, () => 0))
+  assert.throws(() => decode(new Uint8Array(12 + 24 * side * side), key, () => 0))
 })
 
 test('trees keep off steep ground, high ground and graded sites', () => {
@@ -101,16 +104,17 @@ test('what grows asks the even grid, not a far vertex of the survey', () => {
   const axis = Float64Array.of(-100, 0, 100)
   const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
   const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
-  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0]
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0, 51, 0, 0, 0, 255, 0, 0, 0]
   const seat = {
     step: 16,
     heights: new Float32Array(25).fill(10),
-    cover: Uint8Array.from({ length: 300 }, (_, k) => ground[k % 12]),
+    cover: Uint8Array.from({ length: 500 }, (_, k) => ground[k % 20]),
   }
   const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
   assert.ok(read.go(5, -9))
   assert.deepEqual([read.moist(), read.rock(), read.kelvin()], [0.4, 0, 280])
   assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
+  assert.deepEqual([read.iron(), read.depth(), read.pan(), read.yearly()], [0.2, 0, 1, 200])
   assert.ok(read.go(60, 0))
   assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
   // Beyond the survey its rim is read, not the place that was asked before.

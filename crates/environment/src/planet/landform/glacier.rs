@@ -576,7 +576,7 @@ impl Glaciers {
         }
         let mut ground = |at: V| {
             let n = mul(at, 1. / land.radius_m);
-            let past = Self::snow_line(self.past_m, n);
+            let past = Self::snow_line(land, self.past_m, n);
             let up = form(at);
             let (main, cut) = self.main(land, n, at, past, up);
             let cut = if main.share > 0. { cut } else { up };
@@ -760,8 +760,12 @@ impl Glaciers {
             .plus(t.off.scale(0.03))
     }
 
-    fn snow_line(line: [f64; 2], n: V) -> f64 {
-        line[0] + (line[1] - line[0]) * n[2] * n[2]
+    fn snow_line(land: &Land, line: [f64; 2], n: V) -> f64 {
+        let cold = match land.globe {
+            Some(globe) => globe.cold(land.seed, land.radius_m, mul(n, land.radius_m)),
+            None => n[2] * n[2],
+        };
+        line[0] + (line[1] - line[0]) * cold
     }
 
     /// Shape the form `up`, in metres, before gullies cut it. `form` gives the
@@ -785,7 +789,7 @@ impl Glaciers {
         } else {
             seen
         };
-        let past = Self::snow_line(self.past_m, n);
+        let past = Self::snow_line(land, self.past_m, n);
         if wide == 0. || Self::reach(land, past) > land.relief_m {
             return Carved::default();
         }
@@ -794,7 +798,7 @@ impl Glaciers {
             g: tangent(n, up.g),
         };
         let mut out = Carved {
-            snow: Self::snow_line(self.snow_m, n),
+            snow: Self::snow_line(land, self.snow_m, n),
             past,
             field,
             seen,

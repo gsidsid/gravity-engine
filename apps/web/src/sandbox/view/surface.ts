@@ -28,8 +28,9 @@ import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
 import {pipelineOf} from '../light/pipeline'
-import {stir} from '../light/dust'
-import {emptySeat,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
+import {stir,type Soils} from '../light/dust'
+import {reading} from '../land/reading'
+import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {summon} from './crew'
@@ -102,6 +103,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3(),course=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
+ let soils:{of:Region,read:Soils}|undefined
+ const soilsOf=(of:Region)=>(soils?.of===of?soils:soils={of,read:reading(groundData(world!,of))}).read
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
  let flights:Built<typeof airTraffic>|undefined
@@ -145,7 +148,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='seat'){
      if(coming){coming.seat=reply;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows)
-     seat.cover.set(reply.cover,12*reply.from*seating.rows);seated+=reply.heights.length
+     seat.cover.set(reply.cover,grain*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -378,7 +381,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
-     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
+     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
+     ...world.globe?{dust_kg_m3:a?.dust_kg_m3??0}:{}
    }
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
@@ -394,7 +398,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        temperature=275.15-4*snow/falls
      }
    }
-   const [x,y,z]=weather.aloft_m=transport(world.theme,time,weather.wind_m_s)
+   const [x,y,z]=weather.aloft_m=transport(world.globe?'globe':world.theme,time,weather.wind_m_s)
    weather.transport_m=[x+slip[0],y,z+slip[1]]
    const active=low&&!!a&&Math.hypot(east,south)<gone
    if(land)land.root.setEnabled(active)
@@ -475,7 +479,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(dusty){
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
-       thrust:power>.05?25+4*Math.max(0,40-clearance):0})
+       thrust:power>.05?25+4*Math.max(0,40-clearance):0,soils:world.globe?soilsOf(data):undefined})
      else dusty.loss_per_km=0
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
@@ -504,7 +508,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   /** Whether this ground still serves a flight, or can bring the next one. */
   serves(t:Tick){
     const next=worldFor(t.setup)
-    if(!next||next.theme!==world.theme||next.seed!==world.seed||next.port&&!world.port)return false
+    if(!next||next.theme!==world.theme||next.globe!==world.globe||next.seed!==world.seed||next.port&&!world.port)return false
     // Some flights begin over the same land without its port.
     if(!next.place&&next.port!==world.port)return false
     if(sameChart(next.place,chart.place)||t.craft.altitude_m>needed)return true

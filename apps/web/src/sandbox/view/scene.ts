@@ -440,7 +440,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   flown=t
   if(effects){
-    const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
+    const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet,{bare,tone}=lumen!.frame.dust
+    const soil=bare===undefined?undefined:{bare,tone}
     effects.feed({
       time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
       wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
@@ -449,7 +450,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
       heightAt:around.heightAt,
-      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,
+      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
         sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)}),
     })
   }
@@ -576,7 +577,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const coats=sample.skin?.frost
     climate(frame.weather,time,frozen?.22:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
     frame.weather.yard=frozen?1:0
-    if(world)frame.weather.blow=prevailing(world.theme)
+    if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)
       const {rain,snowfall}=frame.weather,sky=frame.airborne

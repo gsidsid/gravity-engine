@@ -21,9 +21,11 @@ export const vertexSource =
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
-attribute vec4 climate,pasture,arid;
+attribute vec4 climate,pasture,arid,earth,state;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
+// Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
+varying vec4 soil,lasting;
 void main(){
   illuminate(position,uv);
   // Far ground sinks with the planet. Its texture and light stay in place.
@@ -38,7 +40,7 @@ void main(){
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
-  green=pasture;dry=arid;
+  green=pasture;dry=arid;soil=earth;lasting=state;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
 `
@@ -56,7 +58,7 @@ export const fragmentSource =
 ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
-varying vec4 side,biome,green,dry;
+varying vec4 side,biome,green,dry,soil,lasting;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
