@@ -7,7 +7,8 @@ mod settlement;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Definition, Memo, Patch, Planet, Shape, Shores, Storm, Systems, VERSION,
+    Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, Sand,
+    Shape, Shores, Storm, Systems, VERSION, Volcanoes,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -91,6 +92,7 @@ thread_local! {
     static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
 
+const RADIUS_M: f64 = 6_371_000.;
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
 const CELL_M: f64 = 8.;
 /// Cells from the site to the edge of the landing patch, 20.544 km.
@@ -98,7 +100,7 @@ const HALF: i32 = 2568;
 
 impl WorldKey {
     /// How age, water and rock have shaped each kind of land.
-    fn shape(self) -> Option<Shape> {
+    fn shape(self, climate: &Climate, relief_m: f64) -> Result<Option<Shape>, String> {
         let (wear, erosion, gully_m, strata_m) = match self.theme {
             Theme::Alpine => (0.15, 0.85, 1200., 0.),
             Theme::Dune => (0.9, 0.35, 900., 0.),
@@ -106,9 +108,63 @@ impl WorldKey {
             Theme::Meadow => (0.8, 0.55, 1500., 0.),
             Theme::Badlands => (0.3, 0.85, 1300., 110.),
             Theme::Marsh => (0.9, 0.5, 1500., 0.),
-            Theme::Ocean => return None,
+            Theme::Ocean => return Ok(None),
         };
-        Some(Shape {
+        let gravity_m_s2 = 9.81;
+        let glaciers = match self.theme {
+            Theme::Alpine | Theme::Ice => Glaciers::of(
+                Cold {
+                    ice: Ice::WATER,
+                    gravity_m_s2,
+                    equator_k: climate.equator_k,
+                    pole_k: climate.pole_k,
+                    lapse_k_per_km: climate.lapse_k_per_km,
+                    snow_m: 0.85 * climate.humidity,
+                    colder_k: if self.theme == Theme::Ice { 6. } else { 10. },
+                },
+                relief_m,
+            )?,
+            _ => None,
+        };
+        let volcanoes = match self.theme {
+            Theme::Badlands => Volcanoes::of(
+                Nature {
+                    radius_m: RADIUS_M,
+                    gravity_m_s2,
+                    air_kg_m3: 1.22,
+                    liquid: 0.19,
+                    age: wear,
+                },
+                Magma {
+                    viscosity_pa_s: 400_000.,
+                    supply: 0.68,
+                },
+            )?
+            // Vents that fit between the ranges of this land.
+            .map(|v| Volcanoes {
+                largest_m: v.largest_m.min(22_500.),
+                height_m: v.height_m.min(0.85 * relief_m),
+                ..v
+            }),
+            _ => None,
+        };
+        let dunes = match self.theme {
+            Theme::Dune => Dunes::of(
+                Sand {
+                    gravity_m_s2,
+                    air_kg_m3: 1.22,
+                    grain_m: 0.18e-3,
+                    grain_kg_m3: 2650.,
+                    wind_m_s: climate.wind_east_m_s.hypot(climate.wind_north_m_s),
+                    stirred_m: 1100.,
+                    amount: 0.86,
+                    turning: 0.27,
+                },
+                RADIUS_M,
+            ),
+            _ => None,
+        };
+        Ok(Some(Shape {
             wear,
             erosion,
             gully_m,
@@ -116,9 +172,9 @@ impl WorldKey {
             ridged: true,
             impacts: None,
             scarps: None,
-            glaciers: None,
-            volcanoes: None,
-            dunes: None,
+            glaciers,
+            volcanoes,
+            dunes,
             rivers: None,
             // Too dry or too cold for open water.
             drained: self.sea_level_m().is_none(),
@@ -132,7 +188,7 @@ impl WorldKey {
                     depth_m: 14.,
                     beach: 0.62,
                 }),
-        })
+        }))
     }
     /// Mean level of open water, for the worlds that have some.
     fn sea_level_m(self) -> Option<f64> {
@@ -142,7 +198,7 @@ impl WorldKey {
             _ => None,
         }
     }
-    fn recipe(self) -> Definition {
+    fn recipe(self) -> Result<Definition, String> {
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
             match self.theme {
                 Theme::Alpine => (286., 244., 0.6, 6., 3., 5.3, 3100., 7100.),
@@ -154,41 +210,43 @@ impl WorldKey {
                 Theme::Ocean => (298., 254., 0.68, 11., 5., 7., 1850., 6000.),
             };
         let sea = self.theme == Theme::Ocean;
-        Definition {
+        let climate = Climate {
+            seed: self.seed ^ 0x3f01_8f92,
+            equator_k,
+            pole_k,
+            lapse_k_per_km: if self.theme == Theme::Alpine {
+                10.3
+            } else {
+                6.1
+            },
+            humidity,
+            wind_east_m_s: east,
+            wind_north_m_s: north,
+            gust_m_s,
+            cell_m: 4500.,
+            mixing_height_m: 11500.,
+        };
+        let landform = self.shape(&climate, relief_m)?;
+        Ok(Definition {
             version: VERSION,
             seed: self.seed,
-            radius_m: 6_371_000.,
+            radius_m: RADIUS_M,
             spin_rad_s: 7.292115e-5,
             relief_m,
             range_m,
             sea_fraction: if sea { 1. } else { 0.23 },
-            climate: Climate {
-                seed: self.seed ^ 0x3f01_8f92,
-                equator_k,
-                pole_k,
-                lapse_k_per_km: if self.theme == Theme::Alpine {
-                    10.3
-                } else {
-                    6.1
-                },
-                humidity,
-                wind_east_m_s: east,
-                wind_north_m_s: north,
-                gust_m_s,
-                cell_m: 4500.,
-                mixing_height_m: 11500.,
-            },
+            climate,
             air: crate::descent::atmosphere(),
             grades: if !self.port {
                 vec![]
             } else {
                 vec![settlement::hub(self.theme)]
             },
-            landform: self.shape(),
+            landform,
             roads: None,
             weather: Some(Systems::temperate(40_000.)),
             medium: None,
-        }
+        })
     }
 
     pub fn resolve(self) -> Result<Rc<World>, String> {
@@ -207,7 +265,7 @@ impl WorldKey {
             }
             let seat = self.place.map(Seat::new).transpose()?;
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
-            let mut recipe = self.recipe();
+            let mut recipe = self.recipe()?;
             let laid = LAID.take().filter(|(key, _)| *key == self);
             let laid = laid.map(|(_, roads)| roads);
             let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;

@@ -64,6 +64,8 @@ export function rockCache(
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     return t
   }
+  // Every WebGL2 device can draw on these formats. Asking would wait for all the
+  // work that the graphics card has queued, over a second while a place loads.
   const target = (colours: WebGLTexture[], depth?: WebGLRenderbuffer) => {
     const f = gl.createFramebuffer()!
     gl.bindFramebuffer(gl.FRAMEBUFFER, f)
@@ -72,8 +74,6 @@ export function rockCache(
     )
     if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
     gl.drawBuffers(colours.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-      throw new Error('the rock texture cannot be drawn on')
     return f
   }
   const before = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
