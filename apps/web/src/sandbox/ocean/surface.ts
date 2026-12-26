@@ -348,7 +348,9 @@ void main(){
   if(still<14.*max(surf.y,s.tall)+1.){
     wave=breaker(p,s,still);
     // Over a flat a wave spends itself long before it reaches dry land.
-    float shoal=smoothstep(.016,.004,slant);
+    // The banks of its creeks are steep, so the slope is that over forty metres.
+    vec2 landward=s.toward/max(1e-4,length(s.toward));
+    float shoal=smoothstep(.016,.004,(shoreDepth(p-40.*landward)-still)/40.);
     wave*=vec4(1.,1.,mix(1.,.25*smoothstep(.08,.6,still),shoal),1.-shoal);
     slope+=wave.y*s.toward;
   }
@@ -413,6 +415,8 @@ void main(){
   // backwash churns the water white for some metres around, in turns.
   float wall=smoothstep(.45,1.3,slant)*smoothstep(.12,.7,s.tall);
   if(wall>.01){
+    // The bank of a creek is steep too, but no wave gets there.
+    wall*=smoothstep(1.2,3.,shoreDepth(p-8.*s.toward/max(1e-4,length(s.toward))));
     float off_=max(0.,still)/slant,beat=t/surf.x+1.3*value(chart*.027)+.4*value(chart*.11);
     float struck=.5+.5*sin(6.2831853*beat),lace=.5*value(chart*.37+t*.06)+.3*value(chart*1.3-t*.09)+.2*value(chart*4.1);
     foam=max(foam,wall*exp(-off_/(1.2+(1.5+2.6*struck)*s.tall))*(.55+.6*struck)*(.35+1.3*lace));

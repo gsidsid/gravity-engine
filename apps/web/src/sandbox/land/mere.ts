@@ -91,7 +91,7 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
       vec4 s=pads(p/.013,.96,.12);
       film*=mix(1.,.35+.65*s.x*(.7+.6*s.y),1.-smoothstep(.004,.02,footing));
     }
-    vec3 weed=mix(vec3(.06,.095,.02),vec3(.13,.17,.045),sat(.5+.7*c.y+.6*d.x+.5*b.x));
+    vec3 weed=mix(vec3(.075,.095,.014),vec3(.16,.18,.032),sat(.5+.7*c.y+.6*d.x+.5*b.x));
     m.tone=mix(m.tone,weed*(1.+.5*d.y),film);
     m.lean*=1.-film;m.rough=mix(m.rough,.62,film);m.raft=film;
     // Lilies root in deeper water, in companies.

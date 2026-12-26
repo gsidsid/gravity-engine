@@ -56,7 +56,9 @@ The vertex attributes are `earth` and `state`. The surveys carry the same bytes 
 | Savanna | 9% | Warm, wet part of the year | Red soil | Tall grass, single trees, groves | Thunder |
 | Dry woodland | 1% | Warm, more water than savanna | Red soil | Open crowns over grass | Thunder |
 | Tropical forest | 4% | Warm, moisture above 0.72 | Deep red clay | Closed crowns, several layers | Heavy rain |
-| Swamp | <1% | Wet hollows and banks, above 286 K | Mud, standing water | Reeds, trees in groups | Rain, mist |
+| Swamp | <1% | Still water in low ground, above 286 K | Dark water, mud, tussocks | Cypress and mangrove in groves, reeds, duckweed, lilies, dead wood | Rain, mist |
+| Bog | <1% | The same, 279 to 286 K | Dark water, peat | Alder, reeds, sedge | Mist |
+| Lake | 1% | Still water deeper than 1.1 m | Open water | Reeds at the rim | As around it |
 | Semi-desert | <1% | Edge of the deserts | Gravel and sand | Shrubs far apart | Dust |
 | Stony desert | 17% | Dry | Gravel pavement, bare rock | Nearly none, a few in dry beds | Dust haze |
 | Sand sea | 10% | Dry provinces with sand | Dunes, ripples | None on dunes | Blown sand, dust haze |
@@ -65,6 +67,24 @@ The vertex attributes are `earth` and `state`. The surveys carry the same bytes 
 | Lava field | <1% | Around volcanoes | Black basalt, no soil | None until rain has made soil | As around it |
 | Alpine meadow, rock, scree | 7% | High or steep | Bare rock, fallen rock | Cushions and grass on ledges | Follows height |
 | Beach | 1% | Within 6 m of the sea | Sand | None below the storm line | As around it |
+
+## Still water
+
+Where more rain falls than the air takes back, water stands in low ground all year (`planet/marsh.rs`). The ground is level at the height of that water and `pool` says how deep it is, so a swamp needs no second surface: the ground shader draws the water, its mirror image and what floats on it (`land/mere.ts`). `pool()` in `land/reading.ts` is -0.5 on dry ground, 0 at the edge and up to 1.5. Plants, dead wood and mist read it.
+
+## Coasts
+
+What a coast becomes follows from how hard its rock is, how much swell reaches it and how steep the land is (`planet/landform/coast.rs`).
+
+| Coast | Where | Form |
+| --- | --- | --- |
+| Cliff | Hard rock in the open | A face of up to 42 m, a bench and fans of fallen rock at the foot, skerries before it |
+| Beach | Between the others | A gentle bend of sand, two ridges of dunes behind it where the land is not steep |
+| Tidal flat | Quiet water, or land that is almost level | Bars, creeks, and pools that the tide leaves |
+
+The land changes only by its height above the sea, so each form follows the shore by itself. Worlds older than the globe keep `shore.rs`.
+
+The colour of the sea follows the warmth of the coast (`inClimate` in `ocean/liquids.ts`): cold water is green and murky, warm water clear and blue.
 
 ## Check
 

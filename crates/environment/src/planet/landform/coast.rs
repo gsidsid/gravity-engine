@@ -45,7 +45,7 @@ impl Coast {
         let cliff = ramp(hard, 0.05, 0.22);
         let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
         // Where the land is almost level, waves are spent before they arrive.
-        let spent = 1. - ramp(slope, 0.004, 0.011);
+        let spent = 1. - ramp(slope, 0.012, 0.03);
         let quiet = ramp(calm, 0.06, 0.2).max(spent) * (1. - cliff) * (1. - ramp(slope, 0.08, 0.2));
         let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         let bay = ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff);
@@ -115,7 +115,7 @@ impl Shores {
                 slope: 1.,
                 sand: 0.,
                 loose: 0.,
-                ebb: 0.,
+                flat: 0.,
             };
         }
         let c = Coast::at(self, seed, field, slope);
@@ -134,12 +134,6 @@ impl Shores {
         } else {
             1.
         };
-        // The flat stays wet between two tides, and its hollows full.
-        let hollow = noise(seed ^ 0x2ee9_a70d, mul(field, 1. / 38.)).v - 0.5 * c.bar_m;
-        let ebb = c.quiet
-            * ramp(h, -0.6, 0.)
-            * (1. - ramp(h, 0.9, 1.5))
-            * (0.25 + 0.75 * ramp(hollow, -0.1, 0.4));
         Strand {
             height_m: self.level_m + h,
             // Rocks in the water are steep, whatever the bed was like.
@@ -149,8 +143,21 @@ impl Shores {
             loose: ramp(c.cliff_m, 4., 14.)
                 * bump((above - c.foot_m + 0.4) / 2.9)
                 * (0.35 + 0.65 * ramp(c.heap_m, 0.3, 2.5)),
-            ebb,
+            flat: c.quiet,
         }
+    }
+
+    /// Water that the tide leaves on level ground at `height_m`: 0 where it
+    /// leaves none, 1 where it stands ankle deep. The ground stays wet between
+    /// two tides, and its hollows full.
+    pub fn ebb(&self, seed: u32, field: V, height_m: f64) -> f64 {
+        let h = height_m - self.level_m;
+        if !(-0.6..1.5).contains(&h) {
+            return 0.;
+        }
+        let of = |salt: u32, metres: f64| noise(seed ^ salt, mul(field, 1. / metres)).v;
+        let hollow = of(0x2ee9_a70d, 38.) - 0.25 * of(0x0b8e_f217, 83.);
+        ramp(h, -0.6, 0.) * (1. - ramp(h, 0.9, 1.5)) * (0.25 + 0.75 * ramp(hollow, -0.1, 0.4))
     }
 }
 

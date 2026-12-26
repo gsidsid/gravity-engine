@@ -86,7 +86,8 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
     gAo=sat(illumination.g*(1.-.92*shade));
     if(mere.raft<.5){
-      lumenSurface(normalize(mat3(world)*gN),gTone,gRough,.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
+      // Between two leaves the water is as smooth as anywhere.
+      lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
       gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
       return;
     }

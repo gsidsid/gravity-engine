@@ -664,6 +664,12 @@ impl Planet {
             pan = dry * fade((gap - 0.1) / 1.2);
             slope *= 1. - pan;
         }
+        // Clay fills a dry coast to a level as well, and the tide wets its edge.
+        let level = pan.max(strand.map_or(0., |s| s.flat));
+        let ebb = match shape.shores {
+            Some(s) if d.globe.is_some() && level > 0. => level * s.ebb(d.seed, field, height),
+            _ => 0.,
+        };
         // Where more rain falls than the air takes back, water stands in the same
         // low ground all year.
         let mut pool = marsh::DRY_M;
@@ -726,7 +732,7 @@ impl Planet {
             lava: g.lava,
             pan,
             pool,
-            ebb: strand.map_or(0., |s| s.ebb),
+            ebb,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose.max(strand.map_or(0., |s| s.loose)) * (1. - ice)).max(till)

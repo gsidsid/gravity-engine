@@ -15,6 +15,7 @@ A material, a plant, a stone or a sound asks the ground what it is like at a pla
 | slope | 0 to 1 | `n.y` is 1 on level ground | `n` | `normal` |
 | `crest` | −1 to 1 | A gully bed, or a spur | none yet | `crest` |
 | `uplift`, `face`, `loose` | 0 to 1 | High in a range, a scarp face, ground under fallen rock | none yet | `shape` |
+| `pool` | −0.5 to 1.5 | Metres of still water, below 0 on dry ground | `pooled` | `pool()` |
 | height above the sea | metres | Exists only where `SHORE` is defined | `p.y-SHORE` | `h - data.sea` |
 | `iron` | 0 to 1 | Grey rock and soil to rust red | `soil.x` | `earth[4k]` |
 | `pale` | 0 to 1 | Dark basalt or peat to white salt, lime or quartz | `soil.y` | `earth[4k+1]` |
