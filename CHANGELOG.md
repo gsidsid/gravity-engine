@@ -4,6 +4,7 @@
 
 - **Weather and wings.** Worlds have rain, snow, thunder, dust storms and gales by biome, with gusts and wet ground. A world without air has none. Ships can have wings and control surfaces that lift, steer and stall. Their skin heats up, ices over, gets wet and dries. See [Planets](docs/planets.md) and [Surface flight](docs/surface.md).
 - **Saved states.** States saved by `gravity-aero` or `gravity-avionics` 0.1.0 are refused, because the format changed. Start the run again.
+- **Exact numbers from JSON.** Every package now reads a number back from JSON with the same bits it was written with. Before, some builds, such as `gravity-surface`, read some numbers one bit off, so the last digits of their reports can change.
 
 ## 0.1.0, first public version (25 December 2026)
 
