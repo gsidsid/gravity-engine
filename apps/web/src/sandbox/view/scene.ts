@@ -463,8 +463,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
       heightAt:around.heightAt,
-      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
-        sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)}),
+      groundAt:(e,s)=>{
+        const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
+          sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
+        // Bared ground has no more snow to give.
+        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen!.bared(e,s))}:ground
+      },
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample

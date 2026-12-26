@@ -8,7 +8,8 @@ import { createGrit } from './grit'
 import { water, type Ground } from './ground'
 import { liftNozzles, liftRadius } from './nozzles'
 import { expand, mainEngine } from './nozzle'
-import { createPuffs } from './puffs'
+import { Loose } from './loose'
+import { createPuffs, puffLimit } from './puffs'
 
 // Everything the ship stirs up. `feed` runs before the ship is drawn and tells
 // the shared airflow what blows. `draw` runs once the camera is set, moves the
@@ -70,6 +71,7 @@ function build(scene: Scene, ship: TransformNode) {
   let now: Surroundings | undefined, main: Jet | undefined
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
+  const loose = new Loose()
   const owed = { wash: 0, grains: 0, steam: 0, wake: 0, smoke: 0, chips: 0 }
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const between = (a: number, b: number) => a + (b - a) * rand()
@@ -103,6 +105,7 @@ function build(scene: Scene, ship: TransformNode) {
       unrest = 0.15 * Math.hypot(...mean)
       puffs.clear()
       grit.clear()
+      loose.clear()
       clock = s.time_s
     }
     // Contact stops the clock of the flight. What hangs in the air still settles.
@@ -115,7 +118,7 @@ function build(scene: Scene, ship: TransformNode) {
     const [ox, oy, oz] = s.origin_m
     // Follow the gas down to the surface, so a slope is met where it is.
     const jet = (from: Vector3, way: Vector3, thrust_n: number, speed_m_s: number, radius_m: number): Jet => {
-      let ground = -1e6
+      let ground = -1e6, normal: Triple | undefined
       if (s.near && way.y < -0.17) {
         ground = s.heightAt(ox, oz) - oy
         for (let i = 0; i < 2; i++) {
@@ -124,8 +127,15 @@ function build(scene: Scene, ship: TransformNode) {
           if (Number.isFinite(h)) ground = h
         }
         if (!Number.isFinite(ground)) ground = -1e6
+        else {
+          // The lie of the land over the width of the jet's foot.
+          const far = Math.max(0, (from.y - ground) / -way.y), x = ox + from.x + way.x * far, z = oz + from.z + way.z * far
+          const e = (s.heightAt(x + 5, z) - s.heightAt(x - 5, z)) / 10, q = (s.heightAt(x, z + 5) - s.heightAt(x, z - 5)) / 10
+          const long = Math.hypot(e, 1, q)
+          if (Number.isFinite(long)) normal = [-e / long, 1 / long, -q / long]
+        }
       }
-      return { at: [from.x, from.y, from.z], along: [way.x, way.y, way.z], thrust_n, speed_m_s, radius_m, ground_m: ground }
+      return { at: [from.x, from.y, from.z], along: [way.x, way.y, way.z], thrust_n, speed_m_s, radius_m, ground_m: ground, normal }
     }
     const jets: Jet[] = []
     main = s.throttle > 0.001 && s.thrust_n > 0 ? jet(exit, along, s.thrust_n, 4511, exits.radius) : undefined
@@ -258,32 +268,36 @@ function build(scene: Scene, ship: TransformNode) {
       // A moving jet meets fresh ground all the time, so it throws up more, and
       // leaves it behind sooner.
       const moving = Math.min(1, Math.hypot(s.velocity_m_s[0], s.velocity_m_s[2]) / 50)
-      for (let n = due('wash', (8 + 142 * vigour) * (1 + 0.8 * moving) * share); n > 0; n--) {
-        // Most is torn loose where the wash is fastest, a little further out.
-        const r = reach * (0.08 + 0.72 * rand() ** 1.3), a = wrap(rand())
+      // Leave room in the air for what comes next.
+      const room = Math.min(1, 3 * (1 - puffs.live.length / puffLimit))
+      for (let n = due('wash', (8 + 122 * vigour) * (1 + 0.8 * moving) * share * room); n > 0; n--) {
+        // Most is torn loose close to the foot of the jet, where the wash is
+        // fastest, as long as something lies there.
+        const r = Math.min(0.2 * h, 0.3 * reach) + 0.75 * reach * rand() ** 1.7, a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z)
-        if (rand() > g.dust) continue
+        if (rand() > g.dust * (1 - loose.gone(ox + x, oz + z))) continue
         const y = s.heightAt(ox + x, oz + z)
         if (!Number.isFinite(y)) continue
-        const [u, , w] = air.at([x, y - oy + 0.5, z])
-        // A wide thin veil joins the denser billows into one cloud.
-        const veil = rand() < 0.35
-        const size = (veil ? between(6, 10) : 1.6 + 5.4 * rand() ** 1.6) * (0.7 + 0.5 * vigour)
+        const [u, v, w, rule] = air.at([x, y - oy + 0.3, z])
+        if (rule < 0.2) continue
+        loose.take(ox + x, oz + z, g.stock ?? Infinity)
+        // It leaves the ground as a thin fast sheet and widens on its way out.
+        const size = between(0.7, 1.7), full = between(3.5, 7.5) * (0.7 + 0.5 * vigour)
         puffs.add({
-          x: ox + x, y: y + size * 0.3, z: oz + z,
-          vx: u * 0.55, vy: between(0.2, 1.8), vz: w * 0.55,
-          age: 0, life: between(5, 9.5) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.8, 1.7),
-          most: veil ? 0.25 : 0.5,
-          matter: (veil ? between(0.15, 0.35) : between(0.25, 0.95)) * size * size * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
-          tone: shaded(g.tone), lift: between(0, 1.6), seed: rand(), floor: y,
+          x: ox + x, y: y + size * 0.25, z: oz + z,
+          vx: u * 0.7, vy: v * 0.1, vz: w * 0.7, climb: 0, dawn: 0.35,
+          age: 0, life: between(8, 17) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.5, 1.5),
+          most: 0.42,
+          matter: between(0.25, 0.9) * full * full * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
+          tone: shaded(g.tone), lift: between(0, 1.2), seed: rand(), floor: y,
         })
       }
       for (let n = due('grains', 190 * vigour * share); n > 0; n--) {
         const r = reach * (0.05 + 0.5 * rand()), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z), y = s.heightAt(ox + x, oz + z)
-        if (rand() > g.dust || !Number.isFinite(y)) continue
+        if (rand() > g.dust * (1 - loose.gone(ox + x, oz + z)) || !Number.isFinite(y)) continue
         const [u, , w] = air.at([x, y - oy + 0.3, z]), k = between(0.25, 0.8)
         grit.add({
           x: ox + x, y: y + 0.05, z: oz + z,
@@ -303,7 +317,7 @@ function build(scene: Scene, ship: TransformNode) {
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13) * Math.min(1, 0.25 + cold), most: 0.4,
+          age: 0, life: between(2.6, 5), size: between(1, 1.8), spread: between(1.4, 2.4), dawn: 0.6, matter: between(6, 13) * Math.min(1, 0.25 + cold), most: 0.4,
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }
@@ -389,7 +403,7 @@ function build(scene: Scene, ship: TransformNode) {
         if (!s.ended) dragged(s)
       }
       if (s.failed && !s.ended) shed(s)
-      puffs.step(dt, air, s.gravity_m_s2)
+      puffs.step(dt, air, s.gravity_m_s2, s.near ? s.heightAt : undefined)
       grit.step(dt, air, s.gravity_m_s2)
     }
     if (!shown) {

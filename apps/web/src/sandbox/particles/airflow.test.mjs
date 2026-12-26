@@ -114,3 +114,13 @@ test('in vacuum the air stays at rest, and exhaust presses on the ground below',
   assert.ok(sum / 45000 > 0.85 && sum / 45000 < 1, String(sum))
   assert.equal(air.presses({ ...jet, at: [0, 5000, 0] }, 4), undefined)
 })
+test('on a slope the wash runs along the ground, most of it downhill', () => {
+  // The ground falls by 0.5 m for each metre east.
+  const long = Math.hypot(0.5, 1), normal = [0.5 / long, 1 / long, 0], air = new Airflow()
+  air.update({ ...calm, jets: [{ ...burn, normal }] })
+  const ground = (x) => [x, -0.5 * x + 0.3, 0]
+  const down = air.at(ground(24)), up = air.at(ground(-24))
+  for (const v of [down, up]) assert.ok(Math.abs(v[0] * normal[0] + v[1] * normal[1]) < 0.02 * Math.hypot(...v.slice(0, 3)), `parallel: ${v}`)
+  assert.ok(down[0] > 0 && down[1] < 0 && up[0] < 0 && up[1] > 0)
+  assert.ok(down[0] > -1.5 * up[0], `${down[0]} against ${up[0]}`)
+})

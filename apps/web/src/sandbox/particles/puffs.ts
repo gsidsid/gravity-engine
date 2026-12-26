@@ -30,11 +30,19 @@ export type Puff = {
   /** Upward pull of warm gas, m/s2 while young. */
   lift: number
   seed: number
+  /** Height of the ground below it, and how fast that rises along its way. */
   floor: number
+  climb?: number
+  /** Seconds it takes to show. */
+  dawn?: number
 }
 /** The burning exhaust: its light, and the line it burns along. */
 export type Flame = { at: Vector3; light: Vector3; from: Vector3; along: Vector3; length: number }
 export const puffLimit = 900
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
 const stride = 16
 
 const vertexSource = String.raw`
@@ -189,9 +197,10 @@ export function createPuffs(scene: Scene) {
   const layers = [back, front]
   const live: Puff[] = []
   const sky = new Vector3(), tint = new Vector3()
-  let turn = 0
+  let turn = 0, crowd = 1
 
-  function step(dt: number, air: Airflow, gravity = 9.81) {
+  /** `heightAt` is the drawn ground on the site chart, where there is one near. */
+  function step(dt: number, air: Airflow, gravity = 9.81, heightAt?: (east: number, south: number) => number) {
     const [ox, oy, oz] = air.origin
     turn++
     for (let i = live.length - 1; i >= 0; i--) {
@@ -214,18 +223,35 @@ export function createPuffs(scene: Scene) {
       }
       // The field changes slowly along a parcel's way, so ask it in turns.
       if ((i + turn) % 3 === 0) {
-        const [x, y, z] = air.at([p.x - ox, p.y - oy, p.z - oz])
+        if (heightAt) {
+          // Look a little ahead, so that a body rides over the ground and not into it.
+          const floor = heightAt(p.x, p.z), ahead = heightAt(p.x + p.vx * 0.2, p.z + p.vz * 0.2)
+          if (Number.isFinite(floor)) p.floor = floor
+          p.climb = Number.isFinite(ahead) ? Math.max(-60, Math.min(60, (ahead - p.floor) * 5)) : 0
+        }
+        const above = Math.max(0, p.y - p.floor)
+        const [x, y, z, rule] = air.at([p.x - ox, p.y - oy, p.z - oz])
         const k = 1 - Math.exp(-dt * 3 * (p.age < 1 ? 3.2 : 1.6))
+        // Wind is slower near the ground, so what has risen runs ahead and a
+        // cloud is drawn out as it drifts.
+        const drag = 1 - 0.5 * (1 - rule) * Math.exp(-above / 6)
+        p.vx += (x * drag - p.vx) * k
+        p.vz += (z * drag - p.vz) * k
+        // Fast wash clings to the ground. Where it slows it curls up, and what
+        // is left without a push slowly settles.
         const speed = Math.hypot(x, z)
-        p.vx += (x - p.vx) * k
-        p.vz += (z - p.vz) * k
-        // Wash along the ground curls upward where it slows down.
-        p.vy += (y + Math.min(6.5, 0.2 * speed) * (0.25 + 1.5 * p.seed * p.seed) + p.lift * Math.exp(-p.age * 0.45) - p.vy) * k
+        const curl = 6.5 * smooth(26, 10, speed) * smooth(2, 7, speed) * rule * 1.6 * (0.2 + p.seed * p.seed)
+        const free = 1 - Math.min(1, rule * 1.4) * Math.exp(-above / (2 + p.size))
+        const sinks = 0.5 * (1 - rule) * smooth(0.3, 0.8, p.age / p.life)
+        p.vy += (y * free + curl + p.lift * Math.exp(-p.age * 0.45) * (1 - smooth(8, 24, speed)) - sinks - p.vy) * k
       }
+      // Near the ground the air follows its shape.
+      const rise = (p.climb ?? 0) * Math.exp(-Math.max(0, p.y - p.floor) / (4 + 1.5 * p.size))
+      p.floor += (p.climb ?? 0) * dt
       p.x += p.vx * dt
-      p.y = Math.max(p.floor + p.size * 0.22, p.y + p.vy * dt)
+      p.y = Math.max(p.floor + p.size * 0.22, p.y + (p.vy + rise) * dt)
       p.z += p.vz * dt
-      p.size += dt * (p.spread + 0.07 * Math.hypot(p.vx, p.vy, p.vz)) * Math.max(0.25, 1 - p.size / 34)
+      p.size += dt * (p.spread + 0.05 * Math.hypot(p.vx, p.vy, p.vz)) * Math.max(0.25, 1 - p.size / 34)
     }
   }
 
@@ -278,24 +304,28 @@ export function createPuffs(scene: Scene) {
       const v = (Math.abs(x * m[1] + y * m[5] + z * m[9] + m[13]) - p.size * 1.1) * lens[5]
       if (u > deep || v > deep) continue
       const t = p.age / p.life
-      const show = Math.min(1, p.age * 1.1 + 0.02) * (1 - t) * (1 - t * t)
+      const show = smooth(-0.1, 1, p.age / (p.dawn ?? 0.9)) * (1 - t) * (1 - t * t)
       const thick = Math.min(2, (p.matter / (p.size * p.size)) * show)
       if (thick < 0.006) continue
       screens += Math.min(1, (lens[0] * lens[5] * p.size * p.size) / (deep * deep)) * (deep < p.size ? 0.3 : 1)
       order.push({ p, deep, thick })
     }
     // Never paint the picture more often than this. The rest get thicker.
-    const share = Math.min(1, 11 / Math.max(0.001, screens))
+    // It changes slowly and each body fades by itself, so that none blinks.
+    const room = Math.min(1, 11 / Math.max(0.001, screens))
+    crowd = Math.abs(room - crowd) > 0.5 ? room : crowd + (room - crowd) * 0.06
+    const share = crowd
     const eye = camera.globalPosition
     back.n = front.n = 0
     order.sort((a, b) => b.deep - a.deep)
     for (const { p, thick } of order) {
-      if (share < 1 && (p.seed * 97.31) % 1 > share) continue
+      const kept = share < 1 ? smooth(0, 0.25, share * 1.25 - ((p.seed * 97.31) % 1)) : 1
+      if (kept < 0.01) continue
       const x = p.x - ox, y = p.y - oy, z = p.z - oz
       const ahead = flame ? before(x, y, z, p.size, eye, flame) : 0
       const seen = flame ? thick * (1 - 0.8 * ahead * covers(x, y, z, p.size, eye, flame.at)) : thick
       // A cloud is dense because many bodies overlap, not because one is solid.
-      const most = p.most ?? 2, depth = most * (1 - Math.exp(-seen / share / most))
+      const most = p.most ?? 2, depth = kept * most * (1 - Math.exp(-seen / share / most))
       for (const l of layers) {
         const part = l === front ? ahead : 1 - ahead
         if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, depth, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)

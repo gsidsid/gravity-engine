@@ -13,6 +13,9 @@ export type Ground = {
   hangs: number
   grain_m: number
   wet: boolean
+  /** Bodies of dust that a square metre holds before it is swept clean. Endless
+   * when left out: snow and water keep their own account. */
+  stock?: number
 }
 
 const snow: Ground = { dust: 1, lifts_m_s: 7, tone: [0.84, 0.88, 0.93], thick: 0.75, hangs: 0.85, grain_m: 0.007, wet: false }
@@ -59,8 +62,9 @@ export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 
   if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
   const bed = deep > 0.02 ? snow : soil ? bare(soil) : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
+  const stock = bed === snow ? undefined : deck ? 0.09 : 0.5 + 1.5 * bed.dust
   // Rain binds dust. Snow stays loose.
   const bound = bed === snow ? 1 : 1 - 0.85 * wet
-  if (clean === 1 && bound === 1) return bed
-  return { ...bed, dust: bed.dust * clean * bound, thick: bed.thick * (deck ? 0.75 : 1), wet: bed.wet || wet > 0.5 }
+  if (stock === undefined && clean === 1 && bound === 1) return bed
+  return { ...bed, stock, dust: bed.dust * clean * bound, thick: bed.thick * (deck ? 0.75 : 1), wet: bed.wet || wet > 0.5 }
 }

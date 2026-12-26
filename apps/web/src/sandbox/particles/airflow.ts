@@ -20,6 +20,8 @@ export type Jet = {
   radius_m: number
   /** Height of the solid or water surface below it. */
   ground_m: number
+  /** Upward normal of the ground there. Level when left out. */
+  normal?: Triple
 }
 /** A craft that drags air along and presses it down to stay up. */
 export type Mover = {
@@ -58,7 +60,7 @@ type Bindable = {
 export const airflowGLSL = String.raw`
 uniform vec4 airWind;      // mean wind, seconds
 uniform vec4 airPlace;     // scene origin in the drifting air, gust strength
-uniform vec4 airJets[${jetLimit * 3}];   // exit, root of kinematic thrust | direction, exit speed | ground, distance to it, exit radius, spare
+uniform vec4 airJets[${jetLimit * 3}];   // exit, root of kinematic thrust | direction, exit speed | slope east, distance to the ground, exit radius, slope south
 uniform vec4 airWake[${wakeLimit}];    // centre, radius
 uniform vec4 airWakeFlow[${wakeLimit}]; // velocity in the core, distance to the next one
 vec3 airGust(vec3 p){
@@ -68,6 +70,8 @@ vec3 airGust(vec3 p){
   vec3 b=sin(q.yzx*vec3(3.1,2.7,3.7)+a*1.3+vec3(1.3,0.,2.6));
   return (a*.8+b*.45)*vec3(1.,.45,1.);
 }
+// Upward normal of the ground that a jet strikes.
+vec3 airLie(vec4 g){return vec3(g.x,sqrt(max(.01,1.-g.x*g.x-g.w*g.w)),g.w);}
 // Where a jet meets the ground: distance along its axis, or a far miss.
 vec4 airJet(int i,vec3 p){
   vec4 e=airJets[i*3],d=airJets[i*3+1],g=airJets[i*3+2];
@@ -85,14 +89,17 @@ vec4 airJet(int i,vec3 p){
   }
   vec3 v=d.xyz*u;
   if(h<1e5){
-    // Radial wall jet after it strikes (Poreh, Tsuei and Cermak 1967).
-    vec3 s=p-(e.xyz+d.xyz*h);
-    float r=max(length(s.xz),.001),k=max(r/h,.3),z=max(0.,p.y-g.x);
+    // Radial wall jet after it strikes (Poreh, Tsuei and Cermak 1967). It runs
+    // along the ground, so on a slope most of it goes downhill.
+    vec3 n=airLie(g),s=p-(e.xyz+d.xyz*h);
+    float over=dot(s,n),z=max(0.,over);
+    s-=n*over;
+    float r=max(length(s),.001),k=max(r/h,.3);
     float peak=1.32*e.w/h*pow(k,-1.1)*smoothstep(0.,.3,r/h);
     float thick=.098*h*pow(k,.9);
-    vec2 out2=s.xz/r;
-    peak*=max(.15,1.+1.3*dot(out2,d.xz));
-    v.xz+=out2*min(d.w,peak)*exp(-.693*z*z/(thick*thick));
+    s/=r;
+    peak*=max(.15,1.+1.3*dot(s,d.xyz));
+    v+=s*min(d.w,peak)*exp(-.693*z*z/(thick*thick));
   }
   return vec4(v,length(v));
 }
@@ -134,12 +141,14 @@ vec3 airAside(vec3 p){
     float r=max(length(s),.001);
     p+=s/r*(sqrt(r*r+R*R)-r);
     if(g.y<1e5){
-      vec3 c=p-(e.xyz+d.xyz*g.y);
-      float rr=max(length(c.xz),.001);
+      vec3 n=airLie(g),c=p-(e.xyz+d.xyz*g.y);
+      float over=dot(c,n);
+      c-=n*over;
+      float rr=max(length(c),.001);
       float W=g.y*pow(max(0.,1.32*e.w/(12.*g.y)),.909);
-      float z=max(0.,p.y-g.x),t=.25*g.y*pow(max(rr/g.y,.3),.9);
+      float z=max(0.,over),t=.25*g.y*pow(max(rr/g.y,.3),.9);
       W*=exp(-z*z/(t*t));
-      p.xz+=c.xz/rr*(sqrt(rr*rr+W*W)-rr);
+      p+=c/rr*(sqrt(rr*rr+W*W)-rr);
     }
   }
   return p;
@@ -213,7 +222,7 @@ export class Airflow {
         i * 12, 12,
         ...j.at, Math.sqrt(j.thrust_n / s.density_kg_m3),
         ...j.along, j.speed_m_s,
-        j.ground_m, hit, j.radius_m, 0,
+        j.normal?.[0] ?? 0, hit, j.radius_m, j.normal?.[2] ?? 0,
       )
     })
     this.trail(s)
@@ -360,17 +369,22 @@ export class Airflow {
         const xi = (max(0, x * x + y * y + z * z - run * run) / (wide * wide)) * 0.4142
         u = (min(top, (7.41 * force) / max(run, 0.01)) / ((1 + xi) * (1 + xi))) * (1 - smooth(0.72 * h, 1.02 * h, run))
       }
-      let jx = dx * u, jz = dz * u
-      const jy = dy * u
+      let jx = dx * u, jy = dy * u, jz = dz * u
       if (h < 1e5) {
-        const sx = x - dx * h, sz = z - dz * h
-        const r = max(sqrt(sx * sx + sz * sz), 0.001), k = max(r / h, 0.3), up = max(0, py - jets[i + 8])
+        const nx = jets[i + 8], nz = jets[i + 11], ny = sqrt(max(0.01, 1 - nx * nx - nz * nz))
+        let sx = x - dx * h, sy = y - dy * h, sz = z - dz * h
+        const over = sx * nx + sy * ny + sz * nz
+        sx -= nx * over
+        sy -= ny * over
+        sz -= nz * over
+        const r = max(sqrt(sx * sx + sy * sy + sz * sz), 0.001), k = max(r / h, 0.3), up = max(0, over)
         const thick = 0.098 * h * k ** 0.9
         const e = (0.693 * up * up) / (thick * thick)
         if (e < 12) {
-          const peak = ((1.32 * force) / h) * k ** -1.1 * smooth(0, 0.3, r / h) * max(0.15, 1 + (1.3 * (sx * dx + sz * dz)) / r)
+          const peak = ((1.32 * force) / h) * k ** -1.1 * smooth(0, 0.3, r / h) * max(0.15, 1 + (1.3 * (sx * dx + sy * dy + sz * dz)) / r)
           const f = (min(top, peak) * exp(-e)) / r
           jx += sx * f
+          jy += sy * f
           jz += sz * f
         }
       }
