@@ -13,6 +13,8 @@ const BATTER: f64 = 0.75;
 /// No road moves ground further than this from its deck.
 const REACH_M: f64 = 64.;
 const CELL_M: f64 = 128.;
+/// Half the width of the widest road that a definition may have.
+const WIDEST_M: f64 = 100.;
 /// Out to here traffic keeps to the height of its own road. Further out the
 /// heights of two roads that meet flow into each other over a growing width.
 const LANE_M: f64 = 6.;
@@ -60,6 +62,13 @@ impl Roadway {
         if network.id == 0 || network.roads.len() > 1 << 15 {
             return Err("invalid road network".into());
         }
+        // Beside a road, any other up to twice as far away counts in `build`.
+        let broad = network
+            .roads
+            .iter()
+            .flat_map(|r| r.half_m)
+            .fold(0., f64::max)
+            .min(WIDEST_M);
         let mut cells = HashMap::<_, Vec<u32>>::new();
         for (k, r) in network.roads.iter().enumerate() {
             let ends = [r.from, r.to];
@@ -67,12 +76,12 @@ impl Roadway {
                 !(-edge..=edge).contains(&p[0])
                     || !(-edge..=edge).contains(&p[1])
                     || !(0. ..=relief_m).contains(&p[2])
-            }) || !r.half_m.iter().all(|h| (1. ..=100.).contains(h))
+            }) || !r.half_m.iter().all(|h| (1. ..=WIDEST_M).contains(h))
                 || (r.to[0] - r.from[0]).hypot(r.to[1] - r.from[1]) > 2000.
             {
                 return Err("invalid road".into());
             }
-            let wide = r.half_m[0].max(r.half_m[1]) + REACH_M;
+            let wide = 2. * (broad + REACH_M);
             let span = |a: usize| {
                 let low = ((r.from[a].min(r.to[a]) - wide) / CELL_M).floor() as i32;
                 let high = ((r.from[a].max(r.to[a]) + wide) / CELL_M).floor() as i32;

@@ -6,6 +6,7 @@ import { serviceLanes } from '../src/sandbox/districts/serviceRoad.ts'
 import { portSite } from '../src/sandbox/land/field.ts'
 import { decodeSite, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { seating, unpack } from '../src/sandbox/simulation/survey.ts'
+import { finish } from '../src/sandbox/view/slices.ts'
 import { contact, finest, solve, state, stream } from './landing.mjs'
 
 const key = JSON.stringify(world)
@@ -73,7 +74,7 @@ for (const [k, { a, b, deck }] of sections.entries()) {
     })
   }
 }
-const lanes = serviceLanes(data)
+const lanes = finish(serviceLanes(data))
 const trucks = lanes.flatMap(({ stations }) =>
   stations
     .filter((_, k) => k % 5 === 0)
