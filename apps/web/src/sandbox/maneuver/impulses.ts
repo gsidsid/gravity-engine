@@ -3,7 +3,7 @@ import { add, body, dot, mag, scale, unit } from '../simulation/frames.ts'
 import type { relativeFrame } from '../simulation/neighborhood.ts'
 import { mainExhaust, liftExhaust } from '../avionics/propellant.ts'
 import { equipment } from '../avionics/vehicle.ts'
-import { PODS, type Tick } from '../simulation/schema.ts'
+import { dryOf, type Tick } from '../simulation/schema.ts'
 import type { Firing } from './path.ts'
 
 // The axial engine and belly jets share a tank but have different exhaust
@@ -23,7 +23,7 @@ export function propulsion(before: Tick, after: Tick, frame: ReturnType<typeof r
     return { delta: scale(forward, main), peak: force, lift: false }
   const used = before.craft.state.fuel_kg - after.craft.state.fuel_kg
   const mass =
-    PODS[before.setup.pod].dry + before.craft.state.fuel_kg + (before.air?.thermal.coating_kg ?? 0)
+    dryOf(before.setup, before.hardware) + before.craft.state.fuel_kg + (before.air?.thermal.coating_kg ?? 0)
   const lift = liftExhaust(before.setup) * Math.max(0, -Math.log1p(-used / mass) - main / mainExhaust(before.setup))
   const [x, y, z] = scale(
     after.actuators.trim,

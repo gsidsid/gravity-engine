@@ -45,7 +45,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
   low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
-  low.a*=smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
+  low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
   float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
   float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
