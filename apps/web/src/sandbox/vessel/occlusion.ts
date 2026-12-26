@@ -1,5 +1,8 @@
 import { finish } from '../view/slices.ts'
 
+/** Lists here, typed arrays on another thread. */
+type Numbers = { readonly length: number; [i: number]: number }
+
 // Project a few evenly spaced sky directions onto small software depth
 // buffers once at assembly time. Visibility rides in the existing colour
 // channel, so joints and recesses keep their depth when the vessel rotates.
@@ -9,10 +12,10 @@ export function bakeVisibility(...input: Parameters<typeof bakeSlices>) {
 }
 /** The same work, with a pause after each direction. */
 export function* bakeSlices(
-  pos: number[],
-  tri: number[],
-  norm: number[],
-  rgba: number[],
+  pos: Numbers,
+  tri: Numbers,
+  norm: Numbers,
+  rgba: Numbers,
   span = 30,
   encoding?: 'linear' | 'srgb',
 ) {
