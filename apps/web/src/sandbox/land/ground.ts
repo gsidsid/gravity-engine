@@ -277,7 +277,7 @@ void main(){
   float bare=smoothstep(.09,.2,grade+.05*(mid.w-.5));
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
-    face=rockAt(p,n,dx,dy,range,broad,mid);
+    face=rockAt(p,n,dx,dy,range,broad,.42*strata);
     face.lean*=bare;face.high*=bare;face.tone*=bare;
   }
   grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;

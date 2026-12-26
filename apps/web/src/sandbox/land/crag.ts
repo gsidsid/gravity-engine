@@ -15,66 +15,74 @@ const float bedded=.4;
 const float bedded=.55;
 #endif
 // lean: the way the surface tips, along the ground and up. high: how far it
-// stands out. tone: a shade for every block. edge: how far a ledge juts out.
+// stands out. tone: a shade for every block. hard: resistance of the bed.
 struct Rock{vec3 lean;float high;float tone;float hard;};
 
 vec4 outcropAt(vec2 uv,vec2 dx,vec2 dy){return textureGrad(crags,vec3(uv,0.),dx,dy);}
-// The finest size would show its repeat. Copies shifted by a slow noise meet
-// along the edges of the blocks.
-vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
-  k*=7.;
-  float i=floor(k),f=k-i;
-  vec4 a=outcropAt(uv+sin(vec2(3.,7.)*i),dx,dy),b=outcropAt(uv+sin(vec2(3.,7.)*(i+1.)),dx,dy);
-  return mix(a,b,smoothstep(.38,.62,f-.3*(a.z-b.z)));
+// Copies shifted by a slow noise meet along the edges of the blocks.
+// Stagger the blend by a third of a cycle per octave. Only one of the
+// three sizes needs a second sample. The others have finished or not begun.
+vec4 rockJoint(vec4 a,vec4 b,float t){
+  return mix(a,b,smoothstep(.18,.82,t-.17*(a.z-b.z)));
+}
+void face(vec2 f,vec2 fx,vec2 fy,vec3 scale,float size,vec2 a,vec2 b,float band,float t,
+          out vec4 low,out vec4 mid,out vec4 high){
+  high=outcropAt(f*scale.x+size*.37+a,fx*scale.x,fy*scale.x);
+  mid=outcropAt(f*scale.y+(size+1.)*.37+(band<.5?b:a),fx*scale.y,fy*scale.y);
+  low=outcropAt(f*scale.z+(size+2.)*.37+(band<1.5?b:a),fx*scale.z,fy*scale.z);
+  float s=band<.5?scale.x:band<1.5?scale.y:scale.z;
+  vec4 other=outcropAt(f*s+(size+band)*.37+b,fx*s,fy*s);
+  if(band<.5)high=rockJoint(high,other,t);
+  else if(band<1.5)mid=rockJoint(mid,other,t);
+  else low=rockJoint(low,other,t);
 }
 
-// The side of a rock face. f runs along it and up, b counts the beds.
-void face(vec2 f,vec2 fx,vec2 fy,float size,float part,float k,out vec4 low,out vec4 mid,out vec4 high){
-  float s=pow(5.,-size);
-  high=outcropVaried(f*s+size*.37,fx*s,fy*s,k);
-  s*=.2;
-  mid=outcropAt(f*s+(size+1.)*.37,fx*s,fy*s);
-  s*=.2;
-  low=outcropAt(f*s+(size+2.)*.37,fx*s,fy*s);
-}
-
-Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
+Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
   // The finest tile covers about 360 pixels.
   float level=clamp(log(max(range,1.)*.33)*.62133,0.,4.2);
-  float size=floor(level),part=level-size;
-  vec3 share=vec3(part,1.,1.-part);
-  float k=broad.w+.6*patchy.w;
+  float size=floor(level),part=smoothstep(0.,1.,level-size);
+  vec3 scale=pow(vec3(.2),size+vec3(0.,1.,2.));
+  // An octave keeps its own scale, offset and copy as the camera moves
+  // it from low to mid to high. Count the three blends from low to high.
+  float phase=21.*(broad.w+.6*(.5+folds.y))+1.;
+  float tick=floor(phase)+size,cycle=floor((tick+.5)/3.);
+  float band=2.-(tick-3.*cycle),t=fract(phase);
+  vec2 first=sin(vec2(3.,7.)*cycle),next=sin(vec2(3.,7.)*(cycle+1.));
 
   // Each face is seen from the side it looks to.
   vec2 turn=n.xz*n.xz;
-  float east=smoothstep(.36,.64,turn.x/max(1e-6,turn.x+turn.y)+.25*(patchy.z-.5));
+  float east=smoothstep(.377,.623,turn.x/max(1e-6,turn.x+turn.y)+.25*folds.x);
   vec4 al=vec4(.5),am=al,ah=al,bl=al,bm=al,bh=al;
-  if(east>.01)face(p.zy,px.zy,py.zy,size,part,k,al,am,ah);
-  if(east<.99)face(p.xy+vec2(371.,0.),px.xy,py.xy,size,part,k,bl,bm,bh);
-  vec2 u=((al.xy-.5)*share.x+(am.xy-.5)*share.y+(ah.xy-.5)*share.z)*2.*east;
-  vec2 w=((bl.xy-.5)*share.x+(bm.xy-.5)*share.y+(bh.xy-.5)*share.z)*2.*(1.-east);
+  if(east>0.)face(p.zy,px.zy,py.zy,scale,size,first,next,band,t,al,am,ah);
+  if(east<1.)face(p.xy+vec2(371.,0.),px.xy,py.xy,scale,size,first,next,band,t,bl,bm,bh);
+  vec2 u=(am.xy+mix(ah.xy,al.xy,part)-1.)*2.*east;
+  vec2 w=(bm.xy+mix(bh.xy,bl.xy,part)-1.)*2.*(1.-east);
   vec4 low=mix(bl,al,east),mid=mix(bm,am,east),high=mix(bh,ah,east);
 
+  // Blend two complete pairs. At the handoff the next pair is identical,
+  // including the finer layer's reduced contrast and the bed underneath it.
+  vec2 coarse=mix(mid.zw,low.zw,part)-.5,fine=mix(high.zw,mid.zw,part)-.5;
   Rock o;
   o.lean=vec3(w.x,u.y+w.y,u.x);
-  o.high=dot(vec3(low.z,mid.z,high.z)-.5,share*vec3(.8,.8,.7));
-  o.tone=dot(vec3(low.w,mid.w,high.w)-.5,share*vec3(.6,.6,.5));
+  o.high=.8*coarse.x+.7*fine.x;
+  o.tone=.6*coarse.y+.5*fine.y;
 
   // Beds run through the whole mountain, tilted and gently folded. Joints
   // shift them, and here and there the rock has none.
   vec3 tilt=vec3(.11,1.,-.07);
   float bed=dot(p,tilt)+45.*(broad.w-.5);
   float dx=dot(px,tilt),dy=dot(py,tilt);
-  float s=.5*pow(5.,-size);
-  vec4 c=textureGrad(crags,vec3(bed*s+.03*high.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
-  vec4 b=textureGrad(crags,vec3(bed*s+.03*mid.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
-  vec4 a=textureGrad(crags,vec3(bed*s+.03*low.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));
-  float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*(patchy.w-.5)));
+  vec3 s=.5*scale;
+  vec4 c=textureGrad(crags,vec3(bed*s.x+.03*high.z,.5,1.),vec2(dx*s.x,0.),vec2(dy*s.x,0.));
+  vec4 b=textureGrad(crags,vec3(bed*s.y+.03*mid.z,.5,1.),vec2(dx*s.y,0.),vec2(dy*s.y,0.));
+  vec4 a=textureGrad(crags,vec3(bed*s.z+.03*low.z,.5,1.),vec2(dx*s.z,0.),vec2(dy*s.z,0.));
+  float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*folds.y));
   // The finest beds are faint, or a slab would look like planed wood.
-  o.lean.y+=dot(vec3(a.x,b.x,c.x)*2.-1.,share*vec3(1.,1.,.45))*.8*layered;
-  o.tone+=dot(vec3(a.z,b.z,c.z)-.5,share*vec3(.3,.3,.1))*layered;
-  o.high+=dot(vec3(a.y,b.y,c.y)-.3,share*vec3(.3,.3,.25))*layered;
-  o.hard=mix(.5,b.w,layered);
+  vec4 thick=mix(b,a,part),thin=mix(c,b,part);
+  o.lean.y+=((thick.x*2.-1.)+.45*(thin.x*2.-1.))*.8*layered;
+  o.tone+=(.3*(thick.z-.5)+.1*(thin.z-.5))*layered;
+  o.high+=(.3*(thick.y-.3)+.25*(thin.y-.3))*layered;
+  o.hard=mix(.5,thick.w,layered);
   return o;
 }
 `
