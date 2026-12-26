@@ -71,6 +71,7 @@ test('no ground stands through the platform of a parcel and none sinks away from
 function survey(keep) {
   const height = worst(),
     grade = worst()
+  let steep = 0
   for (const { world, road } of ports)
     for (const [i, p] of road.entries()) {
       if (p.water || p.obstruction || !keep(p)) continue
@@ -78,24 +79,29 @@ function survey(keep) {
       height.add(Math.abs(p.planned - p.height), at)
       const last = road[i - 1]
       if (last?.k !== p.k || last.water || last.obstruction || p.run < 7) continue
-      grade.add(Math.abs(p.height - last.height) / p.run, at)
+      const climb = Math.abs(p.height - last.height) / p.run
+      grade.add(climb, at)
+      if (climb > 0.2) steep++
     }
-  return { height, grade }
+  return { height, grade, steep }
 }
 /** Where the renderer keeps a finer grid of the ground. Roads must not depend
  * on it. */
 const near = ({ x, z }) => Math.max(Math.abs(x), Math.abs(z)) < seated - 20
-for (const [where, keep, count] of [
-  ['near the port', near, 5000],
-  ['far from the port', (p) => !near(p), 5000],
+for (const [where, keep, count, grades] of [
+  ['near the port', near, 5000, 0.2],
+  // Two parcels can be too close together for the height between them. The road
+  // from one to the other is then as steep as it must be, and trucks avoid it.
+  ['far from the port', (p) => !near(p), 5000, 0.28],
 ])
   test(`roads ${where} lie on the ground that was built for them`, (t) => {
-    const { height, grade } = survey(keep)
+    const { height, grade, steep } = survey(keep)
     t.diagnostic(`deck off the ground: ${height}`)
-    t.diagnostic(`steepest 14 m: ${grade}`)
+    t.diagnostic(`steepest 14 m: ${grade}, ${steep} steeper than 0.2`)
     assert.ok(height.count > count && height.value < 0.7, `${height}`)
     // Built to 0.13. Where a road meets level ground its last metres differ.
-    assert.ok(grade.value < 0.2, `${grade}`)
+    assert.ok(grade.value < grades, `${grade}`)
+    assert.ok(steep < 0.0005 * grade.count, `${steep} of ${grade.count} are steeper than 0.2`)
   })
 test('no road runs under water', (t) => {
   const wet = ports.flatMap(({ world, road }) => {

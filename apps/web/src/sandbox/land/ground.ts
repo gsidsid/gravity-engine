@@ -3,6 +3,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
@@ -52,6 +53,12 @@ uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
+#endif
+#ifdef YARD_EDGE
+` +
+  siteNoise +
+  yardOutline +
+  `
 #endif
 vec4 layer(vec2 uv,vec2 dx,vec2 dy){return textureGrad(skin,uv,dx,dy);}
 // The same layer without its repeat. Slow noise k picks between shifted
@@ -295,6 +302,19 @@ void main(){
   vec3 soil=mix(soilLow,soilHigh,sat(parched+.5*(fine.z-.5)));
   vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
+  // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
+  // wins it back in patches.
+  float trodden=0.;
+#ifdef YARD_EDGE
+  vec2 yard=abs(p.xz-apronBounds.xy)-apronBounds.zw;
+  if(max(yard.x,yard.y)<240.){
+    vec4 outline;
+    float away=-yardReach(p.xz,length(px)+length(py),outline);
+    trodden=1.-smoothstep(.3,.7,(away-10.)/100.+.9*(mid.w-.5)+.6*(fine.z-.5)*near+.35*fleck.x);
+    trodden=max(trodden,1.-smoothstep(4.,24.,away+14.*(mid.z-.5)));
+    living*=1.-trodden;
+  }
+#endif
   turf=mix(turf,vec3(.07,.115,.062),sat(.5*biome.w+.25*green.y));
   vec3 ground=mix(soil,turf,sat(living*1.35+.3*(mid.w-.5)+.2*fleck.x));
   ground*=.86+.28*mid.z+.2*(fine.z-.5);
@@ -324,6 +344,7 @@ void main(){
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
+  ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
@@ -337,7 +358,7 @@ void main(){
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
   float strength=mix(mix(.5,.95,rock),.2,snow);
 
-#ifdef GRADED_SITE
+#if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
   vec2 apron=abs(p.xz-apronBounds.xy)-apronBounds.zw;
 #ifdef ROUNDED_APRON

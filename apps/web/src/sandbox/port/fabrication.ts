@@ -1,3 +1,4 @@
+import { wholeDeck } from './weathering'
 import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather, lump } from '../light/coarse'
@@ -263,7 +264,17 @@ export class Yard {
         everywhere = buffer.slice()
         const n = poses.length
         mesh.onDisposeObservable.addOnce(web.follow(mesh, everywhere, () => n, portPaint(mesh)))
-      } else if (web) web.fix(mesh, buffer, portPaint(mesh))
+      } else if (web) {
+        const solid =
+          name === 'Lower apron'
+            ? Float32Array.from(
+                poses.flatMap(([x, , z, , sx = 1, , sz = 1], i) =>
+                  wholeDeck(x, z, sx * 50, sz * 50) ? [...buffer.subarray(i * 16, i * 16 + 16)] : [],
+                ),
+              )
+            : buffer
+        web.fix(mesh, solid, portPaint(mesh))
+      }
       mesh.thinInstanceSetBuffer('matrix', buffer, 16, !tracks && !detail && !(web && poses.length > 3))
       if (drive) mesh.thinInstanceSetBuffer('motorPhase', drive, 4, false)
       if (demand) mesh.thinInstanceSetBuffer('motorDemand', demand, 4, false)

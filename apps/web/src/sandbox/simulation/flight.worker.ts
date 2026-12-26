@@ -16,7 +16,8 @@ import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {pieceName,pieces} from './pieces.ts'
 import engine from '../../pkg/gravity_bg.wasm?url'
 import {airframeOf} from './airModel.ts'
-import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
+import type {HullShape} from '../vessel/shape.ts'
+import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 
 const ready=init()
 let now:Tick|undefined
@@ -36,19 +37,30 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
    inertia_kg_m2:inertia(PODS[setup.pod].dry+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
+const texts=new WeakMap<Airframe,string>()
+function partsText(hull?:HullShape){
+ const frame=airframeOf(hull)
+ let text=texts.get(frame)
+ if(!text)texts.set(frame,text=JSON.stringify(frame.parts))
+ return text
+}
 // Use the mass actually expended by the accepted physical interval. A collision,
 // exhausted tank or earlier failure may shorten it. Neither a preview nor a
 // checkpoint refresh is allowed to spend the same propellant a second time.
-function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,nose:Triple,first?:Air,last?:Air,lift_burned_kg=0):Hardware{
+function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,pose:Pose,first?:Air,last?:Air,lift_burned_kg=0):Hardware{
  const step_s=Math.min(120,Math.max(0,end.time_s-start.time_s))
  const coating_kg=last?.thermal.coating_kg??setup.shield??0
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
- return JSON.parse(hardware(JSON.stringify({drive:driveFor(setup),prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
+ const {nose,roof}=body(pose)
+ const request=JSON.stringify({drive:driveFor(setup),prior,step_s,nose,roof,velocity_m_s,
+   support_m:last?.support_m,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
    fuel_kg:end.fuel_kg,lift_burned_kg,burned_kg:step_s?Math.max(0,start.fuel_kg-end.fuel_kg):0,
-   impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0}))) as Hardware
+   impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0})
+ // The parts are long and never change, so their text is made once.
+ return JSON.parse(hardware(`${request.slice(0,-1)},"parts":${partsText(setup.hull)}}`)) as Hardware
 }
 // A save names its world by kind and seed, so a new version of the generator
 // can raise or lower the land under it. Such a save shows another height for
@@ -158,7 +170,7 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
   entry:craft.altitude_m<30000&&!air?.failed,landing:!!air?.landed
  }
  const met=objectives[setup.mission]??!!air?.landed
- const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
+ const hardware=parts??condition(setup,undefined,a,a,pose,air,air)
  return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
@@ -413,7 +425,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    }
    if(air?.landed||air?.crashed||air?.failed||next.state.fuel_kg<=0)systems={...systems,lift:0}
   }
-  parts=condition(setup,parts,initial,next.state,nose,reading,air,liftBurn)
+  parts=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn)
   if(parts.failed||next.impact||air?.failed||air?.landed||air?.crashed)break
   left=last?0:left-dt
  }while(left>0)
@@ -473,7 +485,7 @@ function apply(q:Request):Reply {
      atmosphere(setup,craft,body(pose).nose,0,0,air,undefined,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined):vacuumReading(air,restored,pose)
    if(reading)restored.impact=reading.crashed
    if(reading?.dynamic_pressure_pa&&air?.airframe?.flaps_rad.length===4)reading.airframe=air.airframe
-   const parts=condition(setup,q.save.hardware,craft,craft,body(pose).nose,reading,reading)
+   const parts=condition(setup,q.save.hardware,craft,craft,pose,reading,reading)
    now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems
  }else{
