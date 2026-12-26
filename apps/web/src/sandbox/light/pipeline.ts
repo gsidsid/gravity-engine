@@ -866,13 +866,13 @@ export class Pipeline {
     effect.setColor3('fogTint', this.scene.fogColor)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)
-    const { airborne: sky } = frame,
+    const { airborne: loft } = frame,
       [wx, , wz] = frame.weather.wind,
       gale = Math.hypot(wx, wz)
     effect.setMatrix('toSite', this.toSite)
-    effect.setFloat4('sweep', sky.run[0], sky.run[2], frame.site && gale > 1 ? sky.drift * sky.amount : 0, gale)
+    effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 ? loft.drift * loft.amount : 0, gale)
     effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
-    effect.setFloat3('sweepTint', sky.loose.fresh[0], sky.loose.fresh[1], sky.loose.fresh[2])
+    effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
     effect.setFloat('view', this.view)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
