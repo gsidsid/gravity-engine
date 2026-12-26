@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { rubbleShader, shadeShader } from './rubble.glsl.ts'
+import { stones } from '../light/stones.ts'
 import { cell, quads } from './tile.ts'
 import { least, offSite, row, side, smallest, split, stride, top, unpackRubble } from './rubble.ts'
 
@@ -88,4 +89,10 @@ test('a tile of stones never reaches over two ground tiles', () => {
   // Stones wait for the finest ground at the middle of their tile, so all of
   // the tile must lie on that one piece of ground.
   assert.equal(side * 2 ** top, quads * cell)
+})
+
+test('the light stage takes over the stones', () => {
+  const lit = stones(rubbleShader).fragmentSource
+  assert.match(lit, /lumenSurface\(/)
+  assert.doesNotMatch(lit, /gl_FragColor=vec4\(haze/)
 })

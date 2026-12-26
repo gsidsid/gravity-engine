@@ -38,47 +38,5 @@ export function bell(key: Key, n: number) {
     (d >>> 16)
   return (sum / 65535 - 4) * 1.224744871391589
 }
-function corner(
-  a: number,
-  b: number,
-  i: number,
-  j: number,
-  k: number,
-  x: number,
-  y: number,
-  z: number,
-) {
-  const g =
-    stir(
-      a ^
-        Math.imul(i, 0x9e3779b1) ^
-        Math.imul(stir(b ^ Math.imul(j, 0x85ebca77)) ^ Math.imul(k, 0xc2b2ae3d), 0x27d4eb2f),
-    ) & 15
-  const u = g < 8 ? x : y,
-    v = g < 4 ? y : g === 12 || g === 14 ? x : z
-  return (g & 1 ? -u : u) + (g & 2 ? -v : v)
-}
-export function noise(key: Key, x: number, y: number, z: number) {
-  const i = Math.floor(x),
-    j = Math.floor(y),
-    k = Math.floor(z)
-  const u = x - i,
-    v = y - j,
-    w = z - k
-  const a = key[0],
-    b = key[1]
-  const f = u * u * u * (u * (u * 6 - 15) + 10),
-    g = v * v * v * (v * (v * 6 - 15) + 10),
-    h = w * w * w * (w * (w * 6 - 15) + 10)
-  const p = corner(a, b, i, j, k, u, v, w),
-    q = corner(a, b, i, j + 1, k, u, v - 1, w),
-    r = corner(a, b, i, j, k + 1, u, v, w - 1),
-    s = corner(a, b, i, j + 1, k + 1, u, v - 1, w - 1)
-  const e = p + (corner(a, b, i + 1, j, k, u - 1, v, w) - p) * f,
-    m = q + (corner(a, b, i + 1, j + 1, k, u - 1, v - 1, w) - q) * f,
-    n = r + (corner(a, b, i + 1, j, k + 1, u - 1, v, w - 1) - r) * f,
-    o = s + (corner(a, b, i + 1, j + 1, k + 1, u - 1, v - 1, w - 1) - s) * f
-  const l = e + (m - e) * g,
-    t = n + (o - n) * g
-  return l + (t - l) * h
-}
+// The shared kernel already uses a table of gradients and allocates nothing.
+export { noise } from './exact.ts'

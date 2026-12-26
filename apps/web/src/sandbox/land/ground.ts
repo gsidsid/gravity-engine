@@ -1,4 +1,5 @@
 import { streets } from '../districts/streets'
+import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
@@ -51,6 +52,9 @@ export const fragmentSource =
   gravelShader +
   crag +
   `
+#ifdef FORWARD_CHART
+${chartGLSL}
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
@@ -80,6 +84,7 @@ float lot(ivec2 c){
 void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
   weight*=weight;weight*=weight;
   if(weight<.004)return;
+  weight*=smoothstep(.004,.012,weight);
   float h=lot(corner),c=cos(h*6.2831853),s=sin(h*6.2831853);
   mat2 turn=mat2(c,-s,s,c);
   vec4 t=layer(turn*uv+fract(h*vec2(37.,91.)),turn*dx,turn*dy);
@@ -392,21 +397,27 @@ void main(){
     joint=chips.y;
     // Wind and water sort it into drifts, with sand or soil between.
     float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
-    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Hollows gather it and crests lose it.
+    drift=sat(drift-.45*crest+.35*(.5-mid.z));
+    float share=bed.a*(.3+.7*bed.a)*(.45+1.3*drift)+(.45+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Wind takes the sand from between the stones and leaves a thin pavement.
+    share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
-      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      // Pieces of one rock differ in light and in rust.
+      vec3 chip=belong(bed.rgb)*(.22+1.35*g.tone);
+      chip=mix(chip,chip.r*vec3(.98,.96,.95),.55*smoothstep(.45,.75,fract(g.tone*7.3)));
       pebbles=g.cover;
       ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
       grad*=1.-.7*pebbles;
-      grad.xz+=g.lean*1.2;
+      grad.xz+=g.lean*1.5;
     }
   }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
-  float hold=smoothstep(.33,.17,ledge+.06*jitter+.14*crest);
+  float hold=1.-smoothstep(.17,.33,ledge+.06*jitter+.14*crest);
   float snow=hold*smoothstep(.12,.42,dry.z+.34*(mid.w-.5)+.18*(broad.w-.5)-.12*crest);
   snow=smoothstep(.2,.8,snow+torn*snow*(1.-snow));
 #ifdef GLACIAL
@@ -456,6 +467,19 @@ void main(){
 #ifdef FOREST_FLOOR
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
+#endif
+#ifdef FORWARD_CHART
+  // Draw the same plants at subpixel scales. The chart stores linear
+  // albedo. This forward path lights display colours, as for the blades.
+  if(chartAt.z>0. && rock<1. && snow<1. && scree<1.){
+    vec4 low=chartOf(p.xz);
+    float coverWeight=low.a*(1.-rock)*(1.-snow)*(1.-scree);
+    if(coverWeight>0.){
+      float clumps=(.62+.3*mid.z+.46*fine.z)*tufts(p.xz,max(length(px),length(py)));
+      ground=mix(ground,.75*sqrt(max(vec3(0.),low.rgb*clumps)),coverWeight);
+      strength*=1.-.6*coverWeight;
+    }
+  }
 #endif
   // Gravel covers the ledges under it.
   grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow)*(1.-.7*pebbles);

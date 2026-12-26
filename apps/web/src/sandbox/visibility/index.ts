@@ -14,7 +14,11 @@ import { groundBatch } from './ground'
 // test and blending queues keep their own order.
 function layer(m: AbstractMesh) {
   if (m.name === 'sky') return 6
-  if (m.name === 'Geological surface') return 5
+  if (
+    m.name === 'Geological surface' ||
+    (m.name.startsWith('Ground ') && m.material?.name === 'Mountain ecology')
+  )
+    return 5
   if (m.name === 'Contact surface') return 4
   if (m.name === 'Apron • landing surface') return 3
   if (m.name.endsWith(' • pavement')) return 2
@@ -163,7 +167,9 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
     )
       return
     if (!batches.size) return
-    const lens = camera.getProjectionMatrix().m
+    // The scene already has the lens for this pass. Querying the camera
+    // again here can rebuild it at the internal render target's aspect.
+    const lens = scene.getProjectionMatrix().m
     const engine = scene.getEngine()
     // Reconstructing at a lower internal resolution must not make detail
     // vanish, nor should a change of frame budget move a detail threshold.

@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { releaseRoads } from './scripts/releaseRoads.ts'
 
 export default defineConfig({
   plugins: [react()],
   optimizeDeps: { entries: ['index.html', 'compat.html', 'sandbox.html'] },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [releaseRoads()] },
   server: {
     host: '127.0.0.1',
     port: 5173,

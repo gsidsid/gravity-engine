@@ -27,6 +27,7 @@ class Display {
     readonly w: number,
     readonly h: number,
     readonly scale: number,
+    readonly pixel: number,
   ) {}
   line(x: number, y: number, u: number, v: number, colour = rule, stroke = 1) {
     const { c, w, h } = this
@@ -54,7 +55,10 @@ class Display {
     c.font = '500 ' + size * this.scale * (number ? 1.02 : 1.065) + 'px "IBM Plex Mono",monospace'
     c.textAlign = align
     c.textBaseline = 'middle'
-    c.fillText(text, x * w, y * h, width * w)
+    // At the design eyepoint each half of the atlas projects back onto
+    // the viewport. Keep row and column anchors on that physical grid.
+    const { pixel } = this
+    c.fillText(text, Math.round(x * w / pixel) * pixel, Math.round(y * h / pixel) * pixel, width * w)
   }
   metric(
     text: string,
@@ -282,7 +286,10 @@ export function paintInstruments(
   const c = canvas.getContext('2d')!,
     w = 900 * aspect,
     h = 900
-  const panel = new Display(c, w, h, Math.min(1.31, Math.max(1.05, 0.65 + 408 / pixels)))
+  // Leave room under the 0.021-height telemetry row pitch. Text on the
+  // oblique side panels needs a larger minimum even on a Retina canvas.
+  const height = Math.max(1, pixels)
+  const panel = new Display(c, w, h, Math.min(1.34, Math.max(1.16, 0.70 + 446 / height)), h / height)
   const sx = canvas.width / (2 * glass.width * w),
     sy = canvas.height / (glass.height * h)
   c.setTransform(1, 0, 0, 1, 0, 0)

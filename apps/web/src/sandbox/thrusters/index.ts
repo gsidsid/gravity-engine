@@ -1,5 +1,6 @@
 import { mount } from '../vessel/fittings'
-import { registerReveal } from '../vessel/reveal'
+import { installPropulsion, removePropulsion } from '../optics/propulsion'
+import { registerReveal, visibility } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -89,7 +90,7 @@ const vertexSource = `
       gl_Position=vec4(2.,2.,2.,1.);
       return;
     }
-    float strength=.255+.745*pow(level,.36);
+    float strength=sqrt(level);
     float phase=t*37.+dot(position,vec3(.89,1.18,2.82));
     float beat=.865+.093*sin(phase)+.042*cos(phase*3.);
     vec3 start=(worldView*vec4(position,1.)).xyz;
@@ -133,7 +134,7 @@ const fragmentSource = `
       light+=vec3(.61,.93,1.)*exp(-2.7*d)*pow(tail,3.)*(1.12+.29*flow);
       light+=vec3(.61,.85,.97)*exp(-.55*d)*wisp*wisp*x*tail;
     }
-    gl_FragColor=vec4(light*(.27+1.24*strength)*hullReveal,1.);
+    gl_FragColor=vec4(light*strength*(.41+1.1*strength)*hullReveal,1.);
   }`
 
 function value(x: number) {
@@ -215,14 +216,26 @@ export function createThrusters(scene: Scene, root: TransformNode) {
       )
     : undefined
   if (puffs) mount(root, puffs.mesh, 'color')
+  const lights=installPropulsion(scene,root,pipelineOf(scene)?.lamps,(t,jets)=>{
+    output.set(value(jets[0]), value(jets[1]), value(jets[2]))
+    const peak=Math.max(Math.abs(output.x),Math.abs(output.y),Math.abs(output.z))
+    if(puffs){
+      puffs.update(t,[output.x,output.y,output.z],airflowOf(scene))
+      // A short valve pulse covers a fraction of the shutter interval.
+      // The mesh is disabled altogether at zero.
+      if(peak>.001 && puffs.mesh.material instanceof ShaderMaterial)
+        puffs.mesh.material.setFloat('hullReveal',visibility(root)*Math.sqrt(peak))
+    }else{
+      gas.setEnabled(peak>.001)
+      m.setVector3('jets',output).setFloat('t',Number.isFinite(t)?t%tau:0)
+    }
+  })
+  const frame=scene.onBeforeRenderObservable.add(lights.flush)
   return {
-    update(t: number, jets: readonly number[]) {
-      output.set(value(jets[0]), value(jets[1]), value(jets[2]))
-      puffs?.update(t, [output.x, output.y, output.z], airflowOf(scene))
-      gas.setEnabled(!puffs && output.lengthSquared() > 0)
-      m.setVector3('jets', output).setFloat('t', Number.isFinite(t) ? t % tau : 0)
-    },
+    update:lights.stage,
     dispose() {
+      frame.remove()
+      removePropulsion(scene,lights)
       puffs?.dispose()
       gas.dispose()
       ports.dispose()

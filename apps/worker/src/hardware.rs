@@ -456,6 +456,8 @@ mod tests {
             impact_m_s: 0.,
             up: None,
             support_m: 0.,
+            hits: vec![],
+            dry_kg: 0.,
             parts: None,
             roof: None,
         }

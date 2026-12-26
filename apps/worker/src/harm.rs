@@ -141,9 +141,9 @@ pub(crate) struct Hit {
     /// What the craft has to take.
     pub energy_j: f64,
     pub width_m: f64,
-    /// What it was, for the log.
-    #[serde(default)]
-    pub kind: String,
+    /// What it was. The hull takes a trunk and a rock alike.
+    #[serde(default, rename = "kind")]
+    pub _kind: String,
 }
 
 impl Hit {

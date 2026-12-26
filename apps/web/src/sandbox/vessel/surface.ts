@@ -133,7 +133,7 @@ vec4 repair(vec2 q){
 }
 #endif
 uniform vec3 cameraPosition,key,rim,keyTint,rimTint;
-uniform float fill,time,power,beacon;
+uniform float fill,time,power,beacon,linerHeat;
 uniform vec3 earthCenter,daylight;
 uniform vec4 earthFrame;
 uniform float studio;
@@ -240,9 +240,27 @@ float lamp(vec3 pos,vec3 origin,float width){
   return 1./sq(1.+dot(r,r));
 }
 
+#ifndef STATION
+// Gas light reaches the throat immediately. The incandescent liner is a
+// separate, much dimmer source that persists in the absence of gas.
+// Only marked metal within the three main bells can enter this function.
+vec3 boreRadiance(){
+  if(detail.w>=0.||(power<=0.&&linerHeat<=0.))return vec3(0.);
+  vec3 side=vec3(local.xy,abs(local.z));
+  vec3 q=side.z>2.4?(side-vec3(-12.,0.,4.55))/1.11:(side-vec3(-10.15,0.,0.))/.68;
+  float r2=dot(q.yz,q.yz);
+  float depth=smoothstep(.02,.83,q.x);
+  float core=1.-smoothstep(.025,.69,r2);
+  float heat=linerHeat*linerHeat;
+  vec3 ember=vec3(.28,.047+.024*heat,.008)*heat*linerHeat*(.15+.85*depth);
+  vec3 gas=mix(vec3(.026,.16,.60),vec3(.69,.84,1.),core);
+  float energy=power*(.33+1.15*depth+3.35*core);
+  return ember+gas*energy;
+}
+#endif
 void main(){
   vec3 N=normalize(n),V=normalize(cameraPosition-p);
-  float kind=detail.w,rough=detail.z;
+  float kind=abs(detail.w),rough=detail.z;
   bool tile=kind>1.&&kind<1.5;
   float metal=tile?.111:min(kind,.96);
   vec3 base=surface.rgb;
@@ -336,8 +354,7 @@ void main(){
     N=normalize(N+mat3(world)*bump);
     // Working lamps on the hull and the drives' own light on their cowls.
     vec3 side=vec3(local.xy,abs(local.z));
-    float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
-    glow+=vec3(.024,.217,.77)*plume*(.053+.69*power)*.5;
+    glow+=boreRadiance();
     vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
     glow+=nav*(.023+.36*beacon)*lamp(side,vec3(-9.65,4.381,6.34),.363)*base;
     glow+=vec3(1.,.55,.21)*base*(.55*lamp(side,vec3(-8.238,2.753,5.65),.55)+.2*lamp(side,vec3(-8.098,2.327,1.448),.45));
@@ -563,7 +580,7 @@ void main(){
   float plume=lamp(side,vec3(-12.,0.,4.55),1.76)+.44*lamp(side,vec3(-10.15,0.,0.),1.16);
   float trace=lamp(side,vec3(-9.65,4.381,6.34),.363);
   vec3 nav=local.z>0.?vec3(.028,.85,.62):vec3(1.,.043,.01);
-  c+=vec3(.024,.217,.77)*plume*(.053+.69*power);
+  c+=boreRadiance()+vec3(.024,.217,.77)*plume*.69*power;
   c+=nav*(.023+.36*beacon)*trace;
   c+=vec3(.361,.174,.034)*lamp(side,vec3(7.79,1.158,2.41),.47)*.33;
   // A warm, shielded work light grazes the enamel rather than tinting the
@@ -583,7 +600,7 @@ void main(){
   c+=vec3(.335,.572,.69)*.039/(1.+dot(cargoEdge,cargoEdge)*9.);
   // Reflected arc scatter just ahead of the nozzle lip.
   float burner=lamp(side,vec3(-11.45,.43,4.49),2.14);
-  c+=vec3(.029,.136,.314)*(.019+.211*power)*burner;
+  c+=vec3(.029,.136,.314)*.211*power*burner;
   if(kind>1.5&&kind<2.5)c=mix(c,vec3(1.39,.695,.142)*dot(c,vec3(.49,.425,.085)),.47);
 
 #endif
@@ -631,7 +648,7 @@ export function hardware(
         'transfer',
         ...(station ? [] : ['plate']),
       ],
-      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'inkGrid', 'inkPlace', ...(station ? [] : [...scarUniforms, ...foldUniforms])],
+      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'linerHeat', 'inkGrid', 'inkPlace', ...(station ? [] : [...scarUniforms, ...foldUniforms])],
       samplers: ['marks', ...(labels ? ['inkMap', 'inkFar'] : [])],
       defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
@@ -654,9 +671,9 @@ export function hardware(
       .setVector4('inkGrid', Vector4.FromArray(ink.grid))
       .setVector4('inkPlace', Vector4.FromArray(ink.place))
   const light = environment(scene, m, station)
-  function update(time: number, power: number, beacon: number) {
+  function update(time: number, power: number, beacon: number, heat = 0) {
     light(time)
-    m.setFloat('power', power).setFloat('beacon', beacon)
+    m.setFloat('power', power).setFloat('beacon', beacon).setFloat('linerHeat', heat)
   }
   return {
     material: m,

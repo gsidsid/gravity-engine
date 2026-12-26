@@ -533,7 +533,11 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
       const out: number[] = []
       for (let i = 0; i < index.length; i += 3) {
         const v = [index[i], index[i + 1], index[i + 2]]
-        if (!v.every((a) => data.plate[a * 3] > 0 && data.uv[a * 2] < 0 && data.uv2[a * 2 + 1] < 2))
+        if (
+          !v.every(
+            (a) => data.plate[a * 3] > 0 && data.uv[a * 2] < 0 && Math.abs(data.uv2[a * 2 + 1]) < 2,
+          )
+        )
           continue
         const w = v.map(line)
         out.push(w[0], w[2], w[1])

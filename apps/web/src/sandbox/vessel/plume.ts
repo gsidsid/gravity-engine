@@ -1,5 +1,5 @@
 import type { Triple } from '../simulation/schema'
-import { registerReveal } from './reveal'
+import { registerReveal, visibility } from './reveal'
 import type { HullShape } from './shape'
 import { runningLights, lensFragment, lensVertex } from './navigation'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -36,10 +36,13 @@ const vertexSource = `
       gl_Position=projectLamp(position,color.rgb,vec4(normal.xy,-color.w,normal.z),ray);
       return;
     }
+    // Keep the navigation quads in this draw while collapsing all six
+    // faces of each inactive volume before they reach rasterization.
+    if(power<=.001){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 axis=vec3(-1.,1.,1.);
     entry=axis*(position-color.xyz)/color.w;
     delay=color.z*1.094;
-    reach=1.28+power*8.72;
+    reach=.46+9.54*sqrt(power);
     entry.x*=reach*.1;
     vec3 toEye=cameraPosition-(world*vec4(color.xyz,1.)).xyz;
     vec3 eye=axis*(toEye*mat3(world))/(dot(world[0].xyz,world[0].xyz)*color.w);
@@ -110,7 +113,7 @@ const fragmentSource = `
         +vec3(.043,.682,1.)*lip)*dt;
       p+=d*dt;
     }
-    color*=(.22+1.41*power)/(1.+.324*d.x*d.x);
+    color*=1.63*pow(power,.74)/(1.+.324*d.x*d.x);
     // Shoulder recovers hue on overlapping jets under a rear chase camera.
     color/=1.+max(vec3(0.),color-.92)*vec3(.54,.51,.35);
     // Roll off the direct, down-axis glow during an engine fly-through.
@@ -159,6 +162,7 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
         drives.map(([at, radius]) => ({ at, radius: radius * 0.92, direction: [-1, 0, 0] })),
       )
     : undefined
+  const mainMaterial = gas?.mesh.material
   for (const [at, r] of gas ? [] : drives) {
     const before = box.pos.length
     box.box([0, 0, 0], add(at, [-5 * r, 0, 0]), mul([10, 4.5, 4.5], r))
@@ -192,8 +196,16 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
       })
       mesh.updateVerticesData('position', places)
     },
-    update(t: number, power: number, flash: number) {
-      gas?.update(t, power, airflowOf(scene))
+    update(t: number, power: number, flash: number, seconds = t) {
+      // The turbulent volume owns its own longer-period noise clock.
+      if (gas) {
+        gas.update(seconds, power, airflowOf(scene))
+        // This draw carries only the main gas. Its final linear emission
+        // uses hullReveal, so attenuate that light without altering the
+        // delivered pressure used to solve expansion and shock spacing.
+        if (power > 0.001 && mainMaterial instanceof ShaderMaterial)
+          mainMaterial.setFloat('hullReveal', visibility(parent) * Math.sqrt(power))
+      }
       m.setFloat('time', t).setFloat('power', power).setFloat('flash', flash)
     },
     dispose() {
