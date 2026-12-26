@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         commit: ["bdc483aa59d410c2207596795089285dc72cb8b6"]
-        part: [1, 2, 3]
+        part: [forest, dustport, forest-again]
     env:
       GRAVITY_BROWSER: chromium
     steps:
@@ -77,4 +77,4 @@ jobs:
           npm ci --prefix engine/apps/host
           npm ci --prefix engine/apps/web
           engine/apps/web/node_modules/.bin/playwright install chromium
-      - run: node engine/apps/web/scripts/black.mjs forest 12
+      - run: node engine/apps/web/scripts/black.mjs ${{ matrix.part == 'dustport' && 'dustport' || 'forest' }} 12

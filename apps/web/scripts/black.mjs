@@ -65,7 +65,8 @@ const watch = () => {
 }
 const [flight = 'forest', times = '8'] = process.argv.slice(2)
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
-const start = { east: -778, south: -2300, height: 62, velocity: [0, 0, 0] }
+// Straight down onto the pad at the port, a hover over the trees in the forest.
+const start = flight === 'dustport' ? { east: 0, south: 0, height: 105, velocity: [0, -9, 0] } : { east: -778, south: -2300, height: 62, velocity: [0, 0, 0] }
 const server = await createServer({
   server: { host: '127.0.0.1', port: 0, hmr: false },
   logLevel: 'error',
