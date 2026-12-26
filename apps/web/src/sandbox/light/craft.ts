@@ -25,6 +25,7 @@ const schemes: Record<string, readonly (readonly [number, number, number, number
     [0xb7421c, 0xc6c4bb, 0x23282b, 0x74797a],
     [0xc89a2b, 0x35393b, 0x23282b, 0xb5b3a9],
     [0x7f898c, 0x596268, 0xc4531f, 0x3b4245],
+    [0x3d4f45, 0xa9aca3, 0xc89a2b, 0x5d6562],
     [0xc4c4bd, 0x23415c, 0xb2321f, 0x6f777a],
   ],
   badlands: [
@@ -41,6 +42,8 @@ const schemes: Record<string, readonly (readonly [number, number, number, number
     [0x54604f, 0x858a78, 0xc0bdb0, 0x3a3f38],
     [0xbd8c2c, 0x33383a, 0x24292b, 0xb0afa6],
     [0x2f4a5e, 0xbcc0be, 0xb24a22, 0x5d676b],
+    [0xa9a394, 0x5b5146, 0x1f5a7a, 0x4a4f50],
+    [0x9c3b22, 0xb9b6ab, 0x24292b, 0x62696b],
   ],
 }
 
@@ -84,7 +87,8 @@ export function draw(seed: number) {
 export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place: number): Dress {
   const next = draw(Math.imul(seed, 31) + place * 7919)
   const list = schemes[theme] ?? schemes.alpine
-  const scheme = list[(place + (Math.abs(seed) % 3)) % list.length]
+  // Neighbouring lanes never share a scheme.
+  const scheme = list[place % list.length]
   const coats = new Float32Array(12)
   scheme.forEach((rgb, i) => {
     // Two batches of the same paint never match, and sun bleaches them.
@@ -310,7 +314,7 @@ void main(){
     if(ring<.655&&abs(lumenP.y-.37-.225*fans[i].z)<.02&&n.y>.5){
       float turn=fract((round_+.9*ring-seconds*31.)*2.8648);
       float blade=mix(.5,smoothstep(.1,.5,turn)*(1.-smoothstep(.8,1.,turn)),.35*(1.-smoothstep(.01,.06,px)));
-      albedo=vec3(.09,.095,.1)*(.35+blade);metal=.8;rough=.38;ao=.25+.4*ring;soot=0.;
+      albedo=vec3(.27,.28,.29)*(.35+blade);metal=.8;rough=.38;ao=.25+.4*ring;soot=0.;
       bump=vec3(-q.y,0.,q.x)*.35/max(.05,ring);
     }
   }
