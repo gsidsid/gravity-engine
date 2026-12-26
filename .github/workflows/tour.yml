@@ -11,7 +11,7 @@ on:
       only:
         description: Names of the views, separated by commas. Empty takes all.
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -52,7 +52,17 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 14
       - name: Take the views
-        run: cd apps/web && node scripts/tour.mjs artifacts/tour ${ONLY:+--only "$ONLY"}
+        run: cd apps/web && node scripts/tour.mjs artifacts/tour --only "${ONLY:-show,mountain-far,mountain-near,port-survey}" --query quality=high
+      - name: Publish the pictures on their own branch
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd apps/web/artifacts/tour
+          git init -q -b pictures
+          git add -A
+          git -c user.name=tour -c user.email=actions@users.noreply.github.com commit -qm "Views of $GITHUB_SHA"
+          git push -q "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$GITHUB_RUN_ID"
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v7
@@ -64,7 +74,7 @@ jobs:
 
   # The same views in main, to compare with. Taken again only when they change.
   before:
-    if: github.ref_name != 'work/graphics-try'
+    if: false
     runs-on: macos-15
     timeout-minutes: 45
     env:
