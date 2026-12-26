@@ -15,6 +15,8 @@ import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
+import {crew} from './crew'
+import {reveal} from './reveal'
 import {clamp,local} from '../simulation/frames'
 import {transport} from '../simulation/weather'
 import {createFallout} from './fallout'
@@ -41,13 +43,11 @@ const mist:Record<Theme,Triple>={
 // the old producer before accepting a different seed. A late reply from that
 // worker can never replace the new planet or invalidate a checkpoint.
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
- const job=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
- // Ground tiles have their own workers, so a map or a contact patch never
- // waits behind them.
- const diggers:Worker[]=[]
- let turn=0
+ // Ground stands as soon as its survey is here. Plants and the port follow.
+ let whole=world.theme==='ocean',standing=false,conceal=()=>{}
+ const steps:(()=>void)[]=[]
  // The survey and the ground under plants arrive in any order.
- let survey:Region|undefined,seated=0
+ let seated=0
  const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
  const observer=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
@@ -57,9 +57,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let districts:ReturnType<typeof createDistricts>|undefined
  let sounding:Sounding|undefined
  let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
- let requested=0,working=false,disposed=false,ended=0
+ let requested=0,working=false,ended=0
  let focus:[number,number]|undefined
- const send=(q:SurveyRequest)=>job.postMessage(q)
  function texture(width:number,pixels:Uint8Array){
     const t=RawTexture.CreateRGBATexture(pixels,width,width/2,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
     t.name='Planetary reflectance'
@@ -71,7 +70,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
-     if(survey&&seated===seat.heights.length)raise(survey)
+     furnish()
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -84,43 +83,39 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land?.setDetail(d);working=false
      return
    }
-   survey=d
-   if(seated===seat.heights.length)raise(d)
+   raise(d)
  }
  function raise(d:Region){
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
-       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads,seat}
-      land=createLand(scene,data,tile=>diggers[turn++%diggers.length].postMessage({world,kind:'tile',tile} satisfies SurveyRequest))
-      if(world.port){
+       axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
+      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}))
+      steps.push(()=>land!.plant(seat))
+      if(world.port)steps.push(()=>{
         if(!d.site)throw Error('Settlement survey missing')
         districts=createDistricts(scene,world,d.site.districts,data)
-        districts.root.parent=land.root
+        districts.root.parent=land!.root
         port=world.theme==='ice'?createArctic(scene):world.theme==='badlands'?createCopper(scene):createPort(scene,world.theme)
-        port.root.parent=land.root
+        port.root.parent=land!.root
         port.root.position.y=d.site.base
         if(d.flights?.length)flights=airTraffic(scene,port.root,world.theme,d.flights,d.site.base)
-      }
+        for(const {root} of [districts,port])root.setEnabled(false)
+      })
    }
    if(d.waves.length){ocean=createOcean(scene);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
+   furnish()
  }
- const listen=(job:Worker)=>{
- job.onmessage=({data}:MessageEvent<SurveyResult>)=>{
-   if(disposed)return
-   try{receive(data)}catch(error){onFailure(String(error))}
+ /** Plants and the port take longer than the ground they stand on. */
+ function furnish(){
+   if(!data||seated<seat.heights.length||!steps.length)return
+   conceal=reveal(scene,()=>standing,steps,()=>{
+     land!.unveil();districts?.root.setEnabled(true);port?.root.setEnabled(true);whole=true
+   },e=>onFailure(String(e)))
  }
- job.onerror=e=>{if(!disposed)onFailure(e.message||'Terrain worker unavailable')}
- }
- listen(job)
- if(world.theme!=='ocean')for(let i=0;i<2;i++){
-   const digger=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
-   listen(digger);diggers.push(digger)
-   const from=i?seating.half:0,to=i?seating.rows:seating.half
-   digger.postMessage({world,kind:'seat',from,to} satisfies SurveyRequest)
- }
- send({world,kind:'terrain'})
+ const workers=crew(world,receive,onFailure)
+ const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
    const {air,craft}=sample
    const a=air?.environment
@@ -157,6 +152,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
       land.follow(observer)
       land.update(time,weather,sun)
+      standing=!!land.tiles?.shown
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
@@ -184,13 +180,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      scene.fogDensity=clamp(2.1/weather.visibility_m,.000047,.00085)
      districts?.update(time,[east,craft.altitude_m,south])
    }
-   return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root:undefined,
-     ready:!!data,detail:!!focus,chart:atlas?.getSize().width??0}
+   if(!active||ocean&&!land)standing=!!data
+   return {weather,sounding,ground:active?land?.root:undefined,apron:active&&whole?port?.root:undefined,
+     ready:standing,whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,get sounding(){return sounding},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
-    disposed=true;job.terminate();for(const digger of diggers)digger.terminate()
+    conceal();workers.dispose()
     airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
  }}
 }

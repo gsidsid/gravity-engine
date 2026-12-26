@@ -197,7 +197,22 @@ impl<F: FnMut(f64, f64, f64) -> f64> Survey<F> {
     }
     fn node(&mut self, k: usize) -> f64 {
         if self.known[k].is_nan() {
-            self.known[k] = self.roughly(at(k), SPACING_M / 2.);
+            // Every second point is read from the land, which costs far more
+            // than the search. The others lie between their neighbours, except
+            // where the land breaks off at the edge of level ground.
+            let (col, row) = (k % N as usize, k / N as usize);
+            let (i, j) = (col % 2, row % 2);
+            self.known[k] = if self.beside(at(k), EDGE_M + SPACING_M) {
+                self.roughly(at(k), SPACING_M / 2.)
+            } else if i + j == 0 {
+                self.roughly(at(k), SPACING_M)
+            } else {
+                let mut corner = |c: usize, r: usize| self.node(c + r * N as usize);
+                0.25 * (corner(col - i, row - j)
+                    + corner(col + i, row - j)
+                    + corner(col - i, row + j)
+                    + corner(col + i, row + j))
+            };
         }
         self.known[k]
     }
@@ -211,8 +226,24 @@ impl<F: FnMut(f64, f64, f64) -> f64> Survey<F> {
     /// Ground that is already level, or so close to it that no road may cut
     /// into it.
     fn level(&self, p: Point) -> bool {
+        self.beside(p, EDGE_M)
+    }
+    /// The closest place on level ground for a place at its edge. Any other
+    /// place is its own.
+    fn foot(&self, p: Point) -> Point {
         let mut all = self.parcels.iter().chain(&self.hub);
-        self.on_apron(p) || all.any(|d| d.holds(p, EDGE_M))
+        match all.find(|d| d.holds(p, EDGE_M)) {
+            Some(d) if !self.on_apron(p) => [
+                p[0].clamp(d.x - d.half[0], d.x + d.half[0]),
+                p[1].clamp(d.z - d.half[1], d.z + d.half[1]),
+            ],
+            _ => p,
+        }
+    }
+    /// On ground made level, or within `margin` metres of it.
+    fn beside(&self, p: Point, margin: f64) -> bool {
+        let mut all = self.parcels.iter().chain(&self.hub);
+        self.on_apron(p) || all.any(|d| d.holds(p, margin))
     }
 }
 
@@ -417,6 +448,8 @@ pub(super) fn plan(
         }
         upstream.insert(next[k], k);
     }
+    // How far the land at each point is from its deck.
+    let mut off = HashMap::new();
     for _ in 0..3 {
         for &k in &listed {
             let (Some(&u), Some(v)) = (upstream.get(&Some(k)), next[k]) else {
@@ -430,8 +463,13 @@ pub(super) fn plan(
             let relax = 0.238 / (1. + 5. * grade);
             let moved = [0, 1].map(|i| p[i] + relax * (a[i] + b[i] - 2. * p[i]));
             let deck = search.deck[k];
-            if (survey.wish(moved) - deck).abs() <= (survey.wish(p) - deck).abs() + 2. {
+            let away = (survey.roughly(moved, SPACING_M / 2.) - deck).abs();
+            let before = *off
+                .entry(k)
+                .or_insert_with(|| (survey.roughly(p, SPACING_M / 2.) - deck).abs());
+            if away <= before + 2. {
                 nodes.insert(k, moved);
+                off.insert(k, away);
             }
         }
     }
@@ -543,6 +581,35 @@ pub(super) fn plan(
     pieces
 }
 
+/// The tightest limits that spread from the heights `from` along `links`, each
+/// with the most it can rise: with `sign` 1 from above, with -1 from below. Also
+/// the point that each limit came from.
+fn spread(
+    links: &[Vec<(usize, f64)>],
+    from: Vec<f64>,
+    sign: f64,
+) -> (Vec<f64>, Vec<Option<usize>>) {
+    let mut h: Vec<f64> = from.into_iter().map(|v| v * sign).collect();
+    let mut back = vec![None; h.len()];
+    let mut heap: BinaryHeap<_> = (0..h.len())
+        .filter(|&i| h[i].is_finite())
+        .map(|i| Reverse((Cost(h[i]), i)))
+        .collect();
+    while let Some(Reverse((Cost(v), i))) = heap.pop() {
+        if v > h[i] {
+            continue;
+        }
+        for &(j, rise) in &links[i] {
+            if v + rise < h[j] {
+                h[j] = v + rise;
+                back[j] = Some(i);
+                heap.push(Reverse((Cost(h[j]), j)));
+            }
+        }
+    }
+    (h.into_iter().map(|v| v * sign).collect(), back)
+}
+
 /// Chainage, widths and deck heights along the finished lines.
 fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut Survey<F>) {
     let starts: HashMap<_, _> = sections
@@ -612,42 +679,49 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
         }
         cells.entry(c).or_default().push(i);
     }
-    // The tightest limits that spread from `from` at the steepest grade: with
-    // sign 1 from above, with -1 from below.
-    let spread = |from: Vec<f64>, sign: f64| {
-        let mut h: Vec<f64> = from.into_iter().map(|v| v * sign).collect();
-        let mut heap: BinaryHeap<_> = (0..h.len())
-            .filter(|&i| h[i].is_finite())
-            .map(|i| Reverse((Cost(h[i]), i)))
-            .collect();
-        while let Some(Reverse((Cost(v), i))) = heap.pop() {
-            if v > h[i] {
-                continue;
-            }
-            for &(j, rise) in &links[i] {
-                if v + rise < h[j] {
-                    h[j] = v + rise;
-                    heap.push(Reverse((Cost(h[j]), j)));
-                }
-            }
-        }
-        h.into_iter().map(|v| v * sign).collect::<Vec<_>>()
-    };
-    let wish: Vec<f64> = points.iter().map(|&p| survey.wish(p)).collect();
-    // Level ground is already built, so the deck must meet it exactly.
+    // Level ground is already built, so the deck must meet it exactly. The land
+    // can rise steeply right beside it, so a road leaves it level.
+    let wish: Vec<f64> = points
+        .iter()
+        .map(|&p| {
+            let foot = survey.foot(p);
+            survey.wish(foot)
+        })
+        .collect();
     let fixed: Vec<bool> = points.iter().map(|&p| survey.level(p)).collect();
     let pins = |other: f64| {
         let pin = |(&h, &f): (&f64, &bool)| if f { h } else { other };
         wish.iter().zip(&fixed).map(pin).collect::<Vec<_>>()
     };
-    let above = spread(pins(f64::INFINITY), 1.);
-    let below = spread(pins(f64::NEG_INFINITY), -1.);
+    // Two parcels can be too close together for the height between them. The
+    // shortest way from one to the other is then as steep as it must be.
+    for _ in 0..64 {
+        let (above, back) = spread(&links, pins(f64::INFINITY), 1.);
+        let Some(i) = (0..points.len()).find(|&i| fixed[i] && above[i] < wish[i] - 0.05) else {
+            break;
+        };
+        let mut way = vec![i];
+        while let Some(k) = back[way[way.len() - 1]] {
+            way.push(k);
+        }
+        let from = wish[way[way.len() - 1]];
+        let steeper = 1.001 * (wish[i] - from) / (above[i] - from).max(1e-3);
+        for pair in way.windows(2) {
+            for (a, b) in [(pair[0], pair[1]), (pair[1], pair[0])] {
+                for (_, rise) in links[a].iter_mut().filter(|(j, _)| *j == b) {
+                    *rise *= steeper;
+                }
+            }
+        }
+    }
+    let above = spread(&links, pins(f64::INFINITY), 1.).0;
+    let below = spread(&links, pins(f64::NEG_INFINITY), -1.).0;
     let level: Vec<f64> = (0..points.len())
         .map(|i| wish[i].min(above[i]).max(below[i]))
         .collect();
     // Halfway between the highest and the lowest road of that grade.
-    let above = spread(level.clone(), 1.);
-    let below = spread(level, -1.);
+    let above = spread(&links, level.clone(), 1.).0;
+    let below = spread(&links, level, -1.).0;
     for (s, e) in sections.iter_mut().zip(&ends) {
         s.deck = e.map(|i| 0.5 * (above[i] + below[i]));
     }

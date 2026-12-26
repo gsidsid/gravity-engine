@@ -2,7 +2,7 @@
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
 use super::{
-    APRON_M, Theme, WorldKey,
+    APRON_M, CELL_M, Theme, WorldKey,
     roads::{self, Parcel, Section},
 };
 use gravity_environment::planet::{Definition, Grade, Memo, Network, Planet};
@@ -157,6 +157,9 @@ impl Site {
         let (cx, cz, cw, cd, json) = apron(key.theme);
         site.central = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let source = recipe.clone().build()?;
+        // Lots lie close together. What one probe works out saves time for the
+        // next and never changes a height.
+        let mut memo = Memo::default();
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
@@ -212,7 +215,7 @@ impl Site {
             {
                 continue;
             }
-            let Some(mut base) = datum(&source, x, z, half_x, half_z)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
             // The level ground lies 3 m below the slab. Keep it out of the
@@ -331,7 +334,14 @@ fn parcel(axis: &[f64], center: f64, half: f64) -> (f64, f64) {
     let (a, b) = (axis[i], axis[j]);
     ((a + b) / 2., (b - a) / 2. - 6.)
 }
-fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>, String> {
+fn datum(
+    planet: &Planet,
+    memo: &mut Memo,
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+) -> Result<Option<f64>, String> {
     let r = planet.definition().radius_m;
     let mut lo = f64::INFINITY;
     let mut hi = 0_f64;
@@ -343,7 +353,9 @@ fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>,
         (x + w, z + d),
         (x - w, z + d),
     ] {
-        let h = planet.surface(Vec3::new(r, u, -v).normalize())?.height_m;
+        let h = planet
+            .view(Vec3::new(r, u, -v).normalize(), CELL_M, memo)?
+            .height_m;
         lo = lo.min(h);
         hi = hi.max(h);
         mean += h * 0.2;
