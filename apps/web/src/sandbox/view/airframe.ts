@@ -157,8 +157,10 @@ type Range = readonly [number, number]
 
 export class Airframe extends Shell {
   /** Without `fine`, skins close up and the small fittings stay away. */
-  constructor(readonly fine = true) {
+  readonly fine: boolean
+  constructor(fine = true) {
     super(true)
+    this.fine = fine
   }
 
   private triangle(a: number, b: number, c: number) {

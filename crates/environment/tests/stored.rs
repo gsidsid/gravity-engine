@@ -68,7 +68,10 @@ fn world(seed: u32) -> Definition {
             shoulder_m: d.next(20., 90.),
             elevation_m: d.next(0., 900.),
         }],
+        landform: None,
+        roads: None,
         weather: None,
+        medium: None,
     }
 }
 

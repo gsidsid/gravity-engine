@@ -118,6 +118,7 @@ impl World {
             landform: Some(shape),
             weather: None,
             roads: None,
+            medium: None,
         }
         .build()
         .unwrap()
@@ -317,5 +318,5 @@ fn a_world_without_running_liquid_has_no_rivers() {
     };
     assert_eq!(Rivers::of(nature), Ok(None));
     let shape = Shape::of(nature).unwrap();
-    assert!(!serde_json::to_string(&shape).unwrap().contains("rivers"));
+    assert!(shape.rivers.is_none());
 }

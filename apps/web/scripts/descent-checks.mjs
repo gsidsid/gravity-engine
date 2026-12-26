@@ -15,7 +15,11 @@ initSync({ module: readFileSync(new URL('gravity_bg.wasm', pkg)) })
 registerHooks({
   resolve(name, context, next) {
     if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-    if (/^\.\.?\//.test(name) && !name.endsWith('.ts') && context.parentURL?.includes('/src/sandbox/'))
+    if (
+      /^\.\.?\//.test(name) &&
+      !/\.(ts|json)$/.test(name) &&
+      context.parentURL?.includes('/src/sandbox/')
+    )
       name += '.ts'
     return next(name, context)
   },

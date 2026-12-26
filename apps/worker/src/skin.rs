@@ -76,6 +76,7 @@ pub fn run(input: &str) -> Result<String, String> {
     let r = Vec3::from(q.position_m);
     let up = r.try_normalize(1.).ok_or("invalid skin position")?;
     let (air, weather) = world.planet.observe(r, (q.time_s * 1e6).round() as i64)?;
+    let medium = world.planet.definition().medium();
     let turn = rotation(q.attitude_xyzw)?.inverse();
     let east = Vec3::z()
         .cross(&up)
@@ -88,6 +89,7 @@ pub fn run(input: &str) -> Result<String, String> {
         turn * (Vec3::from(q.velocity_m_s) - air.velocity_m_s),
         turn * up,
     )
+    .in_medium(medium)
     .in_weather(&weather, turn * sun);
     flow.validate()?;
     let spin = Vec3::from(q.omega_rad_s);
@@ -95,7 +97,12 @@ pub fn run(input: &str) -> Result<String, String> {
     for (i, patch) in q.patches.iter().enumerate() {
         patch.validate()?;
         let load = patch.load(&flow, spin);
-        let temp_k = patch.surface_k(load.as_ref(), q.inner_k[i], q.backing_w_m2_k);
+        let temp_k = patch.surface_in(
+            load.as_ref(),
+            q.inner_k[i],
+            q.backing_w_m2_k,
+            medium.around_k,
+        );
         let old = q.frost.get(i).copied().unwrap_or_default();
         frost.push(old.advance(patch, &flow, spin, temp_k, q.step_s)?.0);
         let v = flow.velocity_m_s + spin.cross(&patch.offset_m);
