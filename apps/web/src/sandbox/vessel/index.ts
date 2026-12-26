@@ -18,6 +18,8 @@ import { exhaust } from './plume'
 import { type Pod, moduleShell } from './pods'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { hingeLines } from './foils'
+import { createScars, type Wounds } from './scars'
+export type { Wounds } from './scars'
 
 /** Right-handed metres, +X nose, +Y dorsal. Time is absolute in seconds.
  * The hull, current payload and all engine volumes use one draw apiece, and
@@ -29,6 +31,8 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   attachCoating(root, coat.material)
   registerReveal(root, coat.material)
   let shape = resolveHull(input)
+  const scars = createScars(coat.material)
+  scars.place(shape)
   let active: Pod = 'freight'
   // Left and right elevon, then left and right rudder, as the flight reports
   // them. A mesh keeps the axes of the ship and turns about its hinge line.
@@ -122,8 +126,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
 
   let elapsed = 0,
     thrust = 0
-  function update(seconds: number, throttle: number, angles?: readonly number[]) {
+  function update(seconds: number, throttle: number, angles?: readonly number[], wounds?: Wounds, frame = 0) {
     const dt = seconds - elapsed
+    scars.update(frame, wounds)
     steer(dt > 0 && dt < 1 ? dt : 1, angles)
     elapsed = seconds
     thrust = throttle
@@ -147,6 +152,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
       const next = resolveHull(input)
       if (JSON.stringify(next) === JSON.stringify(shape)) return
       shape = next
+      scars.place(shape)
       body.dispose()
       for (const { mesh } of surfaces) mesh.dispose()
       body = createChassis()

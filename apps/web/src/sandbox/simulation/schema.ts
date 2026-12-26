@@ -3,6 +3,7 @@ import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
+import {validScars,type Scars} from './scars.ts'
 import {approaches,validWorld,worldFor,type Environment} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
 export type Triple=[number,number,number]
@@ -50,7 +51,7 @@ export type Skin={
 export type Ground={wet:number,water_mm:number,snow_m:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
 export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
-export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,scars?:Scars}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
  kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
@@ -65,7 +66,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,scars?:Scars,ground?:Ground}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
 export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.
@@ -77,7 +78,7 @@ export function preset(mission:Mission):Setup{
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
- return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{}}
+ return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.scars?{scars:t.scars}:{}}
 }
 export function clock(t:number) {
  const n=Math.floor(Math.max(0,t))
@@ -129,6 +130,7 @@ export function validSave(data:unknown):data is Save{
  if(s.skin!==undefined&&(!s.skin||!within(s.skin.time_s,s.craft?.time_s)||!Array.isArray(s.skin.frost)||
   s.skin.frost.length!==skinNames.length|| // A limit stored as f32 is slightly larger.
   !s.skin.frost.every(f=>f&&within(f.ice_m,.0500001)&&within(f.snow_m,.3000003)&&within(f.wet,1))))return false
+ if(s.scars!==undefined&&!validScars(s.scars,s.craft?.time_s))return false
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
    const world=worldFor(s)

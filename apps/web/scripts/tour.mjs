@@ -175,6 +175,21 @@ async function survey(flight) {
   }
 }
 
+/** Runs in the page: a ship in a set condition. `worn` and `soot` run from 0 to 1. */
+function stage() {
+  window.staged = ({ worn = 0, soot = 0, marks = [] }) => {
+    const part = { temp_k: 295, limit_k: 1000, heat: 0, integrity: 1 - worn }
+    return {
+      hardware: { nose: part, cabin: part, pod: part, drive: part },
+      scars: {
+        time_s: 0,
+        soot: Array(10).fill(soot),
+        marks: marks.map(([x, y, z, size_m]) => ({ at_m: [x, y, z], way: [0, 1, 0], size_m, time_s: 0 })),
+      },
+    }
+  }
+}
+
 /** Runs in the page: fly down to a height and stay there on a steady burn. */
 function hover(goal) {
   const held = new Set()
@@ -264,6 +279,7 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       .catch(() => say(flight, 'did not finish its scenery'))
     say(flight, 'ready after', ((Date.now() - start) / 1000).toFixed(1), 's')
     await page.evaluate(install)
+    await page.evaluate(stage)
     await page.evaluate(survey, flight)
     await page.keyboard.press('h')
     await page
@@ -273,6 +289,22 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       for (const [what, arg] of v.steps ?? []) {
         if (what === 'key') await page.keyboard.press(arg)
         else if (what === 'wait') await page.waitForTimeout(arg)
+        else if (what === 'wounds') await page.evaluate((w) => (window.__wounds = w && staged(w)), arg)
+        else if (what === 'fall')
+          // Nobody steers. The clock of a flight stands still once it has ended.
+          await page
+            .waitForFunction(
+              () => {
+                const now = document.querySelector('[data-clock]')?.dataset.clock
+                const f = (window.__fall ??= { still: 0 })
+                f.still = now === f.last ? f.still + 1 : 0
+                f.last = now
+                return f.still > 20
+              },
+              null,
+              { timeout: 120000, polling: 100 },
+            )
+            .catch(() => say(v.name, 'did not come down'))
         else if (what === 'hover') {
           await page.evaluate(hover, arg)
           await page

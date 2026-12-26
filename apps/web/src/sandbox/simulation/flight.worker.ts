@@ -12,6 +12,7 @@ import { slewTime } from '../orbital/slew.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
+import {scarred,type Scars} from './scars.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
 
 const ready=init()
@@ -129,7 +130,7 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
 }
-function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin):Tick{
+function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,scars?:Scars):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
@@ -139,7 +140,12 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:outside(setup,a,pose,hardware,prior),ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ const skin=outside(setup,a,pose,hardware,prior)
+ const basis=body(pose),up=unit(a.position_m)
+ const marked=scarred(scars,{time_s:a.time_s,hull:setup.hull,temp_k:skinParts.map((k,i)=>skin?.skin[i].temp_k??hardware[k].temp_k),
+  strike:air?.crashed?{speed_m_s:air.environment?.speed_m_s??mag(surfaceVelocity(a)),
+   up:[dot(up,basis.nose),dot(up,basis.roof),dot(up,basis.right)],support_m:air.support_m}:undefined})
+ return {setup,craft,station,pose,air,hardware,skin,...marked?{scars:marked}:{},ground:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -394,7 +400,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin)
+ const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,t.scars)
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -449,7 +455,7 @@ function apply(q:Request):Reply {
    if(reading)restored.impact=reading.crashed
    if(reading?.dynamic_pressure_pa&&air?.airframe?.flaps_rad.length===4)reading.airframe=air.airframe
    const parts=condition(setup,q.save.hardware,craft,craft,body(pose).nose,reading,reading)
-   now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
+   now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin,q.save.scars)
    if(q.save.systems)now.systems=q.save.systems
  }else{
    if(!now)throw Error('Start a flight first')
@@ -464,7 +470,7 @@ function apply(q:Request):Reply {
      const dt=Math.min(q.dt,Math.max(0,next.state.time_s-craft.state.time_s))
      const port=solve(setup,station.state,dt,0,'prograde',0)
      port.state.time_s=next.state.time_s
-     const future=assemble(setup,next,port,complete,pose,undefined,undefined,now.skin)
+     const future=assemble(setup,next,port,complete,pose,undefined,undefined,now.skin,now.scars)
      if(q.kind==='preview')return {kind:'forecast',craft:next,range:future.range}
      now=future
    }

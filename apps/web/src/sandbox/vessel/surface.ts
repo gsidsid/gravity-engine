@@ -1,6 +1,8 @@
 import { pipelineOf } from '../light/pipeline'
 import { response, surfaceOutputs } from '../light/glsl'
 import { plating } from '../light/plating'
+import { wear } from '../light/wear'
+import { scarFragment, scarUniforms, scarVertex } from './scars'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
 import type { Scene } from '@babylonjs/core/scene'
@@ -60,10 +62,12 @@ varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 #ifndef STATION
 varying vec3 sheet;
+${scarVertex}
 #endif
 void main(){
 #ifndef STATION
   sheet=plate;
+  vScar=scarNear(position,normal);
 #endif
   gl_Position=worldViewProjection*vec4(position,1.);
   local=position;
@@ -91,6 +95,10 @@ varying vec4 surface,detail;
 uniform sampler2D marks;
 #ifndef STATION
 varying vec3 sheet;
+#ifndef LUMEN
+${wear}
+#endif
+${scarFragment}
 ${coverageGLSL}
 #endif
 #ifdef HARDWARE_RADIANCE
@@ -265,6 +273,7 @@ void main(){
   }
   base=pow(base,vec3(2.2));
   float scale=1.;
+  Scar harmed=scarOf(local);
 #ifdef LUMEN
   {
     vec3 body=normalize(N*mat3(world)),bump=vec3(0.),glow=vec3(0.);
@@ -293,9 +302,14 @@ void main(){
       float jet=0.;
       for(int i=0;i<5;i++)jet=max(jet,lamp(side,mouths[i]+vec3(-.22,0.,0.),.62));
       jet=max(jet,lamp(side,vec3(9.2,2.3,1.04),.55));
-      Harm harm=Harm(0.,0.,0.);
+      Harm harm=Harm(harmed.dent,harmed.soot,harmed.bare);
       Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,px);
       base=s.albedo;rough=s.rough;metal=s.metal;ao=s.ao;bump=s.bump;
+    }
+    if(kind<2.5){
+      bump+=harmed.bump;
+      if(harmed.open>.5){base=scarFrame(local,body,normalize(V*mat3(world)));rough=.8;metal=.2;ao*=.35;bump=vec3(0.);}
+      glow+=scarGlow(harmed);
     }
     N=normalize(N+mat3(world)*bump);
     // Working lamps on the hull and the drives' own light on their cowls.
@@ -421,6 +435,15 @@ void main(){
     bump+=vec3(fine.a,fine.b,wear)*joint*.084;
   }
 #endif
+#ifndef STATION
+  if(kind<2.5&&scarOn>.5){
+    base=mix(base,vec3(.34,.33,.32),harmed.bare*.8);
+    base=mix(base,vec3(.022,.02,.018),harmed.soot*.9);
+    rough=mix(rough,.85,harmed.soot);
+    bump+=harmed.bump+harmed.dent*.5*(vec3(wearNoise(local*2.7),wearNoise(local*2.7+9.),wearNoise(local*2.7+23.))-.5);
+    if(harmed.open>.5){base=scarFrame(local,normalize(N*mat3(world)),normalize(V*mat3(world)));rough=.8;metal=.2;ao*=.35;bump=vec3(0.);}
+  }
+#endif
   if(kind<2.5)N=normalize(N+mat3(world)*bump);
   float nv=sat(dot(N,V));
   vec3 R=reflect(-V,N);
@@ -482,6 +505,9 @@ void main(){
   }
   float microShadow=sat(dot(N,normalize(key))+.18+ao);
   vec3 c=indirect*ao+bounce+direct*(.51+.32*ao)*(.69+.31*microShadow)+specular*mix(.217,1.,ao);
+#ifndef STATION
+  if(kind<2.5)c+=scarGlow(harmed);
+#endif
 #ifdef LUMEN
   // The light stage supplies sun, sky and reflections. Keep the lamps.
   c=vec3(0.);
@@ -566,7 +592,7 @@ export function hardware(scene: Scene, name: string, pixels: Uint8Array, station
     { vertexSource, fragmentSource },
     {
       attributes: ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer', ...(station ? [] : ['plate'])],
-      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal'],
+      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', ...(station ? [] : scarUniforms)],
       samplers: ['marks'],
       defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },
