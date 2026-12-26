@@ -1,0 +1,392 @@
+[
+ {
+  "name": "blizzard-hover",
+  "save": "ice10",
+  "flight": "ice",
+  "from": [
+   -24,
+   22,
+   3
+  ],
+  "at": [
+   0,
+   -7,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    14,
+    0,
+    5
+   ],
+   "precipitation": 1,
+   "temperature_k": 262,
+   "cloud": 1,
+   "visibility_m": 900,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0.12
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 7,
+   "steady_m_s": [
+    14,
+    0,
+    5
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "blizzard-pass",
+  "save": "ice30",
+  "flight": "ice",
+  "from": [
+   -30,
+   26,
+   16
+  ],
+  "at": [
+   0,
+   -14,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    14,
+    0,
+    5
+   ],
+   "precipitation": 1,
+   "temperature_k": 262,
+   "cloud": 1,
+   "visibility_m": 900,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0.12
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 7,
+   "steady_m_s": [
+    14,
+    0,
+    5
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "dust-hover",
+  "save": "dune10",
+  "flight": "dune",
+  "from": [
+   -30,
+   26,
+   3
+  ],
+  "at": [
+   0,
+   -7,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    16,
+    0,
+    6
+   ],
+   "precipitation": 0,
+   "temperature_k": 305,
+   "cloud": 0.3,
+   "visibility_m": 2500,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    16,
+    0,
+    6
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "dust-pass",
+  "save": "dune30",
+  "flight": "dune",
+  "from": [
+   -45,
+   20,
+   14
+  ],
+  "at": [
+   -5,
+   -14,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    16,
+    0,
+    6
+   ],
+   "precipitation": 0,
+   "temperature_k": 305,
+   "cloud": 0.3,
+   "visibility_m": 2500,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    16,
+    0,
+    6
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "rain-hover",
+  "save": "forest10",
+  "flight": "forest",
+  "from": [
+   -30,
+   26,
+   4
+  ],
+  "at": [
+   0,
+   -7,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    7,
+    0,
+    3
+   ],
+   "precipitation": 1,
+   "temperature_k": 286,
+   "cloud": 1,
+   "visibility_m": 3500,
+   "ground": {
+    "wet": 1,
+    "water_mm": 2,
+    "snow_m": 0
+   },
+   "rain_mm_h": 20,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    7,
+    0,
+    3
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "rain-pass",
+  "save": "forest30",
+  "flight": "forest",
+  "from": [
+   -30,
+   26,
+   16
+  ],
+  "at": [
+   0,
+   -14,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    7,
+    0,
+    3
+   ],
+   "precipitation": 1,
+   "temperature_k": 286,
+   "cloud": 1,
+   "visibility_m": 3500,
+   "ground": {
+    "wet": 1,
+    "water_mm": 2,
+    "snow_m": 0
+   },
+   "rain_mm_h": 20,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    7,
+    0,
+    3
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "trees-hover",
+  "save": "forest10",
+  "flight": "forest",
+  "from": [
+   -30,
+   26,
+   4
+  ],
+  "at": [
+   0,
+   -6,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    4,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.4,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    4,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "trees-pass",
+  "save": "forest30",
+  "flight": "forest",
+  "from": [
+   -30,
+   26,
+   16
+  ],
+  "at": [
+   0,
+   -14,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    4,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.4,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    4,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "water-hover",
+  "save": "ocean10",
+  "flight": "ocean",
+  "from": [
+   -30,
+   26,
+   4
+  ],
+  "at": [
+   0,
+   -9,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    4,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.4,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    4,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "water-pass",
+  "save": "ocean30",
+  "flight": "ocean",
+  "from": [
+   -45,
+   20,
+   26
+  ],
+  "at": [
+   -8,
+   -26,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    4,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.4,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    4,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ }
+]

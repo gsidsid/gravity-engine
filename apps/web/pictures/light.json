@@ -1,0 +1,136 @@
+[
+ {
+  "name": "port",
+  "flight": "spaceport",
+  "basin": 1,
+  "eye": [
+   60,
+   192,
+   200
+  ],
+  "at": [
+   0,
+   184,
+   0
+  ],
+  "save": "start",
+  "settle": 60
+ },
+ {
+  "name": "meadow",
+  "save": "meadow10",
+  "flight": "meadow",
+  "from": [
+   -24,
+   22,
+   3
+  ],
+  "at": [
+   0,
+   -7,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    5,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.3,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    5,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "dust",
+  "save": "dune10",
+  "flight": "dune",
+  "from": [
+   -30,
+   26,
+   3
+  ],
+  "at": [
+   0,
+   -7,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    5,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.3,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    5,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ },
+ {
+  "name": "water",
+  "save": "ocean10",
+  "flight": "ocean",
+  "from": [
+   -30,
+   26,
+   4
+  ],
+  "at": [
+   0,
+   -9,
+   0
+  ],
+  "air": {
+   "wind_m_s": [
+    5,
+    0,
+    2
+   ],
+   "precipitation": 0,
+   "temperature_k": 288,
+   "cloud": 0.3,
+   "visibility_m": 30000,
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   },
+   "rain_mm_h": 0,
+   "snow_mm_h": 0,
+   "steady_m_s": [
+    5,
+    0,
+    2
+   ]
+  },
+  "settle": 60
+ }
+]
