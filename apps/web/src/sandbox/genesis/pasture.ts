@@ -21,16 +21,19 @@ export const channels = 14
 export const thinning = { most: 0.26, from: 2.7, reach: 32 }
 export const shareAt = (d: number) =>
   thinning.most * Math.min(1, Math.pow(thinning.from / Math.max(d, 1e-3), 2))
-/** Nearest distance a level serves, its steps along a blade, and the smallest
- * length that its leaves, wood, clods and herbs show. */
+/** Nearest distance a level serves, and its steps along a blade. */
 export const levels = [
-  { from: 0, rows: 3, fine: [0.018, 0.024, 0.026, 0.035] },
-  { from: 4, rows: 3, fine: [0.03, 0.05, 0.05, 0.07] },
-  { from: 7, rows: 2, fine: null },
-  { from: 11, rows: 1, fine: null },
-  { from: 17, rows: 1, fine: null },
-  { from: 24, rows: 1, fine: null },
+  { from: 0, rows: 3 },
+  { from: 4, rows: 3 },
+  { from: 7, rows: 2 },
+  { from: 11, rows: 1 },
+  { from: 17, rows: 1 },
+  { from: 24, rows: 1 },
 ] as const
+/** What lies on the ground is built once for a plot and drawn this near. Then
+ * the smallest length that its leaves, wood, clods and herbs show. */
+export const litterReach = 7
+const smallest = { leaves: 0.018, wood: 0.03, clods: 0.03, herbs: 0.045 }
 
 export type Order = {
   id: number
@@ -41,6 +44,8 @@ export type Order = {
   /** (steps + 1)² samples of `channels` numbers. */
   ground: Float32Array
 }
+/** What does not bend on a plot: vertices of `vertexBytes` and triangles. */
+export type Strewn = { id: number; mesh: ArrayBuffer; indices: Uint16Array | Uint32Array }
 export type Plot = {
   id: number
   level: number
@@ -49,8 +54,6 @@ export type Plot = {
   blades: ArrayBuffer
   count: number
   ranks: Uint32Array
-  mesh: ArrayBuffer
-  indices: Uint32Array
 }
 export const bladeBytes = 16
 export const vertexBytes = 16
@@ -84,7 +87,7 @@ function flora(world: number) {
 /** Ground between the samples of an order. */
 export function field(key: Key, ground: Float32Array, x0: number, z0: number, side: number, n: number) {
   const v = new Float64Array(channels)
-  const read = (x: number, z: number) => {
+  const read = (x: number, z: number, many = channels) => {
     const u = clamp((x - x0) / side) * n,
       w = clamp((z - z0) / side) * n
     const i = Math.min(n - 1, Math.floor(u)),
@@ -93,7 +96,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
       b = w - j
     const p = (j * (n + 1) + i) * channels,
       q = p + (n + 1) * channels
-    for (let c = 0; c < channels; c++)
+    for (let c = 0; c < many; c++)
       v[c] =
         (ground[p + c] * (1 - a) + ground[p + channels + c] * a) * (1 - b) +
         (ground[q + c] * (1 - a) + ground[q + channels + c] * a) * b
@@ -102,8 +105,8 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
   const cell = side / n
   const edge = child(key, 73)
   const land: sward.Land = (x, z) => {
-    const east = read(x + cell / 2, z)[0] - read(x - cell / 2, z)[0],
-      south = read(x, z + cell / 2)[0] - read(x, z - cell / 2)[0]
+    const east = read(x + cell / 2, z, 1)[0] - read(x - cell / 2, z, 1)[0],
+      south = read(x, z + cell / 2, 1)[0] - read(x, z - cell / 2, 1)[0]
     read(x, z)
     const sx = east / cell,
       sz = south / cell
@@ -117,7 +120,10 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
       soil: v[3],
       stone: v[4],
       // Litter ends in tongues and islands, not along the smooth survey.
-      shed: clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4)),
+      shed:
+        v[5] > 0
+          ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
+          : 0,
       worn: v[6],
       frozen: v[7],
       kelvin: v[8],
@@ -135,14 +141,16 @@ const byte = (v: number) => Math.round(clamp(v) * 255)
 const within = (v: number, [low, high]: readonly [number, number]) => byte((v - low) / (high - low))
 const ink = (v: number) => byte(Math.sqrt(clamp(v)))
 const flat = () => 0
+const word = (v: number) => Math.round(clamp(v) * 65535)
+// Feet stand up to a stride outside the plot, so places are kept with a margin.
+const place = (v: number) => word((v + 0.5) / (span + 1))
 
 export function sow(o: Order): Plot {
-  const { key, turf, from } = flora(o.world)
+  const { key, turf } = flora(o.world)
   const x0 = o.i * span,
     z0 = o.j * span
   const { land } = field(key, o.ground, x0, z0, span, steps)
-  const { fine, from: near } = levels[o.level]
-  const share = shareAt(near)
+  const share = shareAt(levels[o.level].from)
   const n = Math.round(span / sward.tuft)
   const list = [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
@@ -156,9 +164,6 @@ export function sow(o: Order): Plot {
   const u16 = new Uint16Array(blades),
     u8 = new Uint8Array(blades)
   const ranks = new Uint32Array(33)
-  const word = (v: number) => Math.round(clamp(v) * 65535)
-  // Feet stand up to a stride outside the plot, so places are kept with a margin.
-  const place = (v: number) => word((v + 0.5) / (span + 1))
   const half = (v: number) => Math.round(clamp(v) * 15)
   list.forEach((b, i) => {
     const q = i * bladeBytes
@@ -183,75 +188,74 @@ export function sow(o: Order): Plot {
     ranks[Math.min(32, Math.floor((b.rank / share) * 32) + 1)]++
   })
   for (let k = 1; k <= 32; k++) ranks[k] += ranks[k - 1]
-  return { id: o.id, level: o.level, blades, count: list.length, ranks, ...still() }
+  return { id: o.id, level: o.level, blades, count: list.length, ranks }
+}
 
-  /** What does not bend. */
-  function still() {
-    const parts: {
-      positions: number[]
-      normals: number[]
-      indices: number[]
-      tones: number[]
-      kinds: number[]
-    }[] = []
-    if (fine) {
-      const at = (k: number) => () => fine[k]
-      const shed = o.ground.some((_, k) => k % channels === 5 && o.ground[k] > 0.02)
-      const grid = (side: number) => {
-        const m = Math.round(span / side)
-        return [o.i * m, o.j * m, (o.i + 1) * m, (o.j + 1) * m] as const
-      }
-      let low: sward.Surface = flat
-      if (shed) {
-        const { sheet, bed } = litter.leaves(key, land, from, flat, x0, z0, span, at(0), 0.016)
-        parts.push(sheet)
-        low = (x, z) => litter.rests(bed, x, z)
-        parts.push(litter.twigs(key, land, from, low, ...grid(litter.snag), at(1)))
-      }
-      parts.push(litter.clods(key, land, flat, ...grid(litter.clump), at(2)))
-      const edge = Math.floor(x0 / sward.plot),
-        side = Math.floor(z0 / sward.plot)
-      parts.push(
-        sward.herbs(
-          turf,
-          land,
-          flat,
-          edge,
-          side,
-          Math.floor((x0 + span) / sward.plot),
-          Math.floor((z0 + span) / sward.plot),
-          at(3),
-        ),
-      )
-    }
-    let v = 0,
-      t = 0
-    for (const p of parts) {
-      v += p.positions.length / 3
-      t += p.indices.length
-    }
-    const mesh = new ArrayBuffer(v * vertexBytes),
-      indices = new Uint32Array(t)
-    const u16 = new Uint16Array(mesh),
-      i8 = new Int8Array(mesh),
-      u8 = new Uint8Array(mesh)
-    v = t = 0
-    for (const p of parts) {
-      for (const i of p.indices) indices[t++] = v + i
-      for (let i = 0; i < p.positions.length; i += 3, v++) {
-        const q = v * vertexBytes
-        u16[q / 2] = place(p.positions[i] - x0)
-        u16[q / 2 + 1] = place(p.positions[i + 2] - z0)
-        u16[q / 2 + 2] = word((p.positions[i + 1] + 0.05) / 0.5)
-        for (let c = 0; c < 3; c++) {
-          i8[q + 8 + c] = Math.round(p.normals[i + c] * 127)
-          u8[q + 12 + c] = ink(p.tones[i + c])
-        }
-        u8[q + 15] = p.kinds[i / 3] ? 255 : 0
-      }
-    }
-    return { mesh, indices }
+/** Fallen leaves, twigs, clods and low herbs of a plot. */
+export function strew(o: Omit<Order, 'level'>): Strewn {
+  const { key, turf, from } = flora(o.world)
+  const x0 = o.i * span,
+    z0 = o.j * span
+  const { land } = field(key, o.ground, x0, z0, span, steps)
+  const grid = (side: number) => {
+    const m = Math.round(span / side)
+    return [o.i * m, o.j * m, (o.i + 1) * m, (o.j + 1) * m] as const
   }
+  const parts: {
+    positions: number[]
+    normals: number[]
+    indices: number[]
+    tones: number[]
+    kinds: number[]
+  }[] = [
+    litter.clods(key, land, flat, ...grid(litter.clump), () => smallest.clods),
+    sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
+  ]
+  if (o.ground.some((v, k) => k % channels === 5 && v > 0.02)) {
+    const { sheet, bed } = litter.leaves(
+      key,
+      land,
+      from,
+      flat,
+      x0,
+      z0,
+      span,
+      () => smallest.leaves,
+      0.016,
+    )
+    const low = (x: number, z: number) => litter.rests(bed, x, z)
+    parts.push(
+      sheet,
+      litter.twigs(key, land, from, low, ...grid(litter.snag), () => smallest.wood),
+    )
+  }
+  let v = 0,
+    t = 0
+  for (const p of parts) {
+    v += p.positions.length / 3
+    t += p.indices.length
+  }
+  const mesh = new ArrayBuffer(v * vertexBytes),
+    indices = v < 65536 ? new Uint16Array(t) : new Uint32Array(t)
+  const u16 = new Uint16Array(mesh),
+    i8 = new Int8Array(mesh),
+    u8 = new Uint8Array(mesh)
+  v = t = 0
+  for (const p of parts) {
+    for (const i of p.indices) indices[t++] = v + i
+    for (let i = 0; i < p.positions.length; i += 3, v++) {
+      const q = v * vertexBytes
+      u16[q / 2] = place(p.positions[i] - x0)
+      u16[q / 2 + 1] = place(p.positions[i + 2] - z0)
+      u16[q / 2 + 2] = word((p.positions[i + 1] + 0.05) / 0.5)
+      for (let c = 0; c < 3; c++) {
+        i8[q + 8 + c] = Math.round(p.normals[i + c] * 127)
+        u8[q + 12 + c] = ink(p.tones[i + c])
+      }
+      u8[q + 15] = p.kinds[i / 3] ? 255 : 0
+    }
+  }
+  return { id: o.id, mesh, indices }
 }
 
 /** The chart: squares of `block` texels, at three widths of a texel. */
@@ -267,7 +271,8 @@ export type Survey = {
   ground: Float32Array
 }
 /** Colour of the ground cover as it leaves the ground, by the square root.
- * The light stage finds part of the shade between blades by itself. */
+ * The light stage finds part of the shade between blades by itself. The last
+ * channel is 128 and more: how much of the soil the cover hides. */
 export function survey(o: Survey): { id: number; pixels: Uint8Array } {
   const { key, turf, from } = flora(o.world)
   const texel = texels[o.scale],
@@ -276,10 +281,11 @@ export function survey(o: Survey): { id: number; pixels: Uint8Array } {
     z0 = o.j * side
   const { land } = field(key, o.ground, x0, z0, side, steps)
   const pixels = new Uint8Array(block * block * 4)
-  const looks = o.scale + 1
+  const looks = Math.max(1, o.scale)
   for (let j = 0; j < block; j++)
     for (let i = 0; i < block; i++) {
       const sum = [0, 0, 0]
+      let hides = 0
       for (let n = 0; n < looks; n++) {
         const x = x0 + (i + (n + 0.5) / looks) * texel,
           z = z0 + (j + ((n * 0.618 + 0.5) % 1)) * texel
@@ -288,10 +294,11 @@ export function survey(o: Survey): { id: number; pixels: Uint8Array } {
         const soil = [s.tone[0] * wet, s.tone[1] * wet, s.tone[2] * wet] as const
         const m = sward.canopy(turf, s, litter.carpet(key, s, from, soil, x, z), x, z)
         for (let c = 0; c < 3; c++) sum[c] += (m.tone[c] * Math.pow(m.shade[c], 0.55)) / looks
+        hides += m.hides / looks
       }
       const q = (j * block + i) * 4
       for (let c = 0; c < 3; c++) pixels[q + c] = ink(sum[c])
-      pixels[q + 3] = 255
+      pixels[q + 3] = 128 + Math.round(127 * clamp(hides))
     }
   return { id: o.id, pixels }
 }

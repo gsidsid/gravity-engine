@@ -8,6 +8,7 @@ import {
   shareAt,
   sow,
   steps,
+  strew,
   survey,
   texels,
   vertexBytes,
@@ -88,8 +89,8 @@ test('nothing grows on paved, frozen or dry ground', () => {
 })
 
 test('leaves fall under trees only, and indices stay inside the mesh', () => {
-  const wood = sow(order({ level: 1, ground: ground({ shed: 0.8, light: 0.5 }) })),
-    open = sow(order({ level: 1 }))
+  const wood = strew(order({ ground: ground({ shed: 0.8, light: 0.5 }) })),
+    open = strew(order())
   assert.ok(wood.indices.length > 1.5 * open.indices.length)
   const n = wood.mesh.byteLength / vertexBytes
   assert.ok(wood.indices.every((i) => i < n))
@@ -107,9 +108,10 @@ test('the chart is whole, repeatable and changes with what grows', () => {
     assert.equal(a.length, block * block * 4)
     assert.deepEqual(a, survey(q).pixels)
     const mean = (p, c) => p.reduce((s, v, k) => s + (k % 4 === c ? v : 0), 0) / (block * block)
-    assert.equal(mean(a, 3), 255)
+    assert.ok(mean(a, 3) > 160, 'grass hides soil')
     assert.ok(mean(a, 1) > mean(a, 0), 'grass is green')
     const bare = survey({ ...q, ground: ground({ moist: 0 }) }).pixels
     assert.ok(mean(bare, 0) > mean(bare, 1), 'soil is brown')
+    assert.ok(mean(bare, 3) >= 128 && mean(bare, 3) < 140, 'nothing hides it')
   }
 })

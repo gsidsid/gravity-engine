@@ -238,6 +238,9 @@ export function leaves(
     margin = Math.ceil(((layers + 1) * long) / cell) * cell
   const ground = bed(x0 - margin, z0 - margin, span + 2 * margin, cell, floor)
   const out = piece()
+  // On a coarse bed a few points of a leaf touch every square below it.
+  const coarse = cell >= 0.012
+  const dyes = new Map(from.map((f) => [f, palette(f.genome, child(f.key, 12))]))
   let count = 0
   for (let l = 0; l < layers; l++) {
     const out_ = (layers - l) * long
@@ -316,7 +319,7 @@ export function leaves(
           // does not depend on the view, so neither does what lies on it.
           const foot0: P = [x, 0, z]
           const rough = piece()
-          lay(rough, { ...b, bite: 0 }, foot0, along, face, length, 8, 1, 2)
+          lay(rough, { ...b, bite: 0, worn: 0 }, foot0, along, face, length, coarse ? 3 : 8, 1, coarse ? 1 : 2)
           const r0 = rough.positions
           const gaps: number[] = []
           for (let v = 0; v < r0.length; v += 3) gaps.push(rests(ground, r0[v], r0[v + 2]) - r0[v + 1])
@@ -340,7 +343,7 @@ export function leaves(
           for (let v = 0; v < h.length; v += 3)
             h[v + 1] = Math.max(h[v + 1] + lift, rests(ground, h[v], h[v + 2]) + 0.0003)
           count++
-          const inks = palette(g, child(f.key, 12))
+          const inks = dyes.get(f)!
           tint(one, dyeOf(inks.old, inks.leaf, old, over, q, s), out)
           // The stalk.
           if (f0 < 0.002 && draw(q, 14) < 0.7) {

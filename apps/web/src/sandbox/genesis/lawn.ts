@@ -6,6 +6,7 @@ import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -22,6 +23,7 @@ import {
   bladeBytes,
   channels,
   levels,
+  litterReach,
   longest,
   ranges,
   shareAt,
@@ -32,6 +34,7 @@ import {
   vertexBytes,
   widest,
   type Plot,
+  type Strewn,
 } from './pasture'
 import type { Task } from './pasture.worker'
 
@@ -42,6 +45,8 @@ import type { Task } from './pasture.worker'
 /** Metres around the camera and above the ground where blades are drawn. */
 const ceiling = 26
 const flying = 6
+/** Plots whose heights are looked at again each frame. */
+const settling = 6
 /** Plots across the table of heights. More than are ever held side by side. */
 const wrap = 32
 
@@ -105,8 +110,8 @@ void main(){
   float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
   float here=sat((stays-rest.x*sown)/(.25*stays+1e-6));
   if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float swell=min(8.,pow(share,-.6));
-  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here),wide=turn.y*turn.y*${f(widest)}*swell*here;
+  float swell=min(12.,2.24*pow(${f(thinning.most)}/share,.75));
+  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here)*pow(swell,.16),wide=turn.y*turn.y*${f(widest)}*swell*here;
   // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
   float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
   float snap=floor(two/16.)/15.,drop=mod(two,16.)/15.*${f(ranges.drop[1])};
@@ -120,7 +125,7 @@ void main(){
   vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
   // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
   vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
-  float stride=size/rows,give=2.4*clamp(size/.12,.12,1.2);
+  float stride=size/rows,give=1.5*clamp(size/.12,.12,1.2);
   int last=int(position.y*rows+.5);
   for(int i=0;i<4;i++){
     if(float(i)>=rows||i>last)break;
@@ -128,7 +133,7 @@ void main(){
     float down=lean+bend*s*(.5+.5*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
     float w=way+veer*s;
     vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
-    n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.3+s);
+    n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.15+s);
     n=normalize(n);
     e=i==0?n:d;d=n;
     if(i==last)break;
@@ -206,7 +211,7 @@ varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
   float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
-  if(grain<smoothstep(6.,7.,state.w))discard;
+  if(grain<smoothstep(${f(litterReach - 1)},${f(litterReach)},state.w))discard;
   gN=normalize(normalAt);
   gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
   grow();gl_FragColor=vec4(0.);
@@ -218,10 +223,13 @@ void main(){
 export const chartGLSL = String.raw`
 uniform highp sampler2D chart;
 uniform vec4 chartAt;
+// Where single blades are drawn they bring their own light, and the ground
+// between them is the dark foot of the grass.
+float chartDeep;
 vec4 chartTexel(ivec2 c,int l){
   c=((c%${across})+${across})%${across};
   vec4 t=texelFetch(chart,ivec2(c.x,c.y+l*${across}),0);
-  return vec4(t.rgb*t.rgb,1.)*t.a;
+  return t.a>.4?vec4(t.rgb*t.rgb*(1.-chartDeep*(t.a*2.-1.)),1.):vec4(0.);
 }
 vec4 chartLevel(vec2 p,int l,float texel){
   vec2 off=abs(p-chartAt.xy)/(texel*${f(across)});
@@ -255,6 +263,7 @@ float tufts(vec2 p,float footprint){
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
+  chartDeep=.5*(1.-smoothstep(${f(thinning.reach * 0.08)},${f(thinning.reach * 0.4)},length(vec3(p-chartAt.xy,chartAt.w))));
 ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
   return vec4(sum.rgb/max(sum.a,.001),sum.a*chartAt.z);
 }
@@ -313,19 +322,23 @@ export function habitat(
   }
 }
 
+type Part = { mesh: Mesh; buffer: Buffer; bytes: number }
 type Held = {
   i: number
   j: number
   level: number
   asked: number
+  strewn: boolean
+  slot?: Float32Array
   near: number
   ranks?: Uint32Array
   low: number
   high: number
-  blades?: { mesh: Mesh; buffer: Buffer }
-  still?: { mesh: Mesh; buffer: Buffer; tris: number }
-  bytes: number
+  blades?: Part
+  still?: Part & { tris: number }
 }
+
+type Answer = { plot?: Plot; strewn?: Strewn; chart?: { id: number; pixels: Uint8Array } }
 
 export function lawn(
   root: TransformNode,
@@ -427,7 +440,7 @@ export function lawn(
   const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
 
   const worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
-  const waiting = new Map<number, (r: { plot?: Plot; chart?: { pixels: Uint8Array } }) => void>()
+  const waiting = new Map<number, (r: Answer) => void>()
   const stats = {
     sown: 0,
     ms: 0,
@@ -445,19 +458,19 @@ export function lawn(
   function ask(
     task: Task,
     id: number,
-    done: (r: { plot?: Plot; chart?: { pixels: Uint8Array } }) => void,
+    done: (r: Answer) => void,
   ) {
     waiting.set(id, done)
     worker.postMessage(task)
   }
   worker.onmessage = ({
     data,
-  }: MessageEvent<{ plot?: Plot; chart?: { id: number; pixels: Uint8Array }; ms: number }>) => {
+  }: MessageEvent<Answer & { ms: number }>) => {
     if (gone) return
     stats.sown++
     stats.ms += data.ms
     stats.worst = Math.max(stats.worst, data.ms)
-    const id = data.plot?.id ?? data.chart!.id
+    const id = (data.plot ?? data.strewn ?? data.chart)!.id
     const done = waiting.get(id)
     waiting.delete(id)
     done?.(data)
@@ -478,13 +491,38 @@ export function lawn(
   }
 
   const plots = new Map<string, Held>()
-  function clear(p: Held) {
-    for (const part of [p.blades, p.still]) {
-      part?.mesh.dispose()
-      part?.buffer.dispose()
+  /** Puts the heights of a plot into the table. Finer ground may load after
+   * the plot was sown, so this is done again from time to time. */
+  function settle(p: Held) {
+    const slot = p.slot ?? new Float32Array(each * each * 4)
+    let moved = !p.slot
+    for (let k = 0; k < each * each; k++) {
+      const x = (p.i + (k % each) / steps) * span,
+        z = (p.j + Math.floor(k / each) / steps) * span,
+        y = level(x, z)
+      if (Math.abs(slot[4 * k] - y) > 0.001) moved = true
+      slot[4 * k] = y
+      if (!p.slot) {
+        slot[4 * k + 1] = chartU(x)
+        slot[4 * k + 2] = chartU(z)
+      }
     }
+    p.slot = slot
+    const texture = table.getInternalTexture()
+    if (!moved || !texture) return
+    const u = ((p.i % wrap) + wrap) % wrap,
+      v = ((p.j % wrap) + wrap) % wrap
+    ;(engine as Engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+  }
+  let next = 0
+  const drop = (part?: Part) => {
+    part?.mesh.dispose()
+    part?.buffer.dispose()
+  }
+  function clear(p: Held) {
+    drop(p.blades)
+    drop(p.still)
     p.blades = p.still = undefined
-    p.bytes = 0
   }
   function place(name: string, p: Held, material: ShaderMaterial) {
     const mesh = new Mesh(name, scene)
@@ -502,10 +540,10 @@ export function lawn(
         new Vector3(span + 0.7, p.high + 2, span + 0.7),
       ),
     )
-    mesh.doNotSyncBoundingInfo = true
   }
   function receive(p: Held, plot: Plot) {
-    clear(p)
+    drop(p.blades)
+    p.blades = undefined
     p.level = plot.level
     p.ranks = plot.ranks
     if (plot.count) {
@@ -544,16 +582,19 @@ export function lawn(
         part(kind, 4 + 4 * k, 4, VertexBuffer.UNSIGNED_BYTE, true)
       mesh.forcedInstanceCount = plot.count
       bound(mesh, p)
-      p.blades = { mesh, buffer }
-      p.bytes += plot.blades.byteLength
+      p.blades = { mesh, buffer, bytes: plot.blades.byteLength }
     }
-    if (plot.indices.length) {
+  }
+  function litters(p: Held, strewn: Strewn) {
+    drop(p.still)
+    p.still = undefined
+    if (strewn.indices.length) {
       const mesh = place('Litter plot', p, litter)
-      const n = plot.mesh.byteLength / vertexBytes
+      const n = strewn.mesh.byteLength / vertexBytes
       const shape = new Geometry('Litter plot', scene)
       const buffer = new Buffer(
         engine,
-        new Uint8Array(plot.mesh),
+        new Uint8Array(strewn.mesh),
         false,
         vertexBytes,
         false,
@@ -581,11 +622,18 @@ export function lawn(
       part('place', 0, 3, VertexBuffer.UNSIGNED_SHORT, true)
       part('facing', 8, 4, VertexBuffer.BYTE, true)
       part('ink', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
-      shape.setIndices(plot.indices, n)
+      shape.setIndices(strewn.indices, n)
       shape.applyToMesh(mesh)
+      // Babylon only makes this by itself for meshes that have positions.
+      mesh.subMeshes = []
+      new SubMesh(0, 0, n, 0, strewn.indices.length, mesh, undefined, false)
       bound(mesh, p)
-      p.still = { mesh, buffer, tris: plot.indices.length / 3 }
-      p.bytes += plot.mesh.byteLength + plot.indices.byteLength
+      p.still = {
+        mesh,
+        buffer,
+        tris: strewn.indices.length / 3,
+        bytes: strewn.mesh.byteLength + strewn.indices.byteLength,
+      }
     }
   }
 
@@ -617,14 +665,29 @@ export function lawn(
           let p = plots.get(key)
           if (!p) {
             const low = level((i + 0.5) * span, (j + 0.5) * span)
-            plots.set(key, (p = { i, j, level: 99, asked: 99, near: 0, low, high: low, bytes: 0 }))
+            plots.set(key, (p = { i, j, level: 99, asked: 99, strewn: false, near: 0, low, high: low }))
           }
           p.near = Math.hypot(dx, dz, Math.max(y - p.high - 0.3, p.low - y, 0))
           let to = levels.length - 1
           while (to && levels[to].from > p.near) to--
+          const held = p,
+            ahead = ((i + 0.5) * span - x) * gaze.x + ((j + 0.5) * span - z) * gaze.z
+          // Grass first, then what lies between it.
+          if (!p.strewn && p.near < litterReach)
+            wanted.push({
+              rank: p.near + 5 + (ahead < -span ? 8 : 0),
+              go() {
+                held.strewn = true
+                const id = turn++
+                const ground = sample(i * span, j * span, span)
+                ask(
+                  { strew: { id, world, i, j, ground } },
+                  id,
+                  ({ strewn }) => plots.get(key) === held && litters(held, strewn!),
+                )
+              },
+            })
           if (to < p.level && to < p.asked) {
-            const held = p,
-              ahead = ((i + 0.5) * span - x) * gaze.x + ((j + 0.5) * span - z) * gaze.z
             wanted.push({
               rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
               go() {
@@ -634,17 +697,7 @@ export function lawn(
                   held.low = Math.min(held.low, ground[k])
                   held.high = Math.max(held.high, ground[k])
                 }
-                const slot = new Float32Array(each * each * 4)
-                for (let k = 0; k < each * each; k++) {
-                  slot[4 * k] = ground[k * channels]
-                  slot[4 * k + 1] = chartU((i + (k % each) / steps) * span)
-                  slot[4 * k + 2] = chartU((j + Math.floor(k / each) / steps) * span)
-                }
-                const texture = table.getInternalTexture()
-                const u = ((i % wrap) + wrap) % wrap,
-                  v = ((j % wrap) + wrap) % wrap
-                if (texture)
-                  (engine as Engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+                settle(held)
                 const id = turn++
                 ask(
                   { sow: { id, world, i, j, level: to, ground } },
@@ -656,6 +709,8 @@ export function lawn(
           }
         }
     }
+    next = (next + settling) % Math.max(1, plots.size)
+    let order = 0
     for (const [key, p] of plots) {
       const off = Math.hypot((p.i + 0.5) * span - x, (p.j + 0.5) * span - z)
       if (!reach || off > thinning.reach + 3 * span) {
@@ -663,7 +718,13 @@ export function lawn(
         plots.delete(key)
         continue
       }
-      stats.bytes += p.bytes
+      if (p.slot && (order++ - next + plots.size) % plots.size < settling) settle(p)
+      if (p.still && p.near > litterReach + span) {
+        drop(p.still)
+        p.still = undefined
+        p.strewn = false
+      }
+      stats.bytes += (p.blades?.bytes ?? 0) + (p.still?.bytes ?? 0)
       if (p.blades && p.ranks) {
         // Only blades that some part of the plot is near enough to show.
         const fade = p.near < 0.6 * reach ? 1 : 1 - (p.near / reach - 0.6) / 0.4
@@ -672,7 +733,7 @@ export function lawn(
         p.blades.mesh.setEnabled(count > 0)
         if (count) p.blades.mesh.forcedInstanceCount = count
       }
-      p.still?.mesh.setEnabled(p.near < levels[2].from)
+      p.still?.mesh.setEnabled(p.near < litterReach)
       if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
         stats.draws++
         stats.blades += p.blades.mesh.forcedInstanceCount
@@ -684,7 +745,7 @@ export function lawn(
       }
     }
     // The chart follows in whole squares, and wraps round in its texture.
-    chartAt.set(x, z, above < 500 ? 1 : 0, 0)
+    chartAt.set(x, z, above < 500 ? 1 : 0, above)
     if (above < 500) {
       const wide = across / block
       texels.forEach((texel, scale) => {
