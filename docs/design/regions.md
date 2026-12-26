@@ -151,7 +151,7 @@ that has held craft before, the solver of the group begins anew from the same mo
 ## Several machines
 
 Passages and the fence of a journal already work between processes that share a database.
-`crates/store/src/placement.rs` decides which machine runs a region. No server uses it yet.
+`crates/store/src/placement.rs` decides which machine runs a region.
 
 - The table `placements` has one row per region with its machine and a deadline. A `Host`
   claims regions for its machine, and a `Holding` renews the deadline.
@@ -167,11 +167,40 @@ Passages and the fence of a journal already work between processes that share a 
 - A machine asks for `free` regions and claims as many as it has room for. Nothing balances
   the load beyond that.
 
+### One view from all machines
+
+`crates/transport/src/server/mesh.rs` connects the machines. The name of a machine in
+`placements` is the address where the others reach it. `server::run_mesh` starts a server
+that takes part.
+
+- Each machine asks every other one for the outlines of its regions, 20 times a second. An
+  `Outline` holds what another region may know of a craft: place, speed, beacon, frame and
+  whether it stands on the ground, in 67 bytes. `Adapter::look` alone reads it, and no
+  pilot ever gets one, because it also holds what they can't see.
+- At most three reports are on their way to a machine. A slow connection gets fewer, and
+  never a queue of old ones.
+- The sky's machine also tells the time of the universe. The others follow it and add
+  half of the quickest round trip.
+- The craft of a silent machine fly on along their orbits for one term. Then they are gone
+  from all views, until some machine has the region again.
+- During a passage the last state of the craft goes to all machines, so they stay visible.
+
+Every machine accepts every pilot and checks the grant. If their ship is on another machine,
+`stream/relay.rs` passes the packets on. When the ship changes machines, the first machine
+opens the next connection, and a client with `regions.1` only sees the usual second
+`Welcome`. If the machine with the ship dies, the pilot is closed with `stopping`.
+
+Both sides of a connection prove that they know `GRAVITY_MACHINE_SECRET`, which has at least
+32 characters. It has no option on the command line, and nothing prints it. What follows is
+neither encrypted nor signed, so the machines belong on a private network. A listener that
+is not on loopback needs `private_network: true`.
+
 What is missing:
 
-- the server that claims, renews and takes over,
-- the published states of regions on other machines, for the views of pilots,
-- the way of a pilot to the machine with their ship.
+- a server that takes over free regions while it runs, or runs regions besides the sky's
+  that others can take. `split` and `merge` only work where the sky runs.
+- After a crash of the sky's machine, the time of the universe goes on from the last commit
+  of the sky. That can be behind the other regions.
 
 ## Known limits
 

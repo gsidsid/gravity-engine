@@ -3,7 +3,7 @@
 mod manifest;
 mod outside;
 pub use manifest::Way;
-pub use outside::Region;
+pub use outside::{Outline, Region};
 pub mod rig;
 pub mod traffic;
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
