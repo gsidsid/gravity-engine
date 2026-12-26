@@ -10,7 +10,7 @@ export const stones = spliced(({ vertexSource, fragmentSource }) => ({
       finish,
       // The light stage knows no light from the ground, which fills the sides of
       // a stone that face away from the sun.
-      'gN=n;gTone=natural(tone)*(1.+.7*(1.-max(n.y,0.))*(1.-.6*beam*step(0.,dot(n,sun))));gRough=clamp(rough,.35,.97);gSun=beam;gAo=sat(ao);grow();gl_FragColor=vec4(0.);',
+      'gN=n;gTone=weathered(natural(tone))*(1.+.7*(1.-max(n.y,0.))*(1.-.6*beam*step(0.,dot(n,sun))));gRough=clamp(rough,.35,.97);gSun=beam;gAo=sat(ao);grow();gl_FragColor=vec4(0.);',
     ],
   ]),
 }))
