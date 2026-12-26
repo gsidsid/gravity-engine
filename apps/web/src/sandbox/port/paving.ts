@@ -13,6 +13,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { tau } from '../vessel/geometry'
 import { random } from '../land/field'
 import type { Slices } from '../view/slices'
+import { InkPaint, Marking } from '../light/marks'
 import { footprints, vehicles, pavementBounds } from './layout'
 
 const ivory = '#d6d2c4',
@@ -60,7 +61,13 @@ type Point = [number, number]
 function* paint() {
   const c = document.createElement('canvas')
   c.width = c.height = 2048
-  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  const { north, south, core } = pavementBounds
+  const marking = new Marking(
+    c.getContext('2d', { willReadFrequently: true })!,
+    [-core, north, 2 * core, south - north],
+    [ivory, ochre, coal, stop, '#f6d187', '#d2cabe', '#bd9d5d', '#a4a191', '#96907b', '#a36b43', '#756347'],
+  )
+  const { ctx } = marking
   const rng = random(727)
   const list = landingSurface()
   function* zone(world: Rect, atlas: Rect, draw: Slices<void>) {
@@ -70,6 +77,7 @@ function* paint() {
     ctx.translate(a, b)
     ctx.scale(u / w, v / h)
     ctx.translate(-x, -y)
+    marking.zone(world)
     ctx.beginPath()
     ctx.rect(x, y, w, h)
     ctx.clip()
@@ -193,7 +201,7 @@ function* paint() {
         r = (38.411 * (k + 0.5)) / 7
       for (let j = 0; j < n; j++) {
         const a = ((j + 0.31 * (k % 2)) * tau) / n
-        arc(0, 0, r, 5.489, coal, a, a + tau / n)
+        arc(0, 0, r, 5.489, '#1d2225', a, a + tau / n)
         arc(
           0,
           0,
@@ -425,7 +433,7 @@ function* paint() {
     if (role === 'apron') yield* zone(world, atlas, apron(Math.sign(world[0])))
   }
   yield
-  return { list, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
+  return { list, marking, pixels: new Uint8Array(ctx.getImageData(0, 0, 2048, 2048).data.buffer) }
 }
 
 function concrete(scene: Scene) {
@@ -451,7 +459,7 @@ function concrete(scene: Scene) {
 }
 
 export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
-  const { list, pixels } = yield* paint()
+  const { list, pixels, marking } = yield* paint()
   yield
   const diffuse = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)
   diffuse.name = 'Apron • runway, threshold and cradle'
@@ -460,6 +468,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   const surface = new StandardMaterial('Apron • reinforced pavement', scene)
   new PortFinish(surface, 'deck', flux)
   surface.diffuseTexture = diffuse
+  new InkPaint(surface, scene, marking)
   surface.specularColor = new Color3(0.059, 0.061, 0.067)
   surface.specularPower = 37
   surface.zOffset = -0.68

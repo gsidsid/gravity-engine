@@ -196,7 +196,7 @@ pub struct Shape {
     pub volcanoes: Option<Volcanoes>,
     #[serde(default)]
     pub dunes: Option<Dunes>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub rivers: Option<Rivers>,
 }
 
