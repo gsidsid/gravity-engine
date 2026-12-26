@@ -4,6 +4,7 @@ import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/ren
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Placements } from './placements.ts'
 import { terrain } from './terrain.ts'
+import type { tiles } from './tiles.ts'
 import { faceMask } from './bounds.ts'
 
 const all = 63
@@ -17,6 +18,7 @@ export function capture(
   target: RenderTargetTexture,
   drawing: () => boolean,
   prefix: Placements,
+  streamed: ReturnType<typeof tiles>,
 ) {
   const buckets = Array.from({ length: 6 }, (): AbstractMesh[] => [])
   const anchor = Vector3.Zero(),
@@ -122,6 +124,7 @@ export function capture(
     const clip = scene.getTransformMatrix()
     let n = 0
     for (const mesh of bucket) {
+      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }
@@ -130,6 +133,7 @@ export function capture(
   }
   target.getCustomRenderList = select
   function restoreFace() {
+    streamed?.restore()
     land?.restore()
     prefix.restore()
   }
@@ -142,6 +146,7 @@ export function capture(
   })
   return () => {
     restoreOrigin()
+    streamed?.restore()
     prefix.restore()
     removed.remove()
     dropTerrain()
