@@ -15,7 +15,6 @@
 //! Touchdown requires 5 m/s or less and a locked landing axis within 15°
 //! of the ground normal. Missions without a support kit use axial contact.
 mod support;
-pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 use crate::planet::{Sensors, World, WorldKey};
 use gravity_dynamics::{Body, Field, PointMass, integrate};
 use gravity_environment::{
@@ -26,6 +25,7 @@ use gravity_environment::{
 use gravity_spatial::{Motion, Rotation, Vec3, rotation};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
+pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 
 const R: f64 = 6_371_000.;
 const MU: f64 = 3.986_004_418e14;
@@ -1084,7 +1084,7 @@ mod tests {
     fn no_unrated_translation_support_or_arbitrary_thrust_axis() {
         for (field, value) in [
             ("ventral", json!(1.2)),
-            ("vanes", json!([0.25,0.25])),
+            ("vanes", json!([0.25, 0.25])),
             ("extension", json!(-0.1)),
             ("belly", json!(false)),
             ("attitude_xyzw", json!([0., 0., 0., 1.])),

@@ -9,7 +9,7 @@ use crate::{
     state::Run,
 };
 use bincode::Options;
-use gravity_dynamics::{Body, PointMass};
+use gravity_dynamics::Body;
 use gravity_flight::{Power, Vehicle};
 use gravity_runtime::Clock;
 use gravity_spatial::{Motion, Vec3, canonical, rotation};
@@ -63,7 +63,7 @@ impl Scenario {
         let mut journal = Journal::new(self.trace_every_ticks);
         let (model, cfg) = (sim.model.clone(), sim.compiled.clone());
         let air = model.sky(&cfg)?;
-        let g = PointMass(model.planet.mu_m3_s2);
+        let g = model.gravity();
         let env = Providers {
             gravity: &g,
             air: &air,
@@ -174,7 +174,7 @@ impl Simulation {
             return Err("invalid initial time, actuator state, spin or thermal condition".into());
         }
         let body = vehicle.state()?;
-        compiled.check_placement(body.r_m, q)?;
+        compiled.check_placement(&model.planet, body.r_m, q)?;
         let cells = model
             .craft
             .cells
@@ -357,8 +357,12 @@ impl Simulation {
         }
         let o = s.orientation(m, &self.compiled)?;
         let b = self.balance()?;
+        let elapsed = (self.now() - m.epoch_us) as f64 * 1e-6;
         if o.omega_body.norm() > 1000.
-            || o.position_m.norm() < m.planet.radius_m - 0.01
+            || self
+                .compiled
+                .ground
+                .buried(&m.planet, o.position_m, elapsed)
             || !b.heat_residual_j.is_finite()
             || !b.momentum_residual_ns.norm().is_finite()
             || !b.spin_residual_nms.norm().is_finite()
@@ -397,7 +401,7 @@ impl Simulation {
     pub fn sample(&self) -> Result<Telemetry, String> {
         let air = self.model.sky(&self.compiled)?;
         self.sample_in(Providers {
-            gravity: &PointMass(self.model.planet.mu_m3_s2),
+            gravity: &self.model.gravity(),
             air: &air,
         })
     }
@@ -421,7 +425,12 @@ impl Simulation {
         }
         let surface = b.v_m_s - p.omega_rad_s.cross(&b.r_m);
         let elapsed = (self.now() - self.model.epoch_us) as f64 * 1e-6;
-        let altitude = r - self.compiled.ground.radius_at(p, b.r_m, elapsed);
+        let ground = &self.compiled.ground;
+        let altitude = ground.altitude(p, b.r_m, elapsed);
+        let vertical = match ground.up(b.r_m, elapsed) {
+            Some(up) => surface.dot(&up),
+            None => surface.dot(&b.r_m) / r,
+        };
         let motion = Motion {
             position_m: b.r_m.into(),
             velocity_m_s: b.v_m_s,
@@ -491,7 +500,7 @@ impl Simulation {
             propulsion_body_n: prop.force_n,
             propulsion_body_nm: prop.torque_nm,
             altitude_m: altitude,
-            vertical_m_s: surface.dot(&b.r_m) / r,
+            vertical_m_s: vertical,
             surface_speed_m_s: surface.norm(),
             airspeed_m_s: airspeed,
             density_kg_m3: air.density_kg_m3,
@@ -525,7 +534,7 @@ impl Simulation {
     pub fn advance(&mut self, until_us: i64, input: &Control) -> Result<Vec<Event>, String> {
         let mut candidate = self.clone();
         let air = self.model.sky(&self.compiled)?;
-        let g = PointMass(self.model.planet.mu_m3_s2);
+        let g = self.model.gravity();
         let mut journal = Journal::new(0);
         candidate.evolve(
             until_us,
@@ -580,8 +589,14 @@ impl Simulation {
             let cfg = &self.compiled;
             let m = &self.model;
             self.run.guard(m, cfg, limit, &mut journal.events)?;
-            let o = self.run.orientation(m, cfg)?;
+            let mut o = self.run.orientation(m, cfg)?;
             let body = self.run.vehicle.state()?;
+            if matches!(input.steering, Steering::Horizon(_))
+                && let Some(up) = cfg.ground.up(body.r_m, micros as f64 * 1e-6)
+            {
+                // Pointing by the horizon only needs the zenith.
+                o.position_m = up;
+            }
             let mut dt = (limit - from).min(cfg.thermal_step_us);
             let spin = o.omega_body.norm();
             if spin > 0. {
@@ -856,7 +871,7 @@ impl Run {
         }
         let o = self.orientation(m, cfg)?;
         let elapsed = (self.now() - m.epoch_us) as f64 * 1e-6;
-        let height = step.body.r_m.norm() - cfg.ground.radius_at(&m.planet, step.body.r_m, elapsed);
+        let height = cfg.ground.altitude(&m.planet, step.body.r_m, elapsed);
         let max = &mut self.maximum;
         max.spin_rad_s = max.spin_rad_s.max(o.omega_body.norm());
         max.altitude_m = max.altitude_m.max(height);

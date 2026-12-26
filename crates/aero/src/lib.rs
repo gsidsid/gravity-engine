@@ -22,4 +22,4 @@ pub use state::{
 pub const VERSION: u32 = 1;
 /// Layout of the binary cut of a [`Simulation`]. Raise it when a stored type
 /// changes. Cuts of 0.1.0 have no such number and read as 1.
-pub const CUT_VERSION: u32 = 4;
+pub const CUT_VERSION: u32 = 5;
