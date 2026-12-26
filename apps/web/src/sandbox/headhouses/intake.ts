@@ -11,24 +11,77 @@ import { limbs, loom, seam, zinc, brass, cool, warm, skin, web, panel } from './
 const front:V=[-1,0,0]
 const yellow=metal.grit(0xc29c5c)
 const stripe=metal.grit(0xe4d9bc)
-const resin=metal.grit(0x56595a)
+const resin=metal.grit(0x737674)
 const flags=metal.grit(0x807f77)
 const rocker=metal.carbon(0x303b3d)
 
 type Use = 'terminal'|'freight'|'shelter'
+// The verge flares into a paved forecourt, with a wide turning apron
+// beside the utility berth. Storm water is led away along the two outer
+// kerbs. The course is continuous behind the raised wheelchair landing.
+function court(g:Works,use:Use,close:boolean){
+  const t=g.g
+  for(const side of limbs){
+    const work=side<0&&use!=='terminal'
+    const porch=side>0&&use==='terminal'
+    const outer=work?31.62:porch?30.18:use==='terminal'?26.381:23.51
+    const rim:[number,number][]=[
+      [-31,10.96],[-29.88,work?16.91:12.31],[-27.4,work?23.83:13.77],
+      [-22.85,work?28.73:porch?26.92:16.33],[-18.87,outer],[-10.41,outer],[-4.76,outer+3.11],
+      [-.17,outer+4.93]
+    ]
+    for(let i=1;i<rim.length;i++){
+      const [a,w]=rim[i-1],[b,v]=rim[i]
+      const strip=(lo:number,hi:number,h:number,m:Coating)=>{
+        t.face([[(w+lo)*side,h,a],[(w+hi)*side,h,a],[(v+hi)*side,h,b],[(v+lo)*side,h,b]],m,[0,1,0])
+      }
+      t.face([[0,.048,a],[w*side,.048,a],[v*side,.048,b],[0,.048,b]],work?resin:flags,[0,1,0])
+      strip(-.57,-.317,.053,seam)
+      strip(-.317,-.298,.055,zinc)
+      strip(-.292,0,.052,flags)
+      t.face([[w*side,.048,a],[v*side,.048,b],[(v+.14)*side,-.066,b],[(w+.14)*side,-.066,a]],flags,[side,1,0])
+      if(close){
+        const n=Math.floor(Math.hypot(b-a,v-w)/.222)
+        for(let j=0;j<n;j++){
+          const k=(.067+(j+.5)*(b-a-.134)/n)/(b-a)
+          const x=(w+(v-w)*k-.446)*side,z=a+(b-a)*k
+          t.beam(loom,[x-.112*side,.057,z],[x+.119*side,.057,z],.01,.069)
+        }
+      }
+    }
+    if(work){
+      // Transition to the parked tanker. The front axle can leave the
+      // stand without crossing the high kerb of the raised sidewalk.
+      const left:V[]=[[-26.9,.273,-19.22],[-26.9,.183,-21.68],[-26.07,.108,-23.84],[-24.16,.093,-25.66],[-21.24,.09,-26.93],[-17.46,.086,-27.54],[-5.8,.082,-27.54]]
+      const right:V[]=[[-18.22,.273,-19.22],[-17.91,.183,-20.63],[-16.63,.108,-21],[-15.36,.093,-20.98],[-13.67,.09,-20.49],[-11.74,.086,-19.41],[-7.93,.082,-19.01]]
+      for(let i=1;i<left.length;i++){
+        const p=left[i-1],q=left[i],r=right[i],s=right[i-1]
+        t.face([p,q,r,s],resin,[0,1,0])
+        for(const pair of [[p,q],[s,r]]) {
+          const [a,b]=pair
+          if(close)t.beam(stripe,[a[0],a[1]+.006,a[2]],[b[0],b[1]+.006,b[2]],.008,.099)
+          t.face([a,b,[b[0],.014,b[2]],[a[0],.014,a[2]]],flags,[a===p?-1:1,0,-1])
+        }
+      }
+    }
+  }
+}
+
 function lane(g:Works,use:Use,close:boolean){
   const t=g.g
   function paving(m:Coating,start:number,end:number,w1:number,w2:number,h:number,edge1=0,edge2=edge1){
     t.face([[edge1-w1,h,start],[edge1+w1,h,start],[edge2+w2,h,end],[edge2-w2,h,end]],m,[0,1,0])
   }
+  court(g,use,close)
   paving(resin,-31,-23,5.8,5.8,.08)
   paving(resin,-23,-14,5.8,10.6,.08)
   paving(resin,-14,.03,10.6,10.6,.08)
   for(const s of limbs) {
     paving(flags,-31,-23,.85,1.1,.08,6.65*s,6.9*s)
     paving(flags,-23,-14,1.1,3,.08,6.9*s,13.6*s)
-    paving(stripe,-31,-23,.074,.074,.088,s*5.56)
-    paving(stripe,-23,-14,.074,.074,.088,s*5.56,s*10.36)
+    const crossover=s<0&&use!=='terminal'
+    paving(stripe,-31,crossover?-27.81:-23,.074,.074,.088,s*5.56)
+    paving(stripe,crossover?-18.78:-23,-14,.074,.074,.088,s*(crossover?7.81:5.56),s*10.36)
     paving(yellow,-31,-17,.064,.064,.089,s*.14)
     paving(yellow,-14,-4,.064,.064,.089,s*5.2)
     t.loft(flags,[[-14,0.32,3,.074],[-13.4,.32,3.6,.074,.0,.6],[.06,.32,4.1,.074,.0,1.1]],[13.6*s,-.08,0],[[0,0,1],[0,1,0],[s,0,0]])

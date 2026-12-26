@@ -3,11 +3,8 @@ import { type Skin, skin, pressure, region, outward, trace } from './skin'
 import { flightPaint as p } from './finish'
 import { type Shell, type V, add, mul, roll, tau, pi, along, type Coating } from './geometry'
 
-export const drives: [V, number][] = [
-  [[-12, 0, 4.55], 1.11],
-  [[-12, 0, -4.55], 1.11],
-  [[-10.15, 0, 0], 0.68],
-]
+import { drives } from '../thrusters/layout'
+export { drives } from '../thrusters/layout'
 
 // Each throat shares its local origin and nominal bore with the exhaust shader.
 function nozzle(g: Shell, at: V, r: number) {

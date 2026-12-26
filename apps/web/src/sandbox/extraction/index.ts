@@ -13,7 +13,9 @@ import { beaconSites, beamBearing } from '../berths/operations'
 import { track, span, displacement } from '../berths/carriage'
 import type { Tick } from '../simulation/schema'
 import { sceneFormat, sceneOptics } from '../view/lensLight'
+import { airFor } from '../view/weather'
 import { flow } from './flow'
+import { shutterWake } from '../optics/aerosol'
 import { volume } from './volume'
 
 export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) {
@@ -59,6 +61,9 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
       'seams',
       'rails',
       'drift',
+      'advection',
+      'airflow',
+      'settling',
       'warning',
     ],
     samplers: ['sceneDepth', 'turbulence'],
@@ -73,6 +78,7 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
   const solar = scene.getLightByName('Sun') as DirectionalLight | null
   const sun = new Vector3(0, -1, 0)
   let sample: ReturnType<typeof flow>
+  const wake=shutterWake()
   const positions = new Array<number>(16)
   let attached = false
   if(!view)pass.onSizeChangedObservable.add(() => {
@@ -125,7 +131,12 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
     effect.setVector3('sun', sun)
     effect.setFloat3('extent', capital?.u ?? 64, roof - deck, capital?.v ?? 64)
     effect.setFloat('clearanceM',clearance)
-    effect.setFloat4('thrust', seconds, strength, front, pull)
+    // The surface pass follows each live nozzle and its lingering trail.
+    // Only the landing pressure pulse is local to this room. Keep the
+    // original in-flight source available on the direct fallback path.
+    const floorWash=history && airFor(scene)?.followsJets ? sample.pressure : strength
+    effect.setFloat4('thrust', seconds, floorWash, front, pull)
+    effect.setFloat('settling', sample.age)
     effect.setFloat2('nozzles', x0, z0)
     effect.setFloat3('jets', jetX, jetZ, current)
     effect.setFloat2('foreJets', sample.jetForeX, sample.jetForeZ)
@@ -137,13 +148,15 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
       const pitch = (2 * capital.v - 10) / (capital.leaves === 3 ? 14 : 12)
       effect.setFloat3('shutter', x, y, pitch)
     }
-    const { cloud, wind } = sample
+    const { cloud, drift } = sample
+    effect.setFloat4('advection',drift.x,drift.z,drift.turbulence,drift.loose)
+    effect.setFloat4('airflow',drift.east,drift.south,drift.up,cloud?.speed??0)
     if (cloud) {
       const { edge, spacing, last, outside, sill, step, end, scale, energy } = cloud
       effect.setFloat4('seams', edge, spacing, last, outside)
       effect.setFloat4('rails', sill - deck, step, end, scale)
       const corners = beaconSites(bay)
-      effect.setFloat4('drift', wind[0], wind[2], energy, corners[0][1] - sill)
+      effect.setFloat4('drift', drift.east, drift.south, energy, corners[0][1] - sill)
       for (let i = 0; i < corners.length; i++) {
         const angle = beamBearing(seconds, i)
         positions[4 * i] = corners[i][0] - bay.x
@@ -159,7 +172,7 @@ export function extraction(scene: Scene, root: TransformNode, theme: PortTheme) 
   })
   return {
     update(t: Tick, power: number) {
-      sample = root.isEnabled() ? flow(t, power, true) : undefined
+      sample = root.isEnabled() ? flow(t, power, true, wake) : undefined
       const active = !!sample && pass.isReady()
       if (attached === active) return
       attached = active
