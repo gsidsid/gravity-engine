@@ -320,14 +320,23 @@ void main(){
     damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
     // Hulls and walls are painted or sealed. Open ground drinks.
     float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
+    // On paint and metal the film gathers in runs down the slope. They are darker
+    // and smoother than the thin film between them, and they dry last.
+    float sealed=1.-porous,slide=length(g.xz),run=.5;
+    if(sealed>.01&&slide>.05){
+      vec2 d=g.xz/slide,q=vec2(dot(at.xz,vec2(-d.y,d.x)),dot(at.xz,d)*g.y-at.y*slide);
+      float bands=smoothed(vec2(q.x*2.1,q.y*.14))*.5+smoothed(vec2(q.x*7.7,q.y*.31+5.))*.32+smoothed(vec2(q.x*21.,q.y*.9+11.))*.18;
+      run=mix(.5,smoothstep(.43,.6,bands),smoothstep(.05,.2,slide)*(1.-smoothstep(.05,.2,px)));
+      damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
+    }
     float grey=dot(albedo,vec3(.3,.6,.1));
     // Water in the pores traps light: darker and a little more saturated.
     vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
     albedo=mix(albedo,max(soaked,vec3(0.)),damp);
     // Paint and metal carry a film with a sheen, darker for the light it traps.
-    albedo*=1.-.36*damp*(1.-porous)*(1.-metal);
+    albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
     // Rough ground only darkens. It turns to a mirror where water stands.
-    float sheen=mix(min(rough,liquid.a*.6),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
     rough=mix(rough,min(rough,sheen),damp);
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){
