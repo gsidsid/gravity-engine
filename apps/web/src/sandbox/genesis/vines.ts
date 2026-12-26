@@ -75,7 +75,7 @@ export function vines(out: Sheet, { key: tree, genome: g, height: H, axes, room,
   }
 
   // Ropes, from the ground to a bough
-  const steps = fine ? 11 : 6
+  const steps = fine ? 16 : 6
   const ropes = boughs.length ? Math.round(much * (fine ? 9 : 5) * draw(key, 1) + 0.5) : 0
   for (let j = 0; j < ropes; j++) {
     const own = child(key, 20 + j)
@@ -91,15 +91,19 @@ export function vines(out: Sheet, { key: tree, genome: g, height: H, axes, room,
     // It hangs from its upper end, so it slackens near the ground.
     const slack = 0.45 * bell(own, 5),
       sway = 0.45 * bell(own, 6),
-      bow = 1.3 + 1.6 * draw(own, 7)
+      bow = 1.3 + 1.6 * draw(own, 7),
+      // Wide bends with smaller ones in them: wood has no corners.
+      bend = (n: number, t: number) =>
+        0.16 * sin(6.28 * (draw(own, n) + t * (1.2 + draw(own, n + 1)))) +
+        0.07 * sin(6.28 * (draw(own, n + 2) + t * (2.6 + 1.5 * draw(own, n + 3))))
     const points = Array.from({ length: steps + 1 }, (_, i): P => {
       const t = i / steps,
         s = clamp(t) ** bow,
         loose = sin(3.14159265 * t) * (1 - 0.5 * t)
       return [
-        foot[0] + (top[0] - foot[0]) * s + loose * (slack + 0.2 * bell(own, 30 + i)),
+        foot[0] + (top[0] - foot[0]) * s + loose * (slack + bend(30, t)),
         foot[1] + (top[1] - foot[1]) * t,
-        foot[2] + (top[2] - foot[2]) * s + loose * (sway + 0.2 * bell(own, 50 + i)),
+        foot[2] + (top[2] - foot[2]) * s + loose * (sway + bend(50, t)),
       ]
     })
     rope(own, points, Math.max(0.0008 * H, 0.012 + 0.04 * draw(own, 8) ** 2))
