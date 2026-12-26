@@ -48,7 +48,7 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
       0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
       0.144 * noise(x / 63, z / 92) +
       0.139 * noise(z / 27, x / 46)
-    const water = data.theme === 'marsh' ? smooth((h - 119.71) / 1.86) : 1
+    const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
     const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
     if (!share) return 0
     return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))

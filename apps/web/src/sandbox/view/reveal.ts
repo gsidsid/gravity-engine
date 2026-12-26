@@ -12,9 +12,9 @@ const patience=30
 /** Add scenery to a view that is already on screen. While `veiled`, the loading
  * screen still covers it, and building may take as long as it needs. It is built out of
  * sight, a few pieces after each frame. Then `trial` does one piece in each frame.
- * When all of it can be drawn, `show` runs
- * and the picture before it fades away on top. */
-export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,trial:()=>Slices<void>,show:()=>void,fail:(e:unknown)=>void){
+ * When all of it can be drawn, `show` runs and the picture before it fades away
+ * on top, unless the change is too small to be `seen` as one. */
+export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,trial:()=>Slices<void>,show:()=>void,fail:(e:unknown)=>void,fades=true){
  const canvas=scene.getEngine().getRenderingCanvas()
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,trying:Slices<void>|undefined,rested=performance.now()
  const after=scene.onAfterRenderObservable.add(()=>{
@@ -36,7 +36,7 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:
      if(!trying.next().done)return
      scene.onAfterRenderObservable.remove(after)
      // A drawing buffer can only be read in the task that drew it.
-     if(seen&&canvas.parentElement&&canvas.width){
+     if(fades&&seen&&canvas.parentElement&&canvas.width){
        still=document.createElement('canvas')
        still.width=canvas.width;still.height=canvas.height
        still.getContext('2d')!.drawImage(canvas,0,0)
