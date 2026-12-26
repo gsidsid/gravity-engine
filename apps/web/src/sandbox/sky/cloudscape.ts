@@ -270,7 +270,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float cosine=dot(d,toSun);
   // Once scattered, a few times, and so often that it has no direction left.
   vec3 lobes=vec3(min(2.6,.62*lobeOf(cosine,.72)+.38*lobeOf(cosine,-.22)),min(1.8,.75*lobeOf(cosine,.42)+.3),1.)*vec3(.36,.34,.36);
-  float trans=1.,mean=0.,t=start,fade=.018+.42/sight;
+  // From high above there is little air in front of the clouds. Those far off
+  // are left to the view of the whole planet.
+  float lofty=smoothstep(4.,11.,y);
+  float trans=1.,mean=0.,t=start,fade=mix(.018+.42/sight,.004,lofty);
   vec3 sum=vec3(0.);
   // Short steps left: every edge is walked slowly, clear air in strides.
   int slow=0;
@@ -296,7 +299,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(spread&&trans<.75)walk*=2.;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
-    if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
+    float kept=1.-lofty*smoothstep(40.,60.,length(d.xz)*t);
+    if(kept>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
