@@ -14,6 +14,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants in the engine | `pack.ts`, `dress.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
 | Who grows where | `settle.ts` | every kind is asked how well it does at a place, and the best takes it |
 | Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `order.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
+| Far forest | `forest.ts` | the roof of a wood on the ground from 320 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
@@ -57,6 +58,16 @@ The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `
 Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
 
 `node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` picks one form: 0 grown, 1 branches, 2 bodies. The tool also prints the covered area, mean tone and triangles. In the sandbox `?shared=1` shows the old shared pictures.
+
+## Far forest
+
+Single trees thin out some kilometres from the site. Beyond them, and between them from 320 m on, `land/ground.ts` draws the roof of the wood on the ground itself. It costs no triangles.
+
+- Where: the tree cover of each corner of a ground tile, from `woodland()` in `land/tile.ts`. `scatter.ts` plants the single trees by the same number. Land that the climate calls forest is mostly wooded, and woods open into glades as the climate gets less sure.
+- Shape: `roof()` makes one relief of about 14,000 crowns in 768 m. The shader steps along the line of sight until it meets a crown, so crowns hide what is behind them, edges stand up, and gaps are dark. Two more lookups towards the sun give the shade on crowns and on the ground beyond an edge.
+- Edges: every crown has a share of tree cover from which it stands. Woods lose their crowns one by one up a slope, and the same order brings them in at 320 to 1150 m.
+- Colour and height: `climates()` asks `settle.ts` who grows at each warmth and moisture. A new kind of tree appears in far woods without code.
+- A pixel wider than a crown gets the mean of what stands in it, with the shade that crowns give each other, so a wood keeps its brightness at any distance.
 
 ## Rules
 

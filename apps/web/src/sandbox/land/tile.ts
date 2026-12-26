@@ -40,7 +40,7 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
   const noise = lattice(data.seed)
   const site = data as LandData
   return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
-    const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
+    const suitable = smooth((up - 0.7) / 0.18) * (1 - smooth((h - 1090) / 580))
     if (!suitable || !woods) return 0
     const warp = 184 * noise(x / 289, z / 390)
     const band =
@@ -49,7 +49,7 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
       0.144 * noise(x / 63, z / 92) +
       0.139 * noise(z / 27, x / 46)
     const water = data.theme === 'marsh' ? smooth((h - 119.71) / 1.86) : 1
-    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
     if (!share) return 0
     return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))
   }

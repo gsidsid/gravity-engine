@@ -10,6 +10,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
+import { climates, roof, roofSize, tints } from '../genesis/forest'
 import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
@@ -103,6 +104,14 @@ export function createLand(
   skinMap.name = 'Basin • mineral skin'
   skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
   skinMap.anisotropicFilteringLevel = 4
+  // The roof of far woods, and what they are made of in each climate.
+  const crowns = RawTexture.CreateRGBATexture(roof(data.seed), roofSize, roofSize, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  crowns.name = 'Basin • forest roof'
+  crowns.wrapU = crowns.wrapV = Texture.WRAP_ADDRESSMODE
+  crowns.anisotropicFilteringLevel = 4
+  const kinds = RawTexture.CreateRGBATexture(climates(), 2 * tints, tints, scene, false, false, Texture.BILINEAR_SAMPLINGMODE)
+  kinds.name = 'Basin • forest kinds'
+  kinds.wrapU = kinds.wrapV = Texture.CLAMP_ADDRESSMODE
   const tile = RawTexture.CreateRGBATexture(
     veins,
     size,
@@ -217,6 +226,8 @@ export function createLand(
           'skin',
           ...(charted ? ['chart'] : []),
           'cover',
+          'forest',
+          'forestKinds',
           'shadows',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
@@ -233,6 +244,7 @@ export function createLand(
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
+    slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     // No cover is charted until the plants are there.
     if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
@@ -407,6 +419,8 @@ export function createLand(
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
+      crowns.dispose()
+      kinds.dispose()
       growth?.dispose()
       ledger?.texture.dispose()
       open.dispose()
