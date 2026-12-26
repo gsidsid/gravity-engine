@@ -73,11 +73,19 @@ test('no ground stands through the platform of a parcel and none sinks away from
 function survey(keep) {
   const height = worst(),
     grade = worst()
-  let steep = 0
+  let [steep, tight] = [0, 0]
   for (const { world, road } of ports)
     for (const [i, p] of road.entries()) {
       if (p.water || p.obstruction || !keep(p)) continue
       const at = [name(world), Math.round(p.x), Math.round(p.z)]
+      // The mesh of the ground has cells of 8 m. It cannot hold the bank
+      // between two roads on a slope that nearly touch.
+      const beside = (o) =>
+        o.k !== p.k && Math.hypot(o.x - p.x, o.z - p.z) < 30 && Math.abs(o.planned - p.planned) > 5
+      if (Math.abs(p.planned - p.height) > 0.7 && road.some(beside)) {
+        tight++
+        continue
+      }
       height.add(Math.abs(p.planned - p.height), at)
       const last = road[i - 1]
       if (last?.k !== p.k || last.water || last.obstruction || p.run < 7) continue
@@ -85,7 +93,7 @@ function survey(keep) {
       grade.add(climb, at)
       if (climb > 0.2) steep++
     }
-  return { height, grade, steep }
+  return { height, grade, steep, tight }
 }
 /** Where the renderer keeps a finer grid of the ground. Roads must not depend
  * on it. */
@@ -97,8 +105,10 @@ for (const [where, keep, count, grades] of [
   ['far from the port', (p) => !near(p), 5000, 0.28],
 ])
   test(`roads ${where} lie on the ground that was built for them`, (t) => {
-    const { height, grade, steep } = survey(keep)
+    const { height, grade, steep, tight } = survey(keep)
     t.diagnostic(`deck off the ground: ${height}`)
+    t.diagnostic(`${tight} places beside a road at another height left out`)
+    assert.ok(tight < 5, `${tight}`)
     t.diagnostic(`steepest 14 m: ${grade}, ${steep} steeper than 0.2`)
     assert.ok(height.count > count && height.value < 0.7, `${height}`)
     // Built to 0.13. Where a road meets level ground its last metres differ.
