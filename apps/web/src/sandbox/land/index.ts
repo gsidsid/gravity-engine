@@ -127,6 +127,7 @@ export function createLand(
   if (data.theme === 'meadow') defines.push('#define MEADOW')
   if (data.theme === 'badlands') defines.push('#define BADLANDS')
   if (data.theme === 'marsh') defines.push('#define MARSH')
+  if (data.sea !== undefined) defines.push('#define SHORE ' + data.sea.toFixed(3))
   if (data.biomes) defines.push('#define ECOTONE')
   const site = data.port ? portSite(data.theme) : undefined
   if (site) defines.push('#define GRADED_SITE')

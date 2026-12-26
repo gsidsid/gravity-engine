@@ -18,6 +18,8 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
+  /** Mean level of open water, where some of it lies in this survey. */
+  sea?: number
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
   /** Heights every `step` metres in a square around that middle, in rows. */
@@ -294,7 +296,7 @@ export function grid(data: LandData) {
           : theme === 'dune' || theme === 'badlands'
             ? 0
             : 1
-        const water = theme === 'marsh' ? smooth((h - 119.71) / 1.86) : 1
+        const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
         woodland =
           suitable *
           preserve *

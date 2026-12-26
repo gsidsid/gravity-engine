@@ -114,13 +114,15 @@ impl WorldKey {
             volcanoes: None,
             dunes: None,
             rivers: None,
+            // Too dry or too cold for open water.
+            drained: self.sea_level_m().is_none(),
         })
     }
     /// Mean level of open water, for the worlds that have some.
     fn sea_level_m(self) -> Option<f64> {
         match self.theme {
             Theme::Marsh => Some(120.),
-            Theme::Ocean => Some(12.),
+            Theme::Ocean | Theme::Alpine | Theme::Meadow => Some(12.),
             _ => None,
         }
     }
@@ -191,7 +193,16 @@ impl WorldKey {
             let laid = laid.map(|(_, roads)| roads);
             let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;
             let planet = recipe.build()?;
-            let sea = if let Some(mean_m) = self.sea_level_m() {
+            let land = if self.theme == Theme::Ocean {
+                None
+            } else {
+                Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, HALF as u32)?)
+            };
+            // Away from the coast there is no sea to think of.
+            let sea = self
+                .sea_level_m()
+                .filter(|&mean| land.as_ref().is_none_or(|p| p.height_bounds_m()[0] < mean));
+            let sea = if let Some(mean_m) = sea {
                 let sea = Sea {
                     mean_m,
                     gravity_m_s2: 9.81,
@@ -218,11 +229,13 @@ impl WorldKey {
                         Wave {
                             east,
                             south,
-                            amplitude_m: if self.theme == Theme::Marsh {
-                                amplitude_m * 0.14
-                            } else {
-                                amplitude_m
-                            },
+                            amplitude_m: amplitude_m
+                                * match self.theme {
+                                    Theme::Ocean => 1.,
+                                    Theme::Marsh => 0.14,
+                                    // Sheltered by the land around it.
+                                    _ => 0.3,
+                                },
                             wavelength_m,
                             phase_rad,
                         }
@@ -233,11 +246,6 @@ impl WorldKey {
                 Some(sea)
             } else {
                 None
-            };
-            let land = if self.theme == Theme::Ocean {
-                None
-            } else {
-                Some(planet.lattice(seat.map_or(Vec3::x(), |s| s.up), CELL_M, HALF as u32)?)
             };
             let result = Rc::new(World {
                 memo: RefCell::default(),
@@ -922,7 +930,7 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
         [215., 225., 228.],
         [114., 106., 101.],
     ];
-    let water = w.sea.as_ref().map_or(0., |s| s.mean_m);
+    let water = w.key.sea_level_m().unwrap_or(0.);
     let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
     let mut memo = w.memo.borrow_mut();
     let lon: Vec<_> = (0..width)

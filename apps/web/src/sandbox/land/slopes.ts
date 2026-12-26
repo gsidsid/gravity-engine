@@ -213,7 +213,9 @@ void main(){
 #endif
 #ifdef MARSH
   heath*=vec3(.961,1.017,.827);
-  peat=max(peat,1.-smoothstep(120.,125.,p.y));
+#endif
+#if defined(MARSH)&&defined(SHORE)
+  peat=max(peat,1.-smoothstep(0.,5.,p.y-SHORE));
 #endif
   vec3 humus=heath*living+steppe*green.w+rust*dry.x+sandbed*dry.y;
   float coverage=living+green.w+dry.x+dry.y;
@@ -232,10 +234,10 @@ void main(){
 #endif
   vec3 powder=mix(vec3(.545,.692,.761),vec3(.975,.967,.94),sat(.44+.497*scrub+.18*chips.a+.127*grain.b));
   ground=mix(ground,powder,snow);
-#ifdef MARSH
-  float margin=p.y+.91*(chips.g-.5)+.415*(pebbles.a-.5)+.72*(ledge.g-.5);
-  float strand=1.-smoothstep(119.89,121.64,margin);
-  float sedge=1.-smoothstep(121.05,125.2,margin);
+#ifdef SHORE
+  float margin=p.y-SHORE+.91*(chips.g-.5)+.415*(pebbles.a-.5)+.72*(ledge.g-.5);
+  float strand=1.-smoothstep(-.11,1.64,margin);
+  float sedge=1.-smoothstep(1.05,5.2,margin);
   vec3 loam=mix(vec3(.084,.077,.067),vec3(.324,.257,.163),.684*chips.r+.316*pebbles.g);
   ground=mix(ground,vec3(.193,.192,.093)*(.679+.49*grain.g+.224*bedding.r),sedge*.51);
   ground=mix(ground,loam,strand);
@@ -391,7 +393,7 @@ void main(){
 #ifdef ECOTONE
   slick=max(slick,peat*soil*smoothstep(.93,.995,n.y));
 #endif
-#ifdef MARSH
+#ifdef SHORE
   slick=max(slick,strand);
 #endif
   float micro=clamp(.75*chips.b+.3*ledge.r+.22*grain.a+.31*runnel.g-.23,.015,.98);

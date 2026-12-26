@@ -225,8 +225,8 @@ void main(){
 #endif
   vec3 diffuse=mix(field*(.77+.35*scale+.19*(bed.g-.5)),stone*fracture*(1.13-.38*cut),rock);
   diffuse=mix(diffuse,ice,snow);
-#ifdef MARSH
-  float tide=1.-smoothstep(119.88,121.66,p.y+fleck.g-.5);
+#ifdef SHORE
+  float tide=1.-smoothstep(-.12,1.66,p.y-SHORE+fleck.g-.5);
   diffuse=mix(diffuse,vec3(.153,.119,.07)*(.6+.66*bed.r),tide);
   wet=max(wet,tide);
 #endif

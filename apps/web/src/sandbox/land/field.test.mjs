@@ -212,6 +212,7 @@ test('shoreline reeds span the waterline while woody stems occupy the dry bank',
     (x) => 120 + x * 0.19,
   )
   data.theme = 'marsh'
+  data.sea = 120
   const climate = grid(data).climate
   for (let k = 3; k < climate.length; k += 4) climate[k] = 1
   const { patches } = scatter(data, climate)

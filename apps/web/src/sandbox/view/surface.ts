@@ -135,7 +135,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function lay(d:Region,at:Spot,to:number){
    const theme=world.theme as Exclude<Theme,'ocean'>
    const data={theme,seed:world.seed,port:world.port,at,
-     axis:d.east,south:d.south,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
+     axis:d.east,south:d.south,vertices:d.vertices,biomes:d.biomes,sea:d.waves.length?d.sea:undefined,districts:d.site?.districts,roads:d.site?.roads}
    return createLand(scene,data,tile=>send({world,kind:'tile',tile,to}),tile=>send({world,kind:'rubble',tile,to}),
      digs(d)?foundations(portTheme(theme)):undefined)
  }
@@ -184,8 +184,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const next=coming
    if(!next?.land||!next.heights||next.stop)return
    const fresh=next.land
-   // It is as fine as the ground on screen when hardly a tile is missing.
-   const settled=()=>{const t=fresh.tiles;return !!t?.shown&&t.waiting+t.wanted<6}
+   // It must be about as fine as the ground on screen.
+   const settled=()=>(fresh.tiles?.shown??0)>.9*(land?.tiles?.shown??0)
    next.stop=reveal(scene,settled,()=>false,fresh.plant({step:seating.step,heights:next.heights}),()=>{
      const old=land!
      land=fresh;data=next.data!;middle=next.at;current=next.id;coming=undefined

@@ -67,7 +67,7 @@ function reader(data: LandData) {
 /** The same, with a pause after each row of plots. Distances count from the
  * middle of the survey: farther out fewer of the same plants are kept. */
 export function* scattering(data: LandData, climate: Float32Array) {
-  const { axis, south = axis, theme, seat, seed } = data,
+  const { axis, south = axis, theme, seat, seed, sea = -Infinity } = data,
     n = axis.length
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
@@ -96,13 +96,13 @@ export function* scattering(data: LandData, climate: Float32Array) {
   function emit(x: number, z: number, height: number, species: number, shape: number, wading = false) {
     if (clearance(data, x, z) <= 0 || !read.go(x, z)) return
     const h = elevation(data, x, z)
-    if (theme === 'marsh' && h < 119.4) return
+    if (h < sea - 0.6) return
     // A sloping cell can span the entire flooded margin. Use the individual
     // root height for this test: sedges emerge through the surface, whereas
     // mature conifers need enough elevation to clear ordinary wave crests.
-    if (theme === 'marsh' && species !== 7 && !wading) {
+    if (species !== 7 && !wading) {
       const lowBank = species === 3 || species === 4
-      if (h < (lowBank ? 120.25 : 120.84)) return
+      if (h < sea + (lowBank ? 0.25 : 0.84)) return
     }
     if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
     const a = Math.floor(x / 384),
@@ -163,7 +163,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
       /** What a root finds here. */
       const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade })
       const sparse = 1 - smooth((d - 1840) / 4150)
-      if (theme === 'marsh' && d < 3120 && Math.min(a, b, c, f) < 122.1 && Math.max(a, b, c, f) > 119.4) {
+      if (kelvin > 270 && d < 3120 && Math.min(a, b, c, f) < sea + 2.1 && Math.max(a, b, c, f) > sea - 0.6) {
         // Emergent sedges follow the actual water contour. Reed beds continue
         // beyond the close-view window and let the ground-height solver define
         // where the flooded edge cuts across every individual triangle.
@@ -180,13 +180,13 @@ export function* scattering(data: LandData, climate: Float32Array) {
             shape = frond()
           if (!read.go(xx, zz)) continue
           const h = elevation(data, xx, zz)
-          if (h < 119.41 || h > 122.1) continue
+          if (h < sea - 0.59 || h > sea + 2.1) continue
           const patch = 0.63 * noise(xx * 0.123, zz * 0.218) + 0.37 * noise(xx * 0.61, zz * 0.377)
-          if (patch < 0.39 + 0.091 * Math.abs(h - 120.36)) continue
+          if (patch < 0.39 + 0.091 * Math.abs(h - sea - 0.36)) continue
           const height = 0.81 + 0.92 * tall + 0.52 * patch
           // Taller reeds and floating leaves stand in the beds of sedge.
           const own =
-            h < 120.7 && seeded(seed, xx, zz) < 0.045
+            h < sea + 0.7 && seeded(seed, xx, zz) < 0.045
               ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
               : -1
           if (own < 0) emit(xx, zz, height, 7, shape)
@@ -274,7 +274,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
 // downwind. Sample every off-centre stem on its own triangle. A cluster can
 // straddle a grid edge without the lattice outline showing through.
 export function understory(data: LandData, x: number, z: number, span: number) {
-  const { theme, seed } = data
+  const { theme, seed, sea = -Infinity } = data
   const list: number[] = [],
     noise = lattice(seed + 539),
     read = reader(data)
@@ -314,7 +314,7 @@ export function understory(data: LandData, x: number, z: number, span: number) {
             b = z0 + east * s - south * c
           if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
           const h = elevation(data, a, b)
-          if (h > 1720 || (theme === 'marsh' && h < 119.6)) continue
+          if (h > 1720 || h < sea - 0.4) continue
           const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
           list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
         }
