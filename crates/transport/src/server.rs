@@ -718,7 +718,7 @@ async fn serve<A: Adapter>(
         let _ = done_tx.send(r);
     })?;
     let (hub_exit, hub_exits) = oneshot::channel();
-    let _planning = planner
+    let planning = planner
         .map(|p| plan::spawn(p, plan_regions, orders.control(), plan_stats))
         .transpose()?;
     let hub = tokio::spawn(hub.obey(orders, hub_exits));
@@ -741,6 +741,9 @@ async fn serve<A: Adapter>(
         }
     };
     join.join().map_err(|_| anyhow::anyhow!("writer panic"))?;
+    if let Some(planning) = planning {
+        planning.stop().await;
+    }
     let _ = hub_exit.send(());
     let _ = hub.await;
     // Every pilot holds a permit until the socket is closed. Give them time to say why.
