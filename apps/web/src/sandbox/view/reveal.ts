@@ -1,4 +1,5 @@
 import type {Scene} from '@babylonjs/core/scene'
+import {substancesReady} from '../light/substance'
 import {advance,type Slices} from './slices'
 
 /** Seconds over which new scenery takes shape. */
@@ -70,7 +71,7 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      }
      // Asking what is ready also starts the shaders of the newest pieces. Those
      // of the ground come first.
-     const ready=!part.show||stands&&scene.isReady()
+     const ready=!part.show||stands&&scene.isReady()&&substancesReady(scene)
      if(!built){
        const drawing=performance.now()-rested
        built=advance(work,!stands?early:seen?Math.min(most,Math.max(spare,drawing)):most)
