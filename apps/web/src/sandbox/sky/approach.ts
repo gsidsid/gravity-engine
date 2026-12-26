@@ -22,6 +22,7 @@ vec4 bankAt(vec3 d,float shift){
 float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
 `
 export const approach = `
+uniform float cloudHigh;
 #ifndef WEBGL2
 uniform vec4 opticalColumn;
 uniform vec4 cloudDeck;
@@ -101,7 +102,9 @@ vec3 approach(vec3 d,float angle,float pixel){
     float warp=1.36*fbm(iceUV*2.8);
     vec2 q=iceUV+warp;
     float strands=fbm(q);
-    veil=smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain)*smoothstep(.05,.21,e);
+    // The weather may say how much ice there is up high. Else it goes with the clouds.
+    float thin=cloudHigh<0.?smoothstep(.48,.815,strands)*(.143+.46*cloud)*(1.-rain):smoothstep(.72-.34*cloudHigh,1.05-.32*cloudHigh,strands)*.62*sqrt(cloudHigh);
+    veil=thin*smoothstep(.05,.21,e);
     sky=mix(sky,vec3(.724,.812,.929)*day+warm*.25,veil);
   }
   // Solar angular radius at 1 AU. The cone footprint only softens the edge.

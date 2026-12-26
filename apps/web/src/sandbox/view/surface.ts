@@ -377,7 +377,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas,
-     base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind
+     base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind,
+     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus}
    }
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles

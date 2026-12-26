@@ -3,13 +3,12 @@ import { approach, cloudBank } from '../sky/approach'
 import {
   clouds,
   cloudSamplers,
-  cloudSize,
-  cloudStyle,
   cloudUniforms,
   createCloudPicture,
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
+import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -36,6 +35,7 @@ export type PlanetWeather = {
   base_m?: number
   top_m?: number
   kind?: 'clear' | 'cumulus' | 'stratus' | 'storm'
+  clouds?: CloudAir
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
   /** Equirectangular sRGB albedo. North at v=1, prime meridian at u=0.5. */
   map?: BaseTexture
@@ -603,6 +603,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         ...cloudUniforms,
         'cloudView',
         'cloudDrawn',
+        'cloudHigh',
       ],
       samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
     },
@@ -664,6 +665,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const body = new Vector4()
   const style = new Vector4()
   const look = new Vector4()
+  const lean = new Vector2()
   const lens = new Vector3()
   const toSun = new Vector3()
   let aloft = 0,
@@ -687,6 +689,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
+        effect.setVector2('cloudLean', lean)
         effect.setFloat('cloudSteps', steps).setFloat('tick', count)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
@@ -765,9 +768,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const top = Math.max(base + 0.3, Math.min(base + 8, weather.top_m === undefined ? deck.x + deck.y : weather.top_m * 0.001))
       // A sheet of cloud closes more of its gaps than single heaps do.
       const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.3 : 1.18))
-      shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, storm))
-      shader.setVector4('cloudStyle', style.set(cloudSize.tall, cloudSize.span, cloudStyle.bite, cloudStyle.water))
-      shader.setVector4('cloudLook', look.set(cloudStyle.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))
+      const form = cloudForm(weather.clouds ?? {}, storm, top - base, cloudStyle)
+      shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, form.even))
+      shader.setVector4('cloudStyle', style.set(cloudSize.tall, form.span, cloudStyle.bite, form.water))
+      shader.setVector4('cloudLook', look.set(form.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))
+      shader.setVector2('cloudLean', lean.set(...form.lean))
+      shader.setFloat('cloudHigh', weather.clouds?.cirrus ?? -1)
       shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
