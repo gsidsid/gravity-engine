@@ -242,19 +242,27 @@ void main(){
 const poolVertex = vertexHead + camera + sources + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec2 vSpan;     // radius, reach
+// The tangents between which a ball is seen along one axis of the view, where
+// z runs ahead. The first is larger than the second when it lies behind.
+vec2 seenFrom(float x,float z,float r){
+  float d=length(vec2(x,z));
+  if(d<=r*1.001)return vec2(-99.,99.);
+  float a=atan(x,z),h=asin(r/d);
+  if(a-h>1.55||a+h<-1.55)return vec2(1.,-1.);
+  return vec2(tan(max(a-h,-1.55)),tan(min(a+h,1.55)));
+}
 void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
   float reach=min(sqrt(e.power/.12),90.);
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
-  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   gl_Position=vec4(2.,2.,2.,1.);
   if(reach<.6||v.z>reach)return;
-  if(-v.z>reach*1.25+clip.x){
-    vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
-    if(r.y*full.y<5.||any(greaterThan(abs(c)-r,vec2(1.))))return;
-    gl_Position=vec4(c+corner*r,0.,1.);
-  }else gl_Position=vec4(corner,0.,1.);
+  vec2 x=seenFrom(v.x,-v.z,reach),y=seenFrom(v.y,-v.z,reach);
+  if(x.x>x.y||y.x>y.y)return;
+  vec2 low=vec2(x.x,y.x)/lens.xy-lens.zw,high=vec2(x.y,y.y)/lens.xy-lens.zw;
+  if((high.y-low.y)*full.y<10.||any(greaterThan(low,vec2(1.)))||any(lessThan(high,vec2(-1.))))return;
+  gl_Position=vec4(clamp(mix(low,high,vec2(gl_VertexID&1,gl_VertexID>>1)),-1.,1.),0.,1.);
 }`
 const poolFragment = String.raw`
 precision highp float;
