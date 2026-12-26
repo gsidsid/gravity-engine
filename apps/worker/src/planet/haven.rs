@@ -2,7 +2,7 @@
 use super::{CELL_M, HALF, World};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 /// Between the places that the search tries: never closer than this, and a
 /// fixed share of the distance further out, so that a long search stays short.
@@ -188,73 +188,121 @@ impl World {
         }
         Some(gate)
     }
+}
 
-    /// The nearest place to land for a ship at `from`, or `None` if all ground
-    /// in reach is too steep. Without an open place, the one with the most room
-    /// between trees and rocks has to do. Water is second to any dry place.
-    pub(super) fn haven(
-        &self,
-        from: [f64; 2],
-        altitude: f64,
-        reach: f64,
-        trees: &Trees,
-    ) -> Option<Haven> {
-        let below = self.spot(from)?;
-        let mut second: Option<(f64, Haven)> = None;
-        for spread in [SPREAD, FINE] {
-            // The finer search only looks for a clearing, where there is level
-            // ground at all.
-            if self.land.is_none() || spread == FINE && second.is_none() {
-                break;
-            }
-            let mut r = 0.;
-            while r <= reach {
-                let step = STEP_M.max(spread * r);
-                let count = (std::f64::consts::TAU * r / step).ceil().max(1.);
-                for k in 0..count as u32 {
-                    let a = std::f64::consts::TAU * f64::from(k) / count;
-                    let offset_m = [from[0] + r * a.cos(), from[1] + r * a.sin()];
-                    // The least costly question first.
-                    let least = second.as_ref().map_or(-1., |s| s.0);
-                    let room = trees.room(offset_m);
-                    if room <= least {
-                        continue;
+/// A search that goes on from where it was, so that a flight can share it out
+/// over its steps. The answer never depends on how it was shared out.
+///
+/// It finds the nearest place to land for a ship at `from`, or `None` if all
+/// ground in reach is too steep. Without an open place, the one with the most
+/// room between trees and rocks has to do. Water is second to any dry place.
+pub(super) struct Seek {
+    world: Rc<World>,
+    from: [f64; 2],
+    altitude: f64,
+    reach: f64,
+    trees: Trees,
+    none: Trees,
+    /// The next place to try: distance between places, ring and place on it.
+    spread: f64,
+    r: f64,
+    k: u32,
+    /// The best place so far that is not open, with its room.
+    second: Option<(f64, Haven)>,
+}
+impl Seek {
+    pub fn new(q: Search, trees: Trees) -> Result<Self, String> {
+        Ok(Self {
+            world: q.world.resolve()?,
+            from: q.offset_m,
+            altitude: q.altitude_m,
+            reach: q.reach_m,
+            trees,
+            none: Trees::default(),
+            spread: SPREAD,
+            r: 0.,
+            k: 0,
+            second: None,
+        })
+    }
+
+    /// Tries up to `places` more. `None` if there are places left to try.
+    pub fn advance(&mut self, places: u32) -> Option<Option<Haven>> {
+        let Some(below) = self.world.spot(self.from) else {
+            return Some(None);
+        };
+        if self.world.land.is_some() {
+            for _ in 0..places {
+                if self.r > self.reach {
+                    // The finer search only looks for a clearing, where there
+                    // is level ground at all.
+                    if self.spread == FINE || self.second.is_none() {
+                        return Some(self.rest(&below));
                     }
-                    let Some(spot) = self.footing(offset_m) else {
-                        continue;
-                    };
-                    let room = room.min(self.between(offset_m));
-                    if room <= least {
-                        continue;
-                    }
-                    let clear = room >= ROOM_M;
-                    let none = Trees::default();
-                    let above = if clear { trees } else { &none };
-                    let gate_m = self.gate(from, altitude, offset_m, spot.height, above);
-                    if r > 0. && gate_m.is_none() {
-                        continue;
-                    }
-                    let found = Haven {
-                        offset_m,
-                        ground_m: spot.height,
-                        water: false,
-                        gate_m: gate_m.filter(|_| r > 0.),
-                    };
-                    if clear {
-                        return Some(found);
-                    }
-                    second = Some((room, found));
+                    (self.spread, self.r, self.k) = (FINE, 0., 0);
                 }
-                r += step;
+                let (r, k) = (self.r, self.k);
+                let step = STEP_M.max(self.spread * r);
+                let count = (std::f64::consts::TAU * r / step).ceil().max(1.);
+                self.k += 1;
+                if f64::from(self.k) >= count {
+                    self.r += step;
+                    self.k = 0;
+                }
+                let a = std::f64::consts::TAU * f64::from(k) / count;
+                let found = self.place([self.from[0] + r * a.cos(), self.from[1] + r * a.sin()]);
+                if found.is_some() {
+                    return Some(found);
+                }
             }
+            return None;
         }
-        if let Some((_, found)) = second {
+        Some(self.rest(&below))
+    }
+
+    /// The place, if it is open. If not, it may still be the best so far.
+    fn place(&mut self, offset_m: [f64; 2]) -> Option<Haven> {
+        // The least costly question first.
+        let least = self.second.as_ref().map_or(-1., |s| s.0);
+        let room = self.trees.room(offset_m);
+        if room <= least {
+            return None;
+        }
+        let w = &self.world;
+        let spot = w.footing(offset_m)?;
+        let room = room.min(w.between(offset_m));
+        if room <= least {
+            return None;
+        }
+        let clear = room >= ROOM_M;
+        let above = if clear { &self.trees } else { &self.none };
+        let away = offset_m != self.from;
+        let gate_m = w.gate(self.from, self.altitude, offset_m, spot.height, above);
+        if away && gate_m.is_none() {
+            return None;
+        }
+        let found = Haven {
+            offset_m,
+            ground_m: spot.height,
+            water: false,
+            gate_m: gate_m.filter(|_| away),
+        };
+        if clear {
+            return Some(found);
+        }
+        self.second = Some((room, found));
+        None
+    }
+
+    fn rest(&mut self, below: &Spot) -> Option<Haven> {
+        if let Some((_, found)) = self.second.take() {
             return Some(found);
         }
         // The waves move on before the ship arrives, so aim at their mean.
+        let sea = self.world.sea.as_ref();
         below.water.then_some(Haven {
-            offset_m: from,
-            ground_m: self.sea.as_ref().map_or(below.height, |s| s.mean_m),
+            offset_m: self.from,
+            ground_m: sea.map_or(below.height, |s| s.mean_m),
             water: true,
             gate_m: None,
         })
@@ -265,6 +313,19 @@ impl World {
 mod tests {
     use super::super::{Theme, WorldKey};
     use super::*;
+
+    fn seek(world: &Rc<World>, from: [f64; 2], altitude: f64, list: &[f32]) -> Seek {
+        let q = Search {
+            world: world.key,
+            offset_m: from,
+            altitude_m: altitude,
+            reach_m: 400.,
+        };
+        Seek::new(q, Trees::new(list)).unwrap()
+    }
+    fn haven(world: &Rc<World>, from: [f64; 2], altitude: f64, list: &[f32]) -> Option<Haven> {
+        seek(world, from, altitude, list).advance(u32::MAX).unwrap()
+    }
 
     #[test]
     fn a_landing_place_is_level_dry_and_reached_above_the_ground() {
@@ -289,29 +350,29 @@ mod tests {
                 let r = 700. + 230. * f64::from(k);
                 let from = [r * a.cos(), r * a.sin()];
                 let start = world.spot(from).unwrap().height + 40.;
-                let Some(haven) = world.haven(from, start, 400., &Trees::default()) else {
+                let Some(place) = haven(&world, from, start, &[]) else {
                     continue;
                 };
                 found += 1;
-                let spot = world.spot(haven.offset_m).unwrap();
-                assert_eq!(spot.height, haven.ground_m);
-                assert_eq!(spot.water, haven.water);
+                let spot = world.spot(place.offset_m).unwrap();
+                assert_eq!(spot.height, place.ground_m);
+                assert_eq!(spot.water, place.water);
                 assert!(!spot.obstruction);
-                if haven.water {
+                if place.water {
                     continue;
                 }
                 assert!(spot.tilt_deg <= LEVEL_DEG);
-                let Some(gate) = haven.gate_m else {
-                    assert_eq!(haven.offset_m, from);
+                let Some(gate) = place.gate_m else {
+                    assert_eq!(place.offset_m, from);
                     continue;
                 };
                 moved += 1;
                 for i in 0..=200 {
                     let t = f64::from(i) / 200.;
-                    let at = [0, 1].map(|k| from[k] + (haven.offset_m[k] - from[k]) * t);
+                    let at = [0, 1].map(|k| from[k] + (place.offset_m[k] - from[k]) * t);
                     let height = start + (gate - start) * t;
                     let clear = height - world.spot(at).unwrap().height;
-                    assert!(clear > CLEAR_M - 4., "{clear} at {t} of {haven:?}");
+                    assert!(clear > CLEAR_M - 4., "{clear} at {t} of {place:?}");
                 }
             }
         }
@@ -329,14 +390,13 @@ mod tests {
         }
         .resolve()
         .unwrap();
-        let bare = Trees::default();
         let (mut moved, mut open) = (0, 0);
         for k in 0..12 {
             let a = f64::from(k) * 2.4;
             let r = 700. + 230. * f64::from(k);
             let from = [r * a.cos(), r * a.sin()];
             let start = world.spot(from).unwrap().height + 60.;
-            let Some(first) = world.haven(from, start, 400., &bare) else {
+            let Some(first) = haven(&world, from, start, &[]) else {
                 continue;
             };
             open += u32::from(world.between(first.offset_m) >= ROOM_M);
@@ -344,8 +404,7 @@ mod tests {
             let [x, z] = first.offset_m;
             let top = first.ground_m + 15.;
             let list = [x as f32 + 5., z as f32, 3., top as f32];
-            let trees = Trees::new(&list);
-            let next = world.haven(from, start, 400., &trees).unwrap();
+            let next = haven(&world, from, start, &list).unwrap();
             let gap = (next.offset_m[0] - x - 5.).hypot(next.offset_m[1] - z) - 3.;
             assert!(gap >= ROOM_M - 1e-3, "{gap}");
             assert!(world.spot(next.offset_m).unwrap().tilt_deg <= LEVEL_DEG);
@@ -358,8 +417,12 @@ mod tests {
                     [x as f32, z as f32, 3., 5000.]
                 })
                 .collect();
-            let dense = world.haven(from, start, 400., &Trees::new(&list));
+            let dense = haven(&world, from, start, &list);
             assert!(dense.is_some());
+            // The same place comes out, however the search is shared out.
+            let mut parts = seek(&world, from, start, &list);
+            let shared = std::iter::repeat_with(|| parts.advance(7)).find_map(|v| v);
+            assert_eq!(shared, Some(dense));
         }
         assert!(moved > 6 && open == moved, "{open} of {moved}");
     }
@@ -374,9 +437,7 @@ mod tests {
             place: None,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();
-        let haven = sea
-            .haven([30., -20.], 200., 400., &Trees::default())
-            .unwrap();
+        let haven = haven(&sea, [30., -20.], 200., &[]).unwrap();
         assert!(haven.water && haven.gate_m.is_none());
         assert_eq!(haven.offset_m, [30., -20.]);
     }

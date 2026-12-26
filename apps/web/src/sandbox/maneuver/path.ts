@@ -9,7 +9,7 @@ import { apronDatum, selectedStand } from '../berths/operations.ts'
 import { anglesFor, attitudeError, poseError, shipAxes, turnTo, type Attitude } from './attitude.ts'
 import { type Anchor, anchorFor, relativeFrame } from '../simulation/neighborhood.ts'
 import { elapsed, thrust } from '../simulation/burn.ts'
-import { type Tick, type Triple, PODS, RADIUS } from '../simulation/schema.ts'
+import { type Tick, type Triple, dryOf, RADIUS } from '../simulation/schema.ts'
 import {
   add,
   align,
@@ -274,7 +274,7 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral): Demand {
   const acceleration = inertial(basis, request)
   const direction = unit(acceleration, body(t.pose).nose)
   const mass =
-    PODS[t.setup.pod].dry + t.craft.state.fuel_kg + (t.air?.thermal.coating_kg ?? t.setup.shield ?? 0)
+    dryOf(t.setup, t.hardware) + t.craft.state.fuel_kg + (t.air?.thermal.coating_kg ?? t.setup.shield ?? 0)
   const limit = thrust(t, 1) / mass
   const throttle = limit > 0 ? clamp(dot(body(t.pose).nose, acceleration) / limit) : 0
   const now = elapsed(t)
