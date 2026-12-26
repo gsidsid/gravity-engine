@@ -4,6 +4,8 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { pipelineOf } from '../light/pipeline'
 import type { Scene } from '@babylonjs/core/scene'
+import { Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 
 // Local radiance includes the actual sky, terrain and port. It has no ship,
 // HUD or particles, and no sampling of its own target. The covered mesh may
@@ -20,12 +22,21 @@ export function createRadiance(scene:Scene,station:TransformNode){
  scene.metadata.gravityRadianceOrigin=probe.position
  // The visible skydome follows the camera. It must instead be centred on
  // the vehicle during all six faces or the horizon would swim in the glass.
+ const glimpse=new Vector4(),none=new Vector4()
+ // The ground hands itself to the light stage unlit, but this picture needs it lit.
+ const light=(v:Vector4)=>{for(const m of rtt.renderList??[])if(m.material instanceof ShaderMaterial)m.material.setVector4('glimpse',v)}
  rtt.onBeforeBindObservable.add(()=>{
+    const frame=pipelineOf(scene)?.frame
+    if(frame){
+     const sun=.3183/2.9 // the light stage multiplies this picture by its skyGain
+     light(glimpse.set(frame.sun.r*sun,frame.sun.g*sun,frame.sun.b*sun,.25*frame.shown))
+    }
     scene.metadata.portCapture=true
     position.copyFrom(sky.position)
     sky.position.copyFrom(probe.position);sky.computeWorldMatrix(true)
  })
  rtt.onAfterUnbindObservable.add(()=>{
+    light(none)
     scene.metadata.portCapture=false
     sky.position.copyFrom(position);sky.computeWorldMatrix(true)
     scene.metadata.gravityRadiance=rtt
