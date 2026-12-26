@@ -10,7 +10,7 @@
 //! A valley hangs on a point in one cell of a lattice that the ground passes
 //! through. It looks only at larger valleys and only at a bounded piece of
 //! land, so every place can be worked out alone and in any order.
-use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, spread};
+use super::{Grad, Land, Mixer, V, add, dot, hash, mix, mul, noise, ramp, spread};
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 
@@ -478,7 +478,9 @@ pub(super) fn high(
     let mut lie = lie(land, at);
     // From far above even the largest valleys are smaller than a sample. Working
     // them out would cost most of all there, since no two samples share any.
-    let seen = shown(size(land, 0), 1.5 * spacing);
+    // Rivers, glaciers and large dunes lie on the land as it is at spacings of
+    // their own. Those are finer than this, so none of them moves.
+    let seen = 1. - ramp(spacing / size(land, 0), 0.87, 1.);
     let mean = Grad {
         v: lie.base.v + lie.steep.v * MEAN * size(land, 0),
         g: add(lie.base.g, mul(lie.steep.g, MEAN * size(land, 0))),
@@ -625,7 +627,7 @@ mod tests {
                 high(&land, &mut net, at, ROUND, 900.);
                 most = most.max(net.held);
             }
-            assert!(most < 2 * HEAVY, "{most}");
+            assert!(most < 2 * HELD, "{most}");
         }
     }
 
