@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { curve } from '../src/sandbox/land/curve.ts'
 import { quads, top } from '../src/sandbox/land/tile.ts'
 import { body, initialPose, local } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS } from '../src/sandbox/simulation/schema.ts'
@@ -47,39 +48,37 @@ test('every drawn level stays close to the contact ground for its distance', (t)
   assert.ok(share.every((s) => s.value < 0.012))
 })
 
-test(
-  'the skirts of drawn tiles hide the gap to a finer neighbour',
-  fault('the ground of two levels differs at a shared edge by more than the skirts reach'),
-  (t) => {
-    const above = worst(),
-      below = worst()
-    for (const world of lands) {
-      const random = stream(world.seed + 4)
-      for (const level of [1, 2, 3])
-        for (let k = 0; k < 4; k++) {
-          const half = 2 ** (top - level)
-          const x = Math.floor(random.range(-half, half - 1)),
-            z = Math.floor(random.range(-half, half))
-          const coarse = tile(world, level, x, z),
-            fine = tile(world, level - 1, 2 * x + 2, 2 * z)
-          for (let j = 0; j <= quads; j++) {
-            const edge = coarse.height((x + 1) * coarse.size - 1e-6, z * coarse.size + j * fine.step)
-            // The renderer hangs every skirt 0.9 of a cell below its own edge.
-            const skirt = (tile) => tile.position[1] - tile.position[3 * (quads + 1) ** 2 + 1]
-            const at = [name(world), level, x, z, j]
-            above.add((edge - fine.at(0, j)) / skirt(coarse), at)
-            below.add((fine.at(0, j) - edge) / skirt(fine), at)
-          }
+test('the skirts of drawn tiles hide the gap to a finer neighbour', (t) => {
+  const above = worst(),
+    below = worst()
+  for (const world of lands) {
+    const random = stream(world.seed + 4)
+    for (const level of [1, 2, 3])
+      for (let k = 0; k < 4; k++) {
+        const half = 2 ** (top - level)
+        const x = Math.floor(random.range(-half, half - 1)),
+          z = Math.floor(random.range(-half, half))
+        const coarse = tile(world, level, x, z),
+          fine = tile(world, level - 1, 2 * x + 2, 2 * z)
+        for (let j = 0; j <= quads; j++) {
+          const edge = coarse.height((x + 1) * coarse.size - 1e-6, z * coarse.size + j * fine.step)
+          // The renderer hangs every skirt below its own edge.
+          const skirt = (tile) => tile.position[1] - tile.position[3 * (quads + 1) ** 2 + 1]
+          const at = [name(world), level, x, z, j]
+          above.add((edge - fine.at(0, j)) / skirt(coarse), at)
+          below.add((fine.at(0, j) - edge) / skirt(fine), at)
         }
-    }
-    t.diagnostic(`coarse edge above a fine one, as a share of its skirt: ${above}`)
-    t.diagnostic(`fine edge above a coarse one, as a share of its skirt: ${below}`)
-    assert.ok(above.value <= 1 && below.value <= 1, `${above} / ${below}`)
-  },
-)
+      }
+  }
+  t.diagnostic(`coarse edge above a fine one, as a share of its skirt: ${above}`)
+  t.diagnostic(`fine edge above a coarse one, as a share of its skirt: ${below}`)
+  assert.ok(above.value <= 1 && below.value <= 1, `${above} / ${below}`)
+})
 
 /** How far a drawn vertex is from where it belongs, for a ship over the site.
- * The mesh is a flat sheet, but the ground falls away from a tangent plane. */
+ * The ground falls away from a tangent plane. The vertex shader lowers far
+ * ground by this factor times the distance squared. */
+const bend = Number(curve.match(/dot\(at\.xz,at\.xz\)\*([\d.e+-]+);/)[1])
 function sheet(drawn, radius) {
   const found = worst()
   for (let k = 0; k < 3 * (quads + 1) ** 2; k += 3) {
@@ -87,25 +86,21 @@ function sheet(drawn, radius) {
     const far = Math.hypot(x, z)
     if (far > 20_000) continue
     const up = ((radius + h) * radius) / Math.hypot(radius, far) - radius
-    found.add(h - up, [Math.round(x), Math.round(z)])
+    found.add(Math.abs(h - bend * far * far - up), [Math.round(x), Math.round(z)])
   }
   return found
 }
 // One pixel of a view that is 1080 lines high and 0.75 rad tall, at 20 km.
 const pixel = (20_000 * 0.75) / 1080
-for (const [planet, radius] of [
-  ['the Earth', RADIUS],
-  ['the Moon', 1_737_400],
+for (const [planet, radius, options] of [
+  ['the Earth', RADIUS, {}],
+  ['the Moon', 1_737_400, fault('the shader bends the ground by the radius of the Earth only')],
 ])
-  test(
-    `the ground drawn 20 km away curves with ${planet}`,
-    fault('tiles are drawn as a flat sheet in the tangent chart of the site'),
-    (t) => {
-      const found = sheet(tile(lands[0], top, 0, 0), radius)
-      t.diagnostic(`drawn too high by ${found}`)
-      assert.ok(found.value < pixel, `${found}, one pixel is ${pixel.toFixed(1)} m`)
-    },
-  )
+  test(`the ground drawn 20 km away curves with ${planet}`, options, (t) => {
+    const found = sheet(tile(lands[0], top, 0, 0), radius)
+    t.diagnostic(`drawn away from its place by ${found}`)
+    assert.ok(found.value < pixel, `${found}, one pixel is ${pixel.toFixed(1)} m`)
+  })
 
 /** Height of the camera over the ground below it, for a ship held `clearance`
  * above its own ground, with the lens of that flight. */

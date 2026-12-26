@@ -22,14 +22,14 @@ class Hand {
   }
   postMessage(q) {
     this.asked.push(q)
-    if (q.kind === 'roads') return
     setTimeout(() => this.onmessage?.({ data: this.answer(q) }), Math.random() * 4)
   }
   answer(q) {
     const key = JSON.stringify(q.world)
     if (q.kind === 'terrain') {
       const data = unpack(landscape_share(key, q.part, q.parts), q)
-      if (q.world.port && !q.part) data.site = { version: 1, base: 180, central: [], districts: [] }
+      if (q.world.port && !q.part)
+        data.site = { version: 2, base: 180, central: [], districts: [], roads: [] }
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
@@ -75,13 +75,6 @@ for (const world of [
     team.ask({ world, kind: 'tile', tile })
     while (of('tile').length < 4) await pause(5)
 
-    // Trees keep off roads, so no tile of a port is made before they are laid.
-    for (const { asked } of Hand.all) {
-      const first = asked.findIndex((q) => q.kind === 'tile'),
-        roads = asked.findIndex((q) => q.kind === 'roads')
-      if (world.port) assert.ok(first < 0 || (roads >= 0 && roads < first))
-      else assert.equal(roads, -1)
-    }
     assert.ok(Hand.all.filter((h) => !h.gone).length <= 3)
     team.dispose()
     assert.ok(Hand.all.every((h) => h.gone))
