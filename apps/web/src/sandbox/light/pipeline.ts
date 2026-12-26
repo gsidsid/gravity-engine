@@ -32,6 +32,7 @@ import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { deposits } from './matter'
+import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
@@ -147,6 +148,7 @@ export class Pipeline {
   private sunTile = 0
   private soaked = false
   private snow?: SnowSheets
+  private drifts?: Drifts
   private flakes?: Flakes
   private readonly wash = new Wash()
   private readonly toCoat = Matrix.Identity()
@@ -232,7 +234,7 @@ export class Pipeline {
       fern: stage('frost feathers', frostShader, [], []),
       skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
       outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
-      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots'], ['heights', 'web']),
+      settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'tag', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
       trace: stage(
         'paths',
         traceShader,
@@ -398,9 +400,20 @@ export class Pipeline {
       this.finish()
       scene.updateTransformMatrix()
     })
+    const before = scene.onBeforeRenderObservable.add(() => {
+      const { weather, site, sunward } = this.frame,
+        lens = scene.activeCamera
+      if (!this.drifts && !(weather.snowDepth > 0.02 && site)) return
+      this.drifts ??= new Drifts(scene, () => this.snow)
+      if (!lens) return
+      // Its first beds come from the frame before.
+      const tall = this.targets?.h ?? engine.getRenderHeight(true)
+      this.drifts.update(this.snow && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall)
+    })
     this.release.push(() => {
       begin.remove()
       end.remove()
+      before.remove()
     })
   }
 
@@ -679,6 +692,7 @@ export class Pipeline {
         deposit,
         this.shipCoat(),
         parked,
+        weather.blow,
       )
     }
     const effect = this.bind('soak', t.soak)
@@ -1094,6 +1108,7 @@ export class Pipeline {
     for (const s of Object.values(this.stages)) s.dispose()
     this.roof?.dispose()
     this.snow?.dispose()
+    this.drifts?.dispose()
     this.flakes?.dispose()
     this.sunMap?.dispose()
     this.hull?.texture.dispose()
