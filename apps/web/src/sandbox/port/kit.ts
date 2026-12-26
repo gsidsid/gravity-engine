@@ -728,13 +728,15 @@ export class Works {
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
     for (let i = 0; i < p.length; i++) p[i] = (p[i] - center[i % 3]) / divisor
+    // New-mesh observers run between loading slices. Finish the mesh,
+    // its finish tags and the caller's placement buffers in the same slice.
+    yield
     const mesh = yield* this.g.build(
       name + (pavement ? ' • pavement' : ' • launch facilities'),
       root,
       scene,
       m,
     )
-    yield
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
@@ -760,7 +762,7 @@ export class Works {
     const secondary = mesh.getVerticesData('uv2')!
     let panel: Float32Array | undefined
     let optical = 0
-    let plain = this.faces.length > 0 && !pavement && !this.relief
+    let plain = !pavement && !this.relief
     for (let i = 0; i < paint.length; i += 4) {
       const q = (i / 4) * 3
       const x = local[q],
@@ -787,9 +789,9 @@ export class Works {
       secondary[i / 2] = (horizontal ? x : x * 0.849 + z * 0.749) / 17.3
       secondary[i / 2 + 1] = (horizontal ? z : y) / 18.41
     }
+    // Special stock and hardware need the full finish even without windows.
+    if (plain && !panel) plainFacades.add(mesh)
     if (this.faces.length && !pavement) {
-      // A preexisting panel carries special stock, never plain glazing.
-      if (plain && !panel) plainFacades.add(mesh)
       panel ??= new Float32Array(paint.length)
       for (const { at, id, p, normal } of this.faces) {
         const side = dot(cross(sub(p[1], p[0]), sub(p[0], p[3])), normal) < 0 ? -1 : 1

@@ -720,7 +720,7 @@ test('jittered, rolled and rebased views retain every understory card that can r
   }
 })
 
-async function terminal(t, poses, first = 0) {
+async function terminal(t, poses, first = 0, alternatives) {
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
   const { scene, camera, engine, calls, begin, end, bindings, released } = captureEngine()
   Object.defineProperty(engine, 'version', { value: 2 })
@@ -746,8 +746,13 @@ async function terminal(t, poses, first = 0) {
   for (let k = 0; k < indices.length; k += 6)
     indices.set([first, first + 1, first + 2, first, first + 2, first + 1], k)
   mesh.setIndices(indices)
-  if (poses) mesh.thinInstanceSetBuffer('matrix', poses, 16, true)
+  if (poses) mesh.thinInstanceSetBuffer('matrix', poses, 16, !alternatives)
   else mesh.position.z = -320
+  if (alternatives) {
+    const { fixedAlternatives } = await import('../src/sandbox/visibility/facing.ts')
+    mesh.metadata = {gravityMobile:true}
+    fixedAlternatives.set(mesh, alternatives)
+  }
   mesh.computeWorldMatrix(true)
   const sub = mesh.subMeshes[0]
   const changes = [],
@@ -883,4 +888,21 @@ test('one oppositely facing or mirrored placement keeps the complete prototype',
     assert.deepEqual(draw(), [2520, 4])
     assert.equal(changes.length, 0)
   }
+})
+
+test('a repacked close batch keeps every face needed by any of its fixed placements', async (t) => {
+  const { fixedAlternatives } = await import('../src/sandbox/visibility/facing.ts')
+  const live = new Float32Array(64)
+  for (let i=0;i<4;i++) Matrix.Translation(i*8,0,-300).copyToArray(live,16*i)
+  const {mesh,draw} = await terminal(t,live,0,live.slice())
+  assert.deepEqual(draw(),[1260,4])
+  assert.deepEqual(draw(false),[2520,4])
+  fixedAlternatives.delete(mesh)
+  assert.deepEqual(draw(),[2520,4])
+  const mixed = live.slice()
+  Matrix.RotationY(Math.PI).multiply(Matrix.Translation(3,0,-300)).copyToArray(mixed,48)
+  // The filtering decision includes the opposite-facing placement even
+  // when that placement currently belongs to the other detail level.
+  const other = await terminal(t,live.slice(),0,mixed)
+  assert.deepEqual(other.draw(),[2520,4])
 })

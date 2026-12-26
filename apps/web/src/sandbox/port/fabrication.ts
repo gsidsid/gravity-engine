@@ -4,6 +4,7 @@ import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { finish } from '../view/slices'
+import { fixedAlternatives } from '../visibility/facing'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
@@ -280,6 +281,7 @@ export class Yard {
         }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
+        if (fixed) fixedAlternatives.set(mesh, fixed)
         const close = detail ? new Float32Array(buffer.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
@@ -389,6 +391,7 @@ export class Yard {
               hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
               hero.thinInstanceSetBuffer('matrix', close, 16, false)
+              if (fixed) fixedAlternatives.set(hero, fixed)
               if (closeDrive) hero.thinInstanceSetBuffer('motorPhase', closeDrive, 4, false)
               if (closeDemand) hero.thinInstanceSetBuffer('motorDemand', closeDemand, 4, false)
             }

@@ -9,6 +9,11 @@ const perFrame = 8192 * 3
 type Budget = ReturnType<typeof faceBudget>
 export type Facing = NonNullable<ReturnType<typeof facing>>
 
+// A stationary structure can switch between ordinary and close geometry.
+// The yard packs subsets of these exact matrices into both live buffers.
+// A face must be safely culled for every original pose, even a hidden one.
+export const fixedAlternatives = new WeakMap<Mesh, Float32Array>()
+
 export function faceBudget(camera: Camera) {
   return {
     camera,
@@ -104,7 +109,8 @@ export function facing(mesh: Mesh, budget: Budget) {
     geometry = mesh.geometry
   const placement = mesh._thinInstanceDataStorage,
     poses = placement.matrixData,
-    buffer = placement.matrixBuffer
+    buffer = placement.matrixBuffer,
+    fixed = fixedAlternatives.get(mesh)
   if (
     !(engine instanceof ThinEngine) ||
     engine.version !== 2 ||
@@ -112,13 +118,13 @@ export function facing(mesh: Mesh, budget: Budget) {
     !scene.useRightHandedSystem ||
     !mesh.name.endsWith(' • launch facilities') ||
     material?.name !== 'Terminal • shell and glazing' ||
-    mesh.metadata?.gravityMobile ||
+    (mesh.metadata?.gravityMobile && !fixed) ||
     !sub ||
     mesh.subMeshes.length !== 1 ||
     sub.indexStart ||
     sub.indexCount !== mesh.getTotalIndices() ||
     sub.indexCount % 3 ||
-    sub.indexCount * Math.max(1, mesh.thinInstanceCount) < 9600 ||
+    sub.indexCount * Math.max(1, fixed ? fixed.length / 16 : mesh.thinInstanceCount) < 9600 ||
     !geometry ||
     geometry.meshes.length !== 1 ||
     mesh.isPickable ||
@@ -127,7 +133,8 @@ export function facing(mesh: Mesh, budget: Budget) {
     mesh.isVertexBufferUpdatable('uv') ||
     mesh.isVerticesDataPresent('motorPhase') ||
     mesh.isVerticesDataPresent('motorDemand') ||
-    (poses && (!buffer || buffer.isUpdatable() || poses.length !== 16 * mesh.thinInstanceCount)) ||
+    (fixed && (!poses || fixed.length !== poses.length || !fixed.length || fixed.length % 16)) ||
+    (poses && (!buffer || (!fixed && (buffer.isUpdatable() || poses.length !== 16 * mesh.thinInstanceCount)))) ||
     (!poses && mesh.hasThinInstances)
   )
     return
@@ -187,7 +194,9 @@ export function facing(mesh: Mesh, budget: Budget) {
         material.needAlphaBlendingForMesh(mesh) ||
         mesh.skeleton ||
         mesh.morphTargetManager ||
-        mesh.metadata?.gravityMobile ||
+        (mesh.metadata?.gravityMobile && !fixed) ||
+        (fixed && (fixedAlternatives.get(mesh) !== fixed || !mesh.thinInstanceCount ||
+          mesh.thinInstanceCount * 16 > fixed.length)) ||
         mesh.hasVertexAlpha ||
         mesh.hasInstances ||
         mesh.isAnInstance ||
@@ -235,7 +244,7 @@ export function facing(mesh: Mesh, budget: Budget) {
           x = m[12]
           y = m[13]
           z = m[14]
-          if (!envelope(box, poses, local, x, y, z)) return
+          if (!envelope(box, fixed ?? poses, local, x, y, z)) return
           kept = 0
         }
         out ??= p.length / 3 > 65535 ? new Uint32Array(src.length) : new Uint16Array(src.length)
