@@ -200,7 +200,7 @@ export function createLand(
       'prevailing',
       'climateAir',
       'viewDistance',
-      ...(cover ? ['cloudBody', 'cloudStyle'] : []),
+      ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
       ...(forestFloor ? ['crownFrame'] : []),
     ],
@@ -449,6 +449,7 @@ export function createLand(
         .setTexture('cloudMap', cover.map)
         .setVector4('cloudBody', cover.body)
         .setVector4('cloudStyle', cover.style)
+        .setVector4('cloudKind', cover.kind)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
   light(slopes)
