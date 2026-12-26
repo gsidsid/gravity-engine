@@ -30,8 +30,8 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Crust, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape,
-    Shores, Volcanoes,
+    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
+    Scarps, Shape, Shores, Volcanoes,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -223,6 +223,8 @@ struct Terrain {
     above: f64,
     crust: Crust,
     pan: f64,
+    /// Of a world of craters, see `Ground`.
+    tint: Option<[f64; 3]>,
 }
 
 #[derive(Clone)]
@@ -441,6 +443,7 @@ impl Planet {
             above: HIGH_M,
             crust: Crust::default(),
             pan: 0.,
+            tint: None,
         }
     }
 
@@ -507,8 +510,8 @@ impl Planet {
     fn footing(&self, base: f64, shelf: f64, swell: f64, shape: Shape) -> f64 {
         if self.dry() {
             // No sea to be the lowest place. Lift the plains, so that the
-            // deepest crater still has a floor.
-            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
+            // deepest crater or canyon still has a floor.
+            let deepest = shape.impacts.map_or(0., |i| i.deepest());
             base.max(0.03) + 1.3 * deepest / self.spec.relief_m
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the
@@ -618,6 +621,7 @@ impl Planet {
         let to = |v: f64, end: f64, k: f64| v + (end - v) * k;
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
+            sulfur: 0.,
             // Basalt rusts with age. Hot cinders rusted as they fell.
             iron: to(
                 to(iron, 0.35 * iron, pan.max(dark * sand)),
@@ -766,6 +770,7 @@ impl Planet {
                 Crust::default()
             },
             pan,
+            tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose * (1. - ice)).max(till)
@@ -824,6 +829,7 @@ impl Planet {
             mut above,
             mut crust,
             mut pan,
+            tint,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -1056,15 +1062,26 @@ impl Planet {
             loose,
             above_m: above,
             cover,
-            soil: self.soil(
-                field,
-                temperature,
-                plain_k,
-                [ice, sand, pan],
-                (crust, raw, dark, beach),
-                cover,
-                moisture,
-            ),
+            soil: {
+                let soil = self.soil(
+                    field,
+                    temperature,
+                    plain_k,
+                    [ice, sand, pan],
+                    (crust, raw, dark, beach),
+                    cover,
+                    moisture,
+                );
+                match tint {
+                    Some([pale, iron, sulfur]) => Soil {
+                        pale,
+                        iron,
+                        sulfur,
+                        ..soil
+                    },
+                    None => soil,
+                }
+            },
             site,
             biome,
         };

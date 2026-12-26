@@ -10,9 +10,9 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
+import { cell, coarsened, corners, detail, quads, tileIndices, top, type Covers, type TileData, type TileKey } from './tile'
 
-/** Tiles kept on the graphics card, about 85 MB. */
+/** Tiles kept on the graphics card, about 140 MB. */
 const keep = 800
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
 const deepest = () => fall(75_000)
@@ -33,6 +33,10 @@ type Node = TileKey & {
   mesh?: Mesh
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
+  /** For the four finer tiles, which fade into it. */
+  covers?: Covers
+  /** Waits for the coarser tile that this one fades into. */
+  join?: (parent: Covers) => void
   asked: boolean
   used: number
 }
@@ -53,7 +57,6 @@ export function createTiles(
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
-    detail = 1.9,
     shown = new Set<Node>(),
     stale = true
   const last = new Vector3(Infinity, 0, 0)
@@ -153,6 +156,26 @@ export function createTiles(
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
+    const fade = (parent?: Covers) => {
+      const far = coarsened(n, d, parent)
+      // A tile with a hole has other vertices. It keeps its own covers.
+      const fit = (data: Uint8Array | Int8Array) => (hole ? new Uint8Array(4 * count).fill(255) : data)
+      bytes(fit(far.farNormal), 'farNormal', VertexBuffer.BYTE)
+      for (const kind of ['farPasture', 'farArid', 'farState'] as const) bytes(fit(far[kind]), kind, VertexBuffer.UNSIGNED_BYTE)
+    }
+    const coarse = nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
+    fade(coarse)
+    // Several threads make the tiles, so a fine one can come before the coarse one.
+    if (!coarse && !hole && n.level < top)
+      n.join = (parent) => {
+        fade(parent)
+        n.join = undefined
+      }
+    if (n.level > 0) {
+      const { normal, pasture, arid, climate, state } = d
+      n.covers = { normal, pasture, arid, climate, state }
+      for (let k = 0; k < 4; k++) nodes.get(nameOf(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1)))?.join?.(n.covers)
+    }
     if (hole) shape.setIndices(hole.indices, count)
     else {
       index.references++

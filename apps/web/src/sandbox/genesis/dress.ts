@@ -84,7 +84,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 
   // Stems, the thickest first
   const stems = plant.axes
-    .filter((x) => x.radii.length > 1)
+    .filter((x) => x.radii.length > 1 && x.part !== 'tassel')
     .map((x) => ({
       x,
       long: size(add(x.points[x.points.length - 1], x.points[0], -1)),
@@ -349,10 +349,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       ? 0
       : plant.leaves.reduce((n, l) => n + Number(l.kind === 'leaf'), 0)
   const left = 0.7 * (o.quads - out.quads()),
-    tufted = blades > 3 * left && g.leaf_m < 0.5 * H,
+    tufted = blades > 3 * left && g.leaf_m < 0.13 * H,
     tuft = Math.min(mat ? 5 : 3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
   for (const l of boughs ? [] : plant.leaves) {
     if (l.kind === 'petal' || l.kind === 'disc') continue
+    // The seeds of a loose head are in the pictures of its branches.
+    if (l.kind === 'seed' && g.plume > 0.25) continue
     if (l.kind === 'seed') {
       parts.push({
         cost: 1,
@@ -370,19 +372,26 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     if (l.kind !== 'leaf') continue
     const large = l.length / H
-    const bends = !mat && Math.abs(g.curl) > 0.25 && large > 0.12
+    const bends = !mat && Math.abs(g.curl) > 0.25 && large > (fine ? 0.05 : 0.12)
     if (tufted) {
       // As many cards as fit, all alike, so none has to grow wider.
       if (draw(l.key, 98) < left / blades) parts.push({ cost: 1, key: l.key, draw: () => bunch(l) })
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : Math.round(4 + 5 * Math.min(1, l.length / 1.6))) : g.slim > 0.22 && !divided ? 4 : 2) : fine && !mat ? 2 : 1
-      const folds = !divided && fine && g.fold > 0.2 && large > 0.2
+      // Where only few of the leaves have room, more of them count for more than
+      // a fine bend in each.
+      const scarce = blades > left
+      const bent = !fine
+        ? g.slim > 0.22 && !divided ? 4 : 2
+        : divided ? 5 : scarce ? 2 : large > 0.12 ? Math.round(4 + 5 * Math.min(1, l.length / 1.6)) : 3
+      const rows = l.open !== undefined ? 2 : bends ? bent : fine && !mat ? 2 : 1
+      const folds = !divided && !scarce && fine && g.fold > 0.2 && large > 0.2
       parts.push({
         cost: rows * (folds ? 2 : 1) + ((divided && g.stalk > 0.3) || nods ? 1 : 0),
         key: l.key,
-        draw: (w) => long(l, rows, folds, w),
+        // A blade of grass must stay one, however few there are.
+        draw: (w) => long(l, rows, folds, g.slim < 0.06 ? Math.min(1.7, w) : w),
       })
     }
   }
@@ -539,6 +548,35 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     for (const p of list) if (keep >= 1 || draw(p.key, 99) < keep) p.draw(wider)
   }
   place(bloom, Math.min(o.quads * 0.25, out.left()))
+  // A loose seed head is a few cards around the end of its stem, which nods.
+  const plumes = new Map<Axis, Axis[]>()
+  for (const x of plant.axes)
+    if (x.part === 'tassel' && x.stem) plumes.set(x.stem, [...(plumes.get(x.stem) ?? []), x])
+  // The tallest stems carry them when there is no room for all.
+  const crowned = [...plumes].sort((a, b) => b[1][0].points[0][1] - a[1][0].points[0][1])
+  for (const [stem, list] of crowned.slice(0, Math.ceil((0.16 * o.quads) / (fine ? 4 : 2))))
+    plume(stem, list, 2, fine ? 2 : 1)
+  function plume(stem: Axis, list: Axis[], cards: number, rows: number) {
+    const foot = list[0].points[0],
+      top = stem.points[stem.points.length - 1],
+      way = unit(add(top, foot, -1)),
+      long = 1.15 * size(add(top, foot, -1)),
+      // Every head leans its own way, but most lean with the wind.
+      lean = unit([0.6 + bell(stem.key, 31), 0, 0.3 + bell(stem.key, 32)]),
+      nod = (0.2 + 0.35 * draw(stem.key, 33)) * long
+    const at = (t: number) => add(add(add(foot, way, long * t), lean, nod * t * t), [0, 1, 0], -0.45 * nod * t * t)
+    for (let i = 0; i < cards; i++) {
+      const side = turn(beside(way), way, (Math.PI * (i + draw(stem.key, 34))) / cards)
+      ribbon(rows, shows.seed, Math.floor(draw(stem.key, 35 + i) * 65535), 15 + 7 * draw(stem.key, 40 + i), 1, (t) => ({
+        p: at(t),
+        across: side,
+        half: 0.24 * long,
+        // One soft body, so its cards are lit alike.
+        n: unit(add(way, lean, 0.5)),
+        tone: 0.92 + 0.16 * draw(stem.key, 3),
+      }))
+    }
+  }
   place(parts, out.left() * 0.98)
   if (juicy && g.spines > 0.1) spines(out.left() * 0.95)
   /** Cushions of spines that stand out from the outline. The skin between them

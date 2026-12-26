@@ -5,6 +5,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { morphGLSL } from './tile'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
@@ -21,11 +22,15 @@ import { siteNoise, yardOutline } from '../port/weathering'
 export const vertexSource =
   lighting +
   curve +
+  morphGLSL +
   `
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
+#ifdef TILED
+attribute vec4 farNormal,farPasture,farArid,farState;
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
@@ -48,6 +53,13 @@ void main(){
 #endif
   green=pasture;dry=arid;soil=earth;lasting=state;fired=burnt;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
+#ifdef TILED
+  // Coarse ground knows no small hollows, so it is drier and holds less snow.
+  // A tile takes on the covers and slopes of the coarser one before they meet.
+  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
+  biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
+#endif
 }
 `
 
@@ -345,11 +357,13 @@ void main(){
   float ledge=mix(grade,1.-stepped.y,.6*bare);
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
-  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
-  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade));
-  float scree=smoothstep(.075,.16,grade+.07*jitter)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
+  // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
+  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y);
+  float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
+  rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
+  float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
-  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
+  scree=max(scree,smoothstep(.12,.17,grade*loosened+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
