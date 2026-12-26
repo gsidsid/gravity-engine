@@ -1,0 +1,109 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { root } from './exact.ts'
+import * as S from './sward.ts'
+
+const spot = {
+  height: 0,
+  slope: 0,
+  sx: 0,
+  sz: 0,
+  kelvin: 286,
+  moist: 0.5,
+  soil: 0.8,
+  light: 0.85,
+  frozen: 0,
+  pool: 0,
+  sand: 0,
+  fresh: 0,
+  stone: 0.03,
+  clay: 0.4,
+  shed: 0,
+  worn: 0,
+  tone: [0.2, 0.15, 0.1],
+}
+const land =
+  (over = {}) =>
+  () => ({ ...spot, ...over })
+const flat = () => 0,
+  near = () => 0.0003
+const grass = (t, l, ...box) => [...S.grass(t, l, flat, ...box, near)]
+const sorted = (list) => list.map((b) => JSON.stringify(b)).sort()
+
+test('a square of grass is the same in any order and from any tile', () => {
+  const whole = grass(S.turf(root(5)), land(), -4, 8, 4, 16)
+  const t = S.turf(root(5))
+  const parts = [
+    [0, 12, 4, 16],
+    [-4, 8, 0, 12],
+    [0, 8, 4, 12],
+    [-4, 12, 0, 16],
+  ].flatMap((b) => grass(t, land(), ...b))
+  assert.ok(whole.length > 300)
+  assert.deepEqual(sorted(parts), sorted(whole))
+  assert.notDeepEqual(sorted(grass(S.turf(root(6)), land(), -4, 8, 4, 16)), sorted(whole))
+})
+test('moss is the same from any tile', () => {
+  const high = () => 0.01,
+    wet = land({ moist: 0.8, light: 0.3 })
+  const sow = (...b) => [...S.mosses(S.turf(root(5)), wet, high, flat, ...b, near)]
+  assert.deepEqual(sorted([...sow(5, 0, 20, 9), ...sow(-3, 0, 5, 9)]), sorted(sow(-3, 0, 20, 9)))
+})
+test('no two blades are alike', () => {
+  const seen = new Set(),
+    all = grass(S.turf(root(5)), land(), 0, 0, 48, 48)
+  for (const b of all) seen.add([b.length, b.bend, b.way, b.lean].map((v) => v.toFixed(4)).join())
+  assert.ok(all.length > 20000)
+  assert.equal(seen.size, all.length)
+})
+test('cover follows heat, water, light and wear', () => {
+  const t = S.turf(root(5))
+  const mean = (over, what) => {
+    let s = 0
+    for (let i = 0; i < 400; i++)
+      s += S.stand(t, { ...spot, ...over }, (i % 20) * 0.7, Math.floor(i / 20) * 0.7)[what]
+    return s / 400
+  }
+  assert.ok(mean({}, 'grassy') > 0.4)
+  for (const bad of [
+    { kelvin: 250 },
+    { moist: 0 },
+    { light: 0.1 },
+    { worn: 1 },
+    { stone: 1 },
+    { shed: 1, light: 0.3 },
+  ])
+    assert.ok(mean(bad, 'grassy') < 0.5 * mean({}, 'grassy'), JSON.stringify(bad))
+  assert.ok(mean({ moist: 0.8, light: 0.3, soil: 0.02 }, 'mossy') > 3 * mean({ moist: 0.2 }, 'mossy'))
+  assert.equal(S.turf(root(5), []).grasses.length, 0)
+})
+test('wind and snow bend a blade, never stretch it, and it stays above ground', () => {
+  const all = grass(S.turf(root(5)), land(), 0, 0, 6, 6).filter((b) => b.age < 0.7 && b.length > 0.05)
+  const tip = (b, strain) => S.trail(b, 8, strain, flat).points
+  let still = 0,
+    blown = 0,
+    laden = 0
+  for (const b of all) {
+    for (const strain of [S.calm, { push: [0.95, 0, 0], load: 0 }, { push: [0, 0, 0], load: 0.6 }]) {
+      const p = tip(b, strain)
+      let l = 0
+      for (let i = 1; i < p.length; i++) {
+        l += Math.hypot(...p[i].map((v, k) => v - p[i - 1][k]))
+        assert.ok(p[i][1] > 0)
+      }
+      assert.ok(Math.abs(l / b.length - 1) < 0.2, `${l} of ${b.length}`)
+    }
+    still += tip(b, S.calm)[8][0] - b.x
+    blown += tip(b, { push: [0.95, 0, 0], load: 0 })[8][0] - b.x
+    laden += tip(b, { push: [0, 0, 0], load: 0.6 })[8][1] - tip(b, S.calm)[8][1]
+  }
+  assert.ok((blown - still) / all.length > 0.03)
+  assert.ok(laden / all.length < 0)
+})
+test('fewer, wider blades cover the same ground', () => {
+  const t = S.turf(root(5)),
+    area = (f) =>
+      [...S.grass(t, land(), flat, 0, 0, 40, 40, () => f)].reduce((s, b) => s + b.length * b.width, 0)
+  assert.ok(Math.abs(area(0.012) / area(0.0003) - 1) < 0.15)
+  assert.equal([...S.grass(t, land(), flat, 0, 0, 40, 40, () => 0.05)].length, 0)
+})

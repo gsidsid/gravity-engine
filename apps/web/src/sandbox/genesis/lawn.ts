@@ -1,0 +1,731 @@
+import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Geometry } from '@babylonjs/core/Meshes/geometry'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { surface } from '../light/splice'
+import { air, lighting } from '../land/atmosphere'
+import { planting } from '../land/foliage'
+import { locate } from '../land/detail'
+import { clearance, elevation, triangle, type LandData } from '../land/field'
+import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
+import {
+  across,
+  block,
+  bladeBytes,
+  channels,
+  levels,
+  longest,
+  ranges,
+  shareAt,
+  span,
+  steps,
+  texels,
+  thinning,
+  vertexBytes,
+  widest,
+  type Plot,
+} from './pasture'
+import type { Task } from './pasture.worker'
+
+// Grass and litter around the camera. A worker sows square plots, one mesh
+// each, so what is behind the camera is not drawn. Blades of a plot are sorted
+// by rank: from further off only the first of them are drawn, and wider.
+
+/** Metres around the camera and above the ground where blades are drawn. */
+const ceiling = 26
+const flying = 6
+/** Plots across the table of heights. More than are ever held side by side. */
+const wrap = 32
+
+const f = (v: number) => v.toFixed(6)
+const spread = ([low, high]: readonly [number, number]) => `${f(low)}+${f(high - low)}*`
+const ground = String.raw`
+uniform sampler2D cover;
+uniform float extent;
+uniform highp sampler2D table;
+// Height of the drawn ground, and where the site's light map is read there.
+// The table has the samples of each plot, and wraps round.
+vec3 groundAt(vec2 xz,vec2 tile){
+  ivec2 first=((ivec2(floor(tile/SPAN+.5))%WRAP)+WRAP)%WRAP*EACH;
+  vec2 q=clamp((xz-tile)*STEPS/SPAN,0.,STEPS-.001),i=floor(q);
+  q-=i;
+  ivec2 c=first+ivec2(i);
+  vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
+    mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
+  g.x=landPoint(vec3(xz.x,g.x,xz.y)).y;
+  return g;
+}
+vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
+void lit(vec3 p,vec2 grid){
+  illuminate(p,grid);
+  vec2 stamp=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+  illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
+  illumination.g*=1.-.26*stamp.g;
+}
+`
+  .replaceAll('SPAN', f(span))
+  .replaceAll('STEPS', f(steps))
+  .replaceAll('WRAP', String(wrap))
+  .replaceAll('EACH', String(steps + 1))
+// The plot's own matrix carries its place, so the light finds a point by `site`.
+const shared = ('#define CLOSE_GROWTH\n' + lighting + planting)
+  .replace('uniform mat4 world,', 'uniform vec3 site;\nuniform mat4 world,')
+  .replace('vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;')
+
+const bladeVertex =
+  shared +
+  airflowGLSL +
+  String.raw`
+attribute vec3 position;
+attribute vec2 place;
+attribute vec4 turn,form,rest;
+uniform float sown;
+varying vec3 bladeN,bladeS,tone;
+varying vec3 bladeL;
+float profile(float kind,float t,float own){
+  if(kind>.25&&kind<.75)return t<.74?.5:.5+1.9*sin(sat((t-.74)/.26)*3.1416)*.65;
+  return .5*(.62+.38*smoothstep(0.,.3,t))*sqrt(max(0.,1.-t*t*t))*(1.-.35*t);
+}
+void main(){
+  vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
+  float t=position.y,rows=position.z;
+  vec3 lie=groundAt(tile+foot,tile);
+  vec3 base=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
+  float range=length(cameraPosition-base-site);
+  // Blades leave by rank and the others widen, as far as single ones show.
+  float share=${f(thinning.most)}*min(1.,pow(${f(thinning.from)}/max(range,.001),2.));
+  float stays=share*(1.-smoothstep(${f(thinning.reach * 0.6)},${f(thinning.reach)},range));
+  float here=sat((stays-rest.x*sown)/(.25*stays+1e-6));
+  if(here<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float swell=min(8.,pow(share,-.6));
+  float size=turn.x*turn.x*${f(longest)}*mix(.6,1.,here),wide=turn.y*turn.y*${f(widest)}*swell*here;
+  // Bytes that hold two things, and a colour of 5, 6 and 5 bits.
+  float two=floor(form.z*255.+.5),marks=floor(form.w*255.+.5),paint=floor(rest.z*255.+.5)+256.*floor(rest.w*255.+.5);
+  float snap=floor(two/16.)/15.,drop=mod(two,16.)/15.*${f(ranges.drop[1])};
+  float kind=step(128.,marks)*.5,own=mod(marks,128.)/127.;
+  vec3 ink=vec3(floor(paint/2048.)/31.,mod(floor(paint/32.),64.)/63.,mod(paint,32.)/31.);
+  ink*=ink;
+  float way=6.2831853*turn.z,lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
+  float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
+  vec2 ahead=vec2(cos(way),sin(way))*size;
+  float rise=groundAt(base.xz+ahead,tile).x-base.y;
+  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
+  // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
+  vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
+  float stride=size/rows,give=2.4*clamp(size/.12,.12,1.2);
+  int last=int(position.y*rows+.5);
+  for(int i=0;i<4;i++){
+    if(float(i)>=rows||i>last)break;
+    float s=(float(i)+.5)/rows;
+    float down=lean+bend*s*(.5+.5*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
+    float w=way+veer*s;
+    vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
+    n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.3+s);
+    n=normalize(n);
+    e=i==0?n:d;d=n;
+    if(i==last)break;
+    vec3 q=p+n*stride;
+    float bed=rise*dot(q.xz,ahead)/max(1e-6,size*size)+.0006+.004*own*s;
+    q.y=max(q.y,bed);
+    p=q;
+  }
+  vec3 along=normalize(d+e);
+  float w=way+veer*t;
+  vec3 side=vec3(-sin(w),0.,cos(w));
+  side=normalize(side-along*dot(side,along));
+  vec3 n=cross(along,side);
+  if(n.y<0.)n=-n;
+  float turned=twist*(.25+t)*(lean>1.3?.35:1.);
+  vec3 across=side*cos(turned)+n*sin(turned);
+  n=n*cos(turned)-side*sin(turned);
+  float broad=max(.00004,wide*profile(kind,t,own));
+  p+=across*position.x*broad+n*fold*.55*abs(position.x)*broad;
+  bladeN=n;bladeS=across*(.25+.5*fold)*-position.x;
+  float dead=sat((t-(1.12-1.25*age))*5.)*sat(age*6.);
+  if(kind>.25)dead=sat(.45+dead);
+  vec3 straw=vec3(.56,.44,.26)*(.72+.5*fract(own*13.1));
+  tone=mix(mix(ink*(.82+.3*t),vec3(.24,.24,.12),.33*(1.-smoothstep(0.,.22,t))),straw,dead);
+  if(age>.998)tone=ink;
+  vec3 local=vec3(base.x+p.x,base.y+p.y,base.z+p.z);
+  lit(local,lie.yz);
+  float open=smoothstep(-.02,.16,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size));
+  bladeL=vec3(illumination.r*mix(.5,1.,open),illumination.g*mix(.45,1.,open),1.);
+  gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
+}
+`.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
+const bladeFragment =
+  air +
+  surface +
+  String.raw`
+varying vec3 bladeN,bladeS,tone;
+varying vec3 bladeL;
+void main(){
+  gN=normalize(normalize(bladeN)+bladeS);
+  gN.y=abs(gN.y);
+  gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
+  grow();gl_FragColor=vec4(0.);
+}
+`
+const stillVertex =
+  shared +
+  String.raw`
+attribute vec3 place;
+attribute vec4 facing,ink;
+varying vec3 normalAt,tone;
+varying vec4 state;
+` +
+  ground +
+  String.raw`
+void main(){
+  vec2 foot=plotAt(place.xy),tile=(world[3].xyz-site).xz;
+  vec3 lie=groundAt(tile+foot,tile);
+  vec3 p=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
+  float up=place.z*.5-.05;
+  p.y+=up;
+  lit(p,lie.yz);
+  normalAt=facing.xyz;tone=ink.rgb*ink.rgb;
+  float open=smoothstep(-.02,.1,up);
+  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a,length(cameraPosition-p-site));
+  gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
+}
+`
+const stillFragment =
+  air +
+  surface +
+  String.raw`
+uniform vec4 prevailing;
+varying vec3 normalAt,tone;
+varying vec4 state;
+void main(){
+  float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
+  if(grain<smoothstep(6.,7.,state.w))discard;
+  gN=normalize(normalAt);
+  gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
+  grow();gl_FragColor=vec4(0.);
+}
+`
+
+/** For the ground's own shader: colour of the cover that is too small to draw,
+ * with its weight. */
+export const chartGLSL = String.raw`
+uniform highp sampler2D chart;
+uniform vec4 chartAt;
+vec4 chartTexel(ivec2 c,int l){
+  c=((c%${across})+${across})%${across};
+  vec4 t=texelFetch(chart,ivec2(c.x,c.y+l*${across}),0);
+  return vec4(t.rgb*t.rgb,1.)*t.a;
+}
+vec4 chartLevel(vec2 p,int l,float texel){
+  vec2 off=abs(p-chartAt.xy)/(texel*${f(across)});
+  float inside=1.-smoothstep(.33,.43,max(off.x,off.y));
+  if(inside<=0.)return vec4(0.);
+  vec2 q=p/texel-.5,i=floor(q);
+  q-=i;
+  ivec2 c=ivec2(i);
+  return inside*mix(mix(chartTexel(c,l),chartTexel(c+ivec2(1,0),l),q.x),mix(chartTexel(c+ivec2(0,1),l),chartTexel(c+1,l),q.x),q.y);
+}
+vec4 chartOf(vec2 p){
+  vec4 sum=vec4(0.);
+${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
+  return vec4(sum.rgb/max(sum.a,.001),sum.a*chartAt.z);
+}
+`
+
+/** What it is like at a place, from the survey of the land. */
+export function habitat(
+  data: LandData,
+  climate: Float32Array,
+  height: (x: number, z: number) => number,
+) {
+  const { axis, vertices, biomes, theme } = data
+  const n = axis.length
+  const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
+  const soils = [
+    [0.13, 0.09, 0.055],
+    [0.42, 0.28, 0.16],
+    [0.3, 0.15, 0.085],
+    [0.18, 0.18, 0.18],
+  ][bare]
+  const c = (v: number) => Math.min(1, Math.max(0, v))
+  return (x: number, z: number, out: Float32Array, at: number) => {
+    x = Math.min(axis[n - 1], Math.max(axis[0], x))
+    z = Math.min(axis[n - 1], Math.max(axis[0], z))
+    const i = locate(axis, x),
+      j = locate(axis, z)
+    const u = (x - axis[i]) / (axis[i + 1] - axis[i]),
+      v = (z - axis[j]) / (axis[j + 1] - axis[j])
+    const k = j * n + i
+    const read = (l: number) => triangle(climate, n, k, u, v, l)
+    const share = (l: number) => (biomes ? triangle(biomes, n, k, u, v, l, 8) : 0)
+    const wet = triangle(vertices, n, k, u, v, 1),
+      rock = c(read(1)),
+      wood = c(read(3))
+    const snow = share(6),
+      dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
+    const room = clearance(data, x, z)
+    const worn = c(1 - room / 9)
+    out.set(
+      [
+        height(x, z),
+        c((0.3 + 0.85 * c(wet) + 0.12 * share(2)) * (1 - 0.72 * dry)),
+        1 - 0.55 * wood,
+        room <= 0 ? 0 : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry),
+        c(0.03 + 0.55 * rock + 0.5 * share(7)),
+        room <= 0 ? 0 : 0.85 * wood,
+        worn,
+        c(theme === 'ice' ? 1 : snow * 1.4),
+        read(2),
+        c(0.2 + 0.7 * dry),
+        0.35,
+        ...soils,
+      ],
+      at,
+    )
+  }
+}
+
+type Held = {
+  i: number
+  j: number
+  level: number
+  asked: number
+  near: number
+  ranks?: Uint32Array
+  low: number
+  high: number
+  blades?: { mesh: Mesh; buffer: Buffer }
+  still?: { mesh: Mesh; buffer: Buffer; tris: number }
+  bytes: number
+}
+
+export function lawn(
+  root: TransformNode,
+  data: LandData,
+  climate: Float32Array,
+  common: { defines: string[]; uniforms: string[]; samplers: string[] },
+  cover: RawTexture,
+  extent: number,
+) {
+  const scene = root.getScene(),
+    engine = scene.getEngine()
+  // The ground that is drawn, once the caller has given it.
+  const drawn: { height?: (x: number, z: number) => number | undefined } = {}
+  const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
+  const at = habitat(data, climate, level)
+  const world = data.seed >>> 0
+  const each = steps + 1
+  const table = RawTexture.CreateRGBATexture(
+    new Float32Array((wrap * each) ** 2 * 4),
+    wrap * each,
+    wrap * each,
+    scene,
+    false,
+    false,
+    Texture.NEAREST_SAMPLINGMODE,
+    Constants.TEXTURETYPE_FLOAT,
+  )
+  table.name = 'Lawn • heights'
+  const { axis } = data
+  const chartU = (v: number) => {
+    const i = locate(axis, v)
+    return (i + (v - axis[i]) / (axis[i + 1] - axis[i]) + 0.5) / axis.length
+  }
+  const make = (
+    name: string,
+    vertexSource: string,
+    fragmentSource: string,
+    attributes: string[],
+    air: boolean,
+  ) => {
+    const m = new ShaderMaterial(
+      name,
+      scene,
+      { vertexSource, fragmentSource },
+      {
+        ...common,
+        attributes,
+        uniforms: [
+          ...common.uniforms,
+          'bounds',
+          'nested',
+          'extent',
+          'site',
+          ...(air ? ['sown', ...airUniforms] : []),
+        ],
+        samplers: [...common.samplers, 'heightfield', 'cover', 'table'],
+      },
+    )
+    m.backFaceCulling = false
+    m.setTexture('cover', cover).setTexture('table', table).setFloat('extent', extent)
+    return m
+  }
+  const bladed = levels.map((l, k) =>
+    make(
+      'Lawn ' + k,
+      bladeVertex,
+      bladeFragment,
+      ['position', 'place', 'turn', 'form', 'rest'],
+      true,
+    ).setFloat('sown', shareAt(l.from)),
+  )
+  const litter = make('Litter', stillVertex, stillFragment, ['place', 'facing', 'ink'], false)
+  const materials = [...bladed, litter]
+  // One strip for each number of steps, which narrows to a point.
+  const strips = levels.map(({ rows }) => {
+    const positions: number[] = [],
+      indices: number[] = []
+    for (let r = 0; r < rows; r++) {
+      positions.push(-1, r / rows, rows, 1, r / rows, rows)
+      const a = r * 2
+      if (r + 1 < rows) indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+      else indices.push(a, a + 1, a + 2)
+    }
+    positions.push(0, 1, rows)
+    return { positions, indices }
+  })
+  const pixels = new Uint8Array(across * across * texels.length * 4)
+  const chart = RawTexture.CreateRGBATexture(
+    pixels,
+    across,
+    across * texels.length,
+    scene,
+    false,
+    false,
+    Texture.NEAREST_SAMPLINGMODE,
+  )
+  chart.name = 'Lawn • chart'
+  const chartAt = new Vector4()
+  const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
+
+  const worker = new Worker(new URL('./pasture.worker.ts', import.meta.url), { type: 'module' })
+  const waiting = new Map<number, (r: { plot?: Plot; chart?: { pixels: Uint8Array } }) => void>()
+  const stats = {
+    sown: 0,
+    ms: 0,
+    worst: 0,
+    blades: 0,
+    triangles: 0,
+    draws: 0,
+    bytes: 0,
+    plots: 0,
+    waiting: 0,
+    whole: false,
+  }
+  let turn = 1,
+    gone = false
+  function ask(
+    task: Task,
+    id: number,
+    done: (r: { plot?: Plot; chart?: { pixels: Uint8Array } }) => void,
+  ) {
+    waiting.set(id, done)
+    worker.postMessage(task)
+  }
+  worker.onmessage = ({
+    data,
+  }: MessageEvent<{ plot?: Plot; chart?: { id: number; pixels: Uint8Array }; ms: number }>) => {
+    if (gone) return
+    stats.sown++
+    stats.ms += data.ms
+    stats.worst = Math.max(stats.worst, data.ms)
+    const id = data.plot?.id ?? data.chart!.id
+    const done = waiting.get(id)
+    waiting.delete(id)
+    done?.(data)
+    pump()
+  }
+  /** What is missing, most wanted first. The worker is kept busy between
+   * frames too, so a slow frame does not slow the sowing. */
+  let wanted: { rank: number; go: () => void }[] = []
+  function pump() {
+    while (waiting.size < flying && wanted.length) wanted.shift()!.go()
+  }
+  const sample = (x0: number, z0: number, side: number) => {
+    const g = new Float32Array((steps + 1) ** 2 * channels)
+    for (let j = 0; j <= steps; j++)
+      for (let i = 0; i <= steps; i++)
+        at(x0 + (i * side) / steps, z0 + (j * side) / steps, g, (j * (steps + 1) + i) * channels)
+    return g
+  }
+
+  const plots = new Map<string, Held>()
+  function clear(p: Held) {
+    for (const part of [p.blades, p.still]) {
+      part?.mesh.dispose()
+      part?.buffer.dispose()
+    }
+    p.blades = p.still = undefined
+    p.bytes = 0
+  }
+  function place(name: string, p: Held, material: ShaderMaterial) {
+    const mesh = new Mesh(name, scene)
+    mesh.parent = root
+    mesh.isPickable = false
+    mesh.position.set(p.i * span, 0, p.j * span)
+    mesh.material = material
+    mesh.metadata = { skipRadiance: true }
+    return mesh
+  }
+  const bound = (mesh: Mesh, p: Held) => {
+    mesh.setBoundingInfo(
+      new BoundingInfo(
+        new Vector3(-0.7, p.low - 0.5, -0.7),
+        new Vector3(span + 0.7, p.high + 2, span + 0.7),
+      ),
+    )
+    mesh.doNotSyncBoundingInfo = true
+  }
+  function receive(p: Held, plot: Plot) {
+    clear(p)
+    p.level = plot.level
+    p.ranks = plot.ranks
+    if (plot.count) {
+      const mesh = place('Lawn plot', p, bladed[plot.level])
+      const { positions, indices } = strips[plot.level]
+      mesh.setVerticesData('position', positions)
+      mesh.setIndices(indices)
+      const buffer = new Buffer(
+        engine,
+        new Uint8Array(plot.blades),
+        false,
+        bladeBytes,
+        false,
+        true,
+        true,
+      )
+      const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
+        mesh.setVerticesBuffer(
+          new VertexBuffer(
+            engine,
+            buffer,
+            kind,
+            false,
+            false,
+            bladeBytes,
+            true,
+            offset,
+            count,
+            type,
+            normal,
+            true,
+          ),
+        )
+      part('place', 0, 2, VertexBuffer.UNSIGNED_SHORT, true)
+      for (const [k, kind] of ['turn', 'form', 'rest'].entries())
+        part(kind, 4 + 4 * k, 4, VertexBuffer.UNSIGNED_BYTE, true)
+      mesh.forcedInstanceCount = plot.count
+      bound(mesh, p)
+      p.blades = { mesh, buffer }
+      p.bytes += plot.blades.byteLength
+    }
+    if (plot.indices.length) {
+      const mesh = place('Litter plot', p, litter)
+      const n = plot.mesh.byteLength / vertexBytes
+      const shape = new Geometry('Litter plot', scene)
+      const buffer = new Buffer(
+        engine,
+        new Uint8Array(plot.mesh),
+        false,
+        vertexBytes,
+        false,
+        false,
+        true,
+      )
+      const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
+        shape.setVerticesBuffer(
+          new VertexBuffer(
+            engine,
+            buffer,
+            kind,
+            false,
+            false,
+            vertexBytes,
+            false,
+            offset,
+            count,
+            type,
+            normal,
+            true,
+          ),
+          n,
+        )
+      part('place', 0, 3, VertexBuffer.UNSIGNED_SHORT, true)
+      part('facing', 8, 4, VertexBuffer.BYTE, true)
+      part('ink', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+      shape.setIndices(plot.indices, n)
+      shape.applyToMesh(mesh)
+      bound(mesh, p)
+      p.still = { mesh, buffer, tris: plot.indices.length / 3 }
+      p.bytes += plot.mesh.byteLength + plot.indices.byteLength
+    }
+  }
+
+  const eye = new Vector3(),
+    gaze = new Vector3(),
+    forward = Vector3.Forward(true)
+  /** `x`, `y`, `z`: the camera in site metres. */
+  function update(x: number, y: number, z: number) {
+    const air = airflowOf(scene)
+    for (const m of materials) m.setVector3('site', root.position)
+    for (const m of bladed) air.bind(m)
+    const above = y - level(x, z)
+    eye.set(x, y, z)
+    scene.activeCamera?.getDirectionToRef(forward, gaze)
+    wanted = []
+    const reach = Math.abs(above) < ceiling ? thinning.reach : 0
+    stats.blades = stats.triangles = stats.draws = stats.bytes = 0
+    if (reach) {
+      const i0 = Math.floor((x - reach) / span),
+        i1 = Math.floor((x + reach) / span),
+        j0 = Math.floor((z - reach) / span),
+        j1 = Math.floor((z + reach) / span)
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const dx = Math.max(i * span - x, x - (i + 1) * span, 0),
+            dz = Math.max(j * span - z, z - (j + 1) * span, 0)
+          if (dx * dx + dz * dz > reach * reach) continue
+          const key = i + ' ' + j
+          let p = plots.get(key)
+          if (!p) {
+            const low = level((i + 0.5) * span, (j + 0.5) * span)
+            plots.set(key, (p = { i, j, level: 99, asked: 99, near: 0, low, high: low, bytes: 0 }))
+          }
+          p.near = Math.hypot(dx, dz, Math.max(y - p.high - 0.3, p.low - y, 0))
+          let to = levels.length - 1
+          while (to && levels[to].from > p.near) to--
+          if (to < p.level && to < p.asked) {
+            const held = p,
+              ahead = ((i + 0.5) * span - x) * gaze.x + ((j + 0.5) * span - z) * gaze.z
+            wanted.push({
+              rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
+              go() {
+                held.asked = to
+                const ground = sample(i * span, j * span, span)
+                for (let k = 0; k < ground.length; k += channels) {
+                  held.low = Math.min(held.low, ground[k])
+                  held.high = Math.max(held.high, ground[k])
+                }
+                const slot = new Float32Array(each * each * 4)
+                for (let k = 0; k < each * each; k++) {
+                  slot[4 * k] = ground[k * channels]
+                  slot[4 * k + 1] = chartU((i + (k % each) / steps) * span)
+                  slot[4 * k + 2] = chartU((j + Math.floor(k / each) / steps) * span)
+                }
+                const texture = table.getInternalTexture()
+                const u = ((i % wrap) + wrap) % wrap,
+                  v = ((j % wrap) + wrap) % wrap
+                if (texture)
+                  (engine as Engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+                const id = turn++
+                ask(
+                  { sow: { id, world, i, j, level: to, ground } },
+                  id,
+                  ({ plot }) => plots.get(key) === held && receive(held, plot!),
+                )
+              },
+            })
+          }
+        }
+    }
+    for (const [key, p] of plots) {
+      const off = Math.hypot((p.i + 0.5) * span - x, (p.j + 0.5) * span - z)
+      if (!reach || off > thinning.reach + 3 * span) {
+        clear(p)
+        plots.delete(key)
+        continue
+      }
+      stats.bytes += p.bytes
+      if (p.blades && p.ranks) {
+        // Only blades that some part of the plot is near enough to show.
+        const fade = p.near < 0.6 * reach ? 1 : 1 - (p.near / reach - 0.6) / 0.4
+        const part = Math.max(0, Math.min(1, (shareAt(p.near) * fade) / shareAt(levels[p.level].from)))
+        const count = p.ranks[Math.ceil(part * 32)]
+        p.blades.mesh.setEnabled(count > 0)
+        if (count) p.blades.mesh.forcedInstanceCount = count
+      }
+      p.still?.mesh.setEnabled(p.near < levels[2].from)
+      if (p.blades?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.blades.mesh)) {
+        stats.draws++
+        stats.blades += p.blades.mesh.forcedInstanceCount
+        stats.triangles += p.blades.mesh.forcedInstanceCount * (2 * levels[p.level].rows - 1)
+      }
+      if (p.still?.mesh.isEnabled() && scene.activeCamera?.isInFrustum(p.still.mesh)) {
+        stats.draws++
+        stats.triangles += p.still.tris
+      }
+    }
+    // The chart follows in whole squares, and wraps round in its texture.
+    chartAt.set(x, z, above < 500 ? 1 : 0, 0)
+    if (above < 500) {
+      const wide = across / block
+      texels.forEach((texel, scale) => {
+        const side = texel * block
+        const a = Math.floor(x / side) - wide / 2 + (x / side - Math.floor(x / side) > 0.5 ? 1 : 0),
+          b = Math.floor(z / side) - wide / 2 + (z / side - Math.floor(z / side) > 0.5 ? 1 : 0)
+        for (let j = b; j < b + wide; j++)
+          for (let i = a; i < a + wide; i++) {
+            const u = ((i % wide) + wide) % wide,
+              v = ((j % wide) + wide) % wide
+            const slot = (scale * wide + v) * wide + u,
+              key = i + ' ' + j
+            if (squares[slot] === key) continue
+            const off = Math.hypot((i + 0.5) * side - x, (j + 0.5) * side - z)
+            wanted.push({
+              rank: 3 + off * 0.35 - 2 * scale,
+              go() {
+                squares[slot] = key
+                const id = turn++
+                draw(u, v + scale * wide, new Uint8Array(block * block * 4))
+                ask(
+                  { survey: { id, world, scale, i, j, ground: sample(i * side, j * side, side) } },
+                  id,
+                  (r) => {
+                    if (squares[slot] === key) draw(u, v + scale * wide, r.chart!.pixels)
+                  },
+                )
+              },
+            })
+          }
+      })
+    }
+    wanted.sort((a, b) => a.rank - b.rank)
+    pump()
+    stats.plots = plots.size
+    stats.waiting = wanted.length
+    stats.whole = !wanted.length && !waiting.size
+  }
+  function draw(u: number, v: number, square: Uint8Array) {
+    const texture = chart.getInternalTexture()
+    if (texture)
+      (engine as Engine).updateTextureData(texture, square, u * block, v * block, block, block)
+  }
+  if (import.meta.env.DEV)
+    Object.assign(globalThis, {
+      __lawn: { stats, root, height: level, at },
+    })
+  return {
+    materials,
+    drawn,
+    chart,
+    chartAt,
+    stats,
+    update,
+    dispose() {
+      gone = true
+      worker.terminate()
+      for (const p of plots.values()) clear(p)
+      plots.clear()
+      chart.dispose()
+      table.dispose()
+      for (const m of materials) m.dispose()
+    },
+  }
+}
