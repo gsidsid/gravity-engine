@@ -632,7 +632,7 @@ export function* stands(
       herb40?.dispose()
       wild?.dispose()
       elevation.dispose()
-      terrain.dispose()
+      if (!drawn) terrain.dispose()
       atlas.dispose()
       album?.dispose()
       shoots.dispose()
