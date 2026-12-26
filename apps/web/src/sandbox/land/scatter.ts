@@ -9,6 +9,8 @@ import {
   random,
   smooth,
   elevation,
+  hollow,
+  thirst,
   triangle,
   type LandData,
 } from './field.ts'
@@ -209,10 +211,20 @@ export function* scattering(data: LandData, climate: Float32Array) {
         0.18 * noise((x - z) * 0.008, z * 0.009)
       const cohorts = smooth((ridge - 0.317) / 0.381)
       // Nothing woody lives where the ground hardly ever thaws.
-      const alive = smooth((kelvin - 258) / 12)
+      const alive = smooth((kelvin - 252) / 12)
       const bush = alive * (1 - smooth((d - 980) / 2260)) * 2.3 * smooth((ridge - 0.471) / 0.226)
-      const scrub = bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp)
-      const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse
+      // Where trees could stand and few do, shrubs and saplings have the light.
+      // They are thickest along the wood and thin out into the open.
+      const margin =
+        alive *
+        (1 - smooth((d - 980) / 2260)) *
+        read.cover(1) *
+        (0.1 + smooth(stand / 0.25)) *
+        (1 - 0.85 * smooth((stand - 0.3) / 0.4)) *
+        (0.3 + cohorts)
+      const short = thirst(moist)
+      const scrub = bush * ((dry ? 0.042 : 0.132) * smooth((grove - 0.14) / 0.61) + damp) + 0.42 * margin
+      const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin
       let tall: ReturnType<typeof rivals> | undefined, low: typeof tall
       // Shrubs and trees each come in a fixed order, and the density says how
       // many of them there are. So a change of it never moves the others.
@@ -224,8 +236,11 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const xx = (i + rand()) * plotSide,
           zz = (j + rand()) * plotSide
         const height = 0.46 + rand() * 1.79
-        const own = settle((low ??= rivals(site(stand), 'low')), seed, xx, zz)
-        // Shrubs of the shared shapes stay where nothing else does better.
+        low ??= rivals(site(stand), 'low')
+        // Without water to spare they keep to hollows.
+        if (!low.length || (short > 0 && rand() > 1 - short * (1 - hollow(data, xx, zz)))) continue
+        const own = settle(low, seed, xx, zz)
+        // Some shrubs keep the shared shapes.
         if (own < 0 || (!dry && seeded(seed, xx, zz) < 0.3)) emit(xx, zz, height, dry ? 6 : 4, rand())
         else emit(xx, zz, heightOf(own, height / 2.25, seed, xx, zz), own, rand())
       }
@@ -243,8 +258,10 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
         const kind = won < 0 ? was : won
         const large = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
+        // The wood sends its young out first.
+        const age = 1 - (1 - smooth((stand + 0.25 * v) / 0.4)) * 0.75
         const height =
-          kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz)
+          age * (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
         emit(xx, zz, height, kind, rand())
         if (height > 5 && d < 2600) {
           // Seeds lodge between roots, where nothing grazes or washes them away.
@@ -324,6 +341,8 @@ export function understory(data: LandData, x: number, z: number, span: number) {
           0.2 * rand()
         const belt = smooth((patch - 0.362) / 0.32)
         if (rand() > belt) continue
+        const short = thirst(read.ground(1))
+        if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
         const drySeason = dry || (theme !== 'marsh' && rand() < 0.128)
         const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
         const reach = 0.628 + rand() * 2.17

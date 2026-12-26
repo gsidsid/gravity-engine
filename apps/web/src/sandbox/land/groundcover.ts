@@ -6,6 +6,8 @@ import {
   random,
   smooth,
   elevation,
+  hollow,
+  thirst,
   triangle,
   type LandData,
 } from './field.ts'
@@ -84,7 +86,7 @@ export function nursery(data: LandData, company?: Company) {
           if (company) {
             const east = a + (rand() - 0.5) * 2.26,
               south = b + (rand() - 0.5) * 1.79
-            const flooded = shore > 0.1 || rand() < soaked(company.moist(east, south))
+            const flooded = shore > 0.1 || rand() < soaked(company.read(east, south).moist)
             // Few low bushes, and reeds only where the ground is soaked.
             if (!flooded && (marsh || rand() > 0.12)) continue
             const kind = company.kind(flooded ? 'wet' : 'low', east, south)
@@ -98,6 +100,23 @@ export function nursery(data: LandData, company?: Company) {
             (marsh ? 0.76 + rand() * 1.18 : 0.29 + rand() * 0.72) * (0.78 + 0.38 * thicket),
             marsh ? 1 : 0,
           )
+        }
+
+        if (company) {
+          // Grass leaves cold and dry ground open. What is low and slow lives
+          // there: mats where it freezes, tussocks in hollows where it is dry.
+          const { moist } = company.read(a, b)
+          const open = 1 - clamp(1.6 * fertility),
+            short = thirst(moist)
+          const many =
+            open * (1 - 0.6 * rock) * (0.25 + 2.6 * smooth((thicket - 0.3) / 0.4)) *
+            (1 - short + short * (0.05 + 0.75 * hollow(data, a, b)))
+          for (let l = Math.floor(rand() + many); l > 0; l--) {
+            const east = a + (rand() - 0.5) * 2.6,
+              south = b + (rand() - 0.5) * 2.6
+            const kind = company.kind('low', east, south)
+            if (kind >= 0) plant(reeds, east, south, company.height(kind, rand(), east, south), kind)
+          }
         }
 
         const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))

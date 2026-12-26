@@ -596,6 +596,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       g.stems * (0.75 + 0.5 * draw(key, 1)) * (keep < 1 && g.stems > 6 ? Math.max(0.2, keep) : 1),
     ),
   )
+  const mat = g.mat > 0.15 ? g.mat : 0
   for (let i = 0; i < stems; i++) {
     const k = child(key, 10 + i)
     const a = i * 2.399963 + 0.5 * bell(k, 0)
@@ -603,9 +604,9 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const lean = g.splay * far * (1 + 0.2 * bell(k, 1)) + 0.035 * bell(k, 2)
     const way = unit([cos(a) * sin(lean), cos(lean), sin(a) * sin(lean)])
     const foot: P = [
-      cos(a) * far * height * 0.08 * Math.min(1, stems / 6),
+      cos(a) * far * height * (0.08 + 4 * mat) * Math.min(1, stems / 6),
       0,
-      sin(a) * far * height * 0.08 * Math.min(1, stems / 6),
+      sin(a) * far * height * (0.08 + 4 * mat) * Math.min(1, stems / 6),
     ]
     const long = height * (stems > 1 ? mix(1.05, 0.62, far) * (1 + 0.13 * bell(k, 3)) : 1)
     axis(0, k, foot, way, long, long * g.stout * mix(0.9, 1.25, at.age), 1, beside(way))

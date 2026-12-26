@@ -64,6 +64,19 @@ export function elevation(data: LandData, x: number, z: number) {
 }
 
 export const clamp = (x: number) => Math.min(1, Math.max(0, x))
+/** 0 on a crest to 1 in a hollow, by the ground some steps around. Rain runs
+ * there, and wind leaves seed and fine soil. */
+export function hollow(data: LandData, x: number, z: number, reach = 11) {
+  const around =
+    elevation(data, x + reach, z) +
+    elevation(data, x - reach, z) +
+    elevation(data, x, z + reach) +
+    elevation(data, x, z - reach)
+  return smooth((around / 4 - elevation(data, x, z)) / (0.09 * reach) + 0.3)
+}
+/** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
+export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
+
 export function smooth(x: number) {
   const t = clamp(x)
   return t * t * (3 - 2 * t)
