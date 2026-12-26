@@ -119,6 +119,71 @@ void apronAge(inout Worn s,vec2 p,float busy,float px){
   s.rough+=.07*(polish-.5)-.05*(wide-.5);
 }
 
+// Outdoor concrete is broomed while wet, then weathers unevenly: some of it
+// keeps its skin, some wears down to the stones, wheels polish a little of it
+// and dust settles on the rest. grain is how coarse the stones are.
+vec2 apronTilt(vec2 p,float at){
+  float h=wearNoise(p);
+  return vec2(wearNoise(p+vec2(at,0.))-h,wearNoise(p+vec2(0.,at))-h)/at;
+}
+void apronWeather(inout Worn s,vec2 p,float busy,float grain,float px){
+  vec2 w=mat2(.8,.6,-.6,.8)*p,size=vec2(7.,6.);
+  vec2 slab=floor(p/size),g=p-slab*size,e=min(g,size-g);
+  float keep=1.-smoothstep(.3,1.6,px);
+  float cure=mix(.5,wearHash(slab+151.),keep),mix_=mix(.5,wearHash(slab+157.),keep);
+  float broad=apronField(w*.057+3.,px*.057)*.55+apronField(p*.21+9.,px*.21)*.3+apronField(w*.83,px*.83)*.15;
+  float mid=apronField(p*.93+17.,px*.93)*.5+apronField(w*2.6+5.,px*2.6)*.3+apronField(p*7.3,px*7.3)*.2;
+  float fine=apronField(w*23.,px*23.);
+  // Open, dry concrete scatters nearly all light.
+  float rough=mix(s.rough,.94,.68)+.07*(cure-.5);
+  // The skin is gone where wear and a weak pour meet.
+  float bare=smoothstep(.5,.62,broad*.55+mid*.5+.16*(mix_-.5)-.03);
+  // Wheels and boots close the pores in patches, more where work is done.
+  float shine=smoothstep(.5,.7,broad*.6+apronField(p*.37+41.,px*.37)*.4)*(1.-bare)*(.45+.55*busy);
+  rough-=shine*(.16+.12*mid);
+  rough=mix(rough,.95,bare*.8);
+  // Dust drifts into hollows, thin and pale.
+  float dust=smoothstep(.48,.72,apronField(w*.12+27.,px*.12)*.6+mid*.4);
+  float tone=dot(s.albedo,vec3(.3,.6,.1));
+  s.albedo=mix(s.albedo,vec3(tone)*vec3(1.2,1.12,.98)+vec3(.012,.011,.009),dust*.3);
+  rough+=dust*.05;
+  s.albedo*=1.+.13*(mid-.5)+.12*(fine-.5);
+  // Dirt and damp gather along the joints, and lime creeps out of some.
+  float edge=min(e.x,e.y),side=e.x<e.y?g.y:g.x+31.;
+  float creep=apronField(vec2(side*1.9,dot(slab,vec2(17.,29.))),px*1.9);
+  float grime=exp(-edge/(.08+.5*creep*creep))*keep;
+  s.albedo*=1.-.3*grime*(.4+.6*mix_);
+  float lime=smoothstep(.62,.85,creep)*exp(-edge/.09)*step(.72,mix_)*keep;
+  s.albedo=mix(s.albedo,vec3(.3,.29,.27),lime*.35);
+  // Rain stands in low spots and leaves a faint rim each time it dries.
+  if(px<.35){
+    float low=wearNoise(p*.31+53.)*.62+wearNoise(w*.9+61.)*.28+wearNoise(p*2.7+67.)*.1;
+    float rim=0.;
+    for(int i=0;i<3;i++)rim+=(1.-smoothstep(.004,.012+px*.3,abs(low-.63-.022*float(i))))*(.9-.25*float(i));
+    s.albedo*=1.+.13*rim-.12*smoothstep(.62,.7,low);
+    rough-=.05*smoothstep(.62,.7,low);
+  }
+  // Up close: broom lines on the skin, stones where it has gone.
+  float near=1.-smoothstep(.006,.03,px);
+  if(near>0.){
+    bool turned=cure>.5;
+    vec2 lay=turned?p.yx:p;
+    vec2 at=vec2(lay.x*2.3+.6*wearNoise(lay*1.3),lay.y*92.);
+    float line=wearNoise(at),next=wearNoise(at+vec2(0.,.35));
+    float broom=(next-line)/.35*(1.-bare)*(1.-.75*shine)*near;
+    s.slope+=(turned?vec2(1.,0.):vec2(0.,1.))*broom*.2;
+    s.albedo*=1.+.1*(line-.5)*(1.-bare)*near;
+    float scale_=mix(120.,62.,grain);
+    vec2 q=w*scale_;
+    float stone=wearNoise(q)*.65+wearNoise(p*scale_*2.3)*.35;
+    s.slope+=(apronTilt(q,.4)*mat2(.8,-.6,.6,.8)*.3+apronTilt(p*scale_*.31,.4)*.12)*(.3+.7*bare)*near;
+    s.albedo*=mix(vec3(1.),mix(vec3(.62,.6,.57),vec3(1.34,1.27,1.16),smoothstep(.3,.7,stone)),(.12+.5*bare)*near);
+    s.ao*=1.-.22*bare*near*smoothstep(.45,.25,stone);
+  }
+  s.albedo*=mix(1.12,1.,bare);
+  s.rough=rough;
+}
+
 // Rubber of landing gear along a strip that runs south, laid down over and
 // over where wheels first touch.
 void apronRubber(inout Worn s,vec2 p,float px){
