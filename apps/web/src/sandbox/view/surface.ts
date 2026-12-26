@@ -332,7 +332,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
  const workers=crew(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
      send({world:chart,kind:'region',to:turns});regionalRequested=true
@@ -350,6 +350,19 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
    }
    state=craft.state
+   // Picture tests must set precipitation before the terrain, particles
+   // and atmospheric scattering consume the same conditions.
+   let temperature=a?.temperature_k??293
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   if(staged){
+     const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
+     const falls=rain+snow
+     if(falls>0){
+       weather.precipitation=clamp(falls)*(1-sheltered)
+       weather.cloud=Math.max(weather.cloud,clamp(3*falls))
+       temperature=275.15-4*snow/falls
+     }
+   }
    const [x,y,z]=weather.aloft_m=transport(world.theme,time,weather.wind_m_s)
    weather.transport_m=[x+slip[0],y,z+slip[1]]
    const active=low&&!!a&&Math.hypot(east,south)<gone
@@ -424,7 +437,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount*(1-sheltered))
+     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
@@ -457,7 +470,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     const [east,south]=offsetOn(chart.place,t.craft.state)
     return whole&&Math.hypot(east,south)<gone
   },
-  get sounding(){return sounding},get fleet(){
+  get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     conceal();coming?.stop?.();coming?.land?.dispose();workers.dispose()

@@ -10,7 +10,9 @@ import type {Theme} from '../simulation/worlds'
 import type {PlanetWeather} from './planet'
 import {clamp} from '../simulation/frames'
 import { pipelineOf } from '../light/pipeline'
-import { litValley } from '../light/valley'
+import { shadeGround } from '../optics/geology'
+import { installAtmosphere } from '../optics/atmosphere'
+import { propulsionFor } from '../optics/propulsion'
 import {createDust} from '../entrainment/index.ts'
 import {observedAt} from '../transmission/observation.ts'
 import {smooth} from './navigation'
@@ -99,15 +101,17 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  if(scene.getEngine().version<2||!volume)return
  const floor=poolMap(scene,region,sun)
  const light=pipelineOf(scene)
- if(light)return litValley(light,camera,floor,volume,phases[theme],theme==='marsh',sun)
+ if(!light)shadeGround(scene)
+ const deferred=!!light
+ const drift=light?'weatherDrift':'drift'
  // The direct WebGL fallback has no depth-resolved aerosol pass.
  // Skip simulating and uploading a surface atlas it cannot consume.
  const caps=scene.getEngine().getCaps()
  const dust=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
    caps.textureHalfFloatLinearFiltering ? createDust(scene,theme,region) : undefined
  const [height,density,r,g,b]=phases[theme]
- const port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
- const basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
+ let port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
+ let basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
  // The flight-line and outlying terminals use different cell pitches in
  // port/irradiance. Reuse their baked warm/cool energy in the air as well.
  const step=theme==='alpine'?22:theme==='ice'?36:35
@@ -116,6 +120,12 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
    origin: new Vector3(), anchor:new Vector3(), sun:sun.clone(),
    port:!!port,amount:0,time:0,dust:false,followsJets:false,
    bind(effect){
+     const engine=propulsionFor(scene)
+     if(engine)engine.bind(effect,light?undefined:camera.globalPosition)
+     else {
+       effect.setFloat4('jetInfo',0,0,0,0)
+       if(!light)effect.setFloat('lamps',0)
+     }
      if(field.dust) dust!.bind(effect)
      else {
        // Keep a valid 2D sampler bound even before the first burst.
@@ -124,25 +134,37 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
      }
      effect.setTexture('bottom',floor)
      effect.setTexture('bank',volume)
-     effect.setTexture('portFlux',port||volume)
+     if(!light)effect.setTexture('portFlux',port||volume)
      effect.setVector3('sun',field.sun)
      effect.setFloat('altitudeMix',field.amount)
      effect.setVector3('positionLocal',field.origin)
      effect.setFloat4('grid',step,base,port?1:0,region.sea)
      const wind=state.wind_m_s,seconds=state.seconds
-     if(state.transport_m)effect.setFloat3('drift',...state.transport_m)
-     else effect.setFloat3('drift',wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
+     if(state.transport_m)effect.setFloat3(drift,...state.transport_m)
+     else effect.setFloat3(drift,wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
      effect.setFloat3('tint',r,g,b)
      effect.setFloat4('weather',height,density*(.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45),
        theme==='marsh'?.73+.27*state.precipitation:state.precipitation,state.cloud)
    }
  }
+ const disposeVeil=light?installAtmosphere(light,camera,volume,field,!!region.site && (theme==='badlands'||theme==='ice')):undefined
  let state:PlanetWeather
  return {
    update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick,power=0){
      state=weather
+     // The weather can be ready many frames before the terminal.
+     if(region.site) {
+       if(!port && !deferred){
+         port=scene.getTextureByName('Terminal • work lights and structural proximity')
+         field.port=!!port
+       }
+       basin??=scene.getTransformNodeByName('Basin • '+theme)
+     }
      tick??=observedAt(weather.wind_m_s,weather.seconds)
-     if(tick) dust?.update(tick,power,weather.seconds)
+     if(tick){
+       if(active||basin?.isEnabled())propulsionFor(scene)?.observe(tick,power)
+       dust?.update(tick,power,weather.seconds)
+     }
      field.followsJets=!!(tick && dust)
      field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))
      // During service the table lifts the ship after the flight clock
@@ -158,6 +180,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
    },
    dispose(){
      if(fields.get(scene)===field)fields.delete(scene)
+     disposeVeil?.()
      dust?.dispose()
      floor.dispose()
    }

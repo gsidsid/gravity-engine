@@ -16,6 +16,22 @@ vec2 washAt(vec2 p){
   vec2 eddy=texture2D(washMap,(washPhase.xy+p*washOrigin.z)*.5).ba-.5;
   return texture2D(washMap,q+.5+.029*eddy).rg*(1.-smoothstep(.31,.4,edge));
 }
+// The two disturbances cross in the moving water. Leave the centre at
+// solver height. A spent wake still has bubbles but no pressure waves.
+const vec2 wakeA=vec2(1.21,.87),wakeB=vec2(-.57,1.65);
+vec2 washAngles(vec2 p){
+  return vec2(dot(p,wakeA),dot(p,wakeB))+washPhase.zw;
+}
+float washHeight(vec2 p,float r){
+  float pressure=washAt(p).x;
+  if(pressure<=0.)return 0.;
+  return .068*pressure*dot(sin(washAngles(p)),vec2(1.,.51))*smoothstep(.0,4.,r);
+}
+vec2 washSlope(vec2 p,float pressure){
+  if(pressure<=0.)return vec2(0.);
+  vec2 c=cos(washAngles(p));
+  return .068*pressure*(wakeA*c.x+.51*wakeB*c.y)*smoothstep(.0,4.,length(p));
+}
 `
 
 const shared = `
@@ -70,8 +86,7 @@ void main(){
   // surface sampled by the solver in the vehicle's landing footprint.
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
-  float wash=washAt(plane).r;
-  y+=.068*wash*(sin(dot(plane,vec2(1.21,.87))+washPhase.z)+.51*sin(dot(plane,vec2(-.57,1.65))+washPhase.w))*smoothstep(.0,4.,r);
+  y+=washHeight(plane,r);
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   // Sea and shore sink together.
@@ -231,7 +246,7 @@ void main(){
   vec2 turbulent=middle.rg*.689+.494*reach.rg;
   slope=slope*mix(.83,.42,smoothstep(45.,721.,dist))+.24*turbulent;
   slope+=small*(.827+wash*1.65);
-  slope+=wash*(.48*middle.rg+.37*glitter.rg);
+  slope+=wash*(.48*middle.rg+.37*glitter.rg)+washSlope(p,wash);
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
   slope*=(.22+.78*exp(-dist*.00039))*(.6+.4*smoothstep(.015,.131,v.y));
   // The still inland water follows the same long-wave solution but has
