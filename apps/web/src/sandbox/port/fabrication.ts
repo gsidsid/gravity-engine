@@ -93,6 +93,40 @@ export function stand(poses: Pose[]) {
 /** Parts whose light is baked ahead of the one that is built. */
 const lookahead = 6
 
+// The yard repacks every frame, even when a parked vehicle or a static fitting
+// stays in the same draw. Compare exact words per GPU allocation so context
+// recovery and a newly built close variant always get their first upload.
+const submitted = new WeakMap<object, { source: Uint32Array; last: Uint32Array; valid: number }>()
+function updateStream(mesh: Mesh, kind: string, data: Float32Array) {
+  const matrix = kind === 'matrix'
+  const gpu = mesh.getVertexBuffer(matrix ? 'world0' : kind)?.getBuffer()
+  if (!gpu) return mesh.thinInstanceBufferUpdated(kind)
+  let saved = submitted.get(gpu)
+  if (!saved || saved.source.buffer !== data.buffer) {
+    const source = new Uint32Array(data.buffer, data.byteOffset, data.length)
+    saved = { source, last: new Uint32Array(data.length), valid: 0 }
+    submitted.set(gpu, saved)
+  }
+  // Babylon uploads the live prefix of matrices, but the whole motor attribute.
+  const n = matrix && mesh.thinInstanceCount ? mesh.thinInstanceCount * 16 : data.length
+  const { source, last } = saved
+  if (n <= saved.valid) {
+    let i = 0
+    while (i < n && source[i] === last[i]) i++
+    if (i === n) return
+  }
+  mesh.thinInstanceBufferUpdated(kind)
+  if (n === source.length) last.set(source)
+  else for (let i = 0; i < n; i++) last[i] = source[i]
+  saved.valid = Math.max(n, saved.valid)
+}
+
+function updatePlacements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, demand?: Float32Array) {
+  updateStream(mesh, 'matrix', matrix)
+  if (phase) updateStream(mesh, 'motorPhase', phase)
+  if (demand) updateStream(mesh, 'motorDemand', demand)
+}
+
 // The coarse collision volumes and all structure positions are in metres.
 // Geometry is shared per manufactured part, not per district. This also
 // keeps shadow draws bounded as more floors and launch arms are fitted.
@@ -410,13 +444,10 @@ export class Yard {
             }
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
-            for (const { mesh: simple, used, phase, demand } of steps) {
+            for (const { mesh: simple, used, matrix, phase, demand } of steps) {
               simple.isVisible = used > 0
               simple.thinInstanceCount = used / 16
-              if (!used) continue
-              simple.thinInstanceBufferUpdated('matrix')
-              if (phase) simple.thinInstanceBufferUpdated('motorPhase')
-              if (demand) simple.thinInstanceBufferUpdated('motorDemand')
+              if (used) updatePlacements(simple, matrix, phase, demand)
             }
             if (near && !hero && detail && close) {
               const high = new Works()
@@ -453,14 +484,10 @@ export class Yard {
               hero.receiveShadows = mesh.receiveShadows
               hero.isVisible = near > 0
               hero.thinInstanceCount = near / 16
-              if (near) hero.thinInstanceBufferUpdated('matrix')
-              if (near && closeDrive) hero.thinInstanceBufferUpdated('motorPhase')
-              if (near && closeDemand) hero.thinInstanceBufferUpdated('motorDemand')
+              if (near && close) updatePlacements(hero, close, closeDrive, closeDemand)
             }
           }
-          if (mesh.isVisible) mesh.thinInstanceBufferUpdated('matrix')
-          if (mesh.isVisible && drive) mesh.thinInstanceBufferUpdated('motorPhase')
-          if (mesh.isVisible && demand) mesh.thinInstanceBufferUpdated('motorDemand')
+          if (mesh.isVisible) updatePlacements(mesh, buffer, drive, demand)
         })
       }
       yield

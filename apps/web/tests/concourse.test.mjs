@@ -28,6 +28,7 @@ const { concourse, surveyConcourse, concoursePlan, concourseRail, concourseFloor
   await import('../src/sandbox/metropolis/concourse/index.ts')
 const { intercityPlan, railHeight, deckHalf } =
   await import('../src/sandbox/metropolis/intercity/survey.ts')
+const { traction } = await import('../src/sandbox/motorpool/traction.ts')
 hooks.deregister()
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
@@ -220,4 +221,58 @@ test('Shared Yard disposes the distant network and resident close-up station det
   scene.dispose()
   engine.dispose()
  }
+})
+
+test('Yard sends changed placement and drive bytes even after a seek or buffer replacement', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  try {
+    const camera = new FreeCamera('inspection', new Vector3(80, 0, 0), scene)
+    const root = new TransformNode('station', scene)
+    const material = new StandardMaterial('body', scene)
+    material.isReadyForSubMesh = () => true
+    const yard = new Yard(new Works())
+    const box = g => g.box(0xffa900, [0, 0, 0], [1, 2, 3])
+    yard.order('stop', box, [0, 0, 0], [30, 0, 0], [-30, 0, 0])
+    yard.detail('stop', box, 10)
+    const track = time => [time === 2 ? -0 : 0, 0, 30]
+    traction(track, 'tug', time => time)
+    yard.motion('tug', box, track)
+    yard.build(root, {material, apron: material, street: material})
+    const stop = root.getChildMeshes().find(m => m.name.startsWith('stop'))
+    const tug = root.getChildMeshes().find(m => m.name.startsWith('tug'))
+    const sent = new Map()
+    engine.updateDynamicVertexBuffer = (gpu, src, start, size = src.byteLength) =>
+      sent.set(gpu, src.slice(0, size / 4))
+    function update(x, time) {
+      sent.clear()
+      camera.position.x = x
+      camera.getViewMatrix(true)
+      yard.update(time)
+    }
+    const gpu = (mesh, kind = 'world0') => mesh.getVertexBuffer(kind).getBuffer()
+    update(80, 0)
+    update(80, 0)
+    assert.equal(sent.size, 0)
+    update(80, 1)
+    assert.ok(sent.has(gpu(tug, 'motorPhase')))
+    assert.ok(sent.has(gpu(tug, 'motorDemand')))
+    assert.ok(!sent.has(gpu(tug)) && !sent.has(gpu(stop)))
+    update(-30, 1)
+    assert.equal(stop.thinInstanceCount, 2)
+    assert.ok(!sent.has(gpu(stop)), 'shrinking an unchanged prefix needs no upload')
+    update(0, 1)
+    assert.deepEqual([...sent.get(gpu(stop))].filter((_, i) => i % 16 === 12), [30, -30])
+    update(80, 0)
+    assert.deepEqual([...sent.get(gpu(stop))].filter((_, i) => i % 16 === 12), [0, 30, -30])
+    assert.ok(sent.has(gpu(tug, 'motorPhase')))
+    update(80, 2)
+    assert.equal(sent.get(gpu(tug))[12], -0, 'compare stored words, including signed zero')
+    update(80, 0)
+    stop.thinInstanceSetBuffer('matrix', stop._thinInstanceDataStorage.matrixData, 16, false)
+    update(80, 0)
+    assert.deepEqual([...sent.keys()], [gpu(stop)])
+  } finally {
+    scene.dispose()
+    engine.dispose()
+  }
 })
