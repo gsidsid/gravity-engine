@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ["f50bac86b1ed6205ee5dea942d580f9aa031f006"]
+        commit: ["60dac81f14f8fe18a3a39d6807b3280dac57ad8a", "3821a26fe5e5aa475ac5400da4cb5f6c3a7d511b"]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ["f50bac86b1ed6205ee5dea942d580f9aa031f006"]
+        commit: ["60dac81f14f8fe18a3a39d6807b3280dac57ad8a", "3821a26fe5e5aa475ac5400da4cb5f6c3a7d511b"]
         part: [forest, forest-again]
     env:
       GRAVITY_BROWSER: chromium

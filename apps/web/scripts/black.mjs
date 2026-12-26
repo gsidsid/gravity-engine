@@ -1,8 +1,8 @@
 // Loads one flight many times, each in a new browser, and tells how often the
 // browser loses its graphics context, when, and what its graphics process says.
 //   node scripts/black.mjs FLIGHT TIMES
-// Three kinds of load take turns: as it is, without the second ground, and with
-// the time that the graphics card takes for each shader.
+// Every third load also measures the time that the graphics card takes for each
+// shader. The waiting splits up its work, so count the lost loads without it.
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { execSync } from 'node:child_process'
@@ -69,7 +69,7 @@ const watch = () => {
 const trail = (timed) => {
   const P = WebGL2RenderingContext.prototype, text = new WeakMap(), parts = new WeakMap(), names = new WeakMap(), used = new WeakSet()
   const t = (window.__trail = { frames: [], slow: [] })
-  let now = {}, program, tiny, busy = false, since = 0, began = performance.now()
+  let now = {}, program, key = '-', piece = [0, 0, ''], tiny, busy = false, since = 0, began = performance.now()
   const wrap = (name, f) => { const g = P[name]; P[name] = function (...a) { if (!busy) f.call(this, a); return g.apply(this, a) } }
   wrap('shaderSource', ([s, x]) => text.set(s, x))
   wrap('attachShader', ([p, s]) => parts.set(p, (parts.get(p) ?? '') + (text.get(s) ?? '')))
@@ -104,18 +104,23 @@ const trail = (timed) => {
     if (gl.isContextLost()) return void ((since = 0), (tiny = undefined))
     if (!timed || !since || !window.__log?.whole || performance.now() < window.__log.whole + 5000) return void (since = 0)
     wait(gl)
-    const ms = performance.now() - since, n = nameOf(program)
-    if (now[n]) now[n][3] = Math.round((now[n][3] ?? 0) + ms)
-    if (ms > 150) t.slow.push([Math.round(performance.now()), Math.round(ms), n, now[n]?.slice(0, 3)])
+    const ms = performance.now() - since
+    if (now[key]) now[key][3] = Math.round((now[key][3] ?? 0) + ms)
+    if (ms > 150) t.slow.push([Math.round(performance.now()), Math.round(ms), key, ...piece])
     since = 0
   }
   wrap('useProgram', function ([p]) { if (p !== program) { close(this); program = p } })
+  // Each side of a cube is a piece of its own, so a first drawing that is slow
+  // because of its shader can be told from many that are slow for their size.
+  wrap('bindFramebuffer', function () { close(this) })
+  wrap('framebufferTexture2D', function () { close(this) })
   const draw = (n, many) => wrap(n, function (a) {
-    const v = this.getParameter(this.VIEWPORT), w = (now[nameOf(program)] ??= [0, 0, 0]), first = !used.has(program ?? t)
+    const v = this.getParameter(this.VIEWPORT), k = nameOf(program) + (v && v[2] <= 256 ? ' @' + v[2] : ''), w = (now[k] ??= [0, 0, 0]), first = !used.has(program ?? t)
     if (first && program) used.add(program), (w.first = true)
     const c = n.startsWith('drawArrays') ? a[2] : a[1]
     w[0]++; w[1] += c * (many ? a[a.length - 1] : 1); w[2] += v ? (v[2] * v[3]) / 1e6 : 0
-    since ||= performance.now()
+    if (!since) (since = performance.now()), (piece = [0, 0, ''])
+    key = k; piece[0]++; piece[1] += c * (many ? a[a.length - 1] : 1); if (first && program) piece[2] = 'first'
   })
   draw('drawArrays'); draw('drawElements'); draw('drawArraysInstanced', true); draw('drawElementsInstanced', true)
   const tick = () => {
@@ -142,10 +147,10 @@ const server = await createServer({
       const head = /export function approachFor\([^)]*\)\s*\{/
       if (/view\/scene\.ts/.test(id)) {
         const get = 'rehearsal??=fitOut(),clamp((now-lastly)/3,4,40)))rehearsed=true'
-        if (!code.includes(get)) throw Error('The cockpit is made ready elsewhere now')
+        if (!code.includes(get)) return void console.log('no marks for the cockpit')
         return code.replace(get, 'rehearsal??=(window.__fit=performance.now(),fitOut()),clamp((now-lastly)/3,4,40))){rehearsed=true;window.__fitted=performance.now()}')
       }
-      if (/simulation\/worlds\.ts/.test(id)) return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`)
+      if (/simulation\/worlds\.ts/.test(id)) { if (!head.test(code)) throw Error('The start is set elsewhere now'); return code.replace(head, (f) => f + `return ${JSON.stringify(start)} as never;`) }
     },
   }],
 })
@@ -157,7 +162,7 @@ let ran = 0
 for (let i = 0; i < +times; i++) {
   const said = new Map()
   const note = (m) => { m = m.replace(/^.*?\] ?/, '').slice(0, 220); if (/gpu|metal|context|watchdog|memory|angle|lost/i.test(m)) said.set(m, (said.get(m) ?? 0) + 1) }
-  const kind = ['as it is', 'no second ground', 'measured'][i % 3]
+  const kind = i % 3 === 2 ? 'measured' : 'as it is'
   const browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER, args: ['--mute-audio', '--enable-logging=stderr'],
     logger: { isEnabled: (n) => n === 'browser', log: (_, __, m) => String(m).split('\n').forEach(note) },
@@ -174,7 +179,7 @@ for (let i = 0; i < +times; i++) {
     await page.addInitScript(() => {
       window.addEventListener('webglcontextlost', () => (window.__dark ??= performance.now() / 1000), true)
     })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}${kind === 'no second ground' ? '&skip=ground' : ''}`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${flight}`)
     await page.waitForFunction(() => window.__dark || document.querySelector('#space[data-state=ready]'))
     ready = at()
     await page.waitForFunction(() => window.__dark || !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 60000 }).catch(() => (state = 'ok, scenery unfinished'))
@@ -223,6 +228,6 @@ for (let i = 0; i < +times; i++) {
   for (const [m, n] of [...said].slice(0, 14)) console.log(`   ${n}x ${m}`)
   await browser.close().catch(() => {})
 }
-console.log(`RESULT lost ${JSON.stringify(lost)} in ${ran / 3} loads of each kind`)
+console.log(`RESULT lost ${JSON.stringify(lost)} of ${ran} loads, a third of them measured`)
 await server.close()
 process.exit(0)
