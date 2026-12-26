@@ -19,6 +19,7 @@ const WATERED: Shape = Shape {
     volcanoes: None,
     dunes: None,
     rivers: None,
+    drained: false,
 };
 /// Water ice on Earth, with tongues that end in the valleys.
 const ALPS: Glaciers = Glaciers {

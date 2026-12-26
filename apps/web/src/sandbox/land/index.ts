@@ -138,6 +138,7 @@ export function createLand(
   if (data.theme === 'meadow') defines.push('#define MEADOW')
   if (data.theme === 'badlands') defines.push('#define BADLANDS')
   if (data.theme === 'marsh') defines.push('#define MARSH')
+  if (data.sea !== undefined) defines.push('#define SHORE ' + data.sea.toFixed(3))
   if (data.biomes) defines.push('#define ECOTONE')
   const site = data.port ? portSite(data.theme) : undefined
   if (site) defines.push('#define GRADED_SITE')
@@ -203,6 +204,7 @@ export function createLand(
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
   const nowhere = new Vector4(0, 0, maskExtent, 0)
+  const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const gravel = RawTexture.CreateRGBATexture(
     gravelBed(data.seed),
     bedTexels,
@@ -300,7 +302,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
-    slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
+    slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     slopes
@@ -324,10 +326,12 @@ export function createLand(
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
-  const coordinate = (v: number) => {
-    const i = locate(data.axis, v)
-    return (i + clamp((v - data.axis[i]) / (data.axis[i + 1] - data.axis[i])) + 0.5) / n
+  /** Where the survey's own pictures hold a coordinate of one of its axes. */
+  const along = (axis: Float64Array) => (v: number) => {
+    const i = locate(axis, v)
+    return (i + clamp((v - axis[i]) / (axis[i + 1] - axis[i])) + 0.5) / n
   }
+  const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles =
     ask &&
     createTiles(
@@ -337,8 +341,8 @@ export function createLand(
       (position) => {
         const uv = new Float32Array((position.length / 3) * 2)
         for (let k = 0; 3 * k < position.length; k++) {
-          uv[2 * k] = coordinate(position[3 * k])
-          uv[2 * k + 1] = coordinate(position[3 * k + 2])
+          uv[2 * k] = coordinate[0](position[3 * k])
+          uv[2 * k + 1] = coordinate[1](position[3 * k + 2])
         }
         return uv
       },
@@ -349,7 +353,7 @@ export function createLand(
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
   for (const material of boulders?.materials ?? [])
-    material.setTexture('cover', open).setTexture('grit', skinMap).setFloat('extent', coverExtent)
+    material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   function setDetail(input?: LandDetail) {
     if (!input) {
       fine = undefined
@@ -459,6 +463,7 @@ export function createLand(
   const last = new Vector3()
   if (import.meta.env.DEV) Object.assign(globalThis, {
       __tiles: () => tiles?.stats,
+      __ground: (x: number, z: number) => tiles?.height(x, z),
       __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w },
     })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {

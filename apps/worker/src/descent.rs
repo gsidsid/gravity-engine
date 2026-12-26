@@ -418,7 +418,7 @@ impl Descent<'_> {
     fn air(&self, r: Vec3, elapsed: f64) -> Result<Air, String> {
         let at_us = ((self.epoch + elapsed) * 1e6).round() as i64;
         match &self.world {
-            Some(w) => w.planet.sample(r, at_us),
+            Some(w) => Ok(w.observe(r, at_us)?.0),
             None => self.air.sample(r, at_us),
         }
     }
