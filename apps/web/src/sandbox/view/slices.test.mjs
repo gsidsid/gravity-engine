@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advance, finish } from './slices.ts'
+import { advance, finish, patient, wait } from './slices.ts'
 import { bakeSlices, bakeVisibility } from '../vessel/occlusion.ts'
 
 function* count(to) {
@@ -40,4 +40,46 @@ test('light baked in pieces is the light baked at once', () => {
   assert.ok(pauses >= 12)
   assert.deepEqual(step.value, light)
   assert.deepEqual(pieces[3], once[3])
+  // Another thread gets typed arrays and must find the same.
+  const sent = box().map((list, k) => (k === 1 ? Uint32Array : Float64Array).from(list))
+  assert.deepEqual(bakeVisibility(...sent, 30, 'linear'), light)
+  assert.deepEqual([...sent[3]], once[3])
+})
+
+test('work that waits gives the frame back, and never waits when finished at once', () => {
+  let asked = 0
+  function* waiting() {
+    while (patient() && ++asked < 3) yield wait
+    return patient()
+  }
+  const work = waiting()
+  // One try in each frame, however much time is left.
+  assert.equal(advance(work, 1000), false)
+  assert.equal(advance(work, 1000), false)
+  assert.equal(advance(work, 1000), true)
+  assert.equal(finish(waiting()), false)
+  // Work finished at once inside work that may wait.
+  const mixed = (function* () {
+    assert.equal(finish(waiting()), false)
+    assert.equal(patient(), true)
+    yield
+  })()
+  advance(mixed, 1000)
+})
+
+test('sparse depth samples keep the full bake under a roof and beyond its edges', () => {
+  const roof = [-12, 3, -12, 12, 3, -12, 12, 3, 12, -12, 3, 12]
+  // Three receivers, one outside the buffer, and a duplicate centre vertex.
+  const pos = [...roof, -8, 0, -8, 0, 0, 0, 8, 0, 8, -400, 0, 10, 0, 0, 0]
+  const normals = Array(9).fill([0, 1, 0]).flat()
+  const tint = Array(9).fill([0.25, 0.5, 0.75, 1]).flat()
+  const light = bakeVisibility(pos, [0, 1, 2, 0, 2, 3], normals, tint, 30, 'srgb')
+  // Reference values from rasterizing the entire 320 × 320 depth map.
+  const rounded = (a) => Array.from(a, (v) => +v.toFixed(6))
+  assert.deepEqual(rounded(tint.filter((_, i) => i % 4 === 3)), [
+    1, 1, 1, 1, 0.299328, 0.269031, 0.336387, 1, 0.269031,
+  ])
+  assert.deepEqual(rounded(light.bent.slice(15, 18)), [0.022228, 0.99933, -0.029077])
+  assert.deepEqual(rounded(light.transfer.slice(15, 18)), [0.038805, 0.15522, 0.349246])
+  assert.deepEqual(light.transfer.slice(21, 24), new Float32Array(3))
 })
