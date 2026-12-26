@@ -104,3 +104,13 @@ Wings, fins and flaps bend when the air presses harder than they can bear, and w
 `vessel/scars.ts` hands the state of each part to the hull shader, and `light/plating.ts` turns it into torn sheets, cracks, lost blocks and soot. `node scripts/tour.mjs OUT --only damage` in `apps/web` takes pictures of a ship in set states.
 
 `vessel/cuts.ts` cuts the hull along the joints before anything breaks, for 3 ms or 15% of a frame at most. The cuts get torn edges, the thickness of the skin and an inside of frames, stringers, pipes and cables. A break then only picks triangles. `vessel/pieces.ts` releases the pieces, at most 24 chunks of debris among them, and `vessel/fall.ts` lets them tumble, strike the ground and lie still. After a crash the ship itself does the same. This is only drawn: the flight knows nothing about the pieces, and nothing can collide with them. When 15 of 17 parts go at once, that frame takes about 70 ms longer on a cloud machine without a graphics card, and later frames 0.6 ms.
+
+### Trees and rocks
+
+The ship strikes the rocks and tree trunks that are drawn: a rock has the triangles of its finest mesh, a trunk the axis and radii that the page grows its tree on. `simulation/solid.ts` finds what is near the ship, and `planet/solid.rs` in `apps/worker` works out up to six blows in a step. Every blow goes to the part that touched, with the energy that the motion lost.
+
+- **Rocks** don't move. Those less than 0.5 m wide are ignored, because the feet press them into the ground.
+- **Trunks** break when the blow has more energy than 38.7 J times the width in centimetres to the power of 2.31, as measured on living conifers by Dorren and Berger (2006). The ship takes 30% of what it costs. A 0.87 m trunk stops the ship at 4 m/s and breaks at 45 m/s.
+- **Broken trees** tip over from the foot, away from the blow, and stay there. `felled` in a saved flight lists the last 256 of them. Older ones stand again. They are drawn up to 240 m away.
+
+Crowns, branches and fallen trunks are not solid, and forecasts and the autopilot don't expect to hit anything. Suggested landings keep clear of trees and rocks.

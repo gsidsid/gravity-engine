@@ -6,6 +6,7 @@
 //! stones that would be a few pixels wide there and draws the rest with fewer
 //! triangles. Each stone stands on the ground that ships touch.
 use super::{RELIEF_M, SPACING_M, World, read};
+use gravity_contact::strike::{Isometry, Obstacle, SharedShape};
 use gravity_environment::planet::{
     Patch, Shape,
     bedrock::{P, Rock, child, dot, unit},
@@ -13,6 +14,7 @@ use gravity_environment::planet::{
     rubble::{Ground, Lie, Nest, Rest, Rubble, Stone},
     skin::{self, Air, Make, Place, Weather, add, bare, blend, clamp, piece, rise},
 };
+use gravity_spatial::Point;
 
 /// Side of the finest tile. The browser's `rubble.ts` must use the same.
 const TILE_M: f64 = 8.;
@@ -599,14 +601,59 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
+/// A loose rock with the shape that the finest tile draws.
+pub(super) struct Lump(Stone);
+impl Lump {
+    pub fn key(&self) -> u64 {
+        self.0.key
+    }
+    pub fn centre(&self) -> P {
+        self.0.centre
+    }
+    pub fn width(&self) -> f64 {
+        2. * self.0.half
+    }
+    /// Its triangles in the landing chart: east, up and south.
+    pub fn obstacle(&self) -> Result<Obstacle, String> {
+        let (m, size, _) = shape(&self.0, LEAST_M);
+        let axes = self.0.axes();
+        let point = |v: &Vertex| {
+            let q = v.position.map(|v| v - size);
+            Point::from([0, 1, 2].map(|k| (0..3).map(|a| q[a] * axes[a][k]).sum::<f64>()))
+        };
+        let shape = SharedShape::trimesh(
+            m.vertices.iter().map(point).collect(),
+            m.indices.as_chunks::<3>().0.to_vec(),
+        )
+        .map_err(|e| e.to_string())?;
+        let [x, y, z] = self.0.centre;
+        Ok(Obstacle::new(Isometry::translation(x, y, z), shape))
+    }
+}
+
+/// The loose rocks at least `least` metres wide with their middle in a square.
+pub(super) fn lumps(w: &World, low: [f64; 2], side: f64, least: f64) -> Result<Vec<Lump>, String> {
+    let found = around(w, low, low.map(|v| v + side), least)?;
+    Ok(found.into_iter().map(Lump).collect())
+}
+
 /// East, south and radius of the loose rocks at least `least` metres wide
 /// within `reach` of a place. None at sea.
 pub(super) fn boulders(
     w: &World,
-    [east, south]: [f64; 2],
+    at: [f64; 2],
     reach: f64,
     least: f64,
 ) -> Result<Vec<[f64; 3]>, String> {
+    let near = |c: &[f64; 3]| (c[0] - at[0]).hypot(c[1] - at[1]) < reach + c[2];
+    let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
+    // The middle of a rock may lie outside, with its side within reach.
+    let far = reach + LARGEST_M / 2.;
+    let found = around(w, at.map(|v| v - far), at.map(|v| v + far), least)?;
+    Ok(found.iter().map(round).filter(near).collect())
+}
+
+fn around(w: &World, low: [f64; 2], high: [f64; 2], least: f64) -> Result<Vec<Stone>, String> {
     let Some(patch) = w.land.as_ref() else {
         return Ok(vec![]);
     };
@@ -618,18 +665,7 @@ pub(super) fn boulders(
     let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
         return Ok(vec![]);
     };
-    // The middle of a rock may lie outside, with its side within reach.
-    let far = reach + LARGEST_M / 2.;
-    let found = rubble.lying(
-        nest,
-        &land,
-        [east - far, south - far],
-        [east + far, south + far],
-        least,
-    );
-    let near = |c: &[f64; 3]| (c[0] - east).hypot(c[1] - south) < reach + c[2];
-    let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
-    Ok(found.iter().map(round).filter(near).collect())
+    Ok(rubble.lying(nest, &land, low, high, least))
 }
 
 #[cfg(test)]

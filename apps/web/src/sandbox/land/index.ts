@@ -1,3 +1,4 @@
+import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
 import { routes, bins } from '../districts/routes'
@@ -554,6 +555,8 @@ export function createLand(
       const size = quads * cell
       if (height) growth?.settle(key.x * size, key.z * size, size, height)
     },
+    /** Trees that ships broke, at a time of the flight. */
+    fell: (list: readonly Felled[], time_s: number) => growth?.fell(list, time_s),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     /** Records of the plants that stand here, once they are planted. */
