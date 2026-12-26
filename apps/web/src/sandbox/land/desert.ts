@@ -49,9 +49,9 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     key=c.key;
     vec2 own=pairOf(mixed(key+9u));
     float edge=c.edge*size+rough*(k==3?.3:k==2?.6:1.);
-    float half_=k==0?mix(.004,.07,deep):k==1?mix(.0025,.021,deep):k==2?mix(.0024,.0052,deep):.0011;
+    float half_=k==0?mix(.004,.05,deep):k==1?mix(.0025,.021,deep):k==2?mix(.0024,.0052,deep):.0011;
     // Each stretch opens as far as it can, and the youngest have only begun.
-    half_*=(.55+.9*fract(own.x*7.3))*(1.+.9*small.y+.5*mid.y);
+    half_*=(.55+.9*fract(own.x*7.3))*clamp(1.+.9*small.y+.5*mid.y,.35,1.45);
     if(k==2)half_*=smoothstep(.0,.35,own.y+.25-.2*deep+curls);
     if(k==3)half_*=smoothstep(.6,.95,own.y+.4*mid.x+.6*small.x);
     float down=min(half_*7.,k==0?.35:k==1?.11:.028)*(1.-.85*dust);
