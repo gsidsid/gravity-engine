@@ -303,7 +303,7 @@ export function createLand(
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
-        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state'],
+        attributes: ['position', 'normal', 'climate', 'uv', 'pasture', 'arid', 'earth', 'state', ...(tiled ? ['shape'] : [])],
         uniforms,
         samplers: [
           ...common.samplers,

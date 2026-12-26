@@ -99,6 +99,8 @@ export function reading(data: LandData) {
     pan: () => soil(4),
     ice: () => soil(5),
     sand: () => soil(6),
+    /** Depth of still water in metres, -0.5 where none is near. */
+    pool: () => (fine.on ? 2 * byte(3) - 0.5 : -0.5),
     /** Mean of the whole year in kelvin. `kelvin` is that of a summer day. */
     yearly: () => 200 + 127.5 * soil(7),
     /** Share under trees, for which `climate` of `grid` is asked beyond the even grid. */

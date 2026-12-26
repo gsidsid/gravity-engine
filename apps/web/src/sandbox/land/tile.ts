@@ -90,8 +90,10 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     covers = slopes + 4 * n,
     airs = covers + 8 * n,
     soils = airs + 8 * n
-  // Share of the range's height, scarp face, fallen rock at rest, unused.
-  const shape = bytes.slice(airs + 4 * n, airs + 8 * n)
+  // Share of the range's height, scarp face, fallen rock at rest, depth of still
+  // water from half a metre above it to a metre and a half below.
+  const shape = new Uint8Array(4 * corners)
+  shape.set(bytes.subarray(airs + 4 * n, airs + 8 * n))
   for (let j = 0; j < side; j++)
     for (let i = 0; i < side; i++) {
       const k = j * side + i
@@ -132,7 +134,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state, shape]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
   return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
 }

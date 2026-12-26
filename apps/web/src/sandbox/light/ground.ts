@@ -53,7 +53,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
-  low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+  low.a*=(1.-max(mere.water,.85*mere.mud))*(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
   low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
@@ -71,6 +71,17 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
+  if(mere.water>.5){
+    // Water is one surface, whatever the ground under it is like.
+    gTone=mere.tone;gRough=mere.rough;gCrease=1.;
+    gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
+    gAo=sat(illumination.g*(1.-.35*shade));
+    if(mere.raft<.5){
+      lumenSurface(normalize(mat3(world)*gN),gTone,gRough,.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
+      gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      return;
+    }
+  }
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),
