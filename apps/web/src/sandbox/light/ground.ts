@@ -25,7 +25,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ['vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));', 'vec3 color=ground;'],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.7,snow),.12,sat(slick*1.2));
+        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));
   gSun=beam;
   gAo=sat(ao);
   vec3 open=color;float open_=1.;
@@ -40,6 +40,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         finish,
         `gTone=natural(open);
   gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
+  gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
@@ -55,7 +56,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
   }
   vec3 cover_=low.rgb*weave*turfy;
-  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w),biome.x,coarse);
+  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
   gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);

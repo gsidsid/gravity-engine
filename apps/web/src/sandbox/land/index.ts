@@ -1,3 +1,4 @@
+import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
 import { routes, bins } from '../districts/routes'
@@ -11,6 +12,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
+import { prevailing } from '../simulation/weather'
 import { roofSize, tints } from '../genesis/forest'
 import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
@@ -277,6 +279,7 @@ export function createLand(
       'extent',
       'aperture',
       'focus',
+      'lay',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -326,6 +329,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
+    slopes.setVector2('lay', new Vector2(...prevailing(data.theme)))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
@@ -551,6 +555,8 @@ export function createLand(
       const size = quads * cell
       if (height) growth?.settle(key.x * size, key.z * size, size, height)
     },
+    /** Trees that ships broke, at a time of the flight. */
+    fell: (list: readonly Felled[], time_s: number) => growth?.fell(list, time_s),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     /** Records of the plants that stand here, once they are planted. */

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { body, initialPose, local, mag, scale, sub } from './frames.ts'
 import { RADIUS } from './schema.ts'
 import { scatter } from '../land/scatter.ts'
-import { attitudeOn, directionOn, nearestStation, offsetOn, reseat, seatOf, vectorOn } from './stations.ts'
+import { attitudeOn, directionOn, felledOn, nearestStation, offsetOn, reseat, seatOf, vectorOn } from './stations.ts'
 
 const near = (a, b, e = 1e-6) => assert.ok(mag(sub(a, b)) < e, `${a} is not ${b}`)
 const places = [[0, 0], [-73_090_000, -91_280_000], [33_500_000, 179_990_000], [89_999_000, 12_000_000]]
@@ -105,4 +105,16 @@ test('a flight that changes its chart finds every tree where it stood', () => {
     // Trees thin out with distance, and the two middles differ by a hair.
     assert.ok(missed < count * 0.002, `${missed} of ${count}`)
   }
+})
+
+test('a broken tree keeps its place and lies the same way on another chart', () => {
+  const [a, b] = [[80_000_000, 90000], [80_000_000, 600_000]]
+  const list = [{ at: [5200, -310], way: [0.6, 0.8], height_m: 20, speed_m_s: 9, time_s: 4 }]
+  const there = felledOn(a, b, list)
+  near(directionOn(b, ...there[0].at), directionOn(a, ...list[0].at), 1e-12)
+  // So far north, east on one chart is not east on the other.
+  assert.ok(Math.abs(there[0].way[0] - 0.6) > 0.005 && Math.abs(Math.hypot(...there[0].way) - 1) < 1e-9)
+  const [back] = felledOn(b, a, there)
+  near([...back.at, 0], [...list[0].at, 0], 1e-5)
+  near([...back.way, 0], [...list[0].way, 0], 1e-5)
 })

@@ -1,5 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
+import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -48,6 +49,17 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
     .setArray4('frontMin', neighbours.lower)
     .setArray4('frontMax', neighbours.upper)
     .setFloat('frontCount', 0)
+  // The picture of the surroundings comes late. Another shader for it would be the
+  // largest of all a second time, so until then it is an empty one with no share.
+  const nothing = new RawCubeTexture(
+    scene,
+    Array.from({ length: 6 }, () => new Uint8Array(4)),
+    1,
+  )
+  material
+    .setTexture('districtRadiance', nothing)
+    .setFloat('districtMip', 0)
+    .setFloat('districtShare', 0)
   let bound: BaseTexture | undefined
   return {
     update(eye: Position) {
@@ -62,16 +74,16 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
         state?.gravityRadianceTarget === 'vessel' ? state.gravityRadiance : undefined
       const source = cube?.isCube && cube.isReady() ? cube : undefined
       if (bound !== source) {
-        if (source) {
-          material.setTexture('districtRadiance', source)
-          material.setFloat('districtMip', Math.log2(Math.max(1, source.getSize().width)))
-        } else material.removeTexture('districtRadiance')
-        material.setDefine('DISTRICT_RADIANCE', !!source)
+        material
+          .setTexture('districtRadiance', source ?? nothing)
+          .setFloat('districtMip', source ? Math.log2(Math.max(1, source.getSize().width)) : 0)
+          .setFloat('districtShare', Number(!!source))
         bound = source
       }
     },
     dispose() {
-      if (bound) material.removeTexture('districtRadiance')
+      material.removeTexture('districtRadiance')
+      nothing.dispose()
       relief.dispose()
       mask.dispose()
     },
