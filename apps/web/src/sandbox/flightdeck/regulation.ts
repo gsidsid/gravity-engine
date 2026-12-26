@@ -4,7 +4,8 @@
 import { add, body, clamp, dot, initialPose, local, mag, mu, scale, sub, surfaceVelocity, unit, zero } from '../simulation/frames.ts'
 import type { Air, Hardware, Pose, State, Triple } from '../simulation/schema.ts'
 
-export type Vehicle='kestrel'|'lander'
+import { equipment, vehicles, type Vehicle } from '../avionics/vehicle.ts'
+export type { Vehicle } from '../avionics/vehicle.ts'
 export type Switches={
  mode:'auto'|'on'|'off',level:boolean,hold:boolean,brake:boolean,rcs:boolean,down:boolean,lights:boolean
 }
@@ -23,8 +24,9 @@ export type Propulsion={
  attitude_xyzw:Pose['attitude_xyzw'],belly:boolean,extension:number,ventral:number,trim_n:Triple,vanes:[number,number]
 }
 
-export const mainN=200000, liftN=260000, trimN=16000, translationIsp=4100
-export const gearTime=3.8
+// Existing controls and tests import the standard installation's ratings.
+export const {mainN,liftN,trimN,trimExhaust:translationIsp}=vehicles.kestrel.engines
+export const gearTime=vehicles.kestrel.gear.travelS
 export const defaults:Switches={
  mode:'auto',level:true,hold:true,brake:false,rcs:true,down:false,lights:false,
 }
@@ -45,7 +47,7 @@ export function validInstrument(c:Instruments) {
 }
 export function validFlight(f:FlightState,vehicle?:Vehicle) {
  return f&&vehicle&&validSwitches(f.switches)&&typeof f.active==='boolean'&&typeof f.limited==='boolean'&&
-  Number.isFinite(f.gear)&&f.gear>=0&&f.gear<=1&&(vehicle==='kestrel'||f.gear===0)&&
+  Number.isFinite(f.gear)&&f.gear>=0&&f.gear<=1&&(!!equipment(vehicle).gear||f.gear===0)&&
   Number.isFinite(f.lift)&&f.lift>=0&&f.lift<=1&&Number.isFinite(f.airLift)&&Math.abs(f.airLift)<=100&&
   Number.isFinite(f.vertical)&&Math.abs(f.vertical)<=1&&
   (f.datum===null || Number.isFinite(f.datum)&&Math.abs(f.datum)<520000)&&
@@ -53,8 +55,8 @@ export function validFlight(f:FlightState,vehicle?:Vehicle) {
 }
 
 export function installed(vehicle:Vehicle,approach:boolean,stand:boolean):FlightState{
- const powered=approach&&vehicle==='kestrel'
- const down=stand&&powered
+ const powered=approach&&!!equipment(vehicle).airControl
+ const down=stand&&powered&&!!equipment(vehicle).gear
  return {switches:{...defaults,brake:down,down,lights:down},active:powered,
    gear:down?1:0,lift:0,datum:null,vertical:0,airLift:0,limited:false,drift:zero}
 }
@@ -79,8 +81,9 @@ export function horizonPose(craft:State):Pose {
 }
 
 export function support(vehicle:Vehicle,pose:Pose,state:FlightState,trim:Triple=zero,vanes:[number,number]=[0,0]):Propulsion{
- return {attitude_xyzw:pose.attitude_xyzw,belly:vehicle==='kestrel',extension:state.gear,
-   ventral:vehicle==='kestrel'?Math.min(1,state.lift*Math.hypot(1,...vanes)):0,trim_n:trim,vanes}
+ const fit=equipment(vehicle)
+ return {attitude_xyzw:pose.attitude_xyzw,belly:!!fit.gear,extension:state.gear,
+   ventral:fit.airControl?Math.min(1,state.lift*Math.hypot(1,...vanes)):0,trim_n:trim,vanes}
 }
 
 const smooth=(from:number,to:number,value:number)=>{
@@ -104,7 +107,9 @@ export function sinkRate(height:number,spare:number,landing=false){
 
 export function flightActive(mode:Switches['mode'],vehicle:Vehicle,altitude:number,airspeed:number,wasActive:boolean){
  if(altitude>120000||mode==='off')return false
- return mode==='on'||vehicle==='kestrel'&&altitude<(wasActive?27000:22000)&&airspeed<(wasActive?535:395)
+ const envelope=equipment(vehicle).airControl
+ return mode==='on'||!!envelope&&altitude<(wasActive?envelope.disengageAboveM:envelope.engageBelowM)&&
+   airspeed<(wasActive?envelope.disengageAboveMps:envelope.engageBelowMps)
 }
 
 type Input={craft:State,altitude:number,mass:number,pose:Pose,hardware?:Hardware,air?:Air,
@@ -114,7 +119,9 @@ export function dispatch(before:FlightState,p:Input){
  const {up,north,east}=local(craft.position_m),axis=body(pose)
  const s=controls.settings??before.switches
  const final=controls.final
- const aero=vehicle==='kestrel'
+ const {gear,airControl,engines}=equipment(vehicle)
+ const {mainN,liftN,trimN,trimExhaust,vaneSlope}=engines
+ const aero=!!airControl
  const inAir=altitude<=120000
  const active=flightActive(s.mode,vehicle,altitude,air?.airspeed_m_s??Infinity,before.active)
  const held=!controls.inhibit && (active||!!final)
@@ -126,10 +133,10 @@ export function dispatch(before:FlightState,p:Input){
  const main=p.power*drive
  const out:FlightState={...before,active,switches:s,limited:false}
  const axes=[...p.axes] as Triple
- const down=aero&&(s.down||!!final)
+ const down=!!gear&&(s.down||!!final)
  // Stay on the down-lock until safely clear. An approach can lower the
  // undercarriage but a wheel-on-ground command cannot retract it.
- if(down||h>1.25||before.gear<1)out.gear=toward(before.gear,Number(down),dt/gearTime)
+ if(gear&&(down||h>gear.lockHeightM||before.gear<1))out.gear=toward(before.gear,Number(down),dt/gear.travelS)
  let power=main
  const steady=held&&(s.level||!!final)
  const want=controls.vertical??0
@@ -218,14 +225,14 @@ export function dispatch(before:FlightState,p:Input){
      // support(), and respect both the gimbal stop and the rated thrust.
      const vertical=liftN*out.lift
      const budget=Math.sqrt(Math.max(0,(liftN*drive)**2-vertical**2))
-     const limit=Math.min(.334*vertical,budget)
+     const limit=Math.min(vaneSlope*vertical,budget)
      const across=tangent(required,axis.roof)
      const allocation=scale(across,Math.min(1,limit/Math.max(.0001,mag(across))))
      vanes[0]=dot(allocation,axis.nose)/vertical
      vanes[1]=dot(allocation,axis.right)/vertical
      required=sub(required,allocation)
    }
-   const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*translationIsp/dt)
+   const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*trimExhaust/dt)
    trim=scale(unit(required),rate)
  }
  return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
@@ -233,7 +240,8 @@ export function dispatch(before:FlightState,p:Input){
 
 // Measured air reaction includes the present flap trim, drag, lift, wind
 // and variation in mass. It does not peek ahead at future weather.
-export function observe(state:FlightState,start:State,end:State,vertical:number,mass:number,main:number,support:Propulsion,track:boolean){
+export function observe(state:FlightState,start:State,end:State,vertical:number,mass:number,main:number,support:Propulsion,track:boolean,vehicle?:Vehicle){
+ const {mainN,liftN}=equipment(vehicle).engines
  const dt=end.time_s-start.time_s
  if(dt<1e-8)return
  const {up}=local(start.position_m)

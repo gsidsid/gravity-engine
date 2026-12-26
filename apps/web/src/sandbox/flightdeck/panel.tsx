@@ -1,3 +1,4 @@
+import { telemetry } from '../avionics/telemetry'
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import { ChevronDown, ChevronUp, SlidersHorizontal, X } from 'lucide-react'
 import type { LandingPart } from '../undercarriage'
@@ -62,12 +63,11 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
   },[open])
   const state=t.systems
   if(!state)return null
-  const s=state.switches,inAir=t.craft.altitude_m<=120000,level=t.setup.vehicle==='kestrel'
-  const altitude=t.craft.altitude_m-(t.air?.ground_m??0)-(t.air?.support_m??0)
-  const locked=state.gear===1&&altitude<1.25
-  const deploying=state.gear!==Number(s.down)
+  const {gear,lift,clearanceM}=telemetry(t)
+  const s=state.switches,inAir=clearanceM!==undefined,level=!!gear
+  const locked=gear?.locked??false
+  const deploying=gear?.moving
   const legs=deploying?pretty(state.gear*100)+'%':state.gear===1?'Down':'Up'
-  const lift=t.actuators?.ventral??state.lift
   const active=state.active
   const fault=state.limited||!t.craft.state.fuel_kg&&active||s.brake&&(!s.rcs||t.pose.rcs_kg<=0)
   const prompt=state.limited?'LIFT LIMIT':!s.rcs?'JETS OFF':!t.pose.rcs_kg?'JETS DRY':
