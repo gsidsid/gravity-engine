@@ -84,9 +84,10 @@ const fragmentSource = `
     vec3 N=normalize(n),V=normalize(cameraPosition-point);
     float kind=finish.w,rough=finish.z;
     vec3 base=paint.rgb;
+    // Read ahead of the branch, which has no screen derivatives of its own.
+    vec2 at=vec2(finish.x,finish.y*8.);
+    vec4 print=inkPaint(at*vec2(384.,80.),at);
     if(finish.x>=0.){
-      vec2 at=vec2(finish.x,finish.y*8.);
-      vec4 print=inkPaint(at*vec2(384.,80.),at);
       if(print.a<.36)discard;
       base=pow(print.rgb/print.a,vec3(1./2.2));rough=.51;
     }
