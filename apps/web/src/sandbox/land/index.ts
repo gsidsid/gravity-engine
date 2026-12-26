@@ -326,6 +326,7 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
+      ...(tiled ? ['tileAt', 'eased'] : []),
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')

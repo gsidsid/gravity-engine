@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bend, curve, fall } from './curve.ts'
 import { globe, goTo, older } from '../simulation/body.ts'
-import { coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { besideCoarser, coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -194,4 +194,18 @@ test('a skirt reaches past the worst step between two levels', () => {
   const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
   const down = position[1] - position[3 * side * side + 1]
   assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
+})
+
+test('corners know whether a coarser tile touches them', () => {
+  // Four fine tiles, and a coarse one to the east of them.
+  const fine = [0, 1, 2, 3].map((k) => ({ level: 0, x: k & 1, z: k >> 1 }))
+  const seen = besideCoarser([...fine, { level: 1, x: 1, z: 0 }])
+  assert.equal(seen.get('0:0:0'), false)
+  assert.equal(seen.get('0:1:1'), false)
+  for (const z of [0, 1, 2]) assert.equal(seen.get(`0:2:${z}`), true)
+  assert.equal(seen.get('1:1:0'), false)
+  // West of zero the same holds, and over more than one level.
+  assert.equal(besideCoarser([{ level: 0, x: 0, z: 0 }, { level: 2, x: -1, z: -1 }]).get('0:0:0'), true)
+  // New ground starts as the coarse tile that it replaces.
+  assert.ok([...besideCoarser(fine, [{ level: 1, x: 0, z: 0 }]).values()].every(Boolean))
 })

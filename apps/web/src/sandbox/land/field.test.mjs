@@ -1,6 +1,7 @@
 import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { finish } from '../view/slices.ts'
 import {
   alive,
   barren,
@@ -123,7 +124,7 @@ test('port footprint excludes flora while wilderness remains usable', () => {
       count++
     }
   assert.ok(count > 0)
-  const clipped = nursery(port)(0, 0)
+  const clipped = finish(nursery(port)(0, 0))
   assert.equal(
     Object.values(clipped)
       .flat()
@@ -134,7 +135,8 @@ test('port footprint excludes flora while wilderness remains usable', () => {
 
 test('revisiting a clearing reproduces the same stems and undergrowth shadows', () => {
   const data = terrain([-110, -32, 0, 44, 110])
-  const local = nursery(data)
+  const grow = nursery(data),
+    local = (...at) => finish(grow(...at))
   const first = local(0, 0, 1, 0)
   local(61, -4, 1, 0)
   const again = local(0, 0, 1, 0)
@@ -142,7 +144,7 @@ test('revisiting a clearing reproduces the same stems and undergrowth shadows', 
   assert.ok(first.grasses.some((group) => group.length > 0))
   assert.ok(first.flowers.some((group) => group.length > 0))
   const field = new Uint8Array(maskSize * maskSize * 2)
-  contacts(field, first, 0, 0, { x: 1, y: 0.34, z: 0.1 })
+  finish(contacts(field, first, 0, 0, { x: 1, y: 0.34, z: 0.1 }))
   assert.ok(field.some((value) => value > 0))
 })
 

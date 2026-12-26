@@ -1,4 +1,5 @@
 import { arcticGLSL } from './arctic'
+import { crevasseGLSL } from './crevasse'
 import { streets } from '../districts/streets'
 import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
@@ -30,6 +31,7 @@ attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 farNormal,farPasture,farArid,farState;
+uniform vec3 tileAt;uniform vec4 eased;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -57,6 +59,9 @@ void main(){
   // Coarse ground knows no small hollows, so it is drier and holds less snow.
   // A tile takes on the covers and slopes of the coarser one before they meet.
   float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  // It does the same for a moment when it is new, and beside one that still loads.
+  vec2 across=clamp((position.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
+  far_=max(far_,mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y));
   side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
   biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
 #endif
@@ -138,11 +143,17 @@ vec2 lots(ivec2 c){
 }
 // Two fields at once, and the slope of the first.
 vec4 swell(vec2 q){
+  // Every corner tilts its surroundings one way. Corners that lift them instead
+  // leave flat squares, which show wherever a patch ends at a sharp edge.
+  q*=.663;
   vec2 i=floor(q),f=q-i,u=f*f*f*(f*(f*6.-15.)+10.),d=30.*f*f*(f*(f-2.)+1.);
   ivec2 c=ivec2(i);
   vec2 a=lots(c),b=lots(c+ivec2(1,0)),g=lots(c+ivec2(0,1)),h=lots(c+1);
-  vec2 v=mix(mix(a,b,u.x),mix(g,h,u.x),u.y);
-  return vec4(v,d.x*mix(b.x-a.x,h.x-g.x,u.y),d.y*mix(g.x-a.x,h.x-b.x,u.x));
+  vec4 x=vec4(f.x,f.x-1.,f.x,f.x-1.),y=vec4(f.y,f.y,f.y-1.,f.y-1.),gx=vec4(a.x,b.x,g.x,h.x),gy=vec4(a.y,b.y,g.y,h.y);
+  vec4 w=vec4((1.-u.x)*(1.-u.y),u.x*(1.-u.y),(1.-u.x)*u.y,u.x*u.y),t=gx*x+gy*y;
+  vec2 lean=vec2(dot(w,gx)+d.x*mix(t.y-t.x,t.w-t.z,u.y),dot(w,gy)+d.y*mix(t.z-t.x,t.w-t.y,u.x));
+  // As high and as steep as it is wide: about .23 up and down.
+  return vec4(2.56*dot(w,t),2.56*dot(w,gx*y-gy*x),1.697*lean);
 }
 ` +
   desertGLSL +
@@ -211,6 +222,7 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 
 ` +
   arcticGLSL +
+  crevasseGLSL +
   heathGLSL +
   `
 void main(){
@@ -260,6 +272,9 @@ void main(){
     }
   }
   form.full=1.;
+  Rift rift=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
+  vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
+  if(oldIce>.02&&footing<4.)rift=riftAt(home,downhill,v,n,oldIce*strained(home.p,length(downhill),side.w),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -358,7 +373,8 @@ void main(){
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
-  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y);
+  // A real cliff stays bare.
+  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y)*(1.-smoothstep(.3,.42,grade));
   float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
   float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
@@ -827,13 +843,24 @@ void main(){
   if(clear>-.12){
     float tongue=sastrugi(p.xz,footing)-.3;
     blue=smoothstep(-.012-.1*footing,.012+.1*footing,clear-.35*tongue+.04*(fine.z-.5)*near)*(1.-smoothstep(.25,.6,grade));
-    if(blue>0.)iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
+    if(blue>0.){
+      iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
+      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w))*(.6+.4*smoothstep(262.,272.,biome.z));
+      iceTone=mix(iceTone,mix(vec3(.17,.15,.125),vec3(.075,.064,.052),dusty),.85*dusty);
+      iceRough=mix(iceRough,.8,dusty);
+      // The sun has turned the rims to a crust of white grains.
+      iceTone=mix(iceTone,vec3(.66,.74,.78),.8*rift.rim);iceRough=mix(iceRough,.7,rift.rim);
+    }
     ground=mix(ground,1.3*sqrt(iceTone),blue);
     snow*=1.-blue;rock*=1.-blue;living*=1.-blue;
   }
+  ground=mix(ground,1.3*sqrt(rift.tone),rift.share);
+  snow*=1.-rift.share;rock*=1.-rift.share;living*=1.-rift.share;
+  dryLight=mix(dryLight,vec2(rift.lit,rift.open),rift.share);
   float strength=mix(.5,.75,snow);
   grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
+  grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y);strength=mix(strength,1.,rift.share);
 
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.
@@ -910,7 +937,8 @@ void main(){
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
-  float beam=illumination.r*shaded*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;
+  float flecked=dapple(p,sun,shade);
+  float beam=illumination.r*shaded*(1.-.91*flecked)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.5*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.

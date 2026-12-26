@@ -84,6 +84,7 @@ test('snow, blowing grit, rain and spray respond to local weather, altitude and 
   snow.air.environment.temperature_k = 258
   dust.air.environment.precipitation = 0
   dust.air.environment.wind_m_s = [20, 0, 0]
+  dust.air.environment.dust_kg_m3 = 2e-5
   const winter = listen(snow, true),
     desert = listen(dust, true),
     storm = listen(water, true)
