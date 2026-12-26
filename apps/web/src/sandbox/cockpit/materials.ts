@@ -488,7 +488,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     // Air streams the water off the glass once the ship is under way.
     const step = Math.min(0.1, Math.max(0, weather.time - clock))
     clock = weather.time
-    const rate = 0.05 - 1.6 * Math.min(1, flow.mach * 4)
+    const rate = 0.05 + 1.6 * Math.min(1, flow.mach * 4)
     drops.set(
       weather.rain > 0 ? Math.min(1, 0.35 + weather.rain / 25) : 0.45 * Math.max(0, weather.wet),
       (drops.y + step * rate) % 1000,

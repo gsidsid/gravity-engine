@@ -36,12 +36,22 @@ export const cabinSurface = `
     float outside=mix(.42+.58*opening(openDir),.2+.8*opening(R),sat(metallic*1.2)*(1.-rough));
     vec3 body=pow(coat.rgb,vec3(2.2))*(albedo/max(coat.rgb*coat.rgb,vec3(1e-4)));
     body=mix(body*1.25,body*1.7,sat(metallic));
+    // Pillars and the upper frame stand in the open window. The glass around
+    // them and the pale lining behind the pilot light them from all sides.
+    float frame=smoothstep(-.3,-.2,p.y);
+    body*=1.+.9*frame*(1.-body);
+    ao=mix(ao,.35+.65*ao,frame);
+    outside=mix(outside,.62+.38*outside,frame);
+    rough=mix(rough,clamp(rough,.24,.6),frame);
     if(optic){body=vec3(.02,.03,.034);metallic=0.;rough=.06;}
     if(matte){body*=.5;rough=max(rough,.7);}
     // One bounce between the parts, worked out when the cabin was assembled.
     vec3 glow=(body*(1.-.86*metallic)+.2*body*metallic)*scatter*light*(.07+.22*keySide*exposure());
     vec3 led=workLights(N,R,alpha);
     glow+=led*(matte?.055:1.)*(.12+body)*ao+spill(N,R,metallic,rough);
+    // Sky through the panes beside each pillar, plus a soft sheen on its edges.
+    float side=.35+.65*sat(.5-.5*N.z+.25*N.y),sheen=pow(1.-sat(abs(dot(N,V))),3.);
+    glow+=frame*ao*light*vec3(.86,.95,1.08)*side*(.055*(body+.05)+.03*sheen*(1.-.6*rough));
     // Eyes in the dark still find the deck: the instruments light the cabin.
     glow+=body*vec3(.0032,.0042,.005)*ao;
     gl_FragColor=vec4(pack(glow),0.);
@@ -75,39 +85,58 @@ vec3 beyond(vec3 d,float level){
 }
 // Water on the outer face. xy leans like the surface of a drop, z says how
 // much of one is here.
-vec3 water(vec2 q,float amount,float px){
+vec3 bead(vec2 g,float r,float s,float size,vec2 pull){
+  vec2 v=g-.5-(.5-size)*.9*(vec2(r,s)*2.-1.);
+  // Pinned edges: no two outlines are alike, and air stretches them.
+  float turn=atan(v.y,v.x);
+  float outline=1.+.2*sin(2.*turn+r*37.)+.11*sin(3.*turn+s*53.)+.06*sin(5.*turn+r*91.);
+  v-=pull*dot(v,pull)*.35;
+  float l=length(v)/(size*outline);
+  return l<1.?vec3(v/(size*outline),smoothstep(1.,.8,l)):vec3(0.);
+}
+// Runs with a head and a broken trail. y points where the water goes.
+vec3 runs(vec2 q,float amount,float thin,float travel){
+  float pitch=mix(.047,.019,thin),lane=q.x/pitch,c=floor(lane);
+  float r=grain(vec2(c,5.)),s=grain(vec2(c,11.));
+  if(r>amount)return vec3(0.);
+  float reach=mix(.42,.3+.5*s,thin);
+  float along=-q.y/reach+travel*(.5+s)+s*17.,y=fract(along),n=floor(along);
+  float x=fract(lane)-.5-mix(.2,.07,thin)*sin(q.y*39.+s*60.+n)-mix(.12,.05,thin)*sin(q.y*91.+s*50.);
+  float wide=mix(.07+.1*s,.05+.09*s,thin);
+  vec2 head=vec2(x/wide,(y-.08)*reach/(wide*pitch)/mix(1.5,3.5,thin));
+  float l=length(head);
+  if(l<1.)return vec3(head,smoothstep(1.,.8,l));
+  if(y<.08||y>.85)return vec3(0.);
+  // The trail thins out, then breaks up.
+  float knots=noise2(vec2(n*7.+c,q.y*mix(230.,90.,thin))),w=wide*(.25+.6*knots)*(1.-.6*y);
+  if(abs(x)>w)return vec3(0.);
+  return vec3(x/w,(knots-.6)*.6,.75*smoothstep(.2+.5*y,.35+.5*y,knots));
+}
+vec3 water(vec2 q,vec2 wind,float amount,float px){
   vec3 found=vec3(0.);
-  float seen=1.-smoothstep(.002,.008,px);
+  float seen=1.-smoothstep(.002,.008,px),rush=sat(drops.w*4.);
   if(amount<.01||seen<.01)return found;
-  // Beads that hold on, each in its own shape.
-  for(int k=0;k<3;k++){
-    float pitch=k==0?.034:k==1?.017:.009;
+  // Patches that were just wiped by a run hold less than others.
+  float patchy=.35+1.3*noise2(q*7.+3.)*noise2(q*19.+9.)*2.;
+  for(int k=0;k<4;k++){
+    float pitch=k==0?.0052:k==1?.0105:k==2?.023:.052;
+    float share=k==0?.62:k==1?.4:k==2?.16*(1.-.6*rush):.07*(1.-.9*rush);
+    if(pitch<px*2.2)continue;
     vec2 g=q/pitch+float(k)*23.7,c=floor(g);
     float r=grain(c+3.),s=grain(c+9.);
     // A bead grows, lets go and comes back at another time.
-    float age=fract(drops.z*(.015+.03*s)+r);
-    if(grain(c+floor(drops.z*(.015+.03*s)+r)*7.)>amount*(k==0?.16:k==1?.3:.42)*(1.-.5*sat(drops.w*3.)))continue;
-    float size=(.14+.3*s*s)*smoothstep(0.,.25,age)*(1.-smoothstep(.96,1.,age));
-    vec2 v=fract(g)-.5-(.5-size)*.9*(vec2(r,s)*2.-1.);
-    v.y*=v.y>0.?.78:1.1;
-    v+=.02*vec2(sin(v.y*31.+r*40.),0.);
-    float l=length(v)/size;
-    if(l<1.)found=vec3(v/size,smoothstep(1.,.86,l));
+    float life=drops.z*(.015+.03*s)+r,age=fract(life);
+    if(grain(c+floor(life)*7.)>amount*share*patchy)continue;
+    float size=(.1+.3*s*s*s+.05*r)*smoothstep(0.,.25,age)*(1.-smoothstep(.96,1.,age));
+    vec3 b=bead(fract(g),r,s,size,wind*rush);
+    if(b.z>0.)found=b;
   }
-  // Runs with a head and a broken trail.
-  float lane=q.x/.043,c=floor(lane),r=grain(vec2(c,5.)),s=grain(vec2(c,11.));
-  if(r<.1+.45*amount){
-    float along=q.y/.42+drops.y*(.6+.8*s)+r*17.,y=fract(along),n=floor(along);
-    float bend=.2*sin(q.y*39.+r*60.+n)+.12*sin(q.y*91.+s*50.);
-    float x=fract(lane)-.5-bend,wide=.09+.09*s;
-    vec2 head=vec2(x/wide,(y-.08)*.42/(wide*.043)/1.5);
-    if(length(head)<1.)found=vec3(head,smoothstep(1.,.86,length(head)));
-    else if(y>.08&&y<.7){
-      float bead=noise2(vec2(n*7.+c,q.y*230.)),keep=(1.-smoothstep(.1,.7,y))*step(.45,bead);
-      float w=wide*(.35+.6*bead);
-      if(abs(x)<w)found=vec3(x/w,(bead-.7),.7*keep);
-    }
-  }
+  // Slow water runs down, fast air drives thin streaks along the glass.
+  vec3 fall=runs(vec2(q.x,-q.y),(.08+.35*amount)*(1.-rush),0.,drops.y);
+  vec2 side=vec2(wind.y,-wind.x);
+  vec3 blown=runs(vec2(dot(q,side),dot(q,wind)),(.12+.5*amount)*rush,1.,drops.y);
+  if(fall.z>.01)found=fall;
+  if(blown.z>.01)found=vec3(side*blown.x+wind*blown.y,blown.z);
   return found*vec3(1.,1.,seen);
 }
 void main(){
@@ -143,14 +172,14 @@ void main(){
   // The picture behind holds a power of its light. Add what this veil would
   // add to a scene about as bright as the outside.
   vec3 scene=around*.3+.004,shown=pack(light+scene)-pack(scene);
-  vec3 w=water(q,drops.x,px);w.z*=framed();
+  vec3 w=water(q,normalize(vec2(dot(vec3(0.,.45,1.),A),dot(vec3(0.,.45,1.),B))+vec2(0.,1e-4)),drops.x,px);w.z*=framed();
   if(w.z>.01){
     // A drop is a small strong lens: it shows the world upside down, dark at
     // the rim where the light is bent away from the eye.
     float l=min(1.,length(w.xy));
-    vec3 bent=normalize(ray-(A*w.x+B*w.y)*(.55+.75*l));
+    vec3 bent=normalize(ray-(A*w.x+B*w.y)*(.3+.8*l*l));
     // The view outside is captured without most of the ground.
-    vec3 seen=max(beyond(bent,1.5),around*.3)*(1.-.6*smoothstep(.6,1.,l));
+    vec3 seen=max(beyond(bent,1.5),around*mix(.3,.62,.5+.5*w.y*l))*(1.-.4*smoothstep(.75,1.,l));
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
     shown=mix(shown,pack(seen)*.94,w.z);alpha=mix(alpha,.94,w.z);

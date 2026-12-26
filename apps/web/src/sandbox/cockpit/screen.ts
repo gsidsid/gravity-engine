@@ -103,7 +103,14 @@ void main(){
 const adopted = () =>
   splice(fragmentSource, [
     before('float luminance(vec3 c)', response.replace(/float luminance.*\n/, '')),
-    ['gl_FragColor=vec4(outputLight+sheen,coverage);', 'gl_FragColor=vec4(adopt(outputLight+sheen),coverage);'],
+    [
+      'gl_FragColor=vec4(outputLight+sheen,coverage);',
+      // Between the traces the cover stays black, so that they stand out. The
+      // full view keeps the colours of the plot.
+      `float trace=max(outputLight.r,max(outputLight.g,outputLight.b));
+  outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
+  gl_FragColor=vec4(adopt(outputLight+sheen),coverage);`,
+    ],
   ])
 
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
@@ -251,7 +258,8 @@ export function createManeuverScreen(
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)
-      .setFloat('daylight', daylight(scene))
+      // A mirror image over the map would hide faint traces.
+      .setFloat('daylight', daylight(scene) * (pipelineOf(scene) ? 0.35 : 1))
   }
 
   function project(u: number, v: number) {
