@@ -151,9 +151,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** The ground that asked for a tile, if it is still there. */
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
  const digs=(d:Region)=>world.port&&!!d.site?.districts.some(b=>b.openGround)
+ /** One plan of the site serves every survey, and what is built from it stays. */
+ let town:Region['site']
  function lay(d:Region,at:Spot,to:number,work?:Groundwork){
+   town??=d.site
    const theme=world.theme as Exclude<Theme,'ocean'>
-   const data=groundData(world,d,at)
+   const data=groundData(world,{...d,site:town},at)
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(tile))
      // Asked from inside a frame, so answer after it, as a worker would.
@@ -210,17 +213,20 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    sketch=distantPort(scene,world)
    sketch.root.setEnabled(false)
    let skies:TransformNode
+   let belt:Built<typeof buildDistricts>
+   // The order matters. A port finds the roads of its surroundings in the scene
+   // and builds what stands along them, so the districts come first. Those roads
+   // lie on the finer ground under plants.
    return [{
-     // No survey is needed for this, so it needn't wait for one.
-     *work(){
-       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
-     },
-   },{
      when:()=>!!land,
+     *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
+   },{
+     when:()=>seated>=seat.heights.length,
      *work(){
-       const plan=data!.site!
-       hub!.root.position.y=plan.base
-       const belt=yield* buildDistricts(scene,world,plan.districts,land!.data,site)
+       land!.data.seat=seat
+       hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
+       const plan=town!
+       hub.root.position.y=plan.base
        yield
        streetscape=createStreetscape(scene,site,world,plan.districts,belt)
        yield
