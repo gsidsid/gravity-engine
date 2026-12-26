@@ -1,9 +1,8 @@
-import { turbulentClouds } from '../sky/turbulence'
 import { approach } from '../sky/approach'
+import { clouds, cloudSamplers, cloudStyle, cloudUniforms, createCloudscape } from '../sky/cloudscape'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
@@ -318,7 +317,7 @@ vec3 surface(vec3 d,float t){
   return mix(mix(soil,sea,water),airHorizon,1.-exp(-t*465.));
 }
 #ifdef WEBGL2
-uniform highp sampler3D cloudVolume;
+${clouds}
 #endif
 ${approach}
 void main(){
@@ -385,67 +384,6 @@ void main(){
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
 }`
-// A periodic density volume built once from overlapping, seeded puffs.
-// Rendering can sample a full cloud bank with a single trilinear lookup.
-function cumulus(scene: Scene) {
-  const size = 96
-  const density = new Uint8Array(size ** 3)
-  let state = 74707
-  const random = () => (state = (state * 16807) % 2147483647) / 2147483647
-  function puff(x: number, y: number, z: number, radius: number) {
-    const scale = 54 / Math.max(1.4, radius)
-    // Solve field > 0 for the radius, then rasterize only the chord
-    // inside that sphere. Outside it the unsigned density cannot increase.
-    const falloff = 124 / scale
-    const halo = Math.sqrt(radius * radius + falloff)
-    for (let k = Math.ceil(z - halo); k <= z + halo; k++) {
-      const slab = ((k + size) % size) * size * size
-      for (let j = Math.ceil(y - halo); j <= y + halo; j++) {
-        const d = radius * radius - (j - y) ** 2 - (k - z) ** 2
-        if (d + falloff <= 0) continue
-        const width = Math.sqrt(d + falloff)
-        const row = slab + ((j + size) % size) * size
-        for (let i = Math.ceil(x - width); i <= x + width; i++) {
-          const at = row + ((i + size) % size)
-          const field = 124 + scale * (d - (i - x) ** 2)
-          if (field > density[at]) density[at] = Math.min(255, field)
-        }
-      }
-    }
-  }
-  for (let i = 0; i < 290; i++) {
-    const x = random() * size,
-      y = random() * size,
-      z = random() * size
-    const radius = 3 + random() * 4.65
-    puff(x, y, z, radius * 0.67)
-    for (let j = 0; j < 21; j++) {
-      const turn = random() * Math.PI * 2
-      const rise = random() * 2 - 1
-      const reach = radius * Math.sqrt(1 - rise * rise) * (0.71 + 0.6 * random())
-      puff(
-        x + reach * Math.cos(turn),
-        y + reach * Math.sin(turn),
-        z + radius * rise,
-        radius * (0.173 + random() * 0.422),
-      )
-    }
-  }
-  const volume = new RawTexture3D(
-    turbulentClouds(density, size),
-    size,
-    size,
-    size,
-    Constants.TEXTUREFORMAT_RG,
-    scene,
-    false,
-    false,
-    Texture.BILINEAR_SAMPLINGMODE,
-  )
-  volume.wrapU = volume.wrapV = volume.wrapR = Texture.WRAP_ADDRESSMODE
-  return volume
-}
-
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -476,8 +414,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudOrigin',
         'opticalColumn',
         'cloudDeck',
+        ...cloudUniforms,
       ],
-      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', 'cloudVolume'],
+      samplers: ['terrain', 'clouds', 'lights', 'noiseMap', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -532,7 +471,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   noise.wrapU = noise.wrapV = Texture.WRAP_ADDRESSMODE
   shader.setTexture('noiseMap', noise)
-  if (engine.version > 1) shader.setTexture('cloudVolume', cumulus(scene))
+  const scape = engine.version > 1 ? createCloudscape(scene) : undefined
+  if (scape) {
+    shader.setTexture('cloudBase', scape.base)
+    shader.setTexture('cloudFine', scape.fine)
+    shader.setTexture('cloudMap', scape.map)
+  }
   shader.setFloat('grain', 0.006)
   sky.material = shader
   const themes = {
@@ -551,6 +495,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const column = new Vector4()
   const deck = new Vector4()
   const origin = new Vector2()
+  const body = new Vector4()
+  const style = new Vector4()
+  let count = 0
   return (
     eye: Vector3,
     center: Vector3,
@@ -587,6 +534,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudDeck',
         deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
       )
+      const storm = Math.min(1, Math.max(0, (precipitation - 0.25) * 2, (cloud - 0.85) * 3))
+      const base = deck.x - 0.9
+      shader.setVector4('cloudBody', body.set(base, base + 2.6 + 3.2 * cloud + 3 * storm, cloud, storm))
+      shader.setVector4('cloudStyle', style.set(cloudStyle.tall, cloudStyle.span, cloudStyle.bite, cloudStyle.water))
+      shader.setFloat('cloudSteps', scape?.ready ? 72 : 0)
+      shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.transport_m
       shader.setVector3(
         'advection',
