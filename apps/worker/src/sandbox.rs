@@ -4,13 +4,12 @@
 //! Held retrograde brakes to inertial rest. At rest it uses just enough thrust
 //! to oppose gravity up to the commanded limit. Insufficient authority allows
 //! radial descent, and exhaustion resumes free fall.
+use crate::pull::Pull;
 use gravity_dynamics::{Body, Field, PointMass, basis, coast, integrate};
 use gravity_spatial::{Rotation, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, f64::consts::TAU};
 
-const MU: f64 = 3.986_004_418e14;
-const R: f64 = 6_371_000.;
 const MAX_THRUST: f64 = 200_000.;
 pub(super) const EXHAUST: f64 = 460. * 9.80665;
 
@@ -69,6 +68,9 @@ struct Input {
     throttle: f64,
     aim: Aim,
     samples: usize,
+    /// Over the globe, which is smaller than the planet of the older flights.
+    #[serde(default)]
+    globe: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -96,6 +98,7 @@ struct Report {
 
 impl Input {
     fn initial(&self) -> Result<State, String> {
+        let pull = Pull::of(self.globe);
         if let Aim::Inertial(axis) = self.aim
             && !near_unit(axis)
         {
@@ -114,10 +117,10 @@ impl Input {
         {
             return Err("sandbox mass, orbit, time, throttle or samples outside limits".into());
         }
-        let r = R + altitude;
+        let r = pull.r + altitude;
         let state = self.state.unwrap_or(State {
             position_m: [r, 0., 0.],
-            velocity_m_s: [0., (MU * (1. + e) / r).sqrt(), 0.],
+            velocity_m_s: [0., (pull.mu * (1. + e) / r).sqrt(), 0.],
             fuel_kg: fuel,
             time_s: 0.,
         });
@@ -179,12 +182,13 @@ fn propagate(
     force: f64,
     aim: Aim,
     exhaust: f64,
+    pull: Pull,
 ) -> Result<Body, String> {
     if dt == 0. {
         return Ok(b);
     }
     if force == 0. {
-        let (r, v) = coast(MU, b.r_m.into(), b.v_m_s.into(), dt)?;
+        let (r, v) = coast(pull.mu, b.r_m.into(), b.v_m_s.into(), dt)?;
         return Ok(Body {
             r_m: r.into(),
             v_m_s: v.into(),
@@ -194,7 +198,7 @@ fn propagate(
     let flow = force / exhaust;
     let undefined = Cell::new(false);
     let field = |time: f64, body: &Body| {
-        let mut acceleration = PointMass(MU).acceleration(time, body);
+        let mut acceleration = PointMass(pull.mu).acceleration(time, body);
         if let Some(axis) = direction(body, aim) {
             let magnitude = force / (b.mass_kg - time * flow).max(dry);
             for i in 0..3 {
@@ -221,13 +225,14 @@ fn radial_motion(b: Body) -> f64 {
 /// angular momentum magnitude is monotone for along-track thrust and constant
 /// for radial and normal steering. Inertial commands require a torque bound.
 /// advance guarantees r >= R/2 throughout.
-fn curvature(a: Body, b: Body, dt: f64, force: f64, aim: Aim) -> f64 {
+fn curvature(a: Body, b: Body, dt: f64, force: f64, aim: Aim, pull: Pull) -> f64 {
     let momentum2 = |body: Body| body.r_m.cross(&body.v_m_s).norm_squared();
     let h2 = if matches!(aim, Aim::Inertial(_)) {
         // Integrate |dh/dt| <= r*thrust/m. The lower bound on r'' gives
         // an upper bound on how high r can lie above its chord.
         let accel = force / b.mass_kg;
-        let r_max = a.r_m.norm().max(b.r_m.norm()) + (4. * MU / R.powi(2) + accel) * dt * dt / 8.;
+        let r_max =
+            a.r_m.norm().max(b.r_m.norm()) + (4. * pull.mu / pull.r.powi(2) + accel) * dt * dt / 8.;
         (momentum2(a).sqrt() + r_max * accel * dt).powi(2)
     } else {
         momentum2(a).max(momentum2(b))
@@ -237,14 +242,14 @@ fn curvature(a: Body, b: Body, dt: f64, force: f64, aim: Aim) -> f64 {
         _ => force / b.mass_kg,
     };
     let endpoint = a.r_m.norm().min(b.r_m.norm());
-    let mut floor = 0.5 * R;
+    let mut floor = 0.5 * pull.r;
     // For r'' <= k the radial chord overstates radius by at most k*dt²/8.
     // A better lower bound on radius tightens the next curvature bound.
     for _ in 0..4 {
-        let k = (h2 - MU * floor).max(0.) / floor.powi(3) + outward;
+        let k = (h2 - pull.mu * floor).max(0.) / floor.powi(3) + outward;
         floor = floor.max(endpoint - k * dt * dt / 8.);
     }
-    (h2 - MU * floor).max(0.) / floor.powi(3) + outward
+    (h2 - pull.mu * floor).max(0.) / floor.powi(3) + outward
 }
 
 /// Find the first sphere crossing in chronological order. A burn can have
@@ -257,17 +262,18 @@ fn interval(
     force: f64,
     aim: Aim,
     exhaust: f64,
+    pull: Pull,
 ) -> Result<(Body, f64, bool), String> {
-    let at = |t| propagate(b, t, dry, force, aim, exhaust);
+    let at = |t| propagate(b, t, dry, force, aim, exhaust, pull);
     let end = at(dt)?;
-    if end.r_m.norm() > R + SURFACE_EPS {
+    if end.r_m.norm() > pull.r + SURFACE_EPS {
         // Until first contact r'' >= -mu/R² - thrust/min_mass. The lower
         // bound is concave, so it suffices to check the two endpoints.
         let radius = b.r_m.norm();
-        let inward = MU / R.powi(2) + force / end.mass_kg;
-        if radius + (radial_motion(b) / radius - 0.5 * inward * dt) * dt > R + SURFACE_EPS
+        let inward = pull.mu / pull.r.powi(2) + force / end.mass_kg;
+        if radius + (radial_motion(b) / radius - 0.5 * inward * dt) * dt > pull.r + SURFACE_EPS
             || ((force == 0. || matches!(aim, Aim::Normal | Aim::AntiNormal))
-                && basis(&b, MU).is_some_and(|p| p.periapsis_m > R + SURFACE_EPS))
+                && basis(&b, pull.mu).is_some_and(|p| p.periapsis_m > pull.r + SURFACE_EPS))
         {
             return Ok((end, dt, false));
         }
@@ -280,20 +286,20 @@ fn interval(
         let width = hi - lo;
         let r0 = left.r_m.norm();
         let r1 = right.r_m.norm();
-        let k = curvature(left, right, width, force, aim);
+        let k = curvature(left, right, width, force, aim, pull);
         let sag = k * width * width / 8.;
         let descending = radial_motion(left) / r0 + k * width <= 0.;
         let ascending = radial_motion(right) / r1 - k * width >= 0.;
-        if r1 > R + SURFACE_EPS {
-            if descending || ascending || r0.min(r1) - sag > R {
+        if r1 > pull.r + SURFACE_EPS {
+            if descending || ascending || r0.min(r1) - sag > pull.r {
                 continue;
             }
         } else if descending || sag <= 0.01 * SURFACE_EPS {
-            if r1 < R {
+            if r1 < pull.r {
                 for _ in 0..48 {
                     let mid = (lo + hi) * 0.5;
                     let body = at(mid)?;
-                    if body.r_m.norm() > R {
+                    if body.r_m.norm() > pull.r {
                         lo = mid;
                     } else {
                         hi = mid;
@@ -314,19 +320,27 @@ fn interval(
 /// Bound a retrograde trial before its velocity direction becomes singular.
 /// The maximum possible speed loss in t is c*t + slope*t²/2. Shortening to
 /// 75% leaves a margin for the intermediate Runge-Kutta stages.
-fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64, exhaust: f64) -> f64 {
+fn braking_step(
+    b: Body,
+    force: f64,
+    dry: f64,
+    dt: f64,
+    speed_bound: f64,
+    exhaust: f64,
+    pull: Pull,
+) -> f64 {
     let speed = b.v_m_s.norm();
     let r = b.r_m.norm();
     let radial = radial_motion(b) / r;
-    let g_max = MU / (r - speed_bound * dt).max(0.5 * R).powi(2);
+    let g_max = pull.mu / (r - speed_bound * dt).max(0.5 * pull.r).powi(2);
     // Braking contributes no positive work. Use the *local* gravity limit
     // here, so distant low-speed holds need no near-Earth step restriction.
     let v_max = speed + g_max * dt;
-    let gravity = if radial <= 0. && v_max.powi(2) * (r + v_max * dt) <= MU {
+    let gravity = if radial <= 0. && v_max.powi(2) * (r + v_max * dt) <= pull.mu {
         // For inward motion below circular speed, z = v_rad / |v| obeys
         // z'=(1-z²)(|v|²-mu/r)/(|v| r) <= 0. Gravity aids this motion by
         // at least its initial projection, even near a low-speed descent.
-        MU / r.powi(2) * (radial / speed)
+        pull.mu / r.powi(2) * (radial / speed)
     } else {
         g_max
     };
@@ -348,8 +362,9 @@ fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64, exhaus
 
 fn advance(q: &Input) -> Result<(State, bool), String> {
     let start = q.initial()?;
+    let pull = Pull::of(q.globe);
     let mut b = start.body(q.dry_kg);
-    let mut impact = b.r_m.norm() <= R + SURFACE_EPS;
+    let mut impact = b.r_m.norm() <= pull.r + SURFACE_EPS;
     let commanded = MAX_THRUST * q.throttle;
     let exhaust = q.drive.exhaust();
     let flow = commanded / exhaust;
@@ -368,7 +383,7 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
         let mut aim = q.aim;
         let mut dt = left.min(burnout).min(if firing { 30. } else { 300. });
         if firing && matches!(aim, Aim::Retrograde) && b.v_m_s.norm() <= REST_EPS {
-            let g = MU / b.r_m.norm_squared();
+            let g = pull.mu / b.r_m.norm_squared();
             if force >= b.mass_kg * g {
                 // Exact gravity balance at rest. dm/dt = -m*g/exhaust.
                 b.v_m_s.fill(0.);
@@ -396,11 +411,12 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
         let mass_end = (b.mass_kg - force * dt / exhaust).max(q.dry_kg);
         // Bound displacement before asking a point-gravity solver for a trial.
         // This keeps an inbound trajectory away from the central singularity.
-        let speed_bound =
-            b.v_m_s.norm() + 4. * MU / R.powi(2) * dt + exhaust * (b.mass_kg / mass_end).ln();
-        dt = dt.min((b.r_m.norm() - 0.5 * R) / speed_bound.max(1.));
+        let speed_bound = b.v_m_s.norm()
+            + 4. * pull.mu / pull.r.powi(2) * dt
+            + exhaust * (b.mass_kg / mass_end).ln();
+        dt = dt.min((b.r_m.norm() - 0.5 * pull.r) / speed_bound.max(1.));
         if firing && matches!(aim, Aim::Retrograde) {
-            dt = braking_step(b, force, q.dry_kg, dt, speed_bound, exhaust);
+            dt = braking_step(b, force, q.dry_kg, dt, speed_bound, exhaust, pull);
             // Near balance, opposing gravity and thrust can leave speed
             // almost unchanged while the heading turns rapidly. Resolve the
             // heading time scale until the descent is effectively radial.
@@ -412,11 +428,11 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
                 // The heading changes on the current acceleration scale.
                 // braking_step separately bounds acceleration during the
                 // shortened interval, including the mass lost before cutoff.
-                let rate = force / b.mass_kg + MU / radius.powi(2);
+                let rate = force / b.mass_kg + pull.mu / radius.powi(2);
                 dt = dt.min(6. * b.v_m_s.norm() / rate);
             }
         }
-        let (end, spent, hit) = interval(b, dt, q.dry_kg, force, aim, exhaust)?;
+        let (end, spent, hit) = interval(b, dt, q.dry_kg, force, aim, exhaust, pull)?;
         elapsed = if spent == left {
             q.step_s
         } else {
@@ -433,12 +449,12 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
         b = end;
         b.mass_kg = q.dry_kg + fuel;
     }
-    if impact && (b.r_m.norm() - R).abs() > 2e-9 {
+    if impact && (b.r_m.norm() - pull.r).abs() > 2e-9 {
         b.r_m = b
             .r_m
             .try_normalize(1e-12)
             .ok_or("invalid surface crossing")?
-            * R;
+            * pull.r;
     }
     let state = State {
         position_m: b.r_m.into(),
@@ -453,29 +469,34 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
 /// Sample the osculating conic by angle. This is renderer geometry, not a
 /// second simulation. Arc clipping uses the future inbound surface root.
 fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
+    let pull = Pull::of(q.globe);
     let b = state.body(q.dry_kg);
     let r = b.r_m.norm();
     let speed = b.v_m_s.norm();
-    let inverse_a = 2. / r - speed * speed / MU;
+    let inverse_a = 2. / r - speed * speed / pull.mu;
     let a = (inverse_a * r > 1e-12).then(|| inverse_a.recip());
-    let axes = basis(&b, MU);
+    let axes = basis(&b, pull.mu);
     let peri = axes.map_or(0., |p| p.periapsis_m);
     let apo = a.map(|x| (2. * x - peri).max(peri));
-    let period_s = a.map(|x| TAU * (x.powi(3) / MU).sqrt());
+    let period_s = a.map(|x| TAU * (x.powi(3) / pull.mu).sqrt());
     let mut path = Vec::with_capacity(q.samples + 1);
     if !impact && q.samples > 0 {
         path.push(state.position_m);
         if let Some(p) = axes {
             let h = b.r_m.cross(&b.v_m_s);
-            let latus = h.norm_squared() / MU;
-            let ev = b.v_m_s.cross(&h) / MU - p.radial;
+            let latus = h.norm_squared() / pull.mu;
+            let ev = b.v_m_s.cross(&h) / pull.mu - p.radial;
             let e = ev.norm();
             let ex = ev.dot(&p.radial);
             let ey = ev.dot(&p.transverse);
             let start = (-ey).atan2(ex);
             let incoming = radial_motion(b) < 0.;
-            let hits = peri <= R && (a.is_some() || incoming);
-            let radius_end = if hits { R } else { (6. * R).max(2. * r) };
+            let hits = peri <= pull.r && (a.is_some() || incoming);
+            let radius_end = if hits {
+                pull.r
+            } else {
+                (6. * pull.r).max(2. * r)
+            };
             let arc = if !hits && a.is_some() {
                 TAU
             } else {
@@ -487,15 +508,16 @@ fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
                 let radius = if i == q.samples {
                     if !hits && a.is_some() { r } else { radius_end }
                 } else {
-                    (latus / (1. + ex * cos + ey * sin)).clamp(R, apo.unwrap_or(radius_end).max(R))
+                    (latus / (1. + ex * cos + ey * sin))
+                        .clamp(pull.r, apo.unwrap_or(radius_end).max(pull.r))
                 };
                 path.push(((p.radial * cos + p.transverse * sin) * radius).into());
             }
         } else {
             let end = if radial_motion(b) <= 0. {
-                R
+                pull.r
             } else {
-                apo.unwrap_or((6. * R).max(2. * r))
+                apo.unwrap_or((6. * pull.r).max(2. * r))
             };
             for i in 1..=q.samples {
                 path.push((b.r_m * (1. + (end / r - 1.) * i as f64 / q.samples as f64)).into());
@@ -508,16 +530,16 @@ fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
     Ok(Report {
         state,
         path_m: path,
-        altitude_m: if impact { 0. } else { r - R },
+        altitude_m: if impact { 0. } else { r - pull.r },
         speed_m_s: speed,
-        periapsis_m: peri - R,
-        apoapsis_m: apo.map(|x| x - R),
+        periapsis_m: peri - pull.r,
+        apoapsis_m: apo.map(|x| x - pull.r),
         period_s,
         delta_v_m_s: q.drive.exhaust() * (state.fuel_kg / q.dry_kg).ln_1p(),
         thrust_n: if impact || state.fuel_kg == 0. {
             0.
         } else if matches!(q.aim, Aim::Retrograde) && speed <= REST_EPS {
-            (MAX_THRUST * q.throttle).min(MU * b.mass_kg / r.powi(2))
+            (MAX_THRUST * q.throttle).min(pull.mu * b.mass_kg / r.powi(2))
         } else {
             MAX_THRUST * q.throttle
         },
@@ -673,6 +695,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const R: f64 = Pull::OLDER.r;
+    const MU: f64 = Pull::OLDER.mu;
     use serde_json::{Value, json};
 
     fn command() -> Input {
@@ -687,6 +711,7 @@ mod tests {
             throttle: 0.,
             aim: Aim::Prograde,
             samples: 0,
+            globe: false,
         }
     }
 

@@ -79,7 +79,7 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
           put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
         }
       else if (x.order === 0) {
-        foot = feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, around, rows: plated / long, above: plated })
+        foot = feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, tall: o.height, around, rows: plated / long, above: plated })
         rows = foot + plated
       }
       last = now

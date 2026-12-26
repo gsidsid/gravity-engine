@@ -30,6 +30,12 @@ export type CloudAir = {
   /** From a flat sheet at 0 to towers at 1. */ convection?: number
   /** Wind at the top minus that at the base, east and south. */ shear_m_s?: readonly [number, number]
   /** High thin ice, 0 to 1. */ cirrus?: number
+  /** Low cloud in long rolls. */ rolls?: number
+  /** Storm tops spread out under the lid of the weather. */ anvil?: number
+  /** An even sheet of high ice with a halo. */ veil?: number
+  /** Lenses that stand behind high ground. */ wave?: number
+  /** A second layer: a grey sheet without convection, a mackerel sky with it. */
+  middle?: { cover: number; base_m: number; top_m: number; cell_m: number; convection: number }
 }
 /** The drawn form of a cloud: the weather sets the kind, the style the hand. */
 export function cloudForm(air: CloudAir, storm: number, deep_km: number, style: CloudStyle) {
@@ -42,6 +48,8 @@ export function cloudForm(air: CloudAir, storm: number, deep_km: number, style: 
   if (much > 1) [east, south] = [east / much, south / much]
   return {
     span: cell_m === undefined ? cloudSize.span : clamp(cell_m / 8000, 0.3, 3.4),
+    // Small heaps are torn by the dry air around them.
+    bite: style.bite * (cell_m === undefined ? 1 : 1 + 1.3 * clamp(1 - cell_m / 6000, 0, 1)),
     water: style.water * (kg_m3 === undefined ? 1 : clamp((kg_m3 / 0.45e-3) ** 0.6, 0.3, 2.2)),
     firm: style.firm * (1 - 0.6 * flat),
     even: Math.max(0.6 * storm, 0.85 * flat),

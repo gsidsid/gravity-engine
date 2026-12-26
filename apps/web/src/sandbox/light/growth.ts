@@ -1,4 +1,5 @@
 import { before, finish, position, splice, spliced, surface } from './splice'
+import { buriedGLSL, canopyGLSL, plantSnowGLSL } from './canopy'
 import { crownReach, portrait } from './trees'
 
 /** Foliage between a point in a crown and the sun or sky. Lengths are in
@@ -216,5 +217,34 @@ export const boughs = spliced(({ vertexSource, fragmentSource }) => {
       ),
       [finish, 'grow();gl_FragColor=vec4(0.);'],
     ]),
+  }
+})
+
+/** Around any of the above: the plant stands in the snow that lies, and carries
+ * what fell on it. */
+export const snowy = spliced(({ vertexSource, fragmentSource }) => {
+  const done = 'grow();gl_FragColor=vec4(0.);'
+  return {
+    vertexSource: splice(vertexSource, [
+      before('void main(){', canopyGLSL + buriedGLSL + 'varying vec3 ladenAt;\n'),
+      before(position, 'p.y-=buried(p,.3);ladenAt=(world*vec4(p,1.)).xyz;\n  '),
+    ]),
+    fragmentSource: splice(fragmentSource, [
+      before(
+        'void main(){',
+        canopyGLSL +
+          plantSnowGLSL +
+          `varying vec3 ladenAt;
+void settle(){
+  if(laden.x+laden.y<=.002)return;
+  bool leafy=gKind>2.5;
+  // A shape stands for many leaves, and some of them always lie level.
+  vec3 up=normalize(gN+vec3(0.,leafy?.45:0.,0.));
+  if(snowPlant(ladenAt,up,leafy?.8:.3,leafy?.9:.3,0.,gTone,gRough,gN)>.6)gKind=1.;
+}
+`,
+      ),
+      [done, done],
+    ]).replaceAll(done, 'settle();' + done),
   }
 })

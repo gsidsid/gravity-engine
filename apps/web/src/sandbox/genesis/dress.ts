@@ -25,6 +25,7 @@ import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
 import { sheet, shows } from './quads.ts'
+import { vines } from './vines.ts'
 
 // Any grown plant as few quads. Each stem is a tube with as many sides as its
 // size deserves, each leaf, flower and cushion of spines one or a few cards.
@@ -204,12 +205,15 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           own: Math.floor(draw(x.key, 80) * 65535),
           tone: 0.8,
           fine,
+          tall: H,
           around: ribs,
           rows: marks / long,
         })
       last = now
     }
   }
+
+  if (boughs && s.tree) vines(out, { key, genome: g, height: H, axes: plant.axes, room: 0.16 * o.quads, fine })
 
   const parts: Part[] = []
   /** Deep inside the crown it is darker. */
@@ -336,6 +340,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 
   // Leaves
   const divided = g.leaflets >= 2
+  // A heavy blade on a long stalk hangs from its end.
+  const nods = !divided && g.stalk > 0.5
   // Many more narrow leaves than there is room for: one card then shows a tuft
   // of them, drawn as the leaflets of a frond.
   const blades =
@@ -371,10 +377,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine && !mat ? 2 : 1
+      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : Math.round(4 + 5 * Math.min(1, l.length / 1.6))) : g.slim > 0.22 && !divided ? 4 : 2) : fine && !mat ? 2 : 1
       const folds = !divided && fine && g.fold > 0.2 && large > 0.2
       parts.push({
-        cost: rows * (folds ? 2 : 1) + (divided && g.stalk > 0.3 ? 1 : 0),
+        cost: rows * (folds ? 2 : 1) + ((divided && g.stalk > 0.3) || nods ? 1 : 0),
         key: l.key,
         draw: (w) => long(l, rows, folds, w),
       })
@@ -407,6 +413,13 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
   }
   function long(l: Leaf, rows: number, folds: boolean, wider: number) {
     const open = l.open ?? 1
+    if (nods) {
+      const top = add(l.at, l.along, g.stalk * l.length),
+        out_ = unit([l.along[0] + 0.02, 0, l.along[2]]),
+        drop = 0.25 + 0.5 * draw(l.key, 82) + 0.5 * l.age
+      stalk(l, top)
+      l = { ...l, at: top, along: unit([out_[0], -drop, out_[2]]), face: unit([drop * out_[0], 1, drop * out_[2]]) }
+    }
     const side = unit(cross(l.along, l.face)),
       curl = (g.curl + 0.17 * bell(l.key, 10) + 0.4 * l.age) * (divided ? 1.5 : 1.4)
     let foot = l.at
@@ -454,7 +467,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     const show = (divided ? shows.frond : shows.strap) + aged(l.age)
     for (const q of folds ? [-1, 1] : [0])
-      ribbon(rows, show, own, count, (2 * half) / l.length, (t) => row(t, q))
+      // `spray.ts` asks which half of a folded blade a card is.
+      ribbon(rows, show, own, q ? 1.5 + 0.5 * q : count, (2 * half) / l.length, (t) => row(t, q))
   }
   /** A leaf with spreading veins or leaflets: one square, its veins meet in it. */
   function fan(l: Leaf, wider: number) {
