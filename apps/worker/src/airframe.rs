@@ -1,5 +1,6 @@
 //! Air loads on a craft that is given as convex parts. The parts are compiled
 //! once and kept by their text, so a caller can send them with every request.
+use crate::harm::Frame;
 use gravity_aero::hull::{Block, Condition, HINGES, Hinge, Hull, Reading};
 use gravity_assembly::{Form, Pose};
 use gravity_environment::Air;
@@ -49,8 +50,9 @@ struct Summary {
     rest_m2: f64,
 }
 
-struct Design {
+pub(crate) struct Design {
     hull: Hull,
+    pub frame: Frame,
     hinges: Vec<Hinge>,
     /// Points at the tail, middle and nose, and at both sides.
     probes: [Vec3; 5],
@@ -61,7 +63,7 @@ thread_local! {
     static KNOWN: RefCell<Vec<(String, Rc<Design>)>> = const { RefCell::new(vec![]) };
 }
 
-fn design(text: &str) -> Result<Rc<Design>, String> {
+pub(crate) fn design(text: &str) -> Result<Rc<Design>, String> {
     let known = KNOWN.with_borrow_mut(|list| {
         let i = list.iter().position(|(key, _)| key == text)?;
         let found = list.remove(i);
@@ -125,6 +127,8 @@ impl Design {
         if !(1..=32).contains(&parts.len()) {
             return Err("an airframe needs 1 to 32 parts".into());
         }
+        let shapes = parts.iter().map(|p| (p.points_m.clone(), p.lifting));
+        let shapes = shapes.collect();
         let blocks: Vec<Block> = parts
             .into_iter()
             .zip(1..)
@@ -144,6 +148,7 @@ impl Design {
         let mut made = Self {
             probes: [rear, middle, front, side(-1.), side(1.)],
             hinges,
+            frame: Frame::new(&hull, shapes),
             hull,
             summary: Summary {
                 reach_m3: Vec3::zeros(),

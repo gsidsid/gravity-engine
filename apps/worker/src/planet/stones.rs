@@ -533,6 +533,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
 
     #[test]
@@ -556,5 +557,66 @@ mod tests {
         of(3, 3);
         assert!(one == of(4, 3));
         assert!(stones(WORLD, 7, 0, 0).is_err() && stones(WORLD, 0, 1 << 20, 0).is_err());
+    }
+
+    /// Height of the finest drawn triangles of the ground.
+    fn drawn(tiles: &mut HashMap<(i32, i32), Vec<u8>>, world: &str, x: f64, z: f64) -> f64 {
+        const CELLS: i32 = 64;
+        let (u, v) = (x / 8., z / 8.);
+        let (i, j) = (u.floor() as i32, v.floor() as i32);
+        let at = (i.div_euclid(CELLS), j.div_euclid(CELLS));
+        let tile = tiles
+            .entry(at)
+            .or_insert_with(|| super::super::tile(world, 0, at.0, at.1).unwrap());
+        let h = |a: i32, b: i32| {
+            let k = (j.rem_euclid(CELLS) + b) * (CELLS + 1) + i.rem_euclid(CELLS) + a;
+            let k = 12 + 4 * k as usize;
+            f64::from(f32::from_le_bytes(tile[k..k + 4].try_into().unwrap()))
+        };
+        let (f, g) = (u - f64::from(i), v - f64::from(j));
+        if f + g <= 1. {
+            h(0, 0) * (1. - f - g) + h(1, 0) * f + h(0, 1) * g
+        } else {
+            h(1, 1) * (f + g - 1.) + h(1, 0) * (1. - g) + h(0, 1) * (1. - f)
+        }
+    }
+    #[test]
+    fn every_stone_stands_on_the_drawn_ground() {
+        for (theme, seed) in [
+            ("alpine", 7),
+            ("alpine", 21),
+            ("badlands", 39),
+            ("ice", 50),
+            ("dune", 77),
+            ("meadow", 26),
+            ("marsh", 26),
+        ] {
+            let world = format!(r#"{{"theme":"{theme}","seed":{seed},"port":false}}"#);
+            let mut tiles = HashMap::new();
+            let mut count = 0;
+            // Places all over the basin, also where the ship seldom goes.
+            for k in 0..60_i32 {
+                let level = [0, 1, 3][k as usize % 3];
+                let size = 8 << level;
+                let place = |step: i32| ((k * step) % 14_000 - 7000).div_euclid(size);
+                let out = stones(&world, level, place(7919), place(6007)).unwrap();
+                let n = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap()) as usize;
+                let base =
+                    [24, 32, 40].map(|i| f64::from_le_bytes(out[i..i + 8].try_into().unwrap()));
+                for stone in 0..n(8) {
+                    let row =
+                        |i: usize| f64::from(f32::from_bits(n(48 + 4 * (stone * ROW + i)) as u32));
+                    let (x, z) = (base[0] + row(0), base[2] + row(2));
+                    let foot = base[1] + row(14) - row(15);
+                    let ground = drawn(&mut tiles, &world, x, z);
+                    assert!(
+                        (foot - ground).abs() < 0.3,
+                        "{theme} {seed}: a stone at {x:.1}, {z:.1} stands at {foot:.2} m on ground at {ground:.2} m"
+                    );
+                    count += 1;
+                }
+            }
+            assert!(count > 20, "{theme} {seed}: only {count} stones");
+        }
     }
 }
