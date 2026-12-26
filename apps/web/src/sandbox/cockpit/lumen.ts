@@ -60,7 +60,13 @@ export const cabinLamp = `
 /** The canopy. The result replaces a share `alpha` of the picture behind it. */
 export const canopySurface = `
 uniform samplerCube outside;
+uniform highp sampler2D surfaceGuide;
 uniform vec4 drops;      // amount, travel in metres, seconds, sheet speed
+// The panes also lie in front of their own frame. Water is outside of it.
+float framed(){
+  float z=texelFetch(surfaceGuide,ivec2(min(gl_FragCoord.xy*.5,vec2(textureSize(surfaceGuide,0))-1.)),0).z;
+  return z<0.&&z>-4.?0.:1.;
+}
 vec3 beyond(vec3 d,float level){
   return min(unpack(adopt(textureLod(outside,outward(d)*vec3(1.,-1.,-1.),level).rgb)),vec3(12.));
 }
@@ -72,12 +78,12 @@ vec3 water(vec2 q,float amount,float px){
   if(amount<.01||seen<.01)return found;
   // Beads that hold on, each in its own shape.
   for(int k=0;k<3;k++){
-    float pitch=k==0?.037:k==1?.021:.0105;
+    float pitch=k==0?.034:k==1?.017:.009;
     vec2 g=q/pitch+float(k)*23.7,c=floor(g);
     float r=grain(c+3.),s=grain(c+9.);
     // A bead grows, lets go and comes back at another time.
     float age=fract(drops.z*(.015+.03*s)+r);
-    if(grain(c+floor(drops.z*(.015+.03*s)+r)*7.)>.25+.6*amount)continue;
+    if(grain(c+floor(drops.z*(.015+.03*s)+r)*7.)>amount*(k==0?.16:k==1?.3:.42)*(1.-.5*sat(drops.w*3.)))continue;
     float size=(.14+.3*s*s)*smoothstep(0.,.25,age)*(1.-smoothstep(.96,1.,age));
     vec2 v=fract(g)-.5-(.5-size)*.9*(vec2(r,s)*2.-1.);
     v.y*=v.y>0.?.78:1.1;
@@ -87,7 +93,7 @@ vec3 water(vec2 q,float amount,float px){
   }
   // Runs with a head and a broken trail.
   float lane=q.x/.043,c=floor(lane),r=grain(vec2(c,5.)),s=grain(vec2(c,11.));
-  if(r<.2+.7*amount){
+  if(r<.1+.45*amount){
     float along=q.y/.42+drops.y*(.6+.8*s)+r*17.,y=fract(along),n=floor(along);
     float bend=.2*sin(q.y*39.+r*60.+n)+.12*sin(q.y*91.+s*50.);
     float x=fract(lane)-.5-bend,wide=.09+.09*s;
@@ -121,7 +127,7 @@ void main(){
   // Fine scratches and wipe marks only show against the sun or a bright sky.
   float veil=noise2(q*31.)*noise2(q*8.),wipe=noise2(vec2(2.3*q.x,150.*length(q-vec2(.16,-.52))));
   float dust=smoothstep(.985,1.,grain(floor(q*900.)))*(1.-smoothstep(.0006,.002,px));
-  float dirt=.012+.05*veil*wipe+.12*exp(-rim*26.)*(.4+veil)+.12*dust;
+  float dirt=.008+.05*veil*wipe+.12*exp(-rim*26.)*(.4+veil)+.12*dust;
   float toward=sat(dot(ray,sun));
   float phase=.03+.5*pow(toward,24.)+5.*pow(toward,400.);
   light+=dirt*(sunLight*phase+around*.12);
@@ -131,13 +137,14 @@ void main(){
   float hold=1.-pow(.955,path)*(1.-f*.9)*(1.-.5*exp(-rim*60.));
   light+=vec3(.25,.42,.36)*around*.10*exp(-rim*60.);
   float alpha=clamp(hold+dirt*.5,0.,1.);
-  vec3 w=water(q,drops.x,px);
+  vec3 w=water(q,drops.x,px);w.z*=framed();
   if(w.z>.01){
     // A drop is a small strong lens: it shows the world upside down, dark at
     // the rim where the light is bent away from the eye.
     float l=min(1.,length(w.xy));
     vec3 bent=normalize(ray-(A*w.x+B*w.y)*(.55+.75*l));
-    vec3 seen=beyond(bent,1.5)*(1.-.75*smoothstep(.55,1.,l));
+    // The view outside is captured without most of the ground.
+    vec3 seen=max(beyond(bent,1.5),around*.3)*(1.-.6*smoothstep(.6,1.,l));
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
     light=mix(light,seen,w.z);alpha=mix(alpha,.94,w.z);

@@ -422,7 +422,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
       { vertexSource, fragmentSource },
       {
         attributes,
-        samplers: ['instrumentsLight', 'maneuverLight', ...(pipeline && additive ? ['outside'] : [])],
+        samplers: ['instrumentsLight', 'maneuverLight', ...(pipeline && additive ? ['outside', 'surfaceGuide'] : [])],
         uniforms: [
           'worldViewProjection',
           'stretch',
@@ -457,6 +457,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
   ])
   const pane = make('laminated glass', paneVertex, pipeline ? litPane() : paneFragment, ['position', 'normal', 'uv'], true)
   const surfaces = [shell, pane]
+  const harden = pipeline?.soften(pane)
   const disconnect = connectDeck(root, scene, surfaces)
   const up = Vector3.Up(),
     sky = new Vector3(),
@@ -538,6 +539,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     illuminate,
     dispose() {
       disconnect()
+      harden?.()
       overcast?.dispose()
       for (const m of surfaces) m.dispose()
     },

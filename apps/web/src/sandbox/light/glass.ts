@@ -21,7 +21,10 @@ export function glaze(mesh: AbstractMesh) {
   const found = facesOf(position, uv)
   faces = found.faces
   known.set(key, faces)
-  if (found.tags) (mesh as Mesh).setVerticesData('pane', found.tags, false, 3)
+  if (found.edges && found.rises) {
+    ;(mesh as Mesh).setVerticesData('pane', found.edges, false, 4)
+    ;(mesh as Mesh).setVerticesData('paneRise', found.rises, false, 3)
+  }
   return faces
 }
 
@@ -32,15 +35,29 @@ export function windowLights(meshes: readonly AbstractMesh[], size = 12) {
     if (mesh.material?.name !== glazed) continue
     const faces = glaze(mesh)
     if (!faces.length) continue
-    const copies = (mesh as Mesh).thinInstanceCount ? (mesh as Mesh).thinInstanceGetWorldMatrices() : [undefined]
+    const copies = (mesh as Mesh).thinInstanceCount
+      ? (mesh as Mesh).thinInstanceGetWorldMatrices()
+      : [undefined]
     for (const copy of copies) {
       const m = copy?.m
       const turn = (v: readonly number[], w: number) =>
-        m ? ([0, 1, 2].map((i) => v[0] * m[i] + v[1] * m[4 + i] + v[2] * m[8 + i] + w * m[12 + i]) as Face['up']) : ([...v] as Face['up'])
+        m
+          ? ([0, 1, 2].map(
+              (i) => v[0] * m[i] + v[1] * m[4 + i] + v[2] * m[8 + i] + w * m[12 + i],
+            ) as Face['up'])
+          : ([...v] as Face['up'])
       const offset = m ? instanceSeed(m[12], m[13], m[14]) : 0
       for (const face of faces)
         lights.push(
-          ...roomLights({ ...face, corner: turn(face.corner, 1), across: turn(face.across, 0), up: turn(face.up, 0) }, offset),
+          ...roomLights(
+            {
+              ...face,
+              corner: turn(face.corner, 1),
+              across: turn(face.across, 0),
+              up: turn(face.up, 0),
+            },
+            offset,
+          ),
         )
     }
   }
@@ -62,7 +79,7 @@ class Glazing extends MaterialPluginBase {
     defines.PANES = glaze(mesh).length > 0
   }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
-    if (mesh.isVerticesDataPresent('pane')) attributes.push('pane')
+    if (mesh.isVerticesDataPresent('pane')) attributes.push('pane', 'paneRise')
   }
   override getUniforms() {
     return {
@@ -86,13 +103,17 @@ class Glazing extends MaterialPluginBase {
       return {
         CUSTOM_VERTEX_DEFINITIONS: `
           #ifdef PANES
-          attribute vec3 pane;
-          flat varying vec3 paneFace;
+          attribute vec4 pane;
+          attribute vec3 paneRise;
+          flat varying vec3 paneFace,paneAcross,paneUp;
           #endif`,
         CUSTOM_VERTEX_MAIN_END: `
           #ifdef PANES
-          paneFace=pane;
+          paneFace=vec3(pane.w,length(pane.xyz),length(paneRise));
+          paneAcross=normalize(mat3(finalWorld)*pane.xyz);
+          paneUp=normalize(mat3(finalWorld)*paneRise);
           #ifdef THIN_INSTANCES
+          paneFace.yz=vec2(length(mat3(world0.xyz,world1.xyz,world2.xyz)*pane.xyz),length(mat3(world0.xyz,world1.xyz,world2.xyz)*paneRise));
           paneFace.x+=mod(mod(floor(world3.x+.5),211.)*13.+mod(floor(world3.y+world3.z+.5),199.)*29.,401.);
           #endif
           #endif`,
@@ -100,7 +121,7 @@ class Glazing extends MaterialPluginBase {
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
         #ifdef PANES
-        flat varying vec3 paneFace;
+        flat varying vec3 paneFace,paneAcross,paneUp;
         ${glassGLSL}
         #endif`,
     }

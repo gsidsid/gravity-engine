@@ -397,12 +397,12 @@ export type Face = {
   up: [number, number, number]
   seed: number
 }
-/** Find the walls of windows of a mesh, and tag their vertices with a seed
- * and the exact size. Sheets are always four vertices in a fixed order. */
+/** Find the walls of windows of a mesh, and tag their vertices with the two
+ * edges and a seed. Sheets are always four vertices in a fixed order. */
 export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
   const count = position.length / 3,
     faces: Face[] = []
-  let tags: Float32Array | undefined
+  let edges: Float32Array | undefined, rises: Float32Array | undefined
   for (let i = 0; i + 3 < count; i++) {
     const u = uv[i * 2],
       v = uv[i * 2 + 1]
@@ -411,8 +411,15 @@ export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
     if (!bays[id]) continue
     const wide = uv[i * 2 + 2] - u,
       high = uv[i * 2 + 5] - v
-    if (wide < 0.2 || high < 0.02 || Math.abs(uv[i * 2 + 6] - u) > 1e-3 || Math.abs(uv[i * 2 + 3] - v) > 1e-3) continue
-    const at = (k: number) => [0, 1, 2].map((j) => position[(i + k) * 3 + j]) as [number, number, number]
+    if (
+      wide < 0.2 ||
+      high < 0.02 ||
+      Math.abs(uv[i * 2 + 6] - u) > 1e-3 ||
+      Math.abs(uv[i * 2 + 3] - v) > 1e-3
+    )
+      continue
+    const at = (k: number) =>
+      [0, 1, 2].map((j) => position[(i + k) * 3 + j]) as [number, number, number]
     const top = at(0),
       right = at(1),
       low = at(3)
@@ -420,11 +427,15 @@ export function facesOf(position: ArrayLike<number>, uv: ArrayLike<number>) {
       up = top.map((x, j) => x - low[j]) as Face['up']
     const seed = ((faces.length * 37) % 251) + 1
     faces.push({ id, corner: low, across, up, seed })
-    tags ??= new Float32Array(count * 3)
-    for (let k = 0; k < 4; k++) tags.set([seed, Math.hypot(...across), Math.hypot(...up)], (i + k) * 3)
+    edges ??= new Float32Array(count * 4)
+    rises ??= new Float32Array(count * 3)
+    for (let k = 0; k < 4; k++) {
+      edges.set([...across, seed], (i + k) * 4)
+      rises.set(up, (i + k) * 3)
+    }
     i += 3
   }
-  return { faces, tags }
+  return { faces, edges, rises }
 }
 
 // The same numbers as paneHash, so that both sides agree on which rooms are lit.
@@ -465,7 +476,8 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
   // Seen from outside, up crossed with across points out of the wall.
   const normal = [0, 1, 2].map(
     (i) =>
-      (across[(i + 1) % 3] * up[(i + 2) % 3] - across[(i + 2) % 3] * up[(i + 1) % 3]) / Math.max(1e-6, width * height),
+      (across[(i + 1) % 3] * up[(i + 2) % 3] - across[(i + 2) % 3] * up[(i + 1) % 3]) /
+      Math.max(1e-6, width * height),
   ) as WindowLight['normal']
   const lights: WindowLight[] = []
   for (let y = 0; y < storeys; y++) {
@@ -497,7 +509,10 @@ export function roomLights(face: Face, offset = 0): WindowLight[] {
 export function gatherLights(lights: readonly WindowLight[], size: number) {
   const cells = new Map<string, WindowLight>()
   for (const l of lights) {
-    const key = [...l.at.map((x) => Math.floor(x / size)), ...l.normal.map((x) => Math.round(x * 4))].join()
+    const key = [
+      ...l.at.map((x) => Math.floor(x / size)),
+      ...l.normal.map((x) => Math.round(x * 4)),
+    ].join()
     const c = cells.get(key)
     if (!c) {
       cells.set(key, { at: [...l.at], normal: l.normal, area: l.area, color: [...l.color] })

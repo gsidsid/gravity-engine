@@ -15,12 +15,15 @@ const wall = (id) => {
 test('walls of windows are found among other sheets', () => {
   const a = wall(11),
     b = wall(12)
-  const { faces, tags } = facesOf([...b.position, ...a.position], [...b.uv, ...a.uv])
+  const { faces, edges, rises } = facesOf([...b.position, ...a.position], [...b.uv, ...a.uv])
   assert.equal(faces.length, 1)
   assert.deepEqual(faces[0].corner, [24, 0, 0])
-  assert.deepEqual([...tags.slice(0, 12)], Array(12).fill(0))
-  for (let i = 4; i < 8; i++) assert.deepEqual([...tags.slice(i * 3 + 1, i * 3 + 3)], [24, 18])
-  assert.equal(facesOf(b.position, b.uv).tags, undefined)
+  assert.deepEqual([...edges.slice(0, 16)], Array(16).fill(0))
+  for (let i = 4; i < 8; i++) {
+    assert.deepEqual([...edges.slice(i * 4, i * 4 + 3)], [-24, 0, 0])
+    assert.deepEqual([...rises.slice(i * 3, i * 3 + 3)], [0, 18, 0])
+  }
+  assert.equal(facesOf(b.position, b.uv).edges, undefined)
 })
 
 test('lit rooms become sources in front of their own wall', () => {

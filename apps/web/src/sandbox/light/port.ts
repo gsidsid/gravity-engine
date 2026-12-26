@@ -200,10 +200,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         // v runs down the face in the sheet; count up from the sill.
         vec2 g=clamp(vec2(c.x,1.-c.y),0.,.99999)*many,cell=floor(g),f=(g-cell)*span;
         vec3 view=-viewDirectionW;
-        // Instance rotation is applied to T and B through the derivatives of
-        // the world position.
-        vec3 WT,WB;lumenFrame(dFdx(vPositionW),dFdy(vPositionW),duv*vec2(4.,8.)/.96,duw*vec2(4.,8.)/.96,WT,WB);
-        WT=normalize(WT);WB=-normalize(WB);
+        vec3 WT=paneAcross,WB=paneUp;
         vec3 dir=normalize(vec3(dot(view,WT),dot(view,WB),max(.03,dot(view,-N))));
         vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
         float day=.5*smoothstep(-.12,.3,paneSun.y);
