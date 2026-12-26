@@ -51,7 +51,7 @@ varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -319,7 +319,10 @@ void main(){
   // Wind sorts loose sand until one grain looks much like the next.
   float dryness=sat(parched+.5*(fine.z-.5));
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
-  vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
+  // Dry country is tan only where water is short.
+  float watered=smoothstep(.3,.62,biome.x);
+  vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
+  vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
@@ -351,9 +354,13 @@ void main(){
   float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
   if(seen>0.){
     vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),mix(.35,.95,smoothstep(.36,.6,mid.z+.25*fleck.x)),lush),ragged*.8);
-    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen*lush);
-    ground=mix(ground,mix(turfLow,turfHigh,.25+.6*t.w)*(.62+.8*t.x),.85*seen*(1.-lush)*smoothstep(0.,.1,t.x));
-    ground=mix(ground,ground*vec3(1.12,1.04,.8),seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
+    // On even ground they are much alike, on broken ground each is its own.
+    float apart=mix(.4,1.,uneven);
+    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen*lush*apart);
+    float tuft_=seen*(1.-lush)*smoothstep(0.,.1,t.x);
+    ground*=1.+apart*tuft_*(.3*t.w+.5*t.x-.3);
+    ground=mix(ground,mix(turfDark,turfPale,.25+.45*t.w)*(.62+.8*t.x),.8*tuft_*(1.-sat(living)));
+    ground=mix(ground,ground*vec3(1.12,1.04,.8),apart*seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
     grad.xz-=t.yz*.22*seen;
   }
   seen=(1.-smoothstep(.12,.4,footing/7.3))*rich*smoothstep(50.,150.,range);
@@ -390,8 +397,8 @@ void main(){
     // Coarse pale grains gather on the crests.
     ground*=1.+s*.3*(t.x-.5);
   }
-#ifdef MARSH
-  float strand=1.-smoothstep(119.9,121.8,p.y+1.1*(fine.z-.5)+.7*(mid.z-.5));
+#ifdef SHORE
+  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
@@ -457,7 +464,7 @@ void main(){
   hollow*=1.-.5*joint;
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=p.xz/extent+.5;
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
   float shade=0.;
   if(inside>0.){
@@ -472,7 +479,7 @@ void main(){
   ground*=1.-.247*wet;
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
-#ifdef MARSH
+#ifdef SHORE
   slick=max(slick,strand);
 #endif
   slick=max(slick,.6*soilLight.z);

@@ -1,5 +1,5 @@
 import {planAirTraffic} from '../simulation/aviation.ts'
-import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {roadsOf} from '../simulation/roadPlan.ts'
 
@@ -23,8 +23,8 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
  let region:Region|undefined,missing=bands
- const heights=new Float32Array(land?seating.rows**2:0)
- let unseated=heights.length,closed=false,bare=tops.length,covered=false
+ let heights=new Float32Array(land?seating.rows**2:0)
+ let unseated=heights.length,moved=false,closed=false,bare=tops.length,covered=false
 
  function hand(){
    hands.forEach((h,i)=>{
@@ -65,7 +65,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    }
    if(data.site)region.site=data.site
    if(--missing)return
-   if(region.site)region.flights=planAirTraffic(region.site,region,world.seed)
+   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,world.seed)
    receive({kind:'terrain',part:0,data:region})
  }
  function settle(reply:SurveyResult){
@@ -76,7 +76,7 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      unseated-=reply.heights.length
      if(unseated)return
      receive({kind:'seat',from:0,heights})
-     retire()
+     if(!moved)retire()
    }else if(reply.kind==='tile'&&early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
    else receive(reply)
  }
@@ -103,12 +103,22 @@ export function crew(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    worker.onerror=e=>{if(!closed)fail(e.message||'Terrain worker unavailable')}
    if(roads)worker.postMessage({world,kind:'roads',plan:roads} satisfies SurveyRequest)
  }
- for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands})
- if(land)for(let from=0;from<seating.rows;from+=swath)
-   queue.push({world,kind:'seat',from,to:Math.min(seating.rows,from+swath)})
+ function survey(at?:Spot){
+   for(let part=0;part<bands;part++)queue.push({world,kind:'terrain',part,parts:bands,at})
+   if(land)for(let from=0;from<seating.rows;from+=swath)
+     queue.push({world,kind:'seat',from,end:Math.min(seating.rows,from+swath),at})
+ }
+ survey()
  if(land)prepare()
  hand()
  return {
+  /** Another survey, around a new place. Only once the one before is whole. */
+  move(at:Spot){
+    if(closed||missing||unseated)throw Error('A survey is still under way')
+    moved=true;region=undefined;missing=bands
+    heights=new Float32Array(seating.rows**2);unseated=heights.length
+    survey(at);hand()
+  },
   ask(q:SurveyRequest){
     if(closed)return
     if(q.kind==='tile'){
