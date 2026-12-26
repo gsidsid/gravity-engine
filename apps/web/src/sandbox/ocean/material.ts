@@ -268,7 +268,10 @@ void main(){
   float h=clamp(dot(p,contactPoint)/len,0.,1.);
   float wakeWidth=3.1+2.37*age+breakup*6.4;
   float churn=wet*exp(-length(p-h*contactPoint)/wakeWidth);
-  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+1.25*gale*gale*smoothstep(.3,.85,breakup)+churn*.66+.42*(breakup-.5));
+  // Torn foam gathers in uneven rafts between longer waves, never evenly.
+  float raft=saturate(.52+1.5*middle.a+1.1*reach.b+.9*broad.b);
+  float torn=1.25*gale*gale*smoothstep(.62-.42*raft,1.08-.3*raft,breakup);
+  float lace=smoothstep(.05,.84,splash*(.715+.51*breakup+middle.b*.67)+turbulence+torn+churn*.66+.42*(breakup-.5));
   // Spent wavelets wash up in patches on shallow shelves. Use measured
   // depth, shoal refraction, and a phase in shore coordinates so that
   // moving the camera doesn't drag a painted line along the water.

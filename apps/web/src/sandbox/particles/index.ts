@@ -5,7 +5,7 @@ import type { Lamp } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import { airflowOf, type Jet, type Triple } from './airflow'
 import { createGrit } from './grit'
-import { lay, type Ground } from './ground'
+import type { Ground } from './ground'
 import { expand, mainEngine } from './nozzle'
 import { createPuffs } from './puffs'
 
@@ -26,6 +26,8 @@ export type Surroundings = {
   gust_m_s?: number
   density_kg_m3: number
   pressure_pa: number
+  /** Pull of the body below, 9.81 when left out. */
+  gravity_m_s2?: number
   temperature_k: number
   /** Velocity over the ground, scene axes. */
   velocity_m_s: Triple
@@ -42,9 +44,22 @@ export type Surroundings = {
 }
 
 const exits = { x: -12, radius: 1.57 }
+/** Where a failing hull burns through, in body axes. */
+const wounds: readonly Triple[] = [[-8.5, 1.1, -2.4], [2.5, 1.2, 1.2], [-3.5, -0.4, 3.4]]
 const wrap = (a: number) => a * 2 * Math.PI
 
+type Effects = ReturnType<typeof build>
+const active = new WeakMap<Scene, Effects>()
+/** The effects of a scene, for damage and other sources of sparks and smoke.
+ * Undefined in the old look, which has none. */
+export const effectsOf = (scene: Scene): Effects | undefined => active.get(scene)
 export function createEffects(scene: Scene, ship: TransformNode) {
+  const effects = build(scene, ship)
+  active.set(scene, effects)
+  return effects
+}
+
+function build(scene: Scene, ship: TransformNode) {
   const air = airflowOf(scene), pipeline = pipelineOf(scene)
   const puffs = createPuffs(scene), grit = createGrit(scene)
   let seed = 20431, last = NaN, clock = 0, dt = 0
@@ -138,15 +153,48 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     const flicker = 1 + 0.05 * Math.sin(clock * 61) + 0.04 * Math.sin(clock * 97 + 1)
     const k = (0.25 + 0.75 * s.throttle) * flicker
     const thick = 1 - g.free
-    flame.from.copyFrom(exit).addInPlace(along.scale(0.5))
+    flame.from.copyFrom(exit).addInPlace(along.scale(1.8))
     const hit = air.jets[9] > 0 ? air.jets[9] : 1e6
     along.scaleToRef(Math.min(4 + 12 * s.throttle, Math.max(0.8, hit - 0.4)), flame.to).addInPlace(exit)
-    flame.color[0] = k * (26 + 150 * thick)
-    flame.color[1] = k * (36 + 92 * thick)
-    flame.color[2] = k * (78 + 150 * thick)
+    flame.color[0] = k * (8 + 168 * thick)
+    flame.color[1] = k * (11 + 117 * thick)
+    flame.color[2] = k * (17 + 211 * thick)
     pipeline?.lamps.add(flame)
     Vector3.LerpToRef(flame.from, flame.to, 0.6, glow.at)
     glow.light.set(flame.color[0], flame.color[1], flame.color[2])
+  }
+
+  /** Without air, exhaust drives dust out along the ground as a thin, fast
+   * sheet, one to three degrees up. It never billows and stops with the burn. */
+  function sheet(s: Surroundings, below: Ground) {
+    const swept = air.presses(air.burning[0], 4)
+    if (!swept || below.wet || !(below.dust > 0)) return
+    const [ox, , oz] = s.origin_m, [cx, , cz] = swept.center
+    const reach = Math.min(swept.radius_m, 45), force = Math.min(1, Math.log10(swept.most_pa / 4) / 2.5)
+    const throwOut = () => {
+      const r = reach * Math.sqrt(0.01 + 0.3 * rand()), a = wrap(rand()), up = between(0.017, 0.055)
+      const x = ox + cx + Math.cos(a) * r, z = oz + cz + Math.sin(a) * r
+      return { x, z, y: s.heightAt(x, z), c: Math.cos(a), n: Math.sin(a), up }
+    }
+    for (let n = due('wash', 170 * force); n > 0; n--) {
+      const { x, y, z, c, n: q, up } = throwOut()
+      if (!Number.isFinite(y)) continue
+      const v = between(24, 115) * (0.5 + 0.5 * force), size = between(2.6, 5.5)
+      puffs.add({
+        x, y: y + 0.25, z, vx: c * v, vy: v * up, vz: q * v,
+        age: 0, life: between(0.8, 1.8), size, spread: between(1.5, 3.5),
+        matter: between(1, 1.9) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
+      })
+    }
+    for (let n = due('grains', 420 * force); n > 0; n--) {
+      const { x, y, z, c, n: q, up } = throwOut(), v = between(25, 170)
+      if (!Number.isFinite(y)) continue
+      grit.add({
+        x, y: y + 0.05, z, vx: c * v, vy: v * up * between(0.6, 2.2), vz: q * v,
+        age: 0, life: between(0.8, 2.6), size: below.grain_m * between(0.4, 1.5) ** 2,
+        drag: 0, tone: shaded(below.tone, 0.85), hot_k: 0, floor: y, bounce: 0.2,
+      })
+    }
   }
 
   function blown(s: Surroundings) {
@@ -154,27 +202,31 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     if (!jet || jet.ground_m < -1e5) return
     const [ox, oy, oz] = s.origin_m
     const below = s.groundAt(ox + jet.at[0], oz + jet.at[2])
+    if (air.thin) return sheet(s, below)
     const wash = air.scours(jet, below.lifts_m_s)
     if (wash && below.dust > 0) {
       const [cx, , cz] = wash.center
-      const reach = Math.min(wash.radius_m, 85)
+      const reach = Math.min(wash.radius_m, 62)
       // Fastest wind on the ground against the wind that lifts this bed.
       const vigour = Math.min(1, ((3.76 * air.jets[3]) / air.jets[9] / below.lifts_m_s - 1) / 4)
-      for (let n = due('wash', 5 + 70 * vigour); n > 0; n--) {
+      // A moving jet meets fresh ground all the time, so it throws up more, and
+      // leaves it behind sooner.
+      const moving = Math.min(1, Math.hypot(s.velocity_m_s[0], s.velocity_m_s[2]) / 50)
+      for (let n = due('wash', (5 + 85 * vigour) * (1 + 0.8 * moving)); n > 0; n--) {
         // Most is torn loose where the wash is fastest, a little further out.
-        const r = reach * (0.12 + 0.78 * rand() ** 1.5), a = wrap(rand())
+        const r = reach * (0.08 + 0.72 * rand() ** 1.3), a = wrap(rand())
         const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
         const g = s.groundAt(ox + x, oz + z)
         if (rand() > g.dust) continue
         const y = s.heightAt(ox + x, oz + z)
         if (!Number.isFinite(y)) continue
         const [u, , w] = air.at([x, y - oy + 0.5, z])
-        const size = between(1.3, 2.8) * (0.7 + 0.5 * vigour)
+        const size = (2 + 4.6 * rand() ** 1.6) * (0.7 + 0.5 * vigour)
         puffs.add({
           x: ox + x, y: y + size * 0.3, z: oz + z,
           vx: u * 0.55, vy: between(0.2, 1.8), vz: w * 0.55,
-          age: 0, life: between(5, 9.5) * g.hangs, size, spread: between(0.5, 1.15),
-          matter: between(26, 62) * (0.45 + 0.75 * vigour) * g.thick,
+          age: 0, life: between(5, 9.5) * g.hangs * (1 - 0.45 * moving), size, spread: between(0.8, 1.7),
+          matter: between(0.75, 1.5) * size * size * (0.45 + 0.75 * vigour) * g.thick * (1 + moving),
           tone: shaded(g.tone), lift: between(0, 1.6), seed: rand(), floor: y,
         })
       }
@@ -195,14 +247,14 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     // The exhaust is water vapour. Near cold ground it turns to white steam.
     const h = air.jets[9]
     const cold = Math.min(1, Math.max(0, (291 - s.temperature_k) / 26)) + (below.wet ? 0.5 : 0)
-    if (h < 55) {
+    if (h < 55 && !air.thin) {
       for (let n = due('steam', 15 * Math.min(1.2, cold) * s.throttle * (1 - h / 60)); n > 0; n--) {
         const a = wrap(rand()), r = between(5, 11) + h * 0.35
         const x = jet.at[0] + jet.along[0] * h + Math.cos(a) * r, z = jet.at[2] + jet.along[2] * h + Math.sin(a) * r
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(1.4, 2.6), spread: between(0.9, 1.6), matter: between(11, 26),
+          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13),
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }
@@ -216,20 +268,20 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     const [ox, oy, oz] = s.origin_m
     const here = s.heightAt(ox, oz), clear = oy - here
     if (!(clear < 60)) return
-    const force = Math.min(1.6, (speed / 130) ** 2 * Math.exp(-Math.max(0, clear - 5) / 13))
+    const force = Math.min(1.6, (speed / 95) ** 2 * Math.exp(-Math.max(0, clear - 5) / 13))
     if (force < 0.03) return
     const step = speed * dt
-    for (let n = due('wake', 85 * Math.min(1, force * 1.3)); n > 0; n--) {
+    for (let n = due('wake', Math.min(170, speed * 1.6)); n > 0; n--) {
       // The two vortices behind the wing tips strike the surface beside the track.
       const back = 9 + clear * 0.8 + rand() * step, side = (rand() < 0.5 ? -1 : 1) * (between(2, 7) + clear * 0.25)
       const x = (-vx * back - vz * side) / speed, z = (-vz * back + vx * side) / speed
       const g = s.groundAt(ox + x, oz + z), y = s.heightAt(ox + x, oz + z)
       if (!Number.isFinite(y) || rand() > g.dust) continue
-      const out = (between(2, 8) * Math.sign(side) * force) / speed, size = between(1.1, 2.4)
+      const out = (between(2, 8) * Math.sign(side) * force) / speed, size = between(1.5, 3.2) * (1 + Math.min(1.4, speed / 130))
       puffs.add({
         x: ox + x, y: y + 0.4, z: oz + z,
-        vx: vx * 0.12 - vz * out, vy: between(2, 8.5) * Math.sqrt(force), vz: vz * 0.12 + vx * out,
-        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(12, 34) * force * g.thick,
+        vx: vx * between(0.18, 0.42) - vz * out, vy: between(2, 8.5) * Math.sqrt(force), vz: vz * between(0.18, 0.42) + vx * out,
+        age: 0, life: between(3, 6.5) * g.hangs, size, spread: between(0.7, 1.5), matter: between(2.6, 5) * size * size * Math.sqrt(force) * g.thick,
         tone: shaded(g.tone), lift: between(1, 3), seed: rand(), floor: y,
       })
       for (let i = 0; i < 3; i++)
@@ -245,22 +297,29 @@ export function createEffects(scene: Scene, ship: TransformNode) {
   /** Burning pieces and smoke that leave a hull in a hot, fast stream. */
   function shed(s: Surroundings) {
     const [ox, oy, oz] = s.origin_m, v = s.velocity_m_s
-    const place = () => Vector3.TransformCoordinates(new Vector3(between(-11, 11), between(-1.6, 1.6), between(-5, 5)), ship.getWorldMatrix())
-    for (let n = due('chips', 110); n > 0; n--) {
-      const p = place()
-      grit.add({
-        x: ox + p.x, y: oy + p.y, z: oz + p.z,
-        vx: v[0] + between(-14, 14), vy: v[1] + between(-14, 14), vz: v[2] + between(-14, 14),
-        age: 0, life: between(0.5, 2.4), size: 0.02 + 0.11 * rand() ** 4,
-        drag: between(0.12, 1.4), tone: [0.06, 0.055, 0.05], hot_k: between(1500, 2700), floor: -1e9, bounce: 0,
-      })
+    // The hull burns through in a few places, and the trails start there. What
+    // left during this step is strung out along the way flown in it.
+    const place = (loose: number) => {
+      const w = wounds[Math.floor(rand() * wounds.length)], late = rand() * dt
+      const p = Vector3.TransformCoordinates(
+        new Vector3(w[0] + between(-1, 1) * loose, w[1] + between(-0.2, 0.2) * loose, w[2] + between(-0.4, 0.4) * loose),
+        ship.getWorldMatrix(),
+      )
+      return { x: ox + p.x - v[0] * late, y: oy + p.y - v[1] * late, z: oz + p.z - v[2] * late }
     }
+    for (let n = due('chips', 280); n > 0; n--)
+      grit.add({
+        ...place(1.4),
+        vx: v[0] + between(-7, 7), vy: v[1] + between(-7, 7), vz: v[2] + between(-7, 7),
+        age: 0, life: between(0.3, 1.8), size: 0.008 + 0.05 * rand() ** 5,
+        drag: between(0.5, 3.5), tone: [0.06, 0.055, 0.05], hot_k: between(1500, 2600), floor: -1e9, bounce: 0,
+      })
     if (s.density_kg_m3 < 1e-3) return
-    for (let n = due('smoke', 26); n > 0; n--) {
-      const p = place(), size = between(0.9, 2)
+    for (let n = due('smoke', 85); n > 0; n--) {
+      const size = between(0.55, 1.15)
       puffs.add({
-        x: ox + p.x, y: oy + p.y, z: oz + p.z, vx: v[0], vy: v[1], vz: v[2],
-        age: 0, life: between(3, 6), size, spread: between(1, 2), matter: between(9, 20),
+        ...place(0.6), vx: v[0] * 0.8, vy: v[1] * 0.8, vz: v[2] * 0.8,
+        age: 0, life: between(2.4, 4.4), size, spread: between(1.1, 2), matter: between(4, 8),
         tone: shaded([0.09, 0.085, 0.08]), lift: 1.5, seed: rand(), floor: -1e9,
       })
     }
@@ -281,8 +340,8 @@ export function createEffects(scene: Scene, ship: TransformNode) {
         if (!s.ended) dragged(s)
       }
       if (s.failed && !s.ended) shed(s)
-      puffs.step(dt, air)
-      grit.step(dt, air)
+      puffs.step(dt, air, s.gravity_m_s2)
+      grit.step(dt, air, s.gravity_m_s2)
     }
     if (!shown) {
       puffs.hide()
@@ -320,10 +379,11 @@ export function createEffects(scene: Scene, ship: TransformNode) {
     /** What is in the air now. Read only. */
     loose: { puffs: puffs.live, grains: grit.live },
     dispose() {
+      active.delete(scene)
       pipeline?.lamps.delete(flame)
       puffs.dispose()
       grit.dispose()
     },
   }
 }
-export { lay }
+export { lay } from './ground'
