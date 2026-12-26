@@ -331,7 +331,8 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;',
         `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
-  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`,
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;
+  if(form.w>0.)grow=shown=1.;`,
       ],
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
@@ -362,7 +363,11 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ['q.y-=.022;', 'float over=q.y*origin.w;q.y-=.022*smoothstep(18.,38.,d);'],
       [
         'p+=q*origin.w;',
-        `if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
+        // A broken tree tips over its foot, `form.yz` east and south by `form.w`.
+        `if(form.w>0.){float c_=cos(form.w),s_=sin(form.w),a_=dot(q.xz,form.yz),y_=q.y;
+    q.y=y_*c_-a_*s_;q.xz+=form.yz*(a_*c_+y_*s_-a_);
+    a_=dot(barkAxis.xz,form.yz);y_=barkAxis.y;barkAxis.y=y_*c_-a_*s_;barkAxis.xz+=form.yz*(a_*c_+y_*s_-a_);}
+  if(grow>.001){vec2 at_=p.xz+q.xz*origin.w;float rise=landPoint(vec3(at_.x,p.y,at_.y)).y-p.y,far_=1.2*length(q.xz)*origin.w+.05;
     p.y+=clamp(rise,-far_,far_)*(1.-smoothstep(0.,kindTree(species,origin.w)?1.3:max(1.6,2.*origin.w),max(0.,over)));}
   p+=q*origin.w;`,
       ],

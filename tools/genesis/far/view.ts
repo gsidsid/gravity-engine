@@ -208,7 +208,7 @@ const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
 const fine = query.has('fine')
-const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, fine ? 6144 : 1200, fine, world, hire)
+const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire)
 nearMesh.material = nearMaterial
 
 const floor = ground()

@@ -69,8 +69,6 @@ test('no ground stands through the platform of a parcel and none sinks away from
   assert.ok(off.value < 0.001)
 })
 
-/** Known fault: the ground dips 0.73 m under the deck of this one junction. */
-const fault = { theme: 'ice', seed: 1234, x: 6324, z: -3604 }
 /** Plan against contact and the steepest 14 m, over the places that `keep` picks. */
 function survey(keep) {
   const height = worst(),
@@ -80,10 +78,7 @@ function survey(keep) {
     for (const [i, p] of road.entries()) {
       if (p.water || p.obstruction || !keep(p)) continue
       const at = [name(world), Math.round(p.x), Math.round(p.z)]
-      const off = Math.abs(p.planned - p.height)
-      if (world.theme === fault.theme && world.seed === fault.seed && Math.hypot(p.x - fault.x, p.z - fault.z) < 30)
-        assert.ok(off < 0.75, `${at} ${off}`)
-      else height.add(off, at)
+      height.add(Math.abs(p.planned - p.height), at)
       const last = road[i - 1]
       if (last?.k !== p.k || last.water || last.obstruction || p.run < 7) continue
       const climb = Math.abs(p.height - last.height) / p.run
