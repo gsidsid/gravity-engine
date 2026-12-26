@@ -13,6 +13,7 @@ import { add, mul } from './fabrication'
 import { secondaryFace } from './face'
 import { contour } from './tooling'
 import { paintInstruments } from './instruments'
+import { daylight } from './lumen'
 import { glass, type PilotControls } from './regions'
 
 // One physical glass mesh for both computers. Precompensate for perspective
@@ -107,7 +108,7 @@ export function createShipComputers(
     {
       attributes: ['position', 'normal', 'uv'],
       samplers: ['dataGlass'],
-      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'sky', 'reveal', 'panel'],
+      uniforms: ['worldViewProjection', 'eyeTransform', 'stretch', 'light', 'sky', 'reveal', 'panel', 'daylight'],
     },
   )
   material.backFaceCulling = false
@@ -182,6 +183,7 @@ export function createShipComputers(
     material.setFloat('stretch', root.scaling.x)
     material.setFloat('reveal', c.seat)
     material.setFloat('panel', c.panel)
+    material.setFloat('daylight', daylight(scene))
   }
 
   return {

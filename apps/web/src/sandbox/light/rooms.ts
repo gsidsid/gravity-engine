@@ -175,8 +175,10 @@ vec3 paneRoom(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay,vec4 
   if(h.shine>1.4)glow=h.paint*warm*(h.shine>1.9?12.:3.);
   else if(h.shine>.85&&h.shine<.95&&h.n.z<-.5){
     // The lit side of a computer screen.
-    vec2 c=floor(q.xy*vec2(22.,34.));
-    glow=mix(vec3(.2,.32,.48),vec3(.7,.75,.8),step(.6,paneHash(c+id)))*(.35+.5*paneHash(floor(q.xy*2.)+id))*1.5;
+    // Lines of text on panels, some bright and some dark.
+    float row=floor(q.y*52.),panel=paneHash(vec2(floor(q.x*4.6),floor(q.y*5.3))+id);
+    float ink=step(fract(q.x*4.6),.25+.6*paneHash(vec2(row,panel*50.)))*step(.45,fract(q.y*52.));
+    glow=panel>.45?vec3(.62,.68,.74)*(1.-.45*ink):vec3(.03,.05,.08)+ink*vec3(.25,.42,.5);
   }
   // Lamps above: tops are bright, sides less, undersides only see the floor.
   float down=h.n.y>.5?1.:h.n.y<-.5?.36:.6;
@@ -365,7 +367,7 @@ Pane paneAt(vec2 f,vec2 span,vec2 cell,float bays,float seed,vec3 d,vec4 sunward
   // Dirt gathers in the corners and below, and rain draws it down in streaks.
   float streak=paneNoise(vec2(s.x*26.+cell.x*9.,s.y*.9+seed))*paneNoise(vec2(s.x*7.,s.y*3.+cell.y));
   float dirt=.03+.3*streak*streak+.3*exp(-inGlass*16.)*(.5+paneNoise(s*9.+tag))+.14*smoothstep(.5,0.,s.y-a.y)*paneNoise(vec2(s.x*40.,s.y*5.));
-  dirt=mix(dirt*(.5+.9*s2),.12,small)*(1.-.75*wet);
+  dirt=mix(dirt*(.3+.6*s2),.09,small)*(1.-.75*wet);
   o.metal=1.-dirt;
   o.albedo=mix(coat*mix(vec3(1.),tint,.4),vec3(.24,.225,.2),dirt);
   o.rough=mix(.028+.12*dirt*dirt,.09,small);
