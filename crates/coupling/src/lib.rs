@@ -129,6 +129,12 @@ impl Physical {
         }
         Ok(inside)
     }
+    /// No part of this ship is farther from its center of mass. A restored world knows
+    /// it after its first tick.
+    pub fn radius_m(&self, id: u64) -> Option<f64> {
+        let design = self.compiled.get(&self.rigs.get(&id)?.hardware)?;
+        Some(design.bound_m)
+    }
     fn compile(&mut self) -> Result<(), String> {
         if !self.compiled.is_empty() {
             return Ok(());

@@ -2,6 +2,7 @@
 //! database packages compile without Rapier or this application root.
 use crate::*;
 use gravity_coupling::{Physical, fixture, traffic::Survey};
+use gravity_foresight::{facing, turning};
 use gravity_spatial::canonical;
 use serde_json::{Value, json};
 
@@ -103,6 +104,19 @@ fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections 
             core_k: r.cells.iter().map(|t| t.core_k).collect(),
         };
         view.insert("systems".into(), payload(ENGINEERING, &reading));
+    }
+    for (id, handle) in world.fleet.scopes.get(&actor).into_iter().flatten() {
+        if let Some(seen) = view.get_mut(&format!("contact.{}", handle.0)) {
+            let r = &world.rigs[&id.0];
+            let turned = api::Measurement {
+                orientation_e6: facing(&r.orientation),
+                spin_e5: turning(r.spin),
+                radius_m: world.radius_m(id.0).unwrap_or_default() as f32,
+                ..Default::default()
+            };
+            // Encoded messages of one type add up, and these fields come last.
+            turned.encode(&mut seen.data).expect("a vector grows");
+        }
     }
     view
 }

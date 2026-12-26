@@ -54,6 +54,13 @@ message Measurement {
   int64 valid_until_us = 6;
   string frame = 7;
   double uncertainty_m = 8;
+  // How the ship is turned, from the frame of its design: x, y, z and w in millionths.
+  // Divide by the length of all four. Empty if this world does not know it.
+  repeated sint32 orientation_e6 = 9;
+  // Turns about the axes of `frame`, in 1/100000 rad/s. Empty if it does not turn.
+  repeated sint32 spin_e5 = 10;
+  // No part of the ship is farther than this from its position.
+  float radius_m = 11;
 }
 message ServiceLink {
   uint64 subject = 1;

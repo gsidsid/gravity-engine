@@ -37,6 +37,8 @@ const NEAREST_M: f64 = 2.;
 const OWN_M: f64 = 1e-3;
 const OWN_M_S: f64 = 1e-2;
 const TURN: f64 = 1e-3;
+/// The smallest ship, for one that does not say its radius.
+const SMALLEST_M: f64 = 1.;
 const HEAT_K: f64 = 0.5;
 const WORK_MJ: f64 = 1e6;
 /// A signal may be this share stronger or weaker.
@@ -110,6 +112,10 @@ impl Orbit {
         m.velocity_m_s = Some(vector(v.into()));
         m.valid_until_us = now.checked_add(m.valid_until_us.checked_sub(m.observed_us)?)?;
         m.observed_us = now;
+        // Only what is there: a ship may have no known orientation.
+        if let (Some(q), Some(spin)) = (faced(&m.orientation_e6), turned(&m.spin_e5)) {
+            m.orientation_e6 = facing(&(Rotation::from_scaled_axis(spin * time_s) * q));
+        }
         Some(m)
     }
     fn hull(k: &Kept, now: i64) -> Option<Engineering> {
@@ -121,6 +127,30 @@ impl Orbit {
             e.orientation_xyzw = canonical(&q).into();
         }
         Some(e)
+    }
+}
+/// An orientation in millionths. Its last part that is not 0 is positive.
+pub fn facing(q: &Rotation) -> Vec<i32> {
+    canonical(q).map(|n| (n * 1e6).round() as i32).into()
+}
+/// A rate of turn in 1/100000 rad/s, and nothing for none.
+pub fn turning(spin: Vector) -> Vec<i32> {
+    let list: [i32; 3] = spin.map(|n| (n * 1e5).round() as i32).into();
+    if list == [0; 3] { vec![] } else { list.into() }
+}
+fn faced(list: &[i32]) -> Option<Rotation> {
+    let [x, y, z, w] = *list else {
+        return None;
+    };
+    let q = Quaternion::<f64>::new(w.into(), x.into(), y.into(), z.into());
+    let whole = (q.norm() - 1e6).abs() < 1e3;
+    whole.then(|| Rotation::new_normalize(q))
+}
+fn turned(list: &[i32]) -> Option<Vector> {
+    match *list {
+        [] => Some(Vector::zeros()),
+        [x, y, z] => Some(Vector::new(x.into(), y.into(), z.into()) / 1e5),
+        _ => None,
     }
 }
 fn attitude(e: &Engineering) -> Option<Rotation> {
@@ -204,13 +234,25 @@ fn contact_error(shown: Option<&Payload>, new: &Payload, view: &Sections) -> Opt
     // An error that would show within a tenth of a second counts now.
     let faster = (read(&a.velocity_m_s)? - read(&b.velocity_m_s)?).norm() * 0.1 / allowed;
     let louder = (a.flux_w_m2 - b.flux_w_m2).abs() / (SIGNAL * b.flux_w_m2.abs()).max(1e-300);
+    // Its outline may move by as much as its center.
+    let size = f64::from(b.radius_m).max(SMALLEST_M);
+    let turn = match (faced(&a.orientation_e6), faced(&b.orientation_e6)) {
+        (Some(p), Some(q)) => {
+            let spin = turned(&a.spin_e5)? - turned(&b.spin_e5)?;
+            p.angle_to(&q).max(spin.norm() * 0.1) * size / allowed
+        }
+        (None, None) => 0.,
+        _ => return None,
+    };
     let rest = |mut m: Measurement| {
+        m.orientation_e6.clear();
+        m.spin_e5.clear();
         m.position_m = None;
         m.velocity_m_s = None;
         m.flux_w_m2 = 0.;
         m
     };
-    (rest(a) == rest(b)).then(|| moved.max(faster).max(louder))
+    (rest(a) == rest(b)).then(|| moved.max(faster).max(louder).max(turn))
 }
 fn hull_error(shown: Option<&Payload>, new: &Payload) -> Option<f64> {
     let (a, b): (Engineering, Engineering) =
