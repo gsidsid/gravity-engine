@@ -1,6 +1,21 @@
 /** Long work that pauses at every `yield`, so that a view can draw between two
  * pieces of it. The result is the same however the pieces are spread. */
-export type Slices<T> = Generator<void, T, void>
+export type Slices<T> = Generator<void | typeof wait, T, void>
+/** Yielded instead of nothing by work that has to wait for another thread.
+ * The next piece is then tried after the next frame. */
+export const wait = 'wait'
+let waits = false
+/** Whether the work that runs now is done in pieces and so may wait. */
+export const patient = () => waits
+function next<T>(work: Slices<T>, may: boolean) {
+  const before = waits
+  waits = may
+  try {
+    return work.next()
+  } finally {
+    waits = before
+  }
+}
 
 /** What a builder leaves behind. */
 export type Built<F extends (...input: never[]) => Slices<unknown>> =
@@ -9,7 +24,7 @@ export type Built<F extends (...input: never[]) => Slices<unknown>> =
 /** Do all of it at once. */
 export function finish<T>(work: Slices<T>): T {
   for (;;) {
-    const piece = work.next()
+    const piece = next(work, false)
     if (piece.done) return piece.value
   }
 }
@@ -17,7 +32,10 @@ export function finish<T>(work: Slices<T>): T {
 /** Do pieces until `spare` milliseconds have passed. True once all is done. */
 export function advance(work: Slices<unknown>, spare: number): boolean {
   const end = performance.now() + spare
-  do if (work.next().done) return true
-  while (performance.now() < end)
+  do {
+    const piece = next(work, true)
+    if (piece.done) return true
+    if (piece.value === wait) return false
+  } while (performance.now() < end)
   return false
 }

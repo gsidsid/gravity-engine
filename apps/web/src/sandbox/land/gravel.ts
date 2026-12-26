@@ -115,7 +115,7 @@ vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float s
   mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
   vec2 q=turn*at*k+.37*step,x=turn*dx*k,y=turn*dy*k;
   vec4 s=textureGrad(gravel,q,x,y);
-  float blur=clamp(log2(max(length(x),length(y))*${bedTexels.toFixed(1)})*.45,0.,1.);
+  float blur=clamp(log2(sqrt(length(x)*length(y))*${bedTexels.toFixed(1)})*.45,0.,1.);
   float least=1.-share;
   float shown=smoothstep(least-.12,least+.02,s.b);
   shade=smoothstep(least-.12,least+.02,textureGrad(gravel,q+turn*toSun*k*exp2(step),x,y).b)*(1.-shown);
@@ -127,11 +127,20 @@ vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float s
 /** share: how much of the ground is under gravel. sun: where its light comes from. */
 Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
   float o=max(0.,log2(max(smallest*range,.12)/.12)),i=floor(o),f=o-i;
-  float thick=min(share*1.4,.96);
+  float thick=min(share*1.9,.97);
   vec2 way=sun.xz/max(sun.y,.25)*.008;
   float near=0.,wide=0.;
   vec4 a=bedAt(at,dx,dy,i,thick*(1.-f),way*exp2(i),near),b=vec4(0.);
   if(f>.02)b=bedAt(at,dx,dy,i+1.,thick*f,way*exp2(i+1.),wide);
+  // Close to the camera grit of a few millimetres fills the gaps.
+  float close=1.-smoothstep(9.,22.,range);
+  if(close>0.){
+    float low=0.;
+    vec4 c=bedAt(at,dx,dy,-2.,min(.9,.12+1.25*share)*close,way*.25,low);
+    c.xy*=.7;
+    near=max(near,.6*low);
+    if(max(a.w,b.w)<.5&&c.w>b.w)b=c;
+  }
   Gravel g;
   g.cover=max(a.w,b.w);
   vec3 top=mix(a.xyz,b.xyz,step(a.w,b.w));

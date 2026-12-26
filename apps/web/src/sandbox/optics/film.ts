@@ -100,6 +100,7 @@ uniform highp sampler2D memory;
 uniform mat4 cameraWorld,previousWorld,previousShip,shipLocal;
 uniform vec4 projection,resolve;
 uniform vec2 liftMotion;
+uniform float stillFrames;
 
 void main(){
   vec2 uv=vUV+resolve.xy;
@@ -118,15 +119,38 @@ void main(){
   vec2 dist=(uv-center)/pitch;
   float precisionWeight=exp(-6.6*dot(dist,dist));
   vec3 present=mix(filtered,src.rgb,.87*precisionWeight);
-  vec3 scatter=glow(uv);
+  vec3 scatter=max(glow(uv),vec3(0.));
   vec3 now=sqrt(max(present*present+scatter,vec3(0.)));
+  gl_FragColor=vec4(now,src.a);
+  // Never read uninitialised history on resize, seek or camera cut.
+  // Zero times a non-finite texel still poisons its neighbours.
+  if(resolve.z<.5)return;
 
   float z=exp2(16.*src.a)-1.;
+  if(stillFrames>0. && z>=2.1){
+    // A silhouette can alternate between sky and ground at the exact
+    // same pixel. With both rigid frames and the clock stationary, use
+    // coverage across phases instead of rejecting each depth alternation.
+    vec4 priorPixel=textureLod(memory,vUV,0.);
+    if(any(isnan(priorPixel))||any(isinf(priorPixel)))return;
+    vec3 lo=sqrt(lower*lower+scatter), hi=sqrt(upper*upper+scatter);
+    vec3 outside=priorPixel.rgb-clamp(priorPixel.rgb,lo,hi);
+    float refresh=smoothstep(.062,.32,peak(abs(outside)));
+    // Integrate the closest samples most strongly. Averaging the
+    // bilinearly upscaled image would erase the very details sampled
+    // between input pixels by the subpixel offset.
+    float coverage=.06+3.92*precisionWeight*precisionWeight;
+    float take=coverage/(stillFrames+coverage);
+    vec3 sampleLight=sqrt(src.rgb*src.rgb+scatter);
+    gl_FragColor.rgb=mix(priorPixel.rgb,mix(sampleLight,now,refresh),mix(take,.75,refresh));
+    return;
+  }
   vec3 p=vec3((uv-projection.zw)/projection.xy,-1.)*z;
   vec4 world=cameraWorld*vec4(p,1.);
   vec4 site=world;
   if(abs(world.y-liftMotion.x)<.45)site.y+=liftMotion.y;
   vec4 prior=previousWorld*site;
+  vec4 ground=prior;
   if(resolve.w>.5 && dot(world.xyz,world.xyz)<445.){
     vec4 hull=shipLocal*world;
     if(all(lessThan(abs(hull.xyz),vec3(14.,5.,11.))))prior=previousShip*hull;
@@ -136,31 +160,39 @@ void main(){
   // responsive and do not sample the moving terrain behind that panel.
   bool panel=z<2.1;
   if(panel)old=vUV;
+  if((!panel && prior.w<.01)||any(greaterThan(abs(old-.5),vec2(.4999))))return;
   vec4 last=textureLod(memory,old,0.);
-  float confidence=resolve.z*step(.01,prior.w);
-  if(any(greaterThan(abs(old-.5),vec2(.4999))))confidence=0.;
+  if(any(isnan(last))||any(isinf(last)))return;
   // A pixel on a subpixel silhouette alternates between both depths.
   // Allow its previous coverage if the surface is still here. Close the
   // tolerance quickly during movement so a newly uncovered pixel wins.
   float velocity=length((old-vUV)/pitch);
   float depth=log2(1.+max(.0,prior.w))*.0625;
   float delta=last.a-depth;
-  float uncertainty=1.-smoothstep(.014,.76,velocity);
+  // Pure camera rotation can move by many pixels without disocclusion.
+  // Measure relative motion between the closest and furthest depths
+  // instead. Account for a vessel crossing the moving background too.
+  vec4 eye=previousWorld*cameraWorld[3];
+  vec2 lateral=eye.xy-(2.*old-1.)*eye.w;
+  vec2 span=abs(exp2(16.*(src.a-vec2(minimum.a,maximum.a)))-1.);
+  float shift=.5*length(lateral/pitch)*max(span.x,span.y)/max(.01,prior.w);
+  float hullMotion=length((.5+.5*ground.xy/max(.01,ground.w)-old)/pitch);
+  float uncertainty=1.-smoothstep(.18,1.15,max(shift,hullMotion));
   float error=abs(delta-clamp(delta,minimum.a-src.a,maximum.a-src.a)*uncertainty);
-  confidence*=1.-smoothstep(.0014,.0068,error);
+  float confidence=1.-smoothstep(.0014,.0068,error);
   float hot=smoothstep(.92,2.2,peak(now));
   float motion=smoothstep(.14,19.,velocity);
   vec3 lo=sqrt(lower*lower+scatter);
   vec3 hi=sqrt(upper*upper+scatter);
-  vec3 padding=vec3(.013)+.045*(hi-lo);
+  vec3 padding=vec3(.017)+.069*(hi-lo);
   vec3 history=clamp(last.rgb,lo-padding,hi+padding);
   // Reduce the weight of surfaces that change independently of either
   // rigid frame, such as strobes, steam, jets and the wheels of a vehicle.
   float change=abs(luma(history-now));
-  float reactive=smoothstep(.081,.463,change)*(1.-.63*smoothstep(.1,.62,peak(upper-lower)));
-  float carry=mix(.975,.729,precisionWeight)-.135*motion-.22*hot-.39*reactive;
+  float reactive=smoothstep(.081,.463,change)*(1.-.89*smoothstep(.065,.38,peak(upper-lower)));
+  float carry=mix(.985,.79,precisionWeight*precisionWeight)-.11*motion-.19*hot-.34*reactive;
   float weight=panel?mix(.79,.20,smoothstep(.086,.34,change)):confidence*clamp(carry,.05,.974);
-  gl_FragColor=vec4(mix(now,history,weight*resolve.z),src.a);
+  gl_FragColor=vec4(mix(now,history,weight),src.a);
 }
 `
 
@@ -181,7 +213,9 @@ void main(){
   vec3 low=min(min(a,b),min(h,k));
   vec3 high=max(max(a,b),max(h,k));
   vec3 local=c-.25*(a+b+h+k);
-  float gain=(.57+.56*strength)*(1.-.79*smoothstep(.2,.66,peak(high-low)));
+  float contrast=peak(high-low);
+  float gain=(.46+.56*strength)*(.22+.78*smoothstep(.009,.068,contrast));
+  gain*=1.-.79*smoothstep(.2,.66,contrast);
   c+=clamp(local*gain,-.19*c,vec3(.078));
   if(sunUV.z>0.){
     vec3 flux=textureLod(highlights,sunUV.xy,0.).rgb;
