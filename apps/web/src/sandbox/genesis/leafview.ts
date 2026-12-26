@@ -13,7 +13,13 @@ const row = (v: number[]) => `vec4(${v.map((x) => x.toFixed(4)).join(',')})`
 /** Needles: length in metres, lean from the stem, needles along a length of
  * one, width per length. */
 const needles = `const vec4 kindNeedle[${natives.length}]=vec4[${natives.length}](${natives
-  .map(({ leaf, genome: g }) => row(leaf === organs.needles ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? 0.02 : 0.042] : [0, 0, 0, 0]))
+  .map(({ leaf, genome: g }) =>
+    row(
+      leaf === organs.needles
+        ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? 0.02 : 0.042]
+        : [0, 0, 0, 0],
+    ),
+  )
   .join(',')});\n`
 /** Leaves like an open hand: how far the lobes part, or 0. */
 const hands = `const float kindHand[${natives.length}]=float[${natives.length}](${natives.map(({ genome: g }) => (g.palm > 0.5 ? Math.max(0.05, g.cut) : 0).toFixed(3)).join(',')});\n`
@@ -108,7 +114,8 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 
 /** Light through the crown, as its own leaves let it: a mean and a way. Leaves
  * that grew in the shade are darker and bluer than those at the rim. */
-export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.5+.5*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
+export const lighted =
+  'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),.5+.5*clamp(leafLight.x+.5*leafLight.z,0.,1.));tint*=mix(vec3(.72,.84,.84),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
@@ -142,10 +149,36 @@ vec4 bunch(vec3 n){
   float open=1.,top=-1.,tone=.5,own_=.5;vec3 lean=n;vec4 r=fate(key,2u);
   vec2 cell=floor(p/.72-.5);
   // Leaves smaller than a pixel are not worked out one by one.
-  float haze=smoothstep(.35,.7,foot);
+  // A bunch of a distant conifer is a bough: tufts that point away from its foot.
+  bool bough_=shoot>.5&&leafOwn.y<1.01;
+  float tuft_=max(1.,edge/3.8),haze=smoothstep(.35,.7,bough_?foot/tuft_:foot);
+  if(haze<1.&&bough_){
+    vec2 c0=floor(p/tuft_-.5);
+    for(int i=0;i<4;i++){
+      vec2 c=c0+vec2(float(i&1),float(i>>1));
+      vec4 h=fate(key,uint(int(c.x)*127+int(c.y)*3301+50000));
+      vec2 at=(c+.5+.85*(h.xy-.5))*tuft_;
+      float away=length(at),turn_=atan(at.y,at.x);
+      if(away>edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z)))continue;
+      vec2 d=normalize(at+vec2((h.z-.5)*2.2*edge,edge*1.1)),q=p-at;
+      float size=tuft_*(.72+.55*fract(h.w*31.7)),t=dot(q,d)/size+.5,off=(q.x*d.y-q.y*d.x)/size,f=foot/size;
+      if(t<-.05||t>1.05)continue;
+      // Round in front, narrow behind, and frayed by needles that lean forward.
+      float w=.52*sqrt(max(0.,1.-t))*smoothstep(-.3,.45,t),lines=(t-abs(off)*1.3)*7.+h.y*7.,own=fract(sin(floor(lines)*12.9+h.x*40.+(off>0.?3.:0.))*43.7);
+      w*=(.55+.6*own)*(1.-.45*abs(fract(lines)-.5)*2.*(1.-smoothstep(.08,.25,f)));
+      float in_=clamp((w-abs(off))/max(f,.16)+.5,0.,1.);
+      open*=1.-in_;
+      float high_=h.w+.5*t+.3*in_;
+      if(in_>.3&&high_>top){
+        top=high_;own_=h.x;
+        tone=.3+.13*t+.14*(own-.5);
+        lean=n+.8*((h.y-.5)*across+(h.z-.5)*along)+across*off*1.8;
+      }
+    }
+  }
   // Shoots of a conifer: three twigs fan out from one place, each with side
   // shoots in two rows that get shorter towards its end.
-  if(haze<1.&&shoot>.5)for(int i=0;i<3;i++){
+  if(haze<1.&&shoot>.5&&!bough_)for(int i=0;i<3;i++){
     float hair=smoothstep(.12,.2,half_),thick_=max(mix(.6,.85,hair)*half_,min(.3,.7*foot));
     vec4 l=fate(key,uint(i)+31u);
     float fan=(float(i)-1.)*.62+.4*(l.x-.5),ca=cos(fan),sa=sin(fan),size=edge*(1.75+.4*l.y);
@@ -228,7 +261,8 @@ vec4 bunch(vec3 n){
 }
 `
 
-const drawn = String.raw`
+const drawn =
+  String.raw`
 varying vec4 organ;
 varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;flat varying vec4 organCut,leafNeedle;
 varying vec3 organEye;
@@ -341,7 +375,9 @@ vec4 brush(){
   leafHue*=(.85+.3*r.y)*mix(vec3(1.),vec3(1.35,1.3,.9),smoothstep(L*.55,L,u/max(sa,.1))*r.z);
   return vec4(tone,1.,0.,cover);
 }
-`+bunches+String.raw`vec4 organAt(vec2 uv,float species,vec3 n){if(leafForm.x>2.5)return bunch(n);return leafForm.x>1.5?brush():plate(n);}
+` +
+  bunches +
+  String.raw`vec4 organAt(vec2 uv,float species,vec3 n){if(leafForm.x>2.5)return bunch(n);return leafForm.x>1.5?brush():plate(n);}
 `
 
 /** Shader of the grown trees in, shader of their leaves out. `room` is the
@@ -357,7 +393,7 @@ export const leaves = (room: number) =>
         ['attribute vec4 trait;', ''],
         ['attribute vec4 own;', ''],
         [finer, 'vec2 finer=vec2(0.);'],
-      ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
+        ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
         [
           'organ=own;',
           `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz-vec3(0.,.55*origin.w,0.);
