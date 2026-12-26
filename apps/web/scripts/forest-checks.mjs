@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { grown, natives } from '../src/sandbox/genesis/natives.ts'
 import test from 'node:test'
 import { crownSize, crownSpan, crownProjection, opacity } from '../src/sandbox/land/crownLight.ts'
-import { scatter, understory } from '../src/sandbox/land/scatter.ts'
+import { bedSide, scatter, undergrowth } from '../src/sandbox/land/scatter.ts'
 import { treeShape } from '../src/sandbox/land/tree.ts'
 import { thickets, floorContacts } from '../src/sandbox/land/understorey.ts'
 import { floorShape } from '../src/sandbox/land/bracken.ts'
@@ -182,7 +182,13 @@ test('the litter relief is reproducible with normals derived from its physical t
 
 test('flight clumps crowd in patches with open ground between and persist under camera travel', () => {
   const data = slope()
-  const fetch = (x) => records(understory(data, x, 0, 54)).filter((r) => r[7] >= 8)
+  const fetch = (x) => {
+    const grow = undergrowth(data),
+      list = []
+    for (let j = Math.floor(-54 / bedSide); j <= 54 / bedSide; j++)
+      for (let i = Math.floor((x - 54) / bedSide); i <= (x + 54) / bedSide; i++) list.push(...grow(i, j))
+    return records(list).filter((r) => r[7] >= 8 && Math.hypot(r[0] - x, r[2]) < 54)
+  }
   const a = fetch(0),
     b = fetch(19)
   const map = { east: data.axis, south: data.axis, vertices: data.vertices }
