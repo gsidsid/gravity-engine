@@ -6,8 +6,8 @@ import { palette } from './palette'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
- * pixel only breaks up the borders and adds grain, with ten to
- * twenty lookups of one small texture. */
+ * pixel breaks up the borders with noise that belongs to the place, at every
+ * scale it can show, and adds the scanned grain of one small texture nearby. */
 export const vertexSource =
   lighting +
   curve +
