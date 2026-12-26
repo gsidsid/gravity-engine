@@ -76,6 +76,7 @@ void main(){
   n=normalize(n+along*lean.x+across*lean.y);
   float relief=.55*fine.b+.45*coarse.b;
 
+  vec3 tone=skin.rgb*(.62+.76*relief);
   // Earth of the place: washed against the foot, dry dust on top and in pits.
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.9+.2*relief);
@@ -85,7 +86,7 @@ void main(){
 
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
-  vec3 tone=mix(skin.rgb*(.62+.76*relief)*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
+  tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
   vec2 g=local.xz/extent+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
