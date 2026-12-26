@@ -1,7 +1,8 @@
 import { plates } from './bark.ts'
-import { add, bell, child, clamp, cos, cross, dot, draw, sin, unit, type Key, type P } from './exact.ts'
+import { add, bell, child, clamp, cos, cross, dot, draw, rise, sin, unit, type Key, type P } from './exact.ts'
 import type { Genome } from './genome.ts'
 import { shows, type Sheet } from './quads.ts'
+import { strand } from './vines.ts'
 
 // Where a trunk meets the ground. Wood grows most where it is pulled hardest,
 // so a trunk widens into a rib over each main root. The roots leave the ribs,
@@ -20,6 +21,8 @@ type Foot = {
   own: number
   tone: number
   fine: boolean
+  /** Height of the whole tree. */
+  tall: number
   /** Bark plates around the trunk, and along it for each metre. */
   around: number
   rows: number
@@ -39,6 +42,8 @@ export function feet(out: Sheet, f: Foot) {
   const middle = ring.slice(0, many).reduce((s, v) => add(s, v.p, 1 / many), [0, 0, 0] as P)
   const top = middle[1] - at[1]
   if (top <= 0.2 * R) return
+  // Roots under water get no air. The foot of a tree that stands in it swells.
+  const swollen = 1 + 2.2 * rise(f.genome.wet, 0.86, 0.97) * (1 - f.genome.stilts)
   // Twice as many corners as the trunk has: every second one halves a side.
   const above: P[] = [],
     ways: P[] = []
@@ -75,7 +80,7 @@ export function feet(out: Sheet, f: Foot) {
           r = Math.hypot(p[0] - middle[0], p[2] - middle[2])
         const wide =
           r * (1 + 0.16 * (1 - t)) +
-          R * (0.42 * Math.exp(-1.5 * low) + 0.95 * rib(k) * Math.exp(-1.3 * low)) * (1 - t * t)
+          R * (0.42 * swollen * Math.exp((-1.5 / swollen) * low) + 0.95 * rib(k) * Math.exp((-1.3 / swollen) * low)) * (1 - t * t)
         return [c[0] + ways[k][0] * wide, at[1] + h, c[2] + ways[k][2] * wide] as P
       }),
     )
@@ -135,6 +140,26 @@ export function feet(out: Sheet, f: Foot) {
       true,
     )
   })
+  // Or its roots leave the trunk above the water and arch down into the mud.
+  const stilts = Math.round((fine ? 34 : 12) * f.genome.stilts)
+  for (let j = 0; j < stilts; j++) {
+    const own = child(key, 500 + j),
+      high = f.tall * (0.03 + 0.17 * draw(own, 0)) * f.genome.stilts,
+      way = 6.283185 * ((j + draw(own, 1)) / stilts),
+      out_ = high * (0.7 + 0.8 * draw(own, 2)) + R,
+      steps = fine ? 7 : 4
+    strand(
+      out,
+      own,
+      Array.from({ length: steps + 1 }, (_, i): P => {
+        const s = i / steps,
+          r = out_ * (1 - (1 - s) ** 2) * 0.96 + 0.04 * out_ * s
+        return [at[0] + cos(way) * r, at[1] + high * (1 - s * s) - 0.5 * s ** 4, at[2] + sin(way) * r]
+      }),
+      (t) => R * (0.34 - 0.14 * t) * (0.7 + 0.6 * draw(own, 3)),
+      tone,
+    )
+  }
   /** An arch over the ground that sinks into it. `high` is its height at the
    * trunk, `wide` half its width there. */
   function root(

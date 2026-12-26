@@ -33,3 +33,22 @@ test('dust neither melts nor thaws', () => {
   c.update({ ...calm, temperature_k: 310 }, deposits.sand, 0)
   assert.ok(c.laden.x > 0.7)
 })
+test('snow that came to lie between two looks is on the trees as well, and grass learns its depth', () => {
+  const c = new Canopy()
+  c.update({ ...calm, depth_m: 0 }, deposits.snow, 0)
+  c.update({ ...calm, time_s: 1, depth_m: 0.2 }, deposits.snow, 0)
+  assert.ok(c.laden.x > 0.9, String(c.laden.x))
+  assert.equal(c.laden.w, 0.2)
+  c.update({ ...calm, time_s: 2, depth_m: 0 }, deposits.snow, 0)
+  assert.equal(c.laden.w, 0)
+})
+test('snow seen falling is not counted again when the depth moves on by a step', () => {
+  const a = new Canopy(), b = new Canopy(), fall = 5
+  for (const c of [a, b]) c.update({ ...calm, depth_m: 0 }, deposits.snow, 0)
+  for (let t = 1; t <= 3600; t++) {
+    const depth = (t * fall) / 3600 / 100
+    a.update({ ...calm, time_s: t, fall_mm_h: fall, depth_m: 0 }, deposits.snow, 0)
+    b.update({ ...calm, time_s: t, fall_mm_h: fall, depth_m: Math.floor(depth / 0.005) * 0.005 }, deposits.snow, 0)
+  }
+  assert.ok(Math.abs(a.laden.x - b.laden.x) < 0.01, a.laden.x + ' ' + b.laden.x)
+})
