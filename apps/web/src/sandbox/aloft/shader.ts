@@ -402,7 +402,8 @@ void main(){
     float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
     float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
     // Its edge is thinner than a pixel, so it comes in softly.
-    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh);
+    // Close to the lens the sky draws it with depth.
+    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-handed(t*planetKm*d));
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);
