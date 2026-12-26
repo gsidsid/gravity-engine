@@ -72,7 +72,7 @@ jobs:
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
           export GRAVITY_BROWSER=chromium
-          for i in 1 2 3; do for l in 'Copper terminal|dustport' 'Range 04|spaceport'; do node scripts/switch.mjs "${l%|*}" "${l#*|}" main=$(dist main) sooner=$(dist sooner) || true; done; done
+          for i in 1 2 3 4; do for l in 'Copper terminal|dustport'; do node scripts/switch.mjs "${l%|*}" "${l#*|}" main=$(dist main) sooner=$(dist sooner) || true; done; done
       - if: always()
         uses: actions/upload-artifact@v7
         with:

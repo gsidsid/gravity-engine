@@ -21,6 +21,6 @@ for (const build of builds) {
   await page.waitForSelector('#space[data-state=ready]'); const ground = Date.now() - from
   await page.waitForSelector('#space[data-state=ready][data-scenery=whole]')
   const whole = Date.now() - from, gaps = await page.evaluate(() => window.gaps)
-  console.log(JSON.stringify({ name, label, known, ground, whole, frozen: gaps.filter(([t]) => t > ground).map((g) => g[1]).sort((a, b) => b - a).slice(0, 5), errors }))
+  console.log(JSON.stringify({ name, label, known, ground, whole, frozen: gaps.filter(([t]) => t > ground).sort((a, b) => b[1] - a[1]).slice(0, 5), errors }))
   await browser.close(); await server.close()
 }
