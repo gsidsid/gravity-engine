@@ -87,6 +87,8 @@ impl Giant {
             g.latitude.abs() < 1.2
                 && g.longitude.is_finite()
                 && (0.005..=0.4).contains(&g.size)
+                // Three sizes to each side must fit on its circle of latitude.
+                && 5.1 * g.size < std::f64::consts::PI * g.latitude.cos()
                 && g.colour.iter().all(|v| (0. ..=1.).contains(v))
         });
         let good = colours
@@ -196,7 +198,7 @@ impl Giant {
                     continue;
                 }
                 let size = 0.17 * band.min(0.25);
-                let cells = (turn * mid.cos() / (12. * size)).floor().max(1.);
+                let cells = (turn * mid.cos() / (12. * size)).floor().max(3.);
                 let k = (lon.rem_euclid(turn) / turn * cells).floor() as i64;
                 for k in k - 1..=k + 1 {
                     let own = k.rem_euclid(cells as i64) + 1000 * (i + 500);
@@ -226,9 +228,10 @@ impl Giant {
         let band = self.band();
         // Streams drag all that lies in them along, so what drifts across is
         // drawn out into slanting streaks.
+        // Length of a circle of latitude: nothing at a pole, wherever folds lead.
+        let round = lat.cos();
         let at = |lat: f64, lon: f64, fine: f64, long: f64| {
             let (s, c) = lon.sin_cos();
-            let round = lat.cos();
             [round * c * fine / long, round * s * fine / long, lat * fine]
         };
         let lon = storm.lon + 0.35 * self.wind(storm.lat);
@@ -250,7 +253,8 @@ impl Giant {
         // Near the poles streams break up into eddies of all sizes.
         let polar = ramp(storm.lat.abs(), 1.02, 1.25);
         let bend = if self.corners > 0 {
-            0.022 * (f64::from(self.corners) * lon).cos() * ramp(lat.abs(), 1.1, 1.25)
+            let on = ramp(lat.abs(), 1.1, 1.25) * ramp(round, 0., 0.15);
+            0.022 * (f64::from(self.corners) * lon).cos() * on
         } else {
             0.
         };
@@ -320,6 +324,33 @@ mod tests {
             night_k: 130.,
             carried: 0.,
         }
+    }
+
+    /// All longitudes meet at a pole.
+    #[test]
+    fn poles_have_one_colour() {
+        for corners in [0, 6] {
+            let all = Giant { corners, ..giant() };
+            for pole in [-1., 1.] {
+                let own = all.colour([0., 0., pole]);
+                for i in 0..24 {
+                    let lon = f64::from(i) * std::f64::consts::TAU / 24.;
+                    let near = all.colour([1e-6 * lon.cos(), 1e-6 * lon.sin(), pole]);
+                    assert!((0..3).all(|c| (own[c] - near[c]).abs() < 1e-3));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_storm_reaches_around_the_planet() {
+        let mut all = giant();
+        all.great = all.great.map(|g| Great {
+            latitude: 1.1,
+            size: 0.35,
+            ..g
+        });
+        assert!(all.validate().is_err());
     }
 
     /// Bands, storms and the line where longitudes meet have no hard edge.
