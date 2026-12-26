@@ -54,7 +54,7 @@ export type Axis = {
   /** Thin way of a flat stem. */
   face?: P
   /** Flower stalks and packed spikes are axes too. */
-  part?: 'stalk' | 'cob'
+  part?: 'stalk' | 'cob' | 'tassel'
   /** Dead wood: share without bark, broken end, on the ground. */
   bare?: number
   snapped?: boolean
@@ -490,7 +490,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     radius: number,
     stem: Axis | undefined,
     nod = 0.12,
-    part: 'stalk' | 'cob' = 'stalk',
+    part: 'stalk' | 'cob' | 'tassel' = 'stalk',
   ): On {
     const n = long > 0.12 ? 9 : 4,
       points = [base],
@@ -553,9 +553,9 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
         const kb = child(k, 3100 + i),
           t = 1 - 0.2 * pow(1 - (i + draw(kb, 0)) / many, 1.1),
           here = on(t),
-          long = Math.min(0.3 * length, g.petal_m * 26) * (0.3 + 4 * (1 - t)) * (1 + 0.2 * bell(kb, 1))
+          long = Math.min(0.3 * length, g.petal_m * 12) * (0.35 + 4 * (1 - t)) * (1 + 0.2 * bell(kb, 1))
         const way = unit(add(here.d, turn(here.e, here.d, i * 2.399963), 0.65))
-        const at_ = stalk(kb, here.p, way, long, Math.max(0.0004, long * 0.006), stem, 0.75)
+        const at_ = stalk(kb, here.p, way, long, Math.max(0.0004, long * 0.006), stem, 0.75, 'tassel')
         const seeds = Math.round(7 + 9 * g.plume)
         for (let q = 0; q < seeds; q++) {
           const ks = child(kb, q),
