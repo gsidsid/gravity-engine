@@ -240,8 +240,13 @@ test('distinct aprons and seeded districts agree with the flight and map surveys
     if (depth) near(elevation(grid, dockX, dockZ), floor, 0.001)
     let footings = 0
     for (const [x, z, w, d, h] of site.central) {
-      const heights = [-w, w].flatMap((dx) => [-d, d].map((dz) => elevation(grid, x + dx, z + dz)))
-      if (heights.every((v) => Math.abs(v - site.base) <= 0.001)) continue
+      const corners = [-w, w].flatMap((dx) => [-d, d].map((dz) => [x + dx, z + dz]))
+      const level = (at) => Math.abs(at - site.base) <= 0.001
+      // The coarse survey misses the edge of the dock by up to a cell. Read the
+      // ground itself wherever the survey isn't level.
+      if (corners.every((at) => level(elevation(grid, ...at)))) continue
+      const heights = corners.map((at) => elevation(scan(key, ...at), ...at))
+      if (heights.every(level)) continue
       footings++
       assert.ok(Math.abs(x - dockX) < 850 && Math.abs(z - dockZ) < 950 && h > 0, name + ' ' + [x, z, w, d])
       for (const v of heights) assert.ok(v >= floor - 0.001 && v <= site.base + 0.001, name + ' ' + v)
