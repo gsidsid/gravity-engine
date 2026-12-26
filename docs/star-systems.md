@@ -18,7 +18,7 @@ The first prints our solar system as a table. The second makes a system with a p
 | Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
-| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, colours, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
+| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
 | Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
@@ -82,19 +82,23 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 
 | Process | Follows from |
 | --- | --- |
-| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones |
-| Volcanoes | `activity` over 0.2. Io has them and no craters, the Moon the other way round |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
+| Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
+| Bright rays | Young craters without wind or frost |
+| Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
+| Faults | Kind and `activity`: canyons and rifts on Mars, wrinkles in the lava of the Moon, scarps on Mercury, brown cracks all over Europa |
+| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
-| Mountain chains | None. The land swells and sinks over a third of the radius |
+| Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |
 
-- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and the body looks round from orbit.
+- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and large bodies look round from orbit. On small moons the craters are deep against the radius, as they are in truth.
 - Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
 - A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
 - Air under 1 Pa counts as none.
 - Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
 - Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
-- Not there yet: dark plains and bright rays, terraces and peaks in the largest craters, beds of rock, polar caps, colours, canyons, thick air and seas.
+- Not there yet: dry river valleys, beds of rock, polar caps, thick air and seas.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm

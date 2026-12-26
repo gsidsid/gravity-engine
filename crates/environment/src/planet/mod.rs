@@ -28,8 +28,8 @@ pub use ecology::Cover;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
-    Volcanoes,
+    Cold, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
+    Scarps, Shape, Shores, Volcanoes,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -219,6 +219,8 @@ struct Terrain {
     above: f64,
     lava: f64,
     pan: f64,
+    /// Of a world of craters, see `Ground`.
+    tint: Option<[f64; 2]>,
 }
 
 #[derive(Clone)]
@@ -435,6 +437,7 @@ impl Planet {
             above: HIGH_M,
             lava: 0.,
             pan: 0.,
+            tint: None,
         }
     }
 
@@ -707,6 +710,7 @@ impl Planet {
             above: g.above_m,
             lava: g.lava,
             pan,
+            tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose * (1. - ice)).max(till)
@@ -764,6 +768,7 @@ impl Planet {
             mut above,
             lava,
             mut pan,
+            tint,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -942,14 +947,20 @@ impl Planet {
             loose,
             above_m: above,
             cover,
-            soil: self.soil(
-                field,
-                temperature,
-                plain_k,
-                [ice, sand, pan, lava],
-                cover,
-                moisture,
-            ),
+            soil: {
+                let soil = self.soil(
+                    field,
+                    temperature,
+                    plain_k,
+                    [ice, sand, pan, lava],
+                    cover,
+                    moisture,
+                );
+                match tint {
+                    Some([pale, iron]) => Soil { pale, iron, ..soil },
+                    None => soil,
+                }
+            },
             site,
             biome,
         };

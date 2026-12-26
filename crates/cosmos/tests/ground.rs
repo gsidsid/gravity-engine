@@ -124,7 +124,35 @@ fn a_moon_is_all_craters_and_has_room_to_land() {
     assert!(share(0.087) > 0.35 && share(0.577) > 0.94);
     // Io makes new ground faster than craters fall.
     let io = planet(&made, "Io").definition().landform.unwrap();
-    assert!(io.impacts.is_none() && io.volcanoes.is_some());
+    assert!(io.impacts.unwrap().share == 0. && io.volcanoes.is_some());
+}
+
+/// Lava plains are dark, level and younger than the highlands around them.
+#[test]
+fn the_moon_has_dark_plains_among_worn_highlands() {
+    let made = sol();
+    let moon = planet(&made, "Moon");
+    let (mut plains, mut lands, mut bright) = (vec![], vec![], 0);
+    for up in around(3000) {
+        let s = moon.surface(up).unwrap();
+        let steep = slope(&moon, up, s, 16.).atan().to_degrees();
+        if s.soil.pale < 0.3 {
+            plains.push(steep);
+        } else {
+            lands.push(steep);
+        }
+        bright += usize::from(s.soil.pale > 0.7);
+    }
+    let middle = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let share = plains.len() as f64 / 3000.;
+    let (low, high) = (middle(&mut plains), middle(&mut lands));
+    println!("plains {share:.2}, slopes {low:.1}° and {high:.1}°, {bright} in rays");
+    assert!((0.1..0.3).contains(&share) && bright > 3);
+    // Measured over 17 m: 2.0° and 7.5° (Rosenburg and others, 2011).
+    assert!((1. ..4.).contains(&low) && (4. ..11.).contains(&high));
 }
 
 #[test]

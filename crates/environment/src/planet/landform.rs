@@ -17,6 +17,7 @@ pub(super) const HIGH_M: f64 = 60.;
 
 mod drain;
 mod dunes;
+mod fault;
 mod glacier;
 mod impact;
 mod nature;
@@ -26,8 +27,9 @@ mod shore;
 mod volcano;
 use super::globe::Globe;
 pub use dunes::{Dunes, Sand};
+pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
-pub use impact::Impacts;
+pub use impact::{History, Impacts};
 pub use nature::Nature;
 pub use river::Rivers;
 pub use scarp::Scarps;
@@ -331,6 +333,9 @@ pub struct Ground {
     pub loose: f64,
     /// Depth of lava in metres.
     pub lava: f64,
+    /// On a world of craters: dark lava plains to bright rays, and grey to
+    /// rust red, both 0 to 1.
+    pub tint: Option<[f64; 2]>,
     /// Height above the nearest river, in metres, up to 60. Below zero is
     /// under its water.
     pub above_m: f64,
@@ -399,6 +404,7 @@ pub struct Memo {
     paths: glacier::Paths,
     rivers: river::Network,
     valleys: drain::Network,
+    scars: impact::Scars,
 }
 impl Memo {
     /// Tells how far apart the places lie that a view asks for. Fields that no
@@ -416,6 +422,7 @@ impl Memo {
             && self.paths.is_light()
             && self.rivers.is_light()
             && self.valleys.is_light()
+            && self.scars.is_light()
     }
 }
 #[derive(Debug, Default)]
@@ -488,6 +495,7 @@ struct Rough {
     crest: f64,
     /// Depth of lava.
     lava: f64,
+    tint: Option<[f64; 2]>,
     carved: Option<glacier::Carved>,
 }
 
@@ -970,7 +978,7 @@ impl Land<'_> {
     }
 
     /// Everything that shapes the land on a large scale, before rivers.
-    fn rough(&self, memo: &mut Memo, field: V, spacing: f64) -> Rough {
+    fn rough(&self, memo: &mut Memo, field: V, plain: f64, spacing: f64) -> Rough {
         let s = self.shape;
         let (mut height, water, base) = self.watered(memo, field, spacing);
         let mut crest = water.crest;
@@ -989,7 +997,94 @@ impl Land<'_> {
             carved = Some((glaciers, work));
         }
         let lean = height.g;
-        if let Some(impacts) = &s.impacts {
+        let mut tint = None;
+        if let Some((impacts, history)) = s.impacts.as_ref().and_then(|i| Some((i, i.history?))) {
+            let known = &mut memo.scars;
+            let marks = impacts.marks(&history, self.seed, self.radius_m, field, spacing, known);
+            height = height.scale(history.swell);
+            height.v += marks.old.v;
+            height.g = add(height.g, tangent(base.n, marks.old.g));
+            let wide = 0.6 * self.radius_m;
+            let own = |salt: u32, long: f64| {
+                let sway = noise(self.seed ^ salt, mul(field, 2.3 / long)).v;
+                noise(
+                    self.seed ^ salt,
+                    add(mul(field, 1. / long), [0.35 * sway; 3]),
+                )
+                .v
+            };
+            // In some regions lava rose to one level and covers what lies lower.
+            let mut mare = 0.;
+            if history.flood > 0. {
+                let part = |salt: u32, long: f64, k: f64| {
+                    let n = noise(self.seed ^ salt, mul(field, 1. / long));
+                    Grad {
+                        v: k * n.v,
+                        g: mul(n.g, k / long),
+                    }
+                };
+                let bays = part(0x2e11, 1.1 * self.radius_m, 1.)
+                    .plus(part(0x2e12, 0.3 * self.radius_m, 0.4))
+                    .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
+                // The noise lies between -0.6 and 0.6 for most places.
+                let least = 0.55 - 1.1 * history.flood;
+                let rise = bays.fade(least - 0.12, least + 0.12);
+                let gap = rise
+                    .shift(-1.)
+                    .scale(0.5 * self.relief_m)
+                    .shift(history.flood_m - plain)
+                    .plus(height.scale(-1.));
+                let root = (gap.v * gap.v + 15. * 15.).sqrt();
+                mare = ramp(0.5 * (gap.v + root), 8., 40.);
+                let mut by = gap.scale(0.5 * (1. + gap.v / root));
+                by.v = 0.5 * (gap.v + root);
+                by.g = tangent(base.n, by.g);
+                height = height.plus(by);
+            }
+            let mut iron = history.iron;
+            let mut tone = 0.;
+            for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
+                let (by, floor) = faults.cut(self.seed ^ mix(salt), field, spacing);
+                height.v += by.v;
+                height.g = add(height.g, tangent(base.n, by.g));
+                tone += (faults.dark - tone) * floor;
+                iron += (faults.iron - iron) * floor;
+            }
+            height.v += marks.new.v;
+            height.g = add(height.g, tangent(base.n, marks.new.g));
+            // Impacts too small to list have churned it all into hummocks, on
+            // old land from kilometres down.
+            let mut long = 5000.;
+            for octave in 0..8_u32 {
+                let seen = shown(0.5 * long, spacing);
+                if seen == 0. {
+                    break;
+                }
+                let steep = 0.058 - 0.028 * mare;
+                let steep = steep * (1. - mare * ramp(long, 200., 900.)) * seen;
+                let wave = noise(self.seed ^ mix(0x6d2f + octave), mul(field, 1. / long));
+                height.v += 0.5 * steep * long * wave.v;
+                height.g = add(height.g, tangent(base.n, mul(wave.g, 0.5 * steep)));
+                long *= 0.47;
+            }
+            crest += marks.rims[0] * (1. - mare) + marks.rims[1];
+            // Regions that differ in rock and dust.
+            let region = ramp(
+                own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
+                -0.35,
+                0.35,
+            );
+            let ground = 0.5 + 0.36 * history.patchy * (region - 0.5)
+                - 0.36 * mare * history.dark
+                - 0.4 * tone
+                + 0.05 * own(0x2f1b, 11_000.)
+                + 0.04 * own(0x2f1c, 1900.);
+            let ground = ground.clamp(0., 1.);
+            tint = Some([
+                ground + (0.95 - ground) * marks.ray,
+                iron * (1. - marks.ray),
+            ]);
+        } else if let Some(impacts) = &s.impacts {
             let (dug, rim) =
                 impacts.dig(self.seed, self.radius_m, field, spacing, self.shape.ridged);
             height.v += dug.v;
@@ -1022,6 +1117,7 @@ impl Land<'_> {
             lean,
             crest,
             lava,
+            tint,
             carved: carved.map(|(_, work)| work),
         }
     }
@@ -1046,8 +1142,9 @@ impl Land<'_> {
             mut lean,
             mut crest,
             lava,
+            tint,
             carved,
-        } = self.rough(memo, field, spacing);
+        } = self.rough(memo, field, plain, spacing);
         let carved = s.glaciers.as_ref().zip(carved);
         let up = base.up;
         let mut valley = river::Valley::default();
@@ -1055,7 +1152,10 @@ impl Land<'_> {
             let mut net = std::mem::take(&mut memo.rivers);
             let wide = river::CELL * self.range_m;
             let seen = std::mem::take(&mut memo.valleys.asked_m);
-            let form = |at: V| self.rough(memo, at, wide).height.v + (self.plain)(at);
+            let form = |at: V| {
+                let plain = (self.plain)(at);
+                self.rough(memo, at, plain, wide).height.v + plain
+            };
             valley = rivers.valley(self, &mut net, field, spacing, form);
             memo.valleys.asked_m = seen;
             memo.rivers = net;
@@ -1188,8 +1288,24 @@ impl Land<'_> {
                 fine = fine.plus(carved.by.scale(-1.));
             }
             if let Some(impacts) = &s.impacts {
-                let (dug, _) =
-                    impacts.dig(self.seed, self.radius_m, field, wide, self.shape.ridged);
+                let dug = match impacts.history {
+                    Some(h) => {
+                        let m = impacts.marks(
+                            &h,
+                            self.seed,
+                            self.radius_m,
+                            field,
+                            wide,
+                            &mut memo.scars,
+                        );
+                        m.old.plus(m.new)
+                    }
+                    None => {
+                        impacts
+                            .dig(self.seed, self.radius_m, field, wide, s.ridged)
+                            .0
+                    }
+                };
                 land = land.plus(dug);
             }
             let under = tangent(base.n, land.g);
@@ -1227,6 +1343,7 @@ impl Land<'_> {
             face: base.face,
             loose: above * rests * gathers * (1. - sand),
             lava,
+            tint,
             above_m: {
                 let rise = height.v + plain - valley.water_m;
                 // Ground beside a river can lie lower than its water.
