@@ -129,6 +129,38 @@ pub(crate) struct Blow {
     pub support_m: f64,
 }
 
+/// A tree or a rock that one part ran into.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Hit {
+    pub part: usize,
+    pub at_m: Vec3,
+    /// Points into the craft.
+    pub normal: Vec3,
+    pub speed_m_s: f64,
+    /// What the craft has to take.
+    pub energy_j: f64,
+    pub width_m: f64,
+    /// What it was, for the log.
+    #[serde(default)]
+    pub kind: String,
+}
+
+impl Hit {
+    pub fn check(&self, frame: &Frame) -> Result<(), String> {
+        let numbers = [self.speed_m_s, self.energy_j, self.width_m];
+        if self.part < frame.pieces.len()
+            && self.at_m.iter().all(|v| v.is_finite())
+            && (self.normal.norm() - 1.).abs() < 1e-3
+            && numbers.iter().all(|v| v.is_finite() && *v >= 0.)
+        {
+            Ok(())
+        } else {
+            Err("invalid hit on the hull".into())
+        }
+    }
+}
+
 impl Default for Frame {
     /// The four nodes in a row, for a caller that does not know the hull.
     fn default() -> Self {
@@ -496,22 +528,51 @@ impl Harm {
             }
             hits => hits.iter().map(|m| m.part).collect(),
         };
-        let count = frame.pieces.len();
         for part in &struck {
-            let way = order(count, frame.joints.iter().copied(), *part, |i| held[i]);
-            absorb(
-                severity / struck.len() as f64,
-                &way,
-                |i| frame.pieces[i].share,
-                |i, amount| {
-                    let taken = self.parts[i].wear(amount, -up);
-                    if !frame.pieces[i].body {
-                        self.parts[i].fold(yields(&frame.pieces[i], up) * (FOLDS * taken));
-                    }
-                    taken
-                },
-            );
+            self.take(frame, *part, severity / struck.len() as f64, up);
         }
         self.part(frame);
+    }
+
+    /// A part runs into something that stands in its way. `dry_kg` is the whole craft.
+    pub fn hit(&mut self, frame: &Frame, hit: &Hit, dry_kg: f64) {
+        if self.parts[hit.part].away > 0 {
+            return;
+        }
+        let before = self.parts[hit.part].damage;
+        let severity = hit.energy_j / (dry_kg * BREAKS_J_KG);
+        self.take(frame, hit.part, severity, hit.normal);
+        // A touch that harms nothing leaves the older marks alone.
+        if self.parts[hit.part].damage - before > 0.02 {
+            if self.marks.len() == MARKS {
+                self.marks.remove(0);
+            }
+            self.marks.push(Mark {
+                part: hit.part,
+                at_m: hit.at_m,
+                way: hit.normal,
+                size_m: (0.4 + hit.width_m).min(2.4),
+            });
+        }
+        self.part(frame);
+    }
+
+    /// Wear a part and pass on what it cannot take to those that it still holds on to.
+    fn take(&mut self, frame: &Frame, part: usize, severity: f64, push: Vec3) {
+        let held: Vec<bool> = self.parts.iter().map(|l| l.away == 0).collect();
+        let joints = frame.joints.iter().copied();
+        let way = order(frame.pieces.len(), joints, part, |i| held[i]);
+        absorb(
+            severity,
+            &way,
+            |i| frame.pieces[i].share,
+            |i, amount| {
+                let taken = self.parts[i].wear(amount, -push);
+                if !frame.pieces[i].body {
+                    self.parts[i].fold(yields(&frame.pieces[i], push) * (FOLDS * taken));
+                }
+                taken
+            },
+        );
     }
 }

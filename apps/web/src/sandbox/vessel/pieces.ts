@@ -1,6 +1,8 @@
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import type { Material } from '@babylonjs/core/Materials/material'
-import { Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -40,20 +42,41 @@ export type Surroundings = Ground & {
 export type Shed = (at: Triple, velocity: Triple, size_m: number) => void
 /** A mesh of its own that belongs to a part, such as a flap. */
 export type Limb = { part: number; mesh: Mesh }
-type Piece = { node: TransformNode; mesh?: Mesh; body: Loose; parts: ReadonlySet<number>; chunks?: readonly number[]; age: number }
+type Piece = {
+  node: TransformNode
+  mesh?: Mesh
+  body: Loose
+  parts: ReadonlySet<number>
+  chunks?: readonly number[]
+  age: number
+}
 
 const chance = (seed: number) => {
   const s = Math.sin(seed * 91.7 + 3.1) * 43758.5453
   return s - Math.floor(s)
 }
-const around = (seed: number): Triple => [chance(seed) - 0.5, chance(seed + 0.3) - 0.5, chance(seed + 0.7) - 0.5]
-const plus = (a: Triple, b: Triple, k = 1): Triple => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
+const around = (seed: number): Triple => [
+  chance(seed) - 0.5,
+  chance(seed + 0.3) - 0.5,
+  chance(seed + 0.7) - 0.5,
+]
+const plus = (a: Triple, b: Triple, k = 1): Triple => [
+  a[0] + b[0] * k,
+  a[1] + b[1] * k,
+  a[2] + b[2] * k,
+]
 
-export function createPieces(scene: Scene, root: TransformNode, material: Material, whole: () => Mesh, limbs: () => Limb[]) {
+export function createPieces(
+  scene: Scene,
+  root: TransformNode,
+  material: Material,
+  whole: () => Mesh,
+  limbs: () => Limb[],
+) {
   let parts: readonly Part[] = []
   let work: ReturnType<typeof cutHull> | undefined
   let cuts: Cuts | undefined
-  let buffers: Record<string, Buffer> | undefined
+  let buffers: Partial<Record<Kind, Buffer>> = {}
   let key = '',
     seen = false,
     settling = false
@@ -62,7 +85,9 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
 
   function start() {
     const mesh = whole()
-    const data = Object.fromEntries((Object.keys(sizes) as Kind[]).map((k) => [k, mesh.getVerticesData(k)!]))
+    const data = Object.fromEntries(
+      (Object.keys(sizes) as Kind[]).map((k) => [k, mesh.getVerticesData(k)!]),
+    )
     work = cutHull({ data: data as Record<Kind, Float32Array>, index: mesh.getIndices()! }, parts)
   }
   function ready() {
@@ -71,20 +96,34 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       cuts = finish(work!)
       work = undefined
     }
-    if (!buffers) {
-      const engine = scene.getEngine()
-      buffers = {}
-      for (const k of Object.keys(sizes) as Kind[]) buffers[k] = new Buffer(engine, cuts.data[k], false, sizes[k])
-    }
+    while (send(cuts));
     return cuts
+  }
+  /** Hand one more kind of data to the graphics card. False when it has them all. */
+  function send(from: Cuts) {
+    const k = (Object.keys(sizes) as Kind[]).find((k) => !buffers[k])
+    if (k) buffers[k] = new Buffer(scene.getEngine(), from.data[k], false, sizes[k])
+    return !!k
   }
   function draw(name: string, parent: TransformNode, wreck: Wreck) {
     const index = pick(ready(), wreck)
     if (!index.length) return
     const mesh = new Mesh('Kestrel • ' + name, scene)
     const engine = scene.getEngine()
+    // All pieces share the corners of the hull, so each brings its own limits.
+    const at = cuts!.data.position,
+      low = new Vector3(Infinity, Infinity, Infinity),
+      high = low.negate()
+    for (const i of index) {
+      low.minimizeInPlaceFromFloats(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])
+      high.maximizeInPlaceFromFloats(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])
+    }
+    const geometry = new Geometry(mesh.name, scene)
+    geometry.useBoundingInfoFromGeometry = true
+    geometry._boundingInfo = new BoundingInfo(low, high)
+    geometry.applyToMesh(mesh)
     for (const k of Object.keys(sizes) as Kind[])
-      mesh.setVerticesBuffer(new VertexBuffer(engine, buffers![k], k, false, false, sizes[k]))
+      geometry.setVerticesBuffer(new VertexBuffer(engine, buffers[k]!, k, false, false, sizes[k]))
     mesh.setIndices(Uint32Array.from(index))
     mesh.material = material
     mesh.parent = parent
@@ -94,11 +133,13 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
   function points(meshes: (Mesh | undefined)[]) {
     const out: Triple[] = []
     for (const mesh of meshes) {
-      const at = mesh?.getVerticesData('position'),
+      const own = mesh?.geometry?.useBoundingInfoFromGeometry
+      const at = own ? cuts!.data.position : mesh?.getVerticesData('position'),
         index = mesh?.getIndices()
       if (!at || !index) continue
       const skip = Math.max(1, Math.floor(index.length / 900))
-      for (let i = 0; i < index.length; i += skip) out.push([at[index[i] * 3], at[index[i] * 3 + 1], at[index[i] * 3 + 2]])
+      for (let i = 0; i < index.length; i += skip)
+        out.push([at[index[i] * 3], at[index[i] * 3 + 1], at[index[i] * 3 + 2]])
     }
     return out
   }
@@ -107,7 +148,16 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
     return [q.x, q.y, q.z, q.w]
   }
 
-  function release(name: string, wreck: Wreck, own: Limb[], seed: number, load: number, h: Hardware, s: Surroundings, shed?: Shed) {
+  function release(
+    name: string,
+    wreck: Wreck,
+    own: Limb[],
+    seed: number,
+    load: number,
+    h: Hardware,
+    s: Surroundings,
+    shed?: Shed,
+  ) {
     const node = new TransformNode('Kestrel • ' + name, scene)
     const mesh = draw(name, node, wreck)
     for (const l of own) l.mesh.parent = node
@@ -121,17 +171,22 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
     const bend = [...wreck.parts].map((i) => h.parts?.[i]?.bend).find(Boolean)
     if (s.ended) {
       const speed = Math.min(60, s.blow_m_s)
-      body.speed = plus(
-        out.map((v) => v * speed * (0.1 + 0.3 * chance(seed))) as Triple,
-        [0.35 * s.velocity_m_s[0], speed * (0.05 + 0.25 * chance(seed + 5)), 0.35 * s.velocity_m_s[2]],
-      )
+      body.speed = plus(out.map((v) => v * speed * (0.1 + 0.3 * chance(seed))) as Triple, [
+        0.35 * s.velocity_m_s[0],
+        speed * (0.05 + 0.25 * chance(seed + 5)),
+        0.35 * s.velocity_m_s[2],
+      ])
       body.spin = around(seed).map((v) => (v * speed) / (1 + 0.4 * size)) as Triple
     } else {
       const ahead: Triple = s.adrift ? [0, 0, 0] : s.velocity_m_s
       body.speed = plus(ahead, out, 2 + 4 * chance(seed))
       if (bend) body.speed = plus(body.speed, rotate(body.turn, bend), 12)
       body.spin = around(seed).map((v) => v * 4) as Triple
-      if (bend) body.spin = plus(body.spin, rotate(body.turn, [Math.sign(body.center[2]) * -Math.sign(bend[1]) * 1.6, 0, 0]))
+      if (bend)
+        body.spin = plus(
+          body.spin,
+          rotate(body.turn, [Math.sign(body.center[2]) * -Math.sign(bend[1]) * 1.6, 0, 0]),
+        )
     }
     // The body turns about its middle, while `at` is the origin of the ship.
     pieces.push({ node, mesh, body, ...wreck, age: 0 })
@@ -168,7 +223,16 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       const group = fresh.filter((i) => levels[i].away === n)
       if (n !== DEBRIS) {
         const set = new Set(group)
-        release('piece', { parts: set }, own.filter((l) => set.has(l.part)), n * 17 + group[0], 260, h, s, shed)
+        release(
+          'piece',
+          { parts: set },
+          own.filter((l) => set.has(l.part)),
+          n * 17 + group[0],
+          260,
+          h,
+          s,
+          shed,
+        )
         continue
       }
       const each = Math.max(1, Math.min(CHUNKS, Math.floor((MOST - pieces.length) / group.length)))
@@ -193,15 +257,15 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       forget()
       parts = list
       cuts = work = undefined
-      for (const b of Object.values(buffers ?? {})) b.dispose()
-      buffers = undefined
+      for (const b of Object.values(buffers)) b.dispose()
+      buffers = {}
       key = ''
     },
-    /** Cut the hull while nothing happens, a few milliseconds in each frame. */
-    prepare() {
-      if (cuts) return
+    /** Cut the hull while nothing happens, for a small share of each frame. */
+    prepare(frame_s: number) {
+      if (cuts) return void send(cuts)
       if (!work) return start()
-      const until = performance.now() + 3
+      const until = performance.now() + Math.min(60, Math.max(3, 150 * frame_s))
       while (!cuts && performance.now() < until) {
         const step = work.next()
         if (step.done) cuts = step.value
@@ -229,7 +293,8 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       const now = gone ? h!.parts!.map((p) => p.away ?? 0).join() : ''
       let changed = false
       if ((now !== key || (now && s?.restored)) && (s || !now)) {
-        const more = !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
+        const more =
+          !s?.restored && key.split(',').every((v, i) => !Number(v) || v === now.split(',')[i])
         if (!now || !more) forget()
         for (const l of limbs()) l.mesh.setEnabled(true)
         if (now) {
@@ -244,11 +309,24 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       const dt = s.step_s
       const air: Ground = s.adrift
         ? // Ship and pieces fall together, and the thicker air holds the lighter ones back.
-          { ...s, gravity_m_s2: 0, wind_m_s: s.velocity_m_s.map((v) => -0.3 * v) as Triple, heightAt: () => NaN }
+          {
+            ...s,
+            gravity_m_s2: 0,
+            wind_m_s: s.velocity_m_s.map((v) => -0.3 * v) as Triple,
+            heightAt: () => NaN,
+          }
         : s
       const [x, y, z] = s.origin_m
       if (s.ended && !rest && main) {
-        rest = loose(points([main, ...limbs().filter((l) => l.mesh.parent === root).map((l) => l.mesh)]), 900)
+        rest = loose(
+          points([
+            main,
+            ...limbs()
+              .filter((l) => l.mesh.parent === root)
+              .map((l) => l.mesh),
+          ]),
+          900,
+        )
         rest.at = [x, y, z]
         rest.turn = turned()
         rest.speed = [0.1 * s.velocity_m_s[0], 0, 0.1 * s.velocity_m_s[2]]
@@ -257,7 +335,8 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
       const all = [...pieces.map((p) => p.body), ...(rest ? [rest] : [])]
       // Without the ground there is nothing to fall on yet.
       if (!s.ended || Number.isFinite(s.heightAt(x, z))) {
-        for (let t = settling ? SETTLED_S : 0; t > 0; t -= 1 / 60) for (const b of all) fall(b, 1 / 60, air)
+        for (let t = settling ? SETTLED_S : 0; t > 0; t -= 1 / 60)
+          for (const b of all) fall(b, 1 / 60, air)
         settling = false
         for (const b of all) fall(b, dt, air)
       }
@@ -281,7 +360,7 @@ export function createPieces(scene: Scene, root: TransformNode, material: Materi
     },
     dispose() {
       forget()
-      for (const b of Object.values(buffers ?? {})) b.dispose()
+      for (const b of Object.values(buffers)) b.dispose()
     },
   }
 }

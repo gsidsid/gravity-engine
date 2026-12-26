@@ -28,7 +28,15 @@ void fold(inout vec3 at,inout vec3 face){
   }
 }`
 
-type Fold = { part: number; root: Triple; out: Triple; reach: number; up: Triple; angle: number; width: number }
+type Fold = {
+  part: number
+  root: Triple
+  out: Triple
+  reach: number
+  up: Triple
+  angle: number
+  width: number
+}
 const dot = (a: Triple, b: Triple) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 export function createFolds(material: ShaderMaterial) {
@@ -36,22 +44,44 @@ export function createFolds(material: ShaderMaterial) {
   function send() {
     const row = (of: (f: Fold) => number[]) =>
       Array.from({ length: limit }, (_, i) => (list[i] ? of(list[i]) : [0, 0, 0, 0])).flat()
-    material.setArray4('foldRoot', row((f) => [...f.root, f.width]))
-    material.setArray4('foldOut', row((f) => [...f.out, f.reach]))
-    material.setArray4('foldUp', row((f) => [...f.up, f.angle]))
+    material.setArray4(
+      'foldRoot',
+      row((f) => [...f.root, f.width]),
+    )
+    material.setArray4(
+      'foldOut',
+      row((f) => [...f.out, f.reach]),
+    )
+    material.setArray4(
+      'foldUp',
+      row((f) => [...f.up, f.angle]),
+    )
   }
   return {
     place(parts: readonly Part[]) {
       list = parts.flatMap((p, part) => {
         if (!p.lifting || p.hinge) return []
         const mean = [0, 1, 2].map((k) => p.points_m.reduce((s, v) => s + v[k] / p.points_m.length, 0))
-        const span = (k: number) => Math.max(...p.points_m.map((v) => v[k])) - Math.min(...p.points_m.map((v) => v[k]))
+        const span = (k: number) =>
+          Math.max(...p.points_m.map((v) => v[k])) - Math.min(...p.points_m.map((v) => v[k]))
         const side = Math.sign(mean[2])
         const wing = span(2) > span(1)
         const foot = Math.min(...p.points_m.map((v) => Math.abs(v[2])))
-        const root: Triple = wing ? [0, mean[1], side * (wingStump - 0.25)] : [0, finStump - 0.1, side * (foot + 0.5)]
+        const root: Triple = wing
+          ? [0, mean[1], side * (wingStump - 0.25)]
+          : [0, finStump - 0.1, side * (foot + 0.5)]
         const out: Triple = wing ? [0, 0, side] : [0, 1, 0]
-        return [{ part, root, out, reach: wing ? 3 : 1.9, up: wing ? [0, 1, 0] : [0, 0, 1], angle: 0, width: 1 } satisfies Fold]
+        return [
+          {
+            part,
+            root,
+            out,
+            reach: wing ? 3 : 1.9,
+            up: wing ? [0, 1, 0] : [0, 0, 1],
+            angle: 0,
+            width: 1,
+          } satisfies Fold,
+        ]
       })
       send()
     },
