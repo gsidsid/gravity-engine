@@ -22,6 +22,20 @@ vec3 adopt(vec3 shown){
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 `
 
+/** An eye opens under thick cloud and in deep shade, but by less than the light
+ * fell, so a dull day still looks dull. Bright views stay as they are. `glare`
+ * is the smallest glow picture, `open` how far the eye may open, 0 to 1. */
+export const opening = String.raw`
+uniform sampler2D glare;
+uniform float open;
+float opened(){
+  float sum=0.;
+  for(int y=0;y<4;y++)for(int x=0;x<4;x++)
+    sum+=log(dot(textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb,vec3(.2126,.7152,.0722))+.004);
+  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,1.9),open);
+}
+`
+
 /** Outputs a surface adds when the light stage shades it. */
 export const surfaceOutputs = String.raw`
 layout(location=1) out vec4 lumenNormal;

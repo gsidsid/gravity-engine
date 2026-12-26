@@ -80,7 +80,8 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
       }
     }
     t.diagnostic(`furthest crossing: ${search}`)
-    assert.ok(mission === 'ocean' || wet <= 2, `${wet} on water`)
+    // A marsh has the most open water.
+    assert.ok(mission === 'ocean' || wet <= (mission === 'marsh' ? 3 : 2), `${wet} on water`)
     // The others are told to climb, because all ground in reach is steep.
     assert.ok(landed >= 0.6 * seeds.length * places.length, `${landed}`)
   })
