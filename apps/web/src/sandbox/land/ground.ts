@@ -5,6 +5,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { morphGLSL } from './tile'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
 import { heathGLSL } from './heath'
@@ -20,11 +21,15 @@ import { siteNoise, yardOutline } from '../port/weathering'
 export const vertexSource =
   lighting +
   curve +
+  morphGLSL +
   `
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state;
+#ifdef TILED
+attribute vec4 farNormal,farPasture,farArid,farState;
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
@@ -45,6 +50,13 @@ void main(){
 #endif
   green=pasture;dry=arid;soil=earth;lasting=state;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
+#ifdef TILED
+  // Coarse ground knows no small hollows, so it is drier and holds less snow.
+  // A tile takes on the covers and slopes of the coarser one before they meet.
+  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
+  biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
+#endif
 }
 `
 
