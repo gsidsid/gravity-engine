@@ -256,15 +256,17 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   float lit=smoothstep(-.02,.05,up);
   if(up>-.03&&up<.75&&wide<.0016&&dry>0.){
     float away=max(1.5*wide,1.2*grain),open=1.;
-    float start=max(0.,h);
+    // The same map as for the ridges. The smoother one lies lower on a crest.
+    float start=max(max(0.,h),landAt(n,wide));
     for(int i=0;i<6;i++){
       vec3 q=n+sun*away;
       float ray=start+(length(q)-1.)*planetKm;
       if(ray>TALL*planetKm)break;
-      open=min(open,1.-smoothstep(-.12,.16,(landAt(normalize(q),max(wide,.4*away))-ray)/(away*planetKm)*2.2));
+      open=min(open,1.-smoothstep(-.1,.42,(landAt(normalize(q),max(wide,.4*away))-ray)/(away*planetKm)*2.2));
       away*=1.75;
     }
-    lit*=mix(1.,open,dry);
+    // Light from the slopes around reaches into it.
+    lit*=mix(1.,.08+.92*open,dry);
   }
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
