@@ -69,11 +69,11 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | --- | --- | --- |
 | `bodies` | 1/6.371 | Radii of planets and moons. The Earth gets 1,000 km, the Moon 273 km |
 | `stars` | 1/50 | Radius of the star. With 1/50 the Sun stays wider than Jupiter |
-| `orbits` | 1/100 | Distances from the star |
+| `orbits` | 1/50 | Distances from the star. Equal to `stars`, so the Sun looks as wide as it really does. At 3 g all the way, the closest trip to Mars takes 4 hours |
 | `moons` | 0.75 | Distances of moons and rings, in radii of the planet, are raised to this power |
 
 - A day that is not locked shrinks by the square root of `bodies`: 24 hours become 9.5. The spin then takes the same share off the weight as on the real planet.
-- A year shrinks by `orbits^1.5 / stars`, so an Earth year is 18 days.
+- A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
 ## Limits of this version
