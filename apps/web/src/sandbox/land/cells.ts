@@ -11,6 +11,7 @@ struct Cell{
   vec2 out_;   // which way that is
   vec2 middle; // from the middle of the cell to here
   uint key;
+  uint other;  // key of the cell across that crack
 };
 /** The cell at q. loose: 0 a square grid, 1 as irregular as it gets. */
 Cell cellAt(vec2 q,uint key,float loose){
@@ -27,17 +28,18 @@ Cell cellAt(vec2 q,uint key,float loose){
     if(d<best){best=d;won=o;mine=at;s.key=h;}
   }
   // Counted again and not kept: a list is slow memory on a graphics card.
-  s.middle=-mine;s.edge=9.;s.out_=vec2(1.,0.);
+  s.middle=-mine;s.edge=9.;s.other=0u;s.out_=vec2(1.,0.);
   for(int k=0;k<9;k++){
     ivec2 o=ivec2(k%3-1,k/3-1);
     if(o==won)continue;
-    vec2 at=vec2(o)+.5+loose*(pairOf(keyOf(c+o,key))-.5)-f;
+    uint h=keyOf(c+o,key);
+    vec2 at=vec2(o)+.5+loose*(pairOf(h)-.5)-f;
     vec2 way=normalize(at-mine);
     float d=dot(.5*(mine+at),way);
-    if(d<s.edge){s.edge=d;s.out_=way;}
+    if(d<s.edge){s.edge=d;s.out_=way;s.other=h;}
   }
   // The ring beyond can hold a neighbour too. It is never nearer than this.
-  s.key=mixed(s.key+1u);
+  s.key=mixed(s.key+1u);s.other=mixed(s.other+1u);
   return s;
 }
 /** A crack with upright walls seen from above at a slant: how deep the eye sees

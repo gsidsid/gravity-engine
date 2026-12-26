@@ -236,6 +236,7 @@ pub struct Planet {
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
+    broad: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
 }
 
@@ -354,6 +355,7 @@ impl Definition {
             loose: Known::default(),
             births: Known::default(),
             odds: Known::default(),
+            broad: Known::default(),
             roads,
         })
     }
