@@ -43,6 +43,9 @@ test('every tile index is used and the skirt closes around the rim', () => {
 
 test('a bare crest rounds between untouched anchors, never leaving an open edge', () => {
   const d = decode(packed(0), { level: 0, x: -1, z: 3 }, () => 0)
+  // packed() marks every cell with a different amount of fallen rock.
+  // Expose the bedrock first, then test the same summit under debris.
+  d.shape.fill(0)
   assert.equal(ridges(d), undefined)
   const peak = 29 * side + 27
   // An isolated crest and alternating slopes exercise transitions from
@@ -85,6 +88,16 @@ test('a bare crest rounds between untouched anchors, never leaving an open edge'
   const rim = [...edges].filter(([, n]) => n !== 0)
   assert.equal(rim.length, quads * 4)
   assert.ok(rim.every(([key]) => Math.floor(key / 65536) >= side * side && key % 65536 < corners))
+  // Debris at either opposite tip protects the triangles sharing this edge.
+  for (const tip of [peak + side, peak + 1 - side]) {
+    d.shape[4 * tip + 2] = 255
+    const covered = ridges(d)
+    for (let k = corners; k < covered.count; k++) {
+      const x = covered.position[3 * k], z = covered.position[3 * k + 2]
+      assert.ok(x !== d.position[3 * peak] + 4 || z !== d.position[3 * peak + 2])
+    }
+    d.shape[4 * tip + 2] = 0
+  }
   d.shape.fill(255)
   assert.equal(ridges(d), undefined, 'do not lift the ground through a field of fallen rock')
   d.shape.fill(0)
