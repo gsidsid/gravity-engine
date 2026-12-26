@@ -1,0 +1,32 @@
+meadow&globe=1&at=13.7889,74.0429,300 ready after 29.5 s
+meadow&globe=1&at=13.7889,74.0429,300 has no light map
+ropy-ground median 140.0 ms, best 137.7 ms, load 26
+ropy-air median 121.4 ms, best 119.7 ms, load 26
+meadow&globe=1&at=33.0879,-117.3724,300 ready after 16.4 s
+meadow&globe=1&at=33.0879,-117.3724,300 has no light map
+blocky-ground median 136.5 ms, best 123.0 ms, load 22
+meadow&globe=1&at=39.4045,165.6394,300 ready after 16.1 s
+meadow&globe=1&at=39.4045,165.6394,300 has no light map
+cone-close median 156.7 ms, best 151.2 ms, load 38
+cone-ground median 160.7 ms, best 153.0 ms, load 34
+cone-air median 118.2 ms, best 105.6 ms, load 32
+meadow&globe=1&at=36.5232,65.4766,300 ready after 16.1 s
+meadow&globe=1&at=36.5232,65.4766,300 has no light map
+shore-air median 84.3 ms, best 82.5 ms, load 27
+meadow&globe=1&at=36.7207,54.0325,300 ready after 16.5 s
+meadow&globe=1&at=36.7207,54.0325,300 has no light map
+wall-air median 162.1 ms, best 154.5 ms, load 22
+meadow&globe=1&at=35.98,53.75,4000 ready after 17.3 s
+meadow&globe=1&at=35.98,53.75,4000 has no light map
+caldera-air median 143.5 ms, best 141.9 ms, load 25
+meadow&globe=1&at=35.75,53.3,2000 ready after 14.5 s
+meadow&globe=1&at=35.75,53.3,2000 has no light map
+caldera-far median 113.6 ms, best 109.7 ms, load 19
+meadow&globe=1&at=36.034,53.4312,300 ready after 15.4 s
+meadow&globe=1&at=36.034,53.4312,300 has no light map
+tube-ground median 200.9 ms, best 192.4 ms, load 10
+tube-air median 159.3 ms, best 151.6 ms, load 9
+meadow&globe=1&at=-12.5867,-161.1568,300 ready after 10.5 s
+meadow&globe=1&at=-12.5867,-161.1568,300 has no light map
+young-ground median 65.6 ms, best 61.0 ms, load 6
+young-air median 106.5 ms, best 96.7 ms, load 6
