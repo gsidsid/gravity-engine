@@ -1,4 +1,5 @@
 import { cellsGLSL } from './cells.ts'
+import { reliefGLSL } from './pieces.ts'
 
 /** Ground of dry country. Fine clay settles where water stood and dried away.
  * It shrinks and splits: thick clay into large plates between deep cracks, a
@@ -6,6 +7,7 @@ import { cellsGLSL } from './cells.ts'
  * and its cracks end at the older ones. Needs `swell` and `landed` of ground.ts. */
 export const desertGLSL =
   cellsGLSL +
+  reliefGLSL +
   `
 /** Share of clay that dried here, and of sand that the wind laid. Guesses, until
  * the survey tells both. */
@@ -15,16 +17,39 @@ float panned(float arid,float grade,float crest,float slow){
 float drifted(float arid,float pan,float slow){return sat(arid*smoothstep(.3,.55,slow));}
 /** Clay is paler than the soil around it, for salt and lime dried with it. */
 vec3 clayOf(vec3 soil){float m=dot(soil,vec3(.35,.5,.15));return mix(soil,vec3(1.08,1.,.88)*m,.45)*1.08;}
-struct Dried{
-  vec3 tone;   // times the colour of the clay
-  vec2 lean;   // minus the slope
-  float open;  // light of the sky that gets there
-  float lit;   // and of the sun
-  float whole; // share of clay that no sand hides
-};
+/** Salt that dries out of a lake grows into a hard white crust. It has no room,
+ * so its plates push each other up into ridges, and buds of salt cover them. */
+Bed saltAt(vec2 p,float footing,vec3 v,vec3 sun){
+  Bed o=level();
+  vec4 mid=swell(p/2.3+31.),small=vec4(0.);
+  if(footing<.12)small=(1.-smoothstep(.06,.12,footing))*swell(p/.29+3.);
+  float size=1.9,seen=1.-smoothstep(.06,.16,footing/size);
+  o.tone*=1.+.1*mid.x+.1*small.x;o.rough=.55;
+  o.lean-=.05*small.zw;
+  float ridge=0.;
+  if(seen>0.){
+    Cell c=cellAt((p+.5*mid.xy+.12*small.xy)/size,91u+uint(landed),.9);
+    float e=c.edge*size+.03*small.y,wide=.05+.05*max(0.,mid.y+.4),tall=.055*(.45+1.1*fract(float(c.key&255u)*.137))*(1.+.8*small.x);
+    ridge=exp(-e*e/(wide*wide));
+    o.lean-=seen*c.out_*2.*e/(wide*wide)*tall*ridge*.6;
+    float toward=dot(sun.xz,c.out_)/max(.1,sun.y);
+    // It shades the plate behind it.
+    o.lit*=1.-.8*seen*smoothstep(.7,1.2,tall*max(0.,toward)/(e+.5*wide))*(1.-ridge);
+    o.tone*=1.+seen*(.12*ridge-.1*exp(-pow((e-2.*wide)/wide,2.)));
+  }
+  // Buds, thick on the ridges and thin on the plates.
+  Bed buds=level();vec2 left_=vec2(1.);
+  float many=.35+.65*ridge+.5*small.y;
+  strewPieces(p,Pieces(.046,.75*many*many,.42,.3,.1,.72),21u,footing,v,sun,buds,left_);
+  strewPieces(oblique*p,Pieces(.0185,many,.45,.3,.1,.7),22u,footing,v,sun,buds,left_);
+  strewPieces(p+2.,Pieces(.0074,.95,.45,.3,.1,.65),23u,footing,v,sun,buds,left_);
+  o.lit*=left_.x;o.open*=left_.y;
+  buds.tone=mix(buds.tone,vec3(1.04),.4);
+  return laid(o,buds);
+}
 /** thick: 0 no clay, 1 a deep bed of it. footing: width of a pixel in metres. */
-Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
-  Dried o=Dried(vec3(1.),vec2(0.),1.,1.,0.);
+Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
+  Bed o=level();
   vec4 slow=swell(p/23.+4.1),mid=vec4(0.),small=vec4(0.),bent=vec4(0.);
   if(footing<1.5)mid=(1.-smoothstep(.7,1.5,footing))*swell(p/3.1+9.3);
   // Cracks bend a little on their way.
@@ -47,7 +72,7 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   for(int k=0;k<4;k++){
     // Cracks fade before they are too fine to see.
-    float fades=1.-smoothstep(.14,.28,footing/size);
+    float fades=1.-smoothstep(.1,.2,footing/size);
     if(fades<=0.)break;
     Cell c=cellAt((k==0?p+4.5*slow.xy+1.9*mid.xy+.5*bent.xy:q)/size,key,k==0?.8:.86);
     key=c.key;
@@ -78,6 +103,11 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
       float lift=k==1?.1:k==2?.42*curls:0.;
       o.lean-=seen*(1.-within)*c.out_*lift*exp(-past/(.2*size));
       o.lean+=seen*(own-.5)*(k==1?.09:k==2?.07+.12*curls:.05);
+      // A rim that stands up keeps a low sun off the plate, its own from behind
+      // and that of the neighbour from across the crack.
+      float high=lift*.2*size+(k==1?.004:.0015)*own.y,toward=dot(sun.xz,c.out_)/max(.1,sun.y);
+      float shaded=smoothstep(.75,1.15,high*max(0.,toward)/(past+.0008+footing));
+      lit*=1.-.85*seen*shaded*(1.-within);
       shade*=1.+seen*(k==1?.16:.1)*(own.y-.5);
       // Rims dry first and are paler.
       shade*=1.+seen*(k==3?.02:.07)*exp(-past/(.12*size));
@@ -111,43 +141,54 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   // Below the pale crust the clay is damp and brown.
   o.tone*=mix(vec3(1.),vec3(1.12,.94,.76),inside);
   o.open=sky;o.lit=lit;
+  float covered=o.whole;
+  if(footing<.006){
+    // Crumbs that broke off lie about, most of them along the cracks.
+    Bed bits=level();vec2 left_=vec2(1.);
+    float many=smoothstep(.1,.45,.5*mid.y+small.x+.22);
+    strewPieces(p,Pieces(.034,.3*many,.4,1.,.3,.2),31u,footing,v,sun,bits,left_);
+    strewPieces(oblique*p,Pieces(.0125,.55*many,.42,1.,.3,.2),32u,footing,v,sun,bits,left_);
+    strewPieces(p+5.,Pieces(.0048,.75*many,.45,.9,.3,.2),33u,footing,v,sun,bits,left_);
+    bits.whole*=1.-inside;o.lit*=mix(left_.x,1.,inside);o.open*=mix(left_.y,1.,inside);
+    o=laid(o,bits);
+  }
+  float crust=smoothstep(.45,.8,salt+.2*small.x);
+  if(crust>0.){Bed c=saltAt(p,footing,v,sun);c.whole=crust;c.tone*=vec3(1.17,1.21,1.27);o=laid(o,c);}
+  o.whole=covered;
   return o;
+}
+/** Sand at arm's length: it lies in small waves, and coarse grains stay on top. */
+Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
+  Bed o=level();
+  float size=.083;
+  for(int k=0;k<3;k++){
+    float seen=1.-smoothstep(.15,.45,footing/size);
+    if(seen<=0.)break;
+    vec4 s=swell((k==1?oblique*p:p)/size+float(k)*5.3);
+    if(k==1)s.zw=s.zw*oblique;
+    o.lean-=seen*(k==0?.05:k==1?.07:.13)*s.zw;o.tone*=1.+seen*(k==2?.24:.08)*s.y;
+    size*=k==0?.27:.16;
+  }
+  Bed bits=level();vec2 left_=vec2(1.);
+  strewPieces(p,Pieces(.0125,.16,.5,.6,.7,.3),41u+uint(landed),footing,v,sun,bits,left_);
+  strewPieces(oblique*p,Pieces(.0052,.5,.5,.5,.7,.3),42u+uint(landed),footing,v,sun,bits,left_);
+  o.lit*=left_.x;o.open*=left_.y;
+  return laid(o,bits);
 }
 /** Where wind has carried the sand away and left the stones: a floor of angular
  * pieces, close together, darkened by the coat that ages on them. tone is times
- * the colour of the stone, whole the share under stones. */
-Dried pavedAt(vec2 p,float close_,float footing){
-  Dried o=Dried(vec3(1.),vec2(0.),1.,1.,0.);
-  vec4 slow=swell(p/9.7+7.3),mid=swell(p/1.3+2.9),small=swell(p/.17+8.1);
-  float many=close_*(.72+.9*slow.x+.5*mid.x),far=0.;
-  vec2 q=p+.03*small.xy;
-  float size=.13;
-  for(int k=0;k<4;k++){
-    float share=k==0?.10:k==1?.3:k==2?.62:.75;
-    float seen=1.-smoothstep(.12,.45,footing/size);
-    float part=sat(many*share*1.25);
-    // What is too small to see one by one still covers its share.
-    o.tone=mix(o.tone,mix(o.tone,vec3(.86),1.-o.whole),part*(1.-seen));
-    far=part*(1.-seen)*(1.-o.whole)*.72;
-    if(seen>0.&&o.whole<1.){
-      Cell c=cellAt((k==1?oblique*q:q)/size+float(k)*13.7,uint(k)*911u+5u+uint(landed),.95);
-      vec2 way=k==1?c.out_*oblique:c.out_;
-      vec2 own=pairOf(mixed(c.key+3u)),two=pairOf(mixed(c.key+4u));
-      float rim=.03+.13*two.x,soft=.6*footing/size+.012;
-      float on=smoothstep(rim-soft,rim+soft,c.edge)*smoothstep(-.06,.06,part-own.x)*seen*(1.-o.whole);
-      float past=(c.edge-rim)/(.10+.16*two.y);
-      o.lean+=on*((two-.5)*.5+way*.95*exp(-max(0.,past)*2.2)+small.zw*.05);
-      // Most have the dark coat, some lie freshly turned.
-      vec3 hue=mix(vec3(.62,.55,.5),vec3(1.25,1.13,1.),smoothstep(.25,1.,own.y));
-      hue*=mix(vec3(1.06,.98,.9),vec3(.96,1.,1.04),two.x)*(.8+.4*two.y);
-      o.tone=mix(o.tone,hue*(.72+.28*smoothstep(0.,1.,past)),on);
-      // Sand in the gaps beside a stone lies in its shade.
-      o.open*=1.-.45*seen*(1.-on)*smoothstep(-.06,.06,part-own.x)*(1.-smoothstep(0.,rim+.02,abs(c.edge-rim)));
-      o.whole+=on;
-    }
-    o.whole=sat(o.whole+far);
-    size*=k==0?.42:k==1?.45:.42;
-  }
+ * the colour of the stone. left_: light that the stones leave to the sand. */
+Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
+  Bed o=level();left_=vec2(1.);
+  vec4 slow=swell(p/9.7+7.3),mid=vec4(0.);
+  if(footing<.6)mid=(1.-smoothstep(.3,.6,footing))*swell(p/1.3+2.9);
+  float many=close_*sat(.78+1.1*slow.x+.8*mid.x);
+  strewPieces(p,Pieces(.21,.1*many,.4,1.,.6,.25),3u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(oblique*p,Pieces(.095,.36*many,.4,1.,.6,.25),4u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(p+3.,Pieces(.043,.8*many,.4,.95,.6,.25),5u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(oblique*p+7.,Pieces(.0195,many,.42,.9,.55,.25),6u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(p+1.3,Pieces(.0088,many,.45,.8,.5,.25),7u+uint(landed),footing,v,sun,o,left_);
+  strewPieces(oblique*p+1.9,Pieces(.004,many,.45,.7,.5,.25),8u+uint(landed),footing,v,sun,o,left_);
   return o;
 }
 `

@@ -2,6 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
+import { frosted } from './frost.ts'
 import { reading } from './reading.ts'
 import {
   barren,
@@ -57,7 +58,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
     n = axis.length
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
-    read = reading(data)
+    read = reading(data),
+    land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
@@ -107,6 +109,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
     if ((data.port || data.town) && shape > smooth(clearance(data, x, z) / 48)) return
     // Bare rock has no soil for a tree. Low wood holds on longer, in its cracks.
     const hardy = species >= grown ? !natives[species].tree : species > 3
+    if (seeded(seed ^ 0x2f05, east, south) < frosted(read, land, x, z)) return
     const bare = barren(data, x, z, read.cover(7))
     if (bare && seeded(seed ^ 0x51ab, east, south) < (hardy ? 1.02 * bare * bare : 1.15 * bare)) return
     const a = Math.floor(x / 384),
@@ -381,7 +384,8 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const { theme, seed, sea = -Infinity } = data
   const list: number[] = [],
     noise = lattice(seed + 539),
-    read = reading(data)
+    read = reading(data),
+    land = (x: number, z: number) => elevation(data, x, z)
   const dry = theme === 'dune' || theme === 'badlands'
   const floor = theme === 'alpine' || theme === 'meadow'
   if (floor) banks(data, x, z, span, list)
@@ -430,7 +434,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
           if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
           const h = elevation(data, a, b)
           if (h > 1720 || h < sea - 0.4) continue
-          if (seeded(seed, a, b) < barren(data, a, b, read.cover(7))) continue
+          if (seeded(seed, a, b) < Math.max(barren(data, a, b, read.cover(7)), frosted(read, land, a, b))) continue
           if (seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
           const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
           list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind)
@@ -506,6 +510,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
   const read = reading(data)
+  const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48,
     limit = Math.min(231, span)
@@ -533,7 +538,7 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
       const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
       // Clumps crowd in patches with open ground between, large ones in the middle.
       if (seed() > 1.4 * vitality * density * density) continue
-      if (seeded(data.seed, east, south) < barren(data, east, south, read.cover(7))) continue
+      if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
       const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
       list.push(east, h, south, height, read.at.s, read.at.t, seed(), seed() < 0.34 ? 9 : 8)
     }
