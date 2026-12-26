@@ -32,6 +32,7 @@ bincode.workspace=true
 
 [dev-dependencies]
 tokio={version="1",features=["io-util"]}
+gravity-assembly={path="../../crates/assembly"}
 proptest={version="1",default-features=false,features=["std"]}
 
 [[bin]]

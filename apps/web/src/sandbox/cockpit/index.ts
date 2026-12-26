@@ -1,6 +1,6 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
-import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Bed } from './fabrication'
 import { pressureFrame } from './frame'
@@ -29,7 +29,7 @@ export function createCockpit(scene: Scene, camera: Camera) {
   }
   resize()
 
-  function update(_time: number, power: number, sun: Vector3, reveal = 1) {
+  function update(_time: number, power: number, sun: Vector3, reveal = 1, entry = 0, daylight = 1, solar = new Vector3(1,1,1)) {
     if (disposed) return
     resize()
     const coverage = Number.isFinite(reveal) ? Math.min(1, Math.max(0, reveal)) : 1
@@ -40,6 +40,7 @@ export function createCockpit(scene: Scene, camera: Camera) {
         sun,
         root.scaling,
         coverage,
+        entry, daylight, solar,
       )
   }
   return {

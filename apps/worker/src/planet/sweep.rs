@@ -90,13 +90,13 @@ impl World {
         epoch: f64,
         dt: f64,
         slope: f64,
-        tolerance: f64,
+        (tolerance, envelope, support): (f64, f64, impl Fn(Vec3) -> f64),
     ) -> Result<Option<(f64, f64)>, String> {
         let [p, q] = ends;
         let [v, w] = tangents;
         let edge = q - p;
         let reach = edge.norm().max(v.norm() / 3.).max((edge - w / 3.).norm()) + tolerance;
-        if self.clear_segment(p, epoch, dt, reach) {
+        if self.clear_segment(p, epoch, dt, reach + envelope) {
             return Ok(None);
         }
         let def = self.planet.definition();
@@ -104,7 +104,7 @@ impl World {
             let (f2, f3) = (at * at, at * at * at);
             let r = p + edge * (3. * f2 - 2. * f3) + v * (f3 - 2. * f2 + at) + w * (f3 - f2);
             let g = self.support(r, epoch + dt * at)?;
-            let altitude = r.norm() - def.radius_m;
+            let altitude = r.norm() - def.radius_m - support(r);
             Ok(Probe {
                 at,
                 x: g.offset[0],

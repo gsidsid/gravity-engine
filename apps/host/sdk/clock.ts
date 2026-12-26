@@ -31,7 +31,7 @@ export interface WorldTime {
 const WINDOW_MS = 20_000
 const GAP_MS = 250
 const SETTLE_MS = 1000
-/** How late a slow server runs before it sets its clock back: `LATE` in the server's writer.rs. */
+/** How late a slow server runs before it sets its clock back: `LATE` in the server's pace.rs. */
 const LATE_MS = 100
 /** Frames that fell this far behind within a second or two mean a slow world. */
 const FALL_US = 40_000
