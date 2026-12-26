@@ -144,6 +144,10 @@ export function pieces(shelf: string, version: string, snapshot = false) {
         if (keys.length < limit) return new Set(keys)
       }).catch(() => undefined)
     : undefined
+  let pending = 0, closeWhenIdle: (() => void) | undefined
+  const finished = () => {
+    if (--pending === 0) closeWhenIdle?.()
+  }
   const touched = new Map<string, number>()
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Refresh just the entries, once per name. Another worker may have evicted
@@ -163,6 +167,12 @@ export function pieces(shelf: string, version: string, snapshot = false) {
     touched.clear()
   }
   return {
+    /** Once the last result has been sent, let this worker's writes commit
+     * before it closes. No extra database request or wait on other workers. */
+    retire(done: () => void) {
+      if (pending) closeWhenIdle = done
+      else done()
+    },
     async take<T>(name: string): Promise<T | undefined> {
       try {
         const s = await store
@@ -201,9 +211,12 @@ export function pieces(shelf: string, version: string, snapshot = false) {
           if (bytes > s.space) trim(t, s.space)
           else usage.put(bytes, 'bytes')
         }
+        pending++
+        t.oncomplete = finished
         // The origin shares its quota with other data. On a real failure,
         // release a fifth once across all workers and let this write go.
         t.onabort = () => {
+          finished()
           if (s.closed || t.error?.name !== 'QuotaExceededError' || Date.now() < s.retry) return
           s.retry = Date.now() + backoff
           try {

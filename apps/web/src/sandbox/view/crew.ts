@@ -119,7 +119,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  function retire(){
    for(const h of hands.splice(3)){
      if(h.busy)leaving.add(h.worker)
-     else h.worker.terminate()
+     else h.worker.postMessage({kind:'retire'})
    }
  }
  const leaving=new Set<Worker>()
@@ -131,7 +131,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    worker.onmessage=({data}:MessageEvent<SurveyResult>)=>{
      if(closed)return
      h.busy--
-     if(!h.busy&&leaving.delete(worker))worker.terminate()
+     if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
      try{settle(data)}catch(error){fail(String(error))}
      hand()
    }
@@ -155,7 +155,10 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     blind=false
     if(world.port&&!roads){
       const plan=roadsOf(world)??null
-      for(const h of hands)h.worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
+      // Cached seats can finish while a departing worker still needs roads
+      // to make a missing terrain band.
+      for(const worker of [...hands.map(h=>h.worker),...leaving])
+        worker.postMessage({world,kind:'roads',plan} satisfies SurveyRequest)
     }
   },
   /** Another survey, around a new place, maybe on another chart of the same

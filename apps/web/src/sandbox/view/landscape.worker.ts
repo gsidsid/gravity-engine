@@ -60,10 +60,12 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
  await ready
  if(paved||plan===undefined)return
  paved=true
- if(plan)lay_roads(key,plan)
+ // A rejected plan must still release the jobs waiting for the local planner.
+ try{if(plan)lay_roads(key,plan)}catch{}
  settle()
 }
-self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
+self.onmessage=async({data:q}:MessageEvent<SurveyRequest|{kind:'retire'}>)=>{
+ if(q.kind==='retire'){kept.retire(()=>self.close());return}
  try{
     if(q.kind==='roads'){await pave(q.world,q.plan);return}
     const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
