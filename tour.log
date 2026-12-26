@@ -1,0 +1,32 @@
+meadow&globe=1&at=5.8112,93.3696 ready after 39.5 s
+meadow&globe=1&at=5.8112,93.3696 has no light map
+plants-jungle-0-eye still waits for ground, stones or grass
+plants-jungle-0-eye median 130.6 ms, best 100.9 ms, load 77
+plants-jungle-0-mid median 112.2 ms, best 95.8 ms, load 72
+plants-jungle-0-high median 118.3 ms, best 103.1 ms, load 69
+meadow&globe=1&at=2.7943,116.3587 ready after 21.5 s
+meadow&globe=1&at=2.7943,116.3587 has no light map
+plants-jungle-1-eye median 166.4 ms, best 113.0 ms, load 80
+plants-jungle-1-mid median 98.5 ms, best 88.4 ms, load 73
+plants-jungle-1-high median 172.1 ms, best 144.0 ms, load 62
+meadow&globe=1&at=1.1699,111.6227 ready after 24.3 s
+meadow&globe=1&at=1.1699,111.6227 has no light map
+plants-jungle-2-eye still waits for ground, stones or grass
+plants-jungle-2-eye median 167.0 ms, best 106.2 ms, load 69
+plants-jungle-2-mid median 132.7 ms, best 99.9 ms, load 63
+meadow&globe=1&at=-4.0858,117.4767 ready after 24.3 s
+meadow&globe=1&at=-4.0858,117.4767 has no light map
+plants-jungle-3-eye median 125.7 ms, best 102.8 ms, load 57
+plants-jungle-3-mid median 140.4 ms, best 80.9 ms, load 58
+meadow&globe=1&at=-7.1086,140.4659 ready after 17.4 s
+meadow&globe=1&at=-7.1086,140.4659 has no light map
+plants-savanna-eye median 165.6 ms, best 82.0 ms, load 50
+meadow&globe=1&at=-44.9525,-87.9979 ready after 19.8 s
+meadow&globe=1&at=-44.9525,-87.9979 has no light map
+plants-prairie-eye median 78.7 ms, best 70.3 ms, load 23
+meadow&globe=1&at=51.1463,-100.4425 ready after 24.1 s
+meadow&globe=1&at=51.1463,-100.4425 has no light map
+plants-boreal-eye median 74.6 ms, best 69.1 ms, load 21
+meadow&globe=1&at=54.9599,139.1848 ready after 17.3 s
+meadow&globe=1&at=54.9599,139.1848 has no light map
+plants-tundra-eye median 72.5 ms, best 67.1 ms, load 34
