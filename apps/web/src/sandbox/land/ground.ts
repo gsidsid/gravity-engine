@@ -45,7 +45,16 @@ void main(){
   // Far ground sinks with the planet. Its texture and light stay in place.
   vec3 sunk=position;
   sunk.y-=fall((world*vec4(position,1.)).xyz);
+#ifdef SHORE
+  // Many kilometres away the depth buffer can't tell the bed of a shallow sea
+  // from its surface. There the bed moves off along the line of sight, which
+  // changes nothing in the picture but what lies in front.
+  vec3 sight=(world*vec4(sunk,1.)).xyz-cameraPosition;
+  vec3 set=sunk+sight*smoothstep(0.,1.5,SHORE-position.y)*max(0.,length(sight)-1500.)*6e-6;
+  gl_Position=worldViewProjection*vec4(set,1.);
+#else
   gl_Position=worldViewProjection*vec4(sunk,1.);
+#endif
   landPoint=position;
 #ifdef TILED
   side=normal;

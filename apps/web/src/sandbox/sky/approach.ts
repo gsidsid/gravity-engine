@@ -1,5 +1,10 @@
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
+/** Needs `tick`. */
+export const cloudShift = `
+// Gradient noise that steps by the golden ratio from frame to frame.
+float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+`
 /** The clouds in one direction, lit by the hour and the haze of the place. */
 export const cloudBank = `
 uniform vec4 opticalColumn,cloudDeck;
@@ -20,8 +25,7 @@ vec4 bankAt(vec3 d,float shift){
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
   return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
 }
-// Gradient noise that steps by the golden ratio from frame to frame.
-float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+${cloudShift}
 `
 export const approach = `
 uniform float cloudHigh;
