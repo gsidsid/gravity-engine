@@ -181,6 +181,50 @@ async function crew(flight) {
   })
 }
 
+/** Runs in the page: values that are no number or below zero in the light. */
+function probe() {
+  const L = window.__light, gl = document.querySelector('#space').getContext('webgl2')
+  const buf = new Uint16Array(4e6 * 4), out = []
+  let n = 0
+  const real = (h) => { const e = (h >> 10) & 31, f = h & 1023, s = h >> 15 ? -1 : 1; return e === 31 ? (f ? 'nan' : s < 0 ? '-inf' : 'inf') : +(s * (e ? 2 ** (e - 15) * (1 + f / 1024) : (2 ** -14 * f) / 1024)).toPrecision(4) }
+  const peek = (target, k, x, y, bytes) => {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target._framebuffer); gl.readBuffer(gl.COLOR_ATTACHMENT0 + k)
+    if (bytes) { const b = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); return [...b] }
+    const b = new Uint16Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.HALF_FLOAT, b); return [...b].map(real)
+  }
+  __scene.onAfterRenderObservable.add(() => {
+    n++
+    const t = L.targets, was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), line = {}
+    let spot
+    for (const [name, target, count] of [['traced', t.paths, 3], ['past0', t.past[0], 3], ['past1', t.past[1], 3], ['wave0', t.wave[0], 2], ['wave1', t.wave[1], 2], ['lit', t.lit, 1]]) {
+      const w = target.width, h = target.height
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target._framebuffer)
+      for (let k = 0; k < count; k++) {
+        gl.readBuffer(gl.COLOR_ATTACHMENT0 + k)
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.HALF_FLOAT, buf)
+        let bad = 0, low = 0, x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0, first
+        for (let i = 0; i < w * h * 4; i++) {
+          const v = buf[i], wrong = (v & 0x7c00) === 0x7c00
+          if (!wrong) { if (k < 2 && (i & 3) < 3 && v > 0x8000) low++; continue }
+          bad++
+          const x = (i >> 2) % w, y = Math.floor((i >> 2) / w)
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); first ??= [x, y, i & 3, real(v)]
+        }
+        if (low) line[name + k + ' below 0'] = low
+        if (bad) { line[name + k] = { bad, box: [x0, y0, x1, y1], first }; if (name !== 'lit') spot ??= first }
+      }
+    }
+    if (spot && out.length < 60) {
+      const [x, y] = spot, m = t.main
+      line.at = { spot, traced: [0, 1, 2].map((k) => peek(t.paths, k, x, y)), past0: [0, 1, 2].map((k) => peek(t.past[0], k, x, y)), past1: [0, 1, 2].map((k) => peek(t.past[1], k, x, y)) }
+      line.drawn = [1, 2, 3].map((k) => [[0, 0], [1, 1], [1, 0], [0, 1]].map(([a, b]) => peek(m, k, Math.min(m.width - 1, x * 2 + a), Math.min(m.height - 1, y * 2 + b), true).join(' ')))
+    }
+    if (Object.keys(line).length && out.length < 60) { out.push([n, line]); console.log('probe ' + JSON.stringify([n, t.w, t.h, gl.getError(), line])) }
+    else if (n % 100 === 0) console.log('probe ' + n + ' error ' + gl.getError())
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was)
+  })
+}
+
 let browser
 let failed = 0
 try {
@@ -190,6 +234,7 @@ try {
   page.setDefaultTimeout(240000)
   page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))
   page.on('console', (m) => {
+    if (m.text().startsWith('probe ')) console.log(m.text())
     const refused = /GL_INVALID|INVALID_OPERATION/.test(m.text())
     if (refused) failed++
     if (refused || m.type() === 'error') console.error('console: ' + m.text().slice(0, 800))
@@ -202,6 +247,7 @@ try {
     .catch(() => console.log('did not finish its scenery'))
   await page.waitForFunction(() => !window.__light || __light.mapped, null, { timeout: 30000 }).catch(() => console.log('no light map'))
   await page.evaluate(crew, group.flight)
+  await page.evaluate(probe)
   await page.keyboard.press('h')
   await page.evaluate(() => __hold())
   await page.keyboard.press('p')
