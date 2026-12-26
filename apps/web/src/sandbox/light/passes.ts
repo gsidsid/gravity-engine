@@ -630,6 +630,39 @@ void main(){
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
 }`.replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
+/** Clouds in front of the ground, as seen from a peak or a ship above them.
+ * The sky has them already. Everything it shows here lies over solid things. */
+export const cloudsOverShader =
+  head +
+  response +
+  camera +
+  String.raw`
+layout(location=0) out vec4 outColor;
+uniform highp sampler2D depthMap;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+void main(){
+  float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
+  if(z>=1.)discard;
+  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
+  vec4 there=cloudView*vec4(ray,0.);
+  if(there.w<=0.)discard;
+  // Four soft looks, as the sky takes them.
+  vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
+  vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
+    +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
+  float body=1.-bank.a;
+  if(body<.004)discard;
+  float away=.25*(textureLod(cloudAway,spot+rim,0.).r+textureLod(cloudAway,spot-rim,0.).r
+    +textureLod(cloudAway,spot+side,0.).r+textureLod(cloudAway,spot-side,0.).r)/body;
+  // A slope that rises into a cloud sinks into it softly.
+  float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  before*=smoothstep(.08,.6,length(ray)*.001);
+  if(before<=0.)discard;
+  outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+}`
+
 /** Temporal supersampling from the render size to the canvas size. */
 export const resolveShader =
   head +

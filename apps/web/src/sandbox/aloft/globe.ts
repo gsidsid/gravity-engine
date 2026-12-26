@@ -24,8 +24,8 @@ const spell=1500
  * the same on a planet of any size. */
 const under=3600
 
-export const globeUniforms=['globeAxes','faceAxes','charts']
-export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
+export const globeUniforms=['globeAxes','faceAxes','charts','bankView','banksDrawn']
+export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','bankLight','bankPlace']
 
 /** Colour with ice, and height with slopes and the share of land, of a run of samples. */
 function split(bytes:Uint8Array){
@@ -73,7 +73,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  let mirror=chart(plain(20,45,70,255),4,byte,false)
  let sky=chart(plain(0,0,0,0),4,byte,false)
  const show=()=>{
-  shader.setTexture('baseColour',base).setTexture('baseRelief',heights).setTexture('skyMap',sky)
+  shader.setTexture('baseColour',base).setTexture('baseRelief',heights)
   reflected(mirror,sky)
  }
  show()
@@ -285,6 +285,8 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    return resting||stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
+  /** For the clouds, which have a pass of their own. */
+  get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky}},
   dispose(){
    closed=true
    for(const h of hands)h.worker.terminate()
