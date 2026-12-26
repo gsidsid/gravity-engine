@@ -429,6 +429,14 @@ void main(){
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
   float sand=smoothstep(.08,.45,dry.y)*(.12+.88*blown)*(1.-pan)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+#ifdef GLOBE
+  // Grains roll until a dune is smooth. It has none of the lumps that soil has.
+  float dune=sand*blown;
+  grad.xz*=1.-.8*dune;
+  ground=mix(ground,mix(soilLow,soilHigh,sat(.8+.5*(broad.w-.5)+.3*(mid.w-.5)+.25*(fine.z-.5)*near)),.8*dune);
+#else
+  const float dune=0.;
+#endif
   for(int k=0;k<3&&sand>.01;k++){
     float wave=k==0?.14:k==1?1.3:11.;
     float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?.6*smoothstep(.5,.85,mid.w+.35*fleck.x+.5*(broad.z-.5)):.22*smoothstep(.35,.7,broad.w));
@@ -493,7 +501,7 @@ void main(){
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*pan);
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(pan,dune));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
