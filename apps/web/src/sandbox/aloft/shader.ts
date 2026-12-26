@@ -162,17 +162,22 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
 
 ${cloudsAloft}
 vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wide){
-  // Water keeps the red first. Two ways through it to the bed and back.
-  vec3 through=exp(-deepKm*vec3(420.,95.,62.));
   vec3 g=onGlobe(n);
   float seen=wide*planetKm;
+  // The plain of the recipe sinks fast under the sea. Rivers and reefs fill its
+  // edge to a shelf, broad along some coasts and narrow along others.
+  float broad=around(g.zxy,190.,seen)+.5*around(g.yzx,37.,seen)+.25*around(g,8.,seen)-.86;
+  broad=smoothstep(-.26,.2,broad);
+  deepKm*=mix(mix(.16,.022,broad),1.,smoothstep(.6,1.5,deepKm));
+  // Water keeps the red first. Two ways through it to the bed and back.
+  vec3 through=exp(-deepKm*vec3(420.,95.,62.));
   // Currents carry water of other colours around in wide eddies, and near the
   // land there is more life and mud in it.
   vec3 bend=vec3(around(g,210.,seen),around(g.yzx,210.,seen),around(g.zxy,210.,seen))-.49;
   vec3 at=g+bend*(110./planetKm);
   float eddy=around(at,120.,seen)+.5*around(at.yzx,31.,seen)-.735;
   vec3 body=mix(vec3(.0028,.0125,.031),vec3(.0045,.026,.04),sat(.5*exp(-deepKm*1.4)+.9*eddy+.08));
-  body=mix(body,vec3(.008,.056,.062),exp(-deepKm*9.)*(.7+.8*eddy));
+  body=mix(body,vec3(.009,.06,.066),exp(-deepKm*16.)*sat(.75+.8*eddy));
   float up=max(0.,dot(n,sun));
   vec3 light=(beam*up+sky)*(body*(1.-through)+bed*through*.55)*.318;
   vec3 view=-ray,h=normalize(view+sun);
