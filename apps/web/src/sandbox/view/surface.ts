@@ -4,7 +4,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
-import {createLand} from '../land'
+import {createLand,portHalfExtents} from '../land'
 import {buildDistricts} from '../districts'
 import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
@@ -17,6 +17,7 @@ import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simul
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
 import {reveal} from './reveal'
+import {fall} from '../land/curve'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import type {Built} from './slices'
 import {clamp,local} from '../simulation/frames'
@@ -159,6 +160,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       land.follow(observer)
       land.update(time,weather,sun)
       standing=!!land.tiles?.shown
+      if(port&&data?.site){
+        // Far ground sinks with the planet. The port sinks as a whole, never
+        // further than the ground under its nearest edge.
+        const away=Math.hypot(land.root.position.x,land.root.position.z)-Math.hypot(...portHalfExtents(world.theme))
+        port.root.position.y=data.site.base-fall(Math.max(0,away))
+      }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }

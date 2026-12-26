@@ -125,7 +125,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   yield
   const { works, yard, vents, routes } = yield* planningPort()
   yield
-  const deliveries = regionalTraffic(scene, yard, routes)
+  const deliveries = yield* regionalTraffic(scene, yard, routes)
   const fleet = contact(scene, root, [...routes, ...deliveries])
   fleet.update(0)
   yield* yard.raise(root, facilities)

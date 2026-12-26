@@ -33,7 +33,7 @@ export function* mountPort(
   yield
   const { works, yard, routes, outlets } = yield* plan()
   yield
-  const deliveries = regionalTraffic(scene, yard, routes)
+  const deliveries = yield* regionalTraffic(scene, yard, routes)
   const feet = contact(scene, root, [...routes, ...deliveries])
   yield* yard.raise(root, hardware)
   const lights = lighting(scene, root, works, [], yard.movingLights, outlets)
