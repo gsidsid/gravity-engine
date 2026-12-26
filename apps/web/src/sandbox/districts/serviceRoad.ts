@@ -113,8 +113,22 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
       b = point(d + 2),
       len = gap(a, b)
     if (len < 0.001) break
-    const p = u - (hand * 5.7 * (b[1] - a[1])) / len,
-      q = v + (hand * 5.7 * (b[0] - a[0])) / len
+    const right: Point = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len]
+    // In the dock, short of the road's end, the bays are as far apart as at the gate.
+    const [mx, mz] = d > 0 ? [u, v] : [x, z]
+    // The smooth line cuts the corners of the road. Depths under the pavement on
+    // both sides tell by how much, and how wide the road is.
+    const depth = (w: number) => -table.roadClearance(mx + w * right[0], mz + w * right[1]) - 4.2
+    const sides = [depth(-1.5), depth(1.5)]
+    const half = 1.5 + (sides[0] + sides[1]) / 2,
+      off = (sides[0] - sides[1]) / 2
+    // Trucks keep to the middle of their half, closer in on a narrow road. Both
+    // directions move over together where one would leave the pavement.
+    const lateral = Math.min(5.7, 0.58 * half)
+    const over = Math.sign(off) * Math.max(0, Math.abs(off) - Math.max(0, half - 1.7 - lateral))
+    const aside = hand * lateral - over
+    const p = u + aside * right[0],
+      q = v + aside * right[1]
     const prev = path.at(-1)
     if (prev && gap(prev, [p, q]) < 0.44) break
     if (table.roadClearance(p, q) > -5.844) break
@@ -153,10 +167,13 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
       along = (z1 - z0) / 6.92
     const y = 0.25 * (x0 + x1 + z0 + z1)
     // Steeper shoulders can occur at a diagonal terrain seam. Reduce
-    // approach speed before reaching the bank, retaining a firm limit.
-    if (!Number.isFinite(y + across + along) || Math.abs(along) > 0.171 || Math.abs(across) > 0.231)
+    // approach speed before reaching the bank, retaining a firm limit. The
+    // middle of a road climbs 0.13, and the inside of a bend is steeper.
+    if (!Number.isFinite(y + across + along) || Math.abs(along) > 0.25 || Math.abs(across) > 0.231)
       break
-    const trackCap = limit * (1 - 0.51 * clamp(0, 1, (Math.abs(across) - 0.113) / 0.118))
+    const bank = clamp(0, 1, (Math.abs(across) - 0.113) / 0.118)
+    const climb = clamp(0, 1, (Math.abs(along) - 0.17) / 0.08)
+    const trackCap = limit * (1 - 0.51 * Math.max(bank, climb))
     const last = stations.at(-1)
     if (last) distance += Math.hypot(x - last.x, y - last.y, z - last.z)
     const v = last

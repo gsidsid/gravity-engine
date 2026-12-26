@@ -6,6 +6,7 @@ import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
 import {approaches,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
+import type {Trees} from './trees.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
 export const RADIUS=6_371_000
@@ -53,8 +54,31 @@ export type Ground={wet:number,water_mm:number,snow_m:number}
  * chart, and the altitude to cross to it. */
 export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
-export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean}
-export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin}
+/** Lasting harm of one part of the airframe, 0 to 1, and the side it came from in body axes. */
+export type Level={damage:number,soot:number,from:Triple,
+ /** How far a wing or fin is bent at its root, in rad, and the way its tip went. */
+ bend?:Triple,
+ /** Number of the piece that the part broke off with, or `DEBRIS`. Left out while it is on the ship. */
+ away?:number}
+export const DEBRIS=255
+/** Where the hull struck the ground, in body axes. `way` points into the hull. */
+export type Mark={part:number,at_m:Triple,way:Triple,size_m:number}
+/** What the hull ran into, in body axes. `normal` points into the ship, `energy_j` is
+ * what the ship takes of the blow, and `width_m` is how wide the thing is. */
+export type Hit={part:number,at_m:Triple,normal:Triple,speed_m_s:number,energy_j:number,width_m:number,kind:'trunk'|'rock'}
+/** A tree that a ship broke: its place east and south, the way it falls, and the
+ * speed and time of the blow. */
+export type Felled={at:[number,number],height_m:number,way:[number,number],speed_m_s:number,time_s:number}
+/** Older ones stand again. */
+export const mostFelled=256
+/** The reserve of the four nodes follows from `parts`, which has the order of `partsOf`. Both
+ * lists are left out while the ship is as built. */
+export type Hardware={nose:Part,cabin:Part,pod:Part,drive:Part,thrust_fraction:number,rcs_fraction:number,failed:boolean,
+ parts?:Level[],marks?:Mark[],
+ /** Share of the dry mass that broke off. */shed?:number}
+/** Dry mass of what is left of the ship. */
+export const dryOf=(setup:Setup,h?:Hardware)=>PODS[setup.pod].dry*(1-(h?.shed??0))
+export type Save=Setup&{version:1,systems?:FlightState,craft:State,station:State,complete:boolean,pose?:Pose,air?:Air,hardware?:Hardware,skin?:Skin,felled?:Felled[]}
 export type Knot={time:number,p:Triple,v?:Triple}
 export type Track={
  kind:'station'|'surface'|'inertial',coast:Knot[],planned:Knot[],node:Triple,
@@ -66,13 +90,17 @@ export type Maneuver=NodeSpec&{slew_s?:number|null,course?:Course,evaluation?:Ev
 export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boolean}|
  {kind:'pilot',dt:number,instruments?:Instruments,axes:Triple,assist:boolean,throttle:number,samples:boolean}|
  {kind:'systems',settings?:Switches,stand?:string|null}|
+ /** Has no reply. */
+ {kind:'trees'}&Trees|
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 // haven is null if no ground in reach is level. It is absent in fast or high flight.
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null}
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null,felled?:Felled[]}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
-export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
+export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}|
+ /** No reply to a request: the place to land has changed since the last tick. */
+ {kind:'landing'}
 // The thermal reserve persists after a skip back out of the atmosphere.
 export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
@@ -82,7 +110,7 @@ export function preset(mission:Mission):Setup{
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
- return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{}}
+ return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{}}
 }
 export function clock(t:number) {
  const n=Math.floor(Math.max(0,t))
@@ -115,6 +143,15 @@ export function validSave(data:unknown):data is Save{
    if(!h||typeof h.failed!=='boolean'||!fraction(h.thrust_fraction)||!fraction(h.rcs_fraction)||
     ![h.nose,h.cabin,h.pod,h.drive].every((part,i)=>part&&part.limit_k===[1350,460,475,1150][i]&&
       Number.isFinite(part.temp_k)&&part.temp_k>=1&&part.temp_k<=1e6&&fraction(part.heat)&&fraction(part.integrity)))return false
+   const place=(v:unknown,top:number)=>vector(v)&&Math.hypot(...v as Triple)<=top
+   const count=h.parts?.length??0
+   if(h.parts!==undefined&&(!Array.isArray(h.parts)||count<1||count>32||
+    !h.parts.every(l=>l&&fraction(l.damage)&&fraction(l.soot)&&place(l.from,2.001)&&(l.bend===undefined||place(l.bend,.501))&&
+      (l.away===undefined||Number.isInteger(l.away)&&(l.away>=0&&l.away<8||l.away===DEBRIS)))||h.parts.every(l=>l.away)))return false
+   if(h.shed!==undefined&&!fraction(h.shed))return false
+   if(h.marks!==undefined&&(!Array.isArray(h.marks)||h.marks.length>8||
+    !h.marks.every(m=>m&&Number.isInteger(m.part)&&m.part>=0&&m.part<count&&place(m.at_m,200)&&place(m.way,1.001)&&
+     Number.isFinite(m.size_m)&&m.size_m>=0&&m.size_m<=3)))return false
  }
  if(p!==undefined&&(!p||!vector(p.attitude_xyzw,4)||Math.abs(Math.hypot(...p.attitude_xyzw)-1)>1e-6||
  !vector(p.omega_rad_s)||p.omega_rad_s.some(v=>Math.abs(v)>25)||!vector(p.jets)||!Number.isFinite(p.rcs_kg)||p.rcs_kg<0||p.rcs_kg>100))return false
@@ -134,9 +171,13 @@ export function validSave(data:unknown):data is Save{
  if(s.skin!==undefined&&(!s.skin||!within(s.skin.time_s,s.craft?.time_s)||!Array.isArray(s.skin.frost)||
   s.skin.frost.length!==skinNames.length|| // A limit stored as f32 is slightly larger.
   !s.skin.frost.every(f=>f&&within(f.ice_m,.0500001)&&within(f.snow_m,.3000003)&&within(f.wet,1))))return false
+ if(s.felled!==undefined&&(!Array.isArray(s.felled)||s.felled.length>mostFelled||
+  !s.felled.every(f=>f&&vector(f.at,2)&&vector(f.way,2)&&Math.hypot(...f.way)<=1.001&&within(f.height_m,200)&&
+   within(f.speed_m_s,1e5)&&within(f.time_s,s.craft?.time_s))))return false
  if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
-   const world=worldFor(s)
+   // Away from its port a ship flies over open land, and keeps its stand.
+   const world=worldFor({...s,place:undefined})
    if(!world?.port||!hasStand(world.theme,s.stand))return false
  }
  return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&

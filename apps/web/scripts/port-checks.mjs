@@ -31,13 +31,14 @@ const hooks = registerHooks({
 const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 const { expressConvoy } = await import('../src/sandbox/port/arcticSchedule.ts')
 const { serviceCircuits, streetOccupied, timetable } = await import('../src/sandbox/port/traffic.ts')
-const { planPort } = await import('../src/sandbox/port/index.ts')
+const { planPort } = await import('../src/sandbox/port/planning.ts')
 const { skiff } = await import('../src/sandbox/port/arcticSkiff.ts')
 const { gates: iceGates } = await import('../src/sandbox/port/arcticMouth.ts')
-const { planArctic } = await import('../src/sandbox/port/arctic.ts')
+const { planArctic } = await import('../src/sandbox/port/arcticPlanning.ts')
 const { frost, arcticBounds } = await import('../src/sandbox/port/arcticPlan.ts')
 const { furnish } = await import('../src/sandbox/port/groundOps.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { assignVehicle } = await import('../src/sandbox/port/traffic.ts')
 const { writeDrive } = await import('../src/sandbox/motorpool/traction.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
@@ -679,7 +680,7 @@ test('a single pilot clips only distant instances and recovers static and powere
     yard.order('fixed', low, ...tracks.map((at) => at(0)))
     yard.detail('fixed', detailed, 77)
     yard.detail('driven', detailed, 77)
-    yard.build(root, { material: null, apron: null, street: null })
+    const standing = raiseAtOnce(yard, root, { material: null, apron: null, street: null })
     root.position.set(2300, 25, 2000)
     const pose = (name) => scene.getMeshByName(name + ' • launch facilities')
     const before = pose('driven').getVertexBuffer('world0').getData()
@@ -687,7 +688,7 @@ test('a single pilot clips only distant instances and recovers static and powere
     function check(t, back, count, cropped = true) {
       eye.setTarget(new Vector3(2300, 25, back ? 3000 : 1000))
       eye.getViewMatrix(true)
-      yard.update(t, cropped)
+      standing.update(t, cropped)
       for (const name of ['driven', 'fixed']) {
         assert.equal(pose(name).thinInstanceCount, count)
         assert.equal(pose(name + ' • close').thinInstanceCount, 1)
@@ -1194,13 +1195,13 @@ test('banked road batches keep distinct moving poses and headlamps aligned after
       const at = (t) => [3 + t, j, t + 9.5 * j, 0.539 * j, 1, 1, 1, 0.096 * j, 0.102 * Math.cos(t)]
       surface.motion('shuttle', low, at)
     }
-    surface.build(root, { material: null, apron: null, street: null })
+    const standing = raiseAtOnce(surface, root, { material: null, apron: null, street: null })
     const mesh = scene.getMeshByName('shuttle • launch facilities')
     assert.equal(mesh.thinInstanceCount, 2)
     const data = mesh.getVertexBuffer('world0').getData()
     let first
     for (const t of [0, 1.7, -5.8, 0]) {
-      surface.update(t)
+      standing.update(t)
       if (!first) first = data.slice()
       for (let i = 0; i < 2; i++) {
         const m = data.slice(16 * i, 16 * i + 16)

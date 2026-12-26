@@ -23,8 +23,9 @@ gravity-runtime.workspace=true
 gravity-timers={path="../../crates/timers"}
 gravity-contact={path="../../crates/contact",optional=true}
 gravity-dynamics={path="../../crates/dynamics",optional=true}
+nalgebra={workspace=true,optional=true}
 [features]
-surface=["dep:gravity-aero","dep:gravity-assembly","dep:gravity-environment","serde_json/raw_value","serde_json/float_roundtrip"]
+surface=["dep:gravity-aero","dep:gravity-contact","dep:nalgebra","dep:gravity-assembly","dep:gravity-environment","serde_json/raw_value","serde_json/float_roundtrip"]
 stream=["dep:gravity-transport","dep:prost"]
 foresight=["stream","dep:gravity-foresight"]
 predictive=["dep:gravity-forecast","dep:gravity-content"]

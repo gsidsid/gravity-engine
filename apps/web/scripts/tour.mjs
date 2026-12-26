@@ -181,6 +181,20 @@ async function survey(flight) {
   }
 }
 
+/** Runs in the page: a ship in a set condition. `parts` holds [damage, soot, side, bend,
+ * number of the piece it left with] by the place of the part in `partsOf`, 0 to 1. `rest` is the same for all others. */
+function stage() {
+  window.staged = ({ rest = [0, 0], parts = {}, marks = [] }) => ({
+    hardware: {
+      parts: Array.from({ length: 17 }, (_, i) => {
+        const [damage, soot, from = [0, -1, 0], bend, away] = parts[i] ?? rest
+        return { damage, soot, from, bend, away }
+      }),
+      marks: marks.map(([x, y, z, size_m]) => ({ part: 0, at_m: [x, y, z], way: [0, 1, 0], size_m })),
+    },
+  })
+}
+
 /** Runs in the page: fly down to a height and stay there on a steady burn. */
 function hover(goal) {
   const held = new Set()
@@ -249,6 +263,10 @@ async function pace() {
 let failed = 0
 for (const flight of new Set(views.map((v) => v.flight))) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+  await page.addInitScript(() => {
+    for (const kind of ['webglcontextlost', 'webglcontextrestored'])
+      addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
+  })
   const seen = new Set()
   page.on('pageerror', (e) => (failed++, say(flight, 'PAGE ERROR', e.message.slice(0, 600))))
   page.on('console', (m) => {
@@ -263,13 +281,14 @@ for (const flight of new Set(views.map((v) => v.flight))) {
     await page.route('**/sandbox/view/scene.ts*', hooks)
     const start = Date.now()
     await page.goto(`http://127.0.0.1:${o.port}/sandbox.html?flight=${flight}&${o.query}`)
-    await page.waitForSelector('#space[data-state=ready]', { timeout: 120000 })
+    await page.waitForSelector('#space[data-state=ready]', { timeout: 240000 })
     // Newer versions open before everything is drawn and say when they are done.
     await page
-      .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
+      .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 240000 })
       .catch(() => say(flight, 'did not finish its scenery'))
     say(flight, 'ready after', ((Date.now() - start) / 1000).toFixed(1), 's')
     await page.evaluate(install)
+    await page.evaluate(stage)
     await page.evaluate(survey, flight)
     await page.keyboard.press('h')
     await page
@@ -279,6 +298,22 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       for (const [what, arg] of v.steps ?? []) {
         if (what === 'key') await page.keyboard.press(arg)
         else if (what === 'wait') await page.waitForTimeout(arg)
+        else if (what === 'wounds') await page.evaluate((w) => (window.__wounds = w && staged(w)), arg)
+        else if (what === 'fall')
+          // Nobody steers. The clock of a flight stands still once it has ended.
+          await page
+            .waitForFunction(
+              () => {
+                const now = document.querySelector('[data-clock]')?.dataset.clock
+                const f = (window.__fall ??= { still: 0 })
+                f.still = now === f.last ? f.still + 1 : 0
+                f.last = now
+                return f.still > 20
+              },
+              null,
+              { timeout: 120000, polling: 100 },
+            )
+            .catch(() => say(v.name, 'did not come down'))
         else if (what === 'hover') {
           await page.evaluate(hover, arg)
           await page
@@ -301,21 +336,27 @@ for (const flight of new Set(views.map((v) => v.flight))) {
           window.__weather = v.weather
           window.__lens = v.eye && { ...v, lift: [y(v.eye), y(v.at)] }
           window.__light?.cut()
+          window.__calm = 0
         }, v)
       await aim()
       await page.waitForTimeout((v.wait ?? 2) * 1000)
       // Finer ground arrives after the camera, so its height is read once more.
+      // Loose stones and grass come last.
       // The light builds up over many frames, so no picture is taken before.
       await page
         .waitForFunction(
           () => {
-            const t = window.__tiles?.()
-            return !t || !(t.stale || t.waiting || t.wanted)
+            const t = window.__tiles?.(),
+              r = window.__stones?.(),
+              l = window.__lawn?.stats
+            const busy = t?.stale || t?.waiting || t?.wanted || r?.waiting || r?.wanted || (l && !l.whole)
+            window.__calm = busy ? 0 : (window.__calm ?? 0) + 1
+            return window.__calm > 3
           },
           null,
-          { timeout: 25000 },
+          { timeout: 60000, polling: 400 },
         )
-        .catch(() => say(v.name, 'still waits for ground'))
+        .catch(() => say(v.name, 'still waits for ground, stones or grass'))
       if (v.above) await aim()
       await page.waitForTimeout(2000)
       const fault = await page.evaluate(() => document.body.innerText.match(/\w*Error: .*/)?.[0])

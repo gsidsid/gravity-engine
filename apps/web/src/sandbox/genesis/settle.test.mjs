@@ -66,6 +66,19 @@ test('species numbers in plant records never move', () => {
       'cholla',
       'lantern',
       'methanereed',
+      'buttercup',
+      'cranesbill',
+      'bellflower',
+      'poppy',
+      'saltbush',
+      'needlegrass',
+      'bogmyrtle',
+      'flag',
+      'cottongrass',
+      'cushion',
+      'moss',
+      'reindeerlichen',
+      'dwarfwillow',
     ],
   )
 })
@@ -123,7 +136,7 @@ const site = (kelvin, moist, more) => ({ kelvin, moist, rock: 0, slope: 0.1, sha
 
 test('warmth and water decide what can grow', () => {
   const cold = names(rivals(site(282, 0.58), 'tall')),
-    dry = names(rivals(site(303, 0.2), 'low')),
+    dry = names(rivals(site(303, 0.2, { rock: 0.4 }), 'low')),
     wet = names(rivals(site(295, 0.88), 'tall')),
     pool = names(rivals(site(295, 0.88), 'wet'))
   assert.ok(cold.has('spruce') && cold.has('birch') && !cold.has('palm') && !cold.has('column'))
@@ -164,4 +177,15 @@ test('a plant is drawn for as far as it can be seen', () => {
     assert.equal(wooded(s, h), natives[s].tree)
     assert.ok(seen(s, h) >= 16 && seen(s, h) <= 47)
   }
+})
+
+test('drifting sand, soaked ground and frost each have their own small plants', () => {
+  const sand = names(rivals(site(308, 0.13, { rock: 0 }), 'low')),
+    stony = names(rivals(site(308, 0.13, { rock: 0.6 }), 'low')),
+    bog = names(rivals(site(282, 0.75, { rock: 0 }), 'low')),
+    frost = names(rivals(site(265, 0.5, { rock: 0.2 }), 'low'))
+  assert.ok(sand.has('needlegrass') && sand.has('saltbush') && !sand.has('agave') && !sand.has('barrel'))
+  assert.ok(stony.has('agave') && stony.has('barrel'))
+  assert.ok(bog.has('bogmyrtle') && bog.has('cottongrass') && !bog.has('saltbush'))
+  assert.ok(frost.has('moss') && frost.has('cushion') && !frost.has('bogmyrtle'))
 })

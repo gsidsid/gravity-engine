@@ -1,0 +1,409 @@
+{
+  "rain": {
+    "flight": "spaceport",
+    "start": {
+      "east": 420,
+      "south": 420,
+      "height": 92,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "port",
+        "on": "site",
+        "eye": [40, 3, 160],
+        "at": [0, 8, 0],
+        "seconds": 18,
+        "hover": [[0, 90]],
+        "stage": {
+          "times": [0, 2, 4, 9, 10.5, 18],
+          "env": {
+            "cloud": [0.6, 0.9, 1, 1, 0.8, 0.35],
+            "precipitation": [0, 0.1, 1, 1, 0, 0],
+            "rain_mm_h": [0, 1, 24, 24, 0, 0],
+            "snow_mm_h": 0,
+            "visibility_m": [50000, 20000, 5000, 5000, 20000, 50000],
+            "dust_kg_m3": 0,
+            "temperature_k": 287,
+            "humidity": 0.8,
+            "wind_m_s": [4, 0, 2]
+          },
+          "ground": {
+            "wet": [0, 0, 0.45, 1, 1, 0],
+            "water_mm": [0, 0, 0.6, 3, 2.6, 0],
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": [0, 0, 0.6, 1, 1, 0]
+          }
+        }
+      }
+    ]
+  },
+  "blizzard": {
+    "flight": "snowport",
+    "start": {
+      "east": -500,
+      "south": -1500,
+      "height": 92,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "port",
+        "on": "site",
+        "eye": [-216, 5, -1160],
+        "at": [-150, 2, -1120],
+        "seconds": 16,
+        "hover": [[0, 90]],
+        "stage": {
+          "times": [0, 1, 8, 16],
+          "env": {
+            "precipitation": 1,
+            "snow_mm_h": 9,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 700,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [15, 0, 6],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": [0, 0.02, 0.25, 0.6]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0, 0.005, 0.05, 0.1],
+            "wet": 0
+          }
+        }
+      },
+      {
+        "name": "roofs",
+        "on": "site",
+        "eye": [-200, 60, -1100],
+        "at": [-320, 0, -700],
+        "seconds": 8,
+        "hover": [[0, 90]],
+        "stage": {
+          "times": [0, 0.5, 4, 8],
+          "env": {
+            "precipitation": 0.45,
+            "snow_mm_h": 3,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 2500,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [15, 0, 6],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": [0, 0.02, 0.25, 0.6]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0, 0.005, 0.05, 0.1],
+            "wet": 0
+          }
+        }
+      }
+    ]
+  },
+  "blizzard-wild": {
+    "flight": "forest",
+    "start": {
+      "east": -778,
+      "south": -2300,
+      "height": 62,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "trees",
+        "on": "land",
+        "eye": [-640, 1.8, -2410],
+        "at": [-608, 3, -2500],
+        "seconds": 16,
+        "hover": [[0, 60]],
+        "stage": {
+          "times": [0, 1, 8, 16],
+          "env": {
+            "precipitation": 1,
+            "snow_mm_h": 9,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 700,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [15, 0, 6],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": [0, 0.02, 0.25, 0.6]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0, 0.005, 0.05, 0.1],
+            "wet": 0
+          }
+        }
+      }
+    ]
+  },
+  "landing-snow": {
+    "flight": "snowport",
+    "start": {
+      "east": 0,
+      "south": 0,
+      "height": 48,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "pad",
+        "on": "site",
+        "eye": [52, 7, 42],
+        "at": [0, 8, 0],
+        "seconds": 14,
+        "hover": [[0, 40], [1, 14], [7, -3]],
+        "stage": {
+          "times": [0, 1, 8, 16],
+          "env": {
+            "precipitation": 1,
+            "snow_mm_h": 9,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 700,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [15, 0, 6],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0.25
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0.03,
+            "wet": 0
+          }
+        }
+      }
+    ]
+  },
+  "dust": {
+    "flight": "dustport",
+    "start": {
+      "east": 0,
+      "south": 0,
+      "height": 62,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "storm",
+        "on": "site",
+        "eye": [-60, 6, -60],
+        "at": [0, 3, 0],
+        "seconds": 12,
+        "hover": [[0, 60]],
+        "stage": {
+          "times": [0, 2, 8, 12],
+          "env": {
+            "cloud": [0.3, 0.4, 0.8, 0.8],
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": [40000, 30000, 900, 600],
+            "dust_kg_m3": [0, 0, 0.0006, 0.0009],
+            "temperature_k": 301,
+            "humidity": 0.1,
+            "wind_m_s": [[-3, 0, -1.5], [-5, 0, -2.5], [-18, 0, -9], [-20, 0, -10]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": 0
+          }
+        }
+      },
+      {
+        "name": "landing",
+        "on": "site",
+        "eye": [56, 7, 46],
+        "at": [0, 7, 0],
+        "seconds": 14,
+        "hover": [[0, 60], [1, 13], [7, -3]],
+        "stage": {
+          "times": [0, 1, 2, 14],
+          "env": {
+            "cloud": 0.35,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 301,
+            "humidity": 0.1,
+            "wind_m_s": [-4, 0, -2]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": 0
+          }
+        }
+      }
+    ]
+  },
+  "water": {
+    "flight": "ocean",
+    "start": {
+      "east": 0,
+      "south": 0,
+      "height": 13,
+      "velocity": [45, 0, 0]
+    },
+    "films": [
+      {
+        "name": "pass",
+        "on": "ship",
+        "eye": [-46, 7, 34],
+        "at": [4, -5, 0],
+        "seconds": 9,
+        "hover": [[0, 10]],
+        "settle": 30,
+        "stage": {
+          "times": [0, 1, 2, 9],
+          "env": {
+            "cloud": 0.35,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "wind_m_s": [5, 0, 2]
+          }
+        }
+      },
+      {
+        "name": "hover",
+        "on": "ship",
+        "eye": [50, 3, 40],
+        "at": [0, -6, 0],
+        "seconds": 8,
+        "hover": [[0, 9]],
+        "stage": {
+          "times": [0, 1, 2, 9],
+          "env": {
+            "cloud": 0.35,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "wind_m_s": [5, 0, 2]
+          }
+        }
+      }
+    ]
+  },
+  "gale": {
+    "flight": "forest",
+    "start": {
+      "east": -778,
+      "south": -2300,
+      "height": 62,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "trees",
+        "on": "land",
+        "eye": [-640, 1.8, -2410],
+        "at": [-608, 3, -2500],
+        "seconds": 12,
+        "hover": [[0, 60]],
+        "stage": {
+          "times": [0, 3, 8, 12],
+          "env": {
+            "cloud": 0.6,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 285,
+            "humidity": 0.5,
+            "wind_m_s": [[2, 0, -1], [3, 0, -1.5], [24, 0, -12], [24, 0, -12]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          }
+        }
+      }
+    ]
+  },
+  "landing-wild": {
+    "flight": "forest",
+    "start": {
+      "east": -640,
+      "south": -2440,
+      "height": 42,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "clearing",
+        "on": "land",
+        "eye": [-604, 2.4, -2408],
+        "at": [-640, 7, -2440],
+        "seconds": 14,
+        "hover": [[0, 36], [1, 10], [7, -3]],
+        "stage": {
+          "times": [0, 1, 2, 14],
+          "env": {
+            "cloud": 0.6,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 285,
+            "humidity": 0.5,
+            "wind_m_s": [2, 0, -1]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          }
+        }
+      }
+    ]
+  }
+}

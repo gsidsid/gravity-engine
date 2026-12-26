@@ -5,7 +5,9 @@ const seeds={alpine:7,dune:77,ice:50,meadow:26,marsh:38,badlands:39,ocean:18}
 export type Theme=keyof typeof seeds
 /** Latitude and longitude of a landing site in millionths of a degree. */
 export type Place=[number,number]
-export type WorldKey={theme:Theme,seed:number,port:boolean,place?:Place}
+/** `town` is wild land from which a port can be seen: the ground there is levelled
+ * for it, but its buildings are solid only on its own chart. */
+export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Place}
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
@@ -46,7 +48,7 @@ export function approachFor(mission:string,height?:number){
  if(height!==undefined)return {east:0,south:0,height,velocity:[0,-Math.min(9,height*.1),0]} as const
  switch(mission){
    case 'ocean':return {east:0,south:0,height:135,velocity:[0,-10,0]} as const
-   case 'forest':return {east:-1722,south:120,height:19,velocity:[3,-.6,0]} as const
+   case 'forest':return {east:-640,south:-2440,height:19,velocity:[3,-.6,0]} as const
    case 'marsh':return {east:916,south:1477,height:89.5,velocity:[56,-3.5,-4]} as const
    case 'dustport':return {east:0,south:0,height:105,velocity:[0,-9,0]} as const
    case 'snowport':return {east:-2800,south:-2750,height:1150,velocity:[105,-10,103]} as const
@@ -54,12 +56,15 @@ export function approachFor(mission:string,height?:number){
  }
 }
 
+/** How far a port shows, about 60 km in millionths of a degree. */
+const sight=540000
 type Site={mission:string,seed?:number,place?:Place}
 export function worldFor({mission,seed,place}:Site):WorldKey|undefined{
   if(!Object.hasOwn(approaches,mission))return
   const {theme,port}=approaches[mission as keyof typeof approaches]
   // A spaceport stands at one site. Anywhere else the land is wild.
-  return {theme,seed:seed??seeds[theme],port:port&&!place,...place?{place}:{}}
+  const town=port&&place&&Math.hypot(...place)<sight
+  return {theme,seed:seed??seeds[theme],port:port&&!place,...town?{town}:{},...place?{place}:{}}
 }
 export function validWorld({mission,seed,place}:Site){
  const known=Object.hasOwn(approaches,mission)

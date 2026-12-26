@@ -1,3 +1,4 @@
+import { destinations } from '../headhouses/termini.ts'
 import { serviceLanes } from '../berths/connections.ts'
 import { smooth, type LandData } from '../land/field.ts'
 import type { District, Road } from '../simulation/sites'
@@ -30,6 +31,8 @@ function bin(v: number) {
 }
 function build(data: LandData) {
   const apron = reserve(data.theme, data.districts)
+  // The plots of the outer halls are mostly open ground, the halls are not.
+  const hall = reserve(data.theme, data.districts, true)
   const sections = data.roads ?? none
   const cells = new Map<number, Strip[]>()
   let entries = 0
@@ -40,7 +43,7 @@ function build(data: LandData) {
   for (const d of data.districts ?? [])
     if (chartedPad(d) && d.pad && d.hub)
       pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
-  for (const line of [...sections, ...courts, ...pads, ...serviceLanes(data)]) {
+  for (const line of [...destinations(data, sections), ...courts, ...pads, ...serviceLanes(data)]) {
     const { a, b } = line
     const margin = line.endHalf < 0 ? line.half + 12 : 46
     const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
@@ -77,7 +80,8 @@ function build(data: LandData) {
     }
     return near
   }
-  const clearance = (x: number, z: number) => Math.min(apron(x, z), roadClearance(x, z))
+  const clearance = (x: number, z: number, low = false) =>
+    Math.min((low ? hall : apron)(x, z), roadClearance(x, z))
   /** Height of the road at a place on it. Where roads meet, the closest one
    * decides, as it does in the contact ground. */
   function deck(x: number, z: number) {

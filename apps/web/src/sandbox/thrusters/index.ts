@@ -1,4 +1,6 @@
-import { registerReveal } from '../vessel/reveal'
+import { mount } from '../vessel/fittings'
+import { installPropulsion, removePropulsion } from '../optics/propulsion'
+import { registerReveal, visibility } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -8,6 +10,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Shell, add, mul, along, tau } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { vesselCoating } from '../vessel/environment'
 import { flightPaint as p } from '../vessel/finish'
 import { airflowOf } from '../particles/airflow'
@@ -21,13 +24,13 @@ export { layout, exitPoint } from './layout'
 function hardware(g: Shell, port: Port) {
   const direction = port.direction
   const at = exitPoint(port)
-  const mount = add(at, mul(direction, -0.482))
+  const seat = add(at, mul(direction, -0.482))
   const axis = along([0, 0, 0], direction)
   // Socket is below the ceramic skin. A stepped flange seals the
   // pressure boundary and keeps the bell clear of the curved shoulder.
   g.turn(
     p.graphite,
-    mount,
+    seat,
     [
       [-0.226, 0.313],
       [-0.068, 0.367],
@@ -39,13 +42,13 @@ function hardware(g: Shell, port: Port) {
     16,
     axis,
   )
-  g.band(p.tungsten, mount, 0.177, 0.248, 0.26, 0.181, 0.013, 16, axis)
-  g.band(p.nickel, mount, 0.233, 0.256, 0.243, 0.199, 0.005, 16, axis)
-  g.band(p.carbon, mount, 0.219, 0.336, 0.209, 0, 0.017, 16, axis)
-  g.band(p.bronze, mount, 0.268, 0.288, 0.213, 0.194, 0.004, 16, axis)
+  g.band(p.tungsten, seat, 0.177, 0.248, 0.26, 0.181, 0.013, 16, axis)
+  g.band(p.nickel, seat, 0.233, 0.256, 0.243, 0.199, 0.005, 16, axis)
+  g.band(p.carbon, seat, 0.219, 0.336, 0.209, 0, 0.017, 16, axis)
+  g.band(p.bronze, seat, 0.268, 0.288, 0.213, 0.194, 0.004, 16, axis)
   g.turn(
     p.steel,
-    mount,
+    seat,
     [
       [0.314, 0.157],
       [0.359, 0.147],
@@ -59,7 +62,7 @@ function hardware(g: Shell, port: Port) {
   )
   g.turn(
     p.shadow,
-    mount,
+    seat,
     [
       [0.462, 0.176],
       [0.37, 0.12],
@@ -68,7 +71,7 @@ function hardware(g: Shell, port: Port) {
     20,
     axis,
   )
-  g.band(p.nickel, mount, 0.445, 0.474, 0.221, 0.201, 0.005, 20, axis)
+  g.band(p.nickel, seat, 0.445, 0.474, 0.221, 0.201, 0.005, 20, axis)
   return at
 }
 
@@ -88,7 +91,7 @@ const vertexSource = `
       gl_Position=vec4(2.,2.,2.,1.);
       return;
     }
-    float strength=.255+.745*pow(level,.36);
+    float strength=sqrt(level);
     float phase=t*37.+dot(position,vec3(.89,1.18,2.82));
     float beat=.865+.093*sin(phase)+.042*cos(phase*3.);
     vec3 start=(worldView*vec4(position,1.)).xyz;
@@ -132,7 +135,7 @@ const fragmentSource = `
       light+=vec3(.61,.93,1.)*exp(-2.7*d)*pow(tail,3.)*(1.12+.29*flow);
       light+=vec3(.61,.85,.97)*exp(-.55*d)*wisp*wisp*x*tail;
     }
-    gl_FragColor=vec4(light*(.27+1.24*strength)*hullReveal,1.);
+    gl_FragColor=vec4(light*strength*(.41+1.1*strength)*hullReveal,1.);
   }`
 
 function value(x: number) {
@@ -185,7 +188,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
       idx.push(start, start + 1, start + 2, start, start + 2, start + 3)
     }
   }
-  const ports = shell.upload('Kestrel • attitude jets', root, scene, casing, !!shared)
+  const ports = uploadShell(shell, 'Kestrel • attitude jets', root, scene, casing, !!shared)
   const gas = new Mesh('Kestrel • manoeuvring impulses', scene)
   gas.setVerticesData('position', new Float32Array(pos))
   gas.setVerticesData('normal', new Float32Array(norm))
@@ -195,6 +198,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
   gas.parent = root
   gas.material = m
   gas.isPickable = false
+  for (const mesh of [ports, gas]) mount(root, mesh)
   const output = new Vector3()
   gas.setEnabled(false)
   const puffs = pipelineOf(scene)
@@ -212,14 +216,27 @@ export function createThrusters(scene: Scene, root: TransformNode) {
         { recess: 0.2, small: true },
       )
     : undefined
+  if (puffs) mount(root, puffs.mesh, 'color')
+  const lights=installPropulsion(scene,root,pipelineOf(scene)?.lamps,(t,jets)=>{
+    output.set(value(jets[0]), value(jets[1]), value(jets[2]))
+    const peak=Math.max(Math.abs(output.x),Math.abs(output.y),Math.abs(output.z))
+    if(puffs){
+      puffs.update(t,[output.x,output.y,output.z],airflowOf(scene))
+      // A short valve pulse covers a fraction of the shutter interval.
+      // The mesh is disabled altogether at zero.
+      if(peak>.001 && puffs.mesh.material instanceof ShaderMaterial)
+        puffs.mesh.material.setFloat('hullReveal',visibility(root)*Math.sqrt(peak))
+    }else{
+      gas.setEnabled(peak>.001)
+      m.setVector3('jets',output).setFloat('t',Number.isFinite(t)?t%tau:0)
+    }
+  })
+  const frame=scene.onBeforeRenderObservable.add(lights.flush)
   return {
-    update(t: number, jets: readonly number[]) {
-      output.set(value(jets[0]), value(jets[1]), value(jets[2]))
-      puffs?.update(t, [output.x, output.y, output.z], airflowOf(scene))
-      gas.setEnabled(!puffs && output.lengthSquared() > 0)
-      m.setVector3('jets', output).setFloat('t', Number.isFinite(t) ? t % tau : 0)
-    },
+    update:lights.stage,
     dispose() {
+      frame.remove()
+      removePropulsion(scene,lights)
       puffs?.dispose()
       gas.dispose()
       ports.dispose()

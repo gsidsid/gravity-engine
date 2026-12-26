@@ -22,6 +22,20 @@ vec3 adopt(vec3 shown){
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 `
 
+/** An eye opens under thick cloud and in deep shade, but by less than the light
+ * fell, so a dull day still looks dull. Bright views stay as they are. `glare`
+ * is the smallest glow picture, `open` how far the eye may open, 0 to 1. */
+export const opening = String.raw`
+uniform sampler2D glare;
+uniform float open;
+float opened(){
+  float sum=0.;
+  for(int y=0;y<4;y++)for(int x=0;x<4;x++)
+    sum+=log(dot(textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb,vec3(.2126,.7152,.0722))+.004);
+  return mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,1.9),open);
+}
+`
+
 /** Outputs a surface adds when the light stage shades it. */
 export const surfaceOutputs = String.raw`
 layout(location=1) out vec4 lumenNormal;
@@ -32,7 +46,7 @@ vec2 lumenOct(vec3 n){
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 // kind: 1 opaque, 2 glazing, 3 thin foliage, 4 under snow, 5 a liquid, whose
-// metal is its reflectance seen from straight above. frame: 0 the site, 1 the
+// metal is its reflectance seen from straight above, 6 froth. frame: 0 the site, 1 the
 // ship, 2 to 30 a moving body with a number from Pipeline.motion, 31 a body
 // that moves without saying how far.
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){

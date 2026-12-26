@@ -22,9 +22,9 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
-const { planPort } = await import('../src/sandbox/port/index.ts')
-const { planArctic } = await import('../src/sandbox/port/arctic.ts')
-const { planTerminal } = await import('../src/sandbox/copper/index.ts')
+const { planPort } = await import('../src/sandbox/port/planning.ts')
+const { planArctic } = await import('../src/sandbox/port/arcticPlanning.ts')
+const { planTerminal } = await import('../src/sandbox/copper/planning.ts')
 const { serviceCircuits, assignedRole } = await import('../src/sandbox/port/traffic.ts')
 const { circuits } = await import('../src/sandbox/copper/plan.ts')
 const { frost, railStops } = await import('../src/sandbox/port/arcticPlan.ts')
@@ -459,7 +459,7 @@ test('charted service crews and equipment stay clear of both loaded and returnin
         const { x, z } = lane.stations.at(-1)
         assert.ok(
           stands.some((s) => s.gate === lane.gate && Math.hypot(s.x - x, s.z - z) < 20) ||
-            districts.some((d) => Math.hypot(d.x - x, d.z - z) < 400),
+            districts.some((d) => Math.abs(d.x - x) <= d.halfX + 18 && Math.abs(d.z - z) <= d.halfZ + 18),
           'every lane ends at an apron or a district',
         )
         const close = services[data.theme].filter(([x, z]) =>

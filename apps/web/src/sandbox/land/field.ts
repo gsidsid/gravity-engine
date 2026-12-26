@@ -1,3 +1,6 @@
+import { groves } from './groves.ts'
+import { between, sameChart } from '../simulation/stations.ts'
+import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
 
@@ -9,6 +12,8 @@ export type LandData = {
   /** Reserve the graded spaceport footprint. Wilderness has no paving. */
   port?: boolean
   districts?: readonly District[]
+  /** A port on another chart that this land reaches. */
+  town?: Omit<LandData, 'axis' | 'vertices'>
   /** Laid by the simulation, on ground that is built for them. */
   roads?: readonly Road[]
   /** East of every column of the survey, in site metres. */
@@ -20,10 +25,26 @@ export type LandData = {
   biomes?: Float32Array
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
+  /** Station of the chart that all of this is measured on. */
+  place?: Place
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
-  /** Heights every `step` metres in a square around that middle, in rows. */
-  seat?: { step: number; heights: Float32Array }
+  /** Heights, and what `reading.ts` tells of the ground, every `step` metres in a square around that middle, in rows. */
+  seat?: { step: number; heights: Float32Array; cover?: Uint8Array }
+}
+
+/** Height above the water up to which bare sand is a beach and not a dune. */
+const strandTop = 9
+/** Share of a place that waves keep bare: their reach on any shore, and the
+ * sand of a beach above it. A survey with wide cells sees little of a narrow
+ * beach, so a small share of desert already counts. */
+export function beach(data: LandData, h: number, desert: number) {
+  if (data.sea === undefined || data.theme === 'marsh') return 0
+  const above = h - data.sea
+  return Math.max(
+    1 - smooth((above - 0.9) / 0.9),
+    smooth((desert - 0.04) / 0.25) * (1 - smooth((above - strandTop) / 4)),
+  )
 }
 
 /** Height of the ground as drawn. The survey axis widens away from the site,
@@ -64,6 +85,44 @@ export function elevation(data: LandData, x: number, z: number) {
 }
 
 export const clamp = (x: number) => Math.min(1, Math.max(0, x))
+/** 0 on a crest to 1 in a hollow, by the ground some steps around. Rain runs
+ * there, and wind leaves seed and fine soil. */
+export function hollow(data: LandData, x: number, z: number, reach = 11) {
+  const around =
+    elevation(data, x + reach, z) +
+    elevation(data, x - reach, z) +
+    elevation(data, x, z + reach) +
+    elevation(data, x, z - reach)
+  return smooth((around / 4 - elevation(data, x, z)) / (0.09 * reach) + 0.3)
+}
+/** Whether anything can live here: somewhere the ground is free of ice for a while. */
+export function alive({ vertices, biomes, theme }: LandData) {
+  if (!biomes) return theme !== 'ice'
+  for (let k = 0; 4 * k < vertices.length; k++) if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
+  return false
+}
+/** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
+ * and crests a little sooner. Grass holds on
+ * between ledges for a while, so it comes slowly. `stony` is the survey's own share of rock. */
+export function barren(data: LandData, x: number, z: number, stony = 0) {
+  const reach = 2.5
+  const slope =
+    Math.hypot(
+      elevation(data, x + reach, z) - elevation(data, x - reach, z),
+      elevation(data, x, z + reach) - elevation(data, x, z - reach),
+    ) /
+    (2 * reach)
+  const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
+  if (grade < 0.05) return 0
+  const crest = 1 - smooth(hollow(data, x, z) / 0.2)
+  return Math.max(
+    smooth((grade + 0.05 * crest - 0.14) / 0.19),
+    smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
+  )
+}
+/** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
+export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
+
 export function smooth(x: number) {
   const t = clamp(x)
   return t * t * (3 - 2 * t)
@@ -103,6 +162,7 @@ const rangeSite = {
   apron: [175, 10, 1485, 1170],
   corner: 146,
   rounded: false,
+  yard: true,
 } as const
 const frostSite = {
   center: [0, 0],
@@ -110,6 +170,7 @@ const frostSite = {
   apron: [0, 0, 2150, 1810],
   corner: 350,
   rounded: true,
+  yard: false,
 } as const
 const copperSite = {
   center: [0, 0],
@@ -117,6 +178,7 @@ const copperSite = {
   apron: [0, 0, 1655, 1555],
   corner: 146,
   rounded: false,
+  yard: false,
 } as const
 
 export function portSite(theme: LandData['theme']) {
@@ -152,27 +214,62 @@ function parcels(plan: Parcels, x: number, z: number) {
   return cells.get(Math.floor(x / 512) + Math.floor(z / 512) * 128)
 }
 
+/** From the chart in use to the one of the port. */
+let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
-export function clearance(data: LandData, x: number, z: number) {
+// The graded ground reaches past the pavement, and most of a settlement's plot
+// is open. Low growth asks for the distance to pavement, roads and buildings
+// alone and so covers the rest.
+export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
+  if (data.town) {
+    if (!toPort || !sameChart(toPort.place, data.place))
+      toPort = { place: data.place, at: between(data.place, undefined) }
+    return clearance(data.town, ...toPort.at(x, z), low)
+  }
   if (!data.port) return Infinity
   const site = portSite(data.theme)
-  let perimeter =
-    Math.max(Math.abs(x - site.center[0]) - site.half[0], Math.abs(z - site.center[1]) - site.half[1]) -
-    17
+  const [east, south, width, depth] =
+    low && site === rangeSite ? site.apron : [...site.center, ...site.half]
+  let perimeter = Math.max(Math.abs(x - east) - width, Math.abs(z - south) - depth) - 17
   const nearby = data.districts && parcels(data.districts, x, z)
   if (nearby)
     for (const d of nearby) {
+      if (low && d.openGround) {
+        for (const [u, v, w, h] of d.blocks)
+          perimeter = Math.min(perimeter, Math.max(Math.abs(x - u) - w, Math.abs(z - v) - h) - 1.5)
+        continue
+      }
       const distance = Math.max(Math.abs(x - d.x) - d.halfX, Math.abs(z - d.z) - d.halfZ)
       perimeter = Math.min(perimeter, distance - 17)
     }
   if ((data.roads ?? data.districts)?.length && perimeter > -18) {
-    perimeter = Math.min(perimeter, routes(data).clearance(x, z))
+    perimeter = Math.min(perimeter, routes(data as LandData).clearance(x, z, low))
   }
   if (site !== rangeSite) return perimeter
   const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)
   return Math.min(perimeter, approach)
 }
+
+/** The share of a place under trees. Clearings follow slow noise, slope,
+ * height and the survey, and keep off every graded site. The ground tiles and
+ * the single trees both ask here, so far woods stand where near trees do. */
+export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
+  const { band, rim } = groves(data.seed, data.place)
+  const site = data as LandData
+  return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
+    const suitable = smooth((up - 0.7) / 0.18) * (1 - smooth((h - 1090) / 580))
+    if (!suitable || !woods) return 0
+    const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
+    const share = suitable * water * woods * smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
+    if (!share) return 0
+    return share * smooth(clearance(site, x, z) / rim(x, z))
+  }
+}
+
+/** Share of tree cover that the eight covers of a place allow. */
+export const wooded = (cover: (channel: number) => number) =>
+  clamp(0.186 * cover(0) + 1.23 * cover(1) + 0.72 * cover(2) + 0.067 * cover(4))
 
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes } = data
@@ -191,7 +288,7 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
-  const noise = lattice(data.seed)
+  const share = woodland(data)
   let head = 0
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -278,31 +375,12 @@ export function grid(data: LandData) {
       }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
-        const warp = 184 * noise(x / 289, z / 390)
-        const band =
-          0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-          0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-          0.144 * noise(x / 63, z / 92) +
-          0.139 * noise(z / 27, x / 46)
-        const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
-        const preserve = smooth(clearance(data, x, z) / (54 + 135 * noise(x / 184, z / 143)))
         const woods = biomes
-          ? clamp(
-              0.186 * grass[4 * k] +
-                1.23 * grass[4 * k + 1] +
-                0.72 * grass[4 * k + 2] +
-                0.067 * mineral[4 * k],
-            )
+          ? wooded((c) => biomes[8 * k + c])
           : theme === 'dune' || theme === 'badlands'
             ? 0
             : 1
-        const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-        woodland =
-          suitable *
-          preserve *
-          water *
-          woods *
-          smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+        woodland = share(x, z, h, up, wet, rock, woods)
       }
       climate[k * 4] = wet
       climate[k * 4 + 1] = rock
@@ -364,7 +442,7 @@ export function castShadows(
 // Local barycentric interpolation matches the deck solver, including the
 // upper half of a saddle cell where bilinear interpolation would float roots.
 export function triangle(
-  values: Float32Array,
+  values: Float32Array | Uint8Array,
   n: number,
   k: number,
   x: number,

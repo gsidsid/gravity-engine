@@ -15,12 +15,17 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
+import { stock, stocked } from '../genesis/stock'
+import { company } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
-import { lawn } from '../genesis/lawn'
+import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
+import { longest, tipped } from '../genesis/fallen'
+import type { Felled } from '../simulation/schema'
+import { stood } from '../simulation/trees'
 import { canopyOf, canopyUniforms } from '../light/canopy'
 import { airflowOf, airUniforms } from '../particles/airflow'
 
@@ -28,7 +33,7 @@ import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { finish } from '../view/slices'
 import type { refine } from './detail'
-import { elevation as heightOf, smooth, type LandData } from './field'
+import { alive, elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
@@ -61,11 +66,30 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
+// Somewhere it is warm enough for a blade of grass.
+function thaws(climate: Float32Array) {
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+  return false
+}
 /** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
  * shared tussocks, to compare pictures and frame times. */
-export function lawned(scene: Scene, theme: LandData['theme']) {
+export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
   const ask = new URLSearchParams(location.search)
-  return !!pipelineOf(scene) && theme !== 'ice' && !ask.has('shared') && ask.get('lawn') !== 'old'
+  if (!thaws(climate) || ask.has('shared') || ask.get('lawn') === 'old') return false
+  // Forward lighting has no cover chart for the ground of dry sites.
+  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
+  // At most seven vertex samplers for the lawn, and eight fragment plus
+  // two vertex samplers when the ground has roads, litter and cloud shadows.
+  const engine = scene.getEngine()
+  const caps = engine.getCaps()
+  return (
+    engine.version >= 2 &&
+    caps.textureFloat &&
+    typeof Worker !== 'undefined' &&
+    caps.maxVertexTextureImageUnits >= 7 &&
+    caps.maxTexturesImageUnits >= 8 &&
+    caps.maxCombinedTexturesImageUnits >= 10
+  )
 }
 export function* stands(
   root: TransformNode,
@@ -105,7 +129,8 @@ export function* stands(
   shadows.name = 'Basin • ground contact'
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const focus = new Vector4(0, 0, maskExtent, 0)
-  const atlasSize = data.theme === 'ice' ? 1 : 1536
+  const forest = alive(data)
+  const atlasSize = forest ? 1536 : 1
   const phyllo = atlasSize > 1 ? 512 : 1
   const shoots = RawTexture.CreateRGBATexture(
     phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
@@ -181,8 +206,8 @@ export function* stands(
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
-    lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, sheet, terrain)
+    lawned(scene, climate, data.theme)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
@@ -259,7 +284,6 @@ export function* stands(
       mesh.forcedInstanceCount = count / 8
     }
   }
-  const forest = data.theme !== 'ice'
   // Unique trees bring their own table of records, in `woods.ts`.
   if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
@@ -360,12 +384,63 @@ export function* stands(
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
+  // Flowers, ferns and reeds: at most 90,000 triangles in two more draws.
+  const friends = hire && company(data)
+  const shelf = hire && stock(scene, (mesh) => {
+    mesh.parent = root
+    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
+  }, 4101, hire)
+  const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
+  function gather(x: number, y: number, z: number, fresh = false) {
+    if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
+    Object.assign(crowd, { x, y, z })
+    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
+  }
   const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
   if (wild) {
     laden.push(painted!.mat)
     for (const mesh of wild.meshes) mesh.parent = root
     wild.last()
     ;(window as unknown as { __woods: unknown }).__woods = wild.stats
+  }
+  // Trees that a ship broke. They stay whole and lie where they fell.
+  type Down = { of: Felled; end: number; still: boolean }
+  const down = new Map<number, Down>()
+  /** A lying tree is drawn from this far. */
+  const lies = 240
+  let broken: readonly Felled[] = [],
+    since = 0
+  function fell(list: readonly Felled[], time_s: number) {
+    const same = list.length === broken.length && list.every((f, i) => f.at[0] === broken[i].at[0] && f.at[1] === broken[i].at[1] && f.time_s === broken[i].time_s)
+    if (same && (time_s === since || [...down.values()].every((d) => d.still))) return
+    since = time_s
+    if (!same) {
+      broken = list
+      down.clear()
+      for (const of of list) {
+        const [x, z] = of.at
+        for (const [i, p] of patches.entries()) {
+          if (Math.abs(p.x - x) > 200 || Math.abs(p.z - z) > 200) continue
+          for (let k = 0; k < p.trees.length; k += 8) {
+            if (!stood(of, p.trees[k], p.trees[k + 2])) continue
+            // The ground along the trunk, and the crown that holds its end up.
+            const long = 0.7 * of.height_m
+            const rise = heightOf(data, x + of.way[0] * long, z + of.way[1] * long) - heightOf(data, x, z)
+            down.set(i * 65536 + k / 8, { of, end: Math.max(0.6, Math.PI / 2 - Math.atan2(rise, long) - 0.06), still: false })
+          }
+        }
+      }
+      wild?.hide(down.keys())
+      if (close) groves(...last)
+    }
+    const poses = new Map<number, [number, number, number]>()
+    for (const [id, d] of down) {
+      const { of } = d
+      const seconds = Math.max(0, time_s - of.time_s)
+      d.still = seconds > longest
+      poses.set(id, [of.way[0], of.way[1], tipped(of.height_m, of.speed_m_s, seconds, d.end)])
+    }
+    for (const plot of [close20, close55]) if (plot) plot.lean(poses)
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
@@ -376,7 +451,10 @@ export function* stands(
       if (due) return
       due = window.setTimeout(() => {
         due = 0
-        if (close) groves(...last)
+        if (close) {
+          groves(...last)
+          gather(crowd.x, crowd.y, crowd.z, true)
+        }
       }, 60)
     }
   function groves(x: number, y: number, z: number, angle: number | null) {
@@ -394,21 +472,30 @@ export function* stands(
         const dx = p.trees[i] - x,
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
-        if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
+        const far = dx * dx + dy * dy + dz * dz
+        if (far > 55 * 55 || east * dx + south * dz < -12) continue
+        const id = patch * 65536 + i / 8
+        if (down.has(id)) continue
         const kind = p.trees[i + 7],
-          tall = p.trees[i + 3],
-          far = dx * dx + dy * dy + dz * dz
+          tall = p.trees[i + 3]
         if (hire && wooded(kind, tall)) {
-          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
+          near.push({ id, record: p.trees, at: i, far })
           continue
         }
         if (hire && kind >= genes) {
-          if (far < seen(kind, tall) ** 2) herbs.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
+          if (far < seen(kind, tall) ** 2) herbs.push({ id, record: p.trees, at: i, far })
           continue
         }
         const bucket = trees[like(kind)]
         for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
       }
+    }
+    for (const id of down.keys()) {
+      const record = patches[Math.floor(id / 65536)].trees,
+        at = (id % 65536) * 8
+      const far = Math.hypot(record[at] - x, record[at + 1] - y, record[at + 2] - z)
+      // They come before standing trees that far off, which have other forms.
+      if (far < lies) near.push({ id, record, at, far: Math.min(far, 22 + far / 8) ** 2 })
     }
     if (close20 && close55) {
       /** The nearest in full, the rest in fewer quads. */
@@ -422,16 +509,17 @@ export function* stands(
         coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
         return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
       }
-      // The shared shapes stand in for trees that are still growing.
+      // The shared shapes stand in for trees that are still growing. They are
+      // upright, so not for a felled one.
       for (const n of share(near, close20, close55, 22, slots.trees))
-        if (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs') for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+        if (!down.has(n.id) && (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs')) for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
       if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
+    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',
@@ -444,7 +532,7 @@ export function* stands(
       ].map((name, i) => layer(name, i + 9))
     : []
   yield
-  const local = nursery(data)
+  const local = nursery(data, friends)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
   let close = '',
@@ -465,6 +553,7 @@ export function* stands(
         close55?.show([])
         herb10?.show([])
         herb40?.show([])
+        shelf?.show([], x, y, z, () => 0)
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -490,16 +579,18 @@ export function* stands(
     )
     if (turf) plants.grasses = []
     contacts(traces, plants, a, b, light)
-    if (groundLayer) {
-      const floor = groundLayer(a, c, b, angle, Math.abs(c - h) < 52)
+    const floor = groundLayer?.(a, c, b, angle, Math.abs(c - h) < 52)
+    if (floor) {
       floorContacts(traces, floor, a, b, light)
       brush[0](turf ? [] : [floor.near])
       brush[1](turf ? [] : [floor.far])
-      brush[2]([floor.bracken])
-      brush[3]([floor.roots])
+      brush[2](shelf ? [] : [floor.bracken])
+      // Grown trees bring their own roots.
+      brush[3](hire ? [] : [floor.roots])
       brush[4]([floor.debris])
-      brush[5]([floor.heath])
-      brush[6]([floor.shoots])
+      // Grown bushes and herbs stand there instead.
+      brush[5](shelf ? [] : [floor.heath])
+      brush[6](shelf ? [] : [floor.shoots])
     }
     focus.set(a, b, maskExtent, 1)
     shadows.update(traces)
@@ -528,13 +619,19 @@ export function* stands(
     blades?.([long])
     leaves?.([medium])
     mantle?.([fine])
-    flowers?.([visible(plants.flowers, 39)])
-    reeds?.([visible(plants.reeds, 60)])
+    if (shelf) {
+      crowd.plants = [...plants.flowers, ...plants.reeds, ...(floor ? [floor.bracken] : [])]
+      gather(x, y, z, true)
+    } else {
+      flowers?.([visible(plants.flowers, 39)])
+      reeds?.([visible(plants.reeds, 60)])
+    }
     groves(a, c, b, angle)
     close = key
   }
   return {
     materials,
+    patches,
     turf,
     cover,
     shadows,
@@ -571,6 +668,7 @@ export function* stands(
         }
       }
     },
+    fell,
     shade(x: number, y: number, z: number) {
       finish(this.shading(x, y, z))
     },
@@ -608,6 +706,7 @@ export function* stands(
       }
       approaches(x, y, z)
       ground(x, y, z)
+      if (close) gather(x, y, z)
       turf?.update(x, y, z)
       if (!branches || !grass) return
       const i = Math.round(x / 77),
@@ -623,7 +722,7 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      if (lower) grass([understory(data, i * 77, j * 77, 234)])
+      if (lower) grass([understory(data, i * 77, j * 77, 234, !hire)])
       else if (below) grass([])
       below = lower
     },
@@ -636,6 +735,7 @@ export function* stands(
       close55?.dispose()
       herb10?.dispose()
       herb40?.dispose()
+      shelf?.dispose()
       wild?.dispose()
       elevation.dispose()
       if (!drawn) terrain.dispose()

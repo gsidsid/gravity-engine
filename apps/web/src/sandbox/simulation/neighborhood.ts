@@ -1,5 +1,6 @@
 import {apronDatum,selectedStand} from '../berths/operations.ts'
-import {worldFor} from './worlds.ts'
+import {worldFor,type Place} from './worlds.ts'
+import {offsetOn,sameChart,seatOf} from './stations.ts'
 import { RADIUS, type Knot, type State, type NodeSpec, type Tick, type Track, type Triple, type Reply } from './schema.ts'
 import { add, body, clamp, cross, dot, local, mag, scale, spin, sub, surfaceVelocity, unit, zero } from './frames.ts'
 
@@ -15,11 +16,13 @@ function spinZ(v:Triple,theta:number):Triple{
 // The same reference point and basis are used for both trials. A rendezvous
 // is a moving station frame. Surface geometry rotates with the ground. In
 // empty space display departure from an unaccelerated tangent at the epoch.
-export type Anchor = {kind:Track['kind']; state:State}
-export const anchorFor=(t:Tick):Anchor=>({kind:reference(t),state:t.craft.state})
+// A flight can change its ground chart while a plan is open. The points of the
+// plan stay on the chart that they were set on, `place`.
+export type Anchor = {kind:Track['kind']; state:State; place?:Place}
+export const anchorFor=(t:Tick,kind=reference(t)):Anchor=>({kind,state:t.craft.state,...t.setup.place?{place:t.setup.place}:{}})
 export function relativeFrame(start:Tick,anchor:Anchor=anchorFor(start)){
- const {kind,state:s}=anchor
- const ground=start.setup.mission==='landing'||worldFor(start.setup)?spinZ([1,0,0],spin*s.time_s):unit(s.position_m)
+ const {kind,state:s,place}=anchor
+ const ground=start.setup.mission==='landing'||worldFor(start.setup)?spinZ(seatOf(place).up,spin*s.time_s):unit(s.position_m)
  function basis(t:Tick){
   if(kind==='station')return local(t.station.state.position_m)
   if(kind==='surface')return local(spinZ(ground,spin*(elapsed(t)-s.time_s)))
@@ -30,7 +33,7 @@ export function relativeFrame(start:Tick,anchor:Anchor=anchorFor(start)){
    if(kind==='surface'){
      const [x,,z]=plane.project(r)
      if(t.air?.environment&&worldFor(t.setup)){
-       const [east,south]=t.air.environment.offset_m
+       const [east,south]=sameChart(t.setup.place,place)?t.air.environment.offset_m:offsetOn(place,t.craft.state)
        return [east,t.craft.altitude_m,south]
      }
      return [x,t.craft.altitude_m,z]
@@ -68,7 +71,7 @@ export function relativeFrame(start:Tick,anchor:Anchor=anchorFor(start)){
    }
    return [chart[0],vertical,chart[2]]
  }
- return {kind,position,basis,omega,velocity,anchor}
+ return {kind,place,position,basis,omega,velocity,anchor}
 }
 
 // Piecewise closest approach with an interpolated epoch, avoiding a readout

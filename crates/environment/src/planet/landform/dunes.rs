@@ -97,6 +97,8 @@ struct Ridges {
     cover: f64,
     /// 0 leaves these ridges out, whatever the sand.
     share: f64,
+    /// Hands smaller dunes a slope without edges.
+    even: bool,
 }
 
 /// Ridges of one size at one place. The ground is the highest of them, and
@@ -240,7 +242,13 @@ impl Ridges {
             let (high, dhigh) = if tall < top * full {
                 (tall, 0.)
             } else {
-                (top * full, top * dfull)
+                // Its own slope fades in, or it would jump here.
+                let own = if self.even {
+                    ramp(tall / (top * full), 1., 1.5)
+                } else {
+                    1.
+                };
+                (top * full, top * dfull * own)
             };
             if high <= 1e-6 {
                 continue;
@@ -275,6 +283,10 @@ impl Ridges {
                 mul(away, -dv * slope),
                 mul(beside, dhigh * (v + dv * (1. - t))),
             );
+            // The slope turns at the crest. Smaller dunes are kept off the crest
+            // of all but the lowest ridges, and those they do not feel.
+            let felt = if self.even { ramp(full, 0.05, 0.1) } else { 1. };
+            let g = mul(g, felt);
             out.add(Grad {
                 v: high * v * self.size,
                 g,
@@ -335,21 +347,23 @@ impl Dunes {
             && (self.smallest_m..=radius_m * 0.05).contains(&self.largest_m)
     }
 
-    /// Sand on the ground at a place on the sphere. `under` is the slope of
-    /// that ground, and `supply` is 1 where sand may lie and 0 where water,
-    /// plants or rock keep it out. Returns the height it adds and how much of
-    /// the place is sand, 0 to 1. The slope that comes with the height is good
-    /// enough for materials, but some places in a hundred are off by more than
-    /// 0.05. `under` must be smooth, as an edge in it shows as a step in the sand.
+    /// Sand on the ground at a place on the sphere. Returns the height it adds
+    /// and how much of the place is sand, 0 to 1. The slope that comes with the
+    /// height is good enough for materials, but some places in a hundred are
+    /// off by more than 0.05.
     pub(super) fn pile(
         &self,
         seed: u32,
         radius_m: f64,
         field: V,
         spacing: f64,
-        under: V,
-        supply: f64,
+        bed: Bed,
     ) -> (Grad, f64) {
+        let Bed {
+            under,
+            supply,
+            even,
+        } = bed;
         let n = mul(field, 1. / dot(field, field).sqrt());
         let far = |salt: u32, reach: f64| noise(seed ^ mix(0x5d1e + salt), mul(field, 1. / reach));
         let big = self.largest_m;
@@ -372,6 +386,7 @@ impl Dunes {
             spacing,
             sea,
             slope: under,
+            even,
         };
         let out = self.stack(&at, 0, Grad::default(), 1.);
         let sandy = ramp(sea, 0.1, 0.9).max(ramp(out.v / self.smallest_m, 0., 0.02));
@@ -435,6 +450,7 @@ impl Dunes {
                         lead: 0.45,
                         cover,
                         share: share * across,
+                        even: at.even,
                     }
                     .pile(&mut pile, at.field, at.n, under, rest);
                 }
@@ -452,6 +468,7 @@ impl Dunes {
                         lead: 0.,
                         cover: cover + 0.3,
                         share: share * along,
+                        even: at.even,
                     }
                     .pile(&mut pile, at.field, at.n, under, rest);
                 }
@@ -500,6 +517,7 @@ impl Dunes {
                     lead: 0.1,
                     cover: 1.5 * sandy - 0.7,
                     share,
+                    even: at.even,
                 }
                 .pile(
                     &mut pile,
@@ -592,6 +610,17 @@ impl Dunes {
     }
 }
 
+/// The ground below the sand at one place.
+pub(super) struct Bed {
+    /// Its slope. An edge in it would show as a step in the sand.
+    pub under: V,
+    /// 1 where sand may lie and 0 where water, plants or rock keep it out.
+    pub supply: f64,
+    /// Whether dunes keep edges out of the slope that smaller ones stand on.
+    /// Sand from before that has a few small steps, and stays as it is.
+    pub even: bool,
+}
+
 /// What all sizes of dunes at one place share.
 struct Place {
     seed: u32,
@@ -603,6 +632,7 @@ struct Place {
     sea: f64,
     /// Slope of the ground below the sand.
     slope: V,
+    even: bool,
 }
 
 /// Dunes under one wind.
@@ -659,8 +689,67 @@ mod tests {
         );
         mul(q, radius_m / dot(q, q).sqrt())
     }
+    fn on(under: V, supply: f64) -> Bed {
+        Bed {
+            under,
+            supply,
+            even: true,
+        }
+    }
     fn bare(d: &Dunes, seed: u32, radius_m: f64, x: f64, y: f64, spacing: f64) -> (Grad, f64) {
-        d.pile(seed, radius_m, place(radius_m, x, y), spacing, [0.; 3], 1.)
+        let bed = Bed {
+            under: [0.; 3],
+            supply: 1.,
+            even: false,
+        };
+        d.pile(seed, radius_m, place(radius_m, x, y), spacing, bed)
+    }
+
+    /// Greatest rise within a millimetre on a line across dunes, on ground that
+    /// falls by about `fall` in one direction after another.
+    fn worst_step(sand: Sand, radius_m: f64, line: u32, fall: f64) -> f64 {
+        let turning = [0., 0.35, 0.5, 1.][line as usize % 4];
+        let d = Dunes {
+            turning,
+            ..Dunes::of(sand, radius_m).unwrap()
+        };
+        let y = 7919. * f64::from(line);
+        let h = |x: f64| {
+            let field = place(radius_m, x, y);
+            let [c, s] = super::super::turn(x / 9000.);
+            let n = mul(field, 1. / radius_m);
+            let under = tangent(n, mul([c, s, 0.5 * c], fall));
+            d.pile(line, radius_m, field, 2., on(under, 1.)).0.v
+        };
+        let mut worst = 0_f64;
+        let mut last = h(0.);
+        for i in 0..3000 {
+            let (mut a, mut b) = (6. * f64::from(i), 6. * f64::from(i + 1));
+            let (mut low, mut high) = (last, h(b));
+            last = high;
+            while (high - low).abs() > 0.02 && b - a > 1e-3 {
+                let x = 0.5 * (a + b);
+                let v = h(x);
+                if (v - low).abs() > (high - v).abs() {
+                    (b, high) = (x, v);
+                } else {
+                    (a, low) = (x, v);
+                }
+            }
+            worst = worst.max((high - low).abs());
+        }
+        worst
+    }
+
+    #[test]
+    fn sand_on_a_slope_has_no_steps() {
+        for (sand, radius_m) in [(EARTH, EARTH_M), (MARS, 3.39e6)] {
+            for line in 0..24 {
+                let fall = [0., 0.08, 0.2, 0.32][(line / 4) as usize % 4];
+                let step = worst_step(sand, radius_m, line, fall);
+                assert!(step < 0.02, "{step} m on line {line}, falling by {fall}");
+            }
+        }
     }
 
     #[test]
@@ -789,7 +878,7 @@ mod tests {
             let n = mul(p, 1. / EARTH_M);
             let side = tangent(n, [0., 0., 1.]);
             let under = mul(side, tilt / dot(side, side).sqrt());
-            let g = d.pile(3, EARTH_M, p, 2., under, 1.).0;
+            let g = d.pile(3, EARTH_M, p, 2., on(under, 1.)).0;
             assert!(add(g.g, under).iter().all(|x| x.is_finite()));
             assert!(
                 Grad {
@@ -804,8 +893,8 @@ mod tests {
         assert!(sand > 100);
         // Bare rock faces and flooded ground keep none.
         let p = place(EARTH_M, 0., 0.);
-        assert_eq!(d.pile(3, EARTH_M, p, 2., [0., 0., 1.4], 1.).0.v, 0.);
-        assert_eq!(d.pile(3, EARTH_M, p, 2., [0.; 3], 0.).0.v, 0.);
+        assert_eq!(d.pile(3, EARTH_M, p, 2., on([0., 0., 1.4], 1.)).0.v, 0.);
+        assert_eq!(d.pile(3, EARTH_M, p, 2., on([0.; 3], 0.)).0.v, 0.);
     }
 
     #[test]

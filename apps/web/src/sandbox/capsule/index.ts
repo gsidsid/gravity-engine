@@ -1,6 +1,7 @@
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Shell, tau } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { article } from './body'
 import { finish } from './finish'
 import { flow } from './flow'
@@ -18,7 +19,7 @@ export function createCapsule(scene: Scene) {
   const coating = finish(scene)
   const shape = new Shell()
   article(shape)
-  shape.upload('Return article • capsule', root, scene, coating.material)
+  uploadShell(shape, 'Return article • capsule', root, scene, coating.material)
   const plasma = flow(scene, root)
   function update(t: number, heat: number, skinK: number, shield: number, failed: boolean) {
     const power = normalized(heat)

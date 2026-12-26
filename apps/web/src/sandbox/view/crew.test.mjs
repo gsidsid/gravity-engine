@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as pause } from 'node:timers/promises'
 import test from 'node:test'
 import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
+import { grid } from '../land/field.ts'
+import { groundOf, mix } from '../land/groundwork.ts'
 import { keepRoads } from '../simulation/roadPlan.ts'
-import { seating, unpack } from '../simulation/survey.ts'
-import { crew } from './crew.ts'
+import { seating, unpack, unseat } from '../simulation/survey.ts'
+import { crew, foresee, summon } from './crew.ts'
 
 initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
 const same = (a, b) =>
@@ -35,7 +37,9 @@ class Hand {
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
-      return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0])) }
+      return { kind: q.kind, from: q.from, ...unseat(ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0]))) }
+    if (q.kind === 'paint') return { kind: q.kind, paint: mix(q.world.theme, q.world.seed) }
+    if (q.kind === 'ground') return { kind: q.kind, geometry: grid(groundOf(q.world, q.data, q.at)) }
     return { kind: q.kind, tile: q.tile, data: {} }
   }
   terminate() {
@@ -66,7 +70,9 @@ for (const world of [
     same(data.vertices, whole.vertices)
     same(data.biomes, whole.biomes)
     same(data.east, whole.east)
-    same(of('seat')[0].heights, ground_seat(key, 2, seating.half, 0, seating.rows, 0, 0))
+    const seat = unseat(ground_seat(key, 2, seating.half, 0, seating.rows, 0, 0))
+    same(of('seat')[0].heights, seat.heights)
+    same(of('seat')[0].cover, seat.cover)
 
     // The first tiles are made early, yet each arrives once, when asked for.
     assert.equal(of('tile').length, 0)
@@ -84,8 +90,13 @@ for (const world of [
     team.move(at)
     assert.throws(() => team.move(at), /under way/)
     while (of('seat').length < 2 || of('terrain').length < 2) await pause(5)
-    same(of('seat')[1].heights, ground_seat(key, 2, seating.half, 0, seating.rows, ...at))
+    same(of('seat')[1].heights, unseat(ground_seat(key, 2, seating.half, 0, seating.rows, ...at)).heights)
     const middle = data.east.length >> 1
+    // What is drawn of a survey comes with it, and belongs to it.
+    const [first, second] = of('terrain')
+    same(first.made.geometry.normal, grid(groundOf(world, first.data)).normal)
+    same(second.made.geometry.position, grid(groundOf(world, second.data, at)).position)
+    assert.equal(first.made.paint, second.made.paint)
     assert.deepEqual([of('terrain')[1].data.east[middle], of('terrain')[1].data.south[middle]], at)
 
     // Every worker of a port gets the road plan before any other work.
@@ -97,3 +108,33 @@ for (const world of [
     team.dispose()
     assert.ok(Hand.all.every((h) => h.gone))
   })
+
+test('a crew called early keeps what it made until it is asked for', async () => {
+  globalThis.Worker = Hand
+  Hand.all = []
+  const world = { theme: 'ice', seed: 50, port: true },
+    plan = Float64Array.of(2)
+  foresee(world)
+  const early = [...Hand.all]
+  // The roads are not planned yet, so every worker is told to look for them.
+  assert.ok(early.every((h) => h.asked[0].kind === 'roads' && h.asked[0].plan === undefined))
+  // Jobs are handed out ahead, but none behind the long one.
+  assert.ok(early.some((h) => h.asked.length > 3))
+  assert.equal(early.find((h) => h.asked[1].kind === 'paint').asked.length, 2)
+  await pause(300)
+  keepRoads({ world, numbers: plan })
+  const got = []
+  const team = summon(world, (reply) => got.push(reply), assert.fail)
+  assert.equal(got.length, 0)
+  while (got.filter((r) => r.kind === 'seat' || r.kind === 'terrain').length < 2) await pause(5)
+  assert.deepEqual(Hand.all, early)
+  assert.ok(early.filter((h) => !h.gone).every((h) => h.asked.some((q) => q.plan === plan)))
+  team.dispose()
+
+  // Another world than the one foreseen gets a crew of its own.
+  foresee(world)
+  const wrong = Hand.all.slice(early.length)
+  const other = summon({ theme: 'dune', seed: 77, port: false }, () => {}, assert.fail)
+  assert.ok(wrong.every((h) => h.gone))
+  other.dispose()
+})

@@ -2,6 +2,7 @@ import {
   add,
   bell,
   beside,
+  child,
   clamp,
   cos,
   cross,
@@ -18,6 +19,8 @@ import {
 } from './exact.ts'
 import type { Genome } from './genome.ts'
 import { plates } from './bark.ts'
+import { feet } from './feet.ts'
+import { leafletOf } from './leaf.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -89,7 +92,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     .filter((x) => x.long > 1e-5 && !(boughs && x.x.order > (fine ? 1 : 0)))
     .sort((a, b) => b.long * b.r - a.long * a.r)
   const thickest = stems[0]?.r ?? 1
-  const share = o.quads * (juicy ? 0.8 : boughs ? 0.5 : g.leaves > 0.12 ? 0.42 : 0.85)
+  // The stems of a mat hide below its leaves.
+  const mat = g.mat > 0.15 && g.leaves > 0.12
+  const share = o.quads * (juicy ? 0.8 : mat ? 0.06 : boughs ? 0.5 : g.leaves > 0.12 ? 0.42 : 0.85)
   const wish = ({ x, r }: (typeof stems)[number], ease: number) => {
     const most = (juicy ? 18 : 10) * (fine ? 1 : 0.5)
     const sides = Math.max(
@@ -128,7 +133,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           : 0
     let a = x.face ?? beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
-    for (let m = 0; m <= steps; m++) {
+    // A trunk of wood stands on roots.
+    const rooted = wood && s.tree && s.form === 'boughs' && x.order === 0 && g.stems < 2 && steps > 1
+    for (let m = rooted ? 1 : 0; m <= steps; m++) {
       // Rings crowd towards the round top of a swollen stem.
       const at = juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
       const i = m === steps ? n : Math.round(at * n)
@@ -187,6 +194,19 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           put(now[k + 1].p, now[k + 1].n, show, tone, (k + 1) / sides, t1, own, ribs, marks / 32)
           put(now[k].p, now[k].n, show, tone, k / sides, t1, own, ribs, marks / 32)
         }
+      else if (rooted)
+        feet(out, {
+          key: x.key,
+          genome: g,
+          at: x.points[0],
+          radius: x.radii[0],
+          ring: now,
+          own: Math.floor(draw(x.key, 80) * 65535),
+          tone: 0.8,
+          fine,
+          around: ribs,
+          rows: marks / long,
+        })
       last = now
     }
   }
@@ -219,14 +239,44 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     if (x.order === 1) {
       if (fine) card(0.4 * bell(x.key, 71), 0.3, 2, g.leaf_m, 0)
       else {
-        const organ = broad ? g.leaf_m * 2 : needle(g.leaf_m, long)
-        card(0.35 * bell(x.key, 72), broad ? 0.95 : 0.72, 3, organ, 1)
-        card(1.35 + 0.3 * bell(x.key, 73), broad ? 0.85 : 0.42, 2, organ, 2)
+        const organ = needle(g.leaf_m, long)
+        if (broad) twiggy(x, long)
+        else {
+          card(0.35 * bell(x.key, 72), 0.72, 3, organ, 1)
+          card(1.35 + 0.3 * bell(x.key, 73), 0.42, 2, organ, 2)
+        }
       }
     }
     if (x.order === 0)
       for (let i = 0; i < 2; i++)
         card(i * 1.57, 0.5, 2, g.leaf_m * (fine ? 1 : 2.4), 5 + i, Math.max(0, x.points.length - 4))
+  }
+  /** A branch as its leafy end and the twigs beside it. One card for all of it
+   * would be as flat and as even as the frond of a fern. */
+  function twiggy(x: Axis, long: number) {
+    const n = x.points.length - 1,
+      twigs = 4,
+      organ = Math.max(g.leaf_m * 1.5, 0.045 * long)
+    const add_ = (line: Axis, cost: number, width: number, roll: number) =>
+      parts.push({ cost, key: line.key, draw: (w) => spray(line, roll, width * w, cost, organ, 1, 0) })
+    add_(x, 2, 0.42, 0.6 * bell(x.key, 72))
+    for (let i = 0; i < twigs; i++) {
+      const key = child(x.key, 700 + i)
+      const t = (i + 0.35 + 0.6 * draw(key, 0)) / (twigs + 0.4),
+        j = Math.min(n - 1, Math.floor(t * n))
+      const step = add(x.points[j + 1], x.points[j], -1),
+        way = unit(step),
+        level = unit(cross(way, Math.abs(way[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0]))
+      // They leave to both sides in turn, and somewhat up or down.
+      const out_ = turn(level, way, (i % 2 ? 3.14159 : 0) + 0.95 * bell(key, 1))
+      const angle = 0.75 + 0.2 * bell(key, 2)
+      const long_ = long * (0.62 - 0.36 * t) * (0.75 + 0.5 * draw(key, 3))
+      const from = add(x.points[j], step, t * n - j)
+      const ahead = unit(add([way[0] * cos(angle), way[1] * cos(angle), way[2] * cos(angle)], out_, sin(angle)))
+      const middle = add(from, ahead, 0.5 * long_)
+      const end = add(add(from, ahead, long_), [0, 1, 0], long_ * (0.12 * bell(key, 4) - 0.45 * g.weep))
+      add_({ ...x, key, order: 2, points: [from, middle, end] }, 1, 0.85, 1.2 * bell(key, 5))
+    }
   }
   /** A card along a twig, bent where the twig bends. */
   function spray(
@@ -293,8 +343,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       ? 0
       : plant.leaves.reduce((n, l) => n + Number(l.kind === 'leaf'), 0)
   const left = 0.7 * (o.quads - out.quads()),
-    tufted = blades > 3 * left,
-    tuft = Math.min(3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
+    tufted = blades > 3 * left && g.leaf_m < 0.5 * H,
+    tuft = Math.min(mat ? 5 : 3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
   for (const l of boughs ? [] : plant.leaves) {
     if (l.kind === 'petal' || l.kind === 'disc') continue
     if (l.kind === 'seed') {
@@ -302,10 +352,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
         cost: 1,
         key: l.key,
         draw: (w) =>
-          ribbon(1, shows.seed, 0, 0, 0, (t) => ({
+          ribbon(1, shows.seed, 0, 1, 0, (t) => ({
             p: add(l.at, l.along, l.length * t),
             across: cross(l.along, l.face),
-            half: l.length * 0.22 * w,
+            half: l.length * 0.22 * Math.min(1.4, w),
             n: l.face,
             tone: 0.9,
           })),
@@ -314,14 +364,14 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     if (l.kind !== 'leaf') continue
     const large = l.length / H
-    const bends = Math.abs(g.curl) > 0.25 && large > 0.12
+    const bends = !mat && Math.abs(g.curl) > 0.25 && large > 0.12
     if (tufted) {
       // As many cards as fit, all alike, so none has to grow wider.
       if (draw(l.key, 98) < left / blades) parts.push({ cost: 1, key: l.key, draw: () => bunch(l) })
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine ? 2 : 1
+      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine && !mat ? 2 : 1
       const folds = !divided && fine && g.fold > 0.2 && large > 0.2
       parts.push({
         cost: rows * (folds ? 2 : 1) + (divided && g.stalk > 0.3 ? 1 : 0),
@@ -375,7 +425,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const tone = depth(l.at) * (0.92 + 0.16 * draw(l.key, 81)),
       own = code(l)
     const half =
-      (divided ? 0.4 : g.slim * (1 + 0.11 * bell(l.key, 1)) * (g.roll > 0.12 ? 1 - 0.6 * g.roll : 1)) *
+      (divided ? 1.11 * leafletOf(g) : g.slim * (1 + 0.11 * bell(l.key, 1)) * (g.roll > 0.12 ? 1 - 0.6 * g.roll : 1)) *
       l.length *
       (divided ? Math.min(1.25, wider) : wider)
     // Leaflets on both sides. A twice divided leaf has fewer and wider ones.
@@ -435,7 +485,19 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 
   // Flowers: one card each, turned to where the flower looks
   const heads = boughs ? [] : (plant.heads ?? [])
-  const bloom: Part[] = heads.map((h) => ({ cost: 1, key: h.key, draw: (w) => flower(h, w) }))
+  // Many petals around no middle make a ball, which three cards show.
+  const ball = g.petals > 18 && g.disc < 0.25
+  const bloom: Part[] = heads.map((h) => ({
+    cost: ball ? 3 : 1,
+    key: h.key,
+    draw: (w) => {
+      flower(h, w)
+      if (!ball) return
+      const a = beside(h.up)
+      flower({ ...h, up: a }, w)
+      flower({ ...h, up: cross(h.up, a) }, w)
+    },
+  }))
   function flower(h: Head, wider: number) {
     const a = beside(h.up),
       b = cross(h.up, a),

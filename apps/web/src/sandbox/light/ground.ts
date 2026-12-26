@@ -1,18 +1,42 @@
 import { chartGLSL } from '../genesis/lawn'
 import { before, finish, splice, spliced, surface } from './splice'
 
+// The light stage takes the light of everything far away from one small picture
+// of the surroundings. The ground has to be lit in there: half of what falls on
+// a steep slope comes from the land below it.
+const glimpsed = `
+// Sunlight on a white surface, and light of the sky. Zero outside that picture.
+uniform vec4 glimpse;
+vec4 seenAround(){
+  vec3 n=normalize(mat3(world)*gN);
+  vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
+  // Stored as skyward() in passes.ts reads it: the film's curve for the
+  // brightest channel, which carries the others along and keeps the hue.
+  float m=max(light.r,max(light.g,light.b))+1e-5;
+  light*=(2.51*m+.03)/(m*(2.43*m+.59)+.14);
+  return vec4(haze(pow(light,vec3(1./2.2))),1.);
+}
+`
+
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
-      before('varying vec3 landPoint,eye;', surface + '#ifdef CHARTED\n' + chartGLSL + '#endif\n'),
-      ['vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));', 'vec3 color=ground;'],
+      before(
+        'varying vec3 landPoint,eye;',
+        surface + glimpsed + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+      ),
+      [
+        'vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));',
+        'vec3 color=ground;',
+      ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.7,snow),.12,sat(slick*1.2));
+        `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));
   gSun=beam;
-  gAo=sat(ao);
+  float carved=max(.02,hollow*cavity);
+  gAo=sat(ao/carved);gCrease=pow(sat(carved),1.+.8*rock);
   vec3 open=color;float open_=1.;
   `,
       ),
@@ -21,7 +45,34 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         'wet,1.,.46,prevailing.z);\n  open=mix(open,color,paved);open_=1.-paved;gN=normalize(mix(gN,normalize(side.xyz),.85*paved));gRough=mix(gRough,.78,paved);',
       ],
       // The darkest turf is meant for a sky that also lit it by itself.
-      [finish, 'gTone=natural(open);gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));\n#ifdef CHARTED\n  vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);low.a*=(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;gTone=mix(gTone,mix(low.rgb*weave*tufts(p.xz,max(length(px),length(py))),natural(brush.rgb),brush.a),low.a);gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));\n#endif\n  grow();gl_FragColor=vec4(0.);'],
+      [
+        finish,
+        `gTone=natural(open);
+  gTone=mix(gTone,weathered(gTone),max(max(rock,scree),pebbles)*(1.-snow)*open_);
+  gTone=mix(gTone,mix(vec3(.55,.585,.63),vec3(.69,.71,.735),sat(mid.z+.4*(broad.w-.5)))*(1.-.3*lip),snow*open_*(1.-.35*lip));
+  gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
+#ifdef CHARTED
+  vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
+  low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+#ifdef SHORE
+  low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
+#endif
+  float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
+  float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
+  if(low.a>0.){
+    // Bare soil and sand have no tufts.
+    if(stands<1.&&rich>0.)turfy=mix(1.,tufts(p.xz,coarse),rich);
+    if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
+  }
+  vec3 cover_=low.rgb*weave*turfy;
+  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
+  gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
+  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gCrease=mix(gCrease,1.,low.a);
+  gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
+  gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
+#endif
+  grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
+      ],
     ]),
   }
 })

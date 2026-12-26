@@ -9,40 +9,7 @@ import { fleetGLSL } from './vehicles'
 
 // Physical surfaces for the ports. This block runs at the end of the port's
 // StandardMaterial with its lights off, and reports what the surface is made
-// of. The light stage does the rest.
-
-/** Construction colours select a substance. The number travels in u as -1-k. */
-const enamel = 1
-export const substanceOf = (rgb: number) => {
-  const r = (rgb >> 16) & 255,
-    g = (rgb >> 8) & 255,
-    b = rgb & 255
-  const high = Math.max(r, g, b),
-    low = Math.min(r, g, b),
-    chroma = high ? (high - low) / high : 0
-  switch (rgb) {
-    case 0x8b8779: // concrete
-    case 0x494a48: // shale
-    case 0x686762: // deck
-      return 0
-    case 0x484e50: // steel
-    case 0x89857a: // zinc
-    case 0x6d6c62: // armour
-      return 2
-    case 0x848783: // aluminium
-      return 3
-    case 0x985333: // oxide
-      return 4
-    case 0x282e31: // carbon
-    case 0x14181a: // night
-      return 5
-    case 0x426066: // glass
-      return 6
-  }
-  if (high < 52) return 5
-  if (chroma < 0.12 && high < 150) return 2
-  return enamel
-}
+// of. The light stage does the rest. ./stock.ts says which substance a colour is.
 
 const list = (values: readonly number[]) => values.map((v) => v.toFixed(3)).join(',')
 export const portDefinitions =
@@ -147,6 +114,15 @@ const units = Object.entries(bays).reduceRight(
   'vec2(2.4,3.6)',
 )
 /** Ends the fragment. `kind` is the finish the port's plugin was made for. */
+// The same gravel as the ground beyond the pavement (land/palette.ts).
+const gravelled = String.raw`
+      #if PORT_STYLE==0
+      if(siteMargin>0.){
+        vec3 grit=pow(vec3(.27,.258,.238)*1.36*(.72+.34*siteNoise(at*.09)+.24*siteBand(at*1.7,1.7*px)),vec3(2.2));
+        albedo=mix(albedo,mix(vec3(dot(grit,vec3(.25,.6,.15)))*vec3(1.06,1.,.82),grit,.76),siteMargin);
+        rough=mix(rough,.95,siteMargin);ao=mix(ao,1.,siteMargin);
+      }
+      #endif`
 export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
 {
   vec3 N=normalize(vNormalW);
@@ -368,6 +344,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       #endif
       albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
       bump+=vec3(aged.slope.x,0.,aged.slope.y);
+      ${gravelled}
     }`
     }
   }

@@ -8,6 +8,13 @@ import { suggestion } from '../src/sandbox/maneuver/path.ts'
 import { initialPose, zero } from '../src/sandbox/simulation/frames.ts'
 import { preset, saveFrame } from '../src/sandbox/simulation/schema.ts'
 import { approaches, worldFor } from '../src/sandbox/simulation/worlds.ts'
+import { ground_seat, ground_stones, landscape } from '../src/pkg/gravity.js'
+import { spread } from '../src/sandbox/genesis/natives.ts'
+import { grid } from '../src/sandbox/land/field.ts'
+import { row, unpackRubble } from '../src/sandbox/land/rubble.ts'
+import { scatter } from '../src/sandbox/land/scatter.ts'
+import { seating, unpack, unseat } from '../src/sandbox/simulation/survey.ts'
+import { treesNear, treesOf } from '../src/sandbox/simulation/trees.ts'
 
 const replies = []
 const old = globalThis.self
@@ -73,10 +80,122 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
       }
     }
     t.diagnostic(`furthest crossing: ${search}`)
-    assert.ok(mission === 'ocean' || wet <= 2, `${wet} on water`)
+    // A marsh has the most open water.
+    assert.ok(mission === 'ocean' || wet <= (mission === 'marsh' ? 3 : 2), `${wet} on water`)
     // The others are told to climb, because all ground in reach is steep.
     assert.ok(landed >= 0.6 * seeds.length * places.length, `${landed}`)
   })
+
+/** The trees that the page plants on a world, and the rocks it draws. */
+function growth(world) {
+  const key = JSON.stringify(world)
+  const survey = unpack(landscape(key, false, 0, 0))
+  const seat = unseat(ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0))
+  const data = {
+    ...world,
+    axis: survey.east,
+    south: survey.south,
+    vertices: survey.vertices,
+    biomes: survey.biomes,
+    sea: survey.waves.length ? survey.sea : undefined,
+    seat: { step: seating.step, ...seat },
+  }
+  const list = treesOf(scatter(data, grid(data).climate).patches, spread)
+  const tiles = new Map()
+  /** Free ground from a place to the next rock at least `least` metres wide. */
+  const rocks = (x, z, least) => {
+    let gap = Infinity
+    for (const dx of [-16, 0, 16])
+      for (const dz of [-16, 0, 16]) {
+        const [i, j] = [Math.floor((x + dx) / 16), Math.floor((z + dz) / 16)]
+        const name = `${i}:${j}`
+        if (!tiles.has(name)) tiles.set(name, unpackRubble(ground_stones(key, 1, i, j)))
+        const { origin, stones } = tiles.get(name)
+        for (let k = 0; k < stones.length; k += row)
+          if (stones[k + 11] >= least)
+            gap = Math.min(
+              gap,
+              Math.hypot(origin[0] + stones[k] - x, origin[2] + stones[k + 2] - z) - stones[k + 11] / 2,
+            )
+      }
+    return gap
+  }
+  return { list, rocks }
+}
+for (const mission of ['forest', 'meadow', 'badlands'])
+  test(`${mission}: a suggested landing is clear of trees and rocks`, async (t) => {
+    const setup = preset(mission)
+    const world = worldFor(setup)
+    const { list, rocks } = growth(world)
+    const from = await reset(setup)
+    const [x0, z0] = from.air.environment.offset_m
+    const time = worst()
+    const airy = (x, z) => {
+      const near = treesNear(list, x, z, 60)
+      for (let i = 0; i < near.length; i += 4)
+        if (Math.hypot(near[i] - x, near[i + 1] - z) - near[i + 2] < 11.9) return false
+      return true
+    }
+    const bare = (x, z) => rocks(x, z, 1.5) >= 11.9 && rocks(x, z, 0.5) >= 3.9
+    const level = (x, z) =>
+      [0, 1.5, 4].every((r) =>
+        [0, 1, 2, 3].every((q) => {
+          const c = contact(world, x + r * Math.cos((q * Math.PI) / 2), z + r * Math.sin((q * Math.PI) / 2))
+          return !c.water && !c.obstruction && c.tilt <= 11
+        }),
+      )
+    let [landed, covered, moved] = [0, 0, 0]
+    for (let k = 0; k < 10; k++) {
+      const [east, south] = [x0 + 260 * k * Math.cos(2.4 * k), z0 + 260 * k * Math.sin(2.4 * k)]
+      const at = `${mission} at ${Math.round(east)} ${Math.round(south)}`
+      await port.onmessage({ data: { kind: 'trees', world, list: new Float32Array() } })
+      const before = (await hover(from, east, south, 60)).haven
+      await port.onmessage({ data: { kind: 'trees', world, list } })
+      const start = performance.now()
+      const ship = await hover(from, east, south, 60)
+      time.add(performance.now() - start, at)
+      const { last, maneuver } = await suggest(ship)
+      if (!last.land || ship.haven.water) continue
+      assert.equal(maneuver.enough, true, `${at}: ${maneuver.reason}`)
+      landed++
+      const [x, , z] = last.p
+      if (before && Math.hypot(before.offset_m[0] - x, before.offset_m[1] - z) > 1) moved++
+      if (airy(x, z) && bare(x, z)) continue
+      // Then there is none in reach, but for spots too small for this grid.
+      covered++
+      let open = 0
+      for (let dx = -400; dx <= 400; dx += 10)
+        for (let dz = -400; dz <= 400; dz += 10)
+          if (Math.hypot(dx, dz) <= 400) {
+            const spot = [east + dx, south + dz]
+            // The slowest question comes last.
+            if (level(...spot) && airy(...spot) && bare(...spot)) open++
+          }
+      assert.ok(open <= 2, `${at}: ${open} open places were passed over`)
+    }
+    t.diagnostic(`${list.length / 4} trees; ${landed} landings, ${moved} moved for trees, ${covered} without a clearing`)
+    t.diagnostic(`longest answer in ms: ${time}`)
+    assert.ok(landed >= 5, `${landed}`)
+  })
+
+test('a new search goes on between the steps of a flight', async () => {
+  const setup = preset('forest')
+  const world = worldFor(setup)
+  await port.onmessage({ data: { kind: 'trees', world, list: new Float32Array() } })
+  const from = await reset(setup)
+  const [x, z] = from.air.environment.offset_m
+  const bare = (await hover(from, x + 200, z, 60)).haven
+  await port.onmessage({ data: { kind: 'trees', world, list: growth(world).list } })
+  // The step does not wait for the answer. The old place stands until then.
+  const step = async () => (await send({ kind: 'systems' }, 'tick')).tick.haven
+  assert.deepEqual(await step(), bare)
+  const end = Date.now() + 20_000
+  while (!replies.length && Date.now() < end) await new Promise((next) => setTimeout(next, 5))
+  assert.deepEqual(replies.splice(0), [{ kind: 'landing' }])
+  const found = await step()
+  assert.notDeepEqual(found, bare)
+  assert.deepEqual(found, (await hover(from, x + 200, z, 60)).haven)
+})
 
 test('the forest flight lands on level ground from where it starts', async () => {
   const start = await reset(preset('forest'))

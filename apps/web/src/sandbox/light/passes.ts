@@ -1,4 +1,4 @@
-import { camera, response, sampling } from './glsl'
+import { camera, opening, response, sampling } from './glsl'
 import { traversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -154,6 +154,9 @@ void main(){
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
   // What stands close by hides the sky and gives back a little of its own.
   if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  // Light that enters foam and water in the open spreads below the surface and
+  // comes out again in the shade of a ship.
+  if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
@@ -333,6 +336,9 @@ vec3 fogLight(vec3 ray){
   vec3 open=min(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.).rgb)),vec3(4.));
   return mix(open,painted,smoothstep(4.,20.,airMass.z));
 }
+float brightness(vec3 d){
+  return luminance(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.5).rgb)));
+}
 // Kilometres of ground air on the way.
 float airPath(vec3 P,vec3 eye){
   float km=length(P-eye)*.001;
@@ -344,9 +350,16 @@ float airPath(vec3 P,vec3 eye){
 vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
-  float depth=(km*.022+(.05+murk()+.09*airMass.y)*airPath(P,eye))*airMass.x;
+  float low=airPath(P,eye),fair=smoothstep(4.,20.,airMass.z);
   // Drops and flakes are far larger than a wavelength and take all colours alike.
-  vec3 left=exp(-depth*mix(vec3(1.),vec3(.72,.96,1.38),smoothstep(4.,20.,airMass.z)));
+  vec3 depth=(km*.022+(.05+murk()+.09*airMass.y)*low)*mix(vec3(1.),vec3(.72,.96,1.38),fair);
+  // Fair weather leaves a thin grey haze near the ground. The air itself, eight
+  // kilometres deep, scatters by the fourth power of the wavelength, so ranges
+  // turn blue with distance and pale only at the horizon. Dusty air stays as it is.
+  float up=max(0.,.5*(P.y+eye.y)-airMass.w);
+  vec3 clean=(.012+.35*murk()+.09*airMass.y)*low+km*exp(-up*.000125)*vec3(.0073,.0169,.0414);
+  depth=mix(depth,clean,fair*(1.-smoothstep(.05,.2,fogTint.r-fogTint.b)))*airMass.x;
+  vec3 left=exp(-depth);
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
@@ -395,6 +408,7 @@ void main(){
   // and leave the surface behind them in the other three.
   float far=texelFetch(depthMap,q,0).r,depth=metres(far);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
+  vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
@@ -430,7 +444,18 @@ void main(){
     if(gap<least){least=gap;nb=bb;nm=mm;}
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
-  float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  // The paths are few and shared between neighbours, which wears the relief of
+  // the ground away. What the sky and the land send to this very slope, against
+  // the plain one below it, brings part of it back. Far away the steps of the
+  // depth are larger than a pixel, and the plain slope is no longer known.
+  if(kind==1&&!aboard(code)&&skyMips>0.&&depth<2500.){
+    if(dot(plain,V)<0.)plain=-plain;
+    float gain=(brightness(N)+.02)/(brightness(plain)+.02);
+    if(dot(plain,N)>.3)b.rgb*=mix(clamp(pow(gain,.9),.42,1.9),1.,smoothstep(1000.,2500.,depth));
+  }
+  // Leaves of a crown, a fern or a tuft point every way, so no view of them
+  // is a glancing one.
+  float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   vec3 H=normalize(V+sunward);
@@ -477,7 +502,14 @@ void main(){
     light+=embers(skinHeat(lp,ln,grain)*(1.+.05*(1.-ao)))*(kind==2?.35:1.-.3*metal);
   }
   float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
-  light+=m.rgb*min(lobe(f0,rough,nv),max(f0,vec3(edge)))*mix(1.,occluded,.8)*(kind==3?.45:1.);
+  vec3 mirrored=min(lobe(f0,rough,nv),max(f0,vec3(edge)));
+  if(kind==5){
+    // Waves show the eye the faces that lean towards it, so a rough sea stays a
+    // better mirror at a glancing view than a rough plate (Bruneton 2010).
+    float slope=.7071*rough*rough;
+    mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
+  }
+  light+=m.rgb*mirrored*mix(1.,occluded,.8)*(kind==3?.45:1.);
   vec3 seen=pack(light);
   if(view>.5){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
@@ -617,6 +649,7 @@ export const filmShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
+  opening +
   String.raw`
 uniform sampler2D source,glow;
 uniform vec2 pitch;
@@ -633,7 +666,7 @@ void main(){
   vec3 light=unpack(e);
   light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
   vec2 c=vUV-.5;
-  light*=exposure*(1.-.34*dot(c,c));
+  light*=exposure*opened()*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.
   light*=1.+.4*exp(-luminance(light)*24.);
   vec3 shown=pack(toneCurve(light));

@@ -28,6 +28,7 @@ const hooks = registerHooks({
   },
 })
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
 const { install, headhouses } = await import('../src/sandbox/headhouses/index.ts')
 const { survey, place } = await import('../src/sandbox/headhouses/plan.ts')
@@ -37,6 +38,7 @@ const { roadside } = await import('../src/sandbox/headhouses/roadside.ts')
 const { pierGates } = await import('../src/sandbox/headhouses/access.ts')
 const { entrances } = await import('../src/sandbox/districts/entrances.ts')
 const { routes } = await import('../src/sandbox/districts/routes.ts')
+const { county, courts, doors, terminal } = await import('../src/sandbox/districts/guides.ts')
 const { portSite } = await import('../src/sandbox/land/field.ts')
 const { initSync, landscape, site_plan } = await import('../src/pkg/gravity.js')
 const { unpack } = await import('../src/sandbox/simulation/survey.ts')
@@ -180,7 +182,8 @@ for(const [theme,mission,count] of ports){
     assert.ok(lines.length>count)
     for(const {a,b,half,endHalf,service} of lines){
       const u=b[0]-a[0],v=b[1]-a[1],length=Math.hypot(u,v)
-      assert.ok(service>=1 && service<=4)
+      // One, two bits for forks, two for the door at the start, one for the county road.
+      assert.ok(Number.isInteger(service) && service>=1 && service<=32)
       const n=Math.ceil(length/3)
       for(let i=0;i<=n;i++){
         const t=i/n,x=a[0]+u*t,z=a[1]+v*t
@@ -204,7 +207,17 @@ for(const [theme,mission,count] of ports){
         if(pixels[k+7]!==0)packed.add(pixels[k+7])
       }
     }
-    assert.deepEqual(packed,new Set(lines.map(s=>s.service)))
+    // Service lanes are positive. The rest are courts and ends of county roads.
+    assert.deepEqual(new Set([...packed].filter(s=>s>0)),new Set(lines.map(s=>s.service)))
+    for(const code of packed)if(code<0){
+      const ends=-16-code
+      assert.ok(Object.values(courts).includes(code) || ends>0&&ends<16&&code===terminal(ends&3,ends>>2),theme+' code '+code)
+    }
+    // Every pier gate that a lane starts at has the marks of a gate.
+    const at=new Set(pierGates(theme).map(({x,z})=>[x,z].join()))
+    const starts=lines.filter(s=>(s.service-1&12)===doors.gate)
+    assert.ok(starts.length>0 && starts.every(s=>at.has(s.a.join())))
+    assert.ok(lines.some(s=>s.service-1&county))
   })
 
   test(theme+' • detail streams in at the gate, shares prototypes and releases all geometry',()=>{
@@ -222,16 +235,16 @@ for(const [theme,mission,count] of ports){
       const cost=orders.reduce((sum,{g,poses})=>sum+g.g.idx.length*poses.length/3,0)
       assert.ok(cost<160000,'Approach triangles '+cost)
       assert.ok(orders.some(({poses})=>poses.length>=count/2))
-      yard.build(root,{material:null,apron:null,street:null})
+      const standing=raiseAtOnce(yard,root,{material:null,apron:null,street:null})
       eye.setTarget(Vector3.Zero())
       eye.getViewMatrix(true)
-      yard.update(0)
+      standing.update(0)
       const coarse=scene.meshes.length
       const {x,z,dx,dz}=pierGates(theme)[0]
       eye.position.set(x+dx*4,1.74,z+dz*4)
       eye.setTarget(new Vector3(x,2,z))
       eye.getViewMatrix(true)
-      yard.update(11)
+      standing.update(11)
       assert.ok(scene.meshes.length>coarse)
       const close=scene.meshes.filter(mesh=>mesh.name.includes(' • close')&&mesh.thinInstanceCount>0)
       assert.ok(close.length>=3)

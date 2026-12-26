@@ -144,6 +144,7 @@ S learnt(vec2 p){
     s.z+=(follow*a+sqrt(1.-follow*follow)*b)*slope[i]/(6.2832*exp2(float(i)))*1.2;
   }
   tone/=sqrt(var);
+#ifdef FORMS
   // Shapes the statistics cannot hold. They only move the tone and height, so
   // the colours stay those of the scan.
   vec2 bend=vec2(cloud(p,5,k+601,4,.55),cloud(p,5,k+631,4,.55))-.5;
@@ -180,6 +181,7 @@ S learnt(vec2 p){
     tone+=blades.z*(top.x*(.6+1.3*(top.y-.4))-.35);
     s.z+=blades.w*top.x/blades.x;
   }
+#endif
   float t=clamp((tone+2.2)/4.4*11.,0.,10.999);int j=int(t);
   float other=0.;for(int i=0;i<9;i++)other+=hue[i]*octave(p,i,k+1300+i*31);
   s.tint=mix(ramp[j],ramp[j+1],fract(t))*exp(axis*clamp(other,-1.5,1.5));
@@ -275,9 +277,14 @@ S surface(vec2 p){
 }
 void main(){
   vec2 p=vUV;float e=1./size;
-  S s=surface(p);
-  S sx=surface(p+vec2(e,0.)),sy=surface(p+vec2(0.,e));
-  vec2 tilt=-vec2(sx.h-s.h,sy.h-s.h)*s.relief*14.-vec2(sx.z-s.z,sy.z-s.z)*size;
+  // In a loop, because three calls make a shader three times as large. The first
+  // use of it held the graphics card for over a second.
+  S s;vec2 h,z;
+  for(int i=2;i>=0;i--){
+    s=surface(p+vec2(i==1?e:0.,i==2?e:0.));
+    if(i>0){h[i-1]=s.h;z[i-1]=s.z;}
+  }
+  vec2 tilt=-(h-s.h)*s.relief*14.-(z-s.z)*size;
   grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
   finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));
 }`
@@ -327,6 +334,8 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
   const wrapper = new EffectWrapper({
     engine,
     name: 'Surfaces • generator',
+    // Only natural ground has them.
+    defines: ground ? ['#define FORMS'] : [],
     fragmentShader: shader,
     uniformNames: ['layer', 'size', 'range', 'seed', 'gain', 'skew', 'slope', 'ramp', 'rough', 'follow', 'hue', 'gloss', 'axis', 'cracks', 'pebbles', 'plates', 'blades'],
   })

@@ -34,6 +34,8 @@ pub fn steer(input: &str) -> Result<String, String> {
 
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod airframe;
+#[cfg(feature = "surface")]
+mod harm;
 
 /// Compile the parts of a craft and describe how the air holds and steers it.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -47,7 +49,7 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::{haven, outlook};
+pub use planet::{bump, haven, outlook, seek_haven, solid_rocks};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
@@ -69,7 +71,8 @@ pub fn landscape_share(
     planet::share(input, part, parts, [east, south])
 }
 
-/// Heights on an even grid, for whatever stands on the ground.
+/// Heights and what the ground is like on an even grid, for whatever stands and
+/// grows there.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
 pub fn ground_seat(
@@ -80,7 +83,7 @@ pub fn ground_seat(
     to: u32,
     east: f64,
     south: f64,
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<u8>, String> {
     planet::seat(input, stride, half, from, to, [east, south])
 }
 
@@ -96,6 +99,13 @@ pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, St
 #[wasm_bindgen]
 pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     planet::stones(input, level, x, z)
+}
+
+/// Colour and share of the gravel around a place.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::gravel(input, x, z)
 }
 
 /// The rocks that those stones are made of, as names joined by commas.
