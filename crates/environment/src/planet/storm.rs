@@ -117,6 +117,8 @@ pub(super) struct Mix {
     pub cloud: f64,
     pub turbulence: f64,
     pub severity: f64,
+    /// Strength of the tallest thunderstorm.
+    pub tower: f64,
     pub cloud_top_m: f64,
     pub kind: Option<Kind>,
 }
@@ -577,6 +579,8 @@ impl Planet {
                     m.wind[2] += k.wind * level * south;
                 }
                 Kind::Thunder => {
+                    // Its ice spreads wider than its rain.
+                    m.tower = m.tower.max(force * depth * fade(bump * 6.));
                     let core = (0.3 * s.radius_m).min(2500.);
                     let [out, up] = downburst(e.hypot(z), height, core, k.wind * force);
                     let r = e.hypot(z).max(1e-6);
