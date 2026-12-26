@@ -17,10 +17,11 @@
 use crate::planet::{Sensors, World, WorldKey};
 use gravity_dynamics::{Body, Field, PointMass, integrate};
 use gravity_environment::{
-    Atmosphere, Exchange, Panel, RotatingAir, Thermal,
+    Air, Atmosphere, Exchange, Panel, RotatingAir, Thermal,
     column::{Column, Layer, Stratified},
+    wing::Wing,
 };
-use gravity_spatial::{Motion, Rotation, Vec3};
+use gravity_spatial::{Motion, Rotation, Vec3, rotation};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 
@@ -39,6 +40,9 @@ const SPEED_LIMIT: f64 = 5.;
 const TILT_LIMIT_DEG: f64 = 15.;
 const DECK: f64 = 40.;
 
+/// Force, torque, and the angle of attack and stall of each wing.
+type Lift = (Vec3, Vec3, Vec<(f64, f64)>);
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct State {
@@ -56,6 +60,33 @@ struct Temperatures {
     coating_kg: f64,
 }
 
+/// Lifting surfaces and the attitude that they are flown at. Without this the
+/// craft has drag and no lift.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Airframe {
+    attitude_xyzw: [f64; 4],
+    omega_rad_s: [f64; 3],
+    /// Requested torque about body +X nose, +Y up, +Z right, -1 to 1.
+    stick: [f64; 3],
+    inertia_kg_m2: f64,
+    wings: Vec<Wing>,
+    /// Present flap angles. Empty at the start of a flight.
+    #[serde(default)]
+    flaps_rad: Vec<f64>,
+}
+
+#[derive(Serialize)]
+struct Loads {
+    flaps_rad: Vec<f64>,
+    /// Mean over the step, body axes. Pass it to `steer`.
+    air_rad_s2: [f64; 3],
+    /// Angle of attack and separated fraction of each wing.
+    angle_rad: Vec<f64>,
+    stall: Vec<f64>,
+    lift_n: f64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
@@ -70,6 +101,12 @@ struct Input {
     pad: Option<[f64; 3]>,
     #[serde(default)]
     world: Option<WorldKey>,
+    #[serde(default)]
+    airframe: Option<Airframe>,
+    /// Drag coefficient of a slender hull that flies nose first below the
+    /// speed of sound. Leave it out for a blunt capsule.
+    #[serde(default)]
+    slender_drag: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -93,6 +130,8 @@ struct Output {
     on_pad: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     environment: Option<Sensors>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    airframe: Option<Loads>,
 }
 
 /// The landing range that apps/web/src/sandbox/terrain draws. This repeats
@@ -274,6 +313,8 @@ struct Snapshot {
     thermal: Temperatures,
     /// Seconds since the start of this call.
     elapsed: f64,
+    /// Integral of the wing torque in body axes.
+    twist: Vec3,
 }
 
 impl Snapshot {
@@ -291,6 +332,54 @@ struct Descent<'a> {
     site: Option<range::Site>,
     world: Option<std::rc::Rc<World>>,
     limits: (f64, f64, f64),
+    frame: Option<Airframe>,
+    slender: Option<f64>,
+}
+
+impl Airframe {
+    fn check(&mut self, nose: Vec3) -> Result<(), String> {
+        let q = rotation(self.attitude_xyzw)?;
+        if self.wings.len() > 16
+            || !(1. ..=1e12).contains(&self.inertia_kg_m2)
+            || !self.omega_rad_s.iter().all(|v| v.abs() <= 30.)
+            || !self.stick.iter().all(|v| (-1. ..=1.).contains(v))
+            || (q * Vec3::x() - nose).norm() > 0.2
+        {
+            return Err("airframe attitude, stick, inertia or wing count outside limits".into());
+        }
+        if self.flaps_rad.is_empty() {
+            self.flaps_rad = vec![0.; self.wings.len()];
+        }
+        if self.flaps_rad.len() != self.wings.len() {
+            return Err("one flap angle is needed for each wing".into());
+        }
+        for (w, a) in self.wings.iter().zip(&self.flaps_rad) {
+            w.validate()?;
+            if !(0. ..=w.flap.map_or(0., |f| f.limit_rad)).contains(&a.abs()) {
+                return Err("flap outside its travel".into());
+            }
+        }
+        Ok(())
+    }
+    fn flaps(&self, elapsed: f64) -> impl Iterator<Item = f64> {
+        let stick = Vec3::from(self.stick);
+        self.wings
+            .iter()
+            .zip(&self.flaps_rad)
+            .map(move |(w, &a)| w.deflect(a, w.target(stick), elapsed))
+    }
+}
+
+/// Air on a straight line in time between two samples.
+fn between([a, b]: &[Air; 2], share: f64) -> Air {
+    let blend = |a: f64, b: f64| a + (b - a) * share;
+    Air {
+        density_kg_m3: blend(a.density_kg_m3, b.density_kg_m3),
+        sound_m_s: blend(a.sound_m_s, b.sound_m_s),
+        temperature_k: blend(a.temperature_k, b.temperature_k),
+        velocity_m_s: a.velocity_m_s.lerp(&b.velocity_m_s, share),
+        until_us: i64::MAX,
+    }
 }
 
 impl Descent<'_> {
@@ -357,16 +446,24 @@ impl Descent<'_> {
             fuel: s.fuel_kg,
             thermal,
             elapsed: 0.,
+            twist: Vec3::zeros(),
         })
     }
 
-    fn exchange(&self, b: Body, elapsed: f64) -> Result<(Exchange, f64), String> {
+    fn air(&self, r: Vec3, elapsed: f64) -> Result<Air, String> {
         let at_us = ((self.epoch + elapsed) * 1e6).round() as i64;
-        let air = if let Some(world) = &self.world {
-            world.planet.sample(b.r_m, at_us)?
-        } else {
-            self.air.sample(b.r_m, at_us)?
-        };
+        match &self.world {
+            Some(w) => w.planet.sample(r, at_us),
+            None => self.air.sample(r, at_us),
+        }
+    }
+
+    fn exchange(&self, b: Body, elapsed: f64) -> Result<(Exchange, f64), String> {
+        self.exchange_in(self.air(b.r_m, elapsed)?, b, elapsed)
+    }
+
+    fn exchange_in(&self, air: Air, b: Body, elapsed: f64) -> Result<(Exchange, f64), String> {
+        let at_us = ((self.epoch + elapsed) * 1e6).round() as i64;
         let flow = (b.v_m_s - air.velocity_m_s)
             .try_normalize(1e-12)
             .unwrap_or(self.nose);
@@ -378,7 +475,7 @@ impl Descent<'_> {
             normal: flow,
             offset_m: Vec3::zeros(),
             area_m2: 22. + 14. * (1. - incidence * incidence),
-            drag: 1. + 0.35 * front,
+            drag: self.drag(incidence, b.v_m_s - air.velocity_m_s, air.sound_m_s),
             lift: 0.,
             nose_radius_m: 0.8 + 1.6 * front * front,
             heat_coefficient: 1.83e-4,
@@ -395,6 +492,81 @@ impl Descent<'_> {
         };
         let exchange = panel.sample(&sampled, &motion, Rotation::identity(), Vec3::zeros())?;
         Ok((exchange, front.powi(4)))
+    }
+
+    /// Drag coefficient on the projected area. The blunt shield sets it in
+    /// entry. Below that speed a slender hull slips through the air.
+    fn drag(&self, incidence: f64, flow: Vec3, sound_m_s: f64) -> f64 {
+        let front = incidence.max(0.);
+        let blunt = 1. + 0.35 * front;
+        let Some(slender) = self.slender else {
+            return blunt;
+        };
+        let fade = |x: f64| {
+            let x = x.clamp(0., 1.);
+            x * x * (3. - 2. * x)
+        };
+        let mach = flow.norm() / sound_m_s.max(1.);
+        let wave = 1. + 1.5 * fade((mach - 0.85) / 0.35);
+        let along = front.powi(4);
+        let slim = slender * wave * along + 1. - along;
+        slim + (blunt - slim) * fade((mach - 2.) / 4.)
+    }
+
+    /// Attitude and body rate. The caller turns the craft after this step, so
+    /// the rate is held within it.
+    fn pose(f: &Airframe, elapsed: f64) -> Result<(Rotation, Vec3), String> {
+        let rate = Vec3::from(f.omega_rad_s);
+        Ok((
+            rotation(f.attitude_xyzw)? * Rotation::from_scaled_axis(rate * elapsed),
+            rate,
+        ))
+    }
+
+    /// Air at the centre and at each wing, at the start and end of a trial. In
+    /// a world the solver sees a straight line between the two. Reading gusts
+    /// inside its stages would add the rounding of the clock to a force that it
+    /// must resolve finely.
+    fn gusts(&self, s: Snapshot, dt: f64) -> Result<Vec<[Air; 2]>, String> {
+        let wings = self.frame.iter().flat_map(|f| &f.wings).map(|w| w.offset_m);
+        std::iter::once(Vec3::zeros())
+            .chain(wings)
+            .map(|offset| {
+                let at = |t: f64| {
+                    let turned = match &self.frame {
+                        Some(f) => Self::pose(f, s.elapsed + t)?.0 * offset,
+                        None => offset,
+                    };
+                    self.air(s.body.r_m + s.body.v_m_s * t + turned, s.elapsed + t)
+                };
+                let start = at(0.)?;
+                Ok([start, if dt > 0. { at(dt)? } else { start }])
+            })
+            .collect()
+    }
+
+    /// Force in inertial axes, torque in body axes and the state of each wing.
+    /// `share` is the elapsed part of the trial that `gusts` belongs to.
+    fn lift(&self, b: Body, elapsed: f64, gusts: &[[Air; 2]], share: f64) -> Result<Lift, String> {
+        let mut out = (Vec3::zeros(), Vec3::zeros(), vec![]);
+        let Some(f) = &self.frame else {
+            return Ok(out);
+        };
+        let (q, body_rate) = Self::pose(f, elapsed)?;
+        let motion = Motion {
+            frame: 1,
+            at_us: ((self.epoch + elapsed) * 1e6).round() as i64,
+            position_m: b.r_m.into(),
+            velocity_m_s: b.v_m_s,
+        };
+        for ((w, flap), pair) in f.wings.iter().zip(f.flaps(elapsed)).zip(&gusts[1..]) {
+            let air = between(pair, share);
+            let l = w.sample_air(air, &motion, q, q * body_rate, flap)?;
+            out.0 += l.exchange.load.force_n;
+            out.1 += q.inverse_transform_vector(&l.exchange.load.torque_nm);
+            out.2.push((l.angle_rad, l.stall));
+        }
+        Ok(out)
     }
 
     fn force(&self, s: Snapshot) -> Result<f64, String> {
@@ -416,15 +588,22 @@ impl Descent<'_> {
         } else {
             0.
         };
+        let gusts = self.gusts(s, dt)?;
         let invalid = Cell::new(false);
         let field = |t: f64, b: &Body| {
             let gravity = PointMass(MU).acceleration(t, b);
-            let Ok((air, _)) = self.exchange(*b, s.elapsed + t) else {
+            let at = s.elapsed + t;
+            let drag = if self.world.is_some() {
+                self.exchange_in(between(&gusts[0], t / dt), *b, at)
+            } else {
+                self.exchange(*b, at)
+            };
+            let (Ok((air, _)), Ok((lift, ..))) = (drag, self.lift(*b, at, &gusts, t / dt)) else {
                 invalid.set(true);
                 return gravity;
             };
             let mass = (s.body.mass_kg - (flow + loss) * t).max(self.dry);
-            gravity + (air.load.force_n + self.nose * force) / mass
+            gravity + (air.load.force_n + lift + self.nose * force) / mass
         };
         let mut body = integrate(s.body, &field, dt, None, 60)?;
         if invalid.get() {
@@ -443,11 +622,18 @@ impl Descent<'_> {
             (s.fuel - flow * dt).max(0.)
         };
         body.mass_kg = self.dry + fuel + thermal.coating_kg;
+        let turn = if self.frame.is_some() {
+            self.lift(s.body, s.elapsed, &gusts, 0.)?.1
+                + self.lift(body, s.elapsed + dt, &gusts, 1.)?.1
+        } else {
+            Vec3::zeros()
+        };
         Ok(Snapshot {
             body,
             fuel,
             thermal,
             elapsed: s.elapsed + dt,
+            twist: s.twist + turn * (0.5 * dt),
         })
     }
 
@@ -524,9 +710,16 @@ impl Descent<'_> {
         // by the largest projected area, drag coefficient and air density.
         let accel = force / self.dry;
         let speed = relative(s.body).norm() + (12. + accel) * dt;
+        // No wing makes more than three times its area of lift.
+        let wings = self
+            .frame
+            .iter()
+            .flat_map(|f| &f.wings)
+            .map(|w| 3. * w.area_m2)
+            .sum::<f64>();
         let curvature = (speed + 510.).powi(2) / (R - 5000.)
             + accel
-            + 0.5 * 1.22 * 36. * 1.35 * speed.powi(2) / self.dry;
+            + 0.5 * 1.22 * (36. * 1.35 + wings) * speed.powi(2) / self.dry;
         let vertical = s.body.r_m.normalize().dot(&s.body.v_m_s);
         let mut next = self.trial(s, dt)?;
         // Search the earlier half before accepting an ambiguous grazing pass.
@@ -617,6 +810,27 @@ impl Descent<'_> {
             .as_ref()
             .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed))
             .transpose()?;
+        let airframe = self
+            .frame
+            .as_ref()
+            .map(|f| {
+                let (force, torque, wings) =
+                    self.lift(s.body, s.elapsed, &self.gusts(s, 0.)?, 0.)?;
+                let mean = if s.elapsed > 0. {
+                    s.twist / s.elapsed
+                } else {
+                    torque
+                };
+                let (angle_rad, stall) = wings.into_iter().unzip();
+                Ok::<_, String>(Loads {
+                    flaps_rad: f.flaps(s.elapsed).collect(),
+                    air_rad_s2: (mean / f.inertia_kg_m2).into(),
+                    angle_rad,
+                    stall,
+                    lift_n: force.norm(),
+                })
+            })
+            .transpose()?;
         let impact_speed = environment.map_or_else(|| w.norm(), |e| e.speed_m_s);
         let landed =
             ground && !wall && !failed && impact_speed <= SPEED_LIMIT && tilt_deg <= TILT_LIMIT_DEG;
@@ -655,6 +869,7 @@ impl Descent<'_> {
             tilt_deg,
             on_pad,
             environment,
+            airframe,
         })
     }
 }
@@ -690,13 +905,17 @@ fn advance_heat(
 }
 
 pub(super) fn run(input: &str) -> Result<String, String> {
-    if input.len() > 4096 {
+    if input.len() > 16_384 {
         return Err("oversize descent input".into());
     }
-    let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let mut q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let axis = Vec3::from(q.nose);
     if !(0.999999..=1.000001).contains(&axis.norm_squared()) {
         return Err("descent nose must be a finite unit vector".into());
+    }
+    let mut frame = q.airframe.take();
+    if let Some(f) = &mut frame {
+        f.check(axis)?;
     }
     let column = atmosphere();
     let air = column.bind(R, Vec3::z() * SPIN, i64::MIN, i64::MAX)?;
@@ -709,7 +928,12 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         .map(|w| w.limits())
         .transpose()?
         .unwrap_or((range::PEAK, 4., 0.));
+    if !q.slender_drag.is_none_or(|v| (0.01..=2.).contains(&v)) {
+        return Err("slender drag coefficient outside limits".into());
+    }
     Descent {
+        frame,
+        slender: q.slender_drag,
         world,
         limits,
         air,
@@ -743,6 +967,95 @@ mod tests {
         q["state"] = reply["state"].clone();
         q["thermal"] = reply["thermal"].clone();
         reply
+    }
+
+    fn winged(stick: [f64; 3], wings: bool) -> Value {
+        let mut q = request(
+            2000.,
+            [0., SPIN * (R + 2000.) + 90., 0.],
+            1000.,
+            0.,
+            [0., 1., 0.],
+        );
+        // Nose east (+Y), top away from the ground (+X), right side down +Z.
+        let flap = json!({"effectiveness":0.5,"limit_rad":0.4,"rate_rad_s":2.});
+        let part = |x: f64, z: f64, area: f64| {
+            json!({"offset_m":[x,0.,z],"normal":[0.,1.,0.],"forward":[1.,0.,0.],"area_m2":area,
+                "aspect_ratio":4.,"stall_rad":0.28,"drag":0.01,"flap":flap})
+        };
+        let half = std::f64::consts::FRAC_1_SQRT_2;
+        // Rotation that takes +X to +Y and +Y to +X, so +Z to -Z.
+        let list = [part(-0.3, -4., 20.), part(-0.3, 4., 20.), part(-7., 0., 6.)];
+        q["airframe"] = json!({"attitude_xyzw":[half,half,0.,0.],"omega_rad_s":[0.,0.,0.],
+            "stick":stick,"inertia_kg_m2":60000.,"wings":if wings { list.to_vec() } else { vec![] }});
+        q
+    }
+
+    #[test]
+    fn a_slender_hull_keeps_its_speed_and_meets_entry_like_a_capsule() {
+        let slow = |v: f64, nose: [f64; 3], slender: bool| {
+            let mut q = request(3000., [0., v + SPIN * R, 0.], 0., 0., nose);
+            q["world"] = json!({"theme":"meadow","seed":7,"port":false});
+            if slender {
+                q["slender_drag"] = json!(0.14);
+            }
+            // Wind makes the airspeed differ from the speed over the ground.
+            let mut speed = |dt| tick(&mut q, dt, 0.)["airspeed_m_s"].as_f64().unwrap();
+            let before = speed(0.);
+            let after = speed(0.05);
+            before - after
+        };
+        let (east, up) = ([0., 1., 0.], [1., 0., 0.]);
+        assert!(slow(200., east, true) < 0.25 * slow(200., east, false));
+        assert!((slow(200., up, true) / slow(200., up, false) - 1.).abs() < 0.05);
+        assert!((slow(3000., east, true) / slow(3000., east, false) - 1.).abs() < 0.01);
+        let mut q = request(3000., [0., 600., 0.], 0., 0., east);
+        q["slender_drag"] = json!(0.);
+        assert!(run(&q.to_string()).is_err());
+    }
+
+    #[test]
+    fn wings_carry_the_craft_and_flaps_turn_it() {
+        let mut bare = winged([0., 0., 1.], false);
+        let fall = tick(&mut bare, 0.5, 0.);
+        assert_eq!(fall["airframe"]["air_rad_s2"], json!([0., 0., 0.]));
+        // Without wings an airframe changes nothing.
+        let mut plain = winged([0.; 3], false);
+        plain.as_object_mut().unwrap().remove("airframe");
+        assert_eq!(tick(&mut plain, 0.5, 0.)["state"], fall["state"]);
+
+        for (axis, name) in [(0, "roll"), (2, "pitch")] {
+            for sign in [1., -1.] {
+                let mut stick = [0.; 3];
+                stick[axis] = sign;
+                let mut q = winged(stick, true);
+                let out = tick(&mut q, 0.05, 0.);
+                let turn = out["airframe"]["air_rad_s2"][axis].as_f64().unwrap();
+                assert!(turn * sign > 0.02, "{name} {turn}");
+                let flap = out["airframe"]["flaps_rad"][0].as_f64().unwrap();
+                assert!(flap.abs() <= 0.1 + 1e-12);
+            }
+        }
+        // Nose 5 degrees up: the wings slow the fall.
+        let mut q = winged([0.; 3], true);
+        let tilt = Rotation::from_scaled_axis(Vec3::z() * 5_f64.to_radians());
+        let base: [f64; 4] =
+            serde_json::from_value(q["airframe"]["attitude_xyzw"].clone()).unwrap();
+        let turned = rotation(base).unwrap() * tilt;
+        q["airframe"]["attitude_xyzw"] = json!(<[f64; 4]>::from(turned.coords));
+        q["nose"] = json!(<[f64; 3]>::from(turned * Vec3::x()));
+        let out = tick(&mut q, 0.5, 0.);
+        let sink = |v: &Value| v["vertical_m_s"].as_f64().unwrap();
+        assert!(
+            sink(&out) > sink(&fall) + 1.,
+            "{} {}",
+            sink(&out),
+            sink(&fall)
+        );
+        assert!(out["airframe"]["angle_rad"][0].as_f64().unwrap() > 0.08);
+
+        q["airframe"]["flaps_rad"] = json!([0.]);
+        assert!(run(&q.to_string()).is_err());
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::{Air, Atmosphere};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layer {
     pub height_m: f64,
@@ -20,7 +20,7 @@ pub struct Layer {
 /// Version 1. Semi-log density between positive knots, quadratic fade to
 /// vacuum in the last layer. All other attributes interpolate linearly.
 /// An empty list is an explicit airless profile.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Column {
     pub layers: Vec<Layer>,

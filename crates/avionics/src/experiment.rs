@@ -40,6 +40,9 @@ pub struct Experiment {
     pub trace_every: u32,
 }
 
+/// Layout of the binary cut of a [`Loop`]. Raise it with that of the flight.
+const CUT_VERSION: u32 = gravity_aero::CUT_VERSION;
+
 /// Exact controller history and the same flight cut as the open-loop runner.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,7 +94,7 @@ impl Loop {
         let o = Observation::from_telemetry(&flight.sample()?)?;
         let cfg = Config::from_craft(&flight.model().craft, o.center_in_datum_m, tuning);
         Ok(Self {
-            version: VERSION,
+            version: CUT_VERSION,
             flight,
             controller: Controller::new(cfg)?,
         })
@@ -118,19 +121,26 @@ impl Loop {
         if bytes.len() > 32 * 1024 * 1024 {
             return Err("oversized avionics cut".into());
         }
+        // The number stands first, so an older layout gets a clear answer.
+        let version = bytes.first_chunk::<4>().ok_or("truncated avionics cut")?;
+        let version = u32::from_le_bytes(*version);
+        if version != CUT_VERSION {
+            return Err(format!(
+                "avionics cut has version {version}, this build reads {CUT_VERSION}"
+            ));
+        }
         let result: Self = bincode::DefaultOptions::new()
             .with_fixint_encoding()
             .with_limit(32 * 1024 * 1024)
             .reject_trailing_bytes()
             .deserialize(bytes)
             .map_err(|e| e.to_string())?;
-        if result.version != VERSION
-            || result
-                .controller
-                .valid_after
-                .is_some_and(|t| t.0 > result.flight.now())
+        if result
+            .controller
+            .valid_after
+            .is_some_and(|t| t.0 > result.flight.now())
         {
-            return Err("incompatible controller version or control frontier".into());
+            return Err("incompatible control frontier".into());
         }
         let cfg = result.controller.config();
         cfg.validate()?;
