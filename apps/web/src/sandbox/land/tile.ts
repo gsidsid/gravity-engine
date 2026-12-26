@@ -32,6 +32,10 @@ export type TileData = {
   arid: Uint8Array
   /** Moisture, bare rock, temperature from 200 to 327.5 K, tree cover. */
   climate: Uint8Array
+  /** Rust red iron, paleness, grain from clay to gravel, depth of soil. */
+  earth: Uint8Array
+  /** Dried clay, glacier ice, blown sand, yearly mean from 200 to 327.5 K. */
+  state: Uint8Array
   low: number
   high: number
 }
@@ -70,7 +74,7 @@ export function tileIndices() {
 export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  if (bytes.byteLength !== 12 + 24 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
+  if (bytes.byteLength !== 12 + 32 * n || view.getUint32(0, true) !== n) throw Error('Unsupported ground tile')
   const low = view.getFloat32(4, true),
     high = view.getFloat32(8, true)
   const position = new Float32Array(3 * corners),
@@ -78,11 +82,14 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     crest = new Int8Array(n),
     pasture = new Uint8Array(4 * corners),
     arid = new Uint8Array(4 * corners),
-    climate = new Uint8Array(4 * corners)
+    climate = new Uint8Array(4 * corners),
+    earth = new Uint8Array(4 * corners),
+    state = new Uint8Array(4 * corners)
   const step = cell * 2 ** key.level
   const slopes = 12 + 4 * n,
     covers = slopes + 4 * n,
-    airs = covers + 8 * n
+    airs = covers + 8 * n,
+    soils = airs + 8 * n
   // Share of the range's height, scarp face, fallen rock at rest, unused.
   const shape = bytes.slice(airs + 4 * n, airs + 8 * n)
   for (let j = 0; j < side; j++)
@@ -106,6 +113,8 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       for (let i = 0; i < 4; i++) {
         pasture[4 * k + i] = c(i)
         arid[4 * k + i] = c(i + 4)
+        earth[4 * k + i] = bytes[soils + 8 * k + i]
+        state[4 * k + i] = bytes[soils + 8 * k + i + 4]
       }
       const wet = bytes[airs + 4 * k],
         rock = bytes[airs + 4 * k + 1]
@@ -123,7 +132,7 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       b = n + k
     position.copyWithin(3 * b, 3 * a, 3 * a + 3)
     position[3 * b + 1] -= drop
-    for (const channel of [normal, pasture, arid, climate]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
+    for (const channel of [normal, pasture, arid, climate, earth, state]) channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
-  return { position, normal, crest, shape, pasture, arid, climate, low: low - drop, high }
+  return { position, normal, crest, shape, pasture, arid, climate, earth, state, low: low - drop, high }
 }
