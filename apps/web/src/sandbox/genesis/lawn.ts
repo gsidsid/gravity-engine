@@ -18,7 +18,7 @@ import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
-import { sere } from '../land/sere'
+import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
@@ -164,7 +164,7 @@ void main(){
   for(int i=0;i<4;i++){
     if(float(i)>=rows||i>last)break;
     float s=(float(i)+.5)/rows;
-    float down=lean+bend*s*(.5+.5*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
+    float down=lean+bend*s*s*(.4+.75*s)+drop*.6*smoothstep(snap-.2,snap+.2,s);
     float w=way+veer*s;
     vec3 n=vec3(cos(w)*sin(down),cos(down),sin(w)*sin(down));
     n+=vec3(push.x,(push.y-.5*length(push.xz))*.6,push.z)*give*(.15+s);
@@ -538,6 +538,7 @@ export function habitat(
   const { axis, south: down = axis, biomes, theme } = data
   const n = axis.length,
     ground = reading(data),
+    strawy = drying(data),
     frosted = hold(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
@@ -611,9 +612,7 @@ export function habitat(
         c(0.2 + 0.7 * dry),
         0.35,
         ...soils,
-        data.globe
-          ? sere(kelvin, wet, ground.depth())
-          : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32)),
+        data.globe ? strawy(ground) : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32)),
       ],
       at,
     )
