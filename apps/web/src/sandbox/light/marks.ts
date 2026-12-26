@@ -9,6 +9,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Ink, bar, bare, inkGLSL, letters, ring, type Bounds, type Shape } from './ink'
 
 type Point = [number, number]
+type Six = [number, number, number, number, number, number]
+const matrix = (m: DOMMatrix): Six => [m.a, m.b, m.c, m.d, m.e, m.f]
 type Piece =
   { from: Point; to: Point; joined: boolean } | { at: Point; r: number; a: number; b: number }
 
@@ -18,6 +20,30 @@ function tint(style: unknown): [rgb: number, alpha: number] | undefined {
   if (style[0] === '#') return [parseInt(style.slice(1, 7), 16), 1]
   const n = style.match(/[\d.]+/g)?.map(Number)
   if (n && n.length >= 3) return [(n[0] << 16) | (n[1] << 8) | n[2], n[3] ?? 1]
+}
+
+/** A four-sided shape whose sides da and bc run alike, corners in order. */
+function slanted(a: Point, b: Point, c: Point, d: Point) {
+  const half = (p: Point, q: Point): Point => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+  const low = half(a, d),
+    high = half(b, c)
+  const wide = (Math.hypot(d[0] - a[0], d[1] - a[1]) + Math.hypot(c[0] - b[0], c[1] - b[1])) / 2
+  const long = Math.hypot(d[0] - a[0], d[1] - a[1]) || 1,
+    ax = (d[0] - a[0]) / long,
+    az = (d[1] - a[1]) / long
+  const dx = high[0] - low[0],
+    dz = high[1] - low[1],
+    rise = dz * ax - dx * az,
+    lean = (dx * ax + dz * az) / (rise || 1)
+  return {
+    x: (low[0] + high[0]) / 2,
+    z: (low[1] + high[1]) / 2,
+    ax,
+    az,
+    hx: wide / 2,
+    hy: Math.abs(rise) / 2,
+    lean: Math.abs(lean) < 1e-6 ? 0 : lean,
+  }
 }
 
 /** Draws a site's ground like the canvas it stands in for, but keeps every
@@ -32,12 +58,16 @@ export class Marking {
   private pieces: Piece[] = []
   private readonly paint: Set<number>
   private readonly bareGround: CanvasRenderingContext2D
+  private readonly anyText: boolean
   constructor(
     bareGround: CanvasRenderingContext2D,
     bounds: Bounds,
     paint: readonly string[],
     cell = 4,
+    /** Lettering of any colour is paint too, for sheets of signs. */
+    anyText = false,
   ) {
+    this.anyText = anyText
     this.bareGround = bareGround
     const { width, height } = bareGround.canvas
     const small = document.createElement('canvas')
@@ -108,11 +138,15 @@ export class Marking {
     style: unknown,
     shapes: () => Omit<Shape, 'rgb' | 'alpha'>[] | undefined,
     draw: (c: CanvasRenderingContext2D) => void,
+    always = false,
+    traced = false,
   ) {
     const colour = tint(style)
-    if (colour && this.paint.has(colour[0])) {
-      for (const s of shapes() ?? []) this.put(s, ...colour)
-      draw(this.far)
+    if (colour && (always || this.paint.has(colour[0]))) {
+      const all = shapes() ?? []
+      for (const s of all) this.put(s, ...colour)
+      if (traced) this.trace(all)
+      else draw(this.far)
       return
     }
     draw(this.bareGround)
@@ -121,6 +155,39 @@ export class Marking {
     this.far.globalCompositeOperation = 'destination-out'
     draw(this.far)
     this.far.globalCompositeOperation = 'source-over'
+  }
+
+  /** Letters differ from those of the canvas, so the small picture gets the
+   * recorded ones, or a word would shift when the picture takes over. */
+  private trace(shapes: Omit<Shape, 'rgb' | 'alpha'>[]) {
+    const c = this.far
+    c.save()
+    c.transform(...matrix(this.base.multiply(this.bareGround.getTransform()).inverse()))
+    c.beginPath()
+    for (const s of shapes as Shape[]) {
+      if ('r' in s) {
+        const mid = Math.atan2(s.az, s.ax),
+          half = Math.min(s.half, Math.PI)
+        c.moveTo(s.x + (s.r + s.w) * Math.cos(mid - half), s.z + (s.r + s.w) * Math.sin(mid - half))
+        c.arc(s.x, s.z, s.r + s.w, mid - half, mid + half)
+        c.arc(s.x, s.z, Math.max(0, s.r - s.w), mid + half, mid - half, true)
+      } else {
+        const corner = (u: number, v: number): Point => {
+          const along = u * s.hx + s.lean * v * s.hy,
+            across = v * s.hy
+          return [s.x + along * s.ax - across * s.az, s.z + along * s.az + across * s.ax]
+        }
+        c.moveTo(...corner(-1, -1))
+        c.lineTo(...corner(1, -1))
+        c.lineTo(...corner(1, 1))
+        c.lineTo(...corner(-1, 1))
+      }
+      c.closePath()
+      // One shape at a time: strokes of a letter overlap and may turn either way.
+      c.fill()
+      c.beginPath()
+    }
+    c.restore()
   }
 
   private outline(width: number) {
@@ -242,7 +309,12 @@ export class Marking {
           this.lay(
             g.fillStyle,
             () => [
-              bar(this.point(x, y + h / 2), this.point(x + w, y + h / 2), Math.abs(h) * this.scale),
+              slanted(
+                this.point(x, y),
+                this.point(x, y + h),
+                this.point(x + w, y + h),
+                this.point(x + w, y),
+              ),
             ],
             (c) => c.fillRect(x, y, w, h),
           )
@@ -278,6 +350,11 @@ export class Marking {
                 })
               const disc = this.pieces[0]
               if (this.pieces.length === 1 && 'r' in disc) return [ring(disc.at, disc.r / 2, disc.r)]
+              // Three sides drawn, the fourth closed by the fill.
+              if (this.pieces.length === 3 && this.pieces.every((p) => 'from' in p)) {
+                const sides = this.pieces as { from: Point; to: Point }[]
+                return [slanted(sides[0].from, sides[0].to, sides[1].to, sides[2].to)]
+              }
             },
             (c) => c.fill(),
           )
@@ -303,53 +380,73 @@ export class Marking {
               )
             },
             (c) => (most ? c.fillText(text, x, y, most) : c.fillText(text, x, y)),
+            this.anyText,
+            true,
           )
     }
   }
 }
 
+type Four = [number, number, number, number]
+/** What inkGLSL reads: the outlines, the small picture and two uniforms. */
+export function inkTextures(scene: Scene, { ink, far }: Marking) {
+  const { data, width, height, listAt, shapeAt } = ink.pack()
+  const map = RawTexture.CreateRGBATexture(
+    data,
+    width,
+    height,
+    scene,
+    false,
+    false,
+    Texture.NEAREST_SAMPLINGMODE,
+    Constants.TEXTURETYPE_FLOAT,
+  )
+  map.name = 'Ground paint • outlines'
+  const c = far.canvas,
+    pixels = far.getImageData(0, 0, c.width, c.height).data
+  for (let i = 0; i < pixels.length; i += 4)
+    for (let k = 0; k < 3; k++) pixels[i + k] = (pixels[i + k] * pixels[i + 3]) / 255
+  const small = RawTexture.CreateRGBATexture(
+    new Uint8Array(pixels.buffer),
+    c.width,
+    c.height,
+    scene,
+    true,
+    false,
+  )
+  small.name = 'Ground paint • far'
+  small.wrapU = small.wrapV = Texture.CLAMP_ADDRESSMODE
+  small.anisotropicFilteringLevel = 8
+  const place: Four = [listAt, shapeAt, ink.cell, ink.margin],
+    grid: Four = [ink.bounds[0], ink.bounds[1], ink.columns, ink.rows]
+  return { map, small, place, grid }
+}
+
 /** Lays recorded paint over the diffuse colour of a flat ground material whose
  * mesh is drawn in site metres. ground: the usual shade of the bare surface as
- * a display value, so that soot on the bitmap also darkens the paint. */
+ * a display value, so that soot on the bitmap also darkens the paint.
+ * sheet: the marking is a sheet of signs of this size, found by its texture
+ * coordinates. Signs are printed, so they keep their whole coat. */
 export class InkPaint extends MaterialPluginBase {
   private readonly map: RawTexture
   private readonly small: RawTexture
-  private readonly place: [number, number, number, number]
-  private readonly bounds: Bounds
-  private readonly size: [number, number]
-  constructor(material: Material, scene: Scene, marking: Marking, ground = 0.33) {
-    super(material, 'Ink', 129, { INK: true }, true, true)
-    const { ink, far } = marking,
-      { data, width, height, listAt, shapeAt } = ink.pack()
-    this.map = RawTexture.CreateRGBATexture(
-      data,
-      width,
-      height,
-      scene,
-      false,
-      false,
-      Texture.NEAREST_SAMPLINGMODE,
-      Constants.TEXTURETYPE_FLOAT,
-    )
-    this.map.name = 'Ground paint • outlines'
-    const c = far.canvas,
-      pixels = far.getImageData(0, 0, c.width, c.height).data
-    for (let i = 0; i < pixels.length; i += 4)
-      for (let k = 0; k < 3; k++) pixels[i + k] = (pixels[i + k] * pixels[i + 3]) / 255
-    this.small = RawTexture.CreateRGBATexture(
-      new Uint8Array(pixels.buffer),
-      c.width,
-      c.height,
-      scene,
-      true,
-      false,
-    )
-    this.small.name = 'Ground paint • far'
-    this.small.wrapU = this.small.wrapV = Texture.CLAMP_ADDRESSMODE
-    this.small.anisotropicFilteringLevel = 8
-    this.place = [listAt, shapeAt, ink.cell, ink.margin]
-    this.bounds = ink.bounds
-    this.size = [ink.columns, ink.rows]
+  private readonly place: Four
+  private readonly grid: Four
+  private readonly sheet: readonly [number, number] | undefined
+  constructor(
+    material: Material,
+    scene: Scene,
+    marking: Marking,
+    ground = 0.33,
+    sheet?: readonly [number, number],
+  ) {
+    super(material, 'Ink', 129, { INK: true, INK_SHEET: false }, true, true)
+    this.sheet = sheet
+    const { map, small, place, grid } = inkTextures(scene, marking)
+    this.map = map
+    this.small = small
+    this.place = place
+    this.grid = grid
     this.ground = ground
   }
   private readonly ground: number
@@ -358,6 +455,7 @@ export class InkPaint extends MaterialPluginBase {
   }
   override prepareDefines(defines: MaterialDefines) {
     defines.INK = true
+    defines.INK_SHEET = !!this.sheet
   }
   override getSamplers(samplers: string[]) {
     samplers.push('inkMap', 'inkFar')
@@ -373,7 +471,7 @@ export class InkPaint extends MaterialPluginBase {
     }
   }
   override bindForSubMesh(ubo: UniformBuffer) {
-    ubo.updateFloat4('inkGrid', this.bounds[0], this.bounds[1], ...this.size)
+    ubo.updateFloat4('inkGrid', ...this.grid)
     ubo.updateFloat4('inkPlace', ...this.place)
     ubo.updateFloat('inkGround', this.ground)
     ubo.setTexture('inkMap', this.map)
@@ -385,13 +483,23 @@ export class InkPaint extends MaterialPluginBase {
   }
   override getCustomCode(stage: string): Record<string, string> {
     if (stage === 'vertex')
+      return this.sheet
+        ? {}
+        : {
+            CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 inkAt;',
+            CUSTOM_VERTEX_MAIN_END: 'inkAt=position.xz;',
+          }
+    const samplers = 'uniform highp sampler2D inkMap;\nuniform sampler2D inkFar;\n' + inkGLSL
+    if (this.sheet)
       return {
-        CUSTOM_VERTEX_DEFINITIONS: 'varying vec2 inkAt;',
-        CUSTOM_VERTEX_MAIN_END: 'inkAt=position.xz;',
+        CUSTOM_FRAGMENT_DEFINITIONS: samplers,
+        CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `{
+        vec4 coat=inkPaint(vDiffuseUV*vec2(${this.sheet.map((n) => n.toFixed(1)).join()}),vDiffuseUV);
+        baseColor.rgb=pow(pow(max(baseColor.rgb,vec3(0.)),vec3(2.2))*(1.-coat.a)+coat.rgb,vec3(1./2.2));
+      }`,
       }
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS:
-        'varying vec2 inkAt;\nuniform highp sampler2D inkMap;\nuniform sampler2D inkFar;\n' + inkGLSL,
+      CUSTOM_FRAGMENT_DEFINITIONS: 'varying vec2 inkAt;\n' + samplers,
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: `{
         vec4 coat=inkPaint(inkAt,vDiffuseUV);
         if(coat.a>.002){

@@ -1,11 +1,11 @@
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { AirLane } from '../simulation/aviation'
 import type { Theme } from '../simulation/worlds'
 import type { Source } from './splice'
 import type { Painter } from './web'
+import { inkGLSL } from './ink'
+import { inkTextures, Marking } from './marks'
 import { portDefinitions } from './port'
 import { layers } from './substance'
 
@@ -103,15 +103,30 @@ export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place
   }
 }
 
+/** Middle and height of the registration on the flank, in units of the model:
+ * a row of panels that no window, door or open frame interrupts. */
+export const plates: Record<AirLane['fleet'], readonly [x: number, y: number, height: number]> = {
+  ferry: [0, -0.32, 0.8],
+  lighter: [0, 1.64, 0.56],
+  tender: [2.35, 0.68, 0.56],
+}
+
 /** Stencilled registrations, one row for each craft. Only alpha counts. */
 export function stencils(scene: Scene, theme: Theme, lanes: readonly AirLane[]) {
   const rows = Math.max(1, lanes.length),
     canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = rows * 128
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [0, 0, 512, rows * 128],
+    ['#ffffff'],
+    8,
+    true,
+  )
+  const c = marking.ctx
   const letters = theme === 'ice' ? 'FR' : theme === 'badlands' ? 'CP' : 'RG'
-  c.fillStyle = '#fff'
+  c.fillStyle = '#ffffff'
   lanes.forEach(({ seed, fleet }, i) => {
     const y = i * 128
     c.font = '700 76px "Arial Narrow", Arial, sans-serif'
@@ -119,23 +134,8 @@ export function stencils(scene: Scene, theme: Theme, lanes: readonly AirLane[]) 
     c.font = '700 21px "Arial Narrow", Arial, sans-serif'
     const role = fleet === 'lighter' ? 'HEAVY LIFT' : fleet === 'ferry' ? 'REGIONAL' : 'SURVEY'
     c.fillText(`${role}   MAX GROSS ${38 + ((seed >>> 5) % 61)} 000 KG`, 12, y + 104, 380)
-    // Stencil bridges: the gaps that hold a cut letter's middle in place.
-    c.clearRect(0, y + 42, 512, 3)
   })
-  const { data } = c.getImageData(0, 0, canvas.width, canvas.height)
-  const map = RawTexture.CreateRGBATexture(
-    new Uint8Array(data.buffer),
-    canvas.width,
-    canvas.height,
-    scene,
-    true,
-    false,
-    Texture.TRILINEAR_SAMPLINGMODE,
-  )
-  map.name = 'Fleet • stencils'
-  map.wrapU = map.wrapV = Texture.CLAMP_ADDRESSMODE
-  map.anisotropicFilteringLevel = 8
-  return map
+  return inkTextures(scene, marking)
 }
 
 export const craftAttributes = ['position', 'normal', 'color', 'uv', 'uv2', 'bent']
@@ -147,11 +147,14 @@ export const craftUniforms = [
   'size',
   'body',
   'rows',
+  'plate',
+  'inkGrid',
+  'inkPlace',
   'wear',
   'coats',
   'fans',
 ]
-export const craftSamplers = ['badges', 'grainMap', 'finishMap']
+export const craftSamplers = ['inkMap', 'inkFar', 'grainMap', 'finishMap']
 
 /** Lift craft. Metres are those of the finished craft, axes its own: x to the
  * nose, y up, z to starboard. */
@@ -179,9 +182,13 @@ varying vec4 finish,base;
 uniform float seconds,serial,size,body,rows;
 uniform vec4 wear;
 uniform vec3 coats[4],fans[2];
-uniform sampler2D badges;
+uniform highp sampler2D inkMap;
+uniform sampler2D inkFar;
+uniform vec4 inkGrid,inkPlace;
+uniform vec3 plate;
 ` +
     portDefinitions +
+    inkGLSL +
     String.raw`
 struct Sheet{float seam,rivets,id;vec2 at,half_;};
 // Sheets cut to fit: every bay is split again and again at its own places,
@@ -292,10 +299,16 @@ void main(){
   }
   float broken=cloudy(st*3.3+serial*1.7);
   // Registration, sprayed through a stencil on both flanks.
-  if(painted&&major==2){
-    vec2 q=vec2((at.x*sign(n.z)+2.6)/5.2,(1.05-(at.y-.35*size))/1.3);
+  // The engine pods stand further out than any hull is wide.
+  if(painted&&major==2&&abs(lumenP.z)<2.7){
+    vec2 q=vec2((lumenP.x-plate.x)*sign(n.z)/(4.*plate.z),(plate.y-lumenP.y)/plate.z)+.5;
     if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))){
-      float ink=texture2D(badges,vec2(q.x,(serial+q.y)/rows)).a*(.72+.28*smoothstep(.25,.6,broken));
+      vec2 at_=vec2(q.x,serial+q.y);
+      float ink=inkPaint(at_*vec2(512.,128.),at_/vec2(1.,rows)).a;
+      // Stencil bridges: the gaps that hold a cut letter's middle in place.
+      float gap=abs(q.y*128.-43.5),wide=fwidth(q.y)*128.;
+      ink*=1.-clamp((1.5-gap)/max(wide,.01)+.5,0.,1.)*min(1.,3./max(wide,.01));
+      ink*=(.72+.28*smoothstep(.25,.6,broken));
       vec3 dark=dot(albedo,vec3(.3,.6,.1))>.16?vec3(.018,.02,.022):vec3(.52,.51,.47);
       albedo=mix(albedo,dark,ink*.92);
     }
