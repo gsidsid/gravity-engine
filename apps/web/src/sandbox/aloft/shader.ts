@@ -7,7 +7,6 @@ import {layers,span} from './tiles.ts'
  * Light is worked out in one unit, that of the sun above the air, and turned
  * into what a screen shows at the very end by `film`. */
 export const planetView=`
-uniform float radiusKm;
 uniform vec3 globeAxes[3],faceAxes[3];
 uniform vec4 charts[${layers}];
 uniform highp sampler2DArray tileColour,tileRelief,tileShare;
@@ -19,7 +18,7 @@ vec3 film(vec3 light){
 }
 
 // The highest land, in radii. Nothing but cloud stands above it.
-#define TALL (4.2/radiusKm)
+#define TALL (4.2/planetKm)
 vec2 faceAt(vec3 n){
   float u=dot(n,faceAxes[0]);
   return u>.3?vec2(dot(n,faceAxes[1]),dot(n,faceAxes[2]))/u:vec2(99.);
@@ -83,7 +82,7 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
 // Smooth noise around a planet, with waves of \`km\`.
 // \`seen\` is the width of a pixel there, for the mean of what is smaller.
 float around(vec3 g,float km,float seen){
-  return textureLod(cloudVolume,g*(radiusKm/(9.*km)),log2(max(1.,seen*10.7/km))).g;
+  return textureLod(cloudVolume,g*(planetKm/(9.*km)),log2(max(1.,seen*10.7/km))).g;
 }
 
 // Air above a place at height \`h\` in its own scale heights, along a ray that
@@ -101,9 +100,9 @@ const vec3 airy=rayleigh*.8,blueing=airy*8.;
 const float hazing=.035;
 // Sunlight that reaches a height in km, with the sun at the cosine c.
 vec3 sunAt(float km,float c){
-  float air=column(radiusKm*.125,km*.125,c);
+  float air=column(planetKm*.125,km*.125,c);
   // Ozone takes orange light on long ways.
-  return exp(-air*(blueing+vec3(.004,.012,.001))-column(radiusKm*.7,km*.7,c)*hazing);
+  return exp(-air*(blueing+vec3(.004,.012,.001))-column(planetKm*.7,km*.7,c)*hazing);
 }
 // Light that the air between two places on a ray adds, and how much passes.
 // \`turn\` is where the ray comes closest to the ground: the air is thickest there.
@@ -119,9 +118,9 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
   vec3 light=vec3(0.);
   float v=a+.5*step;
   for(int i=0;i<10;i++){
-    float t=turn+sign(v)*v*v*all,part=2.*abs(v)*all*step*radiusKm;
+    float t=turn+sign(v)*v*v*all,part=2.*abs(v)*all*step*planetKm;
     vec3 p=t*d-center;
-    float r=length(p),km=max(0.,(r-1.)*radiusKm),up=dot(p,sun)/r;
+    float r=length(p),km=max(0.,(r-1.)*planetKm),up=dot(p,sun)/r;
     vec3 thin=airy*exp(-km*.125)*part;
     float mist=hazing*.7*exp(-km*.7)*part;
     vec3 stops=thin+mist+vec3(.0005,.0012,.00006)*exp(-abs(km-22.)*.12)*part,loss=exp(-stops);
@@ -138,13 +137,13 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
 // Cover, heaps and high ice over a place, broken up at the sizes of real clouds.
 vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   vec3 g=onGlobe(n);
-  float seen=wide*radiusKm;
+  float seen=wide*planetKm;
   // Fronts are bent, and never as smooth as a map with 25 km to a sample.
   float loose=max(seen,16.);
   vec3 bend=vec3(around(g,150.,loose),around(g.yzx,150.,loose),around(g.zxy,150.,loose))-.49;
-  vec3 at=g+bend*(40./radiusKm);
+  vec3 at=g+bend*(40./planetKm);
   sky=textureLod(skyMap,vec2(atan(at.y,at.x)*.159154943+.5,asin(clamp(at.z,-1.,1.))*.318309886+.5),0.);
-  float broad=around(at,46.,seen),mid=around(at+bend*(12./radiusKm),13.,seen),small=around(at,4.1,seen),tiny=around(at.zxy,1.3,seen);
+  float broad=around(at,46.,seen),mid=around(at+bend*(12./planetKm),13.,seen),small=around(at,4.1,seen),tiny=around(at.zxy,1.3,seen);
   float fine=1.-smoothstep(1.2,4.,seen),finer=1.-smoothstep(.35,1.3,seen);
   // A sheet is broad and soft, heaps are small and have edges.
   float sheet=.62*broad+.38*mid,heap=.24*broad+.4*mid+.36*mix(.49,small,fine);
@@ -157,13 +156,13 @@ vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   // On the way down the clouds become those of the low sky, each in its place.
   float low=theme>.5?1.-smoothstep(22.,60.,height*.001):0.;
   if(low>0.){
-    vec3 off=(n*(1.+2.6/radiusKm)+center)*radiusKm;
+    vec3 off=(n*(1.+2.6/planetKm)+center)*planetKm;
     low*=1.-smoothstep(50.,140.,length(off));
     float stands=low>0.&&cloudBody.z>.01?smoothstep(.12,.62,ground(cloudOrigin-advection.xz+off.xz).x):0.;
     body=mix(body,stands,low);
     own=mix(own,.35+.4*stands,low);
   }
-  vec3 wisp=vec3(g.xy*.5,g.z*1.5)+bend*(70./radiusKm);
+  vec3 wisp=vec3(g.xy*.5,g.z*1.5)+bend*(70./planetKm);
   float veil=sky.b*smoothstep(.4,.95,.5*around(wisp,90.,seen)+.3*around(wisp.yzx,23.,seen)+.2*small+.22*sky.b);
   return vec3(body,own,veil*.5);
 }
@@ -176,7 +175,7 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   vec3 light=(beam*up+sky)*(body*(1.-through)+bed*through*.55)*.318;
   vec3 view=-ray,h=normalize(view+sun);
   // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
-  float gust=around(onGlobe(n),60.,wide*radiusKm),rough=.022+.03*gust;
+  float gust=around(onGlobe(n),60.,wide*planetKm),rough=.022+.03*gust;
   float c=max(.02,dot(n,h)),c2=c*c;
   float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
   float slant=sat(dot(n,view)),bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
@@ -196,15 +195,15 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   vec3 g=onGlobe(n);
   // Between the samples of the finest map the shore and the soil go on.
   float close=1.-smoothstep(.35,1.4,wide/grain);
-  float km=grain*radiusKm;
-  float crumb=close>0.?around(g,2.2*km,wide*radiusKm)*.6+around(g.yzx,.8*km,wide*radiusKm)*.4-.49:0.;
+  float km=grain*planetKm;
+  float crumb=close>0.?around(g,2.2*km,wide*planetKm)*.6+around(g.yzx,.8*km,wide*planetKm)*.4-.49:0.;
   float h=lie.x+crumb*close*(length(lean)*km*1.6+.004*smoothstep(.06,.0,abs(lie.x)));
-  float rim=max(.0012,length(lean)*wide*radiusKm*.6);
+  float rim=max(.0012,length(lean)*wide*planetKm*.6);
   float dry=smoothstep(-rim,rim,h);
   // Sea ice breaks into floes, with open leads between them and a ragged edge.
   float ice=0.;
   if(dry<1.&&look.a>.02){
-    float seen=wide*radiusKm,sheet=around(g,34.,seen)-.49,floe=around(g.zxy,7.,seen)-.49;
+    float seen=wide*planetKm,sheet=around(g,34.,seen)-.49,floe=around(g.zxy,7.,seen)-.49;
     float lead=smoothstep(.0,.035+.004*seen,abs(sheet+.35*floe));
     ice=(1.-dry)*smoothstep(.3,.7,look.a+.9*sheet+.5*floe)*mix(1.,lead,.75*smoothstep(1.,.75,look.a)+.18);
   }
@@ -225,9 +224,9 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     float start=max(0.,h);
     for(int i=0;i<6;i++){
       vec3 q=n+sun*away;
-      float ray=start+(length(q)-1.)*radiusKm;
-      if(ray>TALL*radiusKm)break;
-      open=min(open,1.-smoothstep(-.12,.16,(landAt(normalize(q),max(wide,.4*away))-ray)/(away*radiusKm)*2.2));
+      float ray=start+(length(q)-1.)*planetKm;
+      if(ray>TALL*planetKm)break;
+      open=min(open,1.-smoothstep(-.12,.16,(landAt(normalize(q),max(wide,.4*away))-ray)/(away*planetKm)*2.2));
       away*=1.75;
     }
     lit*=mix(1.,open,dry);
@@ -235,8 +234,8 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
-  vec3 water=seaLight(n,d,max(0.,-h)+.02*wide*radiusKm,vec3(.42,.37,.25),beam*lit,sky,wide);
-  vec3 floe=vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*radiusKm))*(beam*max(0.,up)*lit+sky)*.318;
+  vec3 water=seaLight(n,d,max(0.,-h)+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
+  vec3 floe=vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky)*.318;
   return mix(mix(water,floe,ice),land,dry);
 }
 
@@ -252,13 +251,13 @@ float toLand(vec3 d,float b,float c,float pixel,float sea,out bool met){
   for(int i=0;i<36;i++){
     vec3 p=t*d-center;
     float r=length(p),wide=max(1e-6,t*pixel);
-    float gap=(r-1.)*radiusKm-max(0.,landAt(p/r,wide*1.6));
-    if(gap<.35*wide*radiusKm){
+    float gap=(r-1.)*planetKm-max(0.,landAt(p/r,wide*1.6));
+    if(gap<.35*wide*planetKm){
       met=true;
       return gap<0.?mix(past,t,sat(gapPast/max(1e-6,gapPast-gap))):t;
     }
     past=t;gapPast=gap;
-    t+=max(.7*wide,gap/(radiusKm*(.42+max(0.,-dot(d,p)/r))));
+    t+=max(.7*wide,gap/(planetKm*(.42+max(0.,-dot(d,p)/r))));
     if(t>=end)return met?sea:-1.;
   }
   met=met||gapPast<.4;
@@ -274,7 +273,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   // From far away the mountains are flatter than a pixel.
   if(h<.55)t=toLand(d,b,c,pixel,sea,met);
   ground=met;
-  float top=75./radiusKm,k=top*(2.+top),wideAir=b*b-(c-k);
+  float top=75./planetKm,k=top*(2.+top),wideAir=b*b-(c-k);
   behind=vec3(1.);
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
@@ -287,7 +286,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
     light=groundLight(d,t*d-center,t,pixel,n);
   }
   // The low clouds are drawn on one shell and the high ice on another.
-  float deck=2.6/radiusKm,kd=deck*(2.+deck),dd=b*b-(c-kd);
+  float deck=2.6/planetKm,kd=deck*(2.+deck),dd=b*b-(c-kd);
   if(c>kd&&b>0.&&dd>0.){
     float at=(c-kd)/(b+sqrt(dd));
     if(!met||at<t+.02){
@@ -298,7 +297,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       float up=dot(n,sun);
       vec3 flat_=normalize(sun-n*up+1e-4*globeAxes[2]);
       // Thickness towards the sun tells the lit side of a bank from the other.
-      float reach=mix(9.,3.,sky.g)/radiusKm+1.5*wide;
+      float reach=mix(9.,3.,sky.g)/planetKm+1.5*wide;
       vec3 beside=cloudsAt(normalize(n+flat_*reach),wide,other);
       float shade=(cloud.x*cloud.y-beside.x*beside.y)*mix(.9,1.5,sky.g)*sqrt(sat(1.-up*up));
       vec3 beam=sunAt(3.5,up);
@@ -306,16 +305,16 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       float thick=1.-pow(1.-sat(cloud.x),1./max(.25,slant));
       // Past the edge of the land the sheet thins out with the height of the ray.
       if(!met)thick*=sat(1.4-1.4*max(0.,(sqrt(max(0.,1.+c-b*b))-1.)/deck));
-      vec3 white=(beam*lit*(.68+.3*cloud.x*cloud.y+.55*clamp(shade,-.55,.5)*(1.-smoothstep(1.5,5.,wide*radiusKm)))+vec3(.045,.066,.1)*day+vec3(.0005,.0008,.0014))*.29;
+      vec3 white=(beam*lit*(.68+.3*cloud.x*cloud.y+.55*clamp(shade,-.55,.5)*(1.-smoothstep(1.5,5.,wide*planetKm)))+vec3(.045,.066,.1)*day+vec3(.0005,.0008,.0014))*.29;
       // On the ground below, the shadow lies on the side away from the sun.
       if(met){
         vec3 q=normalize(t*d-center);
         vec4 over;
-        float lean_=2.6/radiusKm/max(.18,dot(q,sun));
+        float lean_=2.6/planetKm/max(.18,dot(q,sun));
         light*=1.-.58*smoothstep(0.,.1,dot(q,sun))*cloudsAt(normalize(q+sun*lean_),wide,over).x;
       }
       light=mix(light,white,thick*.96);
-      float high=9.5/radiusKm,kh=high*(2.+high),dh=b*b-(c-kh);
+      float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
       float veil=1.-pow(1.-.8*sat(cloud.z),1./max(.3,slant));
       light=mix(light,(beam*lit*.75+vec3(.05,.07,.1)*day)*.27,veil*(1.-.6*thick));
       behind*=1.-thick*.96;

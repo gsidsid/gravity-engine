@@ -20,7 +20,7 @@ const spell=1500
 /** Below this height, in radii, the ground itself fills the picture. */
 const under=.0036
 
-export const globeUniforms=['radiusKm','globeAxes','faceAxes','charts']
+export const globeUniforms=['globeAxes','faceAxes','charts']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
 
 /** Colour with ice, and height with slopes and rock, of a run of samples. */

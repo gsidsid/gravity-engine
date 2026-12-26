@@ -1,6 +1,6 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { planetView } from '../aloft/shader'
-import { RADIUS, type Triple } from '../simulation/schema'
+import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
 import { approach, cloudBank } from '../sky/approach'
@@ -13,6 +13,7 @@ import {
   setCloudCover,
 } from '../sky/cloudscape'
 import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
+import { RADIUS } from '../simulation/body'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -64,7 +65,7 @@ const fragmentSource = `
 precision highp float;
 varying vec3 sight;
 uniform vec3 center, sun, cameraAxis;
-uniform float mode, grain, height, site, theme;
+uniform float mode, grain, height, site, theme, planetKm;
 uniform vec3 climate, advection;
 uniform sampler2D noiseMap;
 uniform highp sampler3D cloudVolume;
@@ -120,14 +121,14 @@ vec3 cosmos(vec3 d,float pixel){
   if(front<1.)c+=(1.-front)*starChart(vec3(-d.x,d.y,-d.z),pixel,milk);
   return c;
 }
-${planetView}
 ${cloudBank}
 ${approach}
+${planetView}
 void main(){
   vec3 d=normalize(sight);
   float b=dot(center,d);
   float km=height*.001;
-  float h=km/radiusKm;
+  float h=km/planetKm;
   float c=h*(2.+h);
   float pixel=max(.000001,length(dFdy(d)));
   float angular=length(d-sun);
@@ -172,7 +173,7 @@ precision highp float;precision highp int;
 varying vec2 vUV;
 uniform mat4 fromScreen;
 uniform vec3 sun,climate,advection;
-uniform float height;
+uniform float height,planetKm;
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 float sat(float x){return clamp(x,0.,1.);}
 ${clouds}
@@ -348,7 +349,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean)
-        effect.setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', count)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
@@ -418,7 +419,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         now: performance.now() / 1000,
       })
     }
-    shader.setFloat('radiusKm', RADIUS / 1000)
+    shader.setFloat('planetKm', RADIUS / 1000)
     if (weather) {
       const { wind_m_s: wind, seconds, cloud, precipitation, visibility_m } = weather
       shader.setVector3('climate', climate.set(cloud, precipitation, visibility_m * 0.001))

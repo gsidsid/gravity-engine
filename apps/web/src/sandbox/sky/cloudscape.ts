@@ -116,7 +116,7 @@ export function createCloudscape(scene: Scene): Cloudscape {
   return made
 }
 
-export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudLean', 'cloudSteps', 'tick']
+export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudLean', 'cloudSteps', 'tick', 'planetKm']
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
 /** What the drawn sky tells the light below it. */
@@ -137,7 +137,6 @@ uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
 uniform vec4 cloudLook;    // firm, shear, glow, shade
 uniform vec2 cloudLean;    // how far the wind has pushed the tops, km
-const float bend=1./12742.;
 // High on the round of a head, low in the folds between them.
 float crease=.5;
 // Wind that is faster higher up leans a cloud over and draws its shapes out.
@@ -199,7 +198,7 @@ float cloudGap=1.;
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
   away=limit;
-  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*bend;
+  float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*.5/planetKm;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
   float start=0.,finish;
   float down=crossing(y,e,bottom,a);

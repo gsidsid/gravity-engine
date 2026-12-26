@@ -210,19 +210,22 @@ impl Globe {
 
     /// How much sand a dry place could gather.
     pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 14, field, 0.07 * radius_m).v + 0.4 * wave(seed, 15, field, 0.025 * radius_m).v;
+        let at = wave(seed, 14, field, 0.07 * radius_m).v
+            + 0.4 * wave(seed, 15, field, 0.025 * radius_m).v;
         fade((at + 1.4 * self.sand - 0.55) / 0.3)
     }
 
     /// How much young lava there is.
     pub(super) fn fiery(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 16, field, 0.12 * radius_m).v + 0.3 * wave(seed, 17, field, 0.04 * radius_m).v;
+        let at = wave(seed, 16, field, 0.12 * radius_m).v
+            + 0.3 * wave(seed, 17, field, 0.04 * radius_m).v;
         fade((at + self.fire - 0.72) / 0.18)
     }
 
     /// How much of the rock lies in soft red beds.
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
-        let at = wave(seed, 18, field, 0.08 * radius_m).v + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
+        let at = wave(seed, 18, field, 0.08 * radius_m).v
+            + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
         fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
