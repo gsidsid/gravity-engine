@@ -1,6 +1,9 @@
 //! Optional physical composition. Timers, free flight and isolated mechanisms
 //! have no dependency on this integration. Only contact cohorts use Rapier.
 mod manifest;
+mod outside;
+pub use manifest::Way;
+pub use outside::{Outline, Region};
 pub mod rig;
 pub mod traffic;
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
@@ -562,6 +565,33 @@ impl Model for Physical {
     }
     fn neutral(value: &Manual) -> bool {
         Fleet::neutral(value)
+    }
+    fn members(&self) -> Vec<u64> {
+        self.rigs.keys().copied().collect()
+    }
+    fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
+        self.along(now, self.centre(ids)?)
+    }
+    fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        let touching = self.touching(ids, guide)?;
+        let load = self.load(ids, guide)?;
+        let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
+        if let Some(touching) = touching {
+            self.incident
+                .retain(|pair| !pair.iter().any(|id| ids.contains(id)));
+            bincode::serialize_into(&mut body, &touching).map_err(|e| e.to_string())?;
+        }
+        Ok((body, load.owners()))
+    }
+    fn admit(&mut self, mut body: &[u8], left: i64, now: i64) -> Result<(), String> {
+        self.compile()?;
+        let load = bincode::deserialize_from(&mut body).map_err(|e| e.to_string())?;
+        let touching = if body.is_empty() {
+            None
+        } else {
+            Some(bincode::deserialize(body).map_err(|e| e.to_string())?)
+        };
+        self.unload(load, touching, left, now)
     }
     fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Result<(), String> {
         if phase == Phase::Invalidate {

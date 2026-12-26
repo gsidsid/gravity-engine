@@ -7,6 +7,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { PortFinish } from '../port/finish'
 import type { Flux } from '../port/irradiance'
+import { InkPaint, Marking } from '../light/marks'
 import { noise } from './height'
 
 const tau = 2 * Math.PI
@@ -98,9 +99,15 @@ function pavement(scene: Scene) {
   const n = 2048
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = n
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [-limit, -limit, 2 * limit, 2 * limit],
+    [paint, gold, ink, rust, '#a5a194', '#d6ceaf', '#d2c291', '#d0c196', '#afb2a7', '#7c847f'],
+  )
+  const c = marking.ctx
   c.translate(n / 2, n / 2)
   c.scale(n / 256, n / 256)
+  marking.zone([-limit, -limit, 2 * limit, 2 * limit])
   function box(x: number, z: number, w: number, h: number, color: string) {
     c.fillStyle = color
     c.fillRect(x, z, w, h)
@@ -357,7 +364,7 @@ function pavement(scene: Scene) {
   texture.name = 'Caldera • refractory lining and guidance'
   texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE
   texture.anisotropicFilteringLevel = 8
-  return texture
+  return { texture, marking }
 }
 
 // A combination of broad thermal discolouration, pavement grain, worn
@@ -376,7 +383,8 @@ export const finish = String.raw`
   color.rgb*=.83+.35*dust+(.258*(fine-.51)+.16*(sand-.5))*(1.-smoothstep(.047,.226,edge));
   if(abs(p.y)>=127.97){
     float x=abs(p.x);
-    float line=max(1.-smoothstep(.27,.39,x),1.-smoothstep(.12,.26,abs(x-15.46)));
+    float side=max(.6*fwidth(p.x),.004);
+    float line=max(1.-smoothstep(.33-side,.33+side,x),1.-smoothstep(.19-side,.19+side,abs(x-15.46)));
     line*=step(12.,x)+step(x,12.)*step(5.,mod(abs(p.y)-1.,12.));
     float shoulder=smoothstep(15.,17.,x);
     float rubber=smoothstep(2.88,3.46,x)*(1.-smoothstep(5.49,6.78,x));
@@ -409,7 +417,9 @@ export function pad(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.setIndices(indices)
   const material = new StandardMaterial('Caldera • vitrified deck', scene)
   new PortFinish(material, 'deck', flux)
-  material.diffuseTexture = pavement(scene)
+  const { texture, marking } = pavement(scene)
+  material.diffuseTexture = texture
+  new InkPaint(material, scene, marking, 0.5)
   material.specularColor = new Color3(0.042, 0.046, 0.048)
   material.specularPower = 53
   mesh.parent = root

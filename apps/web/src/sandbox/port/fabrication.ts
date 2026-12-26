@@ -1,10 +1,12 @@
+import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
-import { coarsen, gather } from '../light/coarse'
+import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
+import { finish } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { type V, add, mul, sub, along } from '../vessel/geometry'
 import { webOf } from '../light/web'
@@ -54,6 +56,7 @@ export function place([x, z, rx, rz, h]: Footprint, u: number, v: number, y: num
 // keeps shadow draws bounded as more floors and launch arms are fitted.
 export class Yard {
   readonly imprints: Imprint[] = []
+  readonly liftedImprints: { marks: Imprint[], height: () => number }[] = []
   private readonly orders = new Map<string, Order>()
   private readonly paths = new Map<string, Motion[]>()
   private readonly levels = new Map<string, { create: Part; radius: number }>()
@@ -151,21 +154,29 @@ export class Yard {
       yield { name, g, poses, tracks: this.paths.get(name), detail: this.levels.get(name) }
     }
   }
-  build(
+  build(...input: Parameters<Yard['raise']>) {
+    finish(this.raise(...input))
+  }
+  /** The same, with a pause between parts. */
+  *raise(
     root: TransformNode,
     materials: { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial },
   ) {
     if (this.levels.size || this.paths.size || pipelineOf(root.getScene())) this.detailRoot = root
+    const facade=new Fronts()
+    facade.collect(this.lights.faces)
     for (const { name, g, poses, tracks, detail } of this.parts()) {
       const pavement = name === 'Lower apron' || name === 'Deck plates'
       const road =
         name === 'District streets' || name === 'Quay • stands' || name === 'Surface • service lanes'
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
-      const mesh = g.upload(surface, root, name, pavement || road)
+      yield
+      const mesh = yield* g.build(surface, root, name, pavement || road)
       // The source bound is still local here, before the first array of
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere
       const modelRange = sphere.center.length() + sphere.radius + 1
+      const girth = sphere.radius
       const buffer = new Float32Array(poses.length * 16)
       const drive = tracks?.some(powered) ? new Float32Array(poses.length * 4) : undefined
       const demand = drive ? new Float32Array(drive.length) : undefined
@@ -226,6 +237,7 @@ export class Yard {
         }
       }
       arrange(0, true)
+      if(!tracks&&!pavement&&!road)facade.collect(g.faces,buffer)
       // Rays need every placement, including those the lens crops below.
       const web = webOf(root.getScene())
       let everywhere: Float32Array | undefined
@@ -241,26 +253,34 @@ export class Yard {
       if (tracks || detail || crowd) {
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
-        mesh.metadata = { gravityMobile: true }
+        // A static building with finer fittings still casts a permanent
+        // skyline. Retain its immutable poses for the sun pass, before
+        // view culling and close/long-range instance selection.
+        mesh.metadata = { gravityMobile:true, movingRoof: name.endsWith(' • nested shutters') }
+        if (!tracks && modelRange>19 && !road && !pavement) {
+          // Geometry owns the thin-instance attributes too. A separate
+          // shadow-only draw prevents tall off-screen towers disappearing
+          // from the sun pass when a player turns their head.
+          const outline = mesh.clone(name+' • outline • launch facilities',root,true)
+          outline.makeGeometryUnique()
+          outline.layerMask=0
+          outline.metadata={shadowOnly:true,skipRadiance:true}
+          outline.thinInstanceSetBuffer('matrix',buffer.slice(),16,true)
+        }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
         const close = detail ? new Float32Array(buffer.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
         // Seen from afar a tractor covers a few pixels, so a few hundred
-        // triangles stand in for its several thousand.
-        const distant = crowd && mesh.getTotalIndices() > 1500 ? standIn(mesh, modelRange) : undefined
-        const away = distant ? new Float32Array(buffer.length) : undefined
-        if (distant && away) distant.thinInstanceSetBuffer('matrix', away, 16, false)
-        const awayDrive = distant && drive ? new Float32Array(drive.length) : undefined
-        const awayDemand = distant && demand ? new Float32Array(demand.length) : undefined
-        if (distant && awayDrive) distant.thinInstanceSetBuffer('motorPhase', awayDrive, 4, false)
-        if (distant && awayDemand) distant.thinInstanceSetBuffer('motorDemand', awayDemand, 4, false)
+        // triangles stand in for its several thousand, and then a few dozen.
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
         let hero: typeof mesh | undefined
-        let active = false
+        let active = false, compiled = false
         const release = () => {
           hero?.dispose(false, false)
           hero = undefined
+          compiled = false
           active = false
         }
         this.timers.push((seconds) => {
@@ -273,8 +293,8 @@ export class Yard {
             const p = scene.activeCamera.globalPosition
             const world = root.getWorldMatrix().m
             let near = 0,
-              far = 0,
-              small = 0
+              far = 0
+            for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
             instances: for (let i = 0; i < buffer.length; i += 16) {
               const x = buffer[i + 12],
@@ -296,8 +316,7 @@ export class Yard {
                   const xx = dx + p.x,
                     yy = dy + p.y,
                     zz = dz + p.z
-                  const radius =
-                    modelRange *
+                  const stretch =
                     this.unitScale *
                     Math.sqrt(
                       Math.max(
@@ -306,6 +325,7 @@ export class Yard {
                         buffer[i + 8] ** 2 + buffer[i + 9] ** 2 + buffer[i + 10] ** 2,
                       ),
                     )
+                  const radius = modelRange * stretch
                   // Nearby objects can reflect in the hull even when
                   // the observer is following a vehicle elsewhere.
                   const keep = Math.max(160, 24 * radius)
@@ -316,15 +336,19 @@ export class Yard {
                     }
                   }
                   if (this.focal) {
-                    const pixels = (radius * this.focal) / Math.sqrt(distance2)
-                    if (pixels < 0.8) continue instances
-                    if (pixels < 30 && away) {
-                      if (drive && awayDrive && demand && awayDemand)
+                    const lens = this.focal / Math.sqrt(distance2)
+                    if (radius * lens < 0.8) continue instances
+                    const pixels = girth * stretch * lens
+                    const step = steps.find((s) => pixels < s.below)
+                    if (step) {
+                      const at = step.used
+                      if (drive && demand && step.phase && step.demand)
                         for (let j = 0; j < 4; j++) {
-                          awayDrive[small / 4 + j] = drive[i / 4 + j]
-                          awayDemand[small / 4 + j] = demand[i / 4 + j]
+                          step.phase[at / 4 + j] = drive[i / 4 + j]
+                          step.demand[at / 4 + j] = demand[i / 4 + j]
                         }
-                      for (let k = i; k < i + 16; k++) away[small++] = buffer[k]
+                      for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
+                      step.used += 16
                       continue instances
                     }
                   }
@@ -339,26 +363,40 @@ export class Yard {
             }
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
-            if (distant) {
-              distant.isVisible = small > 0
-              distant.thinInstanceCount = small / 16
-              if (small) {
-                distant.thinInstanceBufferUpdated('matrix')
-                if (awayDrive) distant.thinInstanceBufferUpdated('motorPhase')
-                if (awayDemand) distant.thinInstanceBufferUpdated('motorDemand')
-              }
+            for (const { mesh: simple, used, phase, demand } of steps) {
+              simple.isVisible = used > 0
+              simple.thinInstanceCount = used / 16
+              if (!used) continue
+              simple.thinInstanceBufferUpdated('matrix')
+              if (phase) simple.thinInstanceBufferUpdated('motorPhase')
+              if (demand) simple.thinInstanceBufferUpdated('motorDemand')
             }
             if (near && !hero && detail && close) {
               const high = new Works()
               detail.create(high)
               hero = high.upload(surface, root, name + ' • close', pavement || road)
-              hero.metadata = { gravityMobile: true }
+              hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
               hero.thinInstanceSetBuffer('matrix', close, 16, false)
               if (closeDrive) hero.thinInstanceSetBuffer('motorPhase', closeDrive, 4, false)
               if (closeDemand) hero.thinInstanceSetBuffer('motorDemand', closeDemand, 4, false)
             }
             if (hero) {
+              // A newly visited part can require a shader permutation the
+              // driver hasn't linked yet. Until it can actually draw, keep
+              // the full set on the ordinary prototype. This also works if
+              // several active vehicles exit the close radius mid-compile.
+              if (!compiled && near) {
+                compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
+                if (!compiled) {
+                  buffer.set(close!.subarray(0,near),far)
+                  if (drive && closeDrive) drive.set(closeDrive.subarray(0,near/4),far/4)
+                  if (demand && closeDemand) demand.set(closeDemand.subarray(0,near/4),far/4)
+                  mesh.thinInstanceCount = (far+near)/16
+                  mesh.isVisible = true
+                  near = 0
+                }
+              }
               if (near && !active && hero.getTotalVertices() > 18600) {
                 this.resident.delete(hero)
                 this.resident.set(hero, release)
@@ -377,8 +415,22 @@ export class Yard {
           if (mesh.isVisible && demand) mesh.thinInstanceBufferUpdated('motorDemand')
         })
       }
+      yield
     }
+    const dress=facade.build(root,materials.material)
+    if(dress)this.timers.push(dress)
     earthContact(root, this.imprints)
+    // Group tyre patches by lift. Use the same simulated extension as
+    // the landing surface and keep one draw for all the marks on a lift.
+    for (const {marks,height} of this.liftedImprints) {
+      if(!marks.length)continue
+      const deck=new TransformNode('Lift • contacts',root.getScene())
+      deck.parent=root
+      earthContact(deck,marks)
+      const sync=()=>{deck.position.y=height()}
+      sync()
+      this.timers.push(sync)
+    }
     this.imprints.length = 0
     this.levels.clear()
     this.paths.clear()
@@ -386,13 +438,48 @@ export class Yard {
   }
 }
 
-function standIn(mesh: Mesh, range: number) {
+/** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
+ * in pixels under which a copy may stand in: its cells then span about 2.5. */
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
+  let least = mesh.getTotalIndices()
+  const steps = []
+  for (const [below, cells, loose] of [
+    [30, 11, false],
+    [13, 5, true],
+    [5, 2, true],
+  ] as const) {
+    if (least < 120) break
+    yield
+    const simple = standIn(mesh, girth / cells, least * 0.67, loose)
+    if (!simple) continue
+    least = simple.getTotalIndices()
+    const step = {
+      mesh: simple,
+      below,
+      used: 0,
+      matrix: new Float32Array(room),
+      phase: driven ? new Float32Array(room / 4) : undefined,
+      demand: driven ? new Float32Array(room / 4) : undefined,
+    }
+    simple.thinInstanceSetBuffer('matrix', step.matrix, 16, false)
+    if (step.phase) simple.thinInstanceSetBuffer('motorPhase', step.phase, 4, false)
+    if (step.demand) simple.thinInstanceSetBuffer('motorDemand', step.demand, 4, false)
+    steps.unshift(step)
+  }
+  return steps
+}
+
+function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
   const position = mesh.getVerticesData('position')!,
     normal = mesh.getVerticesData('normal')!,
     uv = mesh.getVerticesData('uv')
-  const { index, source } = coarsen(position, normal, mesh.getIndices()!, range / 11, (i) =>
-    uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
-  )
+  const lumped = loose ? lump(position, normal, mesh.getIndices()!, cell) : undefined
+  const { index, source } =
+    lumped ??
+    coarsen(position, normal, mesh.getIndices()!, cell, (i) =>
+      uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
+    )
+  if (!index.length || index.length > most) return
   const far = new Mesh(mesh.name + ' • far', mesh.getScene())
   for (const [kind, size] of [
     ['position', 3],
@@ -402,7 +489,7 @@ function standIn(mesh: Mesh, range: number) {
     ['color', 4],
   ] as const) {
     const data = mesh.getVerticesData(kind)
-    if (data) far.setVerticesData(kind, gather(data, size, source))
+    if (data) far.setVerticesData(kind, gather(data, size, (kind === 'position' && lumped?.place) || source))
   }
   far.setIndices(index)
   far.parent = mesh.parent

@@ -71,6 +71,8 @@ try {
           for (const theme in morning) morning[theme] = view.sun
         }
         if (__light.haze) __light.haze.on = view.lamps !== false
+        // 1 to 6 shows what the light works with: 1 colour, 2 normal, 6 roughness, metal and hollows.
+        __light.view = view.show ?? 0
         __light.cut()
       }, view)
       await page.evaluate(async (jet) => {

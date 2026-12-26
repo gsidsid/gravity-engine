@@ -332,6 +332,7 @@ mod tests {
     }
     impl Adapter for Still {
         type Simulation = Self;
+        type Outline = ();
         fn features(&self) -> &[&str] {
             &[]
         }
@@ -359,6 +360,8 @@ mod tests {
             history: Default::default(),
             sessions: [(7, "private-session".into())].into(),
             fence: 1,
+            universe_us: 0,
+            rate: 1.,
         })
     }
     async fn ask(port: u16, path: &str) -> (u16, String) {
@@ -390,6 +393,13 @@ mod tests {
             capacity: Arc::new(Semaphore::new(64)),
             tx,
             view: seen,
+            regions: watch::channel(Default::default()).1,
+            entered: watch::channel(0).1,
+            outlines: Default::default(),
+            peers: None,
+            holding: None,
+            time: Arc::new(Time::new(Instant::now(), 0)),
+            passing: Default::default(),
             stats: Default::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

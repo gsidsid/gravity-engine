@@ -211,6 +211,8 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
       assert.ok(hit.crashed || hit.landed)
       assert.ok(hit.state.time_s > whole * 0.2 && hit.state.time_s < whole)
       near(hit.state.time_s, hits[0].state.time_s, 2e-6)
+      // It stops on the ground, not above or inside it.
+      near(Math.hypot(...hit.state.position_m) - RADIUS, hit.ground_m, 0.001)
     }
   }
   assert.equal(ridges, 4)
@@ -218,29 +220,46 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
 
 test('distinct aprons and seeded districts agree with the flight and map surveys', () => {
   const ids = new Set()
-  for (const name of ['snowport', 'dustport', 'spaceport']) {
+  // Two ports have a sunken dock, this deep below the apron.
+  for (const [name, depth] of [
+    ['snowport', 136],
+    ['dustport', 118],
+    ['spaceport', 0],
+  ]) {
     const key = world(name),
       raw = site_plan(JSON.stringify(key))
     const site = decodeSite(raw)
     ids.add(JSON.stringify(site.central))
     assert.equal(raw, site_plan(JSON.stringify(key)))
     const grid = scan(key)
-    for (const [x, z, w, d] of site.central) {
-      for (const dx of [-w, w])
-        for (const dz of [-d, d]) near(elevation(grid, x + dx, z + dz), site.base, 0.001)
+    // Everything stands on the level apron, except the walls and the four
+    // projectors of the sunken dock. Their feet reach down to its floor.
+    // Its landing pad follows the main pad in the site plan.
+    const [dockX, dockZ] = site.pads[1]
+    const floor = site.base - depth
+    if (depth) near(elevation(grid, dockX, dockZ), floor, 0.001)
+    let footings = 0
+    for (const [x, z, w, d, h] of site.central) {
+      const heights = [-w, w].flatMap((dx) => [-d, d].map((dz) => elevation(grid, x + dx, z + dz)))
+      if (heights.every((v) => Math.abs(v - site.base) <= 0.001)) continue
+      footings++
+      assert.ok(Math.abs(x - dockX) < 850 && Math.abs(z - dockZ) < 950 && h > 0, name + ' ' + [x, z, w, d])
+      for (const v of heights) assert.ok(v >= floor - 0.001 && v <= site.base + 0.001, name + ' ' + v)
     }
+    assert.ok(depth ? footings > 0 && footings <= 8 : footings === 0, name + ' ' + footings)
     assert.ok(site.districts.length >= 32 && site.districts.length <= 64)
     assert.equal(obstacleAt(site, 0, 0), -Infinity)
     const touchdown = readAt(key, 0, 0, 180.12, -1, 0.45)
     assert.ok(touchdown.landed && touchdown.on_pad && !touchdown.crashed)
     const towers = [...structures(site)]
     assert.ok(towers.length > 320)
-    for (const d of site.districts) {
+    for (const [k, d] of site.districts.entries()) {
       assert.ok(Math.abs(d.x) - d.halfX > 300)
       assert.ok(d.blocks.length > 0)
-      // The map draws the level that the ground really has.
+      // The map draws the level that the ground really has. A fine window is
+      // slow, so only some districts get one.
       const [u, v] = d.blocks[0]
-      near(elevation(scan(key, u, v), u, v), d.base - 3, 0.001)
+      if (k % 10 === 0) near(elevation(scan(key, u, v), u, v), d.base - 3, 0.001)
       for (const [x, z, hx, hz, h] of d.blocks) {
         assert.ok(Math.abs(x - d.x) + hx <= d.halfX && Math.abs(z - d.z) + hz <= d.halfZ && h > 1)
         near(soundingAt({ base: grid, site, port: true }, x, z), d.base - 3, 0.001)

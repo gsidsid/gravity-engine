@@ -307,7 +307,11 @@ void main(){
     for (const { mesh } of meshes) mesh.isVisible = true
     target.renderList = meshes.map((m) => m.mesh)
     target.refreshRate = 0
-    target.onAfterUnbindObservable.addOnce(() => setTimeout(clear))
+    target.onAfterUnbindObservable.addOnce(() => {
+      // Hidden at once, or the camera draws the whole sheet over this frame.
+      for (const { mesh } of meshes) mesh.isVisible = false
+      setTimeout(clear)
+    })
     scene.customRenderTargets.push(target)
   })
   return {

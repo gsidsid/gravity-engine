@@ -31,6 +31,7 @@ import {
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
+import { deposits } from './matter'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
@@ -57,6 +58,9 @@ export const qualities: Record<string, Quality> = {
 export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
 export type LightFrame = {
   site?: TransformNode
+  /** Fixed to the world where there is no site, so that land and sea keep their
+   * place in the past pictures while the ship flies over them. */
+  ground?: TransformNode
   ship: TransformNode
   sunward: Vector3
   sun: Color3
@@ -221,7 +225,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'deposit'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'deposit'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
       ),
       grain: stage('snow grain', grainShader, [], []),
@@ -250,7 +254,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
       ),
       resolve: stage(
@@ -498,7 +502,8 @@ export class Pipeline {
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
-    const site = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : Matrix.IdentityReadOnly
+    const fixed = [frame.site, frame.ground].find((node) => node?.isEnabled())
+    const site = fixed?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
     const back = Matrix.Invert(site as Matrix)
@@ -606,15 +611,16 @@ export class Pipeline {
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
-    const { wet, rain, snowDepth, time } = this.frame.weather
+    const { wet, rain, snowDepth, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
+    effect.setFloat2('tide', ...tide)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
     const { engine, web } = this
-    const { wet, snowDepth } = this.frame.weather
+    const { wet, snowDepth, tide } = this.frame.weather
     this.soaked = false
     this.canopy()
     const { ice } = this.frame
@@ -642,7 +648,7 @@ export class Pipeline {
     }
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
-    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || hoar > 0 || shipSnow > 0 || shipWet > 0.01)) return
+    if (!(wet > 0.01 || snowDepth > 0 || ice > 0 || hoar > 0 || shipSnow > 0 || shipWet > 0.01 || tide[1] > 0)) return
     const t = this.targets!
     t.soak ??= engine.createMultipleRenderTarget(
       { width: t.w, height: t.h },
@@ -894,6 +900,15 @@ export class Pipeline {
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)
+    const { airborne: loft } = frame,
+      [wx, , wz] = frame.weather.wind,
+      gale = Math.hypot(wx, wz),
+      // Snow drifts only where some lies. Sand comes from far away.
+      stock = loft.loose !== deposits.snow || frame.weather.snowDepth > 0.005
+    effect.setMatrix('toSite', this.toSite)
+    effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 && stock ? loft.drift * loft.amount : 0, gale)
+    effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
+    effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
     effect.setFloat('view', this.view)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)

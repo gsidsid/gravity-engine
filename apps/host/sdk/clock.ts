@@ -31,7 +31,7 @@ export interface WorldTime {
 const WINDOW_MS = 20_000
 const GAP_MS = 250
 const SETTLE_MS = 1000
-/** How late a slow server runs before it sets its clock back: `LATE` in the server's writer.rs. */
+/** How late a slow server runs before it sets its clock back: `LATE` in the server's pace.rs. */
 const LATE_MS = 100
 /** Frames that fell this far behind within a second or two mean a slow world. */
 const FALL_US = 40_000
@@ -92,6 +92,12 @@ export class WorldClock {
     this.arrived = this.ceiling = undefined
     this.frames = 0
     this.settled = false
+  }
+  /** Begin again with the clock of another region, which can be behind. */
+  restart() {
+    this.reset()
+    this.origin = undefined
+    this.newest = 0
   }
   /** Start a sample. Returns its nonce, or undefined while too many wait for an answer. */
   ask(now: number): bigint | undefined {

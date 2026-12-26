@@ -1,6 +1,7 @@
 import type { Motion, Pose } from '../port/fabrication'
 import { frames, belted, idlerRadius, offset as rollingOffset } from './chassis'
 import type { MotorRole, Terminal } from './index'
+import { lotOf } from '../light/vehicles'
 
 // Arc length and continuously unwrapped yaw at any simulation time.
 // Data is reconstructed on seek, without integrating render frames.
@@ -13,11 +14,17 @@ const tau = 2 * Math.PI
 export const belts: MotorRole[] = ['tug', 'cargo', 'carrier', 'plow']
 export const beltU = (role: MotorRole) => (belts.indexOf(role) + 1) / 20
 
+/** Vehicles whose body or load is not made with the cab. */
+const hauls: MotorRole[] = ['cargo', 'carrier', 'tanker', 'service']
+
 type Motor = {
   role: MotorRole
   travel: Odometer
   trackOffset: number
   tracked: boolean
+  /** Tells vehicles of one batch apart, for their paint and wear. */
+  lot: number
+  clock: number
   time: number
   input: Float32Array
 }
@@ -43,11 +50,16 @@ export function traction(
     const yaw = (((pose[3] ?? 0) - (lap < 0 ? 2 : 0)) * Math.PI) / 2
     return [d, yaw - turns * tau]
   }
+  const [x, , z] = track(0)
   motors.set(track, {
     role,
     travel: at,
     trackOffset: rollingOffset(role, site),
     tracked: belted(role, site),
+    lot: 0,
+    // Drivers start their turn repeaters independently. The relative
+    // phase remains stable across scene reloads and replay scrubs.
+    clock: (x * 0.29 + z * 0.71) % tau,
     time: NaN,
     input: new Float32Array(4),
   })
@@ -57,6 +69,12 @@ export function powered(track: Motion) {
 }
 export function phases(track: Motion, seconds: number, pose: Pose, out: Float32Array, offset: number) {
   writeDrive(track, seconds, pose, out, offset)
+}
+
+/** The brake command and the vehicle's number that share one channel. */
+export function unpackBrake(channel: number): [brake: number, lot: number] {
+  const lot = Math.floor(channel / 2 + 0.25)
+  return [channel - 2 * lot, lot]
 }
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v))
@@ -87,7 +105,7 @@ function command(
   const steering = Math.abs(ds) > 1e-6 ? wrap(a1 - a0) / ds : 0
   const deceleration = (2 * distance - d1 - d0) / (dt * dt)
   const warning = wrap(a2 - yaw) + 0.3 * wrap(a1 - a0)
-  const pulse = clamp(0.5 + 2.7 * Math.sin(t * tau * 1.29))
+  const pulse = clamp(0.5 + 2.7 * Math.sin(t * tau * 1.29 + motor.clock))
   // Swivelling and skid-steered chassis use the same two channels.
   // A positive first component is the half-track at the kingpins.
   // Otherwise encode the two passive roller angles, with no swivel.
@@ -99,7 +117,10 @@ function command(
     input[1] = steering
   }
   input[2] = Math.sign(warning) * clamp(Math.abs(warning) * 16) * pulse
-  input[3] = clamp((deceleration - 0.14) / 1.75)
+  // Loaded sleds brake in either direction. Hold the lamps during a
+  // service dwell, releasing as soon as the axle begins to roll again.
+  const brake = clamp((Math.sign(ds) * deceleration - 0.14) / 1.75)
+  input[3] = Math.max(brake, clamp(1 - Math.abs(ds) / 0.092))
   motor.time = t
 }
 
@@ -133,5 +154,11 @@ export function writeDrive(
   if (demand) {
     command(motor, track, seconds, distance, turn, left, right)
     demand.set(motor.input, offset)
+    if (!motor.lot) {
+      const [x, , z] = track(0)
+      motor.lot = lotOf(x, z, axles.length + role.length, hauls.includes(role))
+    }
+    // The brake command needs 0 to 1. Whole steps of two above it are free.
+    demand[offset + 3] += 2 * motor.lot
   }
 }

@@ -1,11 +1,12 @@
 import { camera, response, sampling } from './glsl'
 import { traversal } from './trace'
 import { shelter } from './rain'
+import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { COARSE } from './haze'
 import { lampsGLSL } from './lamps'
-import { bodyLimit } from './motion'
+import { bodyLimit, restless } from './motion'
 
 const head = `
 precision highp float;
@@ -51,7 +52,10 @@ uniform float skyMips,sunSpread;
 const float skyGain=2.9;
 vec3 skyward(vec3 d,float level){
   vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),level).rgb;
-  return min(unpack(adopt(seen)),vec3(12.));
+  // Undo the film for the brightest channel only. One curve for each would
+  // turn clouds that are nearly white into yellow and green ones.
+  float m=max(seen.r,max(seen.g,seen.b));
+  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
 }
 mat3 turn;
 vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
@@ -153,7 +157,7 @@ void main(){
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
-  if(rough<.45||kind==2){
+  if(rough<.45||kind==2||kind==5){
     vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
     if(dot(r,N)<=0.)r=reflect(-V,N);
     vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
@@ -302,6 +306,7 @@ export const shadeShader =
   response +
   hotSkin +
   lampsGLSL +
+  snowNoise +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
@@ -346,6 +351,33 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
   return light*left+glow*(1.-left);
+}
+uniform mat4 toSite;
+uniform vec4 sweep;      // how far the wind has blown, x and z, strength, wind speed
+uniform vec4 sweepWay;   // its direction, x and z
+uniform vec3 sweepTint;
+// Sand and snow that the wind drives over the ground: a thin sheet in streamers,
+// dense at a glancing view and hardly there when one looks down on it.
+vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
+  if(sweep.z<=.002)return light;
+  const float H=.42;
+  vec3 s=(toSite*vec4(P,1.)).xyz,e=(toSite*vec4(eye,1.)).xyz;
+  if(min(s.y,e.y)>6.*H||s.y<-3.)return light;
+  float d=distance(s,e),rise=e.y-s.y,low=exp(-max(0.,s.y)/H),high=exp(-max(0.,e.y)/H);
+  float path=abs(rise)<.05?d*low:d*H/rise*(low-high);
+  vec2 w=sweepWay.xy,q=s.xz-sweep.xy*.8;
+  float a=dot(q,w),c=dot(q,vec2(-w.y,w.x));
+  c+=1.7*(smoothed(vec2(a*.05,c*.07))-.5);
+  float px=d*.0012/max(.03,abs(rise)/max(d,.01));
+  float gust=smoothed(vec2(a*.017,c*.031)+3.)*.6+smoothed(vec2(a*.05,c*.11)+8.)*.4;
+  float fine=smoothed(vec2(a*.32,c*2.6)),wide=smoothed(vec2(a*.09,c*.62)+5.);
+  float thread=mix(.5,fine,1.-smoothstep(.1,.5,px))*.28+wide*.42+smoothed(vec2(a*.03,c*.21)+13.)*.3;
+  // Each streamer fades out to both sides, and the sheet never quite ends.
+  float dense=smoothstep(.22,.86,thread);dense=dense*dense*(.35+1.3*smoothstep(.25,.75,gust))+.06;
+  float lost=1.-exp(-path*sweep.z*.5*dense);
+  float toward=max(0.,dot(normalize(P-eye),sunward));
+  vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
+  return mix(light,glow,lost);
 }
 vec3 lobe(vec3 f0,float rough,float nv){
   // Split-sum approximation (Karis).
@@ -399,7 +431,7 @@ void main(){
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
   float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
-  vec3 f0=mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   vec3 H=normalize(V+sunward);
   float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
@@ -451,6 +483,7 @@ void main(){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
+  if(sweep.z>0.){light=throughSweep(light,P,eye);seen=pack(light);}
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
 }`.replaceAll('COARSE', String(COARSE))
 
@@ -517,7 +550,7 @@ void main(){
   float hold=old.a;
   // Leaves and blades sway without telling how far, so in wind they keep only
   // what the present picture still agrees with.
-  float swaying=(code&7)==3?smoothstep(1.,14.,gale):0.;
+  float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
   if(moving>.5||nearest>=.9999995||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
     vec3 lo=mean-square*reach,hi=mean+square*reach;
@@ -526,6 +559,13 @@ void main(){
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
     hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+  }else{
+    // A still picture gathers many frames. Where finer ground, a texture or
+    // light has arrived since, those frames show something that is gone.
+    // Drop them at once, as beside leaves, or an outline of the new shows there.
+    vec3 v=history-mean,u=abs(v)/(3.*square+.002+.03*mean.x);
+    float m=max(u.x,max(u.y,u.z));
+    if(m>1.){history=mean+v/m;hold=min(hold,8.);}
   }
   float weight=close/(close+hold);
   if(lost){weight=1.;hold=0.;}

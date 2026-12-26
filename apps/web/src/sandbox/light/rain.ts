@@ -1,3 +1,4 @@
+import { RADIUS } from '../simulation/schema.ts'
 import { camera } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
@@ -29,6 +30,9 @@ export type Weather = {
   /** What settles and what rains on this world. */
   deposit: Deposit
   liquid: Liquid
+  /** Height of the sea and how far its wash reaches above that, metres in the
+   * scene. Land in between stays wet. A reach of 0 means no shore. */
+  tide: [number, number]
 }
 export const calmWeather = (): Weather => ({
   wet: 0,
@@ -44,6 +48,7 @@ export const calmWeather = (): Weather => ({
   yard: 0,
   deposit: deposits.snow,
   liquid: liquids.water,
+  tide: [0, 0],
 })
 
 const head = `
@@ -77,6 +82,23 @@ float open(vec3 site){
   }
   return s*.25;
 }
+// The same for rain on a face with normal n. A hull that climbs away from here is
+// no roof, and water clings to it for a while where it turns under.
+float rained(vec3 site,vec3 n){
+  vec2 cell=plan.zw/vec2(textureSize(roof,0));
+  float side=length(n.xz);
+  if(side>.05)site.xz+=n.xz/side*(min(1.,side*1.5)*(.35+.6*max(cell.x,cell.y))+1.6*max(0.,-n.y));
+  vec2 climb=-n.xz/max(n.y,.3);
+  float s=0.;
+  for(int i=0;i<4;i++){
+    vec2 d=(vec2(i&1,i>>1)-.5)*cell*1.2,uv=(site.xz+d-plan.xy)/plan.zw;
+    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){s+=1.;continue;}
+    float over=textureLod(roof,uv,0.).r-site.y-max(0.,dot(climb,d));
+    float loose=.35*length(climb)*max(cell.x,cell.y);
+    s+=1.-smoothstep(.25+loose,.9+2.*loose,over);
+  }
+  return s*.25;
+}
 `
 /** Rewrites normal, colour, roughness, and the share of light of every surface
  * the weather reached, whatever material drew it. Later stages read the result. */
@@ -96,6 +118,9 @@ uniform vec2 full;
 uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
 uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
+uniform vec2 tide;       // sea level, reach of the wash above it
+// How far the drawn ground has sunk with the planet.
+float fallen(vec3 at){return dot(at.xz,at.xz)*${(0.5 / RADIUS).toExponential(6)};}
 uniform vec4 stream;
 uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;
@@ -198,7 +223,8 @@ void main(){
   vec4 meta=texelFetch(surfaceMeta,p,0);
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
-  if(kind==0)return;
+  // A liquid brings its own ripples, foam and ice.
+  if(kind==0||kind==5)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   if(depth>9000.)return;
   float px=depth*lens.y*2./full.y;
@@ -290,15 +316,19 @@ void main(){
     if(sheet==4)open_=mix(1.,open_,smoothstep(2.5,6.,-gap));
     shade*=smoothstep(.05,.5,open_);
   }
-  float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
+  float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
   float wetness=ship?chill.z:fall.x;
-  if(wetness>.01&&reach>0.){
+  // The wash keeps a ragged band above the water wet, whatever the weather.
+  float above=P.y+fallen(P)-tide.x;
+  bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
+  if((wetness>.01||washed)&&reach>0.){
     float level=smoothstep(.9,.985,n.y);
     float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
     float fine=value(at.xz*3.1+at.y*2.)*.6+value(at.xz*11.)*.4;
     // Open, porous places dry first. Hollows keep their water longest.
     float dry=.55*broad+.45*fine;
     float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
+    if(washed)damp=max(damp,1.-smoothstep(.45,1.,above/tide.y+.5*(broad-.5)+.25*(fine-.5)));
     // Water leaves a wall in runs from its top edge, so it is never evenly wet.
     float steep=1.-smoothstep(.35,.8,g.y);
     float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
@@ -307,14 +337,23 @@ void main(){
     damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
     // Hulls and walls are painted or sealed. Open ground drinks.
     float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
+    // On paint and metal the film gathers in runs down the slope. They are darker
+    // and smoother than the thin film between them, and they dry last.
+    float sealed=1.-porous,slide=length(g.xz),run=.5;
+    if(sealed>.01&&slide>.05){
+      vec2 d=g.xz/slide,q=vec2(dot(at.xz,vec2(-d.y,d.x)),dot(at.xz,d)*g.y-at.y*slide);
+      float bands=smoothed(vec2(q.x*2.1,q.y*.14))*.5+smoothed(vec2(q.x*7.7,q.y*.31+5.))*.32+smoothed(vec2(q.x*21.,q.y*.9+11.))*.18;
+      run=mix(.5,smoothstep(.43,.6,bands),smoothstep(.05,.2,slide)*(1.-smoothstep(.05,.2,px)));
+      damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
+    }
     float grey=dot(albedo,vec3(.3,.6,.1));
     // Water in the pores traps light: darker and a little more saturated.
     vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
     albedo=mix(albedo,max(soaked,vec3(0.)),damp);
     // Paint and metal carry a film with a sheen, darker for the light it traps.
-    albedo*=1.-.36*damp*(1.-porous)*(1.-metal);
+    albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
     // Rough ground only darkens. It turns to a mirror where water stands.
-    float sheen=mix(min(rough,liquid.a*.6),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
     rough=mix(rough,min(rough,sheen),damp);
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){

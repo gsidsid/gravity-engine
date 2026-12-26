@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { corners, decode, quads, tileIndices, woodland } from './tile.ts'
+import { curve, fall } from './curve.ts'
+import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -77,28 +78,42 @@ test('plants stand on the even grid and on the survey beyond it', () => {
   assert.equal(elevation(data, 60, 0), 50)
 })
 
-test('a port world with districts keeps trees off its roads', () => {
-  const axis = Float64Array.of(-20544, 0, 20544)
-  const vertices = Float32Array.from({ length: 36 }, (_, k) => (k % 4 ? 0 : 300))
-  const district = {
-    x: 5000,
-    z: 1500,
-    halfX: 200,
-    halfZ: 200,
-    base: 300,
-    kind: 'cargo',
-    seed: 1,
-    blocks: [],
+test('a port world keeps trees off its roads', () => {
+  const road = {
+    a: [4600, 1500],
+    b: [1900, 1500],
+    half: 9.84,
+    endHalf: 9.84,
+    offset: -2700,
+    deck: [300, 300],
   }
-  const site = { theme: 'alpine', seed: 7, port: true, axis, vertices }
-  const count = (districts) => {
-    const woods = woodland({ ...site, districts })
+  const count = (roads) => {
+    const woods = woodland({ theme: 'alpine', seed: 7, port: true, roads })
     let wooded = 0
     for (let x = 1900; x < 4700; x += 20)
       for (let z = -2000; z < 3000; z += 20) wooded += woods(x, z, 300, 1, 0.8, 0, 1) > 0
     return wooded
   }
   const free = count([]),
-    served = count([district])
+    served = count([road])
   assert.ok(served > 0 && served < free)
+})
+
+test('far ground falls away with the planet, in the shader as in the formula', () => {
+  const radius = 6_371_000
+  for (const far of [100, 4550, 20_000, 32_000]) {
+    // The exact place of level ground seen from a ship over the site.
+    const exact = radius - (radius * radius) / Math.hypot(radius, far)
+    assert.ok(Math.abs(fall(far) - exact) < 0.01, `${far}: ${fall(far)} for ${exact}`)
+  }
+  const factor = Number(curve.match(/\*([\d.e+-]+);/)[1])
+  assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
+  // Plants reach 4.55 km. There the bend is under a pixel of a 1080 line view.
+  assert.ok(fall(4550) < (4550 * 0.75) / 1080)
+})
+
+test('a skirt reaches past the worst step between two levels', () => {
+  const { position } = decode(packed(), { level: 3, x: 0, z: 0 }, () => 0)
+  const down = position[1] - position[3 * side * side + 1]
+  assert.ok(Math.abs(down - skirt * 64) < 1e-3 && skirt > 3.96)
 })

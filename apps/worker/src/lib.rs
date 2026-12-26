@@ -46,6 +46,13 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     planet::landscape(input, detail, east, south)
 }
 
+/// Some rows of the contact survey, for workers that share it.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn landscape_share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    planet::share(input, part, parts)
+}
+
 /// Heights on an even grid, for whatever stands on the ground.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
@@ -64,6 +71,20 @@ pub fn ground_seat(
 #[wasm_bindgen]
 pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     planet::tile(input, level, x, z)
+}
+
+/// Triangles of the loose rock on one square of ground.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::stones(input, level, x, z)
+}
+
+/// The rocks that those stones are made of, as names joined by commas.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_rocks(input: &str) -> Result<String, String> {
+    planet::rocks(input)
 }
 
 /// A body-fixed equirectangular map generated from the surface recipe.

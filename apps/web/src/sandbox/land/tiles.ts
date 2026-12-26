@@ -7,10 +7,14 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
+import { fall } from './curve'
+import { excavate, type Cut } from '../berths/foundations'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 45 MB. */
 const keep = 420
+/** The shader lowers far ground. A box must hold it wherever the ship is. */
+const deepest = fall(75_000)
 /** Requests on their way at any moment. */
 const flying = 4
 
@@ -34,6 +38,7 @@ export function createTiles(
   material: Material,
   exposure: (x: Float32Array) => Float32Array,
   ask: (key: TileKey) => void,
+  dug: Cut[] = [],
 ) {
   const engine = scene.getEngine()
   const index = engine.createIndexBuffer(tileIndices())
@@ -75,6 +80,27 @@ export function createTiles(
     )
   }
 
+  /** The tile without the ground that a port has dug away, if it has. */
+  function open(n: Node, d: TileData) {
+    const [w, s] = [n.x * n.size, n.z * n.size]
+    const near = dug.filter((c) => c.west < w + n.size && c.east > w && c.north < s + n.size && c.south > s)
+    if (!near.length) return
+    const four = (data: ArrayLike<number>) => ({ data, width: 4 })
+    return excavate(
+      {
+        vertices: {
+          position: { data: d.position, width: 3 },
+          normal: four(d.normal),
+          climate: four(d.climate),
+          pasture: four(d.pasture),
+          arid: four(d.arid),
+        },
+        indices: tileIndices(),
+      },
+      near,
+    )
+  }
+
   function receive(key: TileKey, d: TileData) {
     waiting--
     stale = true
@@ -87,6 +113,13 @@ export function createTiles(
     mesh.isPickable = false
     mesh.material = material
     const shape = new Geometry('Ground ' + n.name, scene)
+    const hole = open(n, d)
+    const count = hole?.columns.position ? hole.columns.position.length / 3 : corners
+    const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
+      const column = hole?.columns[kind]
+      return column ? ((data.constructor as unknown as { from(a: Float32Array, f: (v: number) => number): T }).from(column, Math.round)) : data
+    }
+    const position = hole?.columns.position ?? d.position
     const bytes = (data: Uint8Array | Int8Array, kind: string, type: number) =>
       shape.setVerticesBuffer(
         new VertexBuffer(engine, new Buffer(engine, data, false, 4, false, false, true), kind, {
@@ -96,20 +129,25 @@ export function createTiles(
           useBytes: true,
           stride: 4,
         } as never),
-        corners,
+        count,
       )
-    shape.setVerticesBuffer(new VertexBuffer(engine, d.position, 'position', { updatable: false }), corners)
-    shape.setVerticesBuffer(new VertexBuffer(engine, exposure(d.position), 'uv', { updatable: false }), corners)
-    bytes(d.normal, 'normal', VertexBuffer.BYTE)
-    bytes(d.climate, 'climate', VertexBuffer.UNSIGNED_BYTE)
-    bytes(d.pasture, 'pasture', VertexBuffer.UNSIGNED_BYTE)
-    bytes(d.arid, 'arid', VertexBuffer.UNSIGNED_BYTE)
-    index.references++
-    shape.setIndexBuffer(index, corners, 6 * (quads * quads + 4 * quads), false)
-    shape.applyToMesh(mesh)
+    shape.setVerticesBuffer(new VertexBuffer(engine, position, 'position', { updatable: false }), count)
+    shape.setVerticesBuffer(new VertexBuffer(engine, exposure(position), 'uv', { updatable: false }), count)
+    bytes(cut('normal', d.normal), 'normal', VertexBuffer.BYTE)
+    bytes(cut('climate', d.climate), 'climate', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('pasture', d.pasture), 'pasture', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
+    if (hole) shape.setIndices(hole.indices, count)
+    else {
+      index.references++
+      shape.setIndexBuffer(index, corners, 6 * (quads * quads + 4 * quads), false)
+    }
+    // A tile that lies wholly inside the works has nothing left to draw.
+    if (!hole || hole.indices.length) shape.applyToMesh(mesh)
+    else shape.dispose()
     mesh.setBoundingInfo(
       new BoundingInfo(
-        new Vector3(n.x * n.size, d.low, n.z * n.size),
+        new Vector3(n.x * n.size, d.low - deepest, n.z * n.size),
         new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
       ),
     )
@@ -196,10 +234,17 @@ export function createTiles(
       ? h[k] * (1 - a - b) + h[k + 1] * a + h[k + quads + 1] * b
       : h[k + quads + 2] * (a + b - 1) + h[k + 1] * (1 - b) + h[k + quads + 1] * (1 - a)
   }
+  /** Whether the ground here is drawn from every contact vertex. */
+  function fine(x: number, z: number) {
+    const size = quads * cell
+    const n = nodes.get(nameOf(0, Math.floor(x / size), Math.floor(z / size)))
+    return !!n && shown.has(n)
+  }
   return {
     update,
     receive,
     height,
+    fine,
     get stats() {
       return { shown: shown.size, kept: nodes.size, waiting, wanted: wanted.length, stale }
     },

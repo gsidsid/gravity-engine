@@ -1,3 +1,4 @@
+import { iceLoad } from '../launchworks/iceLoad'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -6,13 +7,14 @@ import { lattice, random } from '../land/field'
 /** Periodic salt aggregate and broken ice. R drives reflectance, GA
  * perturbs the highlight and B stores the embedded grit distribution.
  * The same texture at a lower frequency breaks the edges of the drifts. */
-export function brine(scene: Scene) {
+export function* brine(scene: Scene) {
   const n = 512,
     noise = lattice(3711),
     rng = random(712)
   const height = new Float32Array(n * n)
   const pixels = new Uint8ClampedArray(4 * n * n)
   for (let i = 0; i < n * n; i++) {
+    if (i % (64 * n) === 0) yield
     const x = (i % n) / n,
       z = (i >> 9) / n
     const ledge = noise(x * 4, z * 4, 4)
@@ -33,6 +35,7 @@ export function brine(scene: Scene) {
     pixels[4 * i + 1] = 128 + 1.761 * (height[(i + n) % (n * n)] - height[i])
     pixels[4 * i + 3] = 128 + 1.761 * (height[i % n === n - 1 ? i + 1 - n : i + 1] - height[i])
   }
+  yield
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer), n, n, scene, true, false)
   texture.coordinatesIndex = 1
   texture.anisotropicFilteringLevel = 8
@@ -66,19 +69,15 @@ export const rime = String.raw`
       if(vDiffuseUV.y< -1.76||(vDiffuseUV.x>.5&&vDiffuseUV.y>.875))small=1.;
     #endif
     if(u<451.&&abs(bed.y)<1374.&&abs(siteP.y-82.)<2.7){
-      // Cast protective slabs, interrupted cable trenches and paired
-      // maintenance roads on the otherwise continuous bare rock deck.
-      vec2 grid=vec2(u,bed.y)/vec2(12.5,18.75);
-      vec2 q=abs(fract(grid+.5)-.5);
-      float seam=edgeFade(min(q.x,q.y),.009+.022*pix)*(1.-smoothstep(.21,4.,pix));
-      float slab=siteHash(floor(grid))-.5;
+      // Snow settles in streaks along the cleared lanes.
+      float slab=siteNoise(bed*vec2(.061,.012)+.57*crust)-.5;
       float lane=min(abs(u-122.),abs(u-242.));
       float pavement=1.-smoothstep(7.,8.,lane);
       float paint=edgeFade(abs(lane-6.77),.213+.31*pix)*(1.-smoothstep(.23,3.21,pix));
       float line=edgeFade(lane,.211+.18*pix)*step(.29,fract(bed.y*.093));
       float circuit=edgeFade(abs(u-72.),1.76);
       float striped=step(.61,fract((bed.y+u*.311)/6.7));
-      color.rgb*=1.+slab*.36-.336*seam-.193*pavement-.156*circuit;
+      color.rgb*=1.+slab*.18-.193*pavement-.156*circuit;
       color.rgb+=vec3(.419,.262,.137)*(paint+.73*circuit*striped+.53*line)*(1.-smoothstep(.3,5.,pix));
       load=.387*(1.-smoothstep(41.,77.,u))+.281*pavement;
       load+=.221*(1.-smoothstep(4.7,12.,abs(u-82.3)));
@@ -87,6 +86,8 @@ export const rime = String.raw`
     // Elevated office decks and the hangar floors are dry. Contact
     // thickening is deliberately absent from boots, glass and moving kit.
     if(abs(p.x)<486.&&abs(p.x)>174.&&siteP.y<.515)load=1.;
+    ${iceLoad}
+    small=max(small,heated);
     float snow=smoothstep(.462,.64,fresh-load);
     float cover=max(slope*snow,.412*footprint)*(1.-small);
     vec3 grains=sitePowder(diffuseBase,.271*frost+.462*pack+.267*wet);

@@ -126,6 +126,7 @@ impl Relief<'_> {
             uplift: interpolate(|s| s.uplift),
             face: interpolate(|s| s.face),
             loose,
+            above_m: interpolate(|s| s.above_m),
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,
@@ -153,6 +154,18 @@ impl Relief<'_> {
                 self.vertex(x1, z1)?,
             ],
         ))
+    }
+
+    /// Everything that lies on the ground stands here: the contact height at a
+    /// place of the chart, with the attributes of the nearest lattice vertex.
+    pub fn stand(self, x: f64, z: f64) -> Result<Surface, String> {
+        let d = self.spacing;
+        let near = self.vertex((x / d).round() * d, (z / d).round() * d)?;
+        let hit = self.contact(self.patch.direction(x, z)?)?;
+        Ok(Surface {
+            height_m: hit.height_m,
+            ..near
+        })
     }
 
     /// A bounded window of the canonical lattice. Its centre is rounded to

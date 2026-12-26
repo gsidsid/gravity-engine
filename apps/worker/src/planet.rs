@@ -1,7 +1,9 @@
 //! The reference flight's planet recipes. Resolved surfaces are immutable.
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
+mod roads;
 mod settlement;
+mod stones;
 mod sweep;
 use gravity_environment::planet::{
     Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
@@ -39,10 +41,14 @@ pub(crate) struct World {
     facilities: settlement::Site,
     /// What earlier tiles worked out. It saves time and never changes a height.
     memo: RefCell<Memo>,
+    /// Loose rock near recent tiles. It saves time and never changes a stone.
+    nest: RefCell<Option<stones::Field>>,
 }
 
 thread_local! {
     static LAST: RefCell<Option<Rc<World>>> = const { RefCell::new(None) };
+    /// Roads that another thread planned for the next world to resolve.
+    static LAID: RefCell<Option<(WorldKey, Vec<roads::Section>)>> = const { RefCell::new(None) };
 }
 
 /// Contact cells. Every tile on screen takes its vertices from this lattice.
@@ -69,7 +75,19 @@ impl WorldKey {
             strata_m,
             impacts: None,
             scarps: None,
+            glaciers: None,
+            volcanoes: None,
+            dunes: None,
+            rivers: None,
         })
+    }
+    /// Mean level of open water, for the worlds that have some.
+    fn sea_level_m(self) -> Option<f64> {
+        match self.theme {
+            Theme::Marsh => Some(120.),
+            Theme::Ocean => Some(12.),
+            _ => None,
+        }
     }
     fn recipe(self) -> Definition {
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
@@ -114,6 +132,7 @@ impl WorldKey {
                 vec![settlement::hub(self.theme)]
             },
             landform: self.shape(),
+            roads: None,
             weather: Some(Systems::temperate(40_000.)),
         }
     }
@@ -128,15 +147,13 @@ impl WorldKey {
             }
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
-            let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
+            let laid = LAID.take().filter(|(key, _)| *key == self);
+            let laid = laid.map(|(_, roads)| roads);
+            let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;
             let planet = recipe.build()?;
-            let sea = if matches!(self.theme, Theme::Ocean | Theme::Marsh) {
+            let sea = if let Some(mean_m) = self.sea_level_m() {
                 let sea = Sea {
-                    mean_m: if self.theme == Theme::Marsh {
-                        120.
-                    } else {
-                        12.
-                    },
+                    mean_m,
                     gravity_m_s2: 9.81,
                     waves: [
                         [29.0_f64, 0.31, 126.2, 4.81],
@@ -184,6 +201,7 @@ impl WorldKey {
             };
             let result = Rc::new(World {
                 memo: RefCell::default(),
+                nest: RefCell::default(),
                 facilities,
                 key: self,
                 planet,
@@ -235,6 +253,8 @@ pub(crate) struct Sensors {
     pub speed_m_s: f64,
     pub relative_air_m_s: [f64; 3],
 }
+
+pub use stones::{rocks, stones};
 
 pub(crate) struct Ground {
     pub height: f64,
@@ -348,7 +368,7 @@ impl World {
                 let roof = self.facilities.roof(east, south, 0., 0.);
                 if roof > g.height {
                     g.height = roof;
-                    g.obstruction = true;
+                    g.obstruction = !self.facilities.deck_surface(east, south, roof);
                 }
             }
         }
@@ -428,6 +448,81 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
 pub fn site_plan(input: &str) -> Result<String, String> {
     let w = read(input)?;
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
+}
+
+/// The road plan of a port as numbers, for `lay_roads` in another thread.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planned_roads(input: &str) -> Result<Vec<f64>, String> {
+    let w = read(input)?;
+    Ok(w.facilities
+        .roads()
+        .iter()
+        .flat_map(roads::Section::pack)
+        .collect())
+}
+
+/// Use what `planned_roads` gave for the same world instead of planning again,
+/// which takes about a second. Call it before anything else about the world.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn lay_roads(input: &str, plan: &[f64]) -> Result<(), String> {
+    if input.len() > 128 {
+        return Err("invalid planet request".into());
+    }
+    let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let (roads, rest) = plan.as_chunks::<{ roads::Section::NUMBERS }>();
+    if !rest.is_empty() || plan.iter().any(|v| !v.is_finite()) {
+        return Err("invalid road plan".into());
+    }
+    let roads = roads.iter().map(roads::Section::unpack).collect();
+    LAID.set(Some((key, roads)));
+    Ok(())
+}
+
+/// The roads of a port on land that the caller describes, for studies and
+/// tests of the planner: parcels as [x, z, half x, half z], and heights in rows
+/// on one axis for east and south. Returns the `roads` of a site plan.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        theme: Theme,
+        parcels: Vec<[f64; 4]>,
+    }
+    let q: Request = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let n = axis.len();
+    if !(2..=1024).contains(&n)
+        || heights.len() != n * n
+        || q.parcels.len() > 128
+        || axis.windows(2).any(|p| p[0].is_nan() || p[1] <= p[0])
+        || q.parcels.iter().flatten().any(|v| !v.is_finite())
+    {
+        return Err("invalid road survey".into());
+    }
+    let parcels: Vec<_> = q
+        .parcels
+        .iter()
+        .map(|&[x, z, w, d]| roads::Parcel {
+            x,
+            z,
+            half: [w, d],
+            stop: Some([x, z]),
+        })
+        .collect();
+    let find = |v: f64| {
+        let i = axis.partition_point(|&a| a <= v).clamp(1, n - 1) - 1;
+        (i, ((v - axis[i]) / (axis[i + 1] - axis[i])).clamp(0., 1.))
+    };
+    let plan = roads::plan(q.theme, &parcels, &[], None, None, |x, z, _| {
+        let ((i, u), (j, v)) = (find(x), find(z));
+        let h = |i: usize, j: usize| f64::from(heights[j * n + i]);
+        if u + v <= 1. {
+            h(i, j) * (1. - u - v) + h(i + 1, j) * u + h(i, j + 1) * v
+        } else {
+            h(i + 1, j + 1) * (u + v - 1.) + h(i, j + 1) * (1. - u) + h(i + 1, j) * (1. - v)
+        }
+    });
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
@@ -548,6 +643,63 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Some rows of the coarse survey, behind the header and axes of all of it.
+fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+    let steps = overview();
+    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let mut samples = Vec::with_capacity(steps.len() * rows.len());
+    let mut memo = w.memo.borrow_mut();
+    // The widest gap to a neighbour tells what this place can show.
+    let gap = |k: usize| {
+        let to = |a: usize, b: usize| steps[b] - steps[a];
+        to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
+    };
+    for b in rows {
+        for (a, &i) in steps.iter().enumerate() {
+            let gap = gap(a).max(gap(b)) as u32;
+            let s = land.vertex(&mut memo, i, steps[b], gap);
+            samples.push(s.ok_or("no even lattice")?);
+        }
+    }
+    Ok(encode(w, &axis, &axis, &samples))
+}
+
+/// Share `part` of `parts` of the coarse survey, so that several workers can
+/// make it together. Together the shares hold what `landscape` sends.
+pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    if !(1..=64).contains(&parts) || part >= parts {
+        return Err("invalid survey share".into());
+    }
+    let w = read(input)?;
+    let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let rows = overview().len();
+    let edge = |k: u32| rows * k as usize / parts as usize;
+    band(&w, land, edge(part)..edge(part + 1))
+}
+
+/// Radar overview only. Match the gnomonic landing chart, sampling the
+/// planet recipe on a coarser grid out to the long-range instrument limit.
+/// These observations have no authority over support or touchdown.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
+    let w = read(input)?;
+    let radius = w.planet.definition().radius_m;
+    let axis: Vec<f64> = (-96..=96)
+        .map(|i| {
+            let t = f64::from(i) / 96.;
+            t * (80000. + 456000. * t * t)
+        })
+        .collect();
+    let mut samples = Vec::with_capacity(axis.len() * axis.len());
+    for &south in &axis {
+        for &east in &axis {
+            let ray = Vec3::new(radius, east, -south).normalize();
+            samples.push(w.planet.surface(ray)?);
+        }
+    }
+    Ok(encode(&w, &axis, &axis, &samples))
+}
+
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {
     if !east.is_finite() || !south.is_finite() {
         return Err("invalid surface origin".into());
@@ -561,22 +713,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            let steps = overview();
-            let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
-            let mut samples = Vec::with_capacity(steps.len() * steps.len());
-            let mut memo = w.memo.borrow_mut();
-            // The widest gap to a neighbour tells what this place can show.
-            let gap = |k: usize| {
-                let to = |a: usize, b: usize| steps[b] - steps[a];
-                to(k.saturating_sub(1), k).max(to(k, (k + 1).min(steps.len() - 1)))
-            };
-            for (b, &j) in steps.iter().enumerate() {
-                for (a, &i) in steps.iter().enumerate() {
-                    let gap = gap(a).max(gap(b)) as u32;
-                    samples.push(land.vertex(&mut memo, i, j, gap).ok_or("no even lattice")?);
-                }
-            }
-            Ok(encode(&w, &axis, &axis, &samples))
+            band(&w, land, 0..overview().len())
         }
     } else if detail {
         Err("no ground mesh at sea".into())
@@ -720,6 +857,26 @@ pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_road_plan_from_another_thread_gives_the_same_ground() {
+        let key = json!({"theme":"ice","seed":50,"port":true}).to_string();
+        let see = || (site_plan(&key).unwrap(), tile(&key, 3, 2, 1).unwrap());
+        let own = see();
+        let plan = planned_roads(&key).unwrap();
+        // A plan for another world is not used.
+        for other in [&key, &key.replace("50", "51")] {
+            LAST.set(None);
+            lay_roads(other, &plan).unwrap();
+            assert!(own == see());
+        }
+        // Without the last road the site differs, so the plan is what counts.
+        LAST.set(None);
+        lay_roads(&key, &plan[..plan.len() - roads::Section::NUMBERS]).unwrap();
+        assert!(own.0 != site_plan(&key).unwrap());
+        assert!(lay_roads(&key, &plan[1..]).is_err());
+        assert!(lay_roads(&key, &[f64::NAN; roads::Section::NUMBERS]).is_err());
+    }
 
     #[test]
     fn an_outlook_agrees_with_the_air_that_a_flight_meets() {

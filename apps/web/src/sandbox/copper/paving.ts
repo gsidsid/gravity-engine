@@ -3,6 +3,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { InkPaint, Marking } from '../light/marks'
 import { PortFinish } from '../port/finish'
 import type { SurfacePrint } from '../port/mount'
 import { type Site } from '../port/irradiance'
@@ -96,19 +97,13 @@ const deck = String.raw`
  float meter=max(.007,max(length(dFdx(p)),length(dFdy(p))));
  float grit=siteNoise(p*.237+23.67);
  float sand=.59*siteNoise(p*.017)+.41*siteNoise(p*.038+grit);
- vec2 joint=vec2(p.x*.94-p.y*.341,p.x*.341+p.y*.94);
- joint.y+=floor(joint.x/5.2)*4.8;
- vec2 strip=vec2(5.2,9.6);
- vec2 seam=abs(mod(joint+.5*strip,strip)-.5*strip);
- float split=min(seam.x,seam.y);
  float narrow=max(.014,meter);
- float line=(1.-smoothstep(.012,narrow+.03,split))*.042/(.045+narrow);
- float sh=siteHash(floor(joint/strip));
+ float sh=siteNoise(p*vec2(.082,.034)+grit*.24);
  float fe=siteNoise(vec2(p.x*2.2,p.y*.09));
  float rubble=siteNoise(p*14.)-.5;
  float lens=1.-smoothstep(.09,1.,meter);
  color.rgb*=.927+.145*grit+.107*sand;
- color.rgb*=1.+lens*(sh*.137-.093-.196*line+.142*rubble);
+ color.rgb*=1.+lens*(sh*.137-.093+.142*rubble);
  float radial=length(p);
  float angle=atan(p.x,p.y);
  float lip=(1.-smoothstep(.13,.23+narrow,abs(radial-39.8)));
@@ -121,25 +116,28 @@ const deck = String.raw`
  ${laneMasks}
  float dist=abs(fromLane);
  float road=(1.-smoothstep(4.54,4.96+narrow,dist));
- vec2 cell=mod(joint,strip);
+ // Recesses belong to accessible drain covers on the service verge.
+ vec2 joint=vec2(dist-4.44,mod(p.y+abs(p.x)*.037,29.6));
+ vec2 strip=vec2(2.7,2.26);
+ vec2 cell=joint;
  vec2 hinge=abs(cell-.5*strip);
- vec2 stud=vec2(hinge.x-2.41,abs(hinge.y-2.25)-1.9);
+ vec2 stud=hinge-vec2(.604,.381);
  float screw=length(stud);
  float recess=1.-smoothstep(.037,.055+narrow,screw);
  float pin=1.-smoothstep(.012,.026+narrow,screw);
- float shoulder=smoothstep(.032,.064+narrow,split)-smoothstep(.068,.096+narrow,split);
+ float line=1.-smoothstep(.011,.033+narrow,abs(dist-4.69));
  float scuff=siteNoise(p*vec2(5.113,23.5));
- float fleck=siteNoise(joint*vec2(27.,11.03)+sh);
- float gritFine=siteHash(floor(joint*101.))-.5;
+ float fleck=siteNoise(p*vec2(27.,11.03)+sh);
+ float gritFine=siteHash(floor(p*101.))-.5;
  vec2 cut=abs(cell-vec2(1.35,1.13))-.5*vec2(1.38,.891);
  float hatch=length(max(cut,0.))+min(max(cut.x,cut.y),0.);
  float lockRing=1.-smoothstep(.012,.032+narrow,abs(hatch-.086));
- float utility=step(.711,sh)*(1.-smoothstep(.043,.084+narrow,hatch));
+ float utility=step(.51,sh)*(1.-smoothstep(.043,.084+narrow,hatch));
  float slots=1.-smoothstep(.020,.03+narrow,abs(mod(cell.x,.12)-.06));
  float grate=slots*(1.-smoothstep(.31,.33+narrow,abs(cell.y-1.13)));
  float coarse=.123*scuff+.21*fleck+.117*gritFine-.162;
- color.rgb*=1.+lens*(.14*shoulder-.39*recess+.29*pin-.296*line+coarse
-        +utility*(.133-.45*lockRing-.65*grate*(1.-smoothstep(.04,.14,meter))));
+ color.rgb*=1.+lens*(-.157*line+coarse
+        +utility*(.133-.39*recess+.29*pin-.45*lockRing-.65*grate*(1.-smoothstep(.04,.14,meter))));
  ${gateFinish}
  vec2 tireNoise=vec2(siteNoise(p*vec2(.24,.056)),siteNoise(p*vec2(8.94,.186)));
  float rubber=abs(dist-1.394+.21*(tireNoise.x-.5));
@@ -201,7 +199,7 @@ export const copperFinish: Site = {
   wash: String.raw`{
     float silt=siteNoise(siteP.xz*.047+vec2(.21,.081)*siteP.y);
     vec3 warm=vec3(1.,.475,.157);
-    color.rgb+=warm*max(0.,siteN.y)*(.022+.036*silt);
+    color.rgb+=(1.-heated)*warm*max(0.,siteN.y)*(.022+.036*silt);
     ${towers}
     ${spill}
     #ifdef DIFFUSE
@@ -233,15 +231,58 @@ const edge = [
   [-halfX, halfZ - chamfer],
 ]
 const pixels = 3072
-function pavement() {
+// Colours that are laid on as paint. Everything else is the ground itself.
+const paints = [
+  '#9a7547',
+  '#be875a',
+  '#b19b82',
+  '#dfc7a1',
+  '#c2975e',
+  '#bdac91',
+  '#ba805e',
+  '#f9e1b5',
+  '#c69058',
+  '#7cacaf',
+  '#c3854f',
+  '#d1c5a6',
+  '#a69d8a',
+  '#cabcab',
+  '#d6ac72',
+  '#99836e',
+  '#d7c8aa',
+  '#efce9e',
+  '#b4a78d',
+  '#967448',
+  '#bfa074',
+  '#bab2a1',
+  '#e2dfce',
+  '#b69873',
+  '#d4cdb6',
+  '#c3beac',
+  '#dbd6c8',
+  '#beb49b',
+  '#d4cbb5',
+  '#d7bc79',
+  '#c5bfae',
+  '#a78254',
+  '#928677',
+  '#d7d0af',
+]
+function* pavement() {
   const rng = random(713239)
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = pixels
-  const c = canvas.getContext('2d', { willReadFrequently: true })!
+  const marking = new Marking(
+    canvas.getContext('2d', { willReadFrequently: true })!,
+    [-halfX, -halfZ, 2 * halfX, 2 * halfZ],
+    paints,
+  )
+  const c = marking.ctx
   c.fillStyle = '#645751'
   c.fillRect(0, 0, pixels, pixels)
   c.translate(pixels / 2, pixels / 2)
   c.scale(pixels / (2 * halfX), pixels / (2 * halfZ))
+  marking.zone([-halfX, -halfZ, 2 * halfX, 2 * halfZ])
   function round(
     x: number,
     z: number,
@@ -283,6 +324,7 @@ function pavement() {
     c.fillRect(x, z, 40 * (1 + Math.floor(rng() * 4)), 35)
   }
   for (const [name, rows] of Object.entries(plates)) {
+    yield
     for (const [x, z, w, d] of rows) {
       const shade = name === 'receiver' || name === 'lift'
       round(x, z, w + 17, d + 17, 22, '#443e3b')
@@ -299,6 +341,7 @@ function pavement() {
   // Keep the spine clear. Individual berths acquire their own burn marks
   // and wayfinding. Lengths below are in site metres, including the gaps.
   for (const [i, [x, z, n, m, dx, dz]] of workfaces.entries()) {
+    yield
     const u = x + (n - 1) * dx * 0.5,
       v = z + (m - 1) * dz * 0.5
     round(u, v, n * dx * 0.5, m * dz * 0.5, 4, i % 2 ? '#413f3f' : '#524945')
@@ -364,6 +407,7 @@ function pavement() {
     }
     c.restore()
   }
+  yield
   for (const [index, [ring]] of circuits.entries()) {
     const { x, z, width: w, depth: d, radius: r } = ring
     round(x, z, w, d, r, '#25272b', 10)
@@ -373,6 +417,7 @@ function pavement() {
     round(x, z, w, d, r, index === 3 ? '#bfa074' : '#bab2a1', 0.55)
     c.setLineDash([])
   }
+  yield
   round(0, 0, 46.8, 1350, 22, '#4b4947')
   for (const s of [-1, 1]) {
     line(43 * s, -1340, 43 * s, 1340, 1.94, '#e2dfce')
@@ -414,17 +459,22 @@ function pavement() {
     line(32, 0, i % 3 ? 35 : 40, 0, i % 3 ? 0.93 : 1.61, i % 3 ? '#928677' : '#d7d0af')
   }
   letter('17', 0, 6, 18)
+  yield
   receiverShadows(c)
-  return new Uint8Array(c.getImageData(0, 0, pixels, pixels).data.buffer)
+  yield
+  return { marking, bitmap: new Uint8Array(c.getImageData(0, 0, pixels, pixels).data.buffer) }
 }
-export const copperSheet: SurfacePrint = (scene, root, flux) => {
-  const diffuse = RawTexture.CreateRGBATexture(pavement(), pixels, pixels, scene, true, false)
+export const copperSheet: SurfacePrint = function* (scene, root, flux) {
+  const { marking, bitmap } = yield* pavement()
+  yield
+  const diffuse = RawTexture.CreateRGBATexture(bitmap, pixels, pixels, scene, true, false)
   diffuse.name = 'Copper • blast paint and lane markings'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 12
   const stone = new StandardMaterial('Copper • pressure tiles', scene)
   new PortFinish(stone, 'deck', flux)
   stone.diffuseTexture = diffuse
+  new InkPaint(stone, scene, marking, 0.3)
   stone.specularPower = 49
   stone.specularColor = new Color3(0.112, 0.093, 0.072)
   stone.zOffset = -1.26

@@ -1,0 +1,399 @@
+// node --test apps/web/tests/streetscape.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+
+const hooks = registerHooks({
+  resolve(name, ctx, next) {
+    if (ctx.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, ctx)
+  },
+})
+const { venues, rosterFor, mount, exhausts } = await import('../src/sandbox/streetscape/placement.ts')
+const { emitters, column, obstructionLights } = await import('../src/sandbox/streetscape/emissions.ts')
+const { model } = await import('../src/sandbox/streetscape/projection.ts')
+const { createStreetscape } = await import('../src/sandbox/streetscape/index.ts')
+const { survey, busiest, buildingClearance, local } =
+  await import('../src/sandbox/streetscape/promenade/survey.ts')
+const { lay } = await import('../src/sandbox/streetscape/promenade/paving.ts')
+const { lightMap } = await import('../src/sandbox/streetscape/promenade/shadow.ts')
+const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
+const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
+hooks.deregister()
+
+const stage = (tile, x, z, turn = 0) => ({
+  block: [x, z, 7.26, 4.18, 5.438],
+  base: 113,
+  tile,
+  tint: 0.811,
+  turn,
+})
+const district = (x = 901, z = 345) => ({
+  x,
+  z,
+  kind: 'habitat',
+  seed: 70417,
+  base: 116,
+  openGround: true,
+  halfX: 125,
+  halfZ: 158,
+  hub: [x + 32, z - 29],
+  stop: [x + 32, z + 27],
+  pad: 32,
+  core: 0,
+  uses: ['habitat', 'habitat', 'habitat', 'habitat', 'yards', 'plant'],
+  blocks: [
+    [x, z + 82, 45, 25, 72],
+    [x - 82, z + 76, 21, 25, 46],
+    [x - 61, z - 41, 31, 34, 113],
+    [x + 84, z - 96, 14, 21, 51],
+    [x - 21, z - 123, 28, 15, 26],
+    [x + 93, z + 89, 19, 46, 41],
+  ],
+})
+const terminal = (tile) => Array.from({ length: 6 }, (_, i) => stage(tile, 869 + i * 26, 398))
+const frontages = () => ({ lobby: [], platform: [], service: [] })
+
+test('only busy interchanges host campaigns, one model serves the busiest site', () => {
+  const rows = [
+    district(),
+    { ...district(), seed: 17 },
+    { ...district(), outpost: true },
+    { ...district(), pad: 16 },
+    { ...district(), openGround: false },
+    { ...district(), kind: 'cargo' },
+  ]
+  const stops = {
+    platform: rows.flatMap((_, i) => terminal(i)),
+    lobby: [stage(0, 998, 402)],
+    service: [stage(5, 1, 2), { ...stage(5, 10, 11), parked: true }],
+  }
+  const old = structuredClone(stops)
+  const schedule = venues(rows, stops)
+  assert.deepEqual(stops, old)
+  assert.equal(schedule.campaign.length, 2)
+  assert.equal(schedule.centre.site, rows[1])
+  assert.equal(schedule.freight.length, 1)
+  assert.equal(schedule.freight[0].position[0], 10)
+  assert.equal(venues([district()], frontages()).centre, undefined)
+  const roster = rosterFor(schedule)
+  assert.equal(roster.actors.length, roster.queue.length + roster.readers.length + roster.porter.length)
+  const p = mount(stage(0, 91, 83, Math.PI / 2), 4.28, 0.171, -1.573)
+  assert.deepEqual(p.position, [91 - 1.573, 113.171, 83 - 4.28])
+  assert.deepEqual(rosterFor(venues(rows, stops)), roster)
+  const g = model(rows[1])
+  assert.ok(g.idx.length > 100)
+  assert.ok(g.pos.every(Number.isFinite))
+})
+
+test('vent dispatch keeps the supplied anchor, radius, kind and replay order', () => {
+  const vents = Array.from({ length: 38 }, (_, seed) => ({
+    position: [46, 21, 37 + seed * 12],
+    radius: seed === 7 ? 5.32 : 1.094,
+    district: 1,
+    seed,
+    kind: seed === 7 ? 'power' : 'cooling',
+  }))
+  assert.deepEqual(exhausts(vents), [vents[0], vents[7], vents[19]])
+  assert.equal(exhausts(vents)[0], vents[0])
+  const { power, cooling } = emitters(vents)
+  assert.equal(power.length, 1)
+  assert.deepEqual(power[0].position, vents[7].position)
+  assert.equal(power[0].radius, vents[7].radius)
+  assert.ok(
+    power[0].phase >= 1 && cooling.every((q) => q.phase >= 0 && q.phase < 1 && q.radius === 1.094),
+  )
+  assert.deepEqual(emitters(vents), { power, cooling })
+  const vent = column()
+  assert.equal(vent.idx.length, 36)
+  const cap = obstructionLights()
+  for (let j = 0; j < cap.pos.length; j += 3) {
+    assert.ok(Math.abs(cap.pos[j]) > power[0].radius)
+    assert.ok(cap.pos[j + 1] > -0.02 && cap.pos[j + 1] < 0.397)
+  }
+})
+
+test('survey only reserves an amenity when the grade, span and street permit it', () => {
+  const site = district(),
+    fronts = frontages()
+  fronts.lobby.push(stage(0, site.x, site.z + 57 - 4.18))
+  const land = { districts: [site] }
+  const grade = { height: () => 113, edge: () => 50 }
+  const plan = survey(land, fronts, grade)
+  assert.ok(plan.length > 0)
+  const court = plan[0].features[0]
+  assert.equal(court.use, 'garden')
+  assert.equal(court.position[1], 113.171)
+  assert.ok(buildingClearance(site, court.x, court.z) > 9)
+  assert.equal(busiest(plan), undefined)
+  const busy = { ...plan[0], doors: Array(8).fill(plan[0].doors[0]), trails: [{}] }
+  assert.equal(busiest([busy]), court)
+  const rough = survey(land, fronts, { ...grade, height: (x) => 113 + 0.1 * (x - site.x) })
+  assert.deepEqual(rough[0].features, [])
+  const street = survey(land, fronts, { ...grade, edge: () => 0.01 })
+  assert.deepEqual(street[0].features, [])
+  const above = survey(
+    { districts: [{ ...site, spans: [[site.x, site.z + 38, 33, 27, 49]] }] },
+    fronts,
+    grade,
+  )
+  assert.deepEqual(above[0].features, [])
+  const empty = survey({ districts: [{ ...site, outpost: true }] }, fronts, grade)
+  assert.deepEqual(empty, [])
+})
+
+function pave(block, field) {
+  const it = lay(block, field)
+  for (;;) {
+    const state = it.next()
+    if (state.done) return state.value
+  }
+}
+
+test('a continuous swept surface leaves the street clear and meets the tread', () => {
+  const site = { ...district(0, 0), blocks: [[0, 19, 30, 18, 31]] }
+  const door = { x: -14.692, z: -3.18, c: 1, s: 0, left: 7.21, right: 10.41, residential: true }
+  const block = {
+    site,
+    tile: 0,
+    doors: [door],
+    trails: [],
+    features: [],
+    streets: [
+      { a: [0, -57], b: [0, 0.98], half: 3.87 },
+      { a: [0, -57], b: [55, -57], half: 3.87 },
+    ],
+  }
+  const field = {
+    edge: (x, z) =>
+      Math.min(Math.hypot(x, Math.max(0, -57 - z)), Math.hypot(Math.min(x, 0), z + 57)) - 3.87,
+    height: (_x, z) => 113 + 0.021 * Math.max(0, -z - 18),
+  }
+  const { positions: v, indices, attributes, normals } = pave(block, field)
+  assert.ok(v.every(Number.isFinite))
+  assert.ok(attributes.every(Number.isFinite))
+  assert.ok(indices.every((i) => Number.isInteger(i) && i >= 0 && i < v.length / 3))
+  let rise = 0
+  for (let i = 0; i < v.length; i += 3) {
+    assert.ok(field.edge(v[i], v[i + 2]) > -0.004)
+    rise = Math.max(rise, v[i + 1])
+  }
+  assert.ok(rise > 0.934)
+  function inside([x, z]) {
+    for (let j = 0; j < indices.length; j += 3) {
+      const a = 3 * indices[j],
+        b = 3 * indices[j + 1],
+        c = 3 * indices[j + 2]
+      if (normals[a + 1] < 0.5) continue
+      const side = (i, k) =>
+        (x - v[i]) * (v[k + 2] - v[i + 2]) - (z - v[i + 2]) * (v[k] - v[i]) <= 0.000001
+      if (side(a, b) && side(b, c) && side(c, a)) return true
+    }
+    return false
+  }
+  for (let r = 4.22; r < 6.24; r += 0.081) assert.ok(inside(local(door, 0, -r)))
+  for (let u = 0; u < 10.52; u += 0.083) assert.ok(inside(local(door, u, -6.26)))
+  assert.ok(!inside([0, -11]))
+  assert.ok(!inside([-18, -33]))
+})
+
+function inspect(g) {
+  assert.ok(g.pos.length > 0 && g.pos.every(Number.isFinite) && g.norm.every(Number.isFinite))
+  assert.ok(
+    g.color.every(Number.isFinite) && g.uv.every(Number.isFinite) && g.uv2.every(Number.isFinite),
+  )
+  assert.equal(g.idx.length % 3, 0)
+  assert.equal(g.norm.length, g.pos.length)
+  assert.equal(g.color.length, (g.pos.length * 4) / 3)
+  assert.equal(g.uv2.length, (g.pos.length * 2) / 3)
+  assert.ok(g.idx.every((i) => i < g.pos.length / 3))
+}
+
+test('the staffed counter, seated customer and tablet fit their measured clearances', () => {
+  const bar = fabricate('bar', 'alpine')
+  inspect(bar)
+  let readers = 0,
+    staff = 0,
+    menu = 0
+  for (let i = 0; i < bar.pos.length; i += 3) {
+    const [x, y, z] = bar.pos.subarray(i, i + 3),
+      surface = bar.uv2[(2 * i) / 3 + 1]
+    if (surface === 18) menu++
+    if (surface >= 30) {
+      readers++
+      assert.ok(y > 0.1579)
+      const r = Math.hypot(x + 6.183, z - 2.208)
+      assert.ok(r > 0.569 || y < 0.838 || y > 0.902, 'reader clips the tabletop')
+      assert.ok(r > 0.363 || y > 0.198, 'boot clips the pedestal')
+    } else if (surface >= 20) {
+      staff++
+      assert.ok(y > 0.1579 && x > -9.02, 'barista intersects the rail')
+      assert.ok(x < -8.13 || y > 1.22, 'barista intersects the pass')
+    }
+  }
+  assert.ok(menu === 4 && readers > 0 && staff > 0)
+})
+
+test('the crown, shade and basin respect the plot and climate', () => {
+  for (const weather of ['alpine', 'ice', 'badlands']) {
+    const g = fabricate('garden', weather)
+    inspect(g)
+    const kinds = new Set()
+    let high = -1
+    for (let i = 0; i < g.pos.length; i += 3) {
+      const x = g.pos[i],
+        y = g.pos[i + 1],
+        z = g.pos[i + 2]
+      kinds.add(g.uv2[(2 * i) / 3 + 1])
+      high = Math.max(high, y)
+      if (y < 0.171) {
+        assert.ok(11.43 - Math.abs(x) > 0 && 7.17 - Math.abs(z) > 0)
+        assert.ok(18.6 - Math.abs(x) - Math.abs(z) > (z > 0 ? 1.963 : 3.384))
+      }
+    }
+    assert.ok(g.idx.length / 3 < 192000)
+    assert.equal(kinds.has(8), weather === 'alpine')
+    assert.equal(kinds.has(9), weather === 'alpine')
+    assert.equal(kinds.has(12), weather === 'ice')
+    if (weather === 'alpine') assert.ok(high > 6 && kinds.has(5) && kinds.has(10))
+    if (weather === 'badlands') assert.ok(high > 4 && kinds.has(15) && kinds.has(10))
+    if (weather === 'ice') assert.ok(kinds.has(14) && !kinds.has(5) && !kinds.has(19))
+  }
+})
+
+test('the camera owns visibility and resources return to the scene on teardown', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    parent = new TransformNode('Land', scene)
+  const fronts = frontages()
+  fronts.platform.push(stage(0, 910, 430))
+  const live = createStreetscape(
+    scene,
+    parent,
+    { theme: 'alpine', port: true, seed: 7 },
+    [district()],
+    { fronts, outlets: [] },
+  )
+  const old = scene.meshes.length
+  const sun = new Vector3(0, 1, 0)
+  try {
+    live.update(0, [0, 80, 0], sun, [0, 0, 0])
+    assert.equal(scene.meshes.length, old)
+    live.update(7, [910, 115, 429], sun, [3, 0, 7])
+    const traveller = scene.meshes.find((m) => m.name.includes('Waiting traveller') && m.isEnabled())
+    assert.ok(traveller)
+    // Shader-applied seat offsets must stay in the culling volume.
+    const box = traveller.getBoundingInfo().boundingBox
+    assert.equal(traveller.alwaysSelectAsActiveMesh, false)
+    assert.ok(box.minimum.x < 906 && box.maximum.x > 906)
+    assert.ok(box.minimum.y < 113.171 && box.maximum.y > 114.6)
+    assert.ok(box.minimum.z < 430.94 && box.maximum.z > 430.94)
+    parent.position.copyFromFloats(1800, -777.9, -160)
+    traveller.computeWorldMatrix(true)
+    assert.ok(box.minimumWorld.x < 2706 && box.maximumWorld.x > 2706)
+    assert.ok(box.minimumWorld.z < 270.94 && box.maximumWorld.z > 270.94)
+    live.update(8, [0, 80, 0], sun, [0, 0, 0])
+    assert.ok(scene.meshes.every((m) => !m.name.startsWith('Street') || !m.isEnabled()))
+    live.dispose()
+    assert.equal(scene.meshes.length, old)
+  } finally {
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('the steam proxy survives wind displacement, movement and teardown', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine),
+    parent = new TransformNode('Land', scene)
+  const vents = [{ position: [5421, 821, 3901], radius: 5.32, kind: 'power', district: 1, seed: 41709 }]
+  const live = createStreetscape(scene, parent, { theme: 'ice', port: true, seed: 7 }, [], {
+    fronts: frontages(),
+    outlets: vents,
+  })
+  const before = scene.meshes.length,
+    textures = scene.textures.length
+  const sun = new Vector3(0.279, 0.951, 0.12)
+  try {
+    live.update(1, [0, 1300, 0], sun, [0, 0, 0])
+    assert.equal(scene.meshes.length, before)
+    live.update(2, [5439, 834, 3901], sun, [32, 0, -13])
+    const volume = scene.meshes.find((m) => m.name.includes('Forced draught'))
+    assert.equal(volume.thinInstanceCount, 1)
+    assert.equal(volume.alwaysSelectAsActiveMesh, false)
+    assert.equal(scene.textures.length, textures + 1)
+    const box = volume.getBoundingInfo().boundingBox
+    assert.ok(box.minimum.x < 5320 && box.maximum.x > 5522)
+    assert.ok(box.minimum.y < 821 && box.maximum.y >= 866)
+    live.update(8, [0, 1300, 0], sun, [-11, 0, 22])
+    assert.equal(volume.isEnabled(), false)
+    live.update(2, [5439, 834, 3901], sun, [32, 0, -13])
+    assert.equal(volume.isEnabled(), true)
+    assert.equal(scene.textures.length, textures + 1)
+    live.dispose()
+    assert.equal(scene.meshes.length, before)
+    assert.equal(scene.textures.length, textures)
+  } finally {
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('a late worker page cannot stamp the wrong lights on the next courtyard', () => {
+  const engine = new NullEngine(),
+    scene = new Scene(engine)
+  const cast = lightMap(scene)
+  const jobs = []
+  const worker = { postMessage: (m) => jobs.push(m) }
+  const sun = new Vector3(0.51, 0.819, 0.261)
+  const garden = { position: [300, 113, 700], s: 0, c: 1, use: 'garden' }
+  const porch = { position: [405, 104, 803], s: 1, c: 0, use: 'porch' }
+  const layer = { pos: new Float32Array([0, 1, 0, 1, 1, 0, 0, 1, 1]), idx: new Uint32Array([0, 1, 2]) }
+  const pixels = project([layer], 0, 0, false)
+  const before = scene.textures.length
+  assert.ok(pixels.some((v, i) => v !== 0 && i % 4 === 0))
+  const values = {}
+  const material = {
+    setTexture() {},
+    setVector3(k, v) {
+      values[k] = v.asArray()
+      return this
+    },
+  }
+  try {
+    cast.set(garden, [layer, layer], sun, worker)
+    cast.set(porch, [layer], sun, worker)
+    assert.equal(jobs.length, 1)
+    assert.ok(jobs[0].staffed)
+    cast.receive({ request: jobs[0], pixels })
+    cast.set(porch, [layer], sun, worker)
+    assert.equal(scene.textures.length, before)
+    assert.equal(jobs[1].venue, 'porch')
+    cast.receive({ request: jobs[1], pixels })
+    cast.set(porch, [layer], sun, worker)
+    cast.tune(material)
+    assert.equal(scene.textures.length, before + 1)
+    assert.deepEqual(values.centre, porch.position)
+    assert.deepEqual(values.axes, [0, 1, 1])
+    cast.set({ ...porch, position: [-3, 171, 866] }, [layer], sun, worker)
+    cast.tune(material)
+    assert.deepEqual(values.centre, [-3, 171, 866])
+    assert.equal(jobs.length, 2, 'identically oriented shelters share the projection')
+    cast.set(garden, [layer], sun, worker)
+    cast.tune(material)
+    assert.deepEqual(values.axes, [0, 0, 0])
+    assert.equal(jobs.length, 3)
+    cast.dispose()
+    assert.equal(scene.textures.length, before)
+  } finally {
+    scene.dispose()
+    engine.dispose()
+  }
+})

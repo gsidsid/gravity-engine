@@ -1,5 +1,5 @@
 import { routes } from '../districts/routes.ts'
-import type { District } from '../simulation/sites'
+import type { District, Road } from '../simulation/sites'
 
 /** The simulation owns all positions and the NE–SW diagonal of every cell.
  * Channels are elevation (metres), moisture, stone fraction, temperature (K). */
@@ -9,6 +9,8 @@ export type LandData = {
   /** Reserve the graded spaceport footprint. Wilderness has no paving. */
   port?: boolean
   districts?: readonly District[]
+  /** Laid by the simulation, on ground that is built for them. */
+  roads?: readonly Road[]
   axis: Float64Array
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
@@ -148,10 +150,8 @@ export function clearance(data: LandData, x: number, z: number) {
   if (!data.port) return Infinity
   const site = portSite(data.theme)
   let perimeter =
-    Math.max(
-      Math.abs(x - site.center[0]) - site.half[0],
-      Math.abs(z - site.center[1]) - site.half[1],
-    ) - 17
+    Math.max(Math.abs(x - site.center[0]) - site.half[0], Math.abs(z - site.center[1]) - site.half[1]) -
+    17
   const nearby = data.districts && parcels(data.districts, x, z)
   if (nearby)
     for (const d of nearby) {
@@ -159,7 +159,7 @@ export function clearance(data: LandData, x: number, z: number) {
       perimeter = Math.min(perimeter, distance - 17)
     }
   if (data.districts?.length && perimeter > -18) {
-    perimeter = Math.min(perimeter, routes(data, site).clearance(x, z))
+    perimeter = Math.min(perimeter, routes(data).clearance(x, z))
   }
   if (site !== rangeSite) return perimeter
   const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)

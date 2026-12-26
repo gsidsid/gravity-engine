@@ -1,4 +1,5 @@
-import { assignVehicle, timetable } from '../port/traffic'
+import { assignVehicle } from '../port/traffic'
+import { copperShift } from '../dispatch/duties'
 import { type Motion, type Yard, type Pose, slab, arc, marker, running } from '../port/fabrication'
 import { motor, fleet } from '../motorpool/index'
 import { outfit, type Station } from '../port/groundOps'
@@ -142,19 +143,11 @@ export function transit(y: Yard) {
     all: Motion[] = []
   const { racks, bays, waiting } = loadingDocks()
   for (const [k, [ring, speed, count, dir]] of circuits.entries()) {
-    const t = timetable(ring, speed)
-    for (let i = 0; i < count; i++) {
+    const shift = copperShift(ring, speed, count, dir, k)
+    for (const [i, { at, odometer }] of shift.entries()) {
       const n =
         (i * [5, 13, 10, 4][k] + 3 * k + Math.floor(i / fleetBook.length) * 4) % fleetBook.length
-      // A constant temporal gap follows the same braking profile as the
-      // leader. Stagger the opposing lanes for independent turnarounds.
-      const offset = ((i + 0.21 * Math.sin(i * 2.65) + 0.117 * k + 0.083) * t.period) / count
-      const at: Motion = (seconds) => {
-        const p = t.at(dir * seconds + offset)
-        if (dir < 0) p[3] = (p[3] ?? 0) + 2
-        return p
-      }
-      assignVehicle(at, fleetBook[n].role, t.wheels(dir, offset), undefined, 'copper')
+      assignVehicle(at, fleetBook[n].role, odometer, undefined, 'copper')
       groups[n].push(at)
       all.push(at)
     }

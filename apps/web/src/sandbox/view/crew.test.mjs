@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { setTimeout as pause } from 'node:timers/promises'
+import test from 'node:test'
+import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
+import { keepRoads } from '../simulation/roadPlan.ts'
+import { seating, unpack } from '../simulation/survey.ts'
+import { crew } from './crew.ts'
+
+initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
+const same = (a, b) =>
+  assert.deepEqual(
+    Buffer.from(a.buffer, a.byteOffset, a.byteLength),
+    Buffer.from(b.buffer, b.byteOffset, b.byteLength),
+  )
+
+/** Answers like the landscape worker, in an order of its own. */
+class Hand {
+  static all = []
+  asked = []
+  constructor() {
+    Hand.all.push(this)
+  }
+  postMessage(q) {
+    this.asked.push(q)
+    if (q.kind === 'roads') return
+    setTimeout(() => this.onmessage?.({ data: this.answer(q) }), Math.random() * 4)
+  }
+  answer(q) {
+    const key = JSON.stringify(q.world)
+    if (q.kind === 'terrain') {
+      const data = unpack(landscape_share(key, q.part, q.parts), q)
+      if (q.world.port && !q.part)
+        data.site = { version: 2, base: 180, central: [], districts: [], roads: [] }
+      return { kind: q.kind, part: q.part, data }
+    }
+    if (q.kind === 'seat')
+      return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.to) }
+    return { kind: q.kind, tile: q.tile, data: {} }
+  }
+  terminate() {
+    this.gone = true
+  }
+}
+
+for (const world of [
+  { theme: 'dune', seed: 77, port: false },
+  { theme: 'alpine', seed: 7, port: true },
+])
+  test(`${world.theme}: shared ground is the same bit for bit`, async () => {
+    globalThis.Worker = Hand
+    Hand.all = []
+    const plan = Float64Array.of(1)
+    keepRoads({ world: { ...world, port: true }, numbers: plan })
+    const got = []
+    const team = crew(
+      world,
+      (reply) => got.push(reply),
+      (message) => assert.fail(message),
+    )
+    const of = (kind) => got.filter((r) => r.kind === kind)
+    while (!of('seat').length || !of('terrain').length) await pause(5)
+    const key = JSON.stringify(world)
+    const whole = unpack(landscape(key, false, 0, 0)),
+      { data } = of('terrain')[0]
+    same(data.vertices, whole.vertices)
+    same(data.biomes, whole.biomes)
+    same(data.east, whole.east)
+    same(of('seat')[0].heights, ground_seat(key, 2, seating.half, 0, seating.rows))
+
+    // The first tiles are made early, yet each arrives once, when asked for.
+    assert.equal(of('tile').length, 0)
+    const tile = { level: 6, x: -1, z: 0 }
+    for (const q of [tile, { level: 6, x: 0, z: 0 }, { level: 0, x: 1, z: 1 }])
+      team.ask({ world, kind: 'tile', tile: q })
+    while (of('tile').length < 3) await pause(5)
+    await pause(20)
+    assert.equal(of('tile').length, 3)
+    team.ask({ world, kind: 'tile', tile })
+    while (of('tile').length < 4) await pause(5)
+
+    // Every worker of a port gets the road plan before any other work.
+    for (const { asked } of Hand.all) {
+      assert.equal(asked[0].plan, world.port ? plan : undefined)
+      assert.ok(asked.slice(1).every((q) => q.kind !== 'roads'))
+    }
+    assert.ok(Hand.all.filter((h) => !h.gone).length <= 3)
+    team.dispose()
+    assert.ok(Hand.all.every((h) => h.gone))
+  })
