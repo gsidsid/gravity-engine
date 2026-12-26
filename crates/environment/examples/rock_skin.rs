@@ -80,7 +80,7 @@ impl Scene {
         }
         if let Some(c) = &self.cliff {
             let f = c.solid(p, COARSE * 1.5);
-            return (f.distance, f.kind == 1);
+            return (f.field, f.kind == 1);
         }
         let ground = p[1] - 0.03 * noise(77, times(p, 1.3)) - 0.012 * noise(78, times(p, 5.));
         let mut d = 1e9f64;

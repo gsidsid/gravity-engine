@@ -12,15 +12,28 @@ jobs:
   draw:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: [mountain, cliff]
     steps:
       - uses: actions/checkout@v7
-      - run: |
-          for seed in 7; do for view in far mid foot near stones; do
-            tools/genesis/draw.sh rock $view 960 540 $seed && mv target/genesis/$view.png target/genesis/$view-$seed.png
-          done; done
+      - if: matrix.scene == 'mountain'
+        run: |
+          tools/genesis/crag.sh
+          for view in mount wall ledge near; do
+            timeout 600 target/genesis/crag/view target/genesis/$view.ppm 960 540 $view 7 &&
+              python3 tools/genesis/png.py target/genesis/$view.ppm target/genesis/$view.png || true
+          done
+      - if: matrix.scene == 'cliff'
+        run: |
+          for view in mid near foot; do
+            timeout 900 tools/genesis/draw.sh rock $view 960 540 7 && mv target/genesis/$view.png target/genesis/$view-7.png || true
+          done
+          rustc --edition 2024 -O crates/environment/examples/rock_honest.rs -o target/genesis/honest && target/genesis/honest 20000 trace
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: rock
+          name: rock-${{ matrix.scene }}
           path: target/genesis/*.png
           retention-days: 5

@@ -14,7 +14,7 @@ fn march(c: &Cliff, o: P, d: P, t0: f64, far: f64, px: f64, steps: usize) -> Opt
     let mut t = t0;
     for _ in 0..steps {
         let f = c.solid(add(o, d, t), (px * t).max(0.002));
-        if f.distance < (px * t * 0.6).max(0.0007) {
+        if f.field < (px * t * 0.6).max(0.0007) {
             return Some((t, f));
         }
         t += f.distance.max(px * t * 0.4) * 0.8;
@@ -140,9 +140,8 @@ fn main() {
             if let Some((t, f)) = march(&c, eye, d, 0.02, 6000., px, 1200) {
                 let p = add(eye, d, t);
                 let e = (px * t).max(0.0015);
-                let g = |v: P, e: f64| {
-                    c.solid(add(p, v, e), e).distance - c.solid(add(p, v, -e), e).distance
-                };
+                let g =
+                    |v: P, e: f64| c.solid(add(p, v, e), e).field - c.solid(add(p, v, -e), e).field;
                 let n = unit([g([1., 0., 0.], e), g([0., 1., 0.], e), g([0., 0., 1.], e)]);
                 let broad = (e * 12.).max(0.12);
                 let nb = unit([
@@ -226,7 +225,7 @@ fn main() {
                 let mut open = 0.;
                 for (i, r) in [0.12, 0.5, 2., 8.].iter().enumerate() {
                     let r = r * (1f64).max(e * 6.);
-                    open += (c.solid(add(p, nb, r), e.max(r * 0.05)).distance
+                    open += (c.solid(add(p, nb, r), e.max(r * 0.05)).field
                         / (r * if f.kind == 0 { 1. } else { 0.55 }))
                     .clamp(0., 1.)
                         * [0.2, 0.25, 0.3, 0.25][i];
