@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { globe } from './body.ts'
-import { sunAt, sunOver } from './sun.ts'
+import { summerOver, sunAt, sunOver } from './sun.ts'
 
 const height = (latitude, time_s) => (Math.asin(sunAt((latitude * Math.PI) / 180, time_s)[1]) * 180) / Math.PI
 const winter = globe.year_s / 2
@@ -24,4 +24,12 @@ test('the sun of the globe follows latitude and season', () => {
 test('an older world keeps its own sun', () => {
   const sun = sunOver({ theme: 'dune', seed: 1, port: false })
   assert.ok(sun[1] > 0.25 && Math.abs(Math.hypot(...sun) - 1) < 1e-12)
+})
+
+test('both halves of the globe have their summer in turn', () => {
+  const at = (lat, day) => summerOver({ theme: 'meadow', seed: 1, port: false, globe: true, place: [lat * 1e6, 0], day })
+  assert.ok(at(50, 0) > 0.999 && at(-50, 0) < -0.999)
+  assert.ok(at(50, 548) < -0.999 && at(-50, 548) > 0.999)
+  assert.ok(Math.abs(at(0, 0)) < 1e-9 && Math.abs(at(50, 274)) < 0.01)
+  assert.equal(summerOver({ theme: 'meadow', seed: 1, port: false }), 1)
 })
