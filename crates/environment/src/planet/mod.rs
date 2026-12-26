@@ -12,7 +12,7 @@ pub mod fire;
 pub mod globe;
 mod kinds;
 mod known;
-mod landform;
+pub(crate) mod landform;
 mod layers;
 pub mod mesh;
 mod patch;
