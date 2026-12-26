@@ -58,7 +58,7 @@ impl Cover {
     }
 
     /// How well plants grow at a temperature.
-    fn growing(k: f64) -> f64 {
+    pub(super) fn growing(k: f64) -> f64 {
         fade((k - 260.) / 17.) * (1. - fade((k - 314.) / 24.))
     }
 
@@ -86,10 +86,15 @@ impl Cover {
         let growing = Self::growing(k);
         let desert = soil * (1. - fade((rain - 0.08) / 0.25)) * fade((k - 264.) / 28.);
         let usable = (soil - desert).max(0.);
-        let riparian = usable * bank * fade((rain - 0.26) / 0.44) * growing;
+        // Wet ground is a strip along the bed, not the whole valley.
+        let strip = fade((bank - 0.55) / 0.4);
+        let riparian = usable * strip * fade((rain - 0.26) / 0.44) * growing;
         let lowland = usable - riparian;
         let fertile = lowland * fade((rain - 0.29) / 0.28) * growing;
-        let forest = fertile * fade((k - 267.) / 16.) * fade((stand + 0.72 * rain - 0.53) / 0.41);
+        // Trees need clearly more water than grass, and more of it where it is
+        // warm. In between grass holds the land and woods keep to the best soil.
+        let need = 1.42 + ((k - 288.) / 60.).clamp(-0.3, 0.3);
+        let forest = fertile * fade((k - 267.) / 16.) * fade((stand + 1.6 * rain - need) / 0.36);
         let meadow = fertile - forest;
         let dry = lowland - fertile;
         let scrub = dry
@@ -107,5 +112,50 @@ impl Cover {
             snow,
             stone,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Covers of level soil, over better and worse places for a tree.
+    fn level(k: f64, rain: f64) -> Cover {
+        let mut sum = [0.; 8];
+        for i in 0..=20 {
+            let stand = 0.2 + 0.03 * f64::from(i);
+            let layers = Cover::resolve(k, rain, 0., 0., stand, false).layers();
+            assert!((layers.iter().sum::<f64>() - 1.).abs() < 1e-9);
+            for (all, one) in sum.iter_mut().zip(layers) {
+                *all += one / 21.;
+            }
+        }
+        let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] = sum;
+        Cover {
+            meadow,
+            forest,
+            riparian,
+            steppe,
+            scrub,
+            desert,
+            snow,
+            stone,
+        }
+    }
+
+    #[test]
+    fn grass_holds_land_that_is_too_dry_for_woods() {
+        let plain = level(290., 0.52);
+        assert!(plain.forest < 0.12 && plain.meadow > 0.6, "{plain:?}");
+        let wet = level(290., 0.85);
+        assert!(wet.forest > 0.6, "{wet:?}");
+        // The same rain carries more wood where less of it dries up.
+        assert!(level(280., 0.6).forest > 2. * level(298., 0.6).forest);
+    }
+
+    #[test]
+    fn wet_ground_keeps_to_the_bed() {
+        let at = |bank| Cover::resolve(288., 0.7, 0., bank, 0.4, false).riparian;
+        assert!(at(1.) > 0.8 && at(0.5) == 0.);
     }
 }

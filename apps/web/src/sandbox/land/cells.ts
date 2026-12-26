@@ -16,23 +16,24 @@ struct Cell{
 Cell cellAt(vec2 q,uint key,float loose){
   vec2 i=floor(q),f=q-i;
   ivec2 c=ivec2(i);
-  vec2 at[9];
-  float best=9.;int won=4;
+  float best=9.;ivec2 won=ivec2(0);
+  vec2 mine=vec2(0.);
   Cell s;
   for(int k=0;k<9;k++){
     ivec2 o=ivec2(k%3-1,k/3-1);
     uint h=keyOf(c+o,key);
-    at[k]=vec2(o)+.5+loose*(pairOf(h)-.5)-f;
-    float d=dot(at[k],at[k]);
-    if(d<best){best=d;won=k;s.key=h;}
+    vec2 at=vec2(o)+.5+loose*(pairOf(h)-.5)-f;
+    float d=dot(at,at);
+    if(d<best){best=d;won=o;mine=at;s.key=h;}
   }
-  vec2 mine=at[won];
+  // Counted again and not kept: a list is slow memory on a graphics card.
   s.middle=-mine;s.edge=9.;s.out_=vec2(1.,0.);
   for(int k=0;k<9;k++){
-    if(k==won)continue;
-    vec2 way=at[k]-mine;
-    float far=length(way);way/=far;
-    float d=dot(.5*(mine+at[k]),way);
+    ivec2 o=ivec2(k%3-1,k/3-1);
+    if(o==won)continue;
+    vec2 at=vec2(o)+.5+loose*(pairOf(keyOf(c+o,key))-.5)-f;
+    vec2 way=normalize(at-mine);
+    float d=dot(.5*(mine+at),way);
     if(d<s.edge){s.edge=d;s.out_=way;}
   }
   // The ring beyond can hold a neighbour too. It is never nearer than this.

@@ -47,6 +47,17 @@ The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bla
 
 `settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome.
 
+How much grows is a separate question, answered in `land/field.ts`. `wooded()` is the share of the land under trees, and `woodland()` turns it into groves with edges and open ground between them, so a share of a tenth is a tenth of the land under real wood and not thin wood everywhere. Grassland keeps a few trees in loose groups. `sown()` keeps a desert bare except for beds where its rain gathers (`wash()`).
+
+The kinds that this gives, from the climate alone (warmth at landing, moisture from 0 to 1):
+
+| Warmth | Dry (0.15) | Middling (0.4) | Wet (0.7) |
+|---|---|---|---|
+| 264 K | lichen, cushions | lichen, cushions, moss | moss, cottongrass, dwarf willow |
+| 278 K | wormwood, lichen | larch, spruce, birch over heath | spruce, birch, bog myrtle |
+| 290 K | wormwood, poppies, a few pines | aspen, oak, pine, maple, wild rose, flowers | willow, maple, ferns, horsetail |
+| 302 K | needlegrass, saltbush, cacti, thorn trees | thorn trees, fan palms, bottle trees | kapok, palms, bamboo, ginger, taro |
+
 Shrubs stand in loose groups. Along a wood they and young trees thin out into the open. Where water is short (`thirst`), what grows keeps to hollows (`hollow`). Cold, dry and bare ground between the grass gets low plants from the same table: mats of moss, cushions and lichen (`mat` in the genome: stems that root as they creep), or tussocks. Nothing grows where the ground stays under ice (`alive`), and a site without any life builds no plants at all.
 
 ## Distant trees

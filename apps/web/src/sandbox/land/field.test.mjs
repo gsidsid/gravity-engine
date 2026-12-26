@@ -1,7 +1,19 @@
 import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { alive, barren, beach, clearance, castShadows, grid, hollow, triangle, portHalfExtents, portSite } from './field.ts'
+import {
+  alive,
+  barren,
+  beach,
+  clearance,
+  castShadows,
+  grid,
+  hollow,
+  sown,
+  triangle,
+  portHalfExtents,
+  portSite,
+} from './field.ts'
 import { refine } from './detail.ts'
 import { nursery, contacts, maskSize } from './groundcover.ts'
 import { coverExtent, scatter } from './scatter.ts'
@@ -207,10 +219,17 @@ test('tuft detail preserves every rooted blade and attaches seed heads to the sa
 
 test('steep ground holds no trees', () => {
   const count = (slope, only = () => true) => {
-    const data = terrain(Array.from({ length: 26 }, (_, i) => (i - 13) * 18), (x) => 700 + x * slope)
+    const data = terrain(
+      Array.from({ length: 26 }, (_, i) => (i - 13) * 18),
+      (x) => 700 + x * slope,
+    )
     const climate = grid(data).climate
     for (let k = 3; k < climate.length; k += 4) climate[k] = 1
-    return scatter(data, climate).patches.reduce((n, p) => n + p.trees.filter((x, i, all) => i % 8 === 0 && Math.abs(x) < 200 && only(all[i + 7])).length, 0)
+    return scatter(data, climate).patches.reduce(
+      (n, p) =>
+        n + p.trees.filter((x, i, all) => i % 8 === 0 && Math.abs(x) < 200 && only(all[i + 7])).length,
+      0,
+    )
   }
   const level = count(0.1)
   assert.ok(level > 100)
@@ -218,7 +237,10 @@ test('steep ground holds no trees', () => {
   const some = count(0.68)
   assert.ok(some > 0 && some < 0.95 * level)
   // At 45 degrees low wood still holds on to ledges, and trees do not.
-  assert.equal(count(1, (species) => species < 4 || natives[species].tree), 0)
+  assert.equal(
+    count(1, (species) => species < 4 || natives[species].tree),
+    0,
+  )
   assert.ok(count(1) < 0.4 * level)
   assert.equal(count(1.4), 0)
 })
@@ -325,7 +347,8 @@ test('a survey around another place finds the same plants', () => {
     const vertices = new Float32Array(4 * n * n)
     const climate = new Float32Array(4 * n * n).fill(0.9)
     for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) vertices.set([land(axis[i], south[j]), 0.6, 0.05, 284], 4 * (j * n + i))
+      for (let i = 0; i < n; i++)
+        vertices.set([land(axis[i], south[j]), 0.6, 0.05, 284], 4 * (j * n + i))
     const found = new Map()
     for (const p of scatter({ axis, south, vertices, seed: 7, theme: 'alpine', at }, climate).patches)
       for (let k = 0; k < p.trees.length; k += 8) {
@@ -351,8 +374,22 @@ const line = Array.from({ length: 26 }, (_, i) => (i - 13) * 18)
 test('hollows hold more water than crests, and steep crests are bare', () => {
   const waves = terrain(line, (x) => 120 + 6 * Math.cos(x / 23))
   assert.ok(hollow(waves, 72, 0) > 0.5 && hollow(waves, 0, 0) < 0.1)
-  assert.equal(barren(terrain(line, (x) => x * 0.2), 5, 5), 0)
-  assert.equal(barren(terrain(line, (x) => x * 1.2), 5, 5), 1)
+  assert.equal(
+    barren(
+      terrain(line, (x) => x * 0.2),
+      5,
+      5,
+    ),
+    0,
+  )
+  assert.equal(
+    barren(
+      terrain(line, (x) => x * 1.2),
+      5,
+      5,
+    ),
+    1,
+  )
 })
 test('nothing grows under lasting ice, and shrubs stand in groups', () => {
   const data = terrain(line)
@@ -365,7 +402,9 @@ test('nothing grows under lasting ice, and shrubs stand in groups', () => {
   )
   assert.ok(at.length > 60)
   // Of points thrown at random, the nearest is half of 1/sqrt(density) away.
-  const near = at.map(([x, z], i) => Math.min(...at.map(([a, b], j) => (i === j ? Infinity : Math.hypot(a - x, b - z)))))
+  const near = at.map(([x, z], i) =>
+    Math.min(...at.map(([a, b], j) => (i === j ? Infinity : Math.hypot(a - x, b - z)))),
+  )
   const mean = near.reduce((a, b) => a + b) / near.length
   assert.ok(mean < 0.75 * 0.5 * Math.sqrt(450 ** 2 / at.length), `${mean} m for ${at.length}`)
   for (let k = 0; k < data.biomes.length; k += 8) data.biomes.set([0, 0, 0, 0, 0, 0, 1, 0], k)
@@ -373,6 +412,14 @@ test('nothing grows under lasting ice, and shrubs stand in groups', () => {
   assert.equal(scatter(data, climate).patches.length, 0)
 })
 
+test('a desert is bare but for the beds where its rain gathers', () => {
+  const bed = terrain(line, (x) => 120 + 9 * Math.min(1, Math.abs(x) / 70))
+  assert.equal(sown(bed, 0, 0, 0, 0.5), 1)
+  assert.ok(sown(bed, 180, 0, 1, 0.15) < 0.02)
+  assert.ok(sown(bed, 0, 0, 1, 0.15) > 0.1)
+  assert.ok(sown(bed, 0, 0, 1, 0.04) < 0.02, 'where it never rains no bed helps')
+  assert.equal(sown(bed, 0, 0, 1, 0.15, 1), 0, 'nothing roots in a clay pan')
+})
 test('nothing takes root on the sand of a beach, and dunes and marshes are none', () => {
   const land = { theme: 'alpine', sea: 12 }
   assert.equal(beach(land, 12.5, 1), 1)
