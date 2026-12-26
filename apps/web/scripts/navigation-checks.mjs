@@ -133,26 +133,42 @@ test('the continuous dolly crosses the cockpit in both directions, and keeps the
   const settle = () => {
     for (let i = 0; i < 180; i++) rig.step(1 / 60)
   }
-  for (const [pixels, stop] of [
-    [-100, 'cockpit'],
-    [-100, 'maneuver'],
-    [100, 'cockpit'],
-    [100, 'ship'],
-  ]) {
-    rig.scroll(pixels)
+  // One tick used to cross the cabin unasked. Even a single large page
+  // event now changes only optical range. A new gesture starts unarmed.
+  rig.scroll(-100)
+  settle()
+  assert.equal(rig.band,'ship')
+  assert.ok(rig.level>1.8&&rig.level<2)
+  rig.scroll(wheelPixels(-4, 2, 900))
+  settle()
+  assert.equal(rig.band,'ship')
+  for(const [direction,stop] of [[-1,'cockpit'],[-1,'maneuver'],[1,'cockpit'],[1,'ship']]){
+    for(let i=0;i<24;i++)rig.scroll(direction*120)
     settle()
-    assert.equal(rig.level, stops[stop])
-    assert.equal(rig.band, stop)
+    assert.equal(rig.band,stop)
+    assert.equal(rig.level,stops[stop])
   }
   rig.scroll(wheelPixels(10, 1, 900))
   settle()
-  near(rig.level, stops.ship + 200 / 490)
-  rig.go(stops.orbit)
+  assert.ok(rig.level>2&&rig.level<2.1)
+  for(let i=0;i<21;i++)rig.scroll(120)
   settle()
-  assert.equal(rig.band, 'orbit')
-  rig.scroll(wheelPixels(-4, 2, 900))
+  assert.equal(rig.band,'ship')
+  near(rig.level,3)
+  for(let i=0;i<6;i++)rig.scroll(120)
+  settle()
+  assert.equal(rig.band,'orbit')
+  for(let i=0;i<10;i++)rig.scroll(-110)
+  settle()
+  assert.equal(rig.band,'orbit')
+  near(rig.level,3.74)
+  rig.scroll(34)
+  settle()
+  assert.ok(rig.level>3.74)
+  // Direct activation still crosses every optical frame continuously.
+  rig.go(stops.maneuver)
   const seen = new Set()
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 240; i++) {
     const last = rig.level
     const { level, band } = rig.step(1 / 60)
     assert.ok(last >= level && last - level <= 3.45 / 60 + 1e-8)

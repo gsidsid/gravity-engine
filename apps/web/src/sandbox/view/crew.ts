@@ -3,7 +3,7 @@ import {seating,type Region,type SurveyRequest,type SurveyResult} from '../simul
 import type {WorldKey} from '../simulation/worlds.ts'
 
 /** Lower goes first. Tiles are on screen, the ground under plants can wait. */
-const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4,roads:0}
+const urgency={detail:0,terrain:1,region:4,tile:2,atlas:3,seat:4,roads:0}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]

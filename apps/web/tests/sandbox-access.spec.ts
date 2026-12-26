@@ -202,26 +202,24 @@ test('a planned burn shows in words what its sounds say', async ({ page }) => {
   await noticed(page).toEqual(['Burn window', 'Maneuver complete'])
 })
 
-test('a burn that comes too soon says so', async ({ page }) => {
+test('a burn that comes too soon warns before automatic execution', async ({ page }) => {
   await open(page, 'raise')
-  await notices(page)
   await page.keyboard.press('m')
   await expect(page.locator('main')).toHaveAttribute('data-navigation', '4.0000')
   await button(page, 'Normal positive').press('Enter')
-  // Pull the burn back along the orbit until it is a second away, too soon to turn for.
-  const [x, y] = await center(page, '#node .origin')
-  const [bx, by] = await center(page, '[data-arm="-1"] button')
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  const delay = () =>
-    page.locator('main').evaluate((el) => Number(el.dataset.epoch) - Number(el.dataset.clock))
-  for (let f = 0.2; f < 1.2 && (await delay()) > 1.5; f += 0.004)
-    await page.mouse.move(x + f * (bx - x), y + f * (by - y))
-  await page.mouse.up()
-  expect(await delay()).toBeLessThan(1.5)
-  await expect(button(page, 'Execute burn')).toBeEnabled({ timeout: 20000 })
-  await button(page, 'Execute burn').click()
-  await noticed(page).toContain('Window missed')
+  const delay = page.getByLabel('Ignition delay in seconds')
+  const fuel = await page.locator('main').getAttribute('data-fuel')
+  await delay.fill('1')
+  await delay.press('Enter')
+  await expect(page.getByRole('region', { name: 'Orbital burn' }).getByRole('status'))
+    .toHaveText(/Allow [2-3]\.\d+ s to turn/)
+  await expect(button(page, 'Execute burn')).toBeDisabled()
+  await expect(button(page, 'Load on navball')).toBeEnabled()
+  await expect(page.locator('main')).toHaveAttribute('data-program', 'none')
+  await expect(page.locator('main')).toHaveAttribute('data-fuel', fuel!)
+  await delay.fill('8')
+  await delay.press('Enter')
+  await expect(button(page, 'Execute burn')).toBeEnabled()
 })
 
 type Saved = {

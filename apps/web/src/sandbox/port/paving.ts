@@ -19,14 +19,14 @@ const ivory = '#d6d2c4',
   ochre = '#dda856',
   coal = '#1d2224',
   stop = '#a44631'
-const aggregate = ['#706e66', '#777871', '#787871', '#686866', '#606263', '#656562']
+
 type Rect = [number, number, number, number]
 type District = { world: Rect; atlas: Rect; zone: 'pad' | 'apron' | 'runway' | 'overrun' }
 
 /** Disjoint physical rectangles and their print coordinates. Side streets
  * join both districts beyond each threshold. The overrun borrows a patch
  * of bare aggregate from the unmarked shoulder, then receives its stripes
- * and expansion joints in the material. */
+ * and path scuffs in the material. */
 export function landingSurface() {
   const { north, south, core } = pavementBounds
   const list: District[] = [{ world: [-74, -74, 148, 148], atlas: [0, 0, 1216, 1216], zone: 'pad' }]
@@ -112,23 +112,12 @@ function* paint() {
     ctx.fillStyle = f
     ctx.fillRect(x - r, z - r, 2 * r, 2 * r)
   }
-  function slabs(x: number, z: number, w: number, h: number) {
-    box(x, z, w, h, '#737371')
-    for (let i = x; i < x + w; i += 11.2)
-      for (let j = z; j < z + h; j += 8.6) {
-        box(i, j, 11.2, 8.6, '#2c2e2e')
-        box(i + 0.046, j + 0.058, 11.073, 8.519, aggregate[Math.floor(rng() * aggregate.length)])
-        if (rng() < 0.37) box(i + 0.19, j + 0.039, 10.892, 0.064, '#b1b0a6aa')
-        if (rng() < 0.124)
-          line(
-            0.149,
-            '#2a2a266e',
-            [i, j + 2.958],
-            [i + 4, j + 3.31],
-            [i + 6, j + 3.04],
-            [i + 7.44, j + 4.63],
-          )
-      }
+  function pavement(x: number, z: number, w: number, h: number) {
+    box(x, z, w, h, '#6d6e6a')
+    for (let k=0;k<w*h/125;k++) {
+      const u=x+w*rng(),v=z+h*rng()
+      stain(u,v,3+11*rng(),rng()>.41?'#3d403d16':'#cdbda417')
+    }
   }
   function* scuff(x: number, z: number, w: number, h: number, n: number) {
     for (let i = 0; i < n; i++) {
@@ -335,7 +324,7 @@ function* paint() {
   function* apron(s: number) {
     ctx.save()
     if (s < 0) ctx.scale(-1, 1)
-    slabs(74, -243, 171, 486)
+    pavement(74, -243, 171, 486)
     yield
     for (let i = 0; i < 9; i++) {
       const z = -226 + i * 56
@@ -433,17 +422,14 @@ function concrete(scene: Scene) {
     pixels = new Uint8Array(n * n * 4),
     rng = random(623)
   for (let i = 0; i < n * n; i++) {
-    const x = (i % n) % 128,
-      z = Math.floor(i / n) % 128
-    const edge = x < 2 || z < 2,
-      stone = rng() - 0.5
-    pixels[4 * i] = 128 + stone * 58 - (edge ? 26 : 0) + 3 * Math.sin(i * 0.0031)
-    pixels[4 * i + 1] = 128 + stone * 32 + (z === 0 ? 29 : z === 2 ? -29 : 0)
+    const stone = rng() - .5
+    pixels[4 * i] = 128 + stone * 58 + 3 * Math.sin(i * 0.0031)
+    pixels[4 * i + 1] = 128 + stone * 32
     pixels[4 * i + 2] = 128
-    pixels[4 * i + 3] = 128 + (rng() - 0.5) * 34 + (x === 0 ? 29 : x === 2 ? -29 : 0)
+    pixels[4 * i + 3] = 128 + (rng() - .5) * 34
   }
   const texture = RawTexture.CreateRGBATexture(pixels, n, n, scene, true, false)
-  texture.name = 'Apron • aggregate and contraction joints'
+  texture.name = 'Apron • worn aggregate and drainage'
   texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
   texture.coordinatesIndex = 1
   texture.anisotropicFilteringLevel = 8

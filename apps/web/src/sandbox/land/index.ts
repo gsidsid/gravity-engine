@@ -14,6 +14,7 @@ import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import type { Cut } from '../berths/foundations'
 import type { TileData, TileKey } from './tile'
 import { stands } from './stands'
 import type { Built } from '../view/slices'
@@ -38,8 +39,9 @@ const colors = {
 }
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
- * Without it, the survey mesh itself is drawn. */
-export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) => void) {
+ * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
+ * where a port has built below the ground. */
+export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) => void, dug?: Cut[]) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
   const surface = new Mesh('Geological surface', scene)
@@ -248,6 +250,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         return uv
       },
       ask,
+      dug,
     )
   function setDetail(input?: LandDetail) {
     if (!input) {

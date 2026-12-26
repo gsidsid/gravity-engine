@@ -1,7 +1,8 @@
-import type { LandData } from '../land/field.ts'
-import { elevation, portSite } from '../land/field.ts'
+import { receiving } from './courtyard.ts'
+import { elevation, portSite, random, type LandData } from '../land/field.ts'
 import { entrances, loadingOffset, type Entrance } from './entrances.ts'
 import { routes } from './routes.ts'
+import { aprons } from '../berths/reserve.ts'
 import type { Pose } from '../port/fabrication'
 
 type Point = [x: number, z: number]
@@ -30,8 +31,9 @@ function spines(data: LandData) {
   const onward = new Map(net.sections.map((p) => [p.a.join(), p.b]))
   const gates = new Map(entrances(data.theme).map((p) => [[p[0], p[1]].join(), p]))
   const result = new Map<Entrance, { points: Point[]; length: number }>()
-  for (const lot of data.districts ?? []) {
-    let next: Point | undefined = [lot.x, lot.z]
+  const stands = aprons(data.theme, data.districts)
+  for (const lot of [...(data.districts ?? []), ...stands]) {
+    let next: Point | undefined = 'gate' in lot ? [lot.x, lot.z] : receiving(lot)
     const seen = new Set<Point>()
     const points: Point[] = []
     let length = 0
@@ -42,7 +44,13 @@ function spines(data: LandData) {
       next = onward.get(next.join())
     }
     const gate = gates.get(points[points.length - 1].join())
-    if (!gate || length < 100 || length > 12000 || (result.get(gate)?.length ?? Infinity) < length)
+    if (
+      !gate ||
+      ('gate' in lot && lot.gate !== gate) ||
+      length < 100 ||
+      length > 12000 ||
+      (result.get(gate)?.length ?? Infinity) < length
+    )
       continue
     result.set(gate, { points: points.reverse(), length })
   }
@@ -109,7 +117,7 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
       q = v + (hand * 5.7 * (b[0] - a[0])) / len
     const prev = path.at(-1)
     if (prev && gap(prev, [p, q]) < 0.44) break
-    if (table.clearance(p, q) > -5.844) break
+    if (table.roadClearance(p, q) > -5.844) break
     if (placements.some(([x, z, rx, rz]) => Math.abs(p - x) < rx + 11.5 && Math.abs(q - z) < rz + 11.5))
       break
     if (path.length > 2) {
@@ -125,7 +133,9 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
   const stations: Knot[] = []
   let distance = 0,
     angle = 0
-  const limit = frost ? 12.69 : dry ? 15.91 : 14.86
+  // The loaded line hauler is rated below a courier, particularly on
+  // the downhill side. Use this speed profile for crossing checks too.
+  const limit = (frost ? 12.69 : dry ? 15.91 : 14.86) * (hand > 0 ? 0.82 : 1)
   for (const [i, [x, z]] of path.entries()) {
     const a = path[Math.max(0, i - 1)],
       b = path[Math.min(i + 1, path.length - 1)]
@@ -163,11 +173,17 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
   const finish = stations.at(-1)!
   if (
     !nearLots.some(
-      (d) => Math.abs(finish.x - d.x) <= d.halfX + 18 && Math.abs(finish.z - d.z) <= d.halfZ + 18,
+      (d) =>
+        !d.outpost &&
+        Math.abs(finish.x - d.x) <= d.halfX + 18 &&
+        Math.abs(finish.z - d.z) <= d.halfZ + 18,
+    ) &&
+    !aprons(data.theme, data.districts).some(
+      (stop) => stop.gate === gate && Math.hypot(finish.x - stop.x, finish.z - stop.z) <= 20,
     )
   )
     return
-  const acceleration = 1.714
+  const acceleration = hand > 0 ? 1.32 : 1.79
   const cap = (a: Knot, b: Knot) => Math.sqrt(a.v * a.v + 2 * acceleration * Math.abs(b.s - a.s))
   stations.at(-1)!.v = 0
   for (let i = stations.length - 2; i >= 0; i--)
@@ -258,26 +274,27 @@ function intersection(lane: Lane, ring: Crossing) {
 }
 export function dispatch(lane: Lane, serial: number, ring?: Crossing) {
   const { duration, sample } = lane
-  const window = 2 * duration + (ring ? 29 : 17) + (serial % 4) * 2.17
+  // Anchor the duty to the physical transfer gate. Changing the number
+  // of nearby districts does not resynchronise the entire road network.
+  const [x, z] = lane.gate
+  const loading = random(Math.round(761 * x + 179 * z) + lane.hand * 8653)
+  const service = lane.hand > 0 ? 12.4 : 7.1
+  const reserve = ring ? 12 : 0
+  const terminal = service + loading() * 6 + 2 * reserve
+  const offload = service + loading() * 8 + 2 * reserve
+  const window = 2 * duration + terminal + offload
   const cycles = ring ? Math.max(1, Math.floor(ring.period / window)) : 1
   const period = ring ? Math.max(1, Math.ceil(window / ring.period)) * ring.period : window
   const slots: Window[] = []
-  // The first train opens a run at the primary dock. Other assignments
-  // can be mid-delivery or inside a remote service stop at the same time.
-  const underway = serial > 1 && serial % 4 !== 1
-  const shift = underway
-    ? (period / cycles) * (0.143 + positive(serial * 0.371, 0.706))
-    : lane.hand > 0
-      ? 5.11 + (serial % 3)
-      : period / cycles - 3.7
+  const shift = (((loading() + serial * 0.133) % 1) * period) / cycles
   // Only the Copper induction loop crosses public lanes. Select gaps
   // from the real timetable and repeat on an exact integer lap.
   const probes = ring ? intersection(lane, ring) : []
   function departure(time: number, dir: number) {
     if (!ring || !probes.length) return time
-    // A receiver can hold the truck up to five seconds either side of
-    // nominal. Skip the slot on congested or unserviceable projections.
-    for (let j = 0; j <= 60; j++) {
+    // Departure flex is reserved at BOTH ends. Even a fully delayed
+    // dispatch and an early return leave time for the actual handoff.
+    for (let j = 0; j <= (2 * reserve) / 0.16; j++) {
       const delta = (j % 2 === 0 ? -1 : 1) * 0.16 * Math.ceil(j / 2)
       const clear = probes.every((p) => ring.clear(time + delta + dir * p.t, p.x, p.z, 20.1))
       if (clear) return time + delta
@@ -285,7 +302,8 @@ export function dispatch(lane: Lane, serial: number, ring?: Crossing) {
   }
   for (let i = 0; i < cycles; i++) {
     const start = departure(shift + (i * period) / cycles, 1)
-    const end = departure(shift + ((i + 1) * period) / cycles - (ring ? 14 : 8.24), -1)
+    const recovery = (period / cycles - window) * (0.28 + loading() * 0.51)
+    const end = departure(shift + ((i + 1) * period) / cycles - terminal - recovery, -1)
     if (start !== undefined && end !== undefined) slots.push({ start, end })
   }
   if (!slots.length) return

@@ -79,8 +79,16 @@ await runBrowser(
     }
     const wheel = async (delta, level) => {
       await page.mouse.move(500, 350)
-      await page.mouse.wheel(0, delta)
-      await wait('navigation', level.toFixed(4))
+      // Each band now has independent zoom travel plus a detent, and
+      // momentum from one crossing must not activate another one.
+      const arrive = async stop => {
+        const from = await number('navigation')
+        const clicks = from===2 ? (stop===1?11:20) : 6
+        for(let i=0;i<clicks;i++)await page.mouse.wheel(0,Math.sign(delta)*120)
+        await wait('navigation',stop.toFixed(4))
+      }
+      if(level===2&&await number('navigation')===0)await arrive(1)
+      await arrive(level)
     }
     const instrument = async (label) => {
       await click('Instruments')

@@ -27,6 +27,7 @@ const hooks = registerHooks({
   },
 })
 const { motor, roles, fleet } = await import('../src/sandbox/motorpool/index.ts')
+const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 const { frames, steerLock } = await import('../src/sandbox/motorpool/chassis.ts')
 const { phases, writeDrive, unpackBrake } = await import('../src/sandbox/motorpool/traction.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
@@ -170,7 +171,18 @@ test('the Range 04 convoy shares role-specific masters and scrubs to the origina
       assert.deepEqual(poses[i], track(0))
       const snapshot = track(5)
       const later = track(6)
-      assert.ok(Math.hypot(later[0] - snapshot[0], later[2] - snapshot[2]) > 0.1)
+      if (Math.hypot(later[0] - snapshot[0], later[2] - snapshot[2]) <= 0.1) {
+        const { period, calls } = dutyOf(track)
+        assert.ok(
+          calls.some(
+            ({ centre, dwell, pose }) =>
+              Math.abs(relativeTime(5.5, centre, period)) <= dwell / 2 &&
+              Math.hypot(pose[0] - snapshot[0], pose[2] - snapshot[2]) <= 0.1,
+          ),
+        )
+      }
+      const released = track(10)
+      assert.ok(Math.hypot(released[0] - snapshot[0], released[2] - snapshot[2]) > 5)
       assert.deepEqual(track(5), snapshot)
     }
     assert.ok(g.g.idx.length / 3 <= 5000)

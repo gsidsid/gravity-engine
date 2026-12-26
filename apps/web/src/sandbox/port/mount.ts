@@ -1,3 +1,5 @@
+import { practicals } from './practicals'
+import { arrivals } from '../berths/index'
 import { regionalTraffic } from './feeder'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -33,12 +35,14 @@ export function* mountPort(
   yield
   const { works, yard, routes, outlets } = yield* plan()
   yield
+  const receiving = arrivals(scene,yard)
   const deliveries = yield* regionalTraffic(scene, yard, routes)
   const feet = contact(scene, root, [...routes, ...deliveries])
   yield* yard.raise(root, hardware)
   const lights = lighting(scene, root, works, [], yard.movingLights, outlets)
   yield
   const irradiance = yield* bakingSite(scene, works.lamps, site)
+  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
   flux.texture = irradiance
   yield
   if (works.g.pos.length) yield* works.build(hardware.material, root, label + ' • utility equipment')
@@ -47,6 +51,7 @@ export function* mountPort(
   let last = 0
   return {
     root,
+    receiving,
     routes,
     update(...args: Parameters<typeof lights.update>) {
       const [t] = args
@@ -55,7 +60,9 @@ export function* mountPort(
         flux.time = t % (Math.PI * 2000)
         feet.update(t)
       }
+      flux.lock=receiving?.signal
       yard.update(t, true)
+      nearby()
       lights.update(...args)
     },
     dispose() {

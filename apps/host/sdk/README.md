@@ -33,7 +33,7 @@ if (time) show(time.atUs, time.errorUs, time.roundTripUs)
 
 ### Slow worlds
 
-When a crowd makes the server's steps longer than a tick, the server runs its world slowly. Its newest tick is then about 100 ms older than the one that is due. The estimate follows, but it is less exact, and `measureTime` asks twice a second. The usual `errorUs` in a simulation with a 30 ms trip:
+When a crowd makes the server's steps longer than a tick, the server runs its world slowly. `link.cut.frame.speed` then says how fast, in percent of real time and in steps of 5. It is 0 at normal speed, and with older servers. Its newest tick is then about 100 ms older than the one that is due. The estimate follows, but it is less exact, and `measureTime` asks twice a second. The usual `errorUs` in a simulation with a 30 ms trip:
 
 | World speed | `errorUs` |
 | --- | --- |

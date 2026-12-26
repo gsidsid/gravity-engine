@@ -1,3 +1,4 @@
+import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -5,7 +6,7 @@ import { finish } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { type V, add, mul, sub, along } from '../vessel/geometry'
 import { webOf } from '../light/web'
@@ -55,6 +56,7 @@ export function place([x, z, rx, rz, h]: Footprint, u: number, v: number, y: num
 // keeps shadow draws bounded as more floors and launch arms are fitted.
 export class Yard {
   readonly imprints: Imprint[] = []
+  readonly liftedImprints: { marks: Imprint[], height: () => number }[] = []
   private readonly orders = new Map<string, Order>()
   private readonly paths = new Map<string, Motion[]>()
   private readonly levels = new Map<string, { create: Part; radius: number }>()
@@ -161,6 +163,8 @@ export class Yard {
     materials: { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial },
   ) {
     if (this.levels.size || this.paths.size || pipelineOf(root.getScene())) this.detailRoot = root
+    const facade=new Fronts()
+    facade.collect(this.lights.faces)
     for (const { name, g, poses, tracks, detail } of this.parts()) {
       const pavement = name === 'Lower apron' || name === 'Deck plates'
       const road =
@@ -232,6 +236,7 @@ export class Yard {
         }
       }
       arrange(0, true)
+      if(!tracks&&!pavement&&!road)facade.collect(g.faces,buffer)
       // Rays need every placement, including those the lens crops below.
       const web = webOf(root.getScene())
       let everywhere: Float32Array | undefined
@@ -247,7 +252,20 @@ export class Yard {
       if (tracks || detail || crowd) {
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
-        mesh.metadata = { gravityMobile: true }
+        // A static building with finer fittings still casts a permanent
+        // skyline. Retain its immutable poses for the sun pass, before
+        // view culling and close/long-range instance selection.
+        mesh.metadata = { gravityMobile:true, movingRoof: name.endsWith(' • nested shutters') }
+        if (!tracks && modelRange>19 && !road && !pavement) {
+          // Geometry owns the thin-instance attributes too. A separate
+          // shadow-only draw prevents tall off-screen towers disappearing
+          // from the sun pass when a player turns their head.
+          const outline = mesh.clone(name+' • outline • launch facilities',root,true)
+          outline.makeGeometryUnique()
+          outline.layerMask=0
+          outline.metadata={shadowOnly:true,skipRadiance:true}
+          outline.thinInstanceSetBuffer('matrix',buffer.slice(),16,true)
+        }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
         const close = detail ? new Float32Array(buffer.length) : undefined
@@ -263,10 +281,11 @@ export class Yard {
         if (distant && awayDrive) distant.thinInstanceSetBuffer('motorPhase', awayDrive, 4, false)
         if (distant && awayDemand) distant.thinInstanceSetBuffer('motorDemand', awayDemand, 4, false)
         let hero: typeof mesh | undefined
-        let active = false
+        let active = false, compiled = false
         const release = () => {
           hero?.dispose(false, false)
           hero = undefined
+          compiled = false
           active = false
         }
         this.timers.push((seconds) => {
@@ -358,13 +377,28 @@ export class Yard {
               const high = new Works()
               detail.create(high)
               hero = high.upload(surface, root, name + ' • close', pavement || road)
-              hero.metadata = { gravityMobile: true }
+              hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
               hero.thinInstanceSetBuffer('matrix', close, 16, false)
               if (closeDrive) hero.thinInstanceSetBuffer('motorPhase', closeDrive, 4, false)
               if (closeDemand) hero.thinInstanceSetBuffer('motorDemand', closeDemand, 4, false)
             }
             if (hero) {
+              // A newly visited part can require a shader permutation the
+              // driver hasn't linked yet. Until it can actually draw, keep
+              // the full set on the ordinary prototype. This also works if
+              // several active vehicles exit the close radius mid-compile.
+              if (!compiled && near) {
+                compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
+                if (!compiled) {
+                  buffer.set(close!.subarray(0,near),far)
+                  if (drive && closeDrive) drive.set(closeDrive.subarray(0,near/4),far/4)
+                  if (demand && closeDemand) demand.set(closeDemand.subarray(0,near/4),far/4)
+                  mesh.thinInstanceCount = (far+near)/16
+                  mesh.isVisible = true
+                  near = 0
+                }
+              }
               if (near && !active && hero.getTotalVertices() > 18600) {
                 this.resident.delete(hero)
                 this.resident.set(hero, release)
@@ -385,7 +419,20 @@ export class Yard {
       }
       yield
     }
+    const dress=facade.build(root,materials.material)
+    if(dress)this.timers.push(dress)
     earthContact(root, this.imprints)
+    // Group tyre patches by lift. Use the same simulated extension as
+    // the landing surface and keep one draw for all the marks on a lift.
+    for (const {marks,height} of this.liftedImprints) {
+      if(!marks.length)continue
+      const deck=new TransformNode('Lift • contacts',root.getScene())
+      deck.parent=root
+      earthContact(deck,marks)
+      const sync=()=>{deck.position.y=height()}
+      sync()
+      this.timers.push(sync)
+    }
     this.imprints.length = 0
     this.levels.clear()
     this.paths.clear()

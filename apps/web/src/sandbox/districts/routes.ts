@@ -1,6 +1,10 @@
+import { occupied, courtyard, receiving, standApproach } from './courtyard.ts'
 import { entrances, type Entrance } from './entrances.ts'
+import type { District } from '../simulation/sites'
 import type { LandData } from '../land/field.ts'
+import { settlementAtlas } from '../settlementLight/atlas.ts'
 import { elevation } from '../land/field.ts'
+import { aprons, reserve } from '../berths/reserve.ts'
 
 // A single field feeds the clearance query and both resolutions of the
 // ground shader. No separate floating road meshes, artificial heights or
@@ -12,7 +16,15 @@ export const bins = 256
 const metres = 80
 const halfSpan = bins * metres * 0.5
 
+// A pad fits in the same guide texture as its approaches. Outside the
+// measured extent or on WebGL 1 the isolated pad mesh remains available.
+export function chartedPad(d: District) {
+  return !!(d.pad && d.hub && Math.max(Math.abs(d.hub[0]), Math.abs(d.hub[1])) + d.pad + 12 < halfSpan)
+}
+
 function connections(data: LandData, terminal: Terminal) {
+  const apron = reserve(data.theme, data.districts, true)
+  const obstruction = occupied(data.districts)
   const [cx, cz, hx, hz] = terminal.apron
   const n = 289,
     spacing = 68
@@ -52,6 +64,9 @@ function connections(data: LandData, terminal: Terminal) {
     const dx = b[0] - a[0],
       dz = b[1] - a[1]
     const length = Math.hypot(dx, dz)
+    // A graded extension can be perfectly level and still be occupied.
+    // Keep the road formation outside the loading lanes and hangar walls.
+    if (apron(...a) < 0 || obstruction(...a)) return false
     if (length < 0.05) return true
     const n = Math.ceil(length / 7)
     // An almost flat centreline can still hang its outboard track over a
@@ -61,11 +76,12 @@ function connections(data: LandData, terminal: Terminal) {
       dv = (dx / length) * 8
     let prev = elevation(data, ...a)
     for (let i = 1; i <= n; i++) {
-      const h = elevation(data, a[0] + dx * (i / n), a[1] + dz * (i / n))
+      const u = a[0] + (dx * i) / n,
+        v = a[1] + (dz * i) / n
+      if (apron(u, v) < 0 || obstruction(u, v)) return false
+      const h = elevation(data, u, v)
       if (!Number.isFinite(h) || Math.abs(h - prev) * n > 0.14 * length) return false
       if (i % 3 === 1 || i === n) {
-        const u = a[0] + (dx * i) / n,
-          v = a[1] + (dz * i) / n
         const left = elevation(data, u - du, v - dv),
           right = elevation(data, u + du, v + dv)
         if (!Number.isFinite(left + right) || Math.max(Math.abs(left - h), Math.abs(right - h)) > 1)
@@ -136,10 +152,39 @@ function connections(data: LandData, terminal: Terminal) {
   drain()
   const flow = new Map<number, number>(),
     incoming = new Map<number, number>()
-  const terminals: Point[] = []
+  const terminals: [Point, number][] = []
   for (const d of data.districts ?? []) {
-    if (!Number.isFinite(d.base) || inside([d.x, d.z])) continue
-    const start = surveyIndex(d.x) + n * surveyIndex(d.z)
+    // Air-supplied sites can be kilometres outside the road survey.
+    // Never clamp a remote delivery to the last row of the local grid.
+    if (
+      d.outpost ||
+      Math.max(Math.abs(d.x), Math.abs(d.z)) > (n >> 1) * spacing ||
+      !Number.isFinite(d.base) ||
+      inside([d.x, d.z])
+    )
+      continue
+    const stop = receiving(d)
+    const ix = surveyIndex(stop[0]),
+      iz = surveyIndex(stop[1])
+    let start = ix + n * iz
+    if (d.openGround) {
+      // If the nearest relief vertex falls inside a hall, search the
+      // surrounding cells for a visible approach. Never publish the
+      // branch unless its final link actually reaches the receiving court.
+      let score = Infinity
+      for (let j = Math.max(0, iz - 3); j <= Math.min(n - 1, iz + 3); j++)
+        for (let i = Math.max(0, ix - 3); i <= Math.min(n - 1, ix + 3); i++) {
+          const id = i + n * j,
+            p = point(id)
+          const value =
+            Math.hypot(p[0] - stop[0], p[1] - stop[1]) + (Number.isFinite(cost[id]) ? 0 : 500)
+          if (value < score && !inside(p) && passable(stop, p)) {
+            score = value
+            start = id
+          }
+        }
+      if (!Number.isFinite(score)) continue
+    }
     // Isolated plateaux can support local traffic without a fabricated
     // climb to the terminal. Seed their own network on first encounter.
     if (!Number.isFinite(cost[start])) {
@@ -147,7 +192,7 @@ function connections(data: LandData, terminal: Terminal) {
       relax(start, 0)
       drain()
     }
-    terminals.push([d.x, d.z])
+    terminals.push([stop, start])
     incoming.set(start, 2)
     for (let k = start; previous[k] >= 0; k = previous[k]) {
       if (!flow.has(k)) incoming.set(previous[k], (incoming.get(previous[k]) ?? 0) + 1)
@@ -248,8 +293,7 @@ function connections(data: LandData, terminal: Terminal) {
     if (!pieces.slice(1).every((v, i) => passable(pieces[i], v))) pieces.splice(1, 3, b)
     for (let i = 1; i < pieces.length; i++) chain = add(pieces[i - 1], pieces[i], half, chain)
   }
-  for (const a of terminals) {
-    const k = surveyIndex(a[0]) + n * surveyIndex(a[1])
+  for (const [a, k] of terminals) {
     if (inside(a) || !nodes.has(k) || !passable(a, point(k))) continue
     if (ramps.has(k)) direct.add(k)
     if (previous[k] < 0 && !mouths.has(k)) add(point(k), a, 9.84, 0)
@@ -260,6 +304,14 @@ function connections(data: LandData, terminal: Terminal) {
     if (direct.has(k)) add(start, merge, half, 0)
     add(merge, toe, half, 0)
     add(toe, end, half, 0)
+  }
+  // A satellite forecourt can receive local deliveries when the
+  // regional road cannot reach its gate. It still has to clear the
+  // unobstructed formation, crossfall and grade tests over the full span.
+  for (const { x, z, gate } of aprons(data.theme, data.districts)) {
+    const [u, v] = gate
+    if (segments.some(({ b }) => b[0] === u && b[1] === v)) continue
+    if (passable([x, z], [u, v])) add([x, z], [u, v], 14.61, 0)
   }
   // Retain chainage through every bend, independent of survey-cell size.
   const forward = new Map(segments.map((segment) => [segment.a.join(), segment]))
@@ -287,15 +339,24 @@ function bin(v: number) {
   return Math.floor((v + halfSpan) / metres)
 }
 function build(data: LandData, terminal: Terminal) {
+  const apron = reserve(data.theme, data.districts)
   const sections = connections(data, terminal)
   const cells = new Map<number, Segment[]>()
   let entries = 0
-  for (const line of sections) {
+  const courts = data.districts?.flatMap((d) => courtyard(d).paths) ?? []
+  // Negative end width identifies circular pavement. Never add this to
+  // routes consumed by traffic: it has no drivable centreline.
+  const pads: Segment[] = []
+  for (const d of data.districts ?? [])
+    if (chartedPad(d) && d.pad && d.hub)
+      pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
+  for (const line of [...sections, ...courts, ...pads]) {
     const { a, b } = line
-    const left = Math.max(0, bin(Math.min(a[0], b[0]) - 46)),
-      right = Math.min(bins - 1, bin(Math.max(a[0], b[0]) + 46))
-    const top = Math.max(0, bin(Math.min(a[1], b[1]) - 46)),
-      bottom = Math.min(bins - 1, bin(Math.max(a[1], b[1]) + 46))
+    const margin = line.endHalf < 0 ? line.half + 12 : 46
+    const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
+      right = Math.min(bins - 1, bin(Math.max(a[0], b[0]) + margin))
+    const top = Math.max(0, bin(Math.min(a[1], b[1]) - margin)),
+      bottom = Math.min(bins - 1, bin(Math.max(a[1], b[1]) + margin))
     for (let j = top; j <= bottom; j++)
       for (let i = left; i <= right; i++) {
         const key = i + j * bins
@@ -305,14 +366,18 @@ function build(data: LandData, terminal: Terminal) {
         entries++
       }
   }
-  function clearance(x: number, z: number) {
+  function roadClearance(x: number, z: number) {
     const i = bin(x),
       j = bin(z)
     if (i < 0 || j < 0 || i >= bins || j >= bins) return Infinity
     const lines = cells.get(i + j * bins)
-    if (!lines) return Infinity
     let near = Infinity
+    if (!lines) return near
     for (const { a, b, half, endHalf } of lines) {
+      if (endHalf < 0) {
+        near = Math.min(near, Math.hypot(x - a[0], z - a[1]) - half - 4.2)
+        continue
+      }
       const dx = b[0] - a[0],
         dz = b[1] - a[1]
       const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)))
@@ -322,10 +387,12 @@ function build(data: LandData, terminal: Terminal) {
     }
     return near
   }
+  const clearance = (x: number, z: number) => Math.min(apron(x, z), roadClearance(x, z))
   function packing() {
     // Sparse variable length lookup per 80 m cell. Endpoint data stays in
     // metres so new contact patches can resolve sub-pixel lane paint.
-    const rows = bins + Math.ceil((2 * entries) / bins)
+    const light = settlementAtlas(data.districts ?? [], 2 * entries)
+    const rows = bins + Math.ceil((2 * entries + light.texels) / bins)
     const pixels = new Float32Array(bins * rows * 4)
     let at = bins * bins
     for (const [key, lines] of cells) {
@@ -336,9 +403,10 @@ function build(data: LandData, terminal: Terminal) {
         at += 2
       }
     }
+    light.write(pixels, at)
     return { pixels, rows }
   }
-  return { clearance, packing, sections }
+  return { clearance, roadClearance, packing, sections, courts }
 }
 
 export function routes(data: LandData, terminal: Terminal) {

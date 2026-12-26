@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {seating,unpack,type RoadBed,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
@@ -38,7 +38,7 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))
       send({kind:q.kind,tile:q.tile,data},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid].map(a=>a.buffer as ArrayBuffer))
     }else{
-      const packed=landscape(key,true,q.east,q.south)
+      const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
       send({kind:q.kind,data:unpack(packed)},[packed.buffer])
     }
  }catch(error){send({kind:'failure',message:String(error)})}
