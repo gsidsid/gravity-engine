@@ -37,10 +37,18 @@ export function thicknessOf(scene: Scene) {
   if (!air) thickness.set(scene, (air = { value: 0 }))
   return air
 }
-/** From the numbers that the frame carries: on or off, wetness, sight in kilometres. */
-export function thicknessFor([on, wet, sight]: readonly number[]) {
-  const t = Math.max(0, Math.min(1, (sight - 4) / 16)), clear = t * t * (3 - 2 * t)
-  return on * (0.072 + (3.9 + (1.35 - 3.9) * clear) / sight + 0.09 * wet) * 0.001
+/** From the numbers that the frame carries, on or off, wetness and sight in
+ * kilometres, and the colour of the fog, which tells dusty air from fair. */
+export function thicknessFor([on, wet, sight]: readonly number[], tint: { r: number; b: number }) {
+  const ease = (from: number, to: number, v: number) => {
+    const t = Math.max(0, Math.min(1, (v - from) / (to - from)))
+    return t * t * (3 - 2 * t)
+  }
+  const fair = ease(4, 20, sight),
+    murk = (3.9 + (1.35 - 3.9) * fair) / sight
+  const dull = 0.072 + murk,
+    clean = 0.012 + 0.35 * murk + 0.0169
+  return on * (dull + (clean - dull) * fair * (1 - ease(0.05, 0.2, tint.r - tint.b)) + 0.09 * wet) * 0.001
 }
 
 /** Light on level ground under a clear or covered sky, lux. Clear sky after the
