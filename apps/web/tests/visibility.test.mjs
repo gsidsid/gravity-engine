@@ -539,3 +539,168 @@ test('a sequence of small camera steps eventually invalidates a static selection
   planes[0].normal.x += 0.012
   assert.equal(f.unchanged(planes), false)
 })
+
+async function terminal(t, poses, first = 0) {
+  const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
+  const { scene, camera, engine, calls, begin, end, bindings, released } = captureEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  scene.useRightHandedSystem = true
+  const state = engine.depthCullingState
+  state.cull = true
+  state.cullFace = 0x0405
+  state.frontFace = 0x0900
+  camera.getViewMatrix = () => scene.getViewMatrix()
+  const lens = (angle = 0.7) =>
+    scene.setTransformMatrix(Matrix.Identity(), Matrix.PerspectiveFovRH(angle, 1.7, 0.1, 52000))
+  lens()
+  const mesh = new Mesh('Test • launch facilities', scene)
+  mesh.material = new StandardMaterial('Terminal • shell and glazing', scene)
+  const program = {}
+  mesh.material.getEffect = () => program
+  mesh.isPickable = false
+  const p = new Float32Array((first + 3) * 3)
+  p.set([0, 0, 0, 1, 0, 0, 0, 1, 0], first * 3)
+  mesh.setVerticesData('position', p)
+  mesh.setVerticesData('uv', new Float32Array((first + 3) * 2))
+  const indices = new Uint32Array(3 * (poses ? 840 : 9000))
+  for (let k = 0; k < indices.length; k += 6)
+    indices.set([first, first + 1, first + 2, first, first + 2, first + 1], k)
+  mesh.setIndices(indices)
+  if (poses) mesh.thinInstanceSetBuffer('matrix', poses, 16, true)
+  else mesh.position.z = -320
+  mesh.computeWorldMatrix(true)
+  const sub = mesh.subMeshes[0]
+  const changes = [],
+    freed = []
+  const release = engine._releaseBuffer.bind(engine)
+  engine.createIndexBuffer = (data) => {
+    changes.push(data.slice())
+    return { custom: true }
+  }
+  engine.updateDynamicIndexBuffer = (_, data) => changes.push(data.slice())
+  engine._releaseBuffer = (buffer) => {
+    if (!buffer.custom) return release(buffer)
+    freed.push(buffer)
+    return true
+  }
+  const visibility = installVisibility(scene, camera)
+  function draw(main = true, remove = false) {
+    if (main) begin()
+    const before = calls.length
+    mesh._draw(sub, 0, mesh.thinInstanceCount || 1)
+    assert.equal(calls.length, before + 1)
+    if (remove) scene.removeMesh(mesh)
+    if (main) end()
+    assert.equal(sub.indexCount, indices.length)
+    assert.equal(mesh.getIndices(), indices)
+    assert.equal(mesh.thinInstanceCount, poses ? poses.length / 16 : 0)
+    return calls.at(-1).slice(2)
+  }
+  t.after(() => {
+    visibility.dispose()
+    mesh.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  return { engine, mesh, draw, changes, freed, released, bindings, state, lens, calls }
+}
+
+test('fixed shell stages a 32-bit camera index list and immediately falls back across a rebase', async (t) => {
+  const { mesh, engine, draw, changes, bindings, state, freed, released } = await terminal(
+    t,
+    null,
+    65535,
+  )
+  const full = [27000, 1],
+    half = [13500, 1]
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  assert.ok(changes[0] instanceof Uint32Array)
+  assert.deepEqual([...changes[0].slice(0, 3)], [65535, 65537, 65536])
+  mesh.position.z += 70
+  mesh.computeWorldMatrix(true)
+  assert.deepEqual(draw(), half)
+  assert.equal(changes.length, 1)
+  const old = bindings.length
+  assert.deepEqual(draw(false), full)
+  assert.equal(bindings.length, old)
+  state.frontFace = 0x0901
+  assert.deepEqual(draw(), full)
+  state.frontFace = 0x0900
+  state.cull = false
+  assert.deepEqual(draw(), full)
+  state.cull = true
+  const scene = mesh.getScene()
+  scene.needsPreviousWorldMatrices = true
+  assert.deepEqual(draw(), full)
+  scene.needsPreviousWorldMatrices = false
+  scene.getProjectionMatrix().m[3] = 0.25
+  assert.deepEqual(draw(), full)
+  scene.getProjectionMatrix().m[3] = 0
+  assert.deepEqual(draw(), half)
+  mesh.scaling.x = -1
+  mesh.computeWorldMatrix(true)
+  assert.deepEqual(draw(), full)
+  mesh.scaling.x = 1
+  mesh.position.z = 320
+  mesh.computeWorldMatrix(true)
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(), half)
+  assert.deepEqual([...changes[1].slice(0, 3)], [65535, 65536, 65537])
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert.deepEqual(draw(), full)
+  assert.deepEqual(draw(true, true), half)
+  assert.equal(changes.length, 3)
+  assert.equal(released.length, 1)
+  assert.equal(freed.length, 1)
+})
+
+test('fixed terminal placements share an index list across compact and complete instance draws', async (t) => {
+  const poses = new Float32Array(64)
+  for (let i = 0; i < 4; i++)
+    Matrix.Scaling(1.8, 0.7, 1.3)
+      .multiply(Matrix.RotationY(i * 0.05))
+      .multiply(Matrix.Translation(i === 3 ? 320 : i * 8, 0, -300))
+      .copyToArray(poses, i * 16)
+  const { draw, bindings, changes, lens } = await terminal(t, poses)
+  assert.deepEqual(draw(), [1260, 3])
+  assert.ok(bindings.at(-1).override.world0)
+  assert.deepEqual(draw(false), [2520, 4])
+  lens(1.4)
+  assert.deepEqual(draw(), [1260, 4])
+  assert.equal(bindings.at(-1).override, undefined)
+  assert.equal(changes.length, 1)
+})
+
+test('the probe and shadow stream keeps both windings on placements outside the forward view', async (t) => {
+  const { placements } = await import('../src/sandbox/illumination/placements.ts')
+  const poses = new Float32Array(12 * 16)
+  for (let i = 0; i < 12; i++) Matrix.Translation(i < 5 ? 480 : 0, 0, -300).copyToArray(poses, i * 16)
+  const { mesh, draw, calls } = await terminal(t, poses)
+  const source = placements(mesh.getScene())
+  const far = Matrix.OrthoOffCenterRH(448, 512, -32, 32, 1, 500)
+  try {
+    assert.deepEqual(draw(), [1260, 7])
+    assert.equal(source.draw(mesh, far), true)
+    mesh._draw(mesh.subMeshes[0], 0, mesh.thinInstanceCount)
+    assert.deepEqual(calls.at(-1).slice(2), [2520, 5])
+    source.restore()
+    assert.deepEqual(draw(false), [2520, 12])
+    assert.deepEqual(draw(), [1260, 7])
+  } finally {
+    source.dispose()
+  }
+})
+
+test('one oppositely facing or mirrored placement keeps the complete prototype', async (t) => {
+  for (const transform of [Matrix.RotationY(Math.PI), Matrix.Scaling(-1, 1, 1)]) {
+    const poses = new Float32Array(64)
+    for (let i = 0; i < 4; i++)
+      (i === 3 ? transform : Matrix.Identity())
+        .multiply(Matrix.Translation(i * 5, 0, -300))
+        .copyToArray(poses, 16 * i)
+    const { draw, changes } = await terminal(t, poses)
+    assert.deepEqual(draw(), [2520, 4])
+    assert.equal(changes.length, 0)
+  }
+})

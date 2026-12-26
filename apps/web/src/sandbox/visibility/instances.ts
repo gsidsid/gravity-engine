@@ -4,6 +4,7 @@ import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { orderParts } from './islands.ts'
+import type { Facing } from './facing.ts'
 import { cameraStream } from './stream.ts'
 import { stableFrustum } from './frustum.ts'
 
@@ -20,7 +21,7 @@ function outside(planes: Plane[], x: number, y: number, z: number, r: number) {
   return false
 }
 
-export function instanceBatch(mesh: Mesh, parts?: Detail) {
+export function instanceBatch(mesh: Mesh, parts?: Detail, facing?: Facing) {
   const scene = mesh.getScene(),
     engine = scene.getEngine()
   const sub = mesh.subMeshes?.[0]
@@ -57,7 +58,7 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
     return
 
   const capacity = matrices.length / 16
-  const stream = cameraStream(mesh, engine, attributes)
+  const stream = cameraStream(mesh, engine, attributes, facing)
   const source = placement.matrixBuffer
   const fixed = source?.isUpdatable() === false
   const bound = mesh.getBoundingInfo().boundingSphere

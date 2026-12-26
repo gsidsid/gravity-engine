@@ -2,11 +2,12 @@ import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import type { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { Facing } from './facing.ts'
 
 // Only the main view gets this compact instance stream. The yard, probes,
 // shadow maps and intersection tests retain their original buffers and order.
-// Reuse the mesh's vertex and index buffers, material and shader unchanged.
-export function cameraStream(mesh: Mesh, engine: ThinEngine, attributes: string[]) {
+// The camera can select a subset of indices with the same vertices and shader.
+export function cameraStream(mesh: Mesh, engine: ThinEngine, attributes: string[], facing?: Facing) {
   const stride = attributes.length * 4
   const override: Record<string, VertexBuffer> = {}
   let buffer: Buffer | undefined
@@ -15,6 +16,7 @@ export function cameraStream(mesh: Mesh, engine: ThinEngine, attributes: string[
   let program: Effect | undefined
   let indices = mesh.geometry?.getIndexBuffer()
   let queued = false
+  let packedBinding = false
   let base = 0,
     total = 0
 
@@ -34,21 +36,30 @@ export function cameraStream(mesh: Mesh, engine: ThinEngine, attributes: string[
   }
 
   const binding = mesh.onBeforeDrawObservable.add(() => {
-    if (!queued) return
-    const sub = mesh.subMeshes[0]
-    const geometry = mesh.geometry!
-    const effect = sub.effect ?? mesh.material!.getEffect()!
-    const index = geometry.getIndexBuffer()
-    if (!vao || program !== effect || index !== indices) {
+    if (!queued && !facing) return
+    const sub = mesh.subMeshes?.[0]
+    const geometry = mesh.geometry
+    if (!sub || !geometry || !mesh.material) return
+    const effect = sub.effect ?? mesh.material.getEffect()!
+    const filtered = effect && facing?.select()
+    if (!queued && !filtered) return
+    const index = filtered ?? geometry.getIndexBuffer()
+    if (!vao || program !== effect || index !== indices || packedBinding !== queued) {
       if (vao) engine.releaseVertexArrayObject(vao)
       indices = index
       program = effect
-      vao = engine.recordVertexArrayObject(geometry.getVertexBuffers()!, index, effect, override)
+      packedBinding = queued
+      vao = engine.recordVertexArrayObject(
+        geometry.getVertexBuffers()!,
+        index,
+        effect,
+        queued ? override : undefined,
+      )
     }
     engine.bindVertexArrayObject(vao, index)
     // Draw the shared silhouette once for every placement. Babylon issues
     // the remaining detail only for the near prefix, with this same binding.
-    if (base) {
+    if (queued && base) {
       engine.drawElementsType(0, 0, base, total)
       mesh.getScene().totalActiveIndicesPerfCounter.addCount(base * total, false)
     }

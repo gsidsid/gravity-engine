@@ -8,6 +8,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import { orderParts } from './islands'
 import { instanceBatch } from './instances'
 import { groundBatch } from './ground'
+import { faceBudget, facing } from './facing'
+import { cameraStream } from './stream'
 
 // Cluster by material inside each opaque layer. Cover buildings and pavement
 // before shading obscured ground and sky. The separate shadow, cube, alpha
@@ -101,7 +103,7 @@ function detail(mesh: Mesh) {
   }
 }
 
-function prepare(mesh: Mesh, ground: boolean) {
+function prepare(mesh: Mesh, ground: boolean, budget?: ReturnType<typeof faceBudget>) {
   if (
     mesh.name === 'Canopy' ||
     mesh.name === 'Talus' ||
@@ -121,13 +123,22 @@ function prepare(mesh: Mesh, ground: boolean) {
   )
     return
   const lod = mesh.metadata?.gravityMobile && !mesh.name.includes(' • close') ? detail(mesh) : undefined
-  const batch = instanceBatch(mesh, lod?.parts)
-  if (!batch) return lod
+  const faces = budget && facing(mesh, budget)
+  const batch = instanceBatch(mesh, lod?.parts, faces)
+  if (!batch && !faces) return lod
+  const single = faces && !batch ? cameraStream(mesh, faces.engine, [], faces) : undefined
   return {
-    draw: batch.draw,
-    restore: batch.restore,
+    draw(view: Matrix, focus: number) {
+      batch?.draw(view, focus)
+    },
+    restore() {
+      faces?.restore()
+      batch?.restore()
+    },
     dispose() {
-      batch.dispose()
+      batch?.dispose()
+      single?.dispose()
+      faces?.dispose()
       lod?.dispose()
     },
   }
@@ -137,6 +148,7 @@ function prepare(mesh: Mesh, ground: boolean) {
 // can retain those passes and still select port instances.
 export function installVisibility(scene: Scene, camera: Camera, { order = true, ground = true } = {}) {
   const batches = new Map<Mesh, NonNullable<ReturnType<typeof prepare>>>()
+  const budget = order ? faceBudget(camera) : undefined
   const add = (mesh: AbstractMesh) => {
     if (
       !(mesh instanceof Mesh) ||
@@ -146,7 +158,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
       !scene.meshes.includes(mesh)
     )
       return
-    const batch = prepare(mesh, ground)
+    const batch = prepare(mesh, ground, budget)
     if (batch) batches.set(mesh, batch)
   }
   const added = scene.onNewMeshAddedObservable.add(add)
@@ -171,6 +183,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
     // again here can rebuild it at the internal render target's aspect.
     const lens = scene.getProjectionMatrix().m
     const engine = scene.getEngine()
+    budget?.begin(engine.currentRenderPassId)
     // Reconstructing at a lower internal resolution must not make detail
     // vanish, nor should a change of frame budget move a detail threshold.
     const focus =
@@ -188,6 +201,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
   // Restore the complete range before a subsequent shadow, reflection,
   // picking, or alternate camera pass can inspect this instance batch.
   const after = scene.onAfterDrawPhaseObservable.add(() => {
+    if (budget) budget.pass = -1
     for (const batch of batches.values()) batch.restore()
   })
   if (order) scene.setRenderingOrder(0, opaque)
