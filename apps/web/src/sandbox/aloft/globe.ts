@@ -5,6 +5,7 @@ import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2D
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {Scene} from '@babylonjs/core/scene'
+import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import type {Triple} from '../simulation/schema.ts'
@@ -83,6 +84,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const levels:(number|undefined)[]=Array(layers)
  /** What the workers are at, by name, and what waits for a place on the card. */
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
+ let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:Uint8Array|undefined,left=0
  let weather:{next:Uint8Array,left:number,seconds:number}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
@@ -270,7 +272,13 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    ;([[1,0,0],[0,1,0],[0,0,1]] as Triple[]).forEach((v,i)=>turn3(v,turned[i]))
    const f=faces[face]
    ;[f.up,f.east,f.south].forEach((v,i)=>turn3(v,lying[i]))
-   shader.setArray3('globeAxes',turned.flatMap(v=>v.asArray())).setArray3('faceAxes',lying.flatMap(v=>v.asArray())).setArray4('charts',Array.from(forms))
+   axes={globe:turned.flatMap(v=>v.asArray()),face:lying.flatMap(v=>v.asArray()),charts:Array.from(forms)}
+   shader.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
+  },
+  /** The heights that are on screen, for another shader. */
+  lend(effect:Effect){
+   effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
+   effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){

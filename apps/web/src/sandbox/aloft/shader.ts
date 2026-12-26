@@ -7,16 +7,11 @@ import {layers,span} from './tiles.ts'
  *
  * Light is worked out in one unit, that of the sun above the air, and turned
  * into what a screen shows at the very end by `film`. */
-export const planetView=`
+export const heightView=`
 uniform vec3 globeAxes[3],faceAxes[3];
 uniform vec4 charts[${layers}];
-uniform highp sampler2DArray tileColour,tileRelief,tileShare;
-uniform highp sampler2D baseColour,baseRelief,skyMap;
-
-vec3 film(vec3 light){
-  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
-  return mix(v,v*v*(3.-2.*v),.8);
-}
+uniform highp sampler2DArray tileRelief,tileShare;
+uniform highp sampler2D baseRelief;
 
 // The highest land, in radii. Nothing but cloud stands above it.
 #define TALL (4.2/planetKm)
@@ -51,6 +46,21 @@ float landAt(vec3 n,float wide){
   }
   return h+open*textureLod(baseRelief,wholeAt(n),baseLod(wide)).r;
 }
+`
+
+export const planetView=`
+uniform highp sampler2DArray tileColour;
+uniform highp sampler2D baseColour,skyMap;
+// How far a small picture has already gone along this ray, see \`way.ts\`.
+uniform highp sampler2D wayMap;
+uniform mat4 wayView;
+uniform float wayDrawn;
+${heightView}
+vec3 film(vec3 light){
+  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.8);
+}
+
 // A map between its samples, smooth to the second order (Sigg and Hadwiger, GPU
 // Gems 2). Straight lines between samples would show their grid. \`on\` counts samples.
 void smoothly(vec2 on,out vec4 at,out vec2 part){
@@ -130,8 +140,10 @@ vec3 sunAt(float km,float c){
 }
 // Light that the air between two places on a ray adds, and how much passes.
 // \`turn\` is where the ray comes closest to the ground: the air is thickest there.
+// Few steps do for a ray that ends on the ground, not for one along the horizon.
+float airSteps=10.;
 vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
-  const float count=10.;
+  float count=airSteps;
   turn=clamp(turn,start,end);
   float before=turn-start,after=end-turn,all=before+after;
   passes=vec3(1.);
@@ -141,7 +153,7 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
   float even=.0596831*(1.+c*c),ahead=.0795775*(1.-.5776)*pow(1.5776-1.52*c,-1.5);
   vec3 light=vec3(0.);
   float v=a+.5*step;
-  for(int i=0;i<10;i++){
+  for(int i=0;i<10&&float(i)<airSteps;i++){
     float t=turn+sign(v)*v*v*all,part=2.*abs(v)*all*step*planetKm;
     vec3 p=t*d-center;
     float r=length(p),km=max(0.,(r-1.)*planetKm),up=dot(p,sun)/r;
@@ -234,12 +246,12 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     float away=max(1.5*wide,1.2*grain),open=1.;
     // The same map as for the ridges. The smoother one lies lower on a crest.
     float start=max(max(0.,h),landAt(n,wide));
-    for(int i=0;i<6;i++){
+    for(int i=0;i<4;i++){
       vec3 q=n+sun*away;
       float ray=start+(length(q)-1.)*planetKm;
       if(ray>TALL*planetKm)break;
       open=min(open,1.-smoothstep(-.1,.42,(landAt(normalize(q),max(wide,.4*away))-ray)/(away*planetKm)*2.2));
-      away*=1.75;
+      away*=2.4;
     }
     // Light from the slopes around reaches into it.
     lit*=mix(1.,.08+.92*open,dry);
@@ -262,6 +274,11 @@ float toLand(vec3 d,float b,float c,float pixel,float sea,out bool met){
   met=sea>0.;
   if(disc<=0.||b<=0.&&c>k)return sea;
   float root=sqrt(disc),t=max(0.,c>k?(c-k)/(b+root):0.),end=met?sea:b+root;
+  vec4 there=wayView*vec4(d,0.);
+  vec2 seat=there.xy/there.w*.5+.5;
+  if(wayDrawn>.5&&there.w>0.&&max(abs(seat.x-.5),abs(seat.y-.5))<.5)
+    t=max(t,texelFetch(wayMap,ivec2(seat*vec2(textureSize(wayMap,0))),0).r);
+  if(t>=end)return sea;
   float past=t,gapPast=1.;
   for(int i=0;i<36;i++){
     vec3 p=t*d-center;
@@ -298,6 +315,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   vec3 light=vec3(0.),passes;
   float end=met?t:far;
+  if(met&&disc>.02)airSteps=6.;
   vec3 haze=airlight(d,near,end,b,passes);
   behind=met?passes*(1.-cover):passes;
   closeBy=lowShare();

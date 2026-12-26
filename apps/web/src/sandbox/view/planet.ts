@@ -1,5 +1,6 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { planetView } from '../aloft/shader'
+import { createWay } from '../aloft/way'
 import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
@@ -290,8 +291,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudView',
         'cloudDrawn',
         'cloudHigh',
+        'wayView',
+        'wayDrawn',
       ],
-      samplers: [...globeSamplers, ...moonSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
+      samplers: [...globeSamplers, ...moonSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', 'wayMap', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -344,6 +347,32 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const toSun = new Vector3()
   let aloft = 0,
     low = false
+  let near = false
+  const middleOf = new Vector3()
+  shader.setTexture('wayMap', noise)
+  if (scene.getEngine().version > 1) {
+    const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
+    scene.onDisposeObservable.addOnce(() => way.dispose())
+    let gone: Camera | undefined
+    scene.onBeforeDrawPhaseObservable.add(() => {
+      const camera = scene.activeCamera!
+      gone = undefined
+      if (!near || !sky.isEnabled()) return
+      const ready = way.draw(camera, (effect) => {
+        effect.setVector3('center', middleOf).setFloat('planetKm', RADIUS / 1000)
+        globe.lend(effect)
+      })
+      if (ready) gone = camera
+    }, undefined, true)
+    shader.onBindObservable.add(() => {
+      const effect = shader.getEffect()
+      const here = !!gone && !scene.metadata?.portCapture && scene.activeCamera === gone
+      effect?.setFloat('wayDrawn', here ? 1 : 0)
+      if (!here) return
+      effect?.setMatrix('wayView', way.toScreen)
+      effect?.setTexture('wayMap', way.texture)
+    })
+  }
   const scape = scene.getEngine().version > 1 ? createCloudscape(scene) : undefined
   if (scape) {
     shader.setTexture('cloudBase', scape.base)
@@ -491,6 +520,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     toSun.copyFrom(sun)
     aloft = height
     low = mode < 0.5 && height < 44000
+    // From far away the mountains are flat, and low down the ground itself is drawn.
+    near = mode < 0.5 && radii < 0.55 && height > 3800
+    middleOf.copyFrom(center)
     sky.position.copyFrom(eye)
     shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)
