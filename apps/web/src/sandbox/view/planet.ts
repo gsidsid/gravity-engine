@@ -8,8 +8,8 @@ import {
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
-import { RADIUS } from '../simulation/schema'
 import { cloudForm, cloudSize, cloudStyle, type CloudAir } from '../sky/form'
+import { RADIUS } from '../simulation/body'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -63,7 +63,7 @@ const fragmentSource = `
 precision highp float;
 varying vec3 sight;
 uniform vec3 center, sun, cameraAxis;
-uniform float meridian, phase, mode, grain, height, site;
+uniform float meridian, phase, mode, grain, height, site, planetKm;
 uniform vec2 latitude;
 uniform float generated, theme, atlasWidth;
 uniform vec3 climate, advection;
@@ -176,7 +176,7 @@ vec3 weather(vec2 uv){
 // the camera ray. The same projection along the sun casts their shadows.
 vec2 deck(vec3 ground,vec3 dir,float km){
   float mu=max(0.,dot(ground,dir));
-  float h=km/6371.;
+  float h=km/planetKm;
   float distanceToDeck=h*(2.+h)/(sqrt(mu*mu+h*(2.+h))+mu);
   return wind(coordinates(normalize(ground+distanceToDeck*dir)));
 }
@@ -430,7 +430,7 @@ ${approach}
 void main(){
   vec3 d=normalize(sight);
   float b=dot(center,d);
-  float h=height/6371000.;
+  float h=height/(planetKm*1000.);
   float c=h*(2.+h);
   float disc=b*b-c;
   float limb=length(cross(center,d))-1.;
@@ -466,7 +466,7 @@ void main(){
       color=air<1.?cosmos(d,pixel)*smoothstep(24000.,69000.,height)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y)):airHorizon;
       if(b>0.&&air<1.){
         float mu=dot(normalize(d*b-center),sun);
-        vec3 atmosphere=limbColor(color,max(0.,limb*6371.)/(1.+edge*245.),mu,angular);
+        vec3 atmosphere=limbColor(color,max(0.,limb*planetKm)/(1.+edge*245.),mu,angular);
         color=mix(color,atmosphere,smoothstep(0.,.08,b));
         visibility=smoothstep(.0,edge,limb);
       }
@@ -500,7 +500,7 @@ precision highp float;precision highp int;
 varying vec2 vUV;
 uniform mat4 fromScreen;
 uniform vec3 sun,climate,advection;
-uniform float height;
+uniform float height,planetKm;
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 float sat(float x){return clamp(x,0.,1.);}
 ${clouds}
@@ -699,7 +699,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)
         effect.setFloat('cloudCell', cell).setFloat('cloudBend', 500 / RADIUS)
-        effect.setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', count)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
@@ -754,7 +754,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     }
     shader.setFloat('generated', weather?.map ? 1 : 0)
     shader.setFloat('theme', weather ? themes[weather.theme] : 0)
-    const height = Math.max(0, 6371000 * (center.length() - 1))
+    shader.setFloat('planetKm', RADIUS / 1000)
+    const height = Math.max(0, RADIUS * (center.length() - 1))
     if (weather) {
       const { wind_m_s: wind, seconds, cloud, precipitation, visibility_m } = weather
       shader.setVector3('climate', climate.set(cloud, precipitation, visibility_m * 0.001))

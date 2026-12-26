@@ -8,7 +8,7 @@ import {approaches,worldFor,type Place} from './worlds.ts'
 // its own and changes to the grid when it leaves that.
 
 /** Rows of stations between the equator and a pole, 10 km apart. */
-const rows=1000
+const rowsOn=()=>Math.round(RADIUS*Math.PI/2/10007.5)
 /** Metres from a station at which a ship looks for a closer one. The furthest
  * place from every station is 7.1 km away. A port keeps its own for longer. */
 const reach=8000,harbour=18000
@@ -56,16 +56,16 @@ export function attitudeOn(place:Place|undefined,[x,y,z,w]:Quat):Quat{
  return times(times(b,a),[x,y,z,w])
 }
 
-const countOf=(row:number)=>Math.max(1,Math.round(4*rows*Math.cos(row*Math.PI/2/rows)))
+const countOf=(row:number,rows=rowsOn())=>Math.max(1,Math.round(4*rows*Math.cos(row*Math.PI/2/rows)))
 /** The station of a row that is some part of a turn around the planet. */
 function stationAt(row:number,turn:number):Place{
  if(turn<=-.5)turn+=1
  if(turn>.5)turn-=1
- return [Math.round(row*90e6/rows)||0,Math.round(turn*360e6)||0]
+ return [Math.round(row*90e6/rowsOn())||0,Math.round(turn*360e6)||0]
 }
 /** Row and column of the closest station, and how many stand in that row. */
 function cellOf(direction:Triple){
- const [x,y,z]=unit(direction)
+ const [x,y,z]=unit(direction),rows=rowsOn()
  const row=Math.round(Math.asin(Math.max(-1,Math.min(1,z)))*2*rows/Math.PI),count=countOf(row)
  return {row,column:Math.round(Math.atan2(y,x)*count/(2*Math.PI)),count}
 }
@@ -135,7 +135,7 @@ export function between(a:Place|undefined,b:Place|undefined){
  * land ends at two parallels and two meridians, which needs no angles. */
 function holds(owner:Place|undefined){
  const {up,east,north}=seatOf(owner)
- const near2=(homestead/RADIUS)**2
+ const near2=(homestead/RADIUS)**2,rows=rowsOn()
  const {row,column,count}=cellOf(up)
  const sine=(r:number)=>r>=rows?2:r<=-rows?-2:Math.sin(r*Math.PI/2/rows)
  const low=sine(row-.5),high=sine(row+.5)
@@ -190,8 +190,11 @@ type Seat=ReturnType<typeof seatOf>&{place?:Place}
 /** The stations that can be close to a place whose neighbours to the west and
  * south these are. Asked for every plant, so numbers name them. */
 const around=new Map<number,Seat[]>()
+/** Rows on the planet that these are on. */
+let laidOut=0
 function neighbours(middle:number,turn:number):Seat[]{
- const {floor}=Math
+ const {floor}=Math,rows=rowsOn()
+ if(rows!==laidOut){around.clear();laidOut=rows}
  const below=Math.max(-rows,middle-1),above=Math.min(rows,middle+1)
  const a=countOf(below),b=countOf(middle),c=countOf(above)
  const [i,j,k]=[floor(turn*a),floor(turn*b),floor(turn*c)]
@@ -233,7 +236,7 @@ export function shares(place:Place|undefined,x:number,z:number):[weight:number,e
  const own=px>0?ease((homestead-RADIUS*Math.hypot(py,pz))/1000):0
  if(own>0)add(own)
  if(own<1){
-  const near=neighbours(Math.round(Math.asin(Math.max(-1,Math.min(1,pz)))*2*rows/Math.PI),Math.atan2(py,px)/(2*Math.PI))
+  const near=neighbours(Math.round(Math.asin(Math.max(-1,Math.min(1,pz)))*2*rowsOn()/Math.PI),Math.atan2(py,px)/(2*Math.PI))
   const away=near.map(({up:u})=>RADIUS*Math.sqrt((px-u[0])**2+(py-u[1])**2+(pz-u[2])**2))
   const least=Math.min(...away)
   const weights=away.map(d=>ease(1-(d-least)/seam)),sum=weights.reduce((a,b)=>a+b)

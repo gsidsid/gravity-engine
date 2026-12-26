@@ -15,8 +15,10 @@ import {
   facet,
   fault,
   finest,
+  flights,
   lands,
   name,
+  older,
   reach,
   solve,
   state,
@@ -189,9 +191,8 @@ test('every approach saves in flight and on the ground and restores to the same 
   const fly = (dt) =>
     send({ kind: 'pilot', dt, axes: [0, 0, 0], assist: true, throttle: 0, samples: false })
   for (const mission of Object.keys(approaches))
-    for (const seed of [undefined, 1234]) {
-      const setup = preset(mission)
-      await send({ kind: 'reset', setup: seed === undefined ? setup : { ...setup, seed } })
+    for (const setup of flights(mission)) {
+      await send({ kind: 'reset', setup })
       let flown = await fly(1.5)
       for (const until of ['in flight', 'on the ground']) {
         if (until === 'on the ground') {
@@ -199,7 +200,7 @@ test('every approach saves in flight and on the ground and restores to the same 
           const [east, south] = flown.air.environment.offset_m
           const { time_s, fuel_kg } = flown.craft.state
           const [turn, up] = [spin * time_s, flown.air.ground_m + 12]
-          const low = state(east, south, up, -4)
+          const low = state(east, south, up, -4, setup.place)
           const [position_m, velocity_m_s] = [low.position_m, low.velocity_m_s].map(([x, y, z]) => [
             Math.cos(turn) * x - Math.sin(turn) * y,
             Math.sin(turn) * x + Math.cos(turn) * y,
@@ -268,7 +269,7 @@ test('a flight that version 0.1.0 saved in the open comes back on or above the n
     if (port) continue
     const at = `${mission} ${seed} at ${east} ${south}`
     const { air, ...fresh } = saveFrame(
-      await send({ kind: 'reset', setup: { ...preset(mission), seed } }),
+      await send({ kind: 'reset', setup: { ...older(mission), seed } }),
     )
     // The land has moved here, or this test shows nothing.
     assert.ok(Math.abs(contact({ theme: mission, seed, port }, east, south).height - height) > 1, at)

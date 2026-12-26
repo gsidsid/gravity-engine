@@ -199,6 +199,7 @@
           },
           "mass_earth": 6.281e-06,
           "kind": "ice",
+          "activity": 0.05,
           "radius_km": 198.2
         },
         {
