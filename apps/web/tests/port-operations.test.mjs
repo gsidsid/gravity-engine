@@ -126,3 +126,26 @@ for(const mission of airfields) {
     }
   })
 }
+
+// The ship that the sandbox flies, on the approach that its landing button
+// starts. The browser checks do not wait for a touchdown, so this one must.
+for(const mission of airfields) {
+  test(mission+' • the Kestrel touches down on its own at one stand of each type',async()=>{
+    const kinds=new Map(stands(worldFor({mission}).theme).map(b=>[b.type+(b.capital?' capital':''),b.id]))
+    assert.ok(kinds.size>0)
+    for(const [kind,stand] of kinds){
+      const setup={...preset(mission),stand,vehicle:'kestrel'},goal=selectedStand(setup)
+      let t=await request({kind:'reset',setup})
+      assert.ok(t.systems,'no flight systems')
+      for(let i=0;i<900&&!t.craft.impact&&!t.air.landed;i++){
+        const action=finalApproach(t,[.125,.1,.05][i%3])
+        assert.ok(action,`approach dropped at ${stand} (${kind}), height ${t.craft.altitude_m}`)
+        t=await request(action)
+      }
+      assert.ok(t.air.landed&&t.air.on_pad&&!t.air.crashed,`${stand} (${kind}) not landed`)
+      const [x,z]=t.air.environment.offset_m,offset=Math.hypot(goal.x-x,goal.z-z)
+      assert.ok(offset<1,stand+' missed by '+offset)
+      assert.ok(t.air.environment.speed_m_s<1.5,stand+' touch speed '+t.air.environment.speed_m_s)
+    }
+  })
+}
