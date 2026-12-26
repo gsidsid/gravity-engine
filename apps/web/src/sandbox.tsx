@@ -541,7 +541,7 @@ function App(){
        s.craft.state.fuel_kg===0||!!prior.craft.thrust_n!==!!s.craft.thrust_n||c.program){
        setTick(s);reported=stamp
      }
-    })
+    },true)
     ui.current=display(canvas.current!,fail,dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current

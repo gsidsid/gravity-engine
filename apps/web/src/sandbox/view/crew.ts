@@ -7,7 +7,7 @@ import {roadsOf} from '../simulation/roadPlan.ts'
 /** Lower goes first. The pictures of rock and soil are one long job that the
  * ground can't be drawn without. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
-const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,atlas:3,seat:4,rubble:5,rocks:5,gravel:5}
+const urgency={roads:0,detail:0,ground:0,terrain:1,paint:.5,region:4,tile:2,atlas:3,seat:4,rubble:5,rocks:5,gravel:3.5}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 /** Jobs that each worker holds before anyone looks at the results. The page is

@@ -14,6 +14,7 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
+import {treesNear,type Trees} from './trees.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
@@ -23,7 +24,7 @@ const ready=init()
 let looked=''
 let opening:Promise<unknown>|undefined
 // The simulator and its queued commands share a single initialization.
-async function start(q:Request){
+async function start(q:Exclude<Request,{kind:'trees'}>){
  const world=q.kind==='reset'&&q.setup?worldFor(q.setup):undefined
  const key=world?.port?JSON.stringify(world):''
  const plan=key?await releasedRoads(key,ready):undefined
@@ -132,13 +133,16 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
 // How far a ship looks for a place to land. The place stays where it is, so
 // the search is only repeated once the way there has changed.
 const HAVEN_REACH=400
+let trees:Trees|undefined
 let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
 function havenOf(t:Tick):Haven|null|undefined{
  const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
  if(!at)return
  const key=JSON.stringify(world)
  if(nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15){
-  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}))) as Haven|null
+  // Crowns reach some metres out from their stems.
+  const standing=trees&&JSON.stringify(trees.world)===key?treesNear(trees.list,at[0],at[2],HAVEN_REACH+40):new Float32Array()
+  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}),standing)) as Haven|null
   const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
   nearest={key,at,slack:Math.max(4,away/16),haven:found}
  }
@@ -475,7 +479,7 @@ function newRoads(setup:Setup){
  paved=key
  return world&&key?{world,numbers:planned_roads(key)}:undefined
 }
-function apply(q:Request):Reply {
+function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)
@@ -521,7 +525,7 @@ function apply(q:Request):Reply {
 }
 // Planning the roads of a port takes about a second. Plans that didn't come
 // with the release are kept.
-async function roadsFor(q:Request){
+async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
  const world=setup?worldFor(setup):undefined,key=world?.port?JSON.stringify(world):''
  if(!world||!key||key===looked)return
@@ -530,6 +534,7 @@ async function roadsFor(q:Request){
  if(plan)lay_roads(key,plan)
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
+ if(q.kind==='trees'){trees=q;nearest=undefined;return}
  try{
    await (opening??=start(q));await roadsFor(q)
    const reply=apply(q)

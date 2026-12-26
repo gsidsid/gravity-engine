@@ -310,7 +310,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'washPhase',
         'stir',
         'swells',
-        'drift',
+        rays ? 'gustOrigin' : 'drift',
         'airflow',
         'impact',
         'contactPoint',
@@ -343,7 +343,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const winds = rays ? windSea(scene, water, sea) : undefined
   const shore = rays ? shores(scene, water, sea) : undefined
   const surf = new Vector4()
-  const seaNow = new Vector4()
+  const gustOrigin = new Vector2()
   const frozen = new Vector2()
   let beat = 0,
     ashore = false
@@ -416,10 +416,11 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, height, clearance)
-    packBands(drift, state, current(state))
+    const travel = current(state)
     const speed = Math.hypot(wind.x, wind.z)
-    params.set(time, blend, Math.min(1, speed / 16), wash)
     if (winds) {
+      // Integrate the wind so a gust does not shift a whole flight of history.
+      water.setVector2('gustOrigin', gustOrigin.set(offset[0] - 0.7 * travel[0], offset[1] - 0.7 * travel[2]))
       winds.update(time, state.wind, offset)
       shore?.update(state.wind)
       // Surf comes in with the period and height of the whole swell.
@@ -443,19 +444,21 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       }
       water.setVector2('ice', frozen)
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
-      // The spray keeps reading the shared vector, so the sea gets its own.
-      seaNow.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
+      params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
+    } else {
+      packBands(drift, state, travel)
+      water.setArray4('drift', drift)
+      params.set(time, blend, Math.min(1, speed / 16), wash)
     }
     anchor.position.set(-offset[0], root.position.y, -offset[1])
     water
       .setVector2('shoreOrigin', shoreOrigin.set(...offset))
       .setArray4('swells', packed)
-      .setVector4('seaState', winds ? seaNow : params)
+      .setVector4('seaState', params)
       .setVector4('impact', impact)
       .setVector2('contactPoint', point)
       .setVector3('sun', state.sun)
       .setVector3('skyFog', fog)
-      .setArray4('drift', drift)
       .setVector2('airflow', flow.set(wind.x, wind.z))
       .setVector2('viewport', viewport.set(engine.getRenderWidth(), engine.getRenderHeight()))
     airflowOf(scene).bind(water)

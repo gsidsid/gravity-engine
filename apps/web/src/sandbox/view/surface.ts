@@ -30,6 +30,8 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {summon} from './crew'
+import {spread} from '../genesis/natives'
+import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
 import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
@@ -119,7 +121,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(made.size>keep)made.delete(made.keys().next().value!)
      groundOf(reply.to)?.receive(reply.tile,reply.data);return
    }
-   if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
+   if(reply.kind==='rocks'){
+     rocks=reply.rocks
+     // The first ground is drawn before anything is built for its rocks.
+     if(standing)land?.receiveRocks(rocks)
+     coming?.land?.receiveRocks(rocks)
+     return
+   }
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='gravel'){groundOf(reply.to)?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='seat'){
@@ -186,6 +194,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)
  }
+ const tellTrees=()=>{if(land)keepTrees({world,list:treesOf(land.plants,spread)})}
  let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
  const ahead=new Vector3()
  function seesWater(d:Region,east:number,south:number,altitude:number,eye:Vector3,visibility:number){
@@ -203,7 +212,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const plants:Part={
      when:()=>!!land&&seated>=seat.heights.length,
      work:()=>land!.plant(seat),
-     show:()=>land!.unveil(),
+     show(){land!.unveil();tellTrees()},
    }
    if(!world.port)return [plants]
    const web=webOf(scene),theme=portTheme(world.theme)
@@ -272,7 +281,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(land.heights)ocean?.setGround(land.heights)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
-     land.unveil();old.dispose()
+     land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
@@ -290,7 +299,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
  const workers=summon(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
      send({world,kind:'region'});regionalRequested=true
@@ -303,6 +312,19 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
+   }
+   // Picture tests must set precipitation before the terrain, particles
+   // and atmospheric scattering consume the same conditions.
+   let temperature=a?.temperature_k??293
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   if(staged){
+     const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
+     const falls=rain+snow
+     if(falls>0){
+       weather.precipitation=clamp(falls)*(1-sheltered)
+       weather.cloud=Math.max(weather.cloud,clamp(3*falls))
+       temperature=275.15-4*snow/falls
+     }
    }
    weather.transport_m=transport(world.theme,time,weather.wind_m_s)
    const active=low&&!!a
@@ -348,6 +370,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       }
       if(clearance<roaming.height)advance(east,south,[x,y,z])
       if(!standing)close=world.port&&clearance<60
+      if(!standing&&land.tiles?.shown&&rocks)land.receiveRocks(rocks)
       standing=!!land.tiles?.shown
       const built=port?.root??sketch?.root
       if(built&&data?.site){
@@ -376,7 +399,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount*(1-sheltered))
+     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    scrub?.update(sample,power)
@@ -400,7 +423,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      fixed:active?land?.root??ocean?.anchor:undefined,
      ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
- return {world,update,get sounding(){return sounding},get fleet(){
+ return {world,update,get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     conceal();coming?.stop?.();coming?.land?.dispose();workers.dispose()
