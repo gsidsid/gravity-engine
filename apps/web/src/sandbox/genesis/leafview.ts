@@ -61,7 +61,8 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     return;
   }
   trait=vec4(1.,.6,side*.5+.5,t);
-  if(larger>1.06+.22*fract(key*.4142136)){
+  // Long needles make a brush so wide that a few cover a crown by themselves.
+  if(larger>(what==2&&kindNeedle[kind].z>8.?2.6:1.06)+.22*fract(key*.4142136)){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
     bool shoot=what==2;
@@ -130,7 +131,7 @@ vec4 bunch(vec3 n){
   // Shoots of a conifer: three twigs fan out from one place, each with side
   // shoots in two rows that get shorter towards its end.
   if(haze<1.&&shoot>.5)for(int i=0;i<3;i++){
-    float thick_=max(.6*half_,min(.3,.7*foot));
+    float hair=smoothstep(.12,.2,half_),thick_=max(mix(.6,.85,hair)*half_,min(.3,.7*foot));
     vec4 l=fate(key,uint(i)+31u);
     float fan=(float(i)-1.)*.62+.4*(l.x-.5),ca=cos(fan),sa=sin(fan),size=edge*(1.75+.4*l.y);
     vec2 q=vec2(ca*p.x-sa*p.y,sa*p.x+ca*p.y)+vec2(-sa,ca)*edge*.95;
@@ -144,11 +145,17 @@ vec4 bunch(vec3 n){
     if(T>long_||long_<.1)continue;
     float w=thick_*min(1.,.45+(long_-T)/(1.4*thick_));
     // Needles in rows, as far as they can be told apart.
-    float seen=1.-smoothstep(.25,.8,foot*3.6/thick_),comb=(abs(fract(T*(3.2/thick_)-abs(off)/thick_*1.5+h.w*5.)-.5)*2.-.45)*seen;
+    float seen=1.-smoothstep(.25,.8,foot*3.6/thick_),comb=(abs(fract(T*(3.2/thick_)-abs(off)/thick_*1.5+h.w*5.)-.5)*2.-.45)*seen*(1.-hair);
     w*=1.+.75*min(0.,comb)*smoothstep(.15,.9,abs(off)/w);
     float in_=clamp((w-abs(off))/max(foot,1e-4)+.5,0.,1.)*min(1.,2.6*w/foot);
     in_*=1.-.75*smoothstep(.35,1.,abs(off)/w+.35*(fate(key^uint(i),uint(int(T*31.)+(off>0.?64:128))).x-.5));
     open*=1.-in_;
+    // Long needles stand apart, with the light between them.
+    if(hair>0.){
+      float e=abs(off)/w,q_=(T-abs(off)*1.7)*(5.5/thick_)+h.w*9.,see=1.-smoothstep(.3,.9,foot*5.5/thick_),own=fract(sin(floor(q_)*12.9+h.x*40.)*43.7);
+      float line=1.-smoothstep(.2,.42,abs(fract(q_)-.5+.3*(own-.5)));
+      in_*=mix(1.,mix(.55,line*step(e,.6+.4*own),see),hair*smoothstep(.04,.16,e));
+    }
     float high_=l.w+.2*h.z;
     if(in_>.3&&high_>top){
       top=high_;own_=h.w;
