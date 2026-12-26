@@ -93,17 +93,27 @@ function* sites(world, count, degrees) {
     yield { east, south, here, gaps: [e, s, w, n].map((h) => h - here.height) }
   }
 }
-const touchdown = (world, { east, south, here }) =>
-  solve(world, state(east, south, here.height + 0.5, -1), 5)
+// Both checks inspect the same deterministic landings. Solve each once
+// per world, even when the footprint diagnostic runs on its own.
+const samples = new Map()
+function touchdowns(world) {
+  if (!samples.has(world)) {
+    const results = Array.from(sites(world, 14, 7.5), (site) => {
+      const start = state(site.east, site.south, site.here.height + 0.5, -1)
+      return { site, down: solve(world, start, 5) }
+    })
+    samples.set(world, results)
+  }
+  return samples.get(world)
+}
 
 test('a ship lands on level ground of every world, stays there and restores to the same bits', (t) => {
   let landings = 0,
     refused = 0
   for (const world of lands)
-    for (const site of sites(world, 14, 7.5)) {
+    for (const { site, down } of touchdowns(world)) {
       const at = [name(world), site.east, site.south].join()
       const nose = unit(state(site.east, site.south, 0).position_m)
-      const down = touchdown(world, site)
       assert.equal(down.landed, down.tilt_deg <= 15, at)
       assert.equal(down.crashed, !down.landed, at)
       if (!down.landed) {
@@ -139,8 +149,8 @@ test(
     let landings = 0,
       apart = 0
     for (const world of lands)
-      for (const site of sites(world, 14, 7.5)) {
-        if (!touchdown(world, site).landed) continue
+      for (const { site, down } of touchdowns(world)) {
+        if (!down.landed) continue
         const far = Math.max(...site.gaps.map(Math.abs))
         gap.add(far, [name(world), site.east, site.south])
         landings++
