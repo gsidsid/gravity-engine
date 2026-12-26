@@ -60,11 +60,35 @@ online_checks() {
   python3 tools/test_world.py
 }
 
+# A short check of what differs from another branch. It does not test packages
+# that depend on the changed ones, databases, or anything in a browser.
+changed_checks() {
+  local files packages="" name
+  files="$(git diff --name-only --diff-filter=d "$(git merge-base "$1" HEAD)")"
+  python3 tools/repository.py
+  for name in $(grep -E '^(crates|apps)/[^/]+/' <<<"$files" | cut -d/ -f1,2 | sort -u); do
+    if [[ -f "$name/Cargo.toml" ]]; then packages="$packages -p gravity-${name#*/}"; fi
+  done
+  cargo fmt --all -- --check
+  if [[ -n "$packages" ]]; then
+    # shellcheck disable=SC2086
+    cargo clippy --locked --all-features --all-targets $packages -- -D warnings
+    # shellcheck disable=SC2086
+    cargo test --locked --all-features --no-fail-fast $packages -- --test-threads=1
+  fi
+  if grep -q '^apps/web/' <<<"$files"; then
+    tools/wasm.sh
+    (cd apps/web && node scripts/pack.mjs && node_modules/.bin/tsc --noEmit)
+    node --test $(find apps/web/src -name '*.test.mjs')
+  fi
+}
+
 case "${1:-all}" in
   all) core_checks; client_checks; sandbox_checks; online_checks ;;
   core) core_checks ;;
   client) client_checks ;;
   sandbox) sandbox_checks ;;
   online) online_checks ;;
-  *) echo "usage: tools/ci.sh [core|client|sandbox|online]" >&2; exit 2 ;;
+  changed) changed_checks "${2:-origin/main}" ;;
+  *) echo "usage: tools/ci.sh [core|client|sandbox|online|changed [BRANCH]]" >&2; exit 2 ;;
 esac

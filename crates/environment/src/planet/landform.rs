@@ -16,6 +16,7 @@ mod glacier;
 mod impact;
 mod nature;
 mod scarp;
+mod volcano;
 pub use glacier::{Cold, Glaciers, Ice};
 pub use impact::Impacts;
 pub use nature::Nature;
@@ -23,6 +24,7 @@ pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+pub use volcano::{Magma, Volcanoes};
 
 type V = [f64; 3];
 
@@ -570,16 +572,15 @@ impl Land {
         let (mut height, water, base) = self.watered(memo, field, spacing);
         let up = self.form(&base, self.round());
         let mut crest = water.crest;
-        let mut ice = glacier::Cover::default();
+        let mut carved = glacier::Carved::default();
         if let Some(glaciers) = &s.glaciers {
             // Paths start from the land that water left, seen from afar.
             let mut paths = std::mem::take(&mut memo.paths);
             let form = |at: V| self.watered(memo, at, glacier::COARSE * self.range_m).0;
-            let carved = glaciers.carve(self, &mut paths, field, height, spacing, form);
+            carved = glaciers.carve(self, &mut paths, field, height, spacing, form);
             memo.paths = paths;
             height = height.plus(carved.by);
             crest *= 1. - carved.scour;
-            ice = glaciers.cover(self, &carved, height, spacing);
         }
         if let Some(impacts) = &s.impacts {
             let (dug, rim) = impacts.dig(self.seed, self.radius_m, field, spacing);
@@ -625,7 +626,12 @@ impl Land {
                 size *= 0.5;
             }
         }
-        height = height.plus(ice.by);
+        // Ice and its rubble lie on the finished rock.
+        let mut ice = glacier::Cover::default();
+        if let Some(glaciers) = &s.glaciers {
+            ice = glaciers.cover(self, &carved, height, spacing);
+            height = height.plus(ice.by);
+        }
         // Rock breaks off steep slopes, runs down the gullies and rests where
         // the ground is less steep than 38 degrees.
         let above = ramp(up.slope() * self.relief_m, 0.3, 0.75).max(ramp(base.face, 0., 0.3));
