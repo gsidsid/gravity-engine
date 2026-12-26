@@ -1,0 +1,316 @@
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Unable to compile effect:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Vertex code:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Fragment code:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Offending line [2428] in fragment code: Bed o=level();
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [19:37:31]: Error: Error: FRAGMENT SHADER ERROR: 0:2428: 'level' : function name expected
+ERROR: 0:2428: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=10993b40:1854
+meadow&globe=1&at=13.7889,74.0429,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Unable to compile effect:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Vertex code:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Fragment code:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Offending line [2428] in fragment code: Bed o=level();
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [19:41:31]: Error: Error: FRAGMENT SHADER ERROR: 0:2428: 'level' : function name expected
+ERROR: 0:2428: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=10993b40:1854
+meadow&globe=1&at=36.0515,-116.5653,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Unable to compile effect:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Vertex code:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Fragment code:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Offending line [2428] in fragment code: Bed o=level();
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [19:45:39]: Error: Error: FRAGMENT SHADER ERROR: 0:2428: 'level' : function name expected
+ERROR: 0:2428: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=10993b40:1854
+meadow&globe=1&at=33.0879,-117.3724,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Unable to compile effect:
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Vertex code:
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Fragment code:
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Offending line [2428] in fragment code: Bed o=level();
+meadow&globe=1&at=15.4378,94.1825,300 ERROR BJS - [19:49:44]: Error: Error: FRAGMENT SHADER ERROR: 0:2428: 'level' : function name expected
+ERROR: 0:2428: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=10993b40:1854
+meadow&globe=1&at=15.4378,94.1825,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Unable to compile effect:
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Vertex code:
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Fragment code:
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Offending line [2428] in fragment code: Bed o=level();
+meadow&globe=1&at=39.4045,165.6394,300 ERROR BJS - [19:53:57]: Error: Error: FRAGMENT SHADER ERROR: 0:2428: 'level' : function name expected
+ERROR: 0:2428: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+ERROR: 0:2432: 'level' : function name expected
+ERROR: 0:2432: '=' : cannot convert from 'const mediump float' to 'structure 'Bed' (symbol id 3647)'
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=10993b40:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=10993b40:1854
