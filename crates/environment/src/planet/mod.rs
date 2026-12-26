@@ -9,6 +9,7 @@ pub mod bedrock;
 mod ecology;
 mod globe;
 mod landform;
+mod marsh;
 pub mod mesh;
 mod patch;
 mod road;
@@ -139,6 +140,10 @@ pub struct Surface {
     /// near. Below zero the ground is under its water.
     #[serde(default = "far_above", skip_serializing_if = "is_far_above")]
     pub above_m: f64,
+    /// Depth of still water in metres, -0.5 where none is near. Between that
+    /// and zero the ground lies so little above the water that it is mud.
+    #[serde(default = "no_pool", skip_serializing_if = "is_no_pool")]
+    pub pool_m: f64,
     pub biome: Biome,
     pub cover: Cover,
     #[serde(default)]
@@ -151,6 +156,13 @@ fn far_above() -> f64 {
 }
 fn is_far_above(m: &f64) -> bool {
     *m == HIGH_M
+}
+
+fn no_pool() -> f64 {
+    marsh::DRY_M
+}
+fn is_no_pool(m: &f64) -> bool {
+    *m == marsh::DRY_M
 }
 
 #[derive(Clone, Copy)]
@@ -211,6 +223,7 @@ struct Terrain {
     above: f64,
     lava: f64,
     pan: f64,
+    pool: f64,
 }
 
 #[derive(Clone)]
@@ -418,6 +431,7 @@ impl Planet {
             above: HIGH_M,
             lava: 0.,
             pan: 0.,
+            pool: marsh::DRY_M,
         }
     }
 
@@ -630,6 +644,20 @@ impl Planet {
             pan = dry * fade((gap - 0.1) / 1.2);
             slope *= 1. - pan;
         }
+        // Where more rain falls than the air takes back, water stands in the same
+        // low ground all year.
+        let mut pool = marsh::DRY_M;
+        let plain = fade((shelf - 0.02) / 0.06);
+        if d.globe.is_some() && spare > 0. && plain > 0. {
+            let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
+            let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own);
+            // The water sinks away towards drier land instead of thinning out.
+            let sunk = 44. * (1. - plain * fade(spare / 0.1));
+            let wet = marsh::flood(d.seed, field, height, full + 14. - sunk, spacing);
+            height = wet.height_m;
+            slope *= wet.slope;
+            pool = wet.pool_m;
+        }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         let relief = (base + g.uplift).clamp(0., 1.);
         // Water gathers in the beds, and lies where the bed is nearly level.
@@ -650,6 +678,7 @@ impl Planet {
         // Wide coasts are level for miles, and wet only along the water itself.
         let reach_m = if d.globe.is_some() { 1.5 } else { 7. };
         let bank = bank + (1. - bank) * (1. - fade(g.above_m / reach_m));
+        let bank = bank.max(fade((pool - marsh::DRY_M) / 0.4));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (
@@ -674,6 +703,7 @@ impl Planet {
             above: g.above_m,
             lava: g.lava,
             pan,
+            pool,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose * (1. - ice)).max(till)
@@ -722,6 +752,7 @@ impl Planet {
             mut above,
             lava,
             mut pan,
+            mut pool,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -737,7 +768,8 @@ impl Planet {
                         open * arid * g.sandy(d.seed, d.radius_m, at),
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
-                        rain - need - 0.12,
+                        // Water that never thaws is ice, not a pool.
+                        (rain - need - 0.12).min(0.05 * (plain_k - 273.)),
                     ]
                 }
                 None => [open, 1., 0., 0.],
@@ -768,6 +800,7 @@ impl Planet {
                 face *= blend;
                 loose *= blend;
                 pan *= blend;
+                pool = marsh::DRY_M + (pool - marsh::DRY_M) * blend;
                 above = HIGH_M + (above - HIGH_M) * blend;
                 if distance == 0. {
                     site = Some(g.id);
@@ -787,6 +820,7 @@ impl Planet {
             face *= keep;
             loose *= keep;
             pan *= keep;
+            pool = marsh::DRY_M + (pool - marsh::DRY_M) * keep;
             if deck.level {
                 site = d.roads.as_ref().map(|r| r.id);
             }
@@ -894,6 +928,7 @@ impl Planet {
             face,
             loose,
             above_m: above,
+            pool_m: pool,
             cover,
             soil: self.soil(
                 field,

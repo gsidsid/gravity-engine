@@ -97,6 +97,7 @@ impl Soil {
 pub enum Region {
     Sea,
     SeaIce,
+    Lake,
     Beach,
     Glacier,
     SnowField,
@@ -312,6 +313,16 @@ impl super::Surface {
             SandSea
         } else if most(s.pan) {
             ClayPan
+        } else if self.pool_m > 1.1 {
+            Lake
+        } else if self.pool_m > -0.3 {
+            if k < 279. {
+                WetTundra
+            } else if k < 286. {
+                Bog
+            } else {
+                Swamp
+            }
         } else if most(c.stone) {
             if s.pale < 0.12 {
                 LavaField

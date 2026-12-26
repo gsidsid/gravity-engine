@@ -1,7 +1,7 @@
 //! A sparse, fixed physical lattice on top of a patch. Both collision and
 //! streamed meshes evaluate the same vertices. Crossing an origin snap can
 //! never reseed a stone or change the accepted height under a stationary skid.
-use super::super::{Cover, Soil, noise};
+use super::super::{Cover, Soil, marsh::DRY_M, noise};
 use super::{Contact, Patch, Surface};
 use gravity_spatial::Vec3;
 
@@ -68,6 +68,9 @@ impl Relief<'_> {
         let interpolate = |get: fn(Surface) -> f64| mix(get(a), get(b), get(c));
         let rock = interpolate(|s| s.rock);
         let loose = interpolate(|s| s.loose);
+        let pool = interpolate(|s| s.pool_m);
+        // Still water is level.
+        let firm = (pool / DRY_M).clamp(0., 1.);
         let site = if a.site == b.site && b.site == c.site {
             a.site
         } else {
@@ -97,7 +100,7 @@ impl Relief<'_> {
             };
             let grain = ((block * 0.69 + grit * 0.31) * (1. - 0.28 * fine) + 0.28 * fine * accent)
                 * (0.34 + 0.66 * rock);
-            (coarse + self.height * natural * (1. - loose) * grain).clamp(0., p.max_m)
+            (coarse + self.height * natural * (1. - loose) * firm * grain).clamp(0., p.max_m)
         };
         let [aa, bb, cc] = [a, b, c].map(|s| s.cover.layers());
         let [meadow, forest, riparian, steppe, scrub, desert, snow, stone] =
@@ -127,6 +130,7 @@ impl Relief<'_> {
             face: interpolate(|s| s.face),
             loose,
             above_m: interpolate(|s| s.above_m),
+            pool_m: pool,
             moisture: interpolate(|s| s.moisture),
             temperature_k: interpolate(|s| s.temperature_k),
             cover,
