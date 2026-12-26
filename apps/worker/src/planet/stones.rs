@@ -100,12 +100,15 @@ impl Lie for Land<'_> {
         let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
         let thin = (0.05 + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
+        // Sand that the wind moves buries every stone, and none gets to the
+        // middle of a clay pan.
+        let open = (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan);
         Ground {
             height: s.height_m,
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone),
+            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone) * open,
         }
     }
 }
