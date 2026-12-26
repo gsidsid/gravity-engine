@@ -29,7 +29,8 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         'float glint=',
         `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));
   gSun=beam;
-  gAo=sat(ao);
+  float carved=max(.02,hollow*cavity);
+  gAo=sat(ao/carved);gCrease=pow(sat(carved),1.+.8*rock);
   vec3 open=color;float open_=1.;
   `,
       ),
@@ -60,7 +61,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   vec3 cover_=low.rgb*weave*turfy;
   if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
-  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);
+  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gCrease=mix(gCrease,1.,low.a);
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
