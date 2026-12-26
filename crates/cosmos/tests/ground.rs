@@ -73,12 +73,54 @@ fn other_star_systems_get_ground_too() {
         for body in &made.bodies {
             if matches!(body.climate, Climate::Airless | Climate::Thin) {
                 let built = made.ground(body).and_then(|d| d.build());
-                built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                let planet = built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                let top = 0.7 * planet.definition().relief_m;
+                let pressed = around(60)
+                    .filter(|up| planet.surface(*up).unwrap().height_m > top)
+                    .count();
+                assert!(pressed < 18, "{seed} {}: {pressed} of 60", body.name);
                 done += 1;
             }
         }
     }
     assert!(done > 40, "{done}");
+}
+
+#[test]
+fn dunes_lie_on_the_land_and_do_not_lift_it() {
+    let made = sol();
+    let mars = planet(&made, "Mars").definition().clone();
+    let mut bare = mars.clone();
+    bare.landform.as_mut().unwrap().dunes = None;
+    let (mars, bare) = (mars.build().unwrap(), bare.build().unwrap());
+    let mut all = vec![];
+    for up in around(4000) {
+        let s = mars.surface(up).unwrap();
+        if s.soil.sand > 0.1 {
+            all.push(s.height_m - bare.surface(up).unwrap().height_m);
+        }
+    }
+    all.sort_by(f64::total_cmp);
+    let at = |part: f64| all[(part * all.len() as f64) as usize];
+    println!(
+        "{} places, {:.0} {:.0} {:.0} m",
+        all.len(),
+        at(0.02),
+        at(0.5),
+        at(0.98)
+    );
+    assert!(all.len() > 50 && at(0.02) > -120. && at(0.98) < 250.);
+}
+
+#[test]
+fn a_very_small_scale_works() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    set.scale.bodies = 0.003;
+    let made = set.make().unwrap();
+    for name in ["Moon", "Europa", "Mercury"] {
+        planet(&made, name);
+    }
 }
 
 #[test]

@@ -502,6 +502,14 @@ struct Rough {
     carved: Option<glacier::Carved>,
 }
 
+/// See [`Land::age`].
+struct Aged {
+    height: Grad,
+    /// 1 at a rim and -1 on a floor.
+    crest: f64,
+    tint: [f64; 3],
+}
+
 fn tangent(n: V, g: V) -> V {
     add(g, mul(n, -dot(g, n)))
 }
@@ -1006,121 +1014,11 @@ impl Land<'_> {
         let lean = height.g;
         let mut tint = None;
         if let Some((impacts, history)) = s.impacts.as_ref().and_then(|i| Some((i, i.history?))) {
-            let known = &mut memo.scars;
-            let marks = impacts.marks(&history, self.seed, self.radius_m, field, spacing, known);
-            height = height.scale(history.swell);
-            height.v += marks.old.v;
-            height.g = add(height.g, tangent(base.n, marks.old.g));
-            let wide = 0.6 * self.radius_m;
-            let own = |salt: u32, long: f64| {
-                let sway = noise(self.seed ^ salt, mul(field, 2.3 / long)).v;
-                noise(
-                    self.seed ^ salt,
-                    add(mul(field, 1. / long), [0.35 * sway; 3]),
-                )
-                .v
-            };
-            // Impacts too small to list have churned it all into hummocks, on
-            // old land from kilometres down.
-            let hummock = |octave: u32, mare: f64| {
-                let long = 5000. * HUMMOCK[octave as usize];
-                let seen = shown(0.5 * long, spacing);
-                let steep = 0.058 - 0.028 * mare;
-                let steep = steep * (1. - mare * ramp(long, 200., 900.)) * seen;
-                (steep > 0.).then(|| {
-                    let wave = noise(self.seed ^ mix(0x6d2f + octave), mul(field, 1. / long));
-                    Grad {
-                        v: 0.5 * steep * long * wave.v,
-                        g: tangent(base.n, mul(wave.g, 0.5 * steep)),
-                    }
-                })
-            };
-            for octave in 0..HUMMOCKS {
-                if let Some(by) = hummock(octave, 0.) {
-                    height = height.plus(by);
-                }
-            }
-            // In some regions lava rose to one level and covers what lies lower.
-            let mut mare = 0.;
-            if history.flood > 0. {
-                let part = |salt: u32, long: f64, k: f64| {
-                    let n = noise(self.seed ^ salt, mul(field, 1. / long));
-                    Grad {
-                        v: k * n.v,
-                        g: mul(n.g, k / long),
-                    }
-                };
-                let bays = part(0x2e11, 1.1 * self.radius_m, 1.)
-                    .plus(part(0x2e12, 0.3 * self.radius_m, 0.4))
-                    .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
-                // The noise lies between -0.6 and 0.6 for most places.
-                let least = 0.55 - 1.1 * history.flood;
-                let rise = bays.fade(least - 0.12, least + 0.12);
-                let gap = rise
-                    .shift(-1.)
-                    .scale(0.5 * self.relief_m)
-                    .shift(history.flood_m - plain)
-                    .plus(height.scale(-1.));
-                let root = (gap.v * gap.v + 15. * 15.).sqrt();
-                mare = ramp(0.5 * (gap.v + root), 8., 40.);
-                let mut by = gap.scale(0.5 * (1. + gap.v / root));
-                by.v = 0.5 * (gap.v + root);
-                by.g = tangent(base.n, by.g);
-                height = height.plus(by);
-            }
-            let mut iron = history.iron;
-            let mut tone = 0.;
-            for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
-                let (by, floor) = faults.cut(
-                    self.seed ^ mix(salt),
-                    self.radius_m,
-                    field,
-                    spacing,
-                    &mut memo.lines,
-                );
-                height.v += by.v;
-                height.g = add(height.g, tangent(base.n, by.g));
-                tone += (faults.dark - tone) * floor;
-                iron += (faults.iron - iron) * floor;
-            }
-            height.v += marks.new.v;
-            height.g = add(height.g, tangent(base.n, marks.new.g));
-            for octave in 0..HUMMOCKS {
-                if let Some(by) = hummock(octave, mare) {
-                    height = height.plus(by.scale(mare));
-                }
-            }
-            crest += marks.rims[0] * (1. - mare) + marks.rims[1];
-            // Regions that differ in rock and dust.
-            let region = ramp(
-                own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
-                -0.35,
-                0.35,
-            );
-            let ground = 0.5 + 0.36 * history.patchy * (region - 0.5)
-                - 0.36 * mare * history.dark
-                - 0.4 * tone
-                + 0.05 * own(0x2f1b, 11_000.)
-                + 0.04 * own(0x2f1c, 1900.);
-            let mut ground = ground.clamp(0., 1.);
-            let mut sulfur = 0.;
-            if history.vents > 0. {
-                let of = vent::vents(history.vents, self.seed, self.radius_m, field, spacing);
-                height.v += of.by.v;
-                height.g = add(height.g, tangent(base.n, of.by.g));
-                sulfur = 0.75 + 0.5 * own(0x2f2a, 0.25 * self.radius_m) - 0.9 * mare;
-                sulfur = (sulfur * (1. - of.frost)).clamp(0., 1.) * (1. - of.lake);
-                ground += 0.2 * sulfur;
-                iron += (0.95 - iron) * of.red;
-                ground += (0.35 - ground) * of.red;
-                ground += (0.95 - ground) * 0.8 * of.frost;
-                ground += (0.02 - ground) * of.lake;
-            }
-            tint = Some([
-                ground + (0.95 - ground) * marks.ray,
-                iron * (1. - marks.ray),
-                sulfur,
-            ]);
+            let place = (field, base.n, plain);
+            let aged = self.age(memo, impacts, &history, place, height, spacing);
+            height = aged.height;
+            crest += aged.crest;
+            tint = Some(aged.tint);
         } else if let Some(impacts) = &s.impacts {
             let (dug, rim) =
                 impacts.dig(self.seed, self.radius_m, field, spacing, self.shape.ridged);
@@ -1156,6 +1054,138 @@ impl Land<'_> {
             lava,
             tint,
             carved: carved.map(|(_, work)| work),
+        }
+    }
+
+    /// What billions of years did to folded land of `height` at a place: craters,
+    /// lava, broken crust, and the colours that they left.
+    fn age(
+        &self,
+        memo: &mut Memo,
+        impacts: &Impacts,
+        history: &History,
+        (field, n, plain): (V, V, f64),
+        mut height: Grad,
+        spacing: f64,
+    ) -> Aged {
+        let known = &mut memo.scars;
+        let marks = impacts.marks(history, self.seed, self.radius_m, field, spacing, known);
+        height = height.scale(history.swell);
+        height.v += marks.old.v;
+        height.g = add(height.g, tangent(n, marks.old.g));
+        let wide = 0.6 * self.radius_m;
+        let own = |salt: u32, long: f64| {
+            let sway = noise(self.seed ^ salt, mul(field, 2.3 / long)).v;
+            noise(
+                self.seed ^ salt,
+                add(mul(field, 1. / long), [0.35 * sway; 3]),
+            )
+            .v
+        };
+        // Impacts too small to list have churned it all into hummocks, on
+        // old land from kilometres down.
+        let hummock = |octave: u32, mare: f64| {
+            let long = 5000. * HUMMOCK[octave as usize];
+            let seen = shown(0.5 * long, spacing);
+            let steep = 0.058 - 0.028 * mare;
+            let steep = steep * (1. - mare * ramp(long, 200., 900.)) * seen;
+            (steep > 0.).then(|| {
+                let wave = noise(self.seed ^ mix(0x6d2f + octave), mul(field, 1. / long));
+                Grad {
+                    v: 0.5 * steep * long * wave.v,
+                    g: tangent(n, mul(wave.g, 0.5 * steep)),
+                }
+            })
+        };
+        for octave in 0..HUMMOCKS {
+            if let Some(by) = hummock(octave, 0.) {
+                height = height.plus(by);
+            }
+        }
+        // In some regions lava rose to one level and covers what lies lower.
+        let mut mare = 0.;
+        if history.flood > 0. {
+            let part = |salt: u32, long: f64, k: f64| {
+                let n = noise(self.seed ^ salt, mul(field, 1. / long));
+                Grad {
+                    v: k * n.v,
+                    g: mul(n.g, k / long),
+                }
+            };
+            let bays = part(0x2e11, 1.1 * self.radius_m, 1.)
+                .plus(part(0x2e12, 0.3 * self.radius_m, 0.4))
+                .plus(part(0x2e13, 0.08 * self.radius_m, 0.13));
+            // The noise lies between -0.6 and 0.6 for most places.
+            let least = 0.55 - 1.1 * history.flood;
+            let rise = bays.fade(least - 0.12, least + 0.12);
+            let gap = rise
+                .shift(-1.)
+                .scale(0.5 * self.relief_m)
+                .shift(history.flood_m - plain)
+                .plus(height.scale(-1.));
+            let root = (gap.v * gap.v + 15. * 15.).sqrt();
+            mare = ramp(0.5 * (gap.v + root), 8., 40.);
+            let mut by = gap.scale(0.5 * (1. + gap.v / root));
+            by.v = 0.5 * (gap.v + root);
+            by.g = tangent(n, by.g);
+            height = height.plus(by);
+        }
+        let mut iron = history.iron;
+        let mut tone = 0.;
+        for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
+            let (by, floor) = faults.cut(
+                self.seed ^ mix(salt),
+                self.radius_m,
+                field,
+                spacing,
+                &mut memo.lines,
+            );
+            height.v += by.v;
+            height.g = add(height.g, tangent(n, by.g));
+            tone += (faults.dark - tone) * floor;
+            iron += (faults.iron - iron) * floor;
+        }
+        height.v += marks.new.v;
+        height.g = add(height.g, tangent(n, marks.new.g));
+        for octave in 0..HUMMOCKS {
+            if let Some(by) = hummock(octave, mare) {
+                height = height.plus(by.scale(mare));
+            }
+        }
+        let crest = marks.rims[0] * (1. - mare) + marks.rims[1];
+        // Regions that differ in rock and dust.
+        let region = ramp(
+            own(0x2f1a, wide) + 0.35 * own(0x2f1d, 0.2 * wide),
+            -0.35,
+            0.35,
+        );
+        let ground =
+            0.5 + 0.36 * history.patchy * (region - 0.5) - 0.36 * mare * history.dark - 0.4 * tone
+                + 0.05 * own(0x2f1b, 11_000.)
+                + 0.04 * own(0x2f1c, 1900.);
+        let mut ground = ground.clamp(0., 1.);
+        let mut sulfur = 0.;
+        if history.vents > 0. {
+            let of = vent::vents(history.vents, self.seed, self.radius_m, field, spacing);
+            height.v += of.by.v;
+            height.g = add(height.g, tangent(n, of.by.g));
+            sulfur = 0.75 + 0.5 * own(0x2f2a, 0.25 * self.radius_m) - 0.9 * mare;
+            sulfur = (sulfur * (1. - of.frost)).clamp(0., 1.) * (1. - of.lake);
+            ground += 0.2 * sulfur;
+            iron += (0.95 - iron) * of.red;
+            ground += (0.35 - ground) * of.red;
+            ground += (0.95 - ground) * 0.8 * of.frost;
+            ground += (0.02 - ground) * of.lake;
+        }
+        let tint = [
+            ground + (0.95 - ground) * marks.ray,
+            iron * (1. - marks.ray),
+            sulfur,
+        ];
+        Aged {
+            height,
+            crest,
+            tint,
         }
     }
 
@@ -1325,25 +1355,17 @@ impl Land<'_> {
                 fine = fine.plus(carved.by.scale(-1.));
             }
             if let Some(impacts) = &s.impacts {
-                let dug = match impacts.history {
+                land = match &impacts.history {
                     Some(h) => {
-                        let m = impacts.marks(
-                            &h,
-                            self.seed,
-                            self.radius_m,
-                            field,
-                            wide,
-                            &mut memo.scars,
-                        );
-                        m.old.plus(m.new)
+                        let place = (field, base.n, plain);
+                        self.age(memo, impacts, h, place, land, wide).height
                     }
-                    None => {
+                    None => land.plus(
                         impacts
                             .dig(self.seed, self.radius_m, field, wide, s.ridged)
-                            .0
-                    }
+                            .0,
+                    ),
                 };
-                land = land.plus(dug);
             }
             let under = tangent(base.n, land.g);
             let bed = dunes::Bed {

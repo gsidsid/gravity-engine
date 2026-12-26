@@ -155,6 +155,17 @@ impl Impacts {
             && self.history.is_none_or(|h| h.validate())
     }
 
+    /// Depth of the deepest crater, or of the deepest canyon where nothing falls.
+    pub fn deepest(&self) -> f64 {
+        match &self.history {
+            Some(h) if self.share == 0. => {
+                let all = h.faults.iter().flatten();
+                all.fold(0., |most, f| f.depth_m.max(most))
+            }
+            _ => self.depth(self.largest_m),
+        }
+    }
+
     /// Depth of a fresh crater below the ground around it.
     pub fn depth(&self, width: f64) -> f64 {
         // A wide crater deepens only with the fourth root of its width.

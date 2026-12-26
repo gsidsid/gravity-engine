@@ -496,8 +496,8 @@ impl Planet {
     fn footing(&self, base: f64, shelf: f64, shape: Shape) -> f64 {
         if self.dry() {
             // No sea to be the lowest place. Lift the plains, so that the
-            // deepest crater still has a floor.
-            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
+            // deepest crater or canyon still has a floor.
+            let deepest = shape.impacts.map_or(0., |i| i.deepest());
             base.max(0.03) + 1.3 * deepest / self.spec.relief_m
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the

@@ -4,7 +4,7 @@
 //! Each is a line of its own, long and nearly straight or slightly bent. A
 //! lattice holds the middles of all lines, so a place only asks the cells
 //! around it. A wide field says in which regions the crust gave way.
-use super::{Grad, Mixer, V, add, cross, dot, hash, mix, mul, noise, ramp, spread, turn};
+use super::{Grad, Mixer, V, add, cross, dot, hash, mix, mul, noise, ramp, shown, spread, turn};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 
@@ -230,17 +230,19 @@ impl Faults {
         let mut long = 1.1 * self.width_m;
         let mut high = self.ragged;
         for octave in 0..4_u32 {
-            if long < 4. * spacing {
+            let seen = shown(0.5 * long, spacing);
+            if seen == 0. {
                 break;
             }
+            let deep = high * seen;
             let n = noise(seed ^ mix(0xc41 + octave), mul(field, 1. / long));
-            out.v += 0.3 * high * n.v;
+            out.v += 0.3 * deep * n.v;
             out.g = add(out.g, mul(n.g, 0.3 * high / long));
             let n = noise(seed ^ mix(0xc51 + octave), mul(field, 0.8 / long));
             let r = 1. - n.v.abs() / 0.2;
             if r > 0. {
-                out.v -= 0.8 * high * r * r;
-                let steep = 1.6 * high * r * n.v.signum() / 0.2;
+                out.v -= 0.8 * deep * r * r;
+                let steep = 1.6 * deep * r * n.v.signum() / 0.2;
                 out.g = add(out.g, mul(n.g, steep * 0.8 / long));
             }
             long *= 0.4;

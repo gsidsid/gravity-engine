@@ -71,7 +71,8 @@ impl Made {
             simple_m: 15_000.,
             history: None,
         };
-        let impacts = Some(first.impacts.unwrap_or(some)).map(|i| {
+        let impacts = {
+            let i = first.impacts.unwrap_or(some);
             let mut all = Impacts {
                 // Larger ones keep small ones away, so ask for many.
                 share: if first.impacts.is_some() {
@@ -92,20 +93,13 @@ impl Made {
                 all.largest_m *= 0.95;
             }
             all
-        });
-        let deepest = impacts
-            .filter(|i| i.share > 0.)
-            .map_or(0., |i| i.depth(i.largest_m));
-        let relief_m = land_m
-            .max(ROOM * deepest)
-            .clamp(50., MOST_RELIEF * radius_m);
-
+        };
         // Water and thin air rust the dust.
         let iron = match body.kind {
             Kind::Rock if ground_kg_m3 > 0. => 0.85,
             Kind::Ice => 0.05,
             // Sulfur from many volcanoes: Io.
-            Kind::Rock if hot(body) => 0.6,
+            Kind::Rock if hot(body) => 0.3,
             _ => 0.1,
         };
         let history = History {
@@ -125,9 +119,7 @@ impl Made {
                 () if cracked(body) => 0.08,
                 () => 0.3,
             },
-            // From orbit a planet is smooth: its land rises less than a
-            // hundredth of the radius over hundreds of kilometres.
-            swell: (0.3 * land_m / relief_m).min(1.),
+            swell: 1.,
             iron,
             patchy: if ground_kg_m3 > 0. || hot(body) {
                 1.
@@ -139,10 +131,17 @@ impl Made {
             vents: if hot(body) { 0.6 } else { 0. },
             faults: faults(body, small, iron),
         };
-        let impacts = impacts.map(|i| Impacts {
+        let mut impacts = Impacts {
             history: Some(history),
-            ..i
-        });
+            ..impacts
+        };
+        let relief_m = land_m
+            .max(ROOM * impacts.deepest())
+            .clamp(50., MOST_RELIEF * radius_m);
+        // From orbit a planet is smooth: its land rises less than a hundredth
+        // of the radius over hundreds of kilometres.
+        let swell = (0.3 * land_m / relief_m).min(1.);
+        impacts.history = Some(History { swell, ..history });
 
         let magma = Magma {
             // Basalt, or water with ammonia, which is as stiff.
@@ -209,7 +208,7 @@ impl Made {
             // gullies, they would draw a maze.
             strata_m: 0.,
             ridged: true,
-            impacts,
+            impacts: Some(impacts),
             volcanoes,
             dunes,
             drained: true,
@@ -340,7 +339,8 @@ fn faults(body: &Body, small: f64, iron: f64) -> [Option<Faults>; 3] {
     let line = |[deep, wide, apart, long]: [f64; 4], share: f64, by: Faults| {
         let long = long.min(1.1 * radius_km);
         let wide = wide.min(0.1 * long);
-        Some(Faults {
+        // On a very small scale the narrow ones are nothing.
+        (k * wide >= 1.).then(|| Faults {
             depth_m: k * deep.clamp(-0.06 * wide, 0.06 * wide),
             width_m: k * wide,
             spacing_m: k * apart.max(2.5 * wide),
