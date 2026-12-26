@@ -289,7 +289,10 @@ const wrapTexture = (scene: Scene, internal: InternalTexture, name: string) => {
 }
 const libraries = new WeakMap<Scene, ReturnType<typeof create>>()
 /** Whether every library that something asked for is drawn. */
-export const substancesReady = (scene: Scene) => libraries.get(scene)?.ready ?? true
+export const substancesReady = (scene: Scene) => {
+  const library = libraries.get(scene)
+  return !library?.wanted || library.ready
+}
 /** Generated on the graphics card, a strip in each frame. No files to load. */
 export function substances(scene: Scene) {
   const library = warmSubstances(scene)
