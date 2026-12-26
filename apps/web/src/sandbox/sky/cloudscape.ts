@@ -187,9 +187,10 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
     if(t<14.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(6.,14.,t));
+    crease-=.34*(carve-.45)*smoothstep(14.,4.,t);
     d-=cloudStyle.z*(1.-smoothstep(.0,.5,d))*carve*mix(.42,1.5,smoothstep(16.,2.,t));
   }
-  return clamp(d*3.2,0.,1.);
+  return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t)),0.,1.);
 }
 float lobeOf(float c,float g){return (1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);}
 // Where the ray crosses a height, on a round world.
@@ -199,6 +200,8 @@ float crossing(float y,float e,float H,float a){
   s=sqrt(s);
   return rise>=0.?2.*rise/max(1e-5,e+s):e<0.?-2.*rise/max(1e-5,s-e):-1.;
 }
+// What the clouds alone let through, without the air that veils far ones.
+float cloudGap=1.;
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -216,12 +219,15 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   }
   finish=min(min(finish,limit),min(start+55.,95.));
   if(start<0.||finish<=start)return vec4(0.,0.,0.,1.);
+  // Drops scatter every colour alike, and light from all around evens them out.
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.5);
   float cosine=dot(d,toSun);
   // Once scattered, a few times, and so often that it has no direction left.
   vec3 lobes=vec3(min(2.6,.62*lobeOf(cosine,.72)+.38*lobeOf(cosine,-.22)),min(1.8,.75*lobeOf(cosine,.42)+.3),1.)*vec3(.36,.34,.36);
   float trans=1.,mean=0.,t=start,fade=.018+.42/sight;
   vec3 sum=vec3(0.);
-  bool open=true;
+  // Short steps left: every edge is walked slowly, clear air in strides.
+  int slow=0;
   t+=(.05+.014*t)*shift*1.6;
   int most=int(cloudSteps);
   for(int i=0;i<most;i++){
@@ -229,18 +235,23 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     vec3 q=origin+d*t;
     float height=y+e*t+a*t*t;
     float h=(height-bottom)/deep;
-    float walk=.045+.0125*t;
+    float walk=.036+.0135*t;
+    if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     vec2 g=ground(q.xz);
     q.y=height;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     if(g.x>0.)rho=densityAt(q,h,g,lod,t);
     if(rho<=0.){
-      t+=walk*(g.x<=0.?3.2:open?1.9:1.);
-      open=true;
+      t+=walk*(slow>0?1.:g.x<=0.?3.2:1.6);
+      slow--;
       continue;
     }
-    if(open){open=false;t=max(start,t-walk*.9);if(i>0)continue;}
+    if(slow<=0){
+      slow=4;
+      if(i>0){t=max(start,t-walk*1.5);continue;}
+    }
+    slow=4;
     float folds=mix(.55,1.3,smoothstep(.25,.62,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
@@ -258,7 +269,9 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // The thinnest edge has too little water to send much light aside.
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
-    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*mix(1.,folds,.5)*skyC*(.42+.58*h)/(1.+1.9*over*mix(1.,1.8,rain))+floorC*(1.-h)*(1.-h);
+    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*folds*skyC*(.42+.58*h)/(1.+1.1*over*mix(1.,1.8,rain))+2.2*folds*floorC*(1.-.8*h);
+    // The brightest heads keep their shapes instead of going plain white.
+    light/=1.+.36*dot(light,vec3(.3333));
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
@@ -272,6 +285,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   if(solid<.002)return vec4(0.,0.,0.,1.);
   away=mean/solid;
   trans=clamp((trans-.035)/.965,0.,1.);
+  cloudGap=trans;
   return vec4(sum,1.-(1.-trans)*exp(-away*fade));
 }
 `
