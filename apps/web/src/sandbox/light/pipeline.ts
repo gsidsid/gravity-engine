@@ -20,6 +20,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
+  cloudsOverShader,
   filmShader,
   gatherShader,
   growShader,
@@ -141,7 +142,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
   private quality = qualities.balanced
@@ -230,6 +231,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -981,6 +983,17 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
+    if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
+      effect = this.bind('cloudsOver', t.lit)
+      this.see(effect)
+      effect._bindTexture('depthMap', t.depth)
+      effect.setTexture('cloudLight', cover!.view!.light)
+      effect.setTexture('cloudAway', cover!.view!.away)
+      effect.setMatrix('cloudView', cover!.view!.toScreen)
+      engine.setAlphaMode(Constants.ALPHA_COMBINE)
+      this.draw()
+      engine.setAlphaMode(Constants.ALPHA_DISABLE)
+    }
 
     // Blended meshes continue on the shaded frame, against the same depth.
     this.depthTest(true)

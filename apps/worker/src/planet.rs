@@ -1224,7 +1224,7 @@ mod tests {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
                     let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
-                    assert_eq!(here[a..a + 20], moved[b..b + 20]);
+                    assert_eq!(here[a..a + 24], moved[b..b + 24]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());
