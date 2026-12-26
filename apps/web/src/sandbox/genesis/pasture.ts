@@ -227,7 +227,8 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
       ...grid(litter.clump),
       () => smallest.clods,
       0,
-      (s, x, z) => sward.hides(turf, s, x, z),
+      // Moss and lichen close over the clods of cold ground.
+      (s, x, z) => Math.max(sward.hides(turf, s, x, z), 0.97 * (1 - rise(s.kelvin, 274, 281))),
     ),
     sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
   ]

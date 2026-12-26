@@ -8,16 +8,40 @@ process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' })
 const L = '/src/sandbox/light/'
 const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
+const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
+const low = []
+{
+  const growth = await server.ssrLoadModule(L + 'growth.ts')
+  const [cards, plants, trees, floor] = await Promise.all(['foliage', 'botany', 'tree', 'bracken'].map((n) => server.ssrLoadModule(`/src/sandbox/land/${n}.ts`)))
+  for (const [name, change, vertexSource, fragmentSource] of [
+    ['tufts', growth.cards, cards.vertexSource, cards.fragmentSource],
+    ['flowers', growth.blades, plants.plantVertex, plants.plantFragment],
+    ['shrubs', growth.boughs, trees.treeVertex, trees.treeFragment],
+    ['ferns', growth.undergrowth, floor.floorVertex, floor.floorFragment],
+  ]) {
+    const plain = change({ vertexSource, fragmentSource }), made = growth.snowy(plain)
+    if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
+    low.push([name, made])
+  }
+}
 const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ssrLoadModule('/src/sandbox/land/ground.ts'))
 // What the renderer does to a material before it compiles it.
 const modern = (s, defines) =>
   v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
+const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED']).replace('layout(location=0) out vec4 glFragColor;\n', '')
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
   ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
   ['ground of mountains', 1, modern(lit.fragmentSource, ['TILED', 'WOODLAND'])],
   ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE'])],
+  ...low.flatMap(([name, s]) => [[name + ' vertex', 0, planted(s.vertexSource)], [name + ' fragment', 1, modern(s.fragmentSource, ['TILED'])]]),
+  ['grass vertex', 0, planted(lawn.bladeVertex)],
+  ['litter vertex', 0, planted(lawn.stillVertex)],
+  ...[false, true].flatMap((t) => [
+    ['grass fragment ' + t, 1, modern(lawn.bladeFragment(t), ['TILED'])],
+    ['litter fragment ' + t, 1, modern(lawn.stillFragment(t), ['TILED'])],
+  ]),
   ...Object.entries({ ...snow, ...rain }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
 ]
 await server.close()

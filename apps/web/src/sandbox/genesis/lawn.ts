@@ -16,9 +16,9 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { frosted } from '../land/frost'
+import { frost as hold } from '../land/frost'
 import { reading } from '../land/reading'
-import { beach, clearance, elevation, lush, portSite, type LandData } from '../land/field'
+import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -39,6 +39,7 @@ import {
   type Plot,
   type Strewn,
 } from './pasture'
+import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
 import { bladesGLSL } from './kinds'
 import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
@@ -95,9 +96,11 @@ const shared = splice('#define CLOSE_GROWTH\n' + lighting + planting, [
   ['vec3 p=(world*vec4(local,1.)).xyz;', 'vec3 p=local+site;'],
 ])
 
-const bladeVertex =
+export const bladeVertex =
   shared +
   airflowGLSL +
+  canopyGLSL +
+  buriedGLSL +
   String.raw`
 attribute vec3 position;
 attribute vec2 place;
@@ -132,6 +135,8 @@ void main(){
   float way=6.2831853*turn.z;
   vec2 ahead=vec2(cos(way),sin(way))*size;
   float rise=groundAt(base.xz+ahead,tile).x-base.y;
+  float under=buried(base,size);
+  if(under>size){gl_Position=vec4(2.,2.,2.,1.);return;}
   // One bound for every vertex of a blade. Gusts turn equal-length steps,
   // the ground can lift them by |rise| and the folded edge spans <2.5 widths.
   // Use the actual pass matrix, including off-axis projections and jitter.
@@ -187,10 +192,12 @@ void main(){
   vec3 straw=vec3(.56,.44,.26)*(.72+.5*fract(own*13.1));
   tone=mix(mix(ink*(.82+.3*t),vec3(.24,.24,.12),.33*(1.-smoothstep(0.,.22,t))),straw,dead);
   if(age>.998)tone=ink;
-  vec3 local=vec3(base.x+p.x,base.y+p.y,base.z+p.z);
+  float snowy=caught(base+p,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size)-under,abs(n.y));
+  tone=mix(tone,ladenTone.rgb,snowy);
+  vec3 local=vec3(base.x+p.x,base.y+p.y-under,base.z+p.z);
   lit(local,lie.yz);
   float open=smoothstep(-.02,.16,p.y-rise*dot(p.xz,ahead)/max(1e-6,size*size));
-  bladeL=vec3(illumination.r*mix(.5,1.,open),illumination.g*mix(.45,1.,open),1.);
+  bladeL=vec3(illumination.r*mix(.5,1.,open),illumination.g*mix(.45,1.,open),snowy);
   gl_Position=worldViewProjection*vec4(local-vec3(tile.x,0.,tile.y),1.);
 }
 `.replace('attribute vec3 position;', 'attribute vec3 position;\n' + ground)
@@ -214,7 +221,7 @@ vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
   return vec4(haze(color),1.);
 }
 `
-const bladeFragment = (traced: boolean) =>
+export const bladeFragment = (traced: boolean) =>
   air +
   (traced ? surface : forward) +
   String.raw`
@@ -225,15 +232,17 @@ void main(){
   n.y=abs(n.y);
   ${
     traced
-      ? `gN=n;gTone=tone;gRough=.5;gKind=3.;gSun=bladeL.x;gAo=bladeL.y;
+      ? `gN=n;gTone=tone;gRough=mix(.5,.82,bladeL.z);gKind=bladeL.z>.6?1.:3.;gSun=bladeL.x;gAo=bladeL.y;
   grow();gl_FragColor=vec4(0.);`
-      : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.);'
+      : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.-bladeL.z);'
   }
 }
 `
-const stillVertex =
+export const stillVertex =
   shared +
   bladesGLSL +
+  canopyGLSL +
+  buriedGLSL +
   String.raw`
 attribute vec3 place;
 attribute vec4 facing,ink;
@@ -249,19 +258,22 @@ void main(){
   vec3 lie=groundAt(tile+foot,tile);
   vec3 p=vec3(tile.x+foot.x,lie.x,tile.y+foot.y);
   float up=place.z*.5-.05;
-  p.y+=up;
+  float under=buried(p,.2);
+  p.y+=up-under;
   lit(p,lie.yz);
-  normalAt=facing.xyz;tone=ink.rgb*ink.rgb;
+  normalAt=facing.xyz;
+  float snowy=caught(p,up-under,abs(facing.y));
+  tone=mix(ink.rgb*ink.rgb,ladenTone.rgb,snowy);
   int whose=int(facing.w*127.+.5);
   leafCut=whose>0?kindBlade[whose-1]:vec4(0.);
   float spot=floor(trim.x*255.+.5),row=floor(spot*.25);
   leafAt=vec3(row/60.,(spot-4.*row-1.)*1.2*leafCut.x,trim.y);
   float open=smoothstep(-.02,.1,up);
-  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a,length(cameraPosition-p-site));
+  state=vec4(illumination.r*mix(.75,1.,open),illumination.g*mix(.55,1.,open),ink.a*(1.-snowy),length(cameraPosition-p-site));
   gl_Position=worldViewProjection*vec4(p-vec3(tile.x,0.,tile.y),1.);
 }
 `
-const stillFragment = (traced: boolean) =>
+export const stillFragment = (traced: boolean) =>
   air +
   (traced ? surface : forward) +
   bladesGLSL +
@@ -524,7 +536,8 @@ export function habitat(
 ) {
   const { axis, south: down = axis, biomes, theme } = data
   const n = axis.length,
-    ground = reading(data)
+    ground = reading(data),
+    frosted = hold(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
     [0.13, 0.09, 0.055],
@@ -578,6 +591,7 @@ export function habitat(
             settled *
             (1 - frosted(ground, height, x, z)) *
             living *
+            sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
             (1 - 0.6 * dry) *
@@ -635,7 +649,7 @@ export function lawn(
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods), crowns(woods))
   const trees = shedders(woods)
-  const world = data.seed >>> 0
+  const world = sowing(data) >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
     new Float32Array((wrap * each) ** 2 * 4),
@@ -673,6 +687,7 @@ export function lawn(
           'nested',
           'extent',
           'site',
+          ...canopyUniforms,
           ...(air ? ['sown', ...airUniforms] : []),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
@@ -960,7 +975,11 @@ export function lawn(
     stats.blades = stats.triangles = stats.draws = stats.bytes = 0
     if (reach) {
       const air = airflowOf(scene)
-      for (const m of materials) m.setVector3('site', root.position)
+      const snow = canopyOf(scene)
+      for (const m of materials) {
+        m.setVector3('site', root.position)
+        snow.bind(m)
+      }
       for (const m of bladed) air.bind(m)
       const i0 = Math.floor((x - reach) / span),
         i1 = Math.floor((x + reach) / span),

@@ -2,7 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
-import { frosted } from './frost.ts'
+import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import {
   barren,
@@ -67,6 +67,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
@@ -248,6 +249,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
               (pooled || h < sea + 0.7) && seeded(seed, xx, zz) < 0.045
                 ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
                 : -1
+            if (own >= 0 && natives[own].genome.shield > 0.12 && h > sea - 0.1) continue
             if (own < 0) emit(xx, zz, height, 7, shape)
             else emit(xx, zz, heightOf(own, height / 2.3, seed, xx, zz), own, shape, true)
           }
@@ -272,8 +274,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           (1 - 0.85 * smooth((stand - 0.3) / 0.4)) *
           (0.3 + cohorts)
         const short = thirst(moist)
-        const life = sown(data, x, z, read),
-          dry = parched(data, moist)
+        const life = sown(data, x, z, read.cover(5), moist, read.laid())
+        const dry = parched(data, moist)
         // In grass a few trees got away from fire and grazing. Most of them stand
         // in loose groups, far apart, and more of them where the ground is moist.
         // Where summers are colder than that no tree stands without a wood.
@@ -329,7 +331,8 @@ export function* scattering(data: LandData, climate: Float32Array) {
           // The wood sends its young out first.
           const age = 1 - (1 - smooth((stand + 0.25 * v) / 0.4)) * 0.75
           const height =
-            age * (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
+            age *
+            (kind < 4 ? large * (kind === 3 ? 0.789 : 1) : heightOf(kind, large / 20, seed, xx, zz))
           emit(xx, zz, height, kind, rand())
           if (height > 5 && d < 2600) {
             // Seeds lodge between roots, where nothing grazes or washes them away.
@@ -402,6 +405,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const list: number[] = [],
     noise = lattice(seed + 539),
     read = reading(data),
+    frosted = frost(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
   if (floor) banks(data, x, z, span, list)
@@ -410,8 +414,15 @@ export function understory(data: LandData, x: number, z: number, span: number, d
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side) || read.pool() > 0.6) continue
       const rand = lot(seed + 11, i, j, 0)
-      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read),
-        dry = parched(data, read.moist())
+      const life = sown(
+        data,
+        (i + 0.5) * side,
+        (j + 0.5) * side,
+        read.cover(5),
+        read.moist(),
+        read.laid(),
+      )
+      const dry = parched(data, read.moist())
       if (dry && !dead) continue
       const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
@@ -520,6 +531,7 @@ export function* castingCrowns(
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
   const read = reading(data)
+  const frosted = frost(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48,

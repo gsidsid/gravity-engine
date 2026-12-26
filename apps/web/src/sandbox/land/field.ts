@@ -105,7 +105,8 @@ export function hollow(data: LandData, x: number, z: number, reach = 11) {
 /** Whether anything can live here: somewhere the ground is free of ice for a while. */
 export function alive({ vertices, biomes, theme }: LandData) {
   if (!biomes) return theme !== 'ice'
-  for (let k = 0; 4 * k < vertices.length; k++) if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
+  for (let k = 0; 4 * k < vertices.length; k++)
+    if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
   return false
 }
 /** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
@@ -140,14 +141,6 @@ export function wash(data: LandData, x: number, z: number) {
     reach
   return smooth((low(60) - 0.02) / 0.09) * smooth((low(20) - 0.01) / 0.07)
 }
-/** What `sown` asks of a place, see `reading`. */
-export type Soil = {
-  cover: (channel: number) => number
-  moist: () => number
-  pan: () => number
-  ice: () => number
-  sand: () => number
-}
 /** Whether the survey of a small world is dry country. On the globe only the
  * place itself can say, by its water. */
 export const parched = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>, moist: number) =>
@@ -155,21 +148,23 @@ export const parched = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>, moi
 /** Whether woods have a floor of ferns, seedlings and litter. */
 export const floored = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>) =>
   !!globe || theme === 'alpine' || theme === 'meadow'
-/** Share of what could grow here that does. A desert is bare, but for a rare
- * plant that lives on dew, and for places where the little rain runs together. */
+/** Seed of what is sown in the metres of one landing site. Every site of a globe
+ * shares the seed of the globe, and would else have the same plants. */
+export const sowing = ({ seed, place }: Pick<LandData, 'seed' | 'place'>) =>
+  place ? (seed ^ Math.imul(place[0] | 0, 0x2f0b4c47) ^ Math.imul(place[1] | 0, 0x5bd1e995)) >>> 0 : seed
+
 /** Where neither cold nor drought ever stops growth, 1. Such woods have no
  * gaps for long, and every height below the crowns is filled. */
 export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
 
-export function sown(data: LandData, x: number, z: number, ground: Soil, desert = ground.cover(5)) {
-  // Dried clay seals itself and cracks the roots, and ice has no soil at all.
-  const soil = (1 - smooth(ground.pan() / 0.5)) * (1 - ground.ice())
-  if (desert <= 0 || soil <= 0) return soil
-  const rain = smooth((ground.moist() - 0.05) / 0.15)
-  // Blown sand buries what sprouts.
-  const held = (0.012 + 0.4 * rain * wash(data, x, z)) * (1 - 0.85 * ground.sand())
+/** Share of what could grow here that does. A desert is bare, but for a rare
+ * plant that lives on dew, and for places where the little rain runs together.
+ * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */
+export function sown(data: LandData, x: number, z: number, desert: number, moist: number, laid = 0) {
+  if (desert <= 0) return 1
+  const held = (1 - laid) * (0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z))
   // Dry steppe already thins out long before it is a desert.
-  return soil * mix(1, held, smooth((desert - 0.15) / 0.6))
+  return mix(1, held, smooth((desert - 0.15) / 0.6))
 }
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
@@ -272,7 +267,12 @@ let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // The graded ground reaches past the pavement, and most of a settlement's plot
 // is open. Low growth asks for the distance to pavement, roads and buildings
 // alone and so covers the rest.
-export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
+export function clearance(
+  data: Omit<LandData, 'axis' | 'vertices'>,
+  x: number,
+  z: number,
+  low = false,
+) {
   if (data.town) {
     if (!toPort || !sameChart(toPort.place, data.place))
       toPort = { place: data.place, at: between(data.place, undefined) }
@@ -318,15 +318,15 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
     // The noise lies around a half and passes `edge` over that share of the land.
     const f = Math.min(0.97, woods),
       edge = 0.5 + 0.068 * Math.log((1 - f) / f)
-    const share = suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)
+    const share =
+      suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)
     if (!share) return 0
     return share * smooth(clearance(site, x, z) / rim(x, z))
   }
 }
 
 /** Share of the land under trees that the eight covers of a place allow. */
-export const wooded = (cover: (channel: number) => number) =>
-  clamp(cover(1) + 0.12 * cover(2))
+export const wooded = (cover: (channel: number) => number) => clamp(cover(1) + 0.12 * cover(2))
 
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes, soils } = data
