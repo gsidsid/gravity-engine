@@ -108,7 +108,7 @@ function crown(stroke: Mark, kind: number, variation: number, rand: () => number
     }
   }
 }
-export function canopy(size: number) {
+export function* canopy(size: number) {
   const w = size / 8,
     h = size / 4
   const out = new Uint8Array(size * size * 4)
@@ -119,13 +119,14 @@ export function canopy(size: number) {
       const mark = painter(out, size, offset, w, h)
       if (kind === 5 || kind === 7) grass(mark, rand, kind === 7)
       else crown(mark, kind, variation, rand)
+      yield
     }
   return out
 }
 
 // Individual sprays for folded three-dimensional twigs. Needles have
 // paired lateral axes, the aspen and sage masks have separate petioles.
-export function shootMap(size: number) {
+export function* shootMap(size: number) {
   const out = new Uint8Array(size * size * 8),
     rand = random(772)
   for (let kind = 0; kind < 2; kind++) {
@@ -133,6 +134,7 @@ export function shootMap(size: number) {
     mark(0.5, 0, 0.5, 0.987, 0.006, 0.332, false)
     const rows = kind ? 19 : 41
     for (let j = 0; j < rows; j++) {
+      if (j % 8 === 0) yield
       const s = (j + rand() * 0.73) / rows
       const z = 0.042 + 0.893 * s
       const sign = j % 2 ? 1 : -1
