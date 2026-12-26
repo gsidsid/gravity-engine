@@ -40,7 +40,7 @@ vec3 leafTint(float kind,float seed){
   vec3 spruce=mix(vec3(.096,.142,.118),vec3(.206,.247,.151),tint);
   vec3 larch=mix(vec3(.197,.207,.119),vec3(.377,.311,.171),tint);
   vec3 birch=mix(vec3(.152,.227,.118),vec3(.303,.294,.164),tint);
-  vec3 scrub=mix(vec3(.161,.216,.102),vec3(.374,.352,.143),tint);
+  vec3 scrub=mix(vec3(.12,.18,.08),vec3(.29,.3,.13),tint);
   // What stands in dry country is felted grey, or last year's straw.
   if(abs(kind-6.)<.5)scrub=mix(vec3(.25,.26,.19),vec3(.46,.39,.25),tint);
   vec3 leaves=kind<1.5?spruce:kind<2.5?larch:kind<3.5?birch:scrub;
@@ -232,7 +232,8 @@ void main(){
       albedo*=.912+.141*silhouette+.062*rim;
     }
     if(layer>1.5){
-      albedo=mix(albedo,vec3(.328,.341,.122),.42);
+      // Clumps have the colour of the turf that they stand in.
+      albedo=mix(albedo,vec3(.18,.225,.09),.42);
       lit=lit*.86+illumination.g*vec3(.161,.168,.106);
     }
 #endif
@@ -247,7 +248,7 @@ void main(){
     if(layer>1.5){
       float small=smoothstep(51.,174.,coordinates.z);
       float tips=smoothstep(.117,.743,footprint);
-      vec3 turf=vec3(.268,.279,.126);
+      vec3 turf=vec3(.2,.235,.105);
 #ifdef MEADOW
       turf*=vec3(1.081,1.151,.953);
 #endif

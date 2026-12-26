@@ -69,6 +69,23 @@ test('trees keep off steep ground, high ground and graded sites', () => {
   assert.equal(woods(100, 100, 300, 1, 1, 0, 1), 0)
 })
 
+test('woods close over their share of the land and leave the rest open', () => {
+  const woods = woodland({ theme: 'meadow', seed: 7 })
+  for (const share of [0.1, 0.3, 0.6]) {
+    let dense = 0,
+      thin = 0
+    for (let j = 0; j < 100; j++)
+      for (let i = 0; i < 100; i++) {
+        const w = woods(97 * i, 97 * j, 300, 1, 0.5, 0, share)
+        if (w > 0.8) dense++
+        else if (w > 0.2) thin++
+      }
+    assert.ok(Math.abs((dense + thin / 2) / 1e4 - share) < 0.07, `${dense} and ${thin} for ${share}`)
+    assert.ok(thin < 1.1 * dense + 300, `${thin} thin places by ${dense} dense ones`)
+  }
+  assert.equal(woods(97, 97, 300, 1, 0.5, 0, 0.02), 0)
+})
+
 test('plants stand on the even grid and on the survey beyond it', () => {
   const heights = Float32Array.from({ length: 25 }, (_, k) => 10 + (k % 5))
   const axis = Float64Array.of(-100, 0, 100)

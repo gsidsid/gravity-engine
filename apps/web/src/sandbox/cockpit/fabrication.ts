@@ -16,6 +16,7 @@ import {
   type Axes,
   type Coating,
 } from '../vessel/geometry'
+import { uploadShell } from '../vessel/upload'
 import { bakeUnits, finish as p, type coatings } from './materials'
 
 export { X, Y, Z, add, mul, sub, cross, dot, normalize, p, type V, type Coating }
@@ -143,7 +144,7 @@ export class Bed {
   // Visibility is baked once, never in the render loop.
   upload(scene: Scene, parent: TransformNode, coats: ReturnType<typeof coatings>) {
     for (let i = 0; i < this.g.pos.length; i++) this.g.pos[i] *= bakeUnits
-    const solid = this.g.upload('Pressure frame and console', parent, scene, coats.shell, true)
+    const solid = uploadShell(this.g, 'Pressure frame and console', parent, scene, coats.shell, true)
     solid.scaling.setAll(1 / bakeUnits)
     solid.isPickable = false
     const windows = new Mesh('Pressure glazing', scene)

@@ -175,7 +175,7 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
     float own=fract(seen.a*37.3),shift=fract(seen.a*11.9);
     vec3 a=most.rgb,b=rest.rgb;
     float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
-    o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.14,1.02,.86),shift*(1.-blur)+.5*blur);
+    o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.1,1.03,.86),shift*(1.-blur)+.5*blur);
     o.hue*=.84+.32*stand.a;
     // From high up no crown shows, and the groups they stand in make the relief.
     float group=smoothstep(.08,.45,blur);
@@ -188,8 +188,9 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
     FOREST(foot+beam*up)
     o.shade=max(o.shade,smoothstep(0.,.1+.18*float(i),h-z-up));
   }
-  // Crowns below a pixel still shade each other.
-  o.shade=max(o.shade,.72*hit*smoothstep(.03,.25,blur));
+  // Crowns below a pixel still shade each other. Light that passes through
+  // their leaves makes up for part of it, as it does in the single trees.
+  o.shade=max(o.shade,.42*hit*smoothstep(.03,.25,blur));
   return o;
 }
 `
