@@ -23,7 +23,9 @@ export type Seat={heights:Float32Array,
   * the eight covers in the order of `LandData`, then `earth` and `state` of a tile. */
  cover:Uint8Array}
 /** Bytes that a seat holds for each vertex. */
-export const grain=20
+export const grain=24
+/** Bytes that say what the ground of one vertex is made of. */
+export const soilBytes=12
 export const emptySeat=(count:number):Seat=>({heights:new Float32Array(count),cover:new Uint8Array(grain*count)})
 export function unseat(bytes:Uint8Array):Seat{
  const count=bytes.byteLength/(4+grain)
@@ -49,8 +51,8 @@ export function unpack(data:Uint8Array,share?:{part:number,parts:number}):Region
  const size=h.getUint32(4,true),count=h.getUint32(8,true)
  const edge=(k:number)=>Math.floor(size*k/share!.parts)
  const cells=size*(share?edge(share.part+1)-edge(share.part):size)
- if(h.getUint32(0,true)!==2||h.getUint32(12,true)!==8||size>513||count>32||
-    data.byteLength!==40+40*count+16*size+56*cells)throw Error('Unsupported landscape format')
+ if(h.getUint32(0,true)!==3||h.getUint32(12,true)!==8||size>513||count>32||
+    data.byteLength!==40+40*count+16*size+60*cells)throw Error('Unsupported landscape format')
  let i=data.byteOffset+40
  const waves:Wave[]=[]
  for(let k=0;k<count;k++){
@@ -61,7 +63,7 @@ export function unpack(data:Uint8Array,share?:{part:number,parts:number}):Region
  const south=new Float64Array(data.buffer,i,size);i+=8*size
  const vertices=new Float32Array(data.buffer,i,4*cells);i+=16*cells
  const biomes=new Float32Array(data.buffer,i,8*cells);i+=32*cells
- const soils=new Uint8Array(data.buffer,i,8*cells)
+ const soils=new Uint8Array(data.buffer,i,soilBytes*cells)
  return {east,south,vertices,biomes,soils,waves,sea:h.getFloat64(16,true),wind:[h.getFloat64(24,true),h.getFloat64(32,true)]}
 }
 

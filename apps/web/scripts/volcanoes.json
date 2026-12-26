@@ -1,0 +1,572 @@
+[
+ {
+  "name": "ropy-close",
+  "flight": "meadow",
+  "world": "globe=1&at=13.7889,74.0429,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "ropy-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=13.7889,74.0429,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "ropy-air",
+  "flight": "meadow",
+  "world": "globe=1&at=13.7889,74.0429,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "shield-close",
+  "flight": "meadow",
+  "world": "globe=1&at=36.0515,-116.5653,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "shield-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=36.0515,-116.5653,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "shield-air",
+  "flight": "meadow",
+  "world": "globe=1&at=36.0515,-116.5653,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "blocky-close",
+  "flight": "meadow",
+  "world": "globe=1&at=33.0879,-117.3724,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "blocky-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=33.0879,-117.3724,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "blocky-air",
+  "flight": "meadow",
+  "world": "globe=1&at=33.0879,-117.3724,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "ash-close",
+  "flight": "meadow",
+  "world": "globe=1&at=15.4378,94.1825,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "ash-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=15.4378,94.1825,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "ash-air",
+  "flight": "meadow",
+  "world": "globe=1&at=15.4378,94.1825,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "cone-close",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "cone-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "cone-air",
+  "flight": "meadow",
+  "world": "globe=1&at=39.4045,165.6394,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "green-close",
+  "flight": "meadow",
+  "world": "globe=1&at=-9.7428,-154.1450,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "green-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=-9.7428,-154.1450,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "green-air",
+  "flight": "meadow",
+  "world": "globe=1&at=-9.7428,-154.1450,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "shore-close",
+  "flight": "meadow",
+  "world": "globe=1&at=36.5232,65.4766,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "shore-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=36.5232,65.4766,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "shore-air",
+  "flight": "meadow",
+  "world": "globe=1&at=36.5232,65.4766,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "wall-close",
+  "flight": "meadow",
+  "world": "globe=1&at=36.7207,54.0325,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.5,
+   24
+  ],
+  "at": [
+   -34,
+   0,
+   20
+  ],
+  "above": true,
+  "fov": 0.8,
+  "wait": 4
+ },
+ {
+  "name": "wall-ground",
+  "flight": "meadow",
+  "world": "globe=1&at=36.7207,54.0325,300",
+  "on": "land",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "wall-air",
+  "flight": "meadow",
+  "world": "globe=1&at=36.7207,54.0325,300",
+  "on": "land",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ],
+  "above": true,
+  "fov": 0.95,
+  "wait": 4
+ },
+ {
+  "name": "caldera-air",
+  "flight": "meadow",
+  "world": "globe=1&at=35.98,53.75,4000",
+  "on": "land",
+  "eye": [
+   0,
+   2600,
+   0
+  ],
+  "at": [
+   4000,
+   200,
+   -7000
+  ],
+  "above": true,
+  "fov": 1.0,
+  "wait": 6
+ },
+ {
+  "name": "caldera-far",
+  "flight": "meadow",
+  "world": "globe=1&at=35.75,53.3,2000",
+  "on": "land",
+  "eye": [
+   0,
+   900,
+   0
+  ],
+  "at": [
+   9000,
+   1500,
+   -9000
+  ],
+  "above": true,
+  "fov": 0.9,
+  "wait": 6
+ },
+ {
+  "flight": "meadow",
+  "world": "globe=1&at=36.034,53.4312,300",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "tube-ground",
+  "eye": [
+   45,
+   1.8,
+   40
+  ],
+  "at": [
+   -10,
+   -2,
+   -15
+  ]
+ },
+ {
+  "flight": "meadow",
+  "world": "globe=1&at=36.034,53.4312,300",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "tube-air",
+  "eye": [
+   170,
+   90,
+   150
+  ],
+  "at": [
+   -100,
+   0,
+   -120
+  ]
+ },
+ {
+  "flight": "meadow",
+  "world": "globe=1&at=-12.5867,-161.1568,300",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "young-ground",
+  "eye": [
+   -30,
+   1.8,
+   24
+  ],
+  "at": [
+   -90,
+   2.5,
+   -40
+  ]
+ },
+ {
+  "flight": "meadow",
+  "world": "globe=1&at=-12.5867,-161.1568,300",
+  "on": "land",
+  "above": true,
+  "fov": 0.95,
+  "wait": 4,
+  "name": "young-air",
+  "eye": [
+   -190,
+   140,
+   150
+  ],
+  "at": [
+   500,
+   20,
+   -450
+  ]
+ }
+]

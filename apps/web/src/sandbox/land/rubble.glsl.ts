@@ -53,11 +53,12 @@ varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
 varying vec4 rest;
+flat varying float lava;
 void main(){
   Stone s=read();
   vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
   facing=turned(s.turn,normal);
-  local=p;skin=paint;
+  local=p;skin=paint;lava=step(2.5,s.name.z);
   // The flat picture of the side that this triangle belongs to.
   int axis=int(chart+.5)>>1,u=(axis+1)%3,v=(axis+2)%3;
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
@@ -92,6 +93,7 @@ varying vec4 skin;
 varying vec2 side;
 flat varying vec3 along,across;
 varying vec4 rest;
+flat varying float lava;
 void main(){
 #ifdef GLOBE
   settle(soil,arid);
@@ -127,15 +129,16 @@ void main(){
     tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
     relief=mix(relief,step_.b,.35*wide);
   }
-  tone=belong(tone);
+  // Lava keeps its black. Its rough skin holds light in countless pits.
+  tone=lava>.5?tone*.8:belong(tone);
   // Wet land bleaches the rust out of a stone and lets moss grow on its top.
   float damp=smoothstep(.45,.85,rest.w);
   tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
   tone=mix(tone,vec3(.13,.17,.07)*(.6+.7*relief),.75*damp*smoothstep(.35,.9,n.y+.5*(relief-.5)));
 
   // Earth of the place: washed against the foot, dry dust on top and in pits.
-  float dry=sat(1.3-1.6*rest.w);
-  vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.68+.24*relief);
+  float dry=sat(1.3-1.6*rest.w)*(1.-.8*lava);
+  vec3 earth=mix(mix(soilLow,soilHigh,sat(.8-.6*rest.w)),vec3(.22,.21,.2),lava)*(.68+.24*relief);
   // In snow the foot is drifted in, higher around a wide stone.
   float drift=smoothstep(.15,.5,rest.y);
   earth=mix(earth,vec3(.86,.89,.92),drift);

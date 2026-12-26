@@ -363,7 +363,8 @@ void main(){
     float k=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)/(.02+abs(1./y-1./z)*min(y,z)*4.)+1e-5;
     sum+=texelFetch(halo,t,0).rgb*k;w+=k;
   }
-  outColor=vec4(pack(unpack(texelFetch(lit,q,0).rgb)+sum/w+texelFetch(core,q,0).rgb),1.);
+  vec4 seen=texelFetch(lit,q,0);
+  outColor=vec4(pack(unpack(seen.rgb)+sum/w+texelFetch(core,q,0).rgb),seen.a);
 }`.replaceAll('COARSE', String(COARSE))
 
 const HALOS = 3072,

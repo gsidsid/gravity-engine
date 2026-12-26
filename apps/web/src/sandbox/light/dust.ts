@@ -35,6 +35,7 @@ export type Soils = {
   pale(): number
   pan(): number
   sand(): number
+  heat(): number
   cover(kind: number): number
 }
 

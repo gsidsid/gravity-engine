@@ -279,7 +279,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const density =
           life *
           (0.66 * stand * stand * (1 + 0.7 * thick) * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + 0.07 * margin + lone)
-        let tall: ReturnType<typeof rivals> | undefined, low: typeof tall, shrub: typeof tall, below: typeof tall
+        let tall: ReturnType<typeof rivals> | undefined, roof: typeof tall, low: typeof tall, shrub: typeof tall, below: typeof tall
         // Shrubs and trees each come in a fixed order, and the density says how
         // many of them there are. So a change of it never moves the others.
         const start = lot(seed + 47, i, j, 0),
@@ -318,7 +318,17 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const species =
             0.41 * grove + 0.59 * noise((X + u * 15) / 42, (Z + v * 19) / 37) + 0.347 * (rand() - 0.5)
           const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
-          const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
+          // Where it is warm and wet a gap closes fast. The tallest kinds make a
+          // roof over all of the wood, and what stands below bears their shade.
+          const high = rich > 0 && lot(seed + 107, i, j, t)() < 0.17 * rich
+          if (high && !roof) {
+            const all = rivals(site(), 'tall')
+            const lead = Math.max(...all.map((r) => r.lead))
+            const fit = all.filter((r) => r.lead > lead - 2.5),
+              top = Math.max(...fit.map((r) => natives[r.species].genome.height_m))
+            roof = fit.filter((r) => natives[r.species].genome.height_m > 0.6 * top)
+          }
+          const won = settle(high ? roof! : (tall ??= rivals(site(0.9 * rich), 'tall')), seed, xx, zz, was)
           // No tree that is known lives here.
           if (won < 0) continue
           const kind = won

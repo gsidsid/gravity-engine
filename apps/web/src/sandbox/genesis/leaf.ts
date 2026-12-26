@@ -41,6 +41,8 @@ export const leafletOf = (g: Genome) =>
  * a divided leaf are its lobes, cut down to the midrib. */
 export const outline = (g: Genome): [number, number, number, number] =>
   g.leaflets > 2 ? [0.89 * leafletOf(g), g.leaflets / 2, 0.93, 0.5] : [g.slim, g.lobes, g.cut, g.widest]
+/** Where a simple leaf is widest, and how it narrows to its tip. */
+export const edgeOf = (g: Genome): [number, number] => [g.widest, 0.5 * g.tip + 0.12 * g.tip * g.tip]
 export function blade(g: Genome, key: Key, age: number, sun: number): Blade {
   const v = (n: number, w: number) => 1 + w * bell(key, n)
   return {

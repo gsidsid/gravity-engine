@@ -45,6 +45,10 @@ Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `st
 
 Reeds, cattails and other waterside plants need marsh around them (`marsh` in `settle.ts`): much rain alone makes no marsh. Wide soft leaves need rain in every season, so they stay out of savanna. Under crowns `dapple()` in `crownLight.ts` turns the share of sun that the crown map lets through into soft spots of full light, about a tenth of the ground in a closed wood.
 
+Where it is warm and wet a gap in the wood closes fast. There about one tree in six is of the tallest kinds and stands anywhere, so their crowns make a roof over nine tenths of the wood. The others are chosen for the shade below it (`roof` in `land/scatter.ts`).
+
+A broad leaf is drawn by `blade()` in `genesis/spray.ts`: side veins with the leaf bulging between them, cross veins, holes, bites and tears along the veins, all from the address of the leaf and its genes `split` and `gloss`. The cards count their true width across, so veins run straight through the seams.
+
 The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
 
 `settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. Drifting sand buries succulents, which need ground that lies still. There is no list per biome.
