@@ -2,6 +2,7 @@ import { streets } from '../districts/streets'
 import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
+import { palette } from './palette'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
@@ -34,23 +35,6 @@ void main(){
   green=pasture;dry=arid;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
-`
-
-/** Colours by climate: low and high rock, scree, two soils, two turfs. */
-const palette = `
-#if defined(BADLANDS)
-const vec3 rockLow=vec3(.33,.165,.105),rockHigh=vec3(.735,.5,.345),screeTint=vec3(.53,.335,.225);
-const vec3 soilLow=vec3(.44,.235,.15),soilHigh=vec3(.71,.51,.33),turfLow=vec3(.27,.245,.13),turfHigh=vec3(.5,.42,.235);
-#elif defined(DESERT)
-const vec3 rockLow=vec3(.34,.21,.135),rockHigh=vec3(.7,.545,.385),screeTint=vec3(.61,.45,.29);
-const vec3 soilLow=vec3(.66,.44,.25),soilHigh=vec3(.87,.685,.44),turfLow=vec3(.33,.3,.16),turfHigh=vec3(.55,.48,.28);
-#elif defined(GLACIAL)
-const vec3 rockLow=vec3(.13,.145,.165),rockHigh=vec3(.4,.425,.45),screeTint=vec3(.36,.39,.415);
-const vec3 soilLow=vec3(.27,.29,.3),soilHigh=vec3(.47,.49,.49),turfLow=vec3(.2,.235,.17),turfHigh=vec3(.4,.4,.29);
-#else
-const vec3 rockLow=vec3(.17,.165,.158),rockHigh=vec3(.475,.46,.43),screeTint=vec3(.41,.395,.365);
-const vec3 soilLow=vec3(.25,.2,.14),soilHigh=vec3(.44,.375,.26),turfLow=vec3(.105,.165,.07),turfHigh=vec3(.36,.36,.17);
-#endif
 `
 
 export const fragmentSource =

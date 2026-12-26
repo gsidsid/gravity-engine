@@ -164,6 +164,10 @@ fn crumb(k: Key, q: P, size: f64, share: f64) -> f64 {
     // The top is flat and the sides are steep.
     (2. * (1. - out)).clamp(0., 0.7) * 0.4 * size * (0.4 + 0.6 * draw(c, 1))
 }
+/// How far soil and grit climb around a stone.
+fn bank(half: f64) -> f64 {
+    (0.22 * half).min(0.16)
+}
 fn smax(a: f64, b: f64, r: f64) -> f64 {
     let h = (r - (a - b).abs()).max(0.);
     a.max(b) + h * h * 0.25 / r
@@ -259,9 +263,12 @@ impl Stone {
                 },
             ]
         });
+        // Most breaks are fresh. A third or more lay long enough to lose their
+        // edges, more of them where nothing new falls.
         let w = d(19);
+        let old = rise(d(8), 0.72 - travel, 1.);
         let worn =
-            half * (0.004 + 0.05 * w * w * w + 0.16 * travel * w + 0.05 * r.dissolves * d(9));
+            half * (0.004 + 0.03 * w * w * w + (0.05 + 0.09 * w) * old + 0.05 * r.dissolves * d(9));
         let lift = long[1] * half * (0.92 - 2. * sunk);
         let centre = std::array::from_fn(|a| foot[a] + flat[a] * lift);
         let reach = half
@@ -669,17 +676,18 @@ impl Rubble {
         // Only rock with cracks far enough apart yields a stone this wide.
         // One fall comes from one bed, so most neighbours are of one kind.
         let from = 0.5
-            + 0.9 * noise(child(self.key, 3), [x / 23., 0., z / 23.])
-            + 0.2 * noise(child(self.key, 4), [x / 5., 0., z / 5.]);
-        let of = |t: i64| {
-            if t == 0 && draw(key, 29) < 0.72 {
-                from.clamp(0., 0.9999)
-            } else {
-                draw(key, 30 + t)
-            }
+            + 0.9 * noise(child(self.key, 3), [x / 61., 0., z / 61.])
+            + 0.08 * noise(child(self.key, 4), [x / 5., 0., z / 5.]);
+        let from = if draw(key, 29) < 0.92 {
+            from.clamp(0., 0.9999)
+        } else {
+            draw(key, 30)
         };
-        (0..5)
-            .map(|t| (of(t) * self.rocks.len() as f64) as usize)
+        // A bed that breaks up smaller leaves the wide stones to the next one.
+        let n = self.rocks.len();
+        let first = (from * n as f64) as usize;
+        (0..n)
+            .map(|t| (first + t) % n)
             .find(|&r| self.rocks[r].crack_m * 1.5 > width)
     }
     fn fill(&self, nest: &mut Nest, lie: &impl Lie, class: usize, i: i64, j: i64) -> usize {
@@ -733,13 +741,20 @@ impl Rubble {
         };
         let (y, n, on) = self.support(nest, lie, class, x, z, &g);
         // Nothing stays on a steep side, and little stays on a high top.
-        let rise = (y - g.height) / (4. * half);
-        if on && (n[1] < 0.72 || draw(key, 5) > 0.95 / (1. + rise * rise)) {
+        let over = (y - g.height) / (4. * half);
+        if on && (n[1] < 0.72 || draw(key, 5) > 0.95 / (1. + over * over)) {
             return out;
         }
         let d = draw(key, 6);
-        let sunk = if on { 0.02 } else { lerp(0.03, 0.62, d * d) };
-        let travel = (1. - g.face) * 0.35 * draw(key, 7);
+        // Sand and soil gather around a stone, most where the ground is flat
+        // and nothing new has come down for long.
+        let calm = rise(g.normal[1], 0.8, 1.) * (1. - g.face);
+        let sunk = if on {
+            0.02
+        } else {
+            0.1 + 0.16 * d + 0.18 * calm * draw(key, 9)
+        };
+        let travel = (0.15 + 0.85 * calm) * (1. - g.face) * 0.5 * draw(key, 7);
         out.push(Stone::new(
             key,
             rock,
@@ -770,13 +785,14 @@ impl Rubble {
             let pz =
                 (z + way[2] * far).clamp(j as f64 * pitch - room, (j + 1) as f64 * pitch + room);
             let g = lie.ground(px, pz);
-            let (mut y, mut n) = (g.height, g.normal);
+            let (mut y, mut n, mut sunk) = (g.height, g.normal, 0.12 + 0.25 * draw(k, 6));
             if let Some((h, f)) = out[0].top(px, pz).filter(|t| t.0 > y) {
                 if f[1] < 0.75 {
                     continue;
                 }
                 y = h;
-                n = f
+                n = f;
+                sunk = 0.02
             }
             out.push(Stone::new(
                 k,
@@ -786,7 +802,7 @@ impl Rubble {
                 Rest {
                     foot: [px, y, pz],
                     flat: n,
-                    sunk: 0.3 * draw(k, 6),
+                    sunk,
                     travel,
                 },
             ));
@@ -901,7 +917,9 @@ impl Rubble {
                     let v = [p[0] - s.centre[0], p[1] - s.centre[1], p[2] - s.centre[2]];
                     let sink = (1. - fade) * s.half;
                     let far = dot(v, v).sqrt() - s.reach + sink;
-                    if far - s.slack() > found[DETAIL - 1].d {
+                    // Soil packs against large stones, so they matter from farther.
+                    let bank = 0.5 * bank(s.half);
+                    if far - s.slack() - bank > found[DETAIL - 1].d {
                         continue;
                     }
                     if far > s.half {
@@ -911,6 +929,7 @@ impl Rubble {
                     }
                     let d = s.block(s.local(v)).0 + sink;
                     base = base.min(d);
+                    let d = d - bank;
                     let mut at = DETAIL;
                     while at > 0 && (d, s.key) < (found[at - 1].d, found[at - 1].key) {
                         at -= 1
@@ -932,6 +951,9 @@ impl Rubble {
             pitch *= RATIO;
         }
         let (mut one, mut two, mut best) = (1e9f64, 1e9f64, None);
+        // Soil and grit pack against the foot of a stone. Every stone has its
+        // own bank, or the ground would jump where another one gets nearest.
+        let mut packed = 0f64;
         for f in found {
             if f.d > 1e8 {
                 break;
@@ -942,13 +964,16 @@ impl Rubble {
             // Asked for again, because a later cell may have taken its slot.
             let slot = self.fill(nest, lie, f.cell.0, f.cell.1, f.cell.2);
             let s = &nest.slots[slot].4[f.n];
-            if f.d - s.slack() > one + 0.02 {
+            if f.d - s.slack() > one + 0.02 + bank(s.half) {
                 continue;
             }
             let v = [p[0] - s.centre[0], p[1] - s.centre[1], p[2] - s.centre[2]];
             nest.full += 1;
             let s = &nest.slots[slot].4[f.n];
             let d = s.broken(s.local(v), fine) + f.sink;
+            let bank = bank(s.half);
+            let h = (bank - (soil - d).abs()).max(0.);
+            packed = packed.max(h * h * 0.25 / bank);
             if d < one {
                 two = one;
                 one = d;
@@ -973,10 +998,8 @@ impl Rubble {
             if gap > fine {
                 one = one.max((gap - (two - one)).min(gap))
             }
-            // Soil and grit pack against the foot of a stone.
-            let bank = (0.22 * half).min(0.16);
-            let h = (bank - (soil - one).abs()).max(0.);
-            hit.distance = soil.min(one) - h * h * 0.25 / bank;
+            let soil = soil - packed;
+            hit.distance = soil.min(one);
             if one < soil {
                 hit = Hit {
                     distance: hit.distance,

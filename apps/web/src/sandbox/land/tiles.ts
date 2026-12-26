@@ -199,10 +199,17 @@ export function createTiles(
       ? h[k] * (1 - a - b) + h[k + 1] * a + h[k + quads + 1] * b
       : h[k + quads + 2] * (a + b - 1) + h[k + 1] * (1 - b) + h[k + quads + 1] * (1 - a)
   }
+  /** Whether the ground here is drawn from every contact vertex. */
+  function fine(x: number, z: number) {
+    const size = quads * cell
+    const n = nodes.get(nameOf(0, Math.floor(x / size), Math.floor(z / size)))
+    return !!n && shown.has(n)
+  }
   return {
     update,
     receive,
     height,
+    fine,
     get stats() {
       return { shown: shown.size, kept: nodes.size, waiting, wanted: wanted.length, stale }
     },
