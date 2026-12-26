@@ -90,6 +90,8 @@ pub struct Outside {
     pub orientation: gravity_spatial::Rotation,
     pub spin: Vector,
     pub radius_m: f64,
+    /// The number of its design.
+    pub design: u64,
 }
 impl Observation {
     /// Only disclosed state is copied. No command dispatch, reservations or live cursors.

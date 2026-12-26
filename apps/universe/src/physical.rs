@@ -175,20 +175,22 @@ fn with_systems<W: Wear>(
             last_contact_us: r.last_hit_us,
             skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
             core_k: r.cells.iter().map(|t| t.core_k).collect(),
+            design: r.hardware,
         };
         view.insert("systems".into(), payload(ENGINEERING, &reading));
     }
     for (id, handle) in world.fleet.scopes.get(&actor).into_iter().flatten() {
         if let Some(seen) = view.get_mut(&format!("contact.{}", handle.0)) {
-            let (orientation, spin, radius_m) = match (world.rigs.get(&id.0), others.get(&id.0)) {
-                (Some(r), _) => (r.orientation, r.spin, world.radius_m(id.0)),
-                (None, Some(o)) => (o.orientation, o.spin, Some(o.radius_m)),
+            let (orientation, spin, radius_m, design) = match (world.rigs.get(&id.0), others.get(&id.0)) {
+                (Some(r), _) => (r.orientation, r.spin, world.radius_m(id.0), r.hardware),
+                (None, Some(o)) => (o.orientation, o.spin, Some(o.radius_m), o.design),
                 _ => continue,
             };
             let turned = api::Measurement {
                 orientation_e6: facing(&orientation),
                 spin_e5: turning(spin),
                 radius_m: radius_m.unwrap_or_default() as f32,
+                design,
                 ..Default::default()
             };
             // Encoded messages of one type add up, and these fields come last.

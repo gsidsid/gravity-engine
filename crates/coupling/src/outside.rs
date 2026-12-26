@@ -167,6 +167,7 @@ impl<W: Wear> Region<'_, W> {
                 orientation: pose.orientation,
                 spin: pose.spin,
                 radius_m: other.world.radius_m(id).unwrap_or_default(),
+                design: rig.hardware,
             };
             seen.insert(id, craft);
         }
