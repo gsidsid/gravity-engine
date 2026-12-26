@@ -8,10 +8,13 @@ on:
     branches: ['work/snow-*']
     paths:
       - apps/web/src/sandbox/light/snow.ts
+      - apps/web/src/sandbox/light/drifts.ts
+      - apps/web/src/sandbox/land/ground.ts
       - apps/web/src/sandbox/light/rain.ts
       - apps/web/src/sandbox/light/flakes.ts
       - apps/web/src/sandbox/light/matter.ts
       - apps/web/scripts/views.mjs
+      - apps/web/scripts/shaders.mjs
       - apps/web/scripts/views/weather.json
       - .github/workflows/weather-pictures.yml
   workflow_dispatch:
@@ -51,15 +54,101 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 3
 
+  checks:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - run: node apps/web/scripts/shaders.mjs
+      # The package for hosts is not built here, so its import may stay open.
+      - run: |
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web > types.txt || true
+          cat types.txt
+          ! grep "error TS" types.txt | grep -qv "sdk/channel.ts"
+      - run: node --test apps/web/src/sandbox/light/*.test.mjs apps/web/src/sandbox/particles/*.test.mjs
+
+  # Main and this branch from the same cameras on one computer. Works while both
+  # share the engine, so it takes one place in the queue and not two.
+  compare:
+    needs: [engine, checks]
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: old
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          npm ci --prefix old/apps/host
+          npm ci --prefix old/apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+          cp -R apps/web/src/pkg old/apps/web/src/pkg
+          cp -R apps/web/scripts/views* apps/web/scripts/tour* old/apps/web/scripts/
+      - run: node apps/web/scripts/views.mjs apps/web/scripts/views/weather.json snow
+      - run: cd apps/web && node scripts/tour.mjs artifacts/views/land --only mountain
+        if: always()
+      - run: node old/apps/web/scripts/views.mjs old/apps/web/scripts/views/weather.json snow
+        if: always()
+      - run: cd old/apps/web && node scripts/tour.mjs artifacts/views/land --only mountain
+        if: always()
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: after
+          path: apps/web/artifacts/views
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: before
+          path: old/apps/web/artifacts/views
+          if-no-files-found: ignore
+          retention-days: 7
+
   views:
     name: ${{ matrix.group }}
-    needs: engine
+    needs: [engine, checks]
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        group: [ship, street, rain, wash, dust, dry]
+        group: [snow, ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
     steps:

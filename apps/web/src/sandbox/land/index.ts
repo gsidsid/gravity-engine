@@ -11,6 +11,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
+import { prevailing } from '../simulation/weather'
 import { roofSize, tints } from '../genesis/forest'
 import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
@@ -277,6 +278,7 @@ export function createLand(
       'extent',
       'aperture',
       'focus',
+      'lay',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -326,6 +328,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
+    slopes.setVector2('lay', new Vector2(...prevailing(data.theme)))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
