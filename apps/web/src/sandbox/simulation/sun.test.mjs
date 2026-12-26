@@ -29,7 +29,7 @@ test('an older world keeps its own sun', () => {
 test('both halves of the globe have their summer in turn', () => {
   const at = (lat, day) => summerOver({ theme: 'meadow', seed: 1, port: false, globe: true, place: [lat * 1e6, 0], day })
   assert.ok(at(50, 0) > 0.999 && at(-50, 0) < -0.999)
-  assert.ok(at(50, 548) < -0.999 && at(-50, 548) > 0.999)
-  assert.ok(Math.abs(at(0, 0)) < 1e-9 && Math.abs(at(50, 274)) < 0.01)
+  assert.ok(at(50, 78) < -0.999 && at(-50, 78) > 0.999)
+  assert.ok(Math.abs(at(0, 0)) < 1e-9 && Math.abs(at(50, 39)) < 0.01)
   assert.equal(summerOver({ theme: 'meadow', seed: 1, port: false }), 1)
 })

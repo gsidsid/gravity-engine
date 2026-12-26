@@ -108,7 +108,12 @@ impl Lie for Land<'_> {
         // Broken rock heaps up a little steeper, to about 45 degrees. What falls
         // on a steeper face goes on to its foot.
         let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
-        let thin = (0.05 + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
+        // Where it is warm and wet and the land is gentle, soil has grown deep over
+        // what ice and water once left, and few stones still show.
+        let soil = ((s.moisture - 0.3) / 0.25).clamp(0., 1.)
+            * ((s.temperature_k - 275.) / 8.).clamp(0., 1.)
+            * ((normal[1] - 0.92) / 0.05).clamp(0., 1.);
+        let thin = (0.05 * (1. - 0.88 * soil) + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
         // Lava that moved on under its own crust tore it to blocks. Smooth lava
         // is one piece, and cinders bury what is large.

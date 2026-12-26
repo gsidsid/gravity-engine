@@ -12,7 +12,7 @@ export const globe: Body & Readonly<{ tilt_deg: number; year_s: number }> = {
   mu: 9.81 * globeRadius * globeRadius,
   spin_rad_s: (2 * Math.PI) / 28_800,
   tilt_deg: 23.44,
-  year_s: 365.25 * 86_400,
+  year_s: 4_500_000,
 }
 export const bodyOf = (world?: { globe?: true }): Body => (world?.globe ? globe : older)
 
