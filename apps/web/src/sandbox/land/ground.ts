@@ -569,6 +569,8 @@ void main(){
     float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
     // How far the last waves ran. The light stage darkens what is wet.
     soaked=1.-smoothstep(.18,.52,reach);
+    // A flat has no time to dry between two tides.
+    soaked=max(soaked,.85*smoothstep(-.48,-.36,pooled));
     // Hollows as wide as a step down to single grains, for an eye that stands
     // on it. The scanned grain is of soil with roots in it and won't do.
     vec4 dent=vec4(0.),speck=vec4(0.);
@@ -747,9 +749,13 @@ void main(){
 
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
-    float still=1.-wood.cover;
-    mere=mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.));
-    mere.water*=still;mere.mud*=still*(1.-snow);mere.mound*=still;
+    float still=1.-wood.cover,salt=0.;
+#ifdef SHORE
+    // What stands on the flats is what the tide left.
+    salt=1.-smoothstep(1.6,2.2,rise);
+#endif
+    mere=mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.),salt);
+    mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
     // Peat, black where water stands in it.
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
     ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);

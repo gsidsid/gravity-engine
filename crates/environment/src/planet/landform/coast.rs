@@ -23,6 +23,8 @@ struct Coast {
     foot_m: f64,
     /// Height of a rock that stands in the water.
     skerry_m: f64,
+    /// Height of the heap of fallen rock against the cliff.
+    heap_m: f64,
     bay: f64,
     quiet: f64,
     creek_m: f64,
@@ -42,7 +44,9 @@ impl Coast {
         let hard = of(0x2b7d_90c1, 5200.) + 0.35 * of(0x6e02_1fb3, 1100.);
         let cliff = ramp(hard, 0.05, 0.22);
         let calm = of(0x4a91_c36d, 6400.) + 0.25 * of(0x0f5e_88d7, 1500.);
-        let quiet = ramp(calm, 0.06, 0.2) * (1. - cliff) * (1. - ramp(slope, 0.08, 0.2));
+        // Where the land is almost level, waves are spent before they arrive.
+        let spent = 1. - ramp(slope, 0.004, 0.011);
+        let quiet = ramp(calm, 0.06, 0.2).max(spent) * (1. - cliff) * (1. - ramp(slope, 0.08, 0.2));
         let wide = of(0x51c3_a7e9, 1300.) + 0.45 * of(0x1d0f_62b5, 310.);
         let bay = ramp(wide + 2. * shores.beach - 1., -0.3, 0.35) * (1. - cliff);
         // Gullies cut the edge of a cliff back, and hard ribs stand forward.
@@ -55,8 +59,10 @@ impl Coast {
         let dunes = 7. * bay * (1. - quiet) * (1. - ramp(slope, 0.05, 0.14));
         Self {
             cliff_m: CLIFF_M * cliff * tall.clamp(0.25, 1.),
-            foot_m: 0.6 + 2.4 * ramp(ragged, -0.45, 0.45),
+            foot_m: 0.6 + 3.4 * ramp(ragged, -0.45, 0.45),
             skerry_m: 15. * cliff * ramp(rock, 0.17, 0.42),
+            // Falls are kilometres and lifetimes apart, and lie as fans.
+            heap_m: 7. * cliff * ramp(of(0x1f7a_c953, 130.) + 0.5 * of(0x44b6_9e21, 34.), 0., 0.45),
             bay,
             quiet,
             bar_m: quiet * (0.55 * of(0x0b8e_f217, 83.) + 0.4 * of(0x70d2_4a6b, 27.)),
@@ -88,6 +94,7 @@ impl Coast {
         }
         if self.cliff_m > 0. {
             let top = self.foot_m + 2.4;
+            h += self.heap_m * bump((above - self.foot_m) / 3.2);
             h += self.cliff_m
                 * ramp(above, self.foot_m, top)
                 * (1. - ramp(above, top, top + 2.6 * CLIFF_M));
@@ -107,6 +114,8 @@ impl Shores {
                 height_m,
                 slope: 1.,
                 sand: 0.,
+                loose: 0.,
+                ebb: 0.,
             };
         }
         let c = Coast::at(self, seed, field, slope);
@@ -125,11 +134,22 @@ impl Shores {
         } else {
             1.
         };
+        // The flat stays wet between two tides, and its hollows full.
+        let hollow = noise(seed ^ 0x2ee9_a70d, mul(field, 1. / 38.)).v - 0.5 * c.bar_m;
+        let ebb = c.quiet
+            * ramp(h, -0.6, 0.)
+            * (1. - ramp(h, 0.9, 1.5))
+            * (0.25 + 0.75 * ramp(hollow, -0.1, 0.4));
         Strand {
             height_m: self.level_m + h,
             // Rocks in the water are steep, whatever the bed was like.
             slope: grade.abs().max(if h > 0. && above < 0. { 6. } else { 0. }),
             sand: sand * ramp(c.bay.max(c.quiet) + 0.25 * patch, 0.2, 0.65),
+            // Stones cover the fans, and lie scattered on the rest of the bench.
+            loose: ramp(c.cliff_m, 4., 14.)
+                * bump((above - c.foot_m + 0.4) / 2.9)
+                * (0.35 + 0.65 * ramp(c.heap_m, 0.3, 2.5)),
+            ebb,
         }
     }
 }
@@ -172,7 +192,9 @@ mod tests {
             cliff += i32::from(at(6.).height_m > 27.);
             flat += i32::from(at(6.).height_m < 13.5 && at(6.).height_m > 11.);
             beach += i32::from(at(1.5).sand > 0.6);
-            dune += i32::from((0..40).any(|k| at(4. + 0.4 * f64::from(k)).slope > 2.) && at(1.5).sand > 0.6);
+            dune += i32::from(
+                (0..40).any(|k| at(4. + 0.4 * f64::from(k)).slope > 2.) && at(1.5).sand > 0.6,
+            );
         }
         let all = [cliff, flat, beach, dune];
         assert!(all.iter().all(|&n| n > 40), "{all:?} of 600");

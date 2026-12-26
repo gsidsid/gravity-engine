@@ -39,7 +39,7 @@ vec4 pads(vec2 q,float many,float soft){
   }
   return top;
 }
-Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,float windy){
+Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,float windy,float salt){
   Mere m=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   // The vertices know the depth every eight metres. The rim between them is
   // as ragged as roots and peat make it.
@@ -54,7 +54,7 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   // Sedge builds its own small islands wherever it can reach the bed.
   float reach=(1.-smoothstep(.12,.6,bed))*smoothstep(-.2,.02,bed);
   float seen=1.-smoothstep(.15,.6,footing);
-  if(reach>.01&&seen>0.){
+  if(reach>.01&&seen>0.&&salt<.5){
     vec4 t=clumps(p/.74,.42*reach*smoothstep(-.1,.3,a.y+.5*b.y),.95*c.xy+.55*d.xy);
     m.mound=seen*smoothstep(.04,.2,t.x+.12*d.y);
     m.lean=-t.yz*.35*m.mound;
@@ -65,11 +65,12 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   // Rotting leaves on the bed, and the light that comes back from it through
   // brown water.
   vec3 floor_=mix(vec3(.034,.027,.017),vec3(.085,.068,.043),sat(.5+.8*b.y+.7*c.y));
-  if(footing<.06&&under<.6){
+  floor_=mix(floor_,vec3(.2,.165,.115)*(1.+.25*c.x+.2*d.x),salt);
+  if(footing<.06&&under<.6&&salt<.5){
     vec4 t=pads(p/.16+.3*c.xy,.55,.05+footing*4.);
     floor_=mix(floor_,mix(vec3(.03,.02,.012),vec3(.13,.085,.04),t.y),t.x*.8*(1.-smoothstep(.03,.06,footing)));
   }
-  m.tone=floor_*exp(-(under+.02)*vec3(3.4,4.8,8.))+vec3(.0032,.0036,.0024);
+  m.tone=floor_*exp(-(under+.02)*mix(vec3(3.4,4.8,8.),vec3(1.6,1.1,1.6),salt))+vec3(.0032,.0036,.0024);
   // Air over open water moves it a little. Between trees it hardly does.
   float open_=smoothstep(.45,1.3,deep)*(1.-.8*shade);
   float blow=windy*(.12+.88*open_)*sat(.6+1.2*a.y);
@@ -80,7 +81,7 @@ Mere mereAt(vec2 p,float deep,float footing,float range,float warm,float shade,f
   }
   m.rough=mix(.045,.17,sat(blow*(.35+smoothstep(.05,.4,footing))));
   // Duckweed drifts together in still corners, and closes over small pools.
-  float calm=warm*(1.-smoothstep(.55,1.2,deep))*(1.-.6*open_);
+  float calm=(1.-salt)*warm*(1.-smoothstep(.55,1.2,deep))*(1.-.6*open_);
   if(calm>.01){
     vec4 e=swell(oblique*p/31.+2.7);
     float drift=e.x+.55*a.y+.3*b.y+.16*c.y+.08*d.y+.3*shade;

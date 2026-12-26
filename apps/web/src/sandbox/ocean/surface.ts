@@ -347,6 +347,9 @@ void main(){
   vec4 wave=vec4(0.);
   if(still<14.*max(surf.y,s.tall)+1.){
     wave=breaker(p,s,still);
+    // Over a flat a wave spends itself long before it reaches dry land.
+    float shoal=smoothstep(.016,.004,slant);
+    wave*=vec4(1.,1.,mix(1.,.25*smoothstep(.08,.6,still),shoal),1.-shoal);
     slope+=wave.y*s.toward;
   }
 
@@ -471,7 +474,12 @@ void main(){
     vec2 toward=s.toward/max(1e-4,length(s.toward));
     float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
     vec3 ground=bed*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
-    ground*=mix(1.,.55,smoothstep(.55,.8,value(b*.11)*.7+value(b*.53)*.3)*smoothstep(.3,1.6,below));
+    // Weed grows in beds of all sizes, on some shores and not on others.
+    vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
+    float weed=.5*value(weedy)+.3*value(b*.13+3.*weedy)+.2*value(b*.61)+.35*(value(b*.0061+3.)-.5);
+    ground*=mix(1.,.5,smoothstep(.5,.72,weed)*smoothstep(.3,1.6,below));
+    // What goes down steeply is rock.
+    ground=mix(ground,vec3(.42,.4,.36)*dot(ground,vec3(.33)),smoothstep(.35,.8,slant));
     // At the edge it is the wet sand of the beach. Deeper, light that the water
     // scatters back fills the gaps between the grains.
     ground*=mix(1.,.6,smoothstep(.1,.22,bed.g)*(1.-smoothstep(.0,.8,below)));

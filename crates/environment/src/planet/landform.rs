@@ -15,6 +15,7 @@
 /// Height above water beyond which it no longer matters, in metres.
 pub(super) const HIGH_M: f64 = 60.;
 
+mod coast;
 mod drain;
 mod dunes;
 mod glacier;
@@ -22,7 +23,6 @@ mod impact;
 mod nature;
 mod river;
 mod scarp;
-mod coast;
 mod shore;
 mod volcano;
 use super::globe::Globe;

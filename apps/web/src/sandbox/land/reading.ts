@@ -57,6 +57,7 @@ export function reading(data: LandData) {
   const of = (list: Float32Array, channel: number) => triangle(list, n, at.k, at.u, at.v, channel)
   const soil = (channel: number) =>
     fine.on ? byte(12 + channel) : soils ? triangle(soils, n, at.k, at.u, at.v, channel, 8) / 255 : 0
+  const ebbed = () => fine.on && data.sea !== undefined && seat!.heights[fine.k] < data.sea + 1.6
   return {
     /** The place in the survey: cell, share of it, and in its own pictures. */
     at,
@@ -101,7 +102,9 @@ export function reading(data: LandData) {
     ice: () => soil(5),
     sand: () => soil(6),
     /** Depth of still water in metres, -0.5 where none is near. */
-    pool: () => (fine.on ? 2 * byte(3) - 0.5 : -0.5),
+    pool: () => (fine.on && !ebbed() ? 2 * byte(3) - 0.5 : -0.5),
+    /** Whether the tide comes here: what stands on its flats is salt water. */
+    ebbed,
     /** Share where nothing can root: ice, sand that the wind moves, and clay that
      * salt and drying seal. */
     laid: () => Math.max(soil(5), smooth(soil(4) / 0.3), 0.9 * smooth((soil(6) - 0.3) / 0.4)),

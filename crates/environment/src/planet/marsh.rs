@@ -23,13 +23,7 @@ pub(super) struct Wet {
 }
 
 /// The land at `field` that stood at `height_m`, with water up to `level_m`.
-pub(super) fn flood(
-    seed: u32,
-    field: [f64; 3],
-    height_m: f64,
-    level_m: f64,
-    spacing: f64,
-) -> Wet {
+pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spacing: f64) -> Wet {
     let above = height_m - level_m;
     if above >= MARGIN_M {
         return Wet {

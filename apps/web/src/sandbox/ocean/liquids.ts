@@ -66,8 +66,9 @@ export function inClimate(sea: Sea, kelvin: number): Sea {
   const mix = (a: Rgb, b: Rgb): Rgb => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * rich) as unknown as Rgb
   return {
     ...sea,
-    absorbs: mix(sea.absorbs, [0.47, 0.135, 0.2]),
-    scatters: mix(sea.scatters, [0.0042, 0.0092, 0.0078]),
+    absorbs: mix(sea.absorbs, [0.55, 0.3, 0.38]),
+    bed: mix(sea.bed, [0.16, 0.14, 0.1]),
+    scatters: mix(sea.scatters, [0.013, 0.023, 0.0195]),
   }
 }
 

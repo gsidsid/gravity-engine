@@ -230,6 +230,8 @@ struct Terrain {
     lava: f64,
     pan: f64,
     pool: f64,
+    /// Water left by the tide, 0 to 1.
+    ebb: f64,
 }
 
 #[derive(Clone)]
@@ -446,6 +448,7 @@ impl Planet {
             lava: 0.,
             pan: 0.,
             pool: marsh::DRY_M,
+            ebb: 0.,
         }
     }
 
@@ -723,9 +726,10 @@ impl Planet {
             lava: g.lava,
             pan,
             pool,
+            ebb: strand.map_or(0., |s| s.ebb),
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
-                (g.loose * (1. - ice)).max(till)
+                (g.loose.max(strand.map_or(0., |s| s.loose)) * (1. - ice)).max(till)
             } else {
                 0.
             },
@@ -772,6 +776,7 @@ impl Planet {
             lava,
             mut pan,
             mut pool,
+            ebb,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -957,7 +962,8 @@ impl Planet {
             face,
             loose,
             above_m: above,
-            pool_m: pool,
+            // No plant of the marsh grows in what the tide leaves.
+            pool_m: pool.max(marsh::DRY_M + 0.7 * ebb * (1. - ice)),
             cover,
             soil: self.soil(
                 field,

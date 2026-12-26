@@ -30,6 +30,11 @@ pub struct Strand {
     pub slope: f64,
     /// Share of the ground under sand.
     pub sand: f64,
+    /// Share of the ground under rock that fell from a cliff.
+    pub loose: f64,
+    /// Water that the tide leaves behind, 0 where it leaves none and 1 where
+    /// it stands ankle deep.
+    pub ebb: f64,
 }
 
 impl Shores {
@@ -55,6 +60,8 @@ impl Shores {
                 height_m,
                 slope: 1.,
                 sand: 0.,
+                loose: 0.,
+                ebb: 0.,
             };
         }
         // Bays of about a kilometre, with small coves between the rocks.
@@ -78,6 +85,8 @@ impl Shores {
             height_m: self.level_m + worn,
             slope: 1. - flat * open * (1. - 5. * square),
             sand: sand * ramp(bay + 0.25 * patch, 0.2, 0.65),
+            loose: 0.,
+            ebb: 0.,
         }
     }
 }

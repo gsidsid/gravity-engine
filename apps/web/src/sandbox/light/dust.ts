@@ -17,6 +17,8 @@ export type DustyAir = {
   bare?: number
   /** The same for snow that stays. */
   lying?: number
+  /** Share of the land around that stands in still water. */
+  marshy?: number
   /** Loss per km in the fog at the ground, and the height over which it thins. */
   fog_per_km: number
   fog_m: number
@@ -36,6 +38,8 @@ export type Soils = {
   pan(): number
   sand(): number
   cover(kind: number): number
+  /** Metres of still water, under 0 on dry ground. */
+  pool?(): number
 }
 
 export const clearAir = (): DustyAir => ({
@@ -89,7 +93,8 @@ const around: readonly [number, number][] = [
 function soilOf(into: DustyAir, soils: Soils, at: readonly [number, number]) {
   let iron = 0,
     pale = 0,
-    all = 0
+    all = 0,
+    marshy = 0
   for (const [i, [x, z]] of around.entries()) {
     soils.go(at[0] + x, at[1] + z)
     const bare = clamp(soils.sand() + soils.pan() + 0.5 * soils.cover(5))
@@ -97,12 +102,14 @@ function soilOf(into: DustyAir, soils: Soils, at: readonly [number, number]) {
       into.bare = bare
       into.lying = clamp(soils.cover(6))
     }
+    marshy += clamp(3 * (soils.pool?.() ?? -1)) / around.length
     // Bare ground gives the dust. Where there is none, any soil will do.
     const share = bare + 0.01
     iron += share * soils.iron()
     pale += share * soils.pale()
     all += share
   }
+  into.marshy = marshy
   into.tone = toneOf(iron / all, pale / all)
 }
 
@@ -174,11 +181,19 @@ export function stir(
 ) {
   const loss = lossOf(air.dust_kg_m3 ?? 0, above_m)
   into.loss_per_km = loss < 0.002 ? 0 : loss
-  into.bare = into.lying = undefined
+  into.bare = into.lying = into.marshy = undefined
   into.fog_per_km = fogOf(air, 0)
   into.fog_m = Math.max(10, (air.fog_top_m ?? 0) / 2)
   if (soils) soilOf(into, soils, at)
   else into.tone = toneOf(0.5, 0.63)
+  // Water keeps its warmth through the night. Its vapour condenses a few metres
+  // up in the cool still air, until the sun or the wind takes it away.
+  const [e, , n] = air.steady_m_s ?? air.wind_m_s
+  const steam = 9 * ease(0, 0.35, into.marshy ?? 0) * (1 - ease(2.5, 6.5, Math.hypot(e, n))) * (1 - 0.85 * ease(0.25, 0.75, sunHeight * (1 - 0.6 * cloud)))
+  if (steam > into.fog_per_km) {
+    into.fog_per_km = steam
+    into.fog_m = Math.max(4, (air.fog_top_m ?? 0) / 2)
+  }
   into.foot = floor(at[0], at[1])
   if (!Number.isFinite(into.foot)) into.loss_per_km = into.fog_per_km = 0
   into.run = [run[0] - at[0], run[2] - at[1]]
