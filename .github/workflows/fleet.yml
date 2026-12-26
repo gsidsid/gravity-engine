@@ -2,8 +2,7 @@
 # for a machine without a graphics card.
 name: Fleet pictures
 on:
-  pull_request:
-    paths: [apps/web/src/fleet/**, apps/web/tests/fleet/**, apps/web/scripts/fleet.mjs, apps/universe/examples/skirmish.rs, apps/universe/proto/**, .github/workflows/fleet.yml]
+  # By hand only: gh workflow run fleet.yml --ref BRANCH
   workflow_dispatch:
 permissions:
   contents: read
