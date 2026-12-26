@@ -1,0 +1,9 @@
+alpine ready after 25.7 s
+alpine has no light map
+show-scree median 82.1 ms, best 76.1 ms, load 29
+mountain-near median 91.2 ms, best 71.6 ms, load 29
+forest ready after 17.5 s
+forest has no light map
+show-forest median 84.4 ms, best 73.6 ms, load 33
+show-forest-floor median 105.6 ms, best 94.7 ms, load 35
+show-scree-foot median 109.6 ms, best 86.7 ms, load 39
