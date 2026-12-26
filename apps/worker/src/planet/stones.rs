@@ -100,12 +100,15 @@ impl Lie for Land<'_> {
         let heaps = 0.3 * ((normal[1] - 0.69) / 0.05).clamp(0., 1.);
         let thin = (0.05 + 0.3 * s.cover.stone + 0.1 * s.rock) * self.buried;
         let snow = 1. - 0.75 * s.cover.snow;
+        // Sand that the wind moves buries every stone, and none gets to the
+        // middle of a clay pan.
+        let open = (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan);
         Ground {
             height: s.height_m,
             normal,
             crest: s.crest,
             face: s.face.max(s.loose),
-            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone),
+            loose: (s.loose * rests.max(heaps) * snow).max(thin * lone) * open,
         }
     }
 }
@@ -200,6 +203,10 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
     };
     let paints = [0, 1, 2].map(paint);
     let key = child(u64::from(seed), 0x7374);
+    // Stones are laid out in metres from the site, so each site needs its own lot.
+    let lot = w.key.place.map_or(key, |place| {
+        place.iter().fold(key, |lot, &v| child(lot, i64::from(v)))
+    });
     let tones = [0, 1, 2].map(|i: usize| {
         let mut sum = [0.; 3];
         for t in 0..48 {
@@ -228,7 +235,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
         sum
     });
     Ok(Field {
-        rubble: Rubble::new(key, &beds.map(|b| b.1), LARGEST_M),
+        rubble: Rubble::new(lot, &beds.map(|b| b.1), LARGEST_M),
         nest: Nest::default(),
         paints,
         tones,
@@ -729,6 +736,34 @@ mod tests {
             h(0, 0) * (1. - f - g) + h(1, 0) * f + h(0, 1) * g
         } else {
             h(1, 1) * (f + g - 1.) + h(1, 0) * (1. - g) + h(0, 1) * (1. - f)
+        }
+    }
+    #[test]
+    fn each_site_has_its_own_stones() {
+        let at = |place: &str| -> std::collections::BTreeSet<[u8; 8]> {
+            let world = format!(r#"{{"theme":"alpine","seed":7,"port":false{place}}}"#);
+            let tiles = (-4..4).flat_map(|x| (-4..4).map(move |z| (x, z)));
+            tiles
+                .flat_map(|(x, z)| {
+                    let out = stones(&world, 3, x, z).unwrap();
+                    let count = u32::from_le_bytes(out[8..12].try_into().unwrap()) as usize;
+                    let spot = move |stone: usize| {
+                        let row = 48 + 4 * stone * ROW;
+                        [0, 1, 2, 3, 8, 9, 10, 11].map(|i| out[row + i])
+                    };
+                    (0..count).map(spot).collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let [home, here, there] = [
+            "",
+            r#","place":[43202800,-42065200]"#,
+            r#","place":[-2077400,102150700]"#,
+        ]
+        .map(at);
+        for (a, b) in [(&home, &here), (&here, &there)] {
+            assert!(a.len() > 20 && b.len() > 20, "{} {}", a.len(), b.len());
+            assert_eq!(a.intersection(b).count(), 0);
         }
     }
     #[test]

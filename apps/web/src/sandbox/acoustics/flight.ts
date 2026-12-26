@@ -54,7 +54,7 @@ export function listen(t: Tick, cockpit: boolean, bay?: BayAudio) {
   const windward = signed(-dot(lateral, wind) / Math.max(3, speed))
   const weather =
     world && env
-      ? hydrometeors(world.theme, env.temperature_k, limit(env.precipitation), wind, world.globe ? (env.dust_kg_m3 ?? 0) : undefined)
+      ? hydrometeors(world.theme, env.temperature_k, limit(env.precipitation), wind, world.globe ? { dust_kg_m3: env.dust_kg_m3 ?? 0, lying: 0 } : undefined)
       : { rain: 0, snow: 0, drift: 0 }
   const mixingLayer = sigmoid((5500 - altitude) / 1950)
   const capital = !!bay?.bay?.capital
