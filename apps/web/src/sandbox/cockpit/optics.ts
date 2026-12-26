@@ -31,6 +31,8 @@ vec3 radiance(vec3 r,float spread,vec3 sky,vec3 sun,vec3 p){
 // adds in intensity, so a reflection lifts blacks much more than bright type.
 export const displayGlass = `
 uniform vec3 light,sky;
+// Daylight in the cabin, 0 to 1. What the cover glass mirrors dims with it.
+uniform float daylight;
 float sat(float x){return clamp(x,0.,1.);}
 float ridge(float d,float w){return 1./(1.+d*d/(w*w));}
 ${directionalLight}
@@ -65,6 +67,7 @@ vec3 laminate(vec2 uv,vec3 beam,vec3 halo,vec3 point,vec3 normal,float amount){
   vec3 bounced=vec3(.0019,.0021,.0022)*(.44+.60*sun+.25*haze+.16*fine);
   bounced+=vec3(.0051,.0054,.0056)*roof*(.51+.49*sun);
   bounced+=min(vec3(.032),env*(.009+.044*rim)*(.89+.25*haze+.17*grit));
+  bounced*=daylight;
   float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
   float falloff=(.69+.31*smoothstep(.016,.195,edge))*(1.-.46*dot(uv-.5,uv-.5));
   vec3 linear=beam*beam;

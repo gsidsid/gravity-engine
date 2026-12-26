@@ -1,3 +1,6 @@
+import { finish } from '../view/slices.ts'
+import { grown, natives, spread } from '../genesis/natives.ts'
+import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { locate } from './detail.ts'
 import {
   clearance,
@@ -22,11 +25,17 @@ export type Patch = {
   trees: number[]
 }
 export function scatter(data: LandData, climate: Float32Array) {
+  return finish(scattering(data, climate))
+}
+/** The same, with a pause after each row of the survey. */
+export function* scattering(data: LandData, climate: Float32Array) {
   const { axis, vertices, theme } = data,
     n = axis.length
   const rand = random(data.seed + 31),
     noise = lattice(data.seed + 61)
   const patches = new Map<number, Patch>()
+  const { seat } = data
+  const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
     shade = new Uint8Array(size * size * 2)
   const stamp = (x: number, z: number, r: number, channel: number) => {
@@ -53,6 +62,7 @@ export function scatter(data: LandData, climate: Float32Array) {
     height: number,
     species: number,
     variation?: number,
+    wading = false,
   ) {
     const x = axis[i] + (axis[i + 1] - axis[i]) * u,
       z = axis[j] + (axis[j + 1] - axis[j]) * v
@@ -63,7 +73,7 @@ export function scatter(data: LandData, climate: Float32Array) {
     // A sloping cell can span the entire flooded margin. Use the individual
     // root height for this test: sedges emerge through the surface, whereas
     // mature conifers need enough elevation to clear ordinary wave crests.
-    if (theme === 'marsh' && species !== 7) {
+    if (theme === 'marsh' && species !== 7 && !wading) {
       const lowBank = species === 3 || species === 4
       if (h < (lowBank ? 120.25 : 120.84)) return
     }
@@ -79,15 +89,27 @@ export function scatter(data: LandData, climate: Float32Array) {
     patch.yMin = Math.min(patch.yMin, h)
     patch.yMax = Math.max(patch.yMax, h + height)
     patch.trees.push(x, h, z, height, (i + u + 0.5) / n, (j + v + 0.5) / n, shape, species)
-    stamp(x, z, species === 7 ? 0.741 : Math.max(1.73, height * 0.31), 1)
+    stamp(x, z, species === 7 ? 0.741 : natives[species]?.tree === false && species >= grown ? height * Math.max(0.4, spread[species]) : Math.max(1.73, height * 0.31), 1)
+  }
+  const spot = (i: number, j: number, u: number, v: number) => [axis[i] + (axis[i + 1] - axis[i]) * u, axis[j] + (axis[j + 1] - axis[j]) * v]
+  /** What a root finds in one cell of the survey. */
+  const site = (k: number, shade = 0) => {
+    const i = k % n,
+      j = Math.floor(k / n)
+    const slope = Math.hypot((vertices[k * 4 + 4] - vertices[k * 4]) / (axis[i + 1] - axis[i]), (vertices[(k + n) * 4] - vertices[k * 4]) / (axis[j + 1] - axis[j]))
+    return { kelvin: vertices[k * 4 + 3], moist: vertices[k * 4 + 1], rock: vertices[k * 4 + 2], slope, shade }
   }
   for (let j = 0; j < n - 1; j++)
     for (let i = 0; i < n - 1; i++) {
+      if (!i) yield
       const k = j * n + i
       const x = (axis[i] + axis[i + 1]) * 0.5,
         z = (axis[j] + axis[j + 1]) * 0.5
       const d = Math.sqrt(x * x + z * z)
       if (d > 6700) continue
+      // Beyond the seats only the coarse survey is known, and it lies tens of
+      // metres off the drawn ground.
+      if (Math.max(-axis[i], axis[i + 1], -axis[j], axis[j + 1]) > reach) continue
       const area = (axis[i + 1] - axis[i]) * (axis[j + 1] - axis[j])
       const dry = theme === 'dune' || theme === 'badlands',
         ice = theme === 'ice'
@@ -101,6 +123,7 @@ export function scatter(data: LandData, climate: Float32Array) {
           b = vertices[k * 4 + 4],
           c = vertices[(k + n) * 4],
           e = vertices[(k + n + 1) * 4]
+        let wet: ReturnType<typeof rivals> | undefined
         if (Math.min(a, b, c, e) < 122.1 && Math.max(a, b, c, e) > 119.4) {
           const frond = random(data.seed ^ Math.imul(k + 31, 0x283ac9))
           const density = smooth((noise(x * 0.031 + z * 0.041, z * 0.021) - 0.168) / 0.531)
@@ -118,7 +141,11 @@ export function scatter(data: LandData, climate: Float32Array) {
               zz = axis[j] + v * (axis[j + 1] - axis[j])
             const patch = 0.63 * noise(xx * 0.123, zz * 0.218) + 0.37 * noise(xx * 0.61, zz * 0.377)
             if (patch < 0.39 + 0.091 * Math.abs(h - 120.36)) continue
-            emit(k, i, j, u, v, 0.81 + 0.92 * frond() + 0.52 * patch, 7)
+            const height = 0.81 + 0.92 * frond() + 0.52 * patch
+            // Taller reeds and floating leaves stand in the beds of sedge.
+            const own = h < 120.7 && seeded(data.seed, xx, zz) < 0.045 ? settle((wet ??= rivals(site(k), 'wet')), data.seed, xx, zz) : -1
+            if (own < 0) emit(k, i, j, u, v, height, 7)
+            else emit(k, i, j, u, v, heightOf(own, height / 2.3, data.seed, xx, zz), own, undefined, true)
           }
         }
       }
@@ -135,18 +162,28 @@ export function scatter(data: LandData, climate: Float32Array) {
         (data.biomes ? bush * (0.18 * data.biomes[k * 8 + 4] + 0.154 * data.biomes[k * 8 + 2]) : 0)
       const density = stand * stand * (0.24 + 1.73 * cohorts) * (0.19 + 0.97 * sparse) * sparse + scrub
       const count = Math.min(256, Math.floor(rand() + (area * density) / 87))
+      let tall: ReturnType<typeof rivals> | undefined, low: typeof tall
       for (let t = 0; t < count; t++) {
         const u = rand(),
           v = rand()
         if (rand() * density < scrub) {
-          emit(k, i, j, u, v, 0.46 + rand() * 1.79, dry ? 6 : 4)
+          const height = 0.46 + rand() * 1.79,
+            [east, south] = spot(i, j, u, v)
+          const own = settle((low ??= rivals(site(k, stand), 'low')), data.seed, east, south)
+          // Shrubs of the shared shapes stay where nothing else does better.
+          if (own < 0 || (!dry && seeded(data.seed, east, south) < 0.3)) emit(k, i, j, u, v, height, dry ? 6 : 4)
+          else emit(k, i, j, u, v, heightOf(own, height / 2.25, data.seed, east, south), own)
         } else {
           // Species shift together in windward groves. Isolated survivors
           // appear between the warmer broadleaf belts and dark conifer stands.
           const species =
             0.41 * grove + 0.59 * noise((x + u * 15) / 42, (z + v * 19) / 37) + 0.347 * (rand() - 0.5)
-          const kind = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
-          const height = (3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand) * (kind === 3 ? 0.789 : 1)
+          const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
+          const [east, south] = spot(i, j, u, v)
+          const won = settle((tall ??= rivals(site(k), 'tall')), data.seed, east, south, was)
+          const kind = won < 0 ? was : won
+          const size = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
+          const height = kind < 4 ? size * (kind === 3 ? 0.789 : 1) : heightOf(kind, size / 20, data.seed, east, south)
           emit(k, i, j, u, v, height, kind)
           if ((theme === 'alpine' || theme === 'meadow') && height > 9 && stand > 0.22 && d < 4200) {
             // Seed a small cohort in the lee of established trees. Draw
@@ -283,7 +320,11 @@ export function understory(data: LandData, x: number, z: number, span: number) {
 
 // Project the trees from their actual root positions. Rasterize a continuous,
 // tapered footprint, so a low sun cannot quantize into a row of dark dots.
-export function castCrowns(
+export function castCrowns(...input: Parameters<typeof castingCrowns>) {
+  finish(castingCrowns(...input))
+}
+/** The same, with a pause after each patch. */
+export function* castingCrowns(
   patches: readonly { trees: Float32Array }[],
   shade: Uint8Array,
   size: number,
@@ -297,6 +338,7 @@ export function castCrowns(
   for (let i = 0; i < shade.length; i += 2) shade[i] = 0
   if (y <= 0) return
   for (const { trees } of patches) {
+    yield
     for (let k = 0; k < trees.length; k += 8) {
       const a = trees[k] * scale + 0.5 * (size - 1),
         b = trees[k + 2] * scale + 0.5 * (size - 1)
@@ -305,7 +347,7 @@ export function castCrowns(
         vz = dz * h
       const inv = 1 / (vx * vx + vz * vz + 0.00001)
       const shape = trees[k + 7]
-      const r = 0.59 + h * (shape === 3 ? 0.294 : shape === 4 ? 0.68 : 0.224)
+      const r = 0.59 + h * (shape >= grown ? Math.min(1, 0.9 * spread[shape]) : shape === 3 ? 0.294 : shape === 4 ? 0.68 : 0.224)
       const opacity = Math.min(1, h / 0.98)
       const x0 = Math.max(0, Math.ceil(Math.min(a, a + vx) - r)),
         x1 = Math.min(size - 1, Math.floor(Math.max(a, a + vx) + r))

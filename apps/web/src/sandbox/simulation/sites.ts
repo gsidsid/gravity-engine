@@ -11,15 +11,32 @@ export type District = {
   seed: number
   blocks: Envelope[]
 }
-export type SitePlan = { version: 1; base: number; central: Envelope[]; districts: District[] }
+/** A straight piece of road that leads to the port. `offset` is 0 at the end of
+ * the whole road, `deck` the height of the road at `a` and `b`. */
+export type Road = {
+  a: [number, number]
+  b: [number, number]
+  half: number
+  endHalf: number
+  offset: number
+  deck: [number, number]
+}
+export type SitePlan = {
+  version: 2
+  base: number
+  central: Envelope[]
+  districts: District[]
+  roads: Road[]
+}
 export function decodeSite(data: string): SitePlan {
   const plan: SitePlan = JSON.parse(data)
   if (
-    plan.version !== 1 ||
+    plan.version !== 2 ||
     !Number.isFinite(plan.base) ||
     !Array.isArray(plan.central) ||
     !Array.isArray(plan.districts) ||
-    plan.districts.length > 128
+    plan.districts.length > 128 ||
+    !Array.isArray(plan.roads)
   )
     throw Error('Unsupported settlement chart')
   return plan

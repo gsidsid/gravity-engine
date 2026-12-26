@@ -7,7 +7,7 @@
 //! biome under its centre at birth decides which kind, how often and how
 //! severe. It grows from nothing and fades to nothing, so no value jumps when
 //! one storm replaces another.
-use super::{Biome, Chart, FINE_M, Memo, Planet, fade, noise, rotate, weather::rotate_x};
+use super::{Biome, Chart, FINE_M, Planet, fade, noise, rotate, weather::rotate_x};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, f64::consts::TAU};
@@ -349,7 +349,6 @@ impl Planet {
         if w.biomes.is_empty() {
             return;
         }
-        let mut memo = Memo::default();
         let life = (w.lifetime_s * 1e6) as i64;
         let here = self.drift(body, t) * radius;
         // A centre lies within half a cube of the surface and a storm reaches
@@ -387,7 +386,7 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.classify(origin, 500., &mut memo).1;
+                    let biome = self.kept.lend(|memo| self.classify(origin, 500., memo)).1;
                     let list = w.biomes.get(&biome);
                     let chosen = list.into_iter().flatten().find(|c| {
                         pick -= c.odds;
@@ -599,7 +598,7 @@ impl Planet {
         let Some(w) = &self.spec.weather else {
             return Ok(left);
         };
-        let ground = self.classify(chart.up, FINE_M, &mut Memo::default()).0;
+        let ground = self.kept.lend(|memo| self.sample(chart.up, FINE_M, memo));
         let position = chart.up * (self.spec.radius_m + ground.height_m + 2.);
         // The newest sample covers seconds and the oldest many minutes.
         let edge = |k: i64| w.lifetime_s * 2. * (k as f64 / SAMPLES as f64).powi(2);

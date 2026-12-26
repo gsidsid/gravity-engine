@@ -44,6 +44,7 @@ fn recipe(weather: Option<Systems>) -> Definition {
         },
         grades: Vec::<Grade>::new(),
         landform: None,
+        roads: None,
         weather,
     }
 }
@@ -382,10 +383,13 @@ fn rain_wets_the_ground_and_dries_after() {
 #[test]
 fn definitions_are_checked_and_old_recipes_still_load() {
     let text = serde_json::to_string(&recipe(None)).unwrap();
-    let old = text.replace(",\"weather\":null", "");
-    assert_ne!(old, text);
-    let back: Definition = serde_json::from_str(&old).unwrap();
-    assert!(back.weather.is_none());
+    // Without weather a recipe is stored as version 0.1.0 stored it.
+    assert!(!text.contains("weather"));
+    let empty = format!("{},\"weather\":null}}", text.strip_suffix('}').unwrap());
+    for stored in [text, empty] {
+        let back: Definition = serde_json::from_str(&stored).unwrap();
+        assert!(back.weather.is_none());
+    }
     let full = recipe(Some(Systems::temperate(40_000.)));
     let round: Definition = serde_json::from_str(&serde_json::to_string(&full).unwrap()).unwrap();
     assert_eq!(round.weather, full.weather);

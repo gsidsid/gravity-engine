@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Weather and wings.** Worlds have rain, snow, thunder, dust storms and gales by biome, with gusts and wet ground. A world without air has none. Ships can have wings and control surfaces that lift, steer and stall. Their skin heats up, ices over, gets wet and dries. See [Planets](docs/planets.md) and [Surface flight](docs/surface.md).
+- **Roads in the ground.** The generator plans the roads of a port and cuts and banks them into the land, so ships, trucks and pictures use the same ground. A planet definition can have its own `roads`.
 - **Saved states.** States saved by `gravity-aero` or `gravity-avionics` 0.1.0 are refused, because the format changed. Start the run again.
 
 ## 0.1.0, first public version (25 December 2026)

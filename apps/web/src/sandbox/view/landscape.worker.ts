@@ -3,28 +3,24 @@ import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile,g
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
-import {seating,unpack,type RoadBed,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
 const send=(message:SurveyResult,transfer:Transferable[]=[])=>self.postMessage(message,{transfer})
-// Where trees grow depends on the site plan and the roads. Each worker lays
-// them once, on the survey that arrives before the first tile of a port.
-let bed:RoadBed|undefined
+// Where trees grow depends on the parcels and roads of the site plan.
 let wood:ReturnType<typeof woodland>|undefined
 let clear:ReturnType<typeof offSite>
 function plan(key:string,world:SurveyRequest['world']){
- if(world.port&&!bed)throw Error('Road survey missing')
- return {...bed,theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
-   districts:world.port?decodeSite(site_plan(key)).districts:undefined}
+ const site=world.port?decodeSite(site_plan(key)):undefined
+ return {theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
+   districts:site?.districts,roads:site?.roads}
 }
 const woods=(key:string,world:SurveyRequest['world'])=>wood??=woodland(plan(key,world))
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
     await ready
     const key=JSON.stringify(q.world)
-    if(q.kind==='roads'){
-      bed=q.bed;wood=undefined;clear=undefined
-    }else if(q.kind==='terrain'){
+    if(q.kind==='terrain'){
       const {part,parts}=q
       const packed=parts>1?landscape_share(key,part,parts):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)

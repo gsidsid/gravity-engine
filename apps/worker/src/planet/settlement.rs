@@ -1,8 +1,11 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{APRON_M, CELL_M, Theme, WorldKey};
-use gravity_environment::planet::{Definition, Grade, Memo, Planet};
+use super::{
+    APRON_M, CELL_M, Theme, WorldKey,
+    roads::{self, Parcel, Section},
+};
+use gravity_environment::planet::{Definition, Grade, Memo, Network, Planet};
 use gravity_spatial::Vec3;
 use serde::Serialize;
 
@@ -26,7 +29,11 @@ pub(super) struct Site {
     base: f64,
     central: Vec<Block>,
     districts: Vec<District>,
+    roads: Vec<Section>,
 }
+
+/// What contact reports on a road. Parcels count up from 2.
+const ROADS: u32 = 1000;
 
 struct Stream(u32);
 impl Stream {
@@ -138,10 +145,11 @@ pub(super) fn hub(theme: Theme) -> Grade {
 impl Site {
     pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
         let mut site = Self {
-            version: 1,
+            version: 2,
             base: APRON_M,
             central: vec![],
             districts: vec![],
+            roads: vec![],
         };
         if !key.port {
             return Ok(site);
@@ -207,9 +215,14 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
+            let Some(mut base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
+            // The level ground lies 3 m below the slab. Keep it out of the
+            // water, and dry when waves run up the bank.
+            if let Some(sea) = key.sea_level_m() {
+                base = base.max(sea + 8.);
+            }
             let mut d = District {
                 x,
                 z,
@@ -235,6 +248,39 @@ impl Site {
                 break;
             }
         }
+        let graded = recipe.clone().build()?;
+        let mut memo = Memo::default();
+        let parcels: Vec<_> = site
+            .districts
+            .iter()
+            .map(|d| Parcel {
+                x: d.x,
+                z: d.z,
+                half: [d.half_x + 10., d.half_z + 10.],
+            })
+            .collect();
+        let hub = Some(Parcel {
+            x: cx,
+            z: cz,
+            half: [cw, cd],
+        });
+        site.roads = roads::plan(
+            key.theme,
+            &parcels,
+            hub,
+            key.sea_level_m(),
+            |x, z, detail_m| {
+                let n = Vec3::new(recipe.radius_m, x, -z).normalize();
+                graded
+                    .view(n, detail_m.max(super::CELL_M), &mut memo)
+                    .map_or(f64::NAN, |s| s.height_m)
+            },
+        );
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
         Ok(site)
     }
 

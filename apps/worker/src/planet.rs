@@ -1,6 +1,7 @@
 //! The reference flight's planet recipes. Resolved surfaces are immutable.
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
+mod roads;
 mod settlement;
 mod stones;
 mod sweep;
@@ -72,7 +73,19 @@ impl WorldKey {
             strata_m,
             impacts: None,
             scarps: None,
+            glaciers: None,
+            volcanoes: None,
+            dunes: None,
+            rivers: None,
         })
+    }
+    /// Mean level of open water, for the worlds that have some.
+    fn sea_level_m(self) -> Option<f64> {
+        match self.theme {
+            Theme::Marsh => Some(120.),
+            Theme::Ocean => Some(12.),
+            _ => None,
+        }
     }
     fn recipe(self) -> Definition {
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
@@ -117,6 +130,7 @@ impl WorldKey {
                 vec![settlement::hub(self.theme)]
             },
             landform: self.shape(),
+            roads: None,
             weather: Some(Systems::temperate(40_000.)),
         }
     }
@@ -133,13 +147,9 @@ impl WorldKey {
             let mut recipe = self.recipe();
             let facilities = settlement::Site::design(self, &mut recipe, &axis)?;
             let planet = recipe.build()?;
-            let sea = if matches!(self.theme, Theme::Ocean | Theme::Marsh) {
+            let sea = if let Some(mean_m) = self.sea_level_m() {
                 let sea = Sea {
-                    mean_m: if self.theme == Theme::Marsh {
-                        120.
-                    } else {
-                        12.
-                    },
+                    mean_m,
                     gravity_m_s2: 9.81,
                     waves: [
                         [29.0_f64, 0.31, 126.2, 4.81],
@@ -434,6 +444,48 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
 pub fn site_plan(input: &str) -> Result<String, String> {
     let w = read(input)?;
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
+}
+
+/// The roads of a port on land that the caller describes, for studies and
+/// tests of the planner: parcels as [x, z, half x, half z], and heights in rows
+/// on one axis for east and south. Returns the `roads` of a site plan.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        theme: Theme,
+        parcels: Vec<[f64; 4]>,
+    }
+    let q: Request = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let n = axis.len();
+    if !(2..=1024).contains(&n)
+        || heights.len() != n * n
+        || q.parcels.len() > 128
+        || axis.windows(2).any(|p| p[0].is_nan() || p[1] <= p[0])
+        || q.parcels.iter().flatten().any(|v| !v.is_finite())
+    {
+        return Err("invalid road survey".into());
+    }
+    let parcels: Vec<_> = q
+        .parcels
+        .iter()
+        .map(|&[x, z, w, d]| roads::Parcel { x, z, half: [w, d] })
+        .collect();
+    let find = |v: f64| {
+        let i = axis.partition_point(|&a| a <= v).clamp(1, n - 1) - 1;
+        (i, ((v - axis[i]) / (axis[i + 1] - axis[i])).clamp(0., 1.))
+    };
+    let plan = roads::plan(q.theme, &parcels, None, None, |x, z, _| {
+        let ((i, u), (j, v)) = (find(x), find(z));
+        let h = |i: usize, j: usize| f64::from(heights[j * n + i]);
+        if u + v <= 1. {
+            h(i, j) * (1. - u - v) + h(i + 1, j) * u + h(i, j + 1) * v
+        } else {
+            h(i + 1, j + 1) * (u + v - 1.) + h(i, j + 1) * (1. - u) + h(i + 1, j) * (1. - v)
+        }
+    });
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of

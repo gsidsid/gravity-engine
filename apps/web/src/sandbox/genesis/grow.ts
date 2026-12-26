@@ -78,7 +78,9 @@ export type Plant = {
   radius: number
   genome: Genome
   /** Width of the needles of a twig drawn as one ribbon, per needle. */ full?: number
+  /** Whole flowers, for those who draw each as one card. */ heads?: Head[]
 }
+export type Head = { at: P; up: P; size: number; key: Key; petals: number }
 
 /** `orders`: how far growth is followed. `keep`: share of leaves grown, each
  * then larger by the root of what is left out, so the crown keeps its cover. */
@@ -552,6 +554,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const n = Math.max(3, Math.round(g.petals + 0.25 * bell(kf, 0)))
     const open = 1.15 + 0.2 * bell(kf, 1),
       side = beside(up)
+    ;(out.heads ??= []).push({ at: c, up, size: g.petal_m, key: kf, petals: n })
     for (let q = 0; q < n; q++) {
       const kq = child(kf, q)
       // Many petals stand in more than one ring.
@@ -1273,7 +1276,9 @@ export function palette(g: Genome, key: Key) {
   ]
   const i = Math.min(4, Math.floor(Math.max(0, h)))
   const petal = wheel[i].map((c, q) => mix(c, wheel[i + 1][q], smooth(h - i))) as P
-  const seed: P = [mix(0.3, 0.16, g.turned), mix(0.22, 0.085, g.turned), mix(0.13, 0.04, g.turned)]
+  // Seeds packed along a spike hide their pale stalks and are as dark as felt.
+  const husk = Math.max(g.turned, smooth(g.cob * 3))
+  const seed: P = [mix(0.3, 0.16, husk), mix(0.22, 0.085, husk), mix(0.13, 0.04, husk)].map((c) => c * mix(1, 0.6, smooth(g.cob * 3))) as P
   const middle: P = g.hue > 0.45 && g.hue < 0.65 ? [0.12, 0.07, 0.03] : [0.72, 0.42, 0.03]
   const inner = bark.map((c, q) => mix(c * 1.5, [0.42, 0.24, 0.12][q], 0.6)) as P
   return {

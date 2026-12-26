@@ -1,10 +1,12 @@
 import {Engine} from '@babylonjs/core/Engines/engine'
+import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
 import {DirectionalLight} from '@babylonjs/core/Lights/directionalLight'
 import {HemisphericLight} from '@babylonjs/core/Lights/hemisphericLight'
 import {CreateLineSystem} from '@babylonjs/core/Meshes/Builders/linesBuilder'
 import {Color3,Color4} from '@babylonjs/core/Maths/math.color'
+import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
 import {createVessel} from '../vessel'
@@ -12,8 +14,15 @@ import {createStation} from '../station'
 import {captureHorizon} from '../vessel/environment'
 import {createThrusters} from '../thrusters'
 import {createHeat} from '../heat'
+import {createEffects} from '../particles'
+import {airColumn} from '../particles/airflow'
+import {lay,paved} from '../particles/ground'
+import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
+import {Pipeline} from '../light/pipeline'
+import {adaptation} from '../light/haze'
 import {guide} from '../simulation/guidance'
+import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {createSurface,morning,surfaceLens} from './surface'
@@ -68,8 +77,11 @@ function grid(scene:Scene){
  mesh.color=new Color3(.106,.202,.25);mesh.alpha=.2;mesh.isPickable=false
  return mesh
 }
+const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
 export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void){
- const engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ const params=new URLSearchParams(location.search)
+ const modern=params.get('light')!=='classic'
+ const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
  scene.clearColor=new Color4(.002,.006,.014,1)
@@ -104,11 +116,24 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const fill=new HemisphericLight('Cabin',new V(.15,.9,.4),scene)
  fill.diffuse=new Color3(.71,.82,1);fill.groundColor=new Color3(.21,.33,.5)
  const planet=createPlanet(scene,fault)
+ // Materials ask for the pipeline while they are created. It needs the
+ // ship's pose, which this empty node carries until the ship exists.
+ const bay=new TransformNode('bay',scene)
+ const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
+ lumen?.setQuality(params.get('quality')??'balanced')
+ if(lumen)lumen.view=Number(params.get('buffer')??0)
+ // `glow=off` in the address leaves out the light of lamps in the air.
+ if(lumen)lumen.haze.on=params.get('glow')!=='off'
+ if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
+ // Dust, spray, smoke and sparks, and the air that moves all loose things.
+ const effects=lumen?createEffects(scene,vessel.root):undefined
+ let sounding:Sounding|undefined
  const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
- const glass=lensLight(scene,camera)
+ if(lumen)lumen.frame.ship=vessel.root
+ const glass=lumen?undefined:lensLight(scene,camera)
  const radiance=createRadiance(scene,port.root)
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:ReturnType<typeof createCockpit>|undefined
@@ -232,7 +257,16 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      }
   }
   const foot=site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
-  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h)
+  const survey=surface?.sounding,[east,south]=air?.environment?.offset_m??[NaN,NaN]
+  const land=survey&&((x:number,z:number)=>Math.max(soundingAt(survey,east+x,south+z),survey.sea??-Infinity)-altitude-foot)
+  const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,land)
+  // Fixed viewpoints for picture tests, in metres from the ship.
+  const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens:undefined
+  if(fixed){
+    const eye=from(fixed.eye),nose=from(fixed.at).subtract(eye).normalize()
+    const right=V.Cross(nose,V.Up()).normalize()
+    lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
+  }
   const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
@@ -250,7 +284,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }
    camera.seat=lens.view
    camera.fov=lens.fov
-   camera.minZ=seated?.035:Math.max(.12,Math.min(60,lens.range*.001))
+   camera.minZ=fixed?.15:seated?.035:Math.max(.12,Math.min(60,lens.range*.001))
    // Focal height correction is also a function of travel, never a mode switch.
    const targetY=following?0:site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
    const shift=targetY*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
@@ -278,8 +312,24 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   floor.setEnabled(hangar)
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
+  if(effects){
+    const env=air?.environment,column=airColumn(altitude),[east,south]=env?.offset_m??[0,0]
+    const map=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
+    const [x,,z]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-east,0,-south]
+    const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
+    effects.feed({
+      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:[-x,altitude+foot,-z],
+      wind_m_s:env?.wind_m_s??[0,0,0],...column,temperature_k:env?.temperature_k??288,
+      velocity_m_s:horizon.project(surfaceVelocity(craft.state)),
+      throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
+      failed:flight&&!!air?.failed,near:low&&!stationView&&!!map&&clearance<400,
+      heightAt:(e,s)=>{const h=map?soundingAt(map,e,s):NaN;return map?.sea===undefined?h:h>map.sea?h:map.sea},
+      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,
+        sea:map?.sea!==undefined&&!(soundingAt(map,e,s)>map.sea+.05)}),
+    })
+  }
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
-  heat.update(t,flight?intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))))
+  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),!lumen)
   if(lab){
    capsule??=createCapsule(scene)
    capsule.root.rotation.z=entry?.pitch??-.09
@@ -312,6 +362,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel)
+  sounding=planetScene?.sounding
+  // Rain or snow of a picture test falls from a sky that fits it.
+  const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+  if(staged&&planetScene?.weather){
+    const falls=Math.min(1,Math.max((staged.rain??0)/22,(staged.snowfall??0)/7)),seen=planetScene.weather
+    seen.precipitation=Math.max(seen.precipitation,falls);seen.cloud=Math.max(seen.cloud,Math.min(1,3*falls))
+  }
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
@@ -353,13 +410,62 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':''),
+  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):undefined)
   captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
   const portSpan=world?.theme==='ice'?5900:world?.theme==='badlands'?4650:3850
-  shadows.update(planetScene?.apron??terrain?.root,planetScene?.apron?portSpan:0)
-  glass.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
+  if(lumen){
+    const frame=lumen.frame
+    frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    frame.ground=planetScene?.fixed
+    frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
+    frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
+    frame.sky=scene.metadata?.gravityRadiance
+    frame.running=running||hangar
+    frame.cabin=seated?6:0
+    const trial=import.meta.env.DEV?(window as {__weather?:Partial<typeof frame.weather>&{drift?:number}}).__weather:undefined
+    // The frozen port keeps its snow. Everything else follows the air.
+    const frozen=world?.theme==='ice'
+    const coats=sample.skin?.frost
+    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    frame.weather.yard=frozen?1:0
+    if(trial){
+      Object.assign(frame.weather,trial)
+      const {rain,snowfall}=frame.weather,sky=frame.airborne
+      if(rain||snowfall||trial.drift)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:trial.drift??(snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0),amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
+    }
+    const open=planetScene?.ground,seen=planetScene?.weather
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    // Lamps shine through the same air. Drops and flakes throw light ahead,
+    // fine dust and thin haze more to the sides.
+    const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
+    frame.air={sight_m:frame.haze[2]*1000,cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
+      sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
+    // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
+    const hour=frame.haze[0]?adaptation(frame.air):undefined
+    frame.shown=hour?.shown??1
+    frame.kindled=hour?.kindled??1
+    if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])
+    const h=flight?sample.hardware:undefined
+    const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
+    const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))
+    const toBody=Matrix.Invert(vessel.root.computeWorldMatrix(true))
+    const ahead=V.TransformNormal(from(horizon.project(run)),toBody).normalize()
+    const mach=speed/Math.sqrt(401.8*(air?.environment?.temperature_k??230))
+    frame.skin=h?[h.nose.temp_k,h.cabin.temp_k,h.pod.temp_k,h.drive.temp_k]:[290,290,290,290]
+    frame.flow={ahead:speed>1&&flight?[ahead.x,ahead.y,ahead.z]:[1,0,0],mach,time:t,
+      shock:intensity,vapour:damp*ease(.8,.97,mach)*(1-ease(1.04,1.2,mach))}
+    const test=import.meta.env.DEV?(window as {__air?:Partial<typeof frame.flow>&{skin?:typeof frame.skin,ice?:number}}).__air:undefined
+    // Stand-in until the simulation reports ice on each part.
+    const cold=air?.environment?.temperature_k??290
+    frame.ice=test?.ice??(flight&&!!air?.environment?.011*ease(272,258,cold)*damp*Math.min(1,.35+speed/140)*(1-ease(275,320,frame.skin[0])):0)
+    if(test){Object.assign(frame.flow,test);if(test.skin)frame.skin=test.skin}
+    frame.bloom=.035+.02*lens.seat
+  }
+  else shadows.update(planetScene?.apron??terrain?.root,planetScene?.apron?portSpan:0)
+  glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
+  effects?.draw(near&&!stationView)
   scene.render()
   if(!ready&&(!world||planetScene?.ready)&&scene.isReady()){
     canvas.dataset.state='ready'
@@ -426,7 +532,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   observe(t:Tick){
     if(t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       ready=false;canvas.dataset.state='loading'
-      forceFocus=true
+      forceFocus=true;lumen?.cut()
     }
     sample=t
     if(t.craft.path_m.length)storedPath=t.craft.path_m
@@ -441,7 +547,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    engine.stopRenderLoop();observer.disconnect()
-   glass.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();thrusters.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
+   glass?.dispose();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
 }

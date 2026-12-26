@@ -1,6 +1,6 @@
 # Endless plants, rocks and ground
 
-Work in progress. The sandbox draws the loose rock. The rest is not in the game yet.
+Work in progress. Trees, plants, grass and loose rock are drawn in the sandbox.
 
 Every plant, leaf, stone and slab of rock is a pure function of a seed and a place. The same seed and place give the same result in any order. There is no list of finished shapes to repeat.
 
@@ -11,7 +11,9 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants | `genome.ts`, `founders.ts`, `natives.ts`, `grow.ts`, `leaf.ts` | families as data, inherited by genus, species, valley and individual |
 | Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
 | Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
-| Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
+| Plants in the engine | `pack.ts`, `dress.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
+| Who grows where | `settle.ts` | every kind is asked how well it does at a place, and the best takes it |
+| Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `order.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
@@ -20,6 +22,41 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Likeness | `variety.ts` | nearest-neighbour likeness, so that "nothing repeats" is a test |
 
 `tools/genesis/draw.sh` without arguments lists the offline pictures and measurements. They run on one processor core and need no browser. `node --test apps/web/src/sandbox/genesis/*.test.mjs` runs the tests.
+
+## Near plants
+
+`natives.ts` is the one table of kinds. Its row is the species number in a plant record, so rows never move and new ones go at the end. A row needs a genome and how the body is built (`form`). Leaves, colours, stiffness and range follow from the genes.
+
+`dress.ts` turns a grown plant into quads within a fixed number of them. Stems are tubes with fewer sides the thinner they are. Every leaf is a card, or a few along a bent one, and `spray.ts` cuts its leaflets, lobes, ribs, spines or petals out of it in the shader from the key of that leaf. When there are more leaves than room, some are left out and the rest grow wider.
+
+| Slots | Quads each | Triangles when full |
+| --- | --- | --- |
+| 8 trees within 22 m | 6144 | 98,000 |
+| 100 trees to 47 m | 1200 | 240,000 |
+| 14 smaller plants within 12 m | 2400 | 67,000 |
+| 100 smaller plants to 47 m, or as far as they can be seen | 220 | 44,000 |
+
+That is 450,000 triangles and 25 MB at most, in four draws.
+
+`settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. There is no list per biome.
+
+## Distant trees
+
+No picture of a species stands in for a tree. Each form is made from the same keys as the grown one, so a tree keeps its branches, colour and lean as it changes form.
+
+| Distance | Form | Cost of a tree |
+| --- | --- | --- |
+| to 47 m | grown in full | `grove.ts` |
+| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
+| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
+| from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
+| beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `natives.ts` picks the way it is measured, so a new kind of tree needs no code here.
+
+Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
+
+`node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` picks one form: 0 grown, 1 branches, 2 bodies. The tool also prints the covered area, mean tone and triangles. In the sandbox `?shared=1` shows the old shared pictures.
 
 ## Rules
 

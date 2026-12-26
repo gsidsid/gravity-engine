@@ -26,7 +26,7 @@ const positive = (d: number, L: number) => d - Math.floor(d / L) * L
 // For each open portal use the first reachable receiving platform.
 // An isolated plateau gets no phantom convoy across a mountain.
 function spines(data: LandData) {
-  const net = routes(data, portSite(data.theme))
+  const net = routes(data)
   const onward = new Map(net.sections.map((p) => [p.a.join(), p.b]))
   const gates = new Map(entrances(data.theme).map((p) => [[p[0], p[1]].join(), p]))
   const result = new Map<Entrance, { points: Point[]; length: number }>()
@@ -56,11 +56,12 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
   const first = loadingOffset(data.theme, gate)
   const datum = elevation(data, 0, 0)
   const { apron } = portSite(data.theme)
+  const table = routes(data)
   const height = (u: number, v: number) => {
     const border = Math.max(Math.abs(u - apron[0]) - apron[2], Math.abs(v - apron[1]) - apron[3])
     const local = (u - x) * east + (v - z) * south
     const level = dry ? 0.032 : frost ? 0.077 : local < 14 ? 0.169 : 0.083
-    return elevation(data, u, v) - datum + level * clamp(0, 1, (3 - border) / 9)
+    return (table.deck(u, v) ?? elevation(data, u, v)) - datum + level * clamp(0, 1, (3 - border) / 9)
   }
   const cumulative = [0]
   for (let i = 1; i < points.length; i++)
@@ -93,7 +94,6 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
   }
   const path: Point[] = []
   const lots = data.districts ?? []
-  const table = routes(data, portSite(data.theme))
   const end = cumulative.at(-1)!
   const nearLots = lots.filter((d) =>
     points.some(([x, z]) => Math.abs(x - d.x) < d.halfX + 256 && Math.abs(z - d.z) < d.halfZ + 256),
@@ -218,11 +218,12 @@ function lane(data: LandData, gate: Entrance, points: Point[], hand: number) {
 }
 export type Lane = NonNullable<ReturnType<typeof lane>>
 
-export function serviceLanes(data: LandData) {
+export function* serviceLanes(data: LandData) {
   const { result } = spines(data)
   const lanes: Lane[] = []
   for (const [gate, { points }] of result) {
     for (const sign of [-1, 1]) {
+      yield
       const active = lane(data, gate, points, sign)
       if (active) lanes.push(active)
     }

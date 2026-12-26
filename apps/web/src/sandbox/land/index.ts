@@ -19,12 +19,15 @@ import { bedTexels, gravelBed, litterMetres, litterTexels, mapMetres, mapTexels,
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { TileData, TileKey } from './tile'
-import { stands } from './stands'
+import { lawned, stands } from './stands'
+import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
 import { maskExtent } from './groundcover'
 import { relief, skin } from './relief'
 import { bedSize, woodlandSoil } from './duff'
-import { vertexSource, fragmentSource } from './ground'
+import * as groundSource from './ground'
+import { pipelineOf } from '../light/pipeline'
+import { ground } from '../light/ground'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -85,6 +88,7 @@ export function createLand(
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
   const size = 512
   const veins = relief(data.seed, size)
+  const rays = !!pipelineOf(scene)
   const skinMap = RawTexture.CreateRGBATexture(
     skin(veins, size),
     size,
@@ -143,8 +147,8 @@ export function createLand(
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   let guide: RawTexture | undefined
-  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
-    const { pixels, rows } = routes(data, site).packing()
+  if (site && data.roads?.length && scene.getEngine().getCaps().textureFloat) {
+    const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
       bins,
@@ -179,7 +183,7 @@ export function createLand(
   }
   const duff = forestFloor ? substrate() : undefined
   /** Plants and stones, once the page has time for them. */
-  let growth: ReturnType<typeof stands> | undefined
+  let growth: Built<typeof stands> | undefined
   let hidden: AbstractMesh[] = []
   // Ground without plants has no shade of theirs.
   const open = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false)
@@ -226,6 +230,7 @@ export function createLand(
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
+  const charted = lawned(scene, data.theme)
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
@@ -235,17 +240,21 @@ export function createLand(
       'strewnFrame',
       'pebbledFrame',
       'smallest',
+      ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
       scene,
-      { vertexSource, fragmentSource },
+      rays
+        ? ground(groundSource)
+        : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
       {
         ...common,
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
+          ...(charted ? ['#define CHARTED'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -254,6 +263,7 @@ export function createLand(
         samplers: [
           ...common.samplers,
           'skin',
+          ...(charted ? ['chart'] : []),
           'cover',
           'shadows',
           'gravel',
@@ -283,6 +293,8 @@ export function createLand(
       .setTexture('pebbled', pebbled)
       .setVector4('pebbledFrame', pebbledFrame)
       .setFloat('smallest', 0.015)
+    // No cover is charted until the plants are there.
+    if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -354,19 +366,20 @@ export function createLand(
   light(slopes)
   light(contact)
   boulders?.materials.forEach(light)
-  /** Build the plants out of sight. The heights under them join the survey. */
-  function plant(seat: LandData['seat']) {
+  /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
+  function* plant(seat: LandData['seat']) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
-    growth = stands(root, data, geometry.climate, tile, common)
+    const grown = yield* stands(root, data, geometry.climate, tile, common)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
-    for (const mesh of hidden) mesh.isVisible = false
+    growth = grown
+    if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
     growth.materials.forEach(light)
     growth.place(fine)
     if (growth.fastLight)
       for (const material of growth.materials)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
-    if (last.lengthSquared()) growth.shade(last.x, last.y, last.z)
+    if (last.lengthSquared()) yield* growth.shading(last.x, last.y, last.z)
   }
   /** Show them, with the shade they cast on the ground. */
   function unveil() {
@@ -376,6 +389,8 @@ export function createLand(
     for (const material of [slopes, contact]) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
+      if (growth.turf)
+        material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
     for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
@@ -421,6 +436,7 @@ export function createLand(
     strewn.update(chips)
   }
   const last = new Vector3()
+  if (import.meta.env.DEV) Object.assign(globalThis, { __tiles: () => tiles?.stats })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
@@ -448,6 +464,7 @@ export function createLand(
   }
   return {
     root,
+    data,
     update,
     setDetail,
     plant,

@@ -9,6 +9,10 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { centerFace, plot } from './face'
+import { pipelineOf } from '../light/pipeline'
+import { response } from '../light/glsl'
+import { before, splice } from '../light/splice'
+import { daylight } from './lumen'
 
 export { centerFace }
 
@@ -94,6 +98,21 @@ void main(){
   gl_FragColor=vec4(outputLight+sheen,coverage);
 }`
 
+// Blended over the finished light, the plot must undo the film to keep its
+// own colours.
+const adopted = () =>
+  splice(fragmentSource, [
+    before('float luminance(vec3 c)', response.replace(/float luminance.*\n/, '')),
+    [
+      'gl_FragColor=vec4(outputLight+sheen,coverage);',
+      // Between the traces the cover stays black, so that they stand out. The
+      // full view keeps the colours of the plot.
+      `float trace=max(outputLight.r,max(outputLight.g,outputLight.b));
+  outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
+  gl_FragColor=vec4(adopt(outputLight+sheen),coverage);`,
+    ],
+  ])
+
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
 
 /**
@@ -111,7 +130,7 @@ export function createManeuverScreen(
   const material = new ShaderMaterial(
     'Maneuver · bonded display',
     scene,
-    { vertexSource, fragmentSource },
+    { vertexSource, fragmentSource: pipelineOf(scene) ? adopted() : fragmentSource },
     {
       attributes: ['position', 'uv'],
       samplers: ['chart'],
@@ -126,6 +145,7 @@ export function createManeuverScreen(
         'normal',
         'expansion',
         'reveal',
+        'daylight',
       ],
     },
   )
@@ -238,6 +258,8 @@ export function createManeuverScreen(
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)
+      // A mirror image over the map would hide faint traces.
+      .setFloat('daylight', daylight(scene) * (pipelineOf(scene) ? 0.35 : 1))
   }
 
   function project(u: number, v: number) {

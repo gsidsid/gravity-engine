@@ -1,3 +1,5 @@
+import { substanceOf } from '../light/port'
+import { pipelineOf } from '../light/pipeline'
 import type { Flux, Site } from './irradiance'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import { PortFinish } from './finish'
@@ -5,6 +7,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Painter } from '../light/web'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import {
   type V,
@@ -20,6 +24,7 @@ import {
   Y,
 } from '../vessel/geometry'
 import { random } from '../land/field'
+import { finish } from '../view/slices'
 
 export const steel = 0x484e50,
   aluminium = 0x848783,
@@ -66,7 +71,7 @@ export const tile = {
   orange: 30,
   ice: 31,
 }
-function sheets(scene: Scene, site?: Site) {
+function* sheets(scene: Scene, site?: Site) {
   const canvas = document.createElement('canvas')
   const n = 1024
   canvas.width = n
@@ -409,8 +414,11 @@ function sheets(scene: Scene, site?: Site) {
   })
   paint(tile.orange, () => rect(0, 0, 256, 256, '#ffad53'))
   paint(tile.ice, () => rect(0, 0, 256, 256, '#badeeb'))
+  yield
   if (site?.artwork) for (let i = 1; i < 32; i++) paint(i, () => site.artwork!(i, c))
-  for (let i = 1; i < 30; i++)
+  yield
+  for (let i = 1; i < 30; i++) {
+    if (i % 8 === 0) yield
     if (i !== tile.light)
       paint(i, () => {
         const dirt = c.createLinearGradient(0, 0, 0, 256)
@@ -427,9 +435,22 @@ function sheets(scene: Scene, site?: Site) {
           rect(x, 239 + rng() * 16, 0.38 + t * 3, -(rng() ** 2) * 47, '#35220c19')
         }
       })
+  }
+  yield
   const albedo = new Uint8Array(c.getImageData(0, 0, n, n * 2).data.buffer)
   const map = RawTexture.CreateRGBATexture(albedo, n, n * 2, scene, true, false)
   map.name = 'Terminal • architectural sheet'
+  yield
+  cellMean.fill(0)
+  for (let z = 0; z < n * 2; z += 4)
+    for (let x = 0; x < n; x += 4) {
+      const cell = ((x >> 8) + 4 * (z >> 8)) * 4,
+        k = (z * n + x) * 4
+      for (let i = 0; i < 3; i++) cellMean[cell + i] += (albedo[k + i] / 255) ** 2 / 4096
+    }
+  for (const lit of [tile.light, tile.orange, tile.ice]) cellMean[lit * 4 + 3] = 5
+  for (const lit of [tile.windows, tile.offices, tile.ribbon, tile.transit]) cellMean[lit * 4 + 3] = 0.25
+  yield
   const emission = new Uint8Array((n * n) / 2),
     specular = new Uint8Array(emission.length)
   for (let z = 0; z < n / 2; z++)
@@ -468,6 +489,7 @@ function sheets(scene: Scene, site?: Site) {
       emission[k + 3] = 255
       specular[k + 3] = 255 * gloss
     }
+  yield
   const lights = RawTexture.CreateRGBATexture(emission, n / 4, n / 2, scene, true, false)
   lights.name = 'Terminal • interior practicals'
   const finish = RawTexture.CreateRGBATexture(specular, n / 4, n / 2, scene, true, false)
@@ -482,7 +504,7 @@ function sheets(scene: Scene, site?: Site) {
 // World-sized rolled-zinc and weathering detail. Frequency varies by axis:
 // tall runnels on siding, fine pits at lap joints, broader washed patches in
 // the paint. The alpha and green channels tilt the local highlight.
-function rolledSteel(scene: Scene) {
+function* rolledSteel(scene: Scene) {
   const n = 512,
     rng = random(2147)
   const pixel = new Uint8ClampedArray(n * n * 4)
@@ -506,9 +528,13 @@ function rolledSteel(scene: Scene) {
       }
   }
   layer(7, 6, 23)
+  yield
   layer(25, 18, 22)
+  yield
   layer(127, 10, 26)
+  yield
   layer(256, 91, 17)
+  yield
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const id = i + j * n
@@ -520,6 +546,7 @@ function rolledSteel(scene: Scene) {
       pixel[base + 2] = 128
       pixel[base + 3] = 128 + (height[((i + 1) % n) + j * n] - h) * 1.57 + (rng() - 0.5) * 10
     }
+  yield
   const map = RawTexture.CreateRGBATexture(new Uint8Array(pixel.buffer), n, n, scene, true, false)
   map.name = 'Terminal • galvanized finish and wicking'
   map.wrapU = map.wrapV = Texture.WRAP_ADDRESSMODE
@@ -529,11 +556,67 @@ function rolledSteel(scene: Scene) {
 }
 
 export const coat = (rgb: number): Coating => [rgb, 0.66, 0.8]
+/** Average colour and light of each sheet cell, for rays that meet it. */
+export const cellMean = new Float32Array(32 * 4)
+/** What rays see of a port mesh: its construction colour or the mean of its
+ * sheet cell, with the light it gives off. */
+export function portPaint(mesh: Mesh): Painter {
+  const color = mesh.getVerticesData('color'),
+    uv = mesh.getVerticesData('uv')!
+  const metals = [0, 0, 0.75, 0.95, 0, 0, 0, 0]
+  const rough = [0.85, 0.42, 0.45, 0.35, 0.9, 0.7, 0.06, 0.45]
+  return (t, index, out) => {
+    const a = index[t * 3]
+    let r = 1,
+      g = 1,
+      b = 1
+    if (color) {
+      r = g = b = 0
+      for (let j = 0; j < 3; j++) {
+        const k = index[t * 3 + j] * 4
+        r += color[k] / 3
+        g += color[k + 1] / 3
+        b += color[k + 2] / 3
+      }
+    }
+    const u = uv[a * 2],
+      v = uv[a * 2 + 1]
+    if (u < -0.5) {
+      const s = Math.min(7, Math.floor(-u - 0.5))
+      out.metal = metals[s]
+      out.rough = rough[s]
+    } else if (u >= 0 && v >= 0) {
+      const cell = (Math.min(3, Math.floor(u * 4)) + 4 * Math.min(7, Math.floor(v * 8))) * 4
+      r *= Math.sqrt(cellMean[cell])
+      g *= Math.sqrt(cellMean[cell + 1])
+      b *= Math.sqrt(cellMean[cell + 2])
+      out.glow = cellMean[cell + 3]
+      const id = cell / 4
+      if (id === 3 || id === 11 || id === 18 || id === 19 || id === 27) out.rough = 0.05
+    } else if (v < -3.5 && v > -23.08) {
+      const kind = Math.floor(0.5 * (-v - 4) + 0.025)
+      if (kind === 3 || kind === 8) {
+        r = g = b = 0.12
+        out.rough = 0.05
+      } else if (kind > 3) out.glow = 3
+      else out.metal = kind === 1 ? 0.9 : 0
+    }
+    out.r = r
+    out.g = g
+    out.b = b
+  }
+}
+// Unlabelled faces say what they are made of: u is -1 minus the substance.
+class Fabric extends Shell {
+  override vertex(p: V, n: V, paint: Coating, u = -1, v = -1) {
+    return super.vertex(p, n, paint, u === -1 ? -1 - substanceOf(paint[0]) : u, v)
+  }
+}
 export class Works {
   /** Mark unlabelled equipment faces for the close-range patina and keep
    * heated machinery free of roof-scale drifts. Preserve atlas decals. */
   smallEquipment = false
-  private geometry = new Shell(true)
+  private geometry = new Fabric(true)
   get g() {
     return this.geometry
   }
@@ -619,6 +702,9 @@ export class Works {
     )
   }
   upload(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
+    return finish(this.build(m, root, name, pavement))
+  }
+  *build(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
     const scene = root.getScene()
     const p = this.g.pos
     const lo: V = [Infinity, Infinity, Infinity],
@@ -633,12 +719,13 @@ export class Works {
     // Fit this batch to the visibility baker, then restore metric positions
     // before instancing. Broad towers and fine equipment retain their own AO.
     for (let i = 0; i < p.length; i++) p[i] = (p[i] - center[i % 3]) / divisor
-    const mesh = this.g.upload(
+    const mesh = yield* this.g.build(
       name + (pavement ? ' • pavement' : ' • launch facilities'),
       root,
       scene,
       m,
     )
+    yield
     const local = mesh.getVerticesData('position')!
     for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
     mesh.setVerticesData('position', local)
@@ -679,14 +766,18 @@ export class Works {
     mesh.isPickable = false
     // Mesh buffers now own the coordinates, indices and finish data. Keep
     // the lamp list for the optical pass without pinning authoring arrays.
-    this.geometry = new Shell(true)
+    this.geometry = new Fabric(true)
     return mesh
   }
 }
 
 export function architecture(scene: Scene, flux: Flux) {
-  const { map, lights, finish } = sheets(scene, flux.site)
-  const relief = rolledSteel(scene)
+  return finish(fitting(scene, flux))
+}
+/** The same, piece by piece. */
+export function* fitting(scene: Scene, flux: Flux) {
+  const { map, lights, finish } = yield* sheets(scene, flux.site)
+  const relief = yield* rolledSteel(scene)
   const create = (name: string, layer = 0) => {
     const m = new StandardMaterial(name, scene)
     new PortFinish(m, layer ? 'street' : 'metal', flux)
@@ -696,7 +787,7 @@ export function architecture(scene: Scene, flux: Flux) {
     m.useGlossinessFromSpecularMapAlpha = true
     m.specularPower = 102
     m.detailMap.texture = relief
-    m.detailMap.isEnabled = true
+    m.detailMap.isEnabled = !pipelineOf(scene)
     m.detailMap.diffuseBlendLevel = layer ? 0.72 : 0.34
     m.detailMap.bumpLevel = layer ? 0.45 : 0.24
     if (layer) {

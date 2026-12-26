@@ -8,6 +8,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Shell, add, mul } from './geometry'
 import { drives } from './drives'
+import { airflowOf } from '../particles/airflow'
+import { createExhaust } from '../particles/exhaust'
+import { mainEngine } from '../particles/nozzle'
+import { pipelineOf } from '../light/pipeline'
 
 // One closed proxy per engine. In nozzle space x runs aft and distances
 // are measured in bore radii. The parent's uniform scale cancels out.
@@ -142,7 +146,18 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
   m.backFaceCulling = false
   const box = new Shell()
   const nozzle: number[] = []
-  for (const [at, r] of drives) {
+  // The light pipeline has a depth to stop at and light without a limit, so
+  // there the gas is a real volume. This mesh then keeps only the lamps.
+  const gas = pipelineOf(scene)
+    ? createExhaust(
+        scene,
+        parent,
+        'Kestrel • engine exhaust',
+        mainEngine,
+        drives.map(([at, radius]) => ({ at, radius: radius * 0.92, direction: [-1, 0, 0] })),
+      )
+    : undefined
+  for (const [at, r] of gas ? [] : drives) {
     const before = box.pos.length
     box.box([0, 0, 0], add(at, [-5 * r, 0, 0]), mul([10, 4.5, 4.5], r))
     for (let i = before; i < box.pos.length; i += 3) nozzle.push(...at, r)
@@ -166,9 +181,11 @@ export function exhaust(scene: Scene, parent: TransformNode, shape: HullShape) {
   mesh.isPickable = false
   return {
     update(t: number, power: number, flash: number) {
+      gas?.update(t, power, airflowOf(scene))
       m.setFloat('time', t).setFloat('power', power).setFloat('flash', flash)
     },
     dispose() {
+      gas?.dispose()
       mesh.dispose()
       m.dispose()
     },
