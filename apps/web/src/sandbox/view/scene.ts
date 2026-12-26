@@ -20,6 +20,8 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
+import {askForCopies} from './rehearse'
+import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -103,6 +105,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  engine._features.forceBitmapOverHTMLImageElement=true
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
+ scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
  const camera=new Observer('observer',2.3,1.26,42,V.Zero(),scene)
  camera.minZ=.16;camera.maxZ=52000
