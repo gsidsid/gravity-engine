@@ -184,7 +184,7 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
     Texture.NEAREST_SAMPLINGMODE,
     Constants.TEXTURETYPE_FLOAT,
   )
-  let land: Elevations | undefined, texture: RawTexture | undefined
+  let land: Elevations | undefined, texture: RawTexture | undefined, known: Float32Array | undefined
   let mean = 0,
     from = NaN
   water.setTexture('coast', blank).setTexture('terrain', blank)
@@ -192,6 +192,7 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
     set(next: Elevations | undefined, level: number) {
       land = next?.east.length ? next : undefined
       mean = level
+      known = undefined
       from = NaN
     },
     update(wind: OceanFrame['wind']) {
@@ -199,7 +200,8 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
       const angle = Math.atan2(wind[2], wind[0])
       if (Math.cos(angle - from) > 0.8) return
       from = angle
-      const { rows, cells } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]])
+      const { rows, cells, open } = surveyCoast(land, mean, sea.gravity, [wind[0], wind[2]], known)
+      known = open
       texture?.dispose()
       texture = RawTexture.CreateRGBATexture(
         cells,
@@ -430,11 +432,16 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         energy += a * a
         flux += a * a * Math.sqrt(l)
       }
-      const period = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
-      surf.set(period, Math.max(0.05, 2 * Math.sqrt(energy)), sea.gravity, sea.foams)
-      // Somewhere on a sea the wind always blows. What it raises grows as the
-      // pull of the planet falls, and does not get through ice.
-      const roller = 0.85 * Math.min(2.5, 9.81 / sea.gravity) * (1 - frozen.x)
+      const near = Math.sqrt((2 * Math.PI) / sea.gravity) * (energy ? flux / energy : 5)
+      const height = Math.max(0.05, 2 * Math.sqrt(energy))
+      // Somewhere on a sea the wind always blows. It raises the more the thicker
+      // the air and the weaker the pull are. Its swell is long and does not get
+      // through ice.
+      const swell = 0.85 * Math.min(2.5, likeEarth(sea, 1) ** 2),
+        roller = swell * (1 - frozen.x)
+      const long = Math.max(near, 8 * Math.sqrt(9.81 / sea.gravity)),
+        far = swell ** 2 / (swell ** 2 + height ** 2)
+      surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
       water.setFloat('roller', roller)
       // Where there is land, the wash keeps its edge wet.
       light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * Math.max(surf.y, 0.75 * roller) : 0]

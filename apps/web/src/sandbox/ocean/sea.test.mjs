@@ -73,6 +73,8 @@ test('waves turn to a straight beach, and land shelters its lee', () => {
   // Far swell reaches an open coast whatever the wind here does.
   const open = (c, i) => cell(c, i)[3] % 1
   assert.ok(open(off, 30) > 0.9 && open(on, 30) > 0.9)
+  // The survey keeps it when the wind turns.
+  assert.deepEqual(surveyCoast(land, 50, 9.81, [-10, 0], off.open).cells, on.cells)
   assert.equal(cell(on, 10)[0], 0)
 })
 

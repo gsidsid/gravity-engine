@@ -11,6 +11,8 @@ export type Coast = {
   /** Seconds to shore, its slope east and south, and two numbers in one: whole
    * metres of fetch, and as the fraction how open the place is to far swell. */
   cells: Float32Array
+  /** How open each point is to far swell. No wind changes it. */
+  open: Float32Array
 }
 /** Longest fetch that still matters to waves of this size. */
 export const openWater = 40000
@@ -22,6 +24,7 @@ export function surveyCoast(
   mean: number,
   gravity: number,
   wind: readonly [number, number],
+  known?: Float32Array,
 ): Coast {
   const n = east.length
   const depth = new Float32Array(n * n),
@@ -140,8 +143,8 @@ export function surveyCoast(
     }
   // Swell from storms far away needs no wind here. It comes from every side
   // that has deep open water, and dies on a long shoal.
-  const open = new Float32Array(n * n)
-  for (let j = 0; j < n; j++)
+  const open = known ?? new Float32Array(n * n)
+  for (let j = known ? n : 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i
       if (depth[k] <= 0) continue
@@ -182,5 +185,5 @@ export function surveyCoast(
         for (let x = w; x <= e; x++) if (depth[y * n + x] > 0) ((f += fetch[y * n + x]), (o += open[y * n + x]), c++)
       cells[4 * k + 3] = c ? Math.floor(f / c) + (0.99 * o) / c : 0
     }
-  return { rows: n, cells }
+  return { rows: n, cells, open }
 }
