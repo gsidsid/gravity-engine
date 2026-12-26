@@ -9,6 +9,8 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Exact numbers | `apps/web/src/sandbox/genesis/exact.ts` | keys, draws and noise from + - * / sqrt floor and 32-bit integers |
 | Worlds | `world.ts`, `processes.ts`, `matter.ts`, `testworlds.ts` | physics in, landforms and covers out. No list of biomes |
 | Plants | `genome.ts`, `founders.ts`, `natives.ts`, `grow.ts`, `leaf.ts` | families as data, inherited by genus, species, valley and individual |
+| Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
+| Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
 | Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris. Not yet compiled into the crate |
@@ -24,3 +26,13 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 - A detail smaller than the caller's `fine` fades out. It never pops.
 - A new family or world is data. If it needs code, the core is missing a cause.
 - Judge pictures beside photographs, from close up and far away. Stretched, tiled, smooth or evenly spaced surfaces are faults.
+
+## Add a plant family
+
+Add one entry to `founders.ts`. Name only the genes that differ from the plain plant. `genome.ts` lists every gene with its range and meaning. `node --test apps/web/src/sandbox/genesis/flora.test.mjs` checks the entry, its descendants and its seedlings. `node tools/genesis/garden.mjs look plants FAMILY` writes a scene of six seedlings, and `target/genesis/trace target/genesis/look.bin target/genesis/look.png 40` draws it. The same tool shows leaves, bark and a tree as it decays.
+
+- Forms come from combinations. A pad cactus is a swollen stem (`swell`) that narrows with each flush (`pinch`) and is flat (`flatten`). A palm is a stem that keeps only its top leaves (`holds`). A pitcher is a leaf whose margins meet (`roll`).
+- `warm_k` and `wet` decide where a family lives. `methanereed` lives at 94 K, and nothing else does.
+- Gravity limits height through `tallest`. Real trees stand at about half the height at which they would buckle, so the margin is 2.
+- The number of leaves on a twig grows with the square of its length, up to about 160,000 leaves a plant. Past that each leaf is larger.
+- New genes go at the end of the list, so that earlier draws stay the same.
