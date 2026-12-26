@@ -29,6 +29,9 @@ export type Weather = {
   /** What settles and what rains on this world. */
   deposit: Deposit
   liquid: Liquid
+  /** Height of the sea and how far its wash reaches above that, metres in the
+   * scene. Land in between stays wet. A reach of 0 means no shore. */
+  tide: [number, number]
 }
 export const calmWeather = (): Weather => ({
   wet: 0,
@@ -44,6 +47,7 @@ export const calmWeather = (): Weather => ({
   yard: 0,
   deposit: deposits.snow,
   liquid: liquids.water,
+  tide: [0, 0],
 })
 
 const head = `
@@ -96,6 +100,7 @@ uniform vec2 full;
 uniform mat4 toSite,toShip,toCoat;
 uniform vec4 fall;       // wet, rain mm/h, open snow depth m, seconds
 uniform vec4 chill;      // hoar frost on the site, snow on the ship in m, wet ship
+uniform vec2 tide;       // sea level, reach of the wash above it
 uniform vec4 stream;
 uniform vec3 sunward;
 uniform vec4 shipSheet,coatSheet;
@@ -198,7 +203,8 @@ void main(){
   vec4 meta=texelFetch(surfaceMeta,p,0);
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
-  if(kind==0)return;
+  // A liquid brings its own ripples, foam and ice.
+  if(kind==0||kind==5)return;
   float depth=metres(texelFetch(depthMap,p,0).r);
   if(depth>9000.)return;
   float px=depth*lens.y*2./full.y;
@@ -292,13 +298,16 @@ void main(){
   }
   float reach=ship?smoothstep(-.35,.25,n.y):open(site+n*.35)*smoothstep(-.3,.1,n.y);
   float wetness=ship?chill.z:fall.x;
-  if(wetness>.01&&reach>0.){
+  // The wash keeps a ragged band above the water wet, whatever the weather.
+  bool washed=!ship&&tide.y>0.&&P.y<tide.x+1.4*tide.y;
+  if((wetness>.01||washed)&&reach>0.){
     float level=smoothstep(.9,.985,n.y);
     float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
     float fine=value(at.xz*3.1+at.y*2.)*.6+value(at.xz*11.)*.4;
     // Open, porous places dry first. Hollows keep their water longest.
     float dry=.55*broad+.45*fine;
     float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
+    if(washed)damp=max(damp,1.-smoothstep(.45,1.,(P.y-tide.x)/tide.y+.5*(broad-.5)+.25*(fine-.5)));
     // Water leaves a wall in runs from its top edge, so it is never evenly wet.
     float steep=1.-smoothstep(.35,.8,g.y);
     float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;

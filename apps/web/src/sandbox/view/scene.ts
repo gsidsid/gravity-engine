@@ -408,6 +408,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(lumen){
     const frame=lumen.frame
     frame.site=planetScene?.apron??(port.root.isEnabled()?port.root:undefined)
+    frame.ground=planetScene?.fixed
     frame.sunward.copyFrom(sun.direction).scaleInPlace(-1).normalize()
     frame.sun.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleToRef(hangar?2.2:5.6,frame.sun)
     frame.sky=scene.metadata?.gravityRadiance
