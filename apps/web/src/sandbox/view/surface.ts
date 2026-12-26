@@ -181,7 +181,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let seen:[number,number]=[0,0]
  function settle(){
    for(const node of [wings,sketch?.root])if(node){node.position.x=seen[0];node.position.z=seen[1]}
-   wings?.setEnabled(ported&&(chart.port||!!chart.town))
+   const near=chart.port||!!chart.town
+   wings?.setEnabled(ported&&near)
+   sketch?.root.setEnabled(near)
  }
  /** From now on the flight is over the ground that was coming. */
  function change(next:NonNullable<typeof coming>,d:Region){
@@ -287,7 +289,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        districts=belt;port=hub!
      },
      trial:()=>rehearse(site),
-     show(){site.setEnabled(true);ported=true;sketch?.dispose();sketch=undefined},
+     show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
    },{
      *work(){if(web)yield* web.prepare()},
      show(){web?.show()},
