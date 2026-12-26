@@ -3,7 +3,9 @@ import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
+import type { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
+import { cloudGround } from './shade'
 
 // Noise that repeats without a seam, drawn once by the graphics processor.
 const noise = `
@@ -121,10 +123,10 @@ export type CloudStyle = {
   /** How much of the sky they take, times what the weather says. */ cover: number
 }
 const styles = {
-  calm: { tall: 0.8, span: 0.32, bite: 0.55, water: 14, cover: 0.5 },
-  fair: { tall: 1.3, span: 0.46, bite: 0.48, water: 20, cover: 0.75 },
-  bold: { tall: 2, span: 0.66, bite: 0.42, water: 26, cover: 0.95 },
-  towering: { tall: 3.4, span: 0.9, bite: 0.4, water: 36, cover: 1.2 },
+  calm: { tall: 0.34, span: 0.24, bite: 1.0, water: 24, cover: 0.58 },
+  fair: { tall: 0.62, span: 0.38, bite: 0.85, water: 26, cover: 0.78 },
+  bold: { tall: 1.25, span: 0.6, bite: 0.55, water: 26, cover: 0.95 },
+  towering: { tall: 3, span: 0.9, bite: 0.45, water: 34, cover: 1.15 },
 } satisfies Record<string, CloudStyle>
 export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
@@ -135,44 +137,40 @@ export const cloudStyle: CloudStyle = { ...readClouds(globalThis.location?.searc
 export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudSteps', 'tick']
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
+/** What the drawn sky tells the light below it. */
+export type CloudCover = {
+  map: BaseTexture
+  /** Base and top in km, share of the sky, storm. */ body: Vector4
+  /** Tall, span, bite, water. */ style: Vector4
+  /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
+}
+const covers = new WeakMap<Scene, CloudCover>()
+export const cloudCoverOf = (scene: Scene) => covers.get(scene)
+export const setCloudCover = (scene: Scene, cover: CloudCover) => covers.set(scene, cover)
+
 // Kilometres throughout. `origin` is the lens in the chart that the wind moves,
 // its y the height above the sea.
-export const clouds = `
+export const clouds = `${cloudGround}
 uniform highp sampler3D cloudBase,cloudFine;
-uniform sampler2D cloudMap;
-uniform vec4 cloudBody;    // base and top in km, share of the sky covered, storm
-uniform vec4 cloudStyle;   // tall, span, bite, water
 uniform float cloudSteps,tick;
 const float bend=1./12742.;
-float fieldOf(vec4 a,vec4 b){return .5*a.r+.3*b.r+.16*b.a+.62*(a.g-.5);}
-float fieldAt(vec2 q){return fieldOf(textureLod(cloudMap,q*.0141,0.),textureLod(cloudMap,mat2(.8,.6,-.6,.8)*q*.0337+.31,0.));}
-// How much stands here, how high it reaches.
-vec2 ground(vec2 q){
-  q/=cloudStyle.y;
-  vec4 a=textureLod(cloudMap,q*.0141,2.);
-  vec4 b=textureLod(cloudMap,mat2(.8,.6,-.6,.8)*q*.0337+.31,2.5);
-  float field=fieldOf(a,b);
-  float cover=cloudBody.z;
-  // The map is close to a bell curve, so this height leaves the asked share.
-  float gap=clamp(1.-cover,.004,.996),above=.4+.37*(pow(gap,.14)-pow(1.-gap,.14));
-  float c=clamp((field-above)*mix(4.6,3.4,cover),0.,1.);
-  float tall=clamp((.3+.75*smoothstep(.3,.8,a.b)+.3*(b.b-.4))*smoothstep(0.,.62,c),.1,1.);
-  // The layer ends softly, however tall they would like to be.
-  return vec2(c,1.-exp(-1.15*mix(tall,1.,cloudBody.w*.6)*cloudStyle.x));
-}
 // High on the round of a head, low in the folds between them.
 float crease=.5;
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   float k=h/max(.05,g.y);
-  float profile=g.x*1.25-k*sqrt(k)-1.3*smoothstep(.62,1.,h);
+  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h);
   edge=0.;
   if(profile<=0.||h<=0.||k>=1.2)return 0.;
-  vec4 n=textureLod(cloudBase,q*vec3(.23,.27,.23),lod);
-  float shape=.56*n.r+.3*n.g+.14*n.b;
+  // Water condenses at one height, so the lowest part goes straight down to a
+  // level base instead of closing to a ball.
+  float low=max(0.,.3-k);
+  q.y+=low*low*1.7*g.y*(cloudBody.y-cloudBody.x);
+  vec4 n=textureLod(cloudBase,q*vec3(.23,.27,.23)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2)),lod);
+  float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
-  // A base that is nearly level but never cut with a knife.
-  float foot=smoothstep(.12*n.b*n.a,.05+.3*n.a*n.b+.02/max(.2,cloudBody.y-cloudBody.x),h);
+  // A level base, hanging a little lower here and there.
+  float foot=smoothstep(.05*(1.-n.g),.05+.08*n.b,h);
   float d=shape-(1.-min(1.,profile*foot));
   edge=d;
   return d;
@@ -181,14 +179,15 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
   float edge;
   float d=bodyAt(q,h,g,lod,edge);
   if(d<=0.)return 0.;
-  if(d<.5){
+  if(d<.75){
     float f=max(0.,lod-1.);
+    q*=inversesqrt(clamp(cloudStyle.y/.7,.25,1.2));
     vec4 n=textureLod(cloudFine,q*1.55+vec3(.13,.4,.7),f);
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
     if(t<14.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(6.,14.,t));
-    crease-=.34*(carve-.45)*smoothstep(14.,4.,t);
-    d-=cloudStyle.z*(1.-smoothstep(.0,.5,d))*carve*mix(.42,1.5,smoothstep(16.,2.,t));
+    crease-=.34*(carve-.58)*smoothstep(14.,4.,t);
+    d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.6,1.9,smoothstep(20.,4.,t));
   }
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t)),0.,1.);
 }
