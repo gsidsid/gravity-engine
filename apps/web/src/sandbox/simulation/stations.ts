@@ -125,15 +125,27 @@ export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach
 }
 /** Metres over which a slow pattern of one owner turns into the next one's. */
 const seam=1200
-const seats=new Map<string,ReturnType<typeof seatOf>>()
-const seatAt=(place?:Place)=>{
- const name=String(place)
- let seat=seats.get(name)
- if(!seat){
+// Neighbouring samples ask for the same six stations. Keep their positions
+// and axes together. There are at most 4*rows columns, counted half a turn
+// either side of zero, plus one neighbour across the date line.
+type Station={at:Place,seat:ReturnType<typeof seatOf>}
+const origin=seatOf()
+let chart:Station|undefined
+function seatAt(place?:Place){
+ if(!place)return origin
+ if(!chart||!sameChart(place,chart.at))chart={at:[place[0],place[1]],seat:seatOf(place)}
+ return chart.seat
+}
+const seats=new Map<number,Station>()
+function neighbour(row:number,k:number,count:number){
+ const key=row*(8*rows)+k
+ let station=seats.get(key)
+ if(!station){
   if(seats.size>256)seats.clear()
-  seats.set(name,seat=seatOf(place))
+  const at=stationAt(row,k/count)
+  seats.set(key,station={at,seat:seatOf(at)})
  }
- return seat
+ return station
 }
 /** The stations whose metres count at a place of a chart, with weights that add
  * up to one and change slowly. For patterns that run on over a border, where
@@ -142,27 +154,37 @@ export function shares(place:Place|undefined,x:number,z:number):[weight:number,e
  const ease=(t:number)=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v)}
  if(!place&&Math.hypot(x,z)<homestead-1000)return [[1,x,z]]
  const seat=seatAt(place),p=unit(add(scale(seat.up,RADIUS),add(scale(seat.east,x),scale(seat.north,-z))))
- const near:[Place|undefined,number][]=[]
+ const near:[number,number,number][]=[]
+ const include=(owner:Station|undefined,weight:number)=>{
+  if(sameChart(owner?.at,place)){near.push([weight,x,z]);return}
+  const {up,east,north}=owner?.seat??origin,height=dot(p,up)
+  near.push([weight,dot(p,east)*RADIUS/height,-dot(p,north)*RADIUS/height])
+ }
  const home=p[0]>0?ease((homestead-RADIUS*Math.hypot(p[1],p[2]))/1000):0
- if(home>0)near.push([undefined,home])
+ if(home>0)include(undefined,home)
  if(home<1){
-  const middle=Math.round(Math.asin(Math.max(-1,Math.min(1,p[2])))*2*rows/Math.PI),found:[Place,number][]=[]
+  const middle=Math.round(Math.asin(Math.max(-1,Math.min(1,p[2])))*2*rows/Math.PI)
   const turn=Math.atan2(p[1],p[0])/(2*Math.PI)
+  const found:Station[]=[],weights:number[]=[]
+  let least=Infinity
   for(let row=Math.max(-rows,middle-1);row<=Math.min(rows,middle+1);row++){
    const count=countOf(row),first=Math.floor(turn*count)
-   for(const k of new Set([first,first+1])){
-    const at=stationAt(row,k/count),{up}=seatAt(at)
-    found.push([at,RADIUS*Math.hypot(p[0]-up[0],p[1]-up[1],p[2]-up[2])])
+   for(let k=first;k<=first+1;k++){
+    const station=neighbour(row,k,count),{up}=station.seat
+    const d=RADIUS*Math.hypot(p[0]-up[0],p[1]-up[1],p[2]-up[2])
+    found.push(station)
+    weights.push(d)
+    least=Math.min(least,d)
     if(count===1)break
    }
   }
-  const least=Math.min(...found.map(f=>f[1]))
-  const weights=found.map(([,d])=>ease(1-(d-least)/seam)),sum=weights.reduce((a,b)=>a+b)
-  found.forEach(([at],i)=>{if(weights[i]>0)near.push([at,(1-home)*weights[i]/sum])})
+  // Turn the distances into weights in the same order they were sampled.
+  let sum=0
+  for(let i=0;i<weights.length;i++){
+   weights[i]=ease(1-(weights[i]-least)/seam)
+   sum+=weights[i]
+  }
+  for(let i=0;i<found.length;i++)if(weights[i]>0)include(found[i],(1-home)*weights[i]/sum)
  }
- return near.map(([owner,weight])=>{
-  if(sameChart(owner,place))return [weight,x,z]
-  const {up,east,north}=seatAt(owner),height=dot(p,up)
-  return [weight,dot(p,east)*RADIUS/height,-dot(p,north)*RADIUS/height]
- })
+ return near
 }

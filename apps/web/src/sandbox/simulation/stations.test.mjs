@@ -3,7 +3,7 @@ import test from 'node:test'
 import { body, initialPose, local, mag, scale, sub } from './frames.ts'
 import { RADIUS } from './schema.ts'
 import { scatter } from '../land/scatter.ts'
-import { attitudeOn, directionOn, nearestStation, offsetOn, reseat, seatOf, vectorOn } from './stations.ts'
+import { attitudeOn, directionOn, nearestStation, offsetOn, reseat, seatOf, shares, vectorOn } from './stations.ts'
 
 const near = (a, b, e = 1e-6) => assert.ok(mag(sub(a, b)) < e, `${a} is not ${b}`)
 const places = [[0, 0], [-73_090_000, -91_280_000], [33_500_000, 179_990_000], [89_999_000, 12_000_000]]
@@ -58,6 +58,17 @@ test('a flight changes its chart once it is far, and comes back to its port', ()
   assert.equal(reseat(setup, at(18500), 500, 20), setup)
   assert.equal(reseat(setup, at(90000), 60000), setup)
   assert.equal(reseat({ mission: 'station' }, at(90000), 500).place, undefined)
+})
+
+test('woodland weights survive a trip between the poles and back across the date line', () => {
+  const edge = () => shares([0, 180_000_000], 5010, -4980)
+  const first = edge()
+  assert.equal(first.length, 4)
+  for (let i = -100; i <= 100; i++) {
+    const at = nearestStation(directionOn([i * 900_000, i % 2 ? 179_990_000 : -179_990_000], 0, 0))
+    assert.deepEqual(shares(at, 0, 0), [[1, 0, 0]])
+  }
+  assert.deepEqual(edge(), first)
 })
 
 test('a flight that changes its chart finds every tree where it stood', () => {
