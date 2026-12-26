@@ -53,6 +53,7 @@
       "radius_km": 6371.0,
       "spin_h": 23.9345,
       "tilt_deg": 23.44,
+      "near_phase": 0.54,
       "water": 0.00023,
       "life": true,
       "air": {
@@ -92,6 +93,7 @@
       "radius_km": 3389.5,
       "spin_h": 24.6229,
       "tilt_deg": 25.19,
+      "near_phase": 0.44,
       "air": {
         "pressure_pa": 636,
         "gases": {
