@@ -18,7 +18,7 @@ The first prints our solar system as a table. The second makes a system with a p
 | Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
-| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, colours, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
+| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
 | Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
@@ -57,6 +57,7 @@ The exception is then listed in `Body::exceptions`. A changed body never changes
 - **Air.** Escape speed to the fourth power over the light that strips air, after the cosmic shoreline of Zahnle and Catling, [2017](https://arxiv.org/abs/1702.03386). The two thresholds are fitted to our solar system: Mars and Ganymede lie between them, Titan and Triton above, the Moon and Mercury below.
 - **Warmth.** One layer of infrared depth, fitted to Venus, Mars and Titan. Where there are seas, rain and volcanoes hold carbon dioxide at the level that keeps them liquid, up to 7 bar.
 - **Spin.** The time in which tides stop a body, against the age of the star. An orbit with an eccentricity over 0.1 gives three turns in two orbits, as Mercury.
+- **Tilt and seasons.** Most axes lean a little, and one planet in ten was knocked over by a late blow, unless `tilt_deg` says otherwise. Tides stand the others upright. A moon near its planet leans as the planet does, a far one follows the orbit around the star (Laplace). `Seasons::light` gives the sunlight by latitude and time of the year, and `yearly` its mean, from tilt, `eccentricity` and `near_phase`. The warmth of equator and poles follows from it. Beyond 54 degrees of tilt the poles are the warmer ones.
 - **Heat from below.** What is left from the start by mass and age, plus tides. Io comes out active and the Moon dead.
 
 They sort worlds well and are not a climate model. With orbit, mass and kind alone, all 13 bodies in the test get their true climate, and every radius is within 20%. Temperatures of the full file are within 10% for 10 of the 13. Io is 12% off, Triton and Pluto about 20%.
@@ -82,19 +83,24 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 
 | Process | Follows from |
 | --- | --- |
-| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones |
-| Volcanoes | `activity` over 0.2. Io has them and no craters, the Moon the other way round |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones. Rims never cross: a larger crater keeps its surroundings clear, and only much smaller ones may lie on its floor |
+| Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
+| Bright rays | Young craters without wind or frost |
+| Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
+| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
+| Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
+| Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
-| Mountain chains | None. The land swells and sinks over a third of the radius |
+| Mountain chains | None. The land swells and sinks over a third of the radius, by less than a hundredth of it |
 
-- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and the body looks round from orbit.
+- Heights and craters shrink by `bodies`, as widths do, so they keep the shapes that they have at true size and large bodies look round from orbit. On small moons the craters are deep against the radius, as they are in truth.
 - Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
 - A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
 - Air under 1 Pa counts as none.
 - Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
 - Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
-- Not there yet: dark plains and bright rays, terraces and peaks in the largest craters, beds of rock, polar caps, colours, canyons, thick air and seas.
+- Not there yet: dry river valleys, beds of rock, polar caps, thick air and seas.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm

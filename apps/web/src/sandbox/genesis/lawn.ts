@@ -81,7 +81,7 @@ void lit(vec3 p,vec2 grid){
   lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
   vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-  illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
+  illumination.r*=1.-.79*dapple(p,sun,sat(stamp.r+.51*stamp.g));
   illumination.g*=1.-.26*stamp.g;
 }
 `

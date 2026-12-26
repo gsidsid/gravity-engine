@@ -280,7 +280,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    web?.hide(site)
    sketch=distantPort(scene,world)
    sketch.root.setEnabled(false)
-   let skies:TransformNode
+   let skies:TransformNode,lit=false
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
    // and builds what stands along them, so the districts come first. It
@@ -307,8 +307,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
    },{
      *work(){if(web)yield* web.prepare()},
-     show(){web?.show()},
+     show(){web?.show();lit=true},
    },plants,{
+     // The craft are hidden from rays until they fly, which needs those of the port done.
+     when:()=>lit,
      *work(){
        skies=new TransformNode('Air traffic',scene)
        skies.parent=hub!.root;skies.setEnabled(false)

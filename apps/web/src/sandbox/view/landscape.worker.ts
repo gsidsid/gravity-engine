@@ -76,17 +76,28 @@ async function pave(world:SurveyRequest['world'],plan?:Float64Array|null){
  if(plan)lay_roads(key,plan)
  settle()
 }
+/** What is made here, one piece after another. Several jobs wait in this worker,
+ * and each pauses to be kept. Without this line the next one would start in that
+ * pause, and all of them would be sent only when the last is done. */
+let line=Promise.resolve()
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
+ let name:string|undefined
  try{
-    goTo(q.world)
-    if(q.kind==='roads'){await pave(q.world,q.plan);return}
-    const name=nameOf(q),known=name?await kept.take<SurveyResult>(name):undefined
+    if(q.kind==='roads'){goTo(q.world);await pave(q.world,q.plan);return}
+    name=nameOf(q)
+    const known=name?await kept.take<SurveyResult>(name):undefined
     if(known){
       // It was kept with the ground that asked for it then.
       if(known.kind==='tile'||known.kind==='rubble'||known.kind==='gravel'||known.kind==='region')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
       return
     }
+ }catch(error){send({kind:'failure',message:String(error)});return}
+ const task=q
+ line=line.then(()=>make(task,name))
+}
+async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
+ try{
     // These two need no engine.
     if(q.kind==='paint'){
       const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
@@ -95,12 +106,15 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }
     if(q.kind==='ground'){
       if(q.world.town)await ready
+      goTo(q.world)
       const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
     await ready
     await laid
+    // Not before the waits, in which a road plan for another planet may come.
+    goTo(q.world)
     const key=JSON.stringify(q.world)
     if(q.kind==='terrain'){
       const {part,parts}=q

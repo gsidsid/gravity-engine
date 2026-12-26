@@ -29,8 +29,8 @@ pub use ecology::Cover;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Dunes, Glaciers, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand, Scarps, Shape, Shores,
-    Volcanoes,
+    Cold, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
+    Scarps, Shape, Shores, Volcanoes,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
@@ -234,6 +234,8 @@ struct Terrain {
     pool: f64,
     /// Water left by the tide, 0 to 1.
     ebb: f64,
+    /// Of a world of craters, see `Ground`.
+    tint: Option<[f64; 3]>,
 }
 
 #[derive(Clone)]
@@ -454,6 +456,7 @@ impl Planet {
             pan: 0.,
             pool: marsh::DRY_M,
             ebb: 0.,
+            tint: None,
         }
     }
 
@@ -510,8 +513,8 @@ impl Planet {
     fn footing(&self, base: f64, shelf: f64, shape: Shape) -> f64 {
         if self.dry() {
             // No sea to be the lowest place. Lift the plains, so that the
-            // deepest crater still has a floor.
-            let deepest = shape.impacts.map_or(0., |i| i.depth(i.largest_m));
+            // deepest crater or canyon still has a floor.
+            let deepest = shape.impacts.map_or(0., |i| i.deepest());
             base.max(0.03) + 1.3 * deepest / self.spec.relief_m
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the
@@ -608,6 +611,7 @@ impl Planet {
         let to = |v: f64, end: f64, k: f64| v + (end - v) * k;
         let coarse = 0.36 + 0.34 * arid * (1. - warm * 0.2) + 0.3 * cover.stone;
         Soil {
+            sulfur: 0.,
             iron: to(to(iron, 0.35 * iron, pan), 0.08, fresh).clamp(0., 1.),
             pale: to(to(to(pale, 0.72, pan), 0.62, sand), 0.04, fresh).clamp(0., 1.),
             grain: to(to(coarse, 0.05, pan), 0.62, sand).clamp(0., 1.),
@@ -754,6 +758,7 @@ impl Planet {
             pan,
             pool,
             ebb,
+            tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
                 (g.loose.max(strand.map_or(0., |s| s.loose)) * (1. - ice)).max(till)
@@ -813,6 +818,7 @@ impl Planet {
             mut pan,
             mut pool,
             ebb,
+            tint,
         } = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -1006,14 +1012,25 @@ impl Planet {
             // No plant of the marsh grows in what the tide leaves.
             pool_m: pool.max(marsh::DRY_M + 0.7 * ebb * (1. - ice)),
             cover,
-            soil: self.soil(
-                field,
-                temperature,
-                plain_k,
-                [ice, sand, pan, lava],
-                cover,
-                moisture,
-            ),
+            soil: {
+                let soil = self.soil(
+                    field,
+                    temperature,
+                    plain_k,
+                    [ice, sand, pan, lava],
+                    cover,
+                    moisture,
+                );
+                match tint {
+                    Some([pale, iron, sulfur]) => Soil {
+                        pale,
+                        iron,
+                        sulfur,
+                        ..soil
+                    },
+                    None => soil,
+                }
+            },
             site,
             biome,
         };

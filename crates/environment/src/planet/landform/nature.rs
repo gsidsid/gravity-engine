@@ -56,6 +56,7 @@ impl Shape {
             largest_m: (radius_m * 0.02).clamp(smallest_m, 60_000.),
             smallest_m,
             simple_m: (30_800. / gravity_m_s2).clamp(100., 1e9),
+            history: None,
         });
         Ok(Self {
             wear: (0.1 + 0.5 * age * (0.4 + 0.6 * flow.max(wind))).min(1.),

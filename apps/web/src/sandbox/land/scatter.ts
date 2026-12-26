@@ -215,7 +215,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           0.1 * read.cover(3) +
           0.55 * read.cover(1) * smooth((moist - 0.55) / 0.25)
         /** What a root finds here. */
-        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade, pool: still })
+        const site = (shade = 0) => ({ kelvin, moist, rock, slope, shade, marsh: read.cover(2), pool: still })
         const sparse = 1 - smooth((d - 1840) / 4150)
         if (
           kelvin > 270 &&
