@@ -41,13 +41,17 @@ jobs:
         run: |
           cd apps/web
           for round in 1 2; do
-            for side in before after; do
-              commit=2800ecfed9da5bf8bb8f02f3ce2a7bc5712671f7; [ $side = after ] && commit=79136adde2b6a841dd241513a0a81803a47de8a0
+            for side in before after now; do
+              commit=2800ecfed9da5bf8bb8f02f3ce2a7bc5712671f7; [ $side = after ] && commit=79136adde2b6a841dd241513a0a81803a47de8a0; [ $side = now ] && commit=097181e25881b3418e0a1778f7735684b3ded7e5
               git checkout -q $commit -- src/sandbox
               node scripts/tour.mjs artifacts/tour/$side-$round || true
             done
           done
-          grep -H . artifacts/tour/*/tour.log
+          # Shown with the run, to read without the artifact.
+          for side in before after now; do
+            echo "::notice title=$side::$(grep -h median artifacts/tour/$side-*/tour.log | tr '\n' ';')"
+          done
+          echo "::notice title=other::$(grep -hv median artifacts/tour/*/tour.log | cut -c1-200 | sort | uniq -c | tr '\n' ';')"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
