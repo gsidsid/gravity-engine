@@ -87,6 +87,14 @@ impl Grad {
         }
     }
     /// |v| with its crease rounded over a width `e`, zero at zero.
+    /// One at zero, falling ever slower: half at `w`.
+    fn blade(self, w: f64) -> Self {
+        let k = w / (w + self.v);
+        Self {
+            v: k,
+            g: mul(self.g, -k * k / w),
+        }
+    }
     fn soft_abs(self, e: f64) -> Self {
         let r = (self.v * self.v + e * e).sqrt();
         Self {
@@ -159,6 +167,54 @@ pub fn noise(seed: u32, p: V) -> Grad {
         out.g[2] += g[2] * all + value * w[0] * w[1] * e[2];
     }
     out.scale(1.35)
+}
+
+/// Rock parted along its joints: flat facets that lean each its own way and
+/// meet in narrow steps, about -1..1, with the exact derivative. `step` is the
+/// share of a block that the change to the next one takes.
+fn facets(seed: u32, p: V, step: f64) -> Grad {
+    // The joints of one rock mass stand at an angle to the axes, and blocks
+    // are taller than they are wide.
+    let q = [
+        0.80 * p[0] + 0.36 * p[1] - 0.48 * p[2],
+        -0.60 * p[0] + 0.48 * p[1] - 0.64 * p[2],
+        0.80 * p[1] + 0.60 * p[2],
+    ];
+    let f = q.map(f64::floor);
+    let c = f.map(|x| x as i64);
+    let r = [q[0] - f[0], q[1] - f[1], q[2] - f[2]];
+    let k = 1. / step;
+    let t = r.map(|r| ((r - 0.5) * k + 0.5).clamp(0., 1.));
+    let u = t.map(|t| t * t * (3. - 2. * t));
+    let d = t.map(|t| 6. * t * (1. - t) * k);
+    let mut out = Grad::default();
+    for corner in 0..8 {
+        let o = [corner & 1, (corner >> 1) & 1, corner >> 2];
+        let h = hash(
+            seed,
+            c[0] + o[0] as i64,
+            c[1] + o[1] as i64,
+            c[2] + o[2] as i64,
+        );
+        let g = spread(h);
+        let own = spread(mix(h))[0];
+        let at = [r[0] - o[0] as f64, r[1] - o[1] as f64, r[2] - o[2] as f64];
+        let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
+        let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
+        let value = 0.6 * own + 0.8 * dot(g, at);
+        let all = w[0] * w[1] * w[2];
+        out.v += value * all;
+        out.g[0] += 0.8 * g[0] * all + value * e[0] * w[1] * w[2];
+        out.g[1] += 0.8 * g[1] * all + value * w[0] * e[1] * w[2];
+        out.g[2] += 0.8 * g[2] * all + value * w[0] * w[1] * e[2];
+    }
+    let g = out.g;
+    out.g = [
+        0.80 * g[0] - 0.60 * g[1],
+        0.36 * g[0] + 0.48 * g[1] + 0.80 * g[2],
+        -0.48 * g[0] - 0.64 * g[1] + 0.60 * g[2],
+    ];
+    out
 }
 
 /// Cosine and sine of a full turn `t`, close to the true ones, from
@@ -243,6 +299,8 @@ pub struct Ground {
 }
 
 /// Crest lines per range length.
+/// The same for the spurs between the main valleys.
+const SPUR: f64 = 2.3;
 const FOLD: f64 = 0.93;
 /// Sizes of gullies, each half as wide as the one before.
 const OCTAVES: usize = 6;
@@ -259,6 +317,10 @@ struct Swath {
     centre: V,
     along: V,
     strength: f64,
+    /// How deeply the rock here is cut, 0.2 to 1.
+    soft: f64,
+    /// Which bank is steeper, -1 to 1.
+    lean: f64,
 }
 
 /// Mixes a patch address. Speed matters here and secrecy does not.
@@ -322,6 +384,8 @@ struct Base {
     n: V,
     swell: Grad,
     line: Grad,
+    /// Shorter chains that branch off the main ones.
+    spur: Grad,
     /// What a scarp adds, as a share of the relief, and how much this is a face.
     lift: Grad,
     face: f64,
@@ -362,6 +426,10 @@ fn ramp(v: f64, low: f64, high: f64) -> f64 {
     Grad { v, g: [0.; 3] }.fade(low, high).v
 }
 
+/// How much a crest stands out, and the width over which it does.
+const KEEN: f64 = 0.235;
+const BLADE: f64 = 0.15;
+
 impl Land<'_> {
     fn base(&self, field: V) -> Base {
         let per = |k: f64| k / self.range_m;
@@ -399,6 +467,7 @@ impl Land<'_> {
         Base {
             n: mul(field, 1. / dot(field, field).sqrt()),
             line: bent(FOLD, 0xa54f_f53a),
+            spur: bent(SPUR, 0x2c91_07e5),
             swell: bent(0.41, 0x3c6e_f372)
                 .scale(0.66)
                 .plus(bent(1.9, 0xbb67_ae85).scale(0.27))
@@ -409,14 +478,33 @@ impl Land<'_> {
         }
     }
     fn round(&self) -> f64 {
-        0.012 + 0.14 * self.shape.wear * self.shape.wear
+        0.002 + 0.02 * self.shape.wear * (1. + 1.8 * self.shape.wear)
     }
     /// Share of the full height, with crests worn over a width `round`.
     fn form(&self, b: &Base, round: f64) -> Grad {
         let up = b
             .swell
             .plus(b.line.soft_abs(round).scale(-0.68))
+            .plus(b.spur.soft_abs(round * SPUR / FOLD).scale(-0.34))
+            .shift(0.05)
             .soft_floor(0.16);
+        // Water and ice steepen a flank towards the top. Without them a summit
+        // stays a dome, as on the Moon.
+        let keen = KEEN * self.shape.erosion;
+        let blade = b
+            .line
+            .soft_abs(round)
+            .blade(BLADE)
+            .plus(
+                b.spur
+                    .soft_abs(round * SPUR / FOLD)
+                    .blade(BLADE * SPUR / FOLD)
+                    .scale(0.5),
+            )
+            .scale(keen);
+        let up = up
+            .plus(up.fade(0.15, 0.5).times(blade))
+            .scale(1. / (1. + 1.2 * keen));
         // Squaring the low part keeps valleys wide and lets peaks stand up.
         up.times(up.shift(1.0)).scale(0.5).plus(b.lift)
     }
@@ -452,6 +540,19 @@ impl Land<'_> {
         // whole range more than the bank they cut.
         let g = add(tangent(n, mul(worn.g, self.relief_m)), mul(done.slope, 0.6));
         let slope = dot(g, g).sqrt();
+        let aside = cross(n, g);
+        // Gullies wander, so that some meet and others part.
+        let g = add(
+            g,
+            mul(
+                aside,
+                0.7 * noise(
+                    self.seed ^ mix(0x3f6f + 16 * octave as u32),
+                    mul(centre, 1. / 2.1),
+                )
+                .v,
+            ),
+        );
         // Sound rock is hardly cut and weak rock deeply, and the gullies stand
         // closer in some places than in others. One spacing and one depth
         // everywhere would print a pattern on the mountain.
@@ -459,12 +560,18 @@ impl Land<'_> {
             let salt = mix(salt + 16 * octave as u32);
             noise(self.seed ^ salt, mul(centre, 1. / reach)).v
         };
-        let weak = ramp(vary(0x3f1a, 3.7) + 0.6 * vary(0x3f2b, 9.1), -0.6, 0.25);
-        let close = (1. + 0.8 * vary(0x3f3c, 5.3)).clamp(0.6, 1.6);
+        let weak = ramp(
+            0.8 * vary(0x3f1a, 1.7) + 0.7 * vary(0x3f2b, 9.1),
+            -0.6,
+            0.25,
+        );
+        let close = (1. + 0.7 * vary(0x3f3c, 5.3) + 0.8 * vary(0x3f4d, 1.6)).clamp(0.45, 1.5);
         let s = Swath {
             centre,
             along: mul(cross(n, g), close / slope.max(1e-9)),
-            strength: ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm * (0.2 + 0.8 * weak),
+            strength: ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm,
+            soft: 0.2 + 0.8 * weak,
+            lean: (1.6 * vary(0x3f5e, 2.9)).clamp(-1., 1.),
         };
         if memo.all.len() >= REMEMBER {
             memo.all.clear();
@@ -477,7 +584,7 @@ impl Land<'_> {
     /// Neighbouring patches agree on the direction but not on the phase, so a
     /// crest that runs down the slope ends, forks and joins others like a
     /// real spur.
-    fn furrows(&self, memo: &mut Memo, octave: usize, field: V) -> (Grad, f64) {
+    fn furrows(&self, memo: &mut Memo, octave: usize, field: V) -> (Grad, [f64; 2]) {
         let p = mul(field, 1. / self.wave(octave));
         let c = p.map(|x| x.floor() as i64);
         if memo.near[octave].cell != c {
@@ -492,8 +599,10 @@ impl Land<'_> {
                 d * d
             })
         });
-        let (mut re, mut im, mut total, mut strength) = (0., 0., 0., 0.);
+        let (mut re, mut im, mut total, mut strength, mut soft, mut lean) =
+            (0., 0., 0., 0., 0., 0.);
         let mut turned = [0.; 3];
+        let mut across = [0.; 3];
         for k in 0..3 {
             for j in 0..3 {
                 for i in 0..3 {
@@ -523,8 +632,11 @@ impl Land<'_> {
                     re += w * a;
                     im += w * b;
                     turned = add(turned, mul(s.along, -std::f64::consts::TAU * w * b));
+                    across = add(across, mul(s.along, std::f64::consts::TAU * w * a));
+                    lean += w * s.lean;
                     total += w;
                     strength += w * s.strength;
+                    soft += w * s.soft;
                 }
             }
         }
@@ -532,11 +644,18 @@ impl Land<'_> {
         // Rarely no patch reaches a place, and the wave fades out there.
         let length = (re * re + im * im).sqrt();
         let k = 1. / (0.35 * total + 0.65 * length).max(0.05);
+        // Water undercuts one bank more than the other.
+        let (a, b) = (re * k, im * k);
+        let lean = 0.6 * lean / total.max(0.05);
+        let bend = 1. - lean * b;
         let wave = Grad {
-            v: re * k,
-            g: mul(turned, k / self.wave(octave)),
+            v: a * bend,
+            g: mul(
+                add(mul(turned, bend), mul(across, -lean * a)),
+                k / self.wave(octave),
+            ),
         };
-        (wave, strength / total.max(0.05))
+        (wave, [strength, soft].map(|x| x / total.max(0.05)))
     }
 
     /// Rills cut the slope that the larger gullies left. The largest ones
@@ -549,13 +668,20 @@ impl Land<'_> {
         let mut out = Cut {
             height: 0.,
             slope: [0.; 3],
-            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.),
+            // Only the crest line itself counts as a crest, or gullies would
+            // leave a flat cap around it.
+            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.).min(
+                1. - 1.5 * (base.line.v.abs() / 0.3).min(1.)
+                    - 0.5 * (base.spur.v.abs() / 0.3).min(1.),
+            ),
             calm: 1.,
             crest: 0.,
         };
         // Falling rock cuts a raised edge even where nothing flows.
         let worn = self.shape.erosion.max(0.8 * base.face);
         let deep = 0.24 * worn * up.v.min(0.25) * 4.;
+        let keen = 0.9 * (1. - self.shape.wear);
+        let round = 0.004 + 0.05 * self.shape.wear;
         let mut share = 1.;
         for octave in 0..octaves {
             let wave = self.wave(octave);
@@ -567,8 +693,18 @@ impl Land<'_> {
                 share *= 0.9;
                 continue;
             }
-            let (f, steep) = self.furrows(memo, octave, field);
+            let (mut f, [steep, soft]) = self.furrows(memo, octave, field);
+            // Two gullies side by side leave a sharp spur between them until
+            // wear rounds it.
+            // The contact mesh cannot draw an edge sharper than its cells.
+            let round = round + 1500. / (wave * wave);
+            let edge = (0.5 * (1. - f.v).max(0.) + round).sqrt();
+            let sharp = 1. + 2. * round.sqrt() - 2. * edge;
+            f.g = mul(f.g, 1. + keen * (0.5 / edge - 1.));
+            f.v += keen * (sharp - f.v);
             let v = out.level + (f.v - out.level) * steep;
+            // Hard rock is cut less, but it stands no higher for that.
+            let cut = cut * soft;
             out.height += (v * shown - 0.4) * cut;
             out.slope = add(out.slope, tangent(base.n, mul(f.g, steep * cut * shown)));
             out.crest += v * share * shown * 0.5;
@@ -730,20 +866,23 @@ impl Land<'_> {
         let bare = ramp(slope, 0.4, 0.95) * s.erosion.max(0.7 * base.face);
         let bare = bare * (1. - ramp(lava, 0., 0.05 * self.relief_m));
         if bare > 0. {
-            let mut size = 210.;
+            let mut size = 260.;
             for octave in 0..5_u32 {
                 let shown = shown(size, spacing);
                 if shown == 0. {
                     break;
                 }
                 let at = mul(field, (1. + height.v / self.radius_m) / size);
-                let q = noise(self.seed ^ mix(0x4cf5 + octave), at).soft_abs(0.06);
+                let q = facets(
+                    self.seed ^ mix(0x4cf5 + octave),
+                    at,
+                    (28. / size).clamp(0.3, 0.8),
+                );
                 // A block stands out from a wall and not up from it.
-                // The smallest blocks stay low, or they add up to needles.
-                let part = 0.22 + 0.05 * (slope - 1.).clamp(0., 2.);
-                let deep = part * size * bare * shown * ramp(size, 0., 60.);
-                height.v += (0.3 - q.v) * deep;
-                height.g = add(height.g, tangent(base.n, mul(q.g, -deep / size)));
+                let out = (1. + slope * slope).sqrt().min(1.4);
+                let deep = 0.12 * out * ramp(size, 30., 200.) * size * bare * shown;
+                height.v += q.v * deep;
+                height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
                 size *= 0.5;
             }
         }
