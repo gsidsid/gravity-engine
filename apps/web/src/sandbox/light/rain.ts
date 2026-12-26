@@ -158,8 +158,11 @@ vec4 beads(vec3 at,vec3 g,float size,float amount){
   if(fract(a*7.7+b*3.1)>amount)return vec4(0.);
   vec3 off=q-c-.5-.36*(vec3(a,b,d)-.5);
   // Seen from above the paint each is round, whichever way the paint faces.
-  off-=g*dot(off,g);
-  float radius=.12+.2*fract(d*5.3),t=length(off)/radius;
+  // One far from the paint shrinks, or it would end in a line where its cell does.
+  float far=dot(off,g),radius=(.12+.2*fract(d*5.3))*sqrt(max(0.,1.-far*far/.0484));
+  if(radius<.02)return vec4(0.);
+  off-=g*far;
+  float t=length(off)/radius;
   return t<1.?vec4(off/radius,sqrt(1.-t*t)):vec4(0.);
 }
 // Water that has found its way down: its height, 0 between the runs, and how far
@@ -408,11 +411,11 @@ void main(){
     rough=mix(rough,min(rough,sheen),damp);
     // Between the runs water stands on paint and metal in drops.
     if(sealed>.3&&kind!=3&&px<.012){
-      float many=.75*sealed*min(1.,damp*2.5)*(1.-.6*run);
-      for(int i=0;i<2;i++){
-        float size=i==0?.045:.017,seen=1.-smoothstep(.1,.26,px/size);
+      float many=.95*sealed*min(1.,damp*2.5)*(1.-.6*run);
+      for(int i=0;i<3;i++){
+        float size=i==0?.045:i==1?.029:.017,seen=1.-smoothstep(.1,.26,px/size);
         if(seen<=0.)continue;
-        vec4 drop=beads(at+float(i)*3.7,g,size,many*(i==0?.55:1.));
+        vec4 drop=beads(at+float(i)*3.7,g,size,many);
         if(drop.w<=0.)continue;
         N=normalize(N+(drop.xyz*axes)*.85*seen);
         rough=mix(rough,.04,seen);
