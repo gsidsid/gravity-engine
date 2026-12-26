@@ -77,6 +77,21 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
+## Giants
+
+`Made::giant` gives a planet without ground its clouds: a `gravity_environment::giant::Giant`, whose `colour` and `glow` answer for any place on it. Draw one with `cargo run --release -p gravity-cosmos --example giants -- examples/systems/sol.json Jupiter OUT.ppm`.
+
+| Look | Comes from |
+| --- | --- |
+| Number of bands | Spin, size and wind, after [Rhines](https://doi.org/10.1017/S0022112075001504). Less heat means less friction and faster wind, so cold planets get few wide bands |
+| Clouds on top | Warmth: blue methane under 80 K, brown and cream ammonia to 170 K, white water to 350 K, then clear deep blue, dark sodium at 1,000 K, rock clouds over 1,400 K |
+| Contrast, folds, storms | Heat from below, which falls with age and grows with mass. A planet that was knocked over has lost it: Uranus |
+| Haze | Warmth over gravity, so light planets are veiled: Saturn. Some between 230 and 750 K have yellow sulfur haze |
+| Own light | Over about 900 K. A locked one has a hot side whose middle the winds carry east |
+| Great storm, corners around the poles, red tar | Chance, more likely with heat from below or quick spin |
+
+Not yet: drawing them in the game, clouds that drift, flight into the air.
+
 ## Ground
 
 `Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
@@ -89,8 +104,10 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
 | Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton, bright cliffs on Dione. Each is a line of its own with two ends |
 | Dimples | A net of ridges around hollows, where the body is colder than 65 K and still warm inside. Large moons that run backwards were caught, which melted them not long ago: Triton |
-| Brightness | `albedo`, on ice. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
-| Bright lanes | Ice with an `activity` of 0.25 to 0.4: it was warm for a while and split. Lanes of ridges side by side cut the old dark land into pieces: Ganymede, Ariel, Miranda |
+| Brightness | `albedo`, on ice. If not given, it follows from heat inside, tides and the snow of a sister with geysers: Enceladus and its neighbours. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
+| Bright lanes | Ice kneaded by tides in a lock with a sister, but not enough to melt. Straight bands of ridges at all angles cut each other off and leave blocks of old dark land, on small bodies few and wide: Ganymede, Ariel, Miranda |
+| Giant crater | Small ice bodies with old ground. One impact nearly broke them: Mimas |
+| Crust | Airless rock. Over 950 K lava under black skin with glowing cracks, on the day side if it is locked. Below 400 K with strong tides sulfur: Io. Between 290 and 600 K with enough gravity, often rust around white basins of dried seas. Hot or active basalt, now and then carbon, else grey dust |
 | Plains of ice | Colder than 65 K with a trace of air, and quiet inside: nitrogen ice fills the low land: Pluto |
 | Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
