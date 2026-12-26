@@ -1,7 +1,7 @@
 import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearance, castShadows, grid, triangle, portHalfExtents, portSite } from './field.ts'
+import { beach, clearance, castShadows, grid, triangle, portHalfExtents, portSite } from './field.ts'
 import { refine } from './detail.ts'
 import { nursery, contacts, maskSize } from './groundcover.ts'
 import { coverExtent, scatter } from './scatter.ts'
@@ -339,4 +339,13 @@ test('a survey around another place finds the same plants', () => {
     shared++
   }
   assert.ok(shared > 500)
+})
+
+test('nothing takes root on the sand of a beach, and dunes and marshes are none', () => {
+  const land = { theme: 'alpine', sea: 12 }
+  assert.equal(beach(land, 12.5, 1), 1)
+  assert.equal(beach(land, 12.5, 0), 0)
+  assert.equal(beach(land, 30, 1), 0)
+  assert.equal(beach({ theme: 'dune' }, 12.5, 1), 0)
+  assert.equal(beach({ theme: 'marsh', sea: 120 }, 120.5, 1), 0)
 })
