@@ -811,12 +811,14 @@ impl Planet {
         if sheet > 0. && shelf > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 9000.));
             let far = shelf / 0.3;
-            // It ends at the sea in a cliff.
-            let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own);
+            // It ends at the sea in a cliff, and thins out where summers melt it.
+            let thin = 1300. * (1. - sheet) + 60. * (1. - fade(shelf / 0.008));
+            let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own) - thin;
             let gap = top - height;
-            let sheet = sheet * fade(shelf / 0.008);
-            buried = sheet * fade((gap + 5.) / 20.);
-            height += sheet * 0.5 * (gap + (gap * gap + 80.).sqrt());
+            if top > 0. {
+                buried = fade((gap + 5.) / 20.);
+                height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.);
+            }
             slope *= 1. - buried;
         }
         let g = landform::Ground {

@@ -801,7 +801,10 @@ impl Glaciers {
         // The great valleys rework the land far beyond their floors. Drawn from
         // afar without them, whole mountains would stand in their place.
         let wide = if land.shape.ridged {
-            shown(0.4 * land.range_m, spacing)
+            // On a globe they lie far apart, and the country between them is
+            // higher than the land that water left.
+            let size = if land.globe.is_some() { 1.9 } else { 0.4 };
+            shown(size * land.range_m, spacing)
         } else {
             seen
         };
