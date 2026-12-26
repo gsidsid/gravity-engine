@@ -53,6 +53,7 @@ const watch = () => {
     const c = document.querySelector('#space')
     if (c?.dataset.state === 'ready') {
       log.ground ??= now()
+      if (last && t - last > 400) performance.mark('gap', { startTime: t, detail: Math.round(t - last) })
       if (last) log.frames.push([Math.round(t), Math.round(t - last)])
       last = t
       if (c.dataset.scenery === undefined || c.dataset.scenery === 'whole') log.whole ??= now()
@@ -79,6 +80,8 @@ for (const flight of flights.split(','))
           await cdp.send('Profiler.setSamplingInterval', { interval: 1000 })
           await cdp.send('Profiler.start')
         }
+        if (process.env.TRACE)
+          await browser.startTracing(page, { path: join(out, `${flight}-${name}-${turn}-${visit}.trace.json`), categories: ['gpu', 'gpu.angle', 'angle', 'cc', 'viz', 'toplevel', 'blink.user_timing', 'disabled-by-default-gpu.service', 'disabled-by-default-gpu.decoder', '__metadata'] })
         await page.goto(`${url}/sandbox.html?flight=${flight}`)
         const row = { flight, name, turn, visit }
         try {
@@ -91,6 +94,7 @@ for (const flight of flights.split(','))
           // The last tiles are here when none came for two seconds.
           await page.waitForFunction(() => performance.now() - Math.max(window.__log.whole, window.__log.tiles.at(-1) ?? 0) > 2000, null, { timeout: 20000 }).catch(() => {})
         } catch (e) { errors.push(e.message.split('\n')[0]) }
+        if (process.env.TRACE) await browser.stopTracing()
         const log = await page.evaluate(() => window.__log)
         const long = log.frames.filter(([t]) => t < (log.whole ?? Infinity) + 1000).map((f) => f[1]).sort((a, b) => b - a)
         Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, asked: log.asked, lost: log.lost, jobs: Object.fromEntries(Object.entries(log.jobs).map(([k, [n, t]]) => [k, `${n} x ${Math.round(t / n)} ms`])), longest: long.slice(0, 5), gaps: log.frames.filter((f) => f[1] > 400).map(([t, d]) => [t - d, d]), over50: long.filter((d) => d > 50).length, errors })
