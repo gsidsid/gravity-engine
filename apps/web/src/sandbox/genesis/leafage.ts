@@ -102,20 +102,34 @@ function shade(at: Float32Array, area: Float32Array, height: number, radius: num
   }
 }
 
-const bits = (v: number, low: number, high: number, n: number) => Math.round(clamp((v - low) / (high - low)) * (2 ** n - 1))
+const bits = (v: number, low: number, high: number, n: number) =>
+  Math.round(clamp((v - low) / (high - low)) * (2 ** n - 1))
 /** Two numbers from -1 to 1 for a direction, folded over an octahedron. */
 function fold(d: P): [number, number] {
   const s = Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]),
     x = d[0] / s,
     y = d[1] / s
-  return d[2] >= 0 ? [x, y] : [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)]
+  return d[2] >= 0
+    ? [x, y]
+    : [(1 - Math.abs(y)) * (x >= 0 ? 1 : -1), (1 - Math.abs(x)) * (y >= 0 ? 1 : -1)]
 }
 
 /** `needles`: the leaves are needles of this length, drawn by the shoot. */
 export function leafage(plant: Plant, height: number, room: number, needles: number): Leafage {
   const H = 1 / height,
     g = plant.genome
-  type One = { kind: number; at: P; along: P; face?: P; long: number; thick: number; key: number; rank: number; area: number; age: number }
+  type One = {
+    kind: number
+    at: P
+    along: P
+    face?: P
+    long: number
+    thick: number
+    key: number
+    rank: number
+    area: number
+    age: number
+  }
   const all: One[] = []
   const stick = (x: Axis, i: number, j: number, kind: number, n: number, more = 1) => {
     const a = x.points[i],
@@ -124,7 +138,17 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
       long = length * more
     if (long < 1e-4) return
     const key = child(x.key, 60 + n)
-    all.push({ kind, at: a, along: [way[0] / length, way[1] / length, way[2] / length], long, thick: Math.max(0.0012, 0.5 * (x.radii[i] + x.radii[j])), key: Math.floor(draw(key, 1) * 16384), rank: draw(key, 2), area: kind === entry.shoot ? long * needles * 1.5 : 0, age: 0 })
+    all.push({
+      kind,
+      at: a,
+      along: [way[0] / length, way[1] / length, way[2] / length],
+      long,
+      thick: Math.max(0.0012, 0.5 * (x.radii[i] + x.radii[j])),
+      key: Math.floor(draw(key, 1) * 16384),
+      rank: draw(key, 2),
+      area: kind === entry.shoot ? long * needles * 1.5 : 0,
+      age: 0,
+    })
   }
   for (const x of plant.axes) {
     const end = x.points.length - 1
@@ -132,7 +156,8 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
       // Old wood is bare. Needles stand on what grew in the last few years.
       const from = x.order === 0 ? Math.floor(end * 0.94) : x.order === 1 ? Math.floor(end * 0.55) : 0
       const every = Math.max(1, Math.ceil((end - from) / (x.order === 3 ? 1 : 3)))
-      for (let i = from; i < end; i += every) stick(x, i, Math.min(end, i + every), entry.shoot, i, x.order === 3 ? 1.5 : 1.1)
+      for (let i = from; i < end; i += every)
+        stick(x, i, Math.min(end, i + every), entry.shoot, i, x.order === 3 ? 1.5 : 1.1)
     } else if (x.order === 3) {
       const mid = end >> 1
       stick(x, 0, mid, entry.stick, 0)
@@ -142,7 +167,9 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
   // Only the leaves that stand first in the list are looked at closely.
   const sticks = all.length,
     leaves = needles ? [] : plant.leaves,
-    first_ = Float64Array.from(leaves, (l, i) => (l.kind === 'leaf' ? Math.floor(draw(l.key, 92) * 1048576) * 1048576 + i : Infinity)).sort()
+    first_ = Float64Array.from(leaves, (l, i) =>
+      l.kind === 'leaf' ? Math.floor(draw(l.key, 92) * 1048576) * 1048576 + i : Infinity,
+    ).sort()
   let grown = first_.length
   while (grown && first_[grown - 1] === Infinity) grown--
   const total = sticks + grown,
@@ -152,12 +179,22 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
   if (part < 1) all.sort((a, b) => a.rank - b.rank).splice(Math.min(sticks, room - kept))
   for (let i = 0; i < kept; i++) {
     const l = leaves[first_[i] % 1048576]
-    all.push({ kind: entry.leaf, at: l.at, along: l.along, face: l.face, long: l.length, thick: 0, key: Math.floor(draw(l.key, 91) * 16384), rank: Math.floor(first_[i] / 1048576) / 1048576, area: share * l.length * l.length * g.slim * 0.75, age: l.age })
+    all.push({
+      kind: entry.leaf,
+      at: l.at,
+      along: l.along,
+      face: l.face,
+      long: l.length,
+      thick: 0,
+      key: Math.floor(draw(l.key, 91) * 16384),
+      rank: Math.floor(first_[i] / 1048576) / 1048576,
+      area: share * l.length * l.length * g.slim * 0.75,
+      age: l.age,
+    })
   }
 
-  const count = all.length,
-    place = new Float32Array(count * 3),
-    area = new Float32Array(count)
+  const place = new Float32Array(all.length * 3),
+    area = new Float32Array(all.length)
   let radius = 0.05 * height,
     sum = 0
   all.forEach((o, i) => {
@@ -167,8 +204,19 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     radius = Math.max(radius, Math.abs(place[i * 3]), Math.abs(place[i * 3 + 2]))
   })
   const lit = shade(place, area, height * 1.15, radius, room > 10000 ? 22 : 15)
+  // A leaf that gets less light than it burns falls, so a crown is a shell with
+  // branches showing inside it and gaps between its boughs.
+  const lives = all.map(
+    (o, i) =>
+      o.kind === entry.stick ||
+      lit(place[i * 3], place[i * 3 + 1], place[i * 3 + 2])[0] >
+        (needles ? 0.03 : 0.08) * (0.4 + 1.8 * ((o.key * 0.618034) % 1)),
+  )
+  const count = lives.filter(Boolean).length
   const order = Uint32Array.from(
-      Float64Array.from(all, (o, i) => Math.floor(o.rank * 1048576) * 1048576 + i).sort(),
+      Float64Array.from(
+        all.flatMap((o, i) => (lives[i] ? [Math.floor(o.rank * 1048576) * 1048576 + i] : [])),
+      ).sort(),
       (v) => v % 1048576,
     ),
     bounds = parted(order, place, corners(room), H),
@@ -184,12 +232,36 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     if (o.face) turned = atan2(dot(o.face, second), dot(o.face, first)) / 6.283185307 + 0.5
     else turned = clamp((log2(o.thick * H) + 15) / 10)
     const l = lit(place[i * 3], place[i * 3 + 1], place[i * 3 + 2])
-    table[n * 4] = (bits(o.at[0] * H, -box.side, box.side, 16) | (bits(o.at[2] * H, -box.side, box.side, 16) << 16)) >>> 0
-    table[n * 4 + 1] = (bits(o.at[1] * H, box.low, box.high, 16) | (Math.min(127, Math.floor(turned * 128)) << 16) | (bits(log2(o.long * H), -13, 0, 9) << 23)) >>> 0
-    table[n * 4 + 2] = (bits(u, -1, 1, 10) | (bits(v, -1, 1, 10) << 10) | (bits(l[0], 0, 1, 6) << 20) | (bits(l[2], -1, 1, 6) << 26)) >>> 0
-    table[n * 4 + 3] = (o.key | (o.kind << 14) | (bits(l[1], -1, 1, 6) << 16) | (bits(l[3], -1, 1, 6) << 22) | (bits(o.age, 0, 1, 4) << 28)) >>> 0
+    table[n * 4] =
+      (bits(o.at[0] * H, -box.side, box.side, 16) |
+        (bits(o.at[2] * H, -box.side, box.side, 16) << 16)) >>>
+      0
+    table[n * 4 + 1] =
+      (bits(o.at[1] * H, box.low, box.high, 16) |
+        (Math.min(127, Math.floor(turned * 128)) << 16) |
+        (bits(log2(o.long * H), -13, 0, 9) << 23)) >>>
+      0
+    table[n * 4 + 2] =
+      (bits(u, -1, 1, 10) |
+        (bits(v, -1, 1, 10) << 10) |
+        (bits(l[0], 0, 1, 6) << 20) |
+        (bits(l[2], -1, 1, 6) << 26)) >>>
+      0
+    table[n * 4 + 3] =
+      (o.key |
+        (o.kind << 14) |
+        (bits(l[1], -1, 1, 6) << 16) |
+        (bits(l[3], -1, 1, 6) << 22) |
+        (bits(o.age, 0, 1, 4) << 28)) >>>
+      0
   }
-  return { table, bounds, count, total, size: count ? sum / count : 1 }
+  return {
+    table,
+    bounds,
+    count,
+    total: (total * count) / Math.max(1, all.length),
+    size: count ? sum / all.length : 1,
+  }
 }
 /** Puts neighbours of a block into one piece, and says where each piece is. */
 function parted(order: Uint32Array, place: Float32Array, many: number, H: number) {
@@ -213,11 +285,15 @@ function parted(order: Uint32Array, place: Float32Array, many: number, H: number
     halve(from, Math.min(to, middle), size / 2)
     if (middle < to) halve(middle, to, size / 2)
   }
-  for (let n = 0; n < order.length; n += many * piece) halve(n, Math.min(order.length, n + many * piece), many * piece)
+  for (let n = 0; n < order.length; n += many * piece)
+    halve(n, Math.min(order.length, n + many * piece), many * piece)
   const bounds = new Float32Array(Math.ceil(order.length / piece) * 4)
   for (let n = 0; n < order.length; n += piece) {
     const { low, wide } = span(n, Math.min(order.length, n + piece))
-    bounds.set([...low.map((v, c) => (v + 0.5 * wide[c]) * H), 0.5 * size(wide as P) * H], (n / piece) * 4)
+    bounds.set(
+      [...low.map((v, c) => (v + 0.5 * wide[c]) * H), 0.5 * size(wide as P) * H],
+      (n / piece) * 4,
+    )
   }
   return bounds
 }
