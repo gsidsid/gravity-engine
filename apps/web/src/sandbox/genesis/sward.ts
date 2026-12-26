@@ -390,7 +390,7 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * 0.5 * g.height_m * mix(0.22, 1, vigour * vigour)
+      long += w * 0.75 * g.height_m * mix(0.22, 1, vigour * vigour)
       wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
     })
     turned /= sum
@@ -443,6 +443,10 @@ function blend(t: Turf, list: Species[], shares: number[], x: number, z: number,
   return [out[0] / sum, out[1] / sum, out[2] / sum]
 }
 
+/** For a caller that thins and widens blades itself as the view moves:
+ * `share` is the part of the blades it can use, and what grows here is read
+ * once per square of side `cell`. `thatch` is the part of the dead blades. */
+export type Thin = { share: number; cell: number; thatch: number }
 /** Grass of the squares i0..i1, j0..j1 (each `tuft` wide). */
 export function* grass(
   t: Turf,
@@ -453,16 +457,29 @@ export function* grass(
   i1: number,
   j1: number,
   fine: (x: number, z: number) => number,
+  thin?: Thin,
 ): Generator<Leaf> {
   const k0 = child(t.key, 1)
+  const look = (x: number, z: number) => {
+    const s = land(x, z)
+    return { s, who: stand(t, s, x, z), how: mood(t, s, x, z), old: patchy(t, x, z) }
+  }
+  const known = new Map<number, ReturnType<typeof look>>()
+  const around = (x: number, z: number) => {
+    if (!thin) return look(x, z)
+    const a = Math.floor(x / thin.cell),
+      b = Math.floor(z / thin.cell),
+      id = a * 1048576 + b
+    let v = known.get(id)
+    if (!v) known.set(id, (v = look((a + 0.5) * thin.cell, (b + 0.5) * thin.cell)))
+    return v
+  }
   for (let j = j0; j < j1; j++)
     for (let i = i0; i < i1; i++) {
       const k = at(k0, i, j)
       const x = (i + draw(k, 0)) * tuft,
         z = (j + draw(k, 1)) * tuft
-      const s = land(x, z)
-      const who = stand(t, s, x, z)
-      const f = fine(x, z)
+      const { s, who, how, old } = around(x, z)
       const grows = draw(k, 2) < who.grassy
       const n = pick(who.grass, draw(k, 3))
       const sp = t.grasses[n]
@@ -470,12 +487,12 @@ export function* grass(
       const h = local(t, sp, x, z)
       const g = h.g
       // Rich, moist ground grows long blades, wear and drought keep them short.
-      const { vigour, thirst, rich } = mood(t, s, x, z)
+      const { vigour, thirst, rich } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long = 0.5 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
+      const long = 0.75 * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
       const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
-      const share = kept(wide0, f)
-      const swell = Math.min(9, 1 / Math.max(share, 1e-3))
+      const share = thin ? thin.share : kept(wide0, fine(x, z))
+      const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
       const hue = 1 + 0.16 * bell(k, 5)
       const fresh = greens(h, rich)
       fresh[0] *= hue
@@ -485,11 +502,18 @@ export function* grass(
         )
         const wide = tuft * (0.18 + 0.35 * draw(k, 7))
         const way0 = TAU * draw(k, 8)
+        const first = draw(k, 12)
         for (let m = 0; m < many; m++) {
+          // Whole tufts give way as well as blades of a tuft, so those that
+          // stay are still tufts. Ranks rise through a tuft, so what is not
+          // needed is never sown.
+          const part = Math.sqrt(share)
+          if (first >= part || m >= part * many) break
           const q = child(k, 100 + m)
-          const rank = draw(q, 0)
-          if (rank >= share) continue
-          const stem = m === 0 && draw(k, 9) < g.bloom * vigour * 0.9
+          const most = Math.max(first, (m + draw(q, 0)) / many),
+            rank = most * most
+          if (rank >= share) break
+          const stem = m === many - 1 && draw(k, 9) < g.bloom * vigour * 0.9
           const from = TAU * draw(q, 1),
             r = Math.sqrt(draw(q, 2))
           const bx = x + wide * r * cos(from),
@@ -538,12 +562,13 @@ export function* grass(
       }
       // Thatch: last year's blades, flat on the ground until they rot. Dry
       // ground keeps them for years.
-      const lies = thatch(who, dry, s, patchy(t, x, z))
-      const count = Math.floor(lies * (0.5 + draw(k, 10)) + draw(k, 11))
+      const lies = thatch(who, dry, s, old)
+      const count = Math.floor(lies * (thin?.thatch ?? 1) * (0.5 + draw(k, 10)) + draw(k, 11))
       for (let m = 0; m < count; m++) {
+        if (m >= share * count) break
         const q = child(k, 400 + m)
-        const rank = draw(q, 0)
-        if (rank >= share) continue
+        const rank = (m + draw(q, 0)) / count
+        if (rank >= share) break
         const bx = (i + draw(q, 1)) * tuft,
           bz = (j + draw(q, 2)) * tuft
         const rot = pow(draw(q, 3), 1.5)
