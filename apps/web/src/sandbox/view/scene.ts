@@ -6,7 +6,7 @@ import {liftN} from '../flightdeck/regulation'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
 import {access, dockTime, selectedStand} from '../berths/operations'
-import {Engine} from '@babylonjs/core/Engines/engine'
+import {FlightEngine} from './engine'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
@@ -99,7 +99,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
- const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ const engine=new FlightEngine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true

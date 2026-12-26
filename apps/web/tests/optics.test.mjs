@@ -16,9 +16,38 @@ import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { frameBudget, readQuality } from '../src/sandbox/optics/budget.ts'
 import { temporalHistory } from '../src/sandbox/optics/history.ts'
 import { terrainChanged } from '../src/sandbox/land/revisions.ts'
+import { FlightEngine } from '../src/sandbox/view/engine.ts'
 import { frameTargets } from '../src/sandbox/optics/targets.ts'
 import { basinFloor, basinStep } from '../src/sandbox/optics/basin.ts'
 import { elevation } from '../src/sandbox/simulation/relief.ts'
+
+test('equal transforms share a single upload per program location until the source changes', () => {
+  const sent = []
+  const engine = Object.create(FlightEngine.prototype)
+  engine._gl = {
+    uniformMatrix4fv(slot, transpose, values) {
+      assert.equal(transpose, false)
+      sent.push([slot, ...values])
+    },
+  }
+  const terrain = {}, probe = {}, world = Matrix.Identity().asArray()
+  assert.equal(engine.setMatrices(null, world), false)
+  assert.equal(engine.setMatrices(terrain, world), true)
+  assert.equal(engine.setMatrices(terrain, world.slice()), true)
+  engine.setMatrices(probe, world)
+  world[12] = 91
+  engine.setMatrices(terrain, world)
+  world[12] = 0
+  engine.setMatrices(terrain, world)
+  world[12] = -0
+  engine.setMatrices(terrain, world)
+  // An array write to the same uniform invalidates a one-matrix snapshot.
+  engine.setMatrices(terrain, new Float32Array(32))
+  engine.setMatrices(terrain, world)
+  engine.setMatrices(terrain, world)
+  assert.deepEqual(sent.map(a => a[0]), [terrain, probe, terrain, terrain, terrain, terrain, terrain])
+  assert.deepEqual(sent.map(a => a[13]), [0, 0, 91, 0, -0, 0, -0])
+})
 
 test('fog follows both survey axes, including the upper triangle and the sea', () => {
   const h = [-152, -75, -16, 0, 39, 73, 154]
