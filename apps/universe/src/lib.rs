@@ -57,6 +57,7 @@ fn power(axis: Option<Vec3>, throttle: Option<u32>) -> Result<Power> {
 pub struct Orbital;
 impl Adapter for Orbital {
     type Simulation = Fleet;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &[FEATURE]
     }
