@@ -56,9 +56,11 @@ test('no ground stands through the platform of a parcel and none sinks away from
     assert.ok(count > 30, name(world))
     for (const p of parcels) {
       const at = [name(world), p.x, p.z]
-      // The land is graded 3 m below the floor, and the platform is solid.
+      // The land is graded 3 m below the floor. A platform is solid, and open
+      // ground lies bare between its buildings.
       off.add(Math.abs(p.drawn - (p.base - 3)), at)
-      if (p.inside) assert.ok(p.obstruction && p.height >= p.base + 1, at.join())
+      if (p.open) assert.ok(p.obstruction || Math.abs(p.height - (p.base - 3)) < 0.001, at.join())
+      else if (p.inside) assert.ok(p.obstruction && p.height >= p.base + 1, at.join())
     }
   }
   t.diagnostic(`drawn ground off the grade of its parcel: ${off}`)

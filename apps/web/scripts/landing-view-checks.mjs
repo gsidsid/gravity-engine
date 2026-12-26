@@ -104,7 +104,7 @@ for (const [planet, radius, options] of [
 
 /** Height of the camera over the ground below it, for a ship held `clearance`
  * above its own ground, with the lens of that flight. */
-function overhead(world, east, south, clearance) {
+function overhead(world, east, south, clearance, level = false) {
   const altitude = contact(world, east, south).height + clearance
   const ship = state(east, south, altitude)
   const horizon = local(ship.position_m),
@@ -131,6 +131,7 @@ function overhead(world, east, south, clearance) {
     clearance + foot,
     none,
     1.6,
+    level,
     ground,
   ).view
   const { eye, nose } = view
@@ -155,10 +156,13 @@ test('the camera stays above the drawn ground with the ship at 2 m', (t) => {
     const random = stream(world.seed + 5)
     for (let k = 0; k < 40; k++) {
       const [east, south] = [0, 0].map(() => Math.round(random.range(-4000, 4000)))
-      const over = overhead(world, east, south, 2)
-      places++
-      buried += Number(over < 0)
-      under.add(-over, [name(world), east, south])
+      // With and without the switch that keeps the horizon level.
+      for (const level of [false, true]) {
+        const over = overhead(world, east, south, 2, level)
+        places++
+        buried += Number(over < 0)
+        under.add(-over, [name(world), east, south, level])
+      }
     }
   }
   t.diagnostic(`under the ground at ${buried} of ${places} places, deepest ${under}`)
