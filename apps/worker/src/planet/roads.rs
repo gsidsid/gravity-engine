@@ -21,6 +21,9 @@ const SPACING_M: f64 = 68.;
 /// so the finished deck may be as steep as `GRADE`.
 const CLIMB: f64 = 0.12;
 const GRADE: f64 = 0.13;
+/// The same beside a sharp bend, where the inner lane is shorter than the
+/// middle of the road and so climbs more steeply.
+const BEND_GRADE: f64 = 0.09;
 /// Largest change of grade at one point of a road.
 const KINK: f64 = 0.2;
 /// Deepest cutting and highest bank at a survey point.
@@ -793,9 +796,6 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
         links[a].push((b, rise));
         links[b].push((a, rise));
     };
-    for &[a, b] in &ends {
-        link(a, b, GRADE);
-    }
     // Which way the roads run at each point.
     let mut runs = vec![vec![]; points.len()];
     for &[a, b] in &ends {
@@ -803,6 +803,23 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
         let way = [0, 1].map(|k| (points[b][k] - points[a][k]) / long);
         runs[a].push(way);
         runs[b].push(way);
+    }
+    let sharp: Vec<bool> = runs
+        .iter()
+        .map(|ways| {
+            ways.iter().enumerate().any(|(n, u)| {
+                let turn = |v: &Point| u[0] * v[0] + u[1] * v[1] < 0.8;
+                ways[n + 1..].iter().any(turn)
+            })
+        })
+        .collect();
+    for &[a, b] in &ends {
+        let grade = if sharp[a] || sharp[b] {
+            BEND_GRADE
+        } else {
+            GRADE
+        };
+        link(a, b, grade);
     }
     let along = |i: usize, j: usize| {
         let [x, z] = [0, 1].map(|k| points[j][k] - points[i][k]);
