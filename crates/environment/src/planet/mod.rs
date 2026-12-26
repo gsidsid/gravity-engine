@@ -12,7 +12,7 @@ pub mod fire;
 pub mod globe;
 mod kinds;
 mod known;
-mod landform;
+pub(crate) mod landform;
 mod layers;
 pub mod mesh;
 mod patch;
@@ -56,7 +56,7 @@ pub use road::{Network, Road};
 pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
+pub use storm::{Chance, Ground, Pack, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
@@ -388,6 +388,14 @@ impl Definition {
             })
             .transpose()?;
         let places = Places::new(&self.places, self.radius_m, self.relief_m)?;
+        if let Some(w) = &self.weather {
+            let known = |name: &String| w.kinds.iter().any(|k| k.name.name() == name);
+            for f in self.places.iter().filter_map(|p| p.weather.as_ref()) {
+                if let Some(name) = f.storms.keys().find(|n| !known(n)) {
+                    return Err(format!("no storm of the kind {name:?} on this planet"));
+                }
+            }
+        }
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
