@@ -239,10 +239,13 @@ impl Faults {
             out.v += 0.3 * deep * n.v;
             out.g = add(out.g, mul(n.g, 0.3 * high / long));
             let n = noise(seed ^ mix(0xc51 + octave), mul(field, 0.8 / long));
-            let r = 1. - n.v.abs() / 0.2;
+            // Round at the bottom: a crease would turn the slope at once, and
+            // blocks of rock that are sized by the slope would stand in steps.
+            let q = n.v / 0.2;
+            let r = 1. - q * q;
             if r > 0. {
                 out.v -= 0.8 * deep * r * r;
-                let steep = 1.6 * deep * r * n.v.signum() / 0.2;
+                let steep = 3.2 * deep * r * q / 0.2;
                 out.g = add(out.g, mul(n.g, steep * 0.8 / long));
             }
             long *= 0.4;

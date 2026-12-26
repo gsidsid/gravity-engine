@@ -74,9 +74,10 @@ impl Seasons {
 
     /// The same as a mean over the year.
     pub fn yearly(&self, latitude_deg: f64) -> f64 {
-        const STEPS: u32 = 96;
-        let all = (0..STEPS).map(|i| self.light(latitude_deg, f64::from(i) / f64::from(STEPS)));
-        all.sum::<f64>() / f64::from(STEPS)
+        // Near its star a body on a long orbit moves fast.
+        let steps = if self.eccentricity > 0.3 { 720 } else { 96 };
+        let all = (0..steps).map(|i| self.light(latitude_deg, f64::from(i) / f64::from(steps)));
+        all.sum::<f64>() / f64::from(steps)
     }
 
     /// Angle from the nearest point of the orbit (Kepler).
