@@ -10,7 +10,7 @@ const [W, H] = (process.env.SIZE ?? '960x600').split('x').map(Number)
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null }, logLevel: 'error', cacheDir: 'node_modules/.vite-' + process.pid })
 await server.listen()
 const url = 'http://127.0.0.1:' + server.httpServer.address().port
-const browser = await chromium.launch({ args: ['--mute-audio'] })
+const browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] })
 const t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(0) + 's', ...a)
 let page, open
 try {
@@ -19,7 +19,7 @@ try {
     if (q !== open) {
       await page?.close()
       page = await browser.newPage({ viewport: { width: W, height: H } })
-      page.setDefaultTimeout(280000)
+      page.setDefaultTimeout(150000)
       page.on('pageerror', e => say('PAGE', e.message.slice(0, 600)))
       page.on('console', m => m.type() === 'error' && say('CONSOLE', m.text().slice(0, 1500)))
       await page.goto(`${url}/sandbox.html?${q}`)
