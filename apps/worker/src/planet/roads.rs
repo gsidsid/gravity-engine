@@ -105,12 +105,20 @@ fn port(theme: Theme) -> (&'static [Gate], [f64; 4]) {
     }
 }
 
-/// Level ground that a road leads to: centre and half size.
+/// How far out trucks wait at each gate of the range when no road comes in.
+/// Kept equal to `berths/reserve.ts`.
+const STANDS: [f64; 18] = [
+    320., 220., 357., 269., 248., 176., 275., 386., 283., 281., 284., 217., 282., 230., 281., 351.,
+    230., 291.,
+];
+
+/// Level ground: centre and half size, and where a road to it ends.
 #[derive(Clone, Copy)]
 pub(super) struct Parcel {
     pub x: f64,
     pub z: f64,
     pub half: Point,
+    pub stop: Option<Point>,
 }
 impl Parcel {
     fn holds(&self, [x, z]: Point, margin: f64) -> bool {
@@ -176,6 +184,71 @@ impl Ord for Cost {
     }
 }
 
+/// Buildings and stands that a road must go around: centre and half size.
+struct Blocks {
+    cells: HashMap<[i32; 2], Vec<[f64; 4]>>,
+    /// Survey points with a block no further than the next point.
+    near: Vec<bool>,
+}
+impl Blocks {
+    const CELL_M: f64 = 256.;
+    fn new(all: &[[f64; 4]]) -> Self {
+        let mut cells = HashMap::<_, Vec<_>>::new();
+        let mut near = vec![false; (N * N) as usize];
+        let range = |p: f64, r: f64, step: f64| {
+            ((p - r) / step).floor() as i32..=((p + r) / step).floor() as i32
+        };
+        for &[x, z, u, v] in all {
+            for i in range(x, u, Self::CELL_M) {
+                for j in range(z, v, Self::CELL_M) {
+                    cells.entry([i, j]).or_default().push([x, z, u, v]);
+                }
+            }
+            for i in range(x, u + 1.5 * SPACING_M, SPACING_M) {
+                for j in range(z, v + 1.5 * SPACING_M, SPACING_M) {
+                    let (col, row) = (i + N / 2, j + N / 2);
+                    if (0..N).contains(&col) && (0..N).contains(&row) {
+                        near[(col + N * row) as usize] = true;
+                    }
+                }
+            }
+        }
+        Self { cells, near }
+    }
+    fn holds(&self, [x, z]: Point) -> bool {
+        let c = [x, z].map(|v| (v / Self::CELL_M).floor() as i32);
+        let mut all = self.cells.get(&c).into_iter().flatten();
+        all.any(|b| (x - b[0]).abs() < b[2] && (z - b[1]).abs() < b[3])
+    }
+    /// Whether the straight way from one place to another is free.
+    fn clear(&self, a: Point, b: Point) -> bool {
+        let n = (gap(a, b) / 7.).ceil().max(1.);
+        (0..=n as i32).all(|i| {
+            let t = f64::from(i) / n;
+            !self.holds([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+        })
+    }
+    /// The survey point to leave a place by. A hall can stand on the closest.
+    fn exit(&self, p: Point) -> Option<usize> {
+        let first = nearest(p);
+        if !self.near[first] {
+            return Some(first);
+        }
+        let (col, row) = (first as i32 % N, first as i32 / N);
+        let mut best = None;
+        for j in (row - 3).max(0)..=(row + 3).min(N - 1) {
+            for i in (col - 3).max(0)..=(col + 3).min(N - 1) {
+                let k = (i + N * j) as usize;
+                let away = gap(p, at(k));
+                if best.is_none_or(|(d, _)| away < d) && self.clear(p, at(k)) {
+                    best = Some((away, k));
+                }
+            }
+        }
+        best.map(|(_, k)| k)
+    }
+}
+
 /// Ground before any road, and what it means for one.
 struct Survey<F> {
     ground: F,
@@ -184,6 +257,7 @@ struct Survey<F> {
     parcels: Vec<Parcel>,
     hub: Option<Parcel>,
     known: Vec<f64>,
+    blocks: Blocks,
 }
 impl<F: FnMut(f64, f64, f64) -> f64> Survey<F> {
     /// Where a deck would lie without any grade to respect.
@@ -293,6 +367,11 @@ impl Search {
                     if self.done[to] || mouths.contains_key(&to) || survey.on_apron(there) {
                         continue;
                     }
+                    if (survey.blocks.near[k] || survey.blocks.near[to])
+                        && !survey.blocks.clear(here, there)
+                    {
+                        continue;
+                    }
                     let length = gap(here, there);
                     let way = [f64::from(i), f64::from(j)].map(|v| v * SPACING_M / length);
                     let from = self.heading[k];
@@ -344,12 +423,13 @@ impl Search {
     }
 }
 
-/// Lay roads from every parcel to a gate. A parcel that no road can reach gets
+/// Lay roads from the stop of every parcel to a gate, around what is `blocked`. A parcel that no road can reach gets
 /// one for its own neighbourhood. `ground` takes east, south and the size of
 /// the smallest detail to include. `hub` is the level ground of the port.
 pub(super) fn plan(
     theme: Theme,
     parcels: &[Parcel],
+    blocked: &[[f64; 4]],
     hub: Option<Parcel>,
     sea: Option<f64>,
     ground: impl FnMut(f64, f64, f64) -> f64,
@@ -364,6 +444,7 @@ pub(super) fn plan(
         parcels: parcels.to_vec(),
         hub,
         known: vec![f64::NAN; size],
+        blocks: Blocks::new(blocked),
     };
     let mut search = Search {
         cost: vec![f64::INFINITY; size],
@@ -393,7 +474,10 @@ pub(super) fn plan(
             let climb = CLIMB * gap([x, z], at(k));
             let wish = survey.node(k);
             let deck = wish.clamp(level - climb, level + climb);
-            if survey.on_apron(at(k)) || mouths.contains_key(&k) || (deck - wish).abs() > DIG_M / 2.
+            if survey.on_apron(at(k))
+                || mouths.contains_key(&k)
+                || (deck - wish).abs() > DIG_M / 2.
+                || !survey.blocks.clear([x, z], at(k))
             {
                 continue;
             }
@@ -403,12 +487,12 @@ pub(super) fn plan(
             break;
         }
     }
-    let lots: Vec<Point> = parcels
+    let (lots, starts): (Vec<Point>, Vec<usize>) = parcels
         .iter()
-        .map(|d| [d.x, d.z])
+        .filter_map(|d| d.stop)
         .filter(|&p| !survey.on_apron(p))
-        .collect();
-    let starts: Vec<usize> = lots.iter().map(|&p| nearest(p)).collect();
+        .filter_map(|p| Some((p, survey.blocks.exit(p)?)))
+        .unzip();
     search.spread(&mut survey, &mouths, &starts);
     let mut flow = vec![0_u32; size];
     let mut incoming = vec![0_u32; size];
@@ -467,7 +551,9 @@ pub(super) fn plan(
             let before = *off
                 .entry(k)
                 .or_insert_with(|| (survey.roughly(p, SPACING_M / 2.) - deck).abs());
-            if away <= before + 2. {
+            let free = !survey.blocks.near[k]
+                || (survey.blocks.clear(a, moved) && survey.blocks.clear(moved, b));
+            if away <= before + 2. && free {
                 nodes.insert(k, moved);
                 off.insert(k, away);
             }
@@ -542,6 +628,7 @@ pub(super) fn plan(
             add(p, at(k), 9.84);
         }
     }
+    let mut served = vec![];
     for k in order {
         let gate = mouths[&k];
         if !nodes.contains_key(&k) && !direct.contains(&k) {
@@ -553,6 +640,18 @@ pub(super) fn plan(
         }
         add(merge, toe(gate), 14.61);
         add(toe(gate), [gate[0], gate[1]], 14.61);
+        served.push([gate[0], gate[1]]);
+    }
+    // Trucks wait outside a gate that no road reaches.
+    if matches!(theme, Theme::Alpine) && !blocked.is_empty() {
+        for (&gate, depth) in gates.iter().zip(STANDS) {
+            let [x, z, u, v] = gate;
+            let stand = [x + u * depth, z + v * depth];
+            if !served.contains(&[x, z]) && survey.blocks.clear(stand, [x, z]) {
+                add(stand, toe(gate), 14.61);
+                add(toe(gate), [x, z], 14.61);
+            }
+        }
     }
     // A piece must not start to climb before it has left level ground.
     let mut pieces = Vec::with_capacity(sections.len());

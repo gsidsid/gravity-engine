@@ -17,6 +17,7 @@ import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
+import type { Cut } from '../berths/foundations'
 import type { TileData, TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
@@ -41,12 +42,14 @@ const colors = {
 }
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
- * Without it, the survey mesh itself is drawn. */
+ * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
+ * where a port has built below the ground. `loose` asks for loose rock. */
 export function createLand(
   scene: Scene,
   data: LandData,
   ask?: (key: TileKey) => void,
   loose?: (key: RubbleKey) => void,
+  dug?: Cut[],
 ) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
@@ -145,7 +148,7 @@ export function createLand(
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   let guide: RawTexture | undefined
-  if (site && data.roads?.length && scene.getEngine().getCaps().textureFloat) {
+  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
     const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
@@ -261,6 +264,7 @@ export function createLand(
         return uv
       },
       ask,
+      dug,
     )
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)

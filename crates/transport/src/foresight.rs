@@ -74,6 +74,11 @@ pub struct Forward {
     held: Held,
 }
 impl Forward {
+    /// The next frame begins a new chain, which holds nothing of the last one.
+    pub fn restart(&mut self) {
+        self.first = 0;
+        self.held.clear();
+    }
     pub fn ack(&mut self, ack: &wire::Ack) {
         // Later frames of a broken chain report it too. One new start is enough.
         if ack.missing_base && ack.frame >= self.first {

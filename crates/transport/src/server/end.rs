@@ -28,12 +28,15 @@ pub(super) enum End {
     Late,
     /// The same pilot joined again.
     Replaced,
+    /// The pilot entered a region with another clock, which this client can't follow. It
+    /// can join again at once.
+    Moved,
     Stopping,
     /// A fault of this server.
     Internal,
 }
 impl End {
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::Left,
         Self::Lost,
         Self::NoJoin,
@@ -45,6 +48,7 @@ impl End {
         Self::Busy,
         Self::Late,
         Self::Replaced,
+        Self::Moved,
         Self::Stopping,
         Self::Internal,
     ];
@@ -61,6 +65,7 @@ impl End {
             Self::Busy => "busy",
             Self::Late => "late",
             Self::Replaced => "replaced",
+            Self::Moved => "moved",
             Self::Stopping => "stopping",
             Self::Internal => "internal",
         }
@@ -78,7 +83,7 @@ impl End {
         let (code, reason) = match self {
             _ if !joined => (close_code::POLICY, "refused"),
             Self::Stopping => (close_code::AWAY, self.name()),
-            Self::Slow | Self::Busy | Self::Late => (close_code::AGAIN, self.name()),
+            Self::Slow | Self::Busy | Self::Late | Self::Moved => (close_code::AGAIN, self.name()),
             Self::Internal => (close_code::ERROR, self.name()),
             _ => (close_code::POLICY, self.name()),
         };

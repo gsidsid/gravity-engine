@@ -7,6 +7,8 @@ export const stopped=(t?:Tick)=>Boolean(t?.air?.landed||t?.air?.crashed||t?.craf
 export const thrust=(t:Tick,power:number)=>power*(t.hardware?.thrust_fraction??1)*200000
 const dry=(t:Tick)=>PODS[t.setup.pod].dry+(t.air?.thermal.coating_kg??t.setup.shield??0)
 export function delivered(start:Tick,end:Tick){
+ // The trim manifold and the lift jets cannot pay off a planned axial burn.
+ if(end.mainImpulse!==undefined)return end.mainImpulse
  const mass=(dry(start)+dry(end))/2
  return exhaust*Math.log((mass+start.craft.state.fuel_kg)/(mass+end.craft.state.fuel_kg))
 }

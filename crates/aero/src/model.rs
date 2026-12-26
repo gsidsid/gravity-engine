@@ -2,13 +2,14 @@
 //! are rebuilt and validated on restore. No material constants live here.
 use crate::{
     Control, VERSION, Wheel,
+    hull::{Block, Hinge, Hull},
     terrain::{Ground, Patch},
 };
 use gravity_assembly::{Cluster, Form, Part, Port, Pose, Socket};
 use gravity_environment::{
     Air, Atmosphere,
     column::{Column, Stratified},
-    facets::{Coefficient, Facet},
+    facets::Facet,
     planet::{Definition, Planet as World},
     wing::Wing,
 };
@@ -65,6 +66,15 @@ pub struct Member {
     pub sockets: BTreeMap<u32, Socket>,
     #[serde(default)]
     pub form: Option<Form>,
+    /// A wing or fin. Its lift and drag at low speed come from its outline,
+    /// so do not list it under `Craft.wings` as well.
+    #[serde(default)]
+    pub lifting: bool,
+    /// Turns the member as a control surface that the stick drives. Hinged
+    /// members stand after `Craft.wings` in the order of their IDs, and both
+    /// together take at most 16 places.
+    #[serde(default)]
+    pub hinge: Option<Hinge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,8 +190,8 @@ pub(crate) struct Compiled {
     pub links: Vec<(usize, usize, f64)>,
     pub thermal_step_us: i64,
     pub world: Option<World>,
-    /// Drag of a craft that lists no exposed facet: the sides of its box.
-    pub skin: Vec<Facet>,
+    /// Air on a craft that lists no exposed facet, worked out from its parts.
+    pub skin: Option<Hull>,
 }
 
 /// Air of the authored column, or of the world when there is one.
@@ -206,34 +216,6 @@ impl Atmosphere for Sky<'_> {
     }
 }
 
-/// One-sided panels on the box around the hull. Coefficients are those of a
-/// blunt body. They carry no heat, which needs an authored facet and cell.
-fn box_panels(hull: &SharedShape, center: Point) -> Vec<Facet> {
-    let b = hull.compute_local_aabb();
-    let (mid, half) = (b.center() - center, b.half_extents());
-    let knot = |mach, drag| Coefficient {
-        mach,
-        drag,
-        lift_slope: -0.6 * drag,
-    };
-    let mut out = vec![];
-    for axis in 0..3 {
-        for sign in [1., -1.] {
-            let normal = Vec3::ith(axis, sign);
-            let area = 4. * half[(axis + 1) % 3] * half[(axis + 2) % 3];
-            out.push(Facet {
-                offset_m: mid + normal * half[axis],
-                normal,
-                area_m2: area.max(1e-8),
-                nose_radius_m: 1.,
-                heat_coefficient: 0.,
-                curve: vec![knot(0., 0.8), knot(0.8, 0.9), knot(1.2, 1.5), knot(5., 1.6)],
-            });
-        }
-    }
-    out
-}
-
 impl Compiled {
     pub fn props(&self, total: f64, added_inertia: f64) -> MassProperties {
         MassProperties::with_inertia_matrix(
@@ -245,6 +227,17 @@ impl Compiled {
 }
 
 impl Member {
+    fn block(&self) -> Result<Block, String> {
+        let part = self.part()?;
+        Ok(Block {
+            id: self.id,
+            pose: part.pose,
+            half_extents_m: self.half_extents_m,
+            form: self.form.clone(),
+            lifting: self.lifting,
+            hinge: self.hinge,
+        })
+    }
     fn part(&self) -> Result<Part, String> {
         if self.id == 0 || self.sockets.len() > 64 {
             return Err("member ID or socket limit".into());
@@ -361,8 +354,8 @@ impl Model {
             }
             j.validate()?;
         }
-        if c.wings.len() > crate::WING_SLOTS {
-            return Err("wing count exceeds profile".into());
+        if c.wings.len() + c.hinges().count() > crate::WING_SLOTS {
+            return Err("wing and hinge count exceeds profile".into());
         }
         for (i, w) in c.wings.iter().enumerate() {
             w.validate().map_err(|e| format!("wing {i}: {e}"))?;
@@ -455,9 +448,20 @@ impl Model {
             return Err("thermal stiffness exceeds the microsecond domain".into());
         }
         let skin = if c.cells.iter().any(|k| k.facet.is_some()) {
-            vec![]
+            if c.members.iter().any(|m| m.lifting || m.hinge.is_some()) {
+                return Err(
+                    "lifting and hinged members need a craft without authored facets".into(),
+                );
+            }
+            None
         } else {
-            box_panels(&hull, dry.center_m)
+            let blocks = c.members.iter().map(Member::block);
+            let skin = Hull::compile(blocks.collect::<Result<_, _>>()?)?;
+            let hinges = c.members.iter_mut().filter_map(|m| m.hinge.as_mut());
+            for (h, mix) in hinges.zip(skin.mixes(dry.center_m.coords)?) {
+                h.mix.get_or_insert(mix);
+            }
+            Some(skin)
         };
         Ok(Compiled {
             world,

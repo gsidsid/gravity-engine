@@ -4,7 +4,7 @@ import type {WorldKey} from '../simulation/worlds.ts'
 
 /** Lower goes first. Tiles are on screen, the ground under plants
  * can wait, and loose rock waits for both. */
-const urgency={detail:0,terrain:1,tile:2,atlas:3,seat:4,rubble:5,rocks:5}
+const urgency={detail:0,terrain:1,region:4,tile:2,atlas:3,seat:4,rubble:5,rocks:5}
 /** Rows of the ground under plants in one job, about 0.15 s of work. */
 const swath=48
 const tops=[[-1,-1],[0,-1],[-1,0],[0,0]]

@@ -364,7 +364,7 @@ impl World {
                 let roof = self.facilities.roof(east, south, 0., 0.);
                 if roof > g.height {
                     g.height = roof;
-                    g.obstruction = true;
+                    g.obstruction = !self.facilities.deck_surface(east, south, roof);
                 }
             }
         }
@@ -470,13 +470,18 @@ pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, S
     let parcels: Vec<_> = q
         .parcels
         .iter()
-        .map(|&[x, z, w, d]| roads::Parcel { x, z, half: [w, d] })
+        .map(|&[x, z, w, d]| roads::Parcel {
+            x,
+            z,
+            half: [w, d],
+            stop: Some([x, z]),
+        })
         .collect();
     let find = |v: f64| {
         let i = axis.partition_point(|&a| a <= v).clamp(1, n - 1) - 1;
         (i, ((v - axis[i]) / (axis[i + 1] - axis[i])).clamp(0., 1.))
     };
-    let plan = roads::plan(q.theme, &parcels, None, None, |x, z, _| {
+    let plan = roads::plan(q.theme, &parcels, &[], None, None, |x, z, _| {
         let ((i, u), (j, v)) = (find(x), find(z));
         let h = |i: usize, j: usize| f64::from(heights[j * n + i]);
         if u + v <= 1. {
@@ -638,6 +643,29 @@ pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
     let rows = overview().len();
     let edge = |k: u32| rows * k as usize / parts as usize;
     band(&w, land, edge(part)..edge(part + 1))
+}
+
+/// Radar overview only. Match the gnomonic landing chart, sampling the
+/// planet recipe on a coarser grid out to the long-range instrument limit.
+/// These observations have no authority over support or touchdown.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
+    let w = read(input)?;
+    let radius = w.planet.definition().radius_m;
+    let axis: Vec<f64> = (-96..=96)
+        .map(|i| {
+            let t = f64::from(i) / 96.;
+            t * (80000. + 456000. * t * t)
+        })
+        .collect();
+    let mut samples = Vec::with_capacity(axis.len() * axis.len());
+    for &south in &axis {
+        for &east in &axis {
+            let ray = Vec3::new(radius, east, -south).normalize();
+            samples.push(w.planet.surface(ray)?);
+        }
+    }
+    Ok(encode(&w, &axis, &axis, &samples))
 }
 
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {

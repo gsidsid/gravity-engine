@@ -96,19 +96,13 @@ const deck = String.raw`
  float meter=max(.007,max(length(dFdx(p)),length(dFdy(p))));
  float grit=siteNoise(p*.237+23.67);
  float sand=.59*siteNoise(p*.017)+.41*siteNoise(p*.038+grit);
- vec2 joint=vec2(p.x*.94-p.y*.341,p.x*.341+p.y*.94);
- joint.y+=floor(joint.x/5.2)*4.8;
- vec2 strip=vec2(5.2,9.6);
- vec2 seam=abs(mod(joint+.5*strip,strip)-.5*strip);
- float split=min(seam.x,seam.y);
  float narrow=max(.014,meter);
- float line=(1.-smoothstep(.012,narrow+.03,split))*.042/(.045+narrow);
- float sh=siteHash(floor(joint/strip));
+ float sh=siteNoise(p*vec2(.082,.034)+grit*.24);
  float fe=siteNoise(vec2(p.x*2.2,p.y*.09));
  float rubble=siteNoise(p*14.)-.5;
  float lens=1.-smoothstep(.09,1.,meter);
  color.rgb*=.927+.145*grit+.107*sand;
- color.rgb*=1.+lens*(sh*.137-.093-.196*line+.142*rubble);
+ color.rgb*=1.+lens*(sh*.137-.093+.142*rubble);
  float radial=length(p);
  float angle=atan(p.x,p.y);
  float lip=(1.-smoothstep(.13,.23+narrow,abs(radial-39.8)));
@@ -121,25 +115,28 @@ const deck = String.raw`
  ${laneMasks}
  float dist=abs(fromLane);
  float road=(1.-smoothstep(4.54,4.96+narrow,dist));
- vec2 cell=mod(joint,strip);
+ // Recesses belong to accessible drain covers on the service verge.
+ vec2 joint=vec2(dist-4.44,mod(p.y+abs(p.x)*.037,29.6));
+ vec2 strip=vec2(2.7,2.26);
+ vec2 cell=joint;
  vec2 hinge=abs(cell-.5*strip);
- vec2 stud=vec2(hinge.x-2.41,abs(hinge.y-2.25)-1.9);
+ vec2 stud=hinge-vec2(.604,.381);
  float screw=length(stud);
  float recess=1.-smoothstep(.037,.055+narrow,screw);
  float pin=1.-smoothstep(.012,.026+narrow,screw);
- float shoulder=smoothstep(.032,.064+narrow,split)-smoothstep(.068,.096+narrow,split);
+ float line=1.-smoothstep(.011,.033+narrow,abs(dist-4.69));
  float scuff=siteNoise(p*vec2(5.113,23.5));
- float fleck=siteNoise(joint*vec2(27.,11.03)+sh);
- float gritFine=siteHash(floor(joint*101.))-.5;
+ float fleck=siteNoise(p*vec2(27.,11.03)+sh);
+ float gritFine=siteHash(floor(p*101.))-.5;
  vec2 cut=abs(cell-vec2(1.35,1.13))-.5*vec2(1.38,.891);
  float hatch=length(max(cut,0.))+min(max(cut.x,cut.y),0.);
  float lockRing=1.-smoothstep(.012,.032+narrow,abs(hatch-.086));
- float utility=step(.711,sh)*(1.-smoothstep(.043,.084+narrow,hatch));
+ float utility=step(.51,sh)*(1.-smoothstep(.043,.084+narrow,hatch));
  float slots=1.-smoothstep(.020,.03+narrow,abs(mod(cell.x,.12)-.06));
  float grate=slots*(1.-smoothstep(.31,.33+narrow,abs(cell.y-1.13)));
  float coarse=.123*scuff+.21*fleck+.117*gritFine-.162;
- color.rgb*=1.+lens*(.14*shoulder-.39*recess+.29*pin-.296*line+coarse
-        +utility*(.133-.45*lockRing-.65*grate*(1.-smoothstep(.04,.14,meter))));
+ color.rgb*=1.+lens*(-.157*line+coarse
+        +utility*(.133-.39*recess+.29*pin-.45*lockRing-.65*grate*(1.-smoothstep(.04,.14,meter))));
  ${gateFinish}
  vec2 tireNoise=vec2(siteNoise(p*vec2(.24,.056)),siteNoise(p*vec2(8.94,.186)));
  float rubber=abs(dist-1.394+.21*(tireNoise.x-.5));
@@ -201,7 +198,7 @@ export const copperFinish: Site = {
   wash: String.raw`{
     float silt=siteNoise(siteP.xz*.047+vec2(.21,.081)*siteP.y);
     vec3 warm=vec3(1.,.475,.157);
-    color.rgb+=warm*max(0.,siteN.y)*(.022+.036*silt);
+    color.rgb+=(1.-heated)*warm*max(0.,siteN.y)*(.022+.036*silt);
     ${towers}
     ${spill}
     #ifdef DIFFUSE

@@ -15,6 +15,11 @@ pub struct Publisher {
     offered: VecDeque<(u64, Sections)>,
 }
 impl Publisher {
+    /// The next frame is complete, and none before it counts any more.
+    pub fn restart(&mut self) {
+        self.baseline = None;
+        self.offered.clear();
+    }
     pub fn ack(&mut self, ack: &wire::Ack) {
         if ack.missing_base {
             self.baseline = None;
@@ -118,6 +123,8 @@ pub struct Replica {
     pub last_event: u64,
     pub at_us: i64,
     pub tick: u64,
+    /// The speed of the pilot's region in percent of real time. 0 is normal.
+    pub speed: u32,
     pub windows: Vec<wire::Window>,
     bases: VecDeque<(u64, Held)>,
     partial: Option<wire::Frame>,
@@ -143,6 +150,12 @@ impl Replica {
             foresight: Some(rules),
             ..Self::resume(last_event)
         }
+    }
+    /// Another region began to send, whose clock may be behind.
+    pub fn restart(&mut self) {
+        self.bases.clear();
+        self.partial = None;
+        self.tick = 0;
     }
     pub fn forget_bases(&mut self) {
         self.bases.clear();
@@ -259,6 +272,7 @@ impl Replica {
         self.latest = frame.id;
         self.at_us = frame.at_us;
         self.tick = frame.tick;
+        self.speed = frame.speed;
         self.windows = frame.windows;
         self.last_event = cursor;
         ack.last_event = cursor;

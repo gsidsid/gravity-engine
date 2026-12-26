@@ -1,4 +1,5 @@
-import { position, length, timetable, type Circuit } from './schedule'
+import { position, length, type Circuit } from './schedule'
+import { rangeShift } from '../dispatch/duties'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -110,23 +111,10 @@ export function traffic(y: Yard) {
       if (c.radius < 9 && Math.abs(p[2] - c.z) > c.depth - 12) continue
       roads.push(p)
     }
-    const count = Math.floor(meters / (i < 3 ? 49.43 : 89.31))
-    const speed = [12.38, 17.41, 9.64, 12.283, 14.338][i]
-    const table = timetable(c, speed)
-    for (let j = 0; j < count; j++) {
-      const phase = ((j + 0.5 + 0.213 * Math.sin(j * 5.873)) / count) * table.period
+    for (const [j, { at, odometer }] of rangeShift(c, i).entries()) {
       const fleet = i < 3 && j % 5 < 4 ? cargo : j % 3 === 2 ? tenders : j % 2 ? refuel : trucks
-      // Geometry and its footprint are evaluated in the same frame.
-      let at = Number.NaN
-      let pose: Pose
-      fleet.push((t) => {
-        if (at !== t) {
-          at = t
-          pose = table.at(t + phase)
-        }
-        return pose
-      })
-      odometers.set(fleet.at(-1)!, table.wheels(1, phase))
+      fleet.push(at)
+      odometers.set(at, odometer)
     }
   }
   const termini: Pose[] = []

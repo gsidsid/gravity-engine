@@ -233,7 +233,13 @@ function quayManifest() {
     ([x, y, z, , sx = 1, sy = 1, sz = 1]) =>
       !streetOccupied(roads, x, y, z, 4.47 * sx, 19.69 * sz, 2.81 * sy),
   )
-  return { equipment, cranes, clear, bays, utilities, access, power }
+  // Include the outer bollards of the stand, which can reach farther
+  // into a bend than the parked truck at its centre.
+  const stands = access.filter(
+    ([x, y, z, , sx = 1, sy = 1, sz = 1]) =>
+      !streetOccupied(roads, x, y, z, 16.87 * sx, 19.74 * sz, 0.83 * sy),
+  )
+  return { equipment, cranes, clear, bays, utilities, access: stands, power }
 }
 
 /** Deterministic locations of handling equipment, for trackside camera clearance.

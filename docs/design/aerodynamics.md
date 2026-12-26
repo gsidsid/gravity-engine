@@ -79,6 +79,65 @@ At Mach 4 it gives 0.08, 0.27, 0.55 and 0.89 against 0.10, 0.28, 0.57 and 0.91, 
 
 Below about Mach 2 there is no such formula. There the Mach functions are fitted to the measured cones and cylinders of JPL TR 32-677.
 
+## 3b. Step 1 as built
+
+[crates/aero/src/hull](../../crates/aero/src/hull/mod.rs), checked by `cargo test --release -p gravity-aero --test hull`. `cargo run --release -p gravity-aero --example polars` writes all curves as CSV.
+
+**What differs from the plan above**
+- *Table entries are filled when first needed.* One direction for all sections takes 0.1 to 0.3 ms and a whole table 60 to 220 ms on a cloud machine, so nothing waits for a build. An entry depends on the design alone, so a replay reads the same numbers. The build queue of section 2 may not be needed.
+- *Directions* are nodes of a subdivided octahedron, 578 in all, with linear interpolation on its triangles. It has no poles and treats left and right alike.
+- *Nine sums.* A tilted blunt face keeps more pressure at low speed than the square law gives, and has more of it near its leading edge. A narrow rounded edge beside a blunt face, such as the shoulder of a capsule, gets less, and the face beside it keeps full pressure. Each needs a sum of its own. The first was added after comparing with the capsule's lift and drag, the others after comparing with its trim angle. So the capsule is no longer an independent check of the model.
+- *The linear pointed sum acts along the flow.* Along the normal it gave a long booster twice its measured side force near Mach 1.
+- *Lifting parts* came forward from step 3. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
+- *Not built yet:* heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
+
+**Against published data**
+
+| Craft | Range | Lift | Drag |
+| --- | --- | --- | --- |
+| Capsule, Apollo flight tables (NASA 19740072778) | Mach 3 to 6 | 4% low to 4% high | 1 to 6% high |
+| same | Mach 0.9 to 2 | 9 to 13% low | 2 to 3% low |
+| same | Mach 0.4 | 34% low | under 1% low |
+| Glider, entry fit for the Shuttle, 20 to 40 degrees | Mach 20 | 11 to 22% low | 4 to 7% low |
+| Glider, Enterprise flight (NASA TP-2002-209032) | Mach 0.4 | slope 22% high | least drag 23% high, best lift/drag 3.8 for 4.7 |
+| Lifting body, HL-20 (NASA TM-107580), 10 to 20 degrees | Mach 0.3 | 24% low to 6% high | 37 to 15% low |
+| Booster, similar vehicle (NASA TP-3704), side force slope | Mach 0.7 to 4 | 4.3 to 6.9 per radian for 4.3 to 5.2 | no data |
+| Single stage | | no data found | no data found |
+
+**Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The shift toward the leading edge belongs to each unbroken face and falls with the square of its width over its length, so long bodies and separate plates get no false torque. That rule is chosen, not measured. The glider's centre of pressure is about 63% of its length behind the nose at 40 degrees and Mach 10 to 20. No published value was found to compare it with.
+
+The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
+
+**Hinged parts.** Each has a section and three tables of its own, at both ends of its travel and in between, in the frame that turns with it. Its shadow on other parts stays where it rests. A hinged lifting part behind a wing changes the lift of the strip of wing ahead of it by thin aerofoil theory, at the place of that strip. The body beside a turned surface adds less lift than it does when the whole craft tilts, and adds it at the body, so it gives no roll (slender-body theory, NACA Report 1307). When a flap breaks off, its area leaves the wing. Between the stored angles the force is within 1.1% rms and 6.3% at worst of a craft built at that angle, for the glider with elevons, body flap and rudder, and 0.5% and 3.1% for a booster with four turning fins, at Mach 6 and 100 directions.
+
+The stick turns the craft the right way about each axis from Mach 0.3 to 6 at the angles tested. Three limits follow from the rules. Elevons on a stalled wing answer weakly or the wrong way below the speed of sound. At Mach 6 only the side of a surface that faces the flow works, so roll also pulls the nose down. A rudder behind the body does nothing at 30 degrees.
+
+Elevons of the glider against flight, tunnel and data-book values for the Shuttle orbiter (NASA TP-1779, figures 5 and 7, read from the page images), at Mach 0.4 to 0.6 and 2 to 10 degrees. All per degree of elevon, about 65% of the body length:
+
+| Coefficient | Published | Model |
+| --- | --- | --- |
+| Normal force | 0.014 to 0.019 | 0.023 to 0.024 |
+| Pitch | about -0.0088 | -0.0079 to -0.0084 |
+| Roll, half the difference of left and right | 0.0034 to 0.0041 | 0.0047 to 0.0050 |
+
+Lift is at least a fifth and roll about a fifth too strong. The glider's lift slope at this speed is too steep by about as much, which is probably the main cause. Pitch is 5 to 10% too weak, because the added lift acts too far forward. Nothing was tuned to these values.
+
+**Numerical error**
+
+| Craft | Patches | Table, rms and worst | Patches, rms and worst | Memory | One read |
+| --- | --- | --- | --- | --- | --- |
+| Capsule | 6,000 | 0.7%, 2.0% | 0.1%, 0.2% | 1.2 MB | 1.5 to 2 µs |
+| Glider | 4,916 | 1.2%, 6.5% | 1.3%, 3.8% | 2.0 MB | 4 µs |
+| Booster | 4,320 | 0.9%, 6.0% | 0.2%, 0.3% | 1.5 MB | 2.5 µs |
+| Lifting body | 5,539 | 1.0%, 6.0% | 2.5%, 8.6% | 0.5 MB | 1.5 µs |
+| Single stage | 6,792 | 0.7%, 3.2% | 0.3%, 0.7% | 2.2 MB | 4 µs |
+
+Table against its patches, and patches against eight times as many, for 150 directions at Mach 4. The search for narrow rounded edges depends on the patch size, which causes most of the lifting body's patch error. A 260-part craft compiles in about 20 to 30 ms. The first read of a craft fills three entries and takes 0.3 to 0.6 ms, or 5 ms for 128 round parts that overlap. `cargo run --release -p gravity-aero --example hull_timing` measures this.
+
+**After a loss,** the quick answer is within 0.1 to 3% of a new table on average, over every part of three craft. The worst direction is 28% off, when the main body of the single-stage craft goes and shading changes most.
+
+**Upper limit of the force.** `Hull::most_force_n` takes density and speed. In 5 craft, 4 densities, 8 speeds and 150 directions the model reached at most 43% of it.
+
 ## 4. Ship format: new optional part fields
 
 All are optional. A design without them compiles to the same bytes as today.
@@ -160,4 +219,4 @@ These are engineering estimates, not a flow simulation. Shocks from one part hit
 
 ## 10. Still open
 
-Native build time, the error after losing a part, 16-bit tables, the spread of a jet in vacuum, hull pressure during braking on exhaust, and whether regions can be formed with the reach of section 6.
+16-bit tables, the spread of a jet in vacuum, hull pressure during braking on exhaust, and whether regions can be formed with the reach of section 6.

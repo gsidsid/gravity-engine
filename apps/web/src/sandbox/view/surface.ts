@@ -1,3 +1,10 @@
+import {approachLights} from '../approachLights'
+import {signalOptics} from '../berths/signal'
+import {excavation,foundations} from '../berths/foundations'
+import {createStreetscape} from '../streetscape'
+import {extraction} from '../extraction'
+import {portTheme} from '../berths/reserve'
+import {access,dockTime} from '../berths/operations'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -67,8 +74,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let flights:Built<typeof airTraffic>|undefined
  let districts:Built<typeof buildDistricts>|undefined
  let sounding:Sounding|undefined
+ let excavate:(()=>void)|undefined
+ let streetscape:ReturnType<typeof createStreetscape>|undefined
+ let approach:ReturnType<typeof approachLights>|undefined
+ let warning:ReturnType<typeof signalOptics>|undefined
+ let scrub:ReturnType<typeof extraction>|undefined
  let atlas:RawTexture|undefined,airlight:ReturnType<typeof valleyAir>
  let requested=0,working=false,ended=0
+ let regionalRequested=false
  let focus:[number,number]|undefined
  function texture(width:number,pixels:Uint8Array){
     const t=RawTexture.CreateRGBATexture(pixels,width,width/2,scene,true,false,Texture.TRILINEAR_SAMPLINGMODE)
@@ -88,12 +101,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
    const d=reply.data
+   if(reply.kind==='region'){if(sounding)sounding.regional=d;return}
    if(reply.kind==='detail'){
      const i=d.east.length>>1
      focus=[d.east[i],d.south[i]]
      if(sounding)sounding.detail=d
      ocean?.setSeabed(d,d.sea,true)
-     land?.setDetail(d);working=false
+     land?.setDetail(d);excavate?.();working=false
      return
    }
    raise(d)
@@ -102,8 +116,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
        axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
-      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}))
+      const dug=world.port&&d.site?.districts.some(b=>b.openGround)?foundations(portTheme(world.theme)):undefined
+      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}),dug)
       send({world,kind:'rocks'})
+      if(dug)excavate=excavation(land.root,portTheme(world.theme))
    }
    if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
@@ -121,6 +137,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const belt=yield* buildDistricts(scene,world,d.site.districts,ground.data,wings)
    const hub=yield* world.theme==='ice'?createArctic(scene,wings):world.theme==='badlands'?createCopper(scene,wings):createPort(scene,world.theme,wings)
    hub.root.position.y=d.site.base
+   yield
+   streetscape=createStreetscape(scene,wings,world,d.site.districts,belt)
+   yield
+   const theme=portTheme(world.theme)
+   if(world.theme!=='alpine')warning=signalOptics(scene,hub.root)
+   scrub=extraction(scene,hub.root,theme)
+   approach=approachLights(scene,hub.root,theme,hub.receiving)
    if(d.flights?.length)flights=yield* airTraffic(scene,hub.root,world.theme,d.flights,d.site.base)
    if(web)yield* web.prepare()
    districts=belt;port=hub
@@ -136,12 +159,17 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
    const {air,craft}=sample
+   if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
+     send({world,kind:'region'});regionalRequested=true
+   }
    const a=air?.environment
    const [east,south]=a?.offset_m??[0,0]
    const clearance=craft.altitude_m-(air?.ground_m??0)
+   const nearBay=world.port?access(sample,dockTime(sample)):undefined
+   const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
-     visibility_m:a?.visibility_m??80000,precipitation:a?.precipitation??0,map:atlas
+     visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
    }
    weather.transport_m=transport(world.theme,time,weather.wind_m_s)
    const active=low&&!!a
@@ -166,8 +194,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       requested=desired;send({world,kind:'atlas',width:desired})
    }
    if(land&&active){
-      land.root.position.set(-east,-craft.altitude_m-foot,-south)
-      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
+      const lift=port?.receiving?.update(east,south,craft.altitude_m-180,dockTime(sample))??0
+      if(port?.receiving){
+        const metadata=port.root.metadata??={}
+        port.receiving.signal=nearBay
+        warning?.update(nearBay)
+        metadata.doorCycle=port.receiving.progress
+      }
+      land.root.position.set(-east,-craft.altitude_m-foot-lift,-south)
+      observer.set(eye.x+east,eye.y+craft.altitude_m+foot+lift,eye.z+south)
       land.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
       land.update(time,weather,sun)
       if(!standing)close=world.port&&clearance<60
@@ -179,6 +214,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         port.root.position.y=data.site.base-fall(Math.max(0,away))
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
+      approach?.update(sample,time,sun.y,panel)
       flights?.update(time,sun,mist[world.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
    if(ocean&&data&&a&&active){
@@ -197,13 +233,24 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount)
+     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount*(1-sheltered))
    }
-   airlight?.update(active&&panel<.97,weather,eye,sun,east,craft.altitude_m+foot,south)
+   airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
+   scrub?.update(sample,power)
    if(active){
      scene.fogColor.set(...mist[world.theme])
      scene.fogDensity=clamp(2.1/weather.visibility_m,.000047,.00085)
-     districts?.update(time,[east,craft.altitude_m,south])
+     if(sheltered>0){
+       const inside=nearBay?.bay.capital?.00137:.0026
+       scene.fogDensity+=(inside-scene.fogDensity)*sheltered
+       const f=scene.fogColor
+       f.r+=(.151-f.r)*sheltered
+       f.g+=(.216-f.g)*sheltered
+       f.b+=(.262-f.b)*sheltered
+     }
+     const observerPosition:Triple=[east+eye.x,craft.altitude_m+foot+eye.y,south+eye.z]
+     districts?.update(time,observerPosition)
+     streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root??wings:undefined,
@@ -214,6 +261,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
     conceal();workers.dispose()
+    streetscape?.dispose();warning?.dispose();approach?.dispose();scrub?.dispose()
     if(!whole)wings?.dispose(false,true)
     airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
  }}

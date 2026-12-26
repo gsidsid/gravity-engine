@@ -28,6 +28,7 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
+const { dutyOf, relativeTime } = await import('../src/sandbox/dispatch/duties.ts')
 const { expressConvoy } = await import('../src/sandbox/port/arcticSchedule.ts')
 const { serviceCircuits, streetOccupied, timetable } = await import('../src/sandbox/port/traffic.ts')
 const { planPort } = await import('../src/sandbox/port/index.ts')
@@ -326,7 +327,17 @@ test('the apron fleet follows continuous paths and returns to its original pose 
       assert.ok(Number.isFinite(x + y + z))
       assert.ok(inVolume(x, y + 3.4, z))
       const step = Math.hypot(last[0] - x, last[2] - z)
-      assert.ok(step > 0.1 && step < 10, 'discontinuous movement across a corner')
+      assert.ok(step < 10, 'discontinuous movement across a corner')
+      if (step <= 0.1) {
+        const { period, calls } = dutyOf(track)
+        assert.ok(
+          calls.some(
+            ({ centre, dwell, pose }) =>
+              Math.abs(relativeTime(0.5 * i - 0.25, centre, period)) < dwell / 2 + 0.15 &&
+              Math.hypot(pose[0] - x, pose[2] - z) < 0.11,
+          ),
+        )
+      }
       assert.ok(Math.abs(x) > clear)
       last = current
     }
@@ -349,7 +360,16 @@ test('service vehicles brake for the hairpins and maintain clearance through eac
         b = (p[2] - q[2]) / dt
       if (t > dt) peak = Math.max(peak, Math.hypot(a - v[0], b - v[1]) / dt)
       const heading = (p[3] * Math.PI) / 2
-      assert.ok(a * Math.sin(heading) + b * Math.cos(heading) > 0)
+      const step = a * Math.sin(heading) + b * Math.cos(heading)
+      assert.ok(step >= -1e-8)
+      if (step <= 0) {
+        const { period, calls } = dutyOf(routes[i])
+        assert.ok(
+          calls.some(
+            ({ centre, dwell }) => Math.abs(relativeTime(t - dt / 2, centre, period)) <= dwell / 2,
+          ),
+        )
+      }
       v[0] = a
       v[1] = b
       for (let j = 0; j < i; j++) {

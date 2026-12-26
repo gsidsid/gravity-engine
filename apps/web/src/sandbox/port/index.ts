@@ -1,3 +1,5 @@
+import { practicals } from './practicals'
+import { arrivals } from '../berths/index'
 import { regionalTraffic } from './feeder'
 import { servicing } from './servicing'
 import { freightYard, terminalSigns } from './wharf'
@@ -14,6 +16,7 @@ import { liftComplex } from './lifters'
 import { barriers, transfer } from './industry'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { finish } from '../view/slices'
+import { weighStations } from '../dispatch/scales'
 import type { Scene } from '@babylonjs/core/scene'
 import { paving } from './paving'
 import { webOf } from '../light/web'
@@ -106,6 +109,7 @@ function* planningPort() {
   yield
   const routes = traffic(yard)
   yield
+  weighStations(yard, routes)
   beacons(works)
   return { works, yard, vents, routes }
 }
@@ -126,6 +130,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   yield
   const { works, yard, vents, routes } = yield* planningPort()
   yield
+  const receiving = arrivals(scene,yard)
   const deliveries = yield* regionalTraffic(scene, yard, routes)
   const fleet = contact(scene, root, [...routes, ...deliveries])
   fleet.update(0)
@@ -133,6 +138,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
   yield
   const lights = yield* bakingSite(scene, works.lamps)
+  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
   flux.texture = lights
   yield
   const range = yield* works.build(facilities.material, root, 'Range')
@@ -141,6 +147,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   let time = 0
   return {
     root,
+    receiving,
     routes,
     update(...args: Parameters<typeof guidance.update>) {
       if (time !== args[0]) {
@@ -151,6 +158,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
       }
       // Camera proximity still changes during a paused replay.
       yard.update(time, true)
+      nearby()
       guidance.update(...args)
     },
     dispose() {

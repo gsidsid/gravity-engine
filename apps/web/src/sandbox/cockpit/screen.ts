@@ -12,7 +12,6 @@ import { centerFace, plot } from './face'
 import { pipelineOf } from '../light/pipeline'
 import { response } from '../light/glsl'
 import { before, splice } from '../light/splice'
-import { daylight } from './lumen'
 
 export { centerFace }
 
@@ -141,11 +140,10 @@ export function createManeuverScreen(
         'across',
         'down',
         'light',
-        'sky',
+        'ambientLight', 'sky',
         'normal',
         'expansion',
         'reveal',
-        'daylight',
       ],
     },
   )
@@ -216,7 +214,7 @@ export function createManeuverScreen(
     }
   }
 
-  function update(expansion: number, reveal: number, sun: Vector3, dirty = true) {
+  function update(expansion: number, reveal: number, sun: Vector3, dirty = true, daylight = 1) {
     if (disposed) return
     stale = stale || dirty
     const amount = clamp(expansion),
@@ -254,12 +252,11 @@ export function createManeuverScreen(
       .setVector4('across', across)
       .setVector4('down', down)
       .setVector3('light', light)
-      .setVector3('sky', sky)
+      .setFloat('ambientLight',daylight).setVector3('sky', sky)
       .setVector3('normal', facing)
       .setFloat('expansion', amount)
       .setFloat('reveal', coverage)
       // A mirror image over the map would hide faint traces.
-      .setFloat('daylight', daylight(scene) * (pipelineOf(scene) ? 0.35 : 1))
   }
 
   function project(u: number, v: number) {
