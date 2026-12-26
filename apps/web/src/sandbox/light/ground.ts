@@ -77,6 +77,9 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gSun=mix(gSun,illumination.r*(1.-.91*shade)*mattedLight.x,low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif
+  // Crowns are not in the traced scene. They hide most of the sky from the soil,
+  // its light as well as its mirror image in wet ground.
+  gAo*=1.-.55*sat(1.3*biome.w);
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),
