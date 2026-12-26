@@ -171,7 +171,11 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
     // Stones that lie bare in a desert for ages get a dark coat, and hide most
     // of the soil between them.
-    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let arid = if key.globe {
+        1. - ease(m, 0.1, 0.4)
+    } else {
+        0.
+    };
     let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
     let rock = times(rock, coat);
     let stony = times(soil, mix([1.; 3], coat, 0.75));
@@ -357,7 +361,7 @@ pub(super) fn chart(
         if wet {
             // The recipe keeps no height below its zero. The plain goes on.
             spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
-            spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
+            spot.ice = planet.sea_ice(n)[0];
         }
         Ok(spot)
     };

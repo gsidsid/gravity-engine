@@ -53,6 +53,7 @@ pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 pub use place::{Place, Places};
 use road::Roadway;
 pub use road::{Network, Road};
+pub use season::Season;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
@@ -117,6 +118,9 @@ pub struct Definition {
     /// What people decided for single places, see `place`.
     #[serde(default)]
     pub places: Vec<Place>,
+    /// Tilt and orbit. Without them the seasons are those of the Earth.
+    #[serde(default)]
+    pub seasons: Option<Season>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -267,6 +271,10 @@ pub struct Planet {
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
     broad: Known<[i64; 3], f64>,
+    /// What the wind brings, by region.
+    brought: Known<[i64; 3], [f64; 27]>,
+    /// The same at the points of its grid, which many regions share.
+    carried: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
     places: Places,
 }
@@ -348,6 +356,9 @@ impl Definition {
         {
             return Err("invalid globe".into());
         }
+        if self.seasons.is_some_and(|s| !s.validate()) {
+            return Err("invalid seasons".into());
+        }
         let mut ids = std::collections::BTreeSet::new();
         self.grades.sort_by_key(|g| (g.priority, g.id));
         let mut charts = Vec::with_capacity(self.grades.len());
@@ -389,6 +400,8 @@ impl Definition {
             births: Known::default(),
             odds: Known::default(),
             broad: Known::default(),
+            brought: Known::default(),
+            carried: Known::default(),
             roads,
         })
     }
@@ -515,6 +528,10 @@ impl Planet {
             })
     }
     fn shelf(&self, n: Vec3) -> f64 {
+        let d = &self.spec;
+        if let Some(g) = d.globe {
+            return 0.5 + g.shelf(d.seed, d.radius_m, (n * d.radius_m).into()) - d.sea_fraction;
+        }
         let land = &self.land;
         let continental = 0.50
             + 0.46 * noise(land, n * 2.45 + Vec3::new(1.87, 3.1, -0.28))
@@ -570,27 +587,89 @@ impl Planet {
     }
 
     /// Mean of a summer day at the height of the plains.
-    fn plain_k(&self, n: Vec3) -> f64 {
+    fn natural_k(&self, n: Vec3) -> f64 {
         let (d, c) = (&self.spec, &self.spec.climate);
         let cold = match d.globe {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
         };
-        self.places
-            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold)
+        let summer = d.seasons.map_or(0., |s| s.summer(n.z));
+        c.equator_k + (c.pole_k - c.equator_k) * cold + summer
+    }
+    /// The same, with what was set by hand.
+    fn plain_k(&self, n: Vec3) -> f64 {
+        self.places.kelvin(n, self.natural_k(n))
     }
 
     /// Water that falls here, before the shape of the land moves it.
-    fn rain(&self, n: Vec3, shelf: f64, w: Vec3) -> f64 {
+    fn rain(&self, n: Vec3, w: Vec3) -> f64 {
         let (d, wet) = (&self.spec, &self.moisture);
         let natural = match d.globe {
             Some(g) => {
-                g.moist(d.seed, d.radius_m, (n * d.radius_m).into(), shelf)
-                    + 0.09 * noise(wet, w * 0.34)
+                self.brought(g, n) + 0.05 * noise(wet, n * 23.) + 0.05 * noise(wet, w * 0.34)
             }
             None => d.climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34),
         };
         self.places.moist(n, natural)
+    }
+
+    /// What the wind brings to a place. It changes over whole regions, so it
+    /// is worked out on a wide grid. Every point of that fades in and out, and
+    /// no line of it shows.
+    fn brought(&self, g: Globe, n: Vec3) -> f64 {
+        /// Points of the grid along the radius.
+        const POINTS: f64 = 44.;
+        let at = n * POINTS;
+        let near = at.map(|v| (v + 0.5).floor());
+        let all = self
+            .brought
+            .at([near.x, near.y, near.z].map(|v| v as i64), || {
+                std::array::from_fn(|i| {
+                    let i = i as i32;
+                    let around =
+                        Vec3::new(f64::from(i % 3), f64::from(i / 3 % 3), f64::from(i / 9));
+                    let point = near + around - Vec3::repeat(1.);
+                    self.carried
+                        .at([point.x, point.y, point.z].map(|v| v as i64), || {
+                            self.carried(g, point.normalize())
+                        })
+                })
+            });
+        let share = |v: f64| {
+            [
+                0.5 * (0.5 - v) * (0.5 - v),
+                0.75 - v * v,
+                0.5 * (0.5 + v) * (0.5 + v),
+            ]
+        };
+        let off = at - near;
+        let [x, y, z] = [off.x, off.y, off.z].map(share);
+        let mut sum = 0.;
+        for (i, v) in all.iter().enumerate() {
+            sum += x[i % 3] * y[i / 3 % 3] * z[i / 9] * v;
+        }
+        sum
+    }
+    fn carried(&self, g: Globe, n: Vec3) -> f64 {
+        let d = &self.spec;
+        let (seed, r) = (d.seed, d.radius_m);
+        let seasons = d.seasons.unwrap_or(Season::EARTH);
+        g.brought(
+            |sine| seasons.rising(sine),
+            |p| fade((0.03 - self.shelf(Vec3::from(p) / r)) / 0.08),
+            |p| fade((g.gain(seed, r, p).v - 0.12) / 0.6),
+            |p| {
+                let [e, north] = g.wind(seed, r, p);
+                let n = Vec3::from(p) / r;
+                let flat = (n.x * n.x + n.y * n.y).sqrt();
+                let east = Vec3::new(-n.y, n.x, 0.) / flat.max(0.05);
+                let wind = east * e + n.cross(&east) * north;
+                let speed = (wind.norm_squared() + 1.).sqrt();
+                ((n - wind * (0.05 / speed)).normalize() * r).into()
+            },
+            |p| g.belt(seed, r, p),
+            (n * r).into(),
+        )
     }
 
     /// The climate of a place, at the height of the plains around it.
@@ -598,10 +677,10 @@ impl Planet {
         let n = Chart::new(direction, self.spec.radius_m)?.up;
         let (d, c) = (&self.spec, &self.spec.climate);
         let kelvin = self.plain_k(n);
-        let moist = self.rain(n, self.shelf(n), self.warp(n)).clamp(0., 1.);
+        let moist = self.rain(n, self.warp(n)).clamp(0., 1.);
         Ok(Zone {
             kelvin,
-            yearly_k: self.yearly_k(kelvin, kelvin),
+            yearly_k: self.yearly_k(n, kelvin, kelvin),
             moist,
             wind_m_s: self.places.wind(
                 n,
@@ -613,6 +692,21 @@ impl Planet {
         })
     }
 
+    /// Ice on the sea at a place: its share of the water, 0 to 1, and how many
+    /// metres thick it is. It follows the climate alone and changes over some
+    /// hundred kilometres. Floes and ragged edges are up to who draws it.
+    pub fn sea_ice(&self, direction: Vec3) -> [f64; 2] {
+        let n = direction;
+        let kelvin = self.plain_k(n) + self.patchy_k(n);
+        let yearly_k = self.yearly_k(n, kelvin, kelvin);
+        let pack = polar::pack(yearly_k);
+        [pack.share, pack.thick_m]
+    }
+    /// Warm and cold stretches of a climate.
+    fn patchy_k(&self, n: Vec3) -> f64 {
+        3.5 * noise(&self.moisture, n * 9.7)
+    }
+
     /// How crowded and how old the volcanoes around a place are.
     pub fn fire_at(&self, direction: Vec3) -> Result<Fire, String> {
         Ok(self.fire(Chart::new(direction, self.spec.radius_m)?.up))
@@ -620,7 +714,10 @@ impl Planet {
 
     /// Mean of the year where a summer day has a mean of `kelvin`. Winters
     /// differ from summers more the further a place lies from the equator.
-    fn yearly_k(&self, kelvin: f64, plain_k: f64) -> f64 {
+    fn yearly_k(&self, n: Vec3, kelvin: f64, plain_k: f64) -> f64 {
+        if let Some(s) = self.spec.seasons {
+            return kelvin - s.summer(n.z);
+        }
         let c = &self.spec.climate;
         let cold = ((c.equator_k - plain_k) / (c.equator_k - c.pole_k).max(1.)).clamp(0., 1.);
         kelvin - 2. - 17. * fade(cold / 0.5)
@@ -638,7 +735,7 @@ impl Planet {
         moist: f64,
     ) -> Soil {
         let d = &self.spec;
-        let yearly_k = self.yearly_k(kelvin, plain_k);
+        let yearly_k = self.yearly_k(field / d.radius_m, kelvin, plain_k);
         let Some(g) = d.globe else {
             return Soil {
                 ice,
@@ -703,7 +800,7 @@ impl Planet {
         n: Vec3,
         [base, shelf, swell]: [f64; 3],
         shape: Shape,
-        [open, bedded, arid, spare]: [f64; 4],
+        [open, bedded, arid, spare, sheet]: [f64; 5],
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -761,13 +858,53 @@ impl Planet {
             height += filled;
             // Clay lies in every small hollow. Samples far apart see the mean.
             let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
-            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
+            // Only the end of a drainage gets enough of it to stay bare.
+            let lake = d.globe.map_or(1., |g| g.salty(d.seed, d.radius_m, field));
+            pan = dry * lake * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
+        // Snow that never melts buries land under one smooth dome of ice, from
+        // the coast up. Only high mountains stand out of it.
+        let mut buried = 0.;
+        if sheet > 0. && shelf > 0. {
+            let own = noise(&self.moisture, n * (d.radius_m / 9000.));
+            let far = shelf / 0.3;
+            // It ends at the sea in a cliff, and thins out where summers melt it.
+            let thin = 1300. * (1. - sheet) + 60. * (1. - fade(shelf / 0.008));
+            let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own) - thin;
+            let gap = top - height;
+            if top > 0. {
+                buried = fade((gap + 5.) / 20.);
+                height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.);
+            }
+            slope *= 1. - buried;
+        }
+        let g = landform::Ground {
+            crest: g.crest * (1. - buried),
+            uplift: g.uplift * (1. - buried),
+            loose: g.loose * (1. - buried),
+            face: g.face * (1. - buried),
+            ..g
+        };
+        // The faces of mountains are lost between samples far apart. How high
+        // the range stands tells how much of it is bare.
+        let outcrop = if d.globe.is_some() {
+            let bare = 0.36 + 0.34 * ((g.uplift - 0.03) / 0.15).clamp(0., 1.);
+            outcrop + (bare - outcrop).max(0.) * fade((spacing - 200.) / 500.)
+        } else {
+            outcrop
+        };
         let relief = (base + g.uplift).clamp(0., 1.);
         // Water gathers in the beds, and lies where the bed is nearly level.
         let bed = fade((-0.12 - g.crest) / 0.6);
+        // Samples too far apart to show the valleys see how much of the land is
+        // valley floor, or everything would be drier from afar.
+        let bed = if d.globe.is_some() {
+            bed + (0.47 - bed).max(0.) * fade((spacing - 16.) / 90.)
+        } else {
+            bed
+        };
         let bank = if self.dry() {
             0.
         } else {
@@ -787,12 +924,13 @@ impl Planet {
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (
-                fade(g.ice / 4.),
-                g.till.clamp(0., 1.),
+                fade(g.ice / 4.).max(buried),
+                g.till.clamp(0., 1.) * (1. - buried),
                 // Clay that lifts low land above the reach of the waves buries
                 // their sand.
                 g.sand
-                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5))),
+                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5)))
+                    * (1. - buried),
             )
         } else {
             (0., 0., 0.)
@@ -810,7 +948,7 @@ impl Planet {
             face: g.face,
             above: g.above_m,
             crust: if height > 0. {
-                g.crust
+                g.crust.fade(1. - buried)
             } else {
                 Crust::default()
             },
@@ -858,7 +996,7 @@ impl Planet {
         let fire = self.fire(n);
         let climate = d.climate;
         let plain_k = self.plain_k(n);
-        let rain = self.rain(n, shelf, w);
+        let rain = self.rain(n, w);
         let mut t = if let Some(shape) = d.landform {
             let open = if d.air.layers.is_empty() {
                 1.
@@ -875,9 +1013,11 @@ impl Planet {
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
                         rain - need - 0.12,
+                        // A cold place set by hand gets snow, not a sheet of ice.
+                        Globe::sheet(self.natural_k(n)),
                     ]
                 }
-                None => [open, 1., 0., 0.],
+                None => [open, 1., 0., 0., 0.],
             };
             self.eroded(n, [base, shelf, fire.swell], shape, kind, spacing, memo)
         } else {
@@ -940,20 +1080,19 @@ impl Planet {
         let rain = if self.barren() { -1. } else { rain };
         let moisture =
             (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
-        let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
-            + 3.5 * noise(wet, n * 9.7)
-            + 2.1 * broken)
-            .max(1.);
+        let temperature =
+            (plain_k - climate.lapse_k_per_km * height * 0.001 + self.patchy_k(n) + 2.1 * broken)
+                .max(1.);
         let natural = if ice > 0.5 {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
             Biome::Basalt
         } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
-            if temperature < 271. {
-                Biome::SeaIce
-            } else {
-                Biome::Ocean
-            }
+            let packed = match d.globe {
+                Some(_) => Globe::packed(self.yearly_k(n, temperature, plain_k)) > 0.5,
+                None => temperature < 271.,
+            };
+            if packed { Biome::SeaIce } else { Biome::Ocean }
         } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
             Biome::Dune
         } else if self.barren() {
@@ -976,7 +1115,7 @@ impl Planet {
             Biome::Woodland
         };
         let cover = if d.globe.is_some() {
-            Globe::cover(temperature, moisture, outcrop, bank, stand)
+            Globe::cover(temperature, moisture, outcrop, bank, [stand, 1. - fine])
         } else if self.barren() && !d.air.layers.is_empty() {
             Cover::bare(outcrop)
         } else {

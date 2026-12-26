@@ -13,7 +13,7 @@ There is no other way to make an exception. Code that asks for the name of a por
   "id": "range-04",
   "kind": "spaceport",
   "name": "Range 04",
-  "at": [47.3657, 78.1223],
+  "at": [45.3095, 118.4629],
   "area": { "round_m": 9000, "edge_m": 9000 },
   "climate": { "kelvin": 289, "moist": 0.55 },
   "light": { "strength": 1, "colour": [1, 0.82, 0.6], "width_m": 9000 },

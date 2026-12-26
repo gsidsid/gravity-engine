@@ -122,6 +122,7 @@ impl World {
             medium: Some(medium),
             globe: None,
             places: vec![],
+            seasons: None,
         }
     }
 
