@@ -375,6 +375,7 @@ impl Planet {
                 let [sand, clay] = self.loose_at(here)?;
                 hangs = dust::fair_kg_m3(sand, clay, 0., blows)
                     * dust::left(above, c.mixing_height_m)
+                    * self.places.weather_at(here).dust
                     * (1. - fade((rain_mm_h + snow_mm_h) / 2.));
             }
             dust_kg_m3 = (m.dust_kg_m3 + hangs) * fade(a.density_kg_m3 / medium.dust_air_kg_m3);

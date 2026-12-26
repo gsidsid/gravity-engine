@@ -230,7 +230,13 @@ impl Settings {
                 });
                 let moon = planet.moons.last_mut().unwrap();
                 moon.orbit.eccentricity = between(&mut dice, 1e-4, 0.02);
-                at *= dice.gen_range(1.5..2.0);
+                // Pairs that drift together often stay where one goes round
+                // twice while the other goes once.
+                at *= if dice.gen_bool(0.4) {
+                    2f64.powf(2. / 3.) * dice.gen_range(0.998..1.004)
+                } else {
+                    dice.gen_range(1.5..2.0)
+                };
             }
         }
         Ok(())
