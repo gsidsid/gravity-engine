@@ -1,4 +1,5 @@
-import { liftN, trimN, type Instruments } from '../flightdeck/regulation.ts'
+import { engines } from '../avionics/vehicle.ts'
+import { type Instruments } from '../flightdeck/regulation.ts'
 import { add, body, clamp, cross, dot, mag, scale, sub, unit } from '../simulation/frames.ts'
 import type { Tick, Triple } from '../simulation/schema.ts'
 import { turnTo, type Attitude } from './attitude.ts'
@@ -59,9 +60,11 @@ export function cruise(
   const drive = dot(along, sub(request, inertial(basis, air)))
   const throttle = limit > 0 ? clamp(drive / limit) : 0
   const slope = t.air!.airframe?.slope_m2 ?? unknown
+  // Holding the nose on the flow costs lift, which the angle has to make up.
+  const rest = pressure * (t.air!.airframe?.rest_m2 ?? 0)
   const incidence = (normal: Triple, axis: 0 | 1, max: number) => {
     const gain = pressure * slope[axis] + throttle * limit
-    return clamp(dot(normal, request) / Math.max(gain, 0.001), -max, max)
+    return clamp((dot(normal, request) - (axis ? 0 : rest)) / Math.max(gain, 0.001), -max, max)
   }
   const pitch = incidence(up, 0, 0.34)
   const yaw = incidence(side, 1, 0.2)
@@ -99,6 +102,7 @@ export function hover(
     0,
     clamp(-5 * pitch - 2.1 * pitchRate, -1, 1),
   ]
+  const {liftN,trimN,vaneSlope} = engines(t.setup)
   const lift = (liftN * (t.hardware?.thrust_fraction ?? 1)) / mass
   const demand = dot(acceleration, roof)
   const ventral = lift > 0 ? clamp(demand / lift) : 0
@@ -106,7 +110,7 @@ export function hover(
   const throttle = limit > 0 ? clamp(dot(across, nose) / limit) : 0
   const lateral = sub(across, scale(nose, throttle * limit))
   // dispatch shares this request between the lift vanes and the trim tank.
-  const trim = scale(unit(lateral), Math.min(mag(lateral), 0.334 * ventral * lift + trimN / mass))
+  const trim = scale(unit(lateral), Math.min(mag(lateral), vaneSlope * ventral * lift + trimN / mass))
   const instruments: Instruments = { inhibit: true, ventral, trim }
   const direction = unit(sub(nose, scale(basis.up, dot(nose, basis.up))), basis.east)
   const turn = target ? turnTo(t, basis, target, direction, timeLeft) : { direction, axes }

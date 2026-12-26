@@ -1,6 +1,6 @@
 import type { Rejection } from '../avionics/rejection.ts'
-import { landingGeometry } from '../undercarriage/layout.ts'
-import { shapeOrbit } from '../avionics/orbit.ts'
+import { equipment } from '../avionics/vehicle.ts'
+import { shapeOrbit, circuitViolation } from '../avionics/orbit.ts'
 import { shapeApproach } from '../avionics/approach.ts'
 import type { Instruments } from '../flightdeck/regulation.ts'
 import { cruise, cruiseFlow, hover, inertial } from './airCourse.ts'
@@ -103,8 +103,8 @@ export function compile(t: Tick, path: Path): Course {
   }
   // The selected coordinate is the surface. The spline guides the ship's
   // centre and the live contact controller follows the actual feet.
-  const fitted = frame.kind === 'surface' && t.setup.vehicle === 'kestrel'
-  const support = fitted ? landingGeometry.deployed : t.air?.support_m ?? 0
+  const gear = frame.kind === 'surface' ? equipment(t.setup.vehicle).gear : undefined
+  const support = gear?.supportM ?? t.air?.support_m ?? 0
   const gates = points.map((point) =>
     point.land ? { ...point, p: add(point.p, [0, support, 0]) } : point,
   )
@@ -113,8 +113,8 @@ export function compile(t: Tick, path: Path): Course {
   if (last.orbit) {
     if (frame.kind === 'inertial') throw RangeError('Choose a station or terrain centre')
     shapeOrbit(nodes.at(-2)!, nodes.at(-1)!, last, frame.kind === 'station')
-  } else if (fitted)
-    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0)
+  } else if (gear)
+    shapeApproach(nodes.at(-2)!, nodes.at(-1)!, points.at(-1)!, t.systems?.gear ?? 0, gear)
   return { ...path, departure, nodes }
 }
 export const until = (course: Course) => course.nodes.at(-1)!.time
@@ -180,16 +180,26 @@ export function deviation(t: Tick, course: Course) {
   // Over water the target is zero relative to the *moving* interface.
   // Datum marks on a chart must never prescribe the wave phase.
   const sea = t.air?.environment
+  const gear = equipment(t.setup.vehicle).gear
+  const autoFinal = !!gear && !course.points.at(-1)?.seconds
+  const distance = Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2])
+  const flare = end.via?.at(-1)
+  const follow = autoFinal && flare && !sea?.water
+    ? Math.min(15, end.time - flare.time + 2) : 4
   if (
     contact &&
-    remaining < 5 &&
-    Math.hypot(pos[0] - end.p[0], pos[2] - end.p[2]) < 8 &&
+    remaining < follow &&
+    distance < 8 &&
     !sea?.obstruction &&
     t.air?.ground_m !== undefined
   ) {
-    const blend = clamp(1 - Math.max(0, remaining) / 4)
-    const support = t.setup.vehicle === 'kestrel' && t.systems?.gear !== 1
-      ? landingGeometry.deployed : t.air.support_m ?? 0
+    // The forecast grid can be a few metres above or below the feet.
+    // Once over the target, blend to the actual altimeter well before
+    // touchdown. Lock to the deck for the final two seconds.
+    const fade = autoFinal && !sea?.water ? 2 : 0
+    const blend = clamp((follow - remaining) / (follow - fade)) * clamp((8 - distance) / 4)
+    const support = gear && t.systems?.gear !== 1
+      ? gear.supportM : t.air.support_m ?? 0
     const height = t.air.ground_m + support
     const lift = height - end.p[1]
     desired.p = add(desired.p, [0, blend * lift, 0])
@@ -213,7 +223,9 @@ export function trim(before: Tick, after: Tick, course: Course, prior: Trim = ne
   const impulse = propulsion(before, after, frame).delta
   const external = sub(scale(sub(change, impulse), 1 / dt), drift(before, frame))
   const correction = sub(external, prior.air)
-  const k = -Math.expm1(-dt / 0.48) * Math.min(1, 12 / Math.max(0.01, mag(correction)))
+  // The first reading counts in full, so that the drive meets the drag at once.
+  const k =
+    prior === neutral ? 1 : -Math.expm1(-dt / 0.48) * Math.min(1, 12 / Math.max(0.01, mag(correction)))
   const a = before.air?.environment,
     b = after.air?.environment
   const heave = a?.water && b?.water ? clamp((b.wave_speed_m_s - a.wave_speed_m_s) / dt, -5, 5) : 0
@@ -270,10 +282,13 @@ export function demand(t: Tick, course: Course, wind: Trim = neutral): Demand {
   const target = course.points[node - 1].pose
   if (ground) {
     const timeLeft = course.nodes[node].time - now
+    const desiredStop = course.points[node - 1].speed === 0 || !!course.points[node - 1].orbit
+    const controls = equipment(t.setup.vehicle).airControl
+    if (controls && t.air && (t.air.horizontal_m_s < controls.hoverMps ||
+        (desiredStop && t.air.horizontal_m_s < controls.poweredBrakeMps)))
+      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
     const flow = cruiseFlow(t)
     if (flow) return cruise(t, next, flow, mass, limit, gravity, wind.air, target, timeLeft)
-    if (t.setup.vehicle === 'kestrel' && t.air && t.air.horizontal_m_s < 42)
-      return hover(t, basis, acceleration, mass, limit, target, timeLeft)
   }
   const turn = target
     ? turnTo(t, basis, target, direction, course.nodes[node].time - now)
@@ -339,6 +354,7 @@ export function gateMiss(t: Tick, course: Course): GateMiss | undefined {
 export function endState(t: Tick, course: Course): 'complete' | 'missed' | undefined {
   const { remaining, contact, delta, dv, frame } = deviation(t, course)
   const end = course.nodes.at(-1)!
+  if (circuitViolation(t, course, mag(delta))) return 'missed'
   const stop = mag(end.v) < 1e-7
   const aligned = () => poseError(t, frame.basis(t), course.points.at(-1)?.pose) <= poseTolerance
   const ok = mag(delta) < (stop ? 0.65 : 2.2) && mag(dv) < (stop ? 0.18 : 1.75)

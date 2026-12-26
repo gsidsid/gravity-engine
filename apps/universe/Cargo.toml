@@ -39,3 +39,7 @@ proptest={version="1",default-features=false,features=["std"]}
 name="gravity-load"
 path="src/bin/load.rs"
 required-features=["physical"]
+
+[[example]]
+name="skirmish"
+required-features=["physical"]

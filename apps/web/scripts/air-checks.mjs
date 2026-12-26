@@ -149,11 +149,13 @@ test('a flight saved with the old surfaces goes on and trims itself', async () =
 })
 
 // Look for the first time that this world has such a storm over the site.
+// Which storms form follows the biomes, so new land has other storms. The
+// strongest gales cross one place only every few weeks: search 230 days.
 async function stormAt(mission, kinds, least) {
   const t = await start(mission)
   const world = worldFor(t.setup)
   const p = t.craft.state.position_m
-  for (let time = 0; time < 2e6; time += 900) {
+  for (let time = 0; time < 2e7; time += 900) {
     const a = 7.292115e-5 * time,
       [c, s] = [Math.cos(a), Math.sin(a)]
     const position_m = [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]
@@ -193,7 +195,7 @@ const roughness = async (t, seconds) => {
 
 test('a flight begins trimmed, and a gale shakes the ship', async () => {
   const calm = await roughness(await start('snowport'), 10)
-  const found = await stormAt('snowport', ['gale'], 0.9)
+  const found = await stormAt('snowport', ['gale'], 0.85)
   const gale = await roughness(await enter(found), 10)
   console.log(`shake: calm ${calm.mean.toFixed(3)}, gale ${gale.mean.toFixed(3)} rad/s2`)
   assert.ok(gale.mean > 1.5 * calm.mean)

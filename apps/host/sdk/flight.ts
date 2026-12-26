@@ -5,6 +5,10 @@ import {
   MeasurementSchema,
   ServiceLinkSchema,
   EngineeringSchema,
+  ShipDamageSchema,
+  WreckSchema,
+  WreckHullSchema,
+  DebrisSchema,
   ActionSchema,
   ManualSchema,
   ScheduleSchema,
@@ -13,9 +17,13 @@ import {
   type Measurement,
   type ServiceLink,
   type Engineering,
+  type ShipDamage,
+  type Wreck,
+  type WreckHull,
+  type Debris,
 } from './generated/operations_pb.js'
 import { CommandSchema, SampleSchema, type Command, type Window } from './generated/session_pb.js'
-import type { Cut } from './channel.js'
+import type { Cut } from './observation.js'
 import type { Vec3 } from './generated/flight.v1_pb.js'
 
 export type Axis = [number, number, number]
@@ -37,15 +45,40 @@ export type Projection = {
   service: Map<bigint, ServiceLink>
   systems?: Engineering
   window?: Window
+  /** Lasting damage of the own ship. */
+  damage?: ShipDamage
+  /** Damage of the others, by the handle of their contact. */
+  damages: Map<bigint, ShipDamage>
+  /** Solid pieces of broken ships. Draw one only once its hull is there too. */
+  wrecks: Map<bigint, Wreck>
+  hulls: Map<bigint, WreckHull>
+  /** What just fell apart, by seed. Each stays for about a second. */
+  debris: Map<bigint, Debris>
 }
 export function project(cut: Cut): Projection {
   const sensors = new Map<bigint, Measurement>()
   const service = new Map<bigint, ServiceLink>()
-  let ship: OwnShip | undefined, systems: Engineering | undefined
+  const damages = new Map<bigint, ShipDamage>()
+  const wrecks = new Map<bigint, Wreck>()
+  const hulls = new Map<bigint, WreckHull>()
+  const debris = new Map<bigint, Debris>()
+  let ship: OwnShip | undefined, systems: Engineering | undefined, damage: ShipDamage | undefined
   for (const { key, value } of cut.frame.changed) {
     if (!value) continue
     if (key === 'systems' && value.feature === 'engineering.v1')
       systems = fromBinary(EngineeringSchema, value.data)
+    const handle = () => BigInt(key.slice(key.indexOf('.') + 1))
+    if (value.feature === 'damage.v1') {
+      const worn = fromBinary(ShipDamageSchema, value.data)
+      if (key === 'damage') damage = worn
+      else if (key.startsWith('damage.')) damages.set(handle(), worn)
+    }
+    if (value.feature === 'wreck.v1') {
+      if (key.startsWith('wreck.')) wrecks.set(handle(), fromBinary(WreckSchema, value.data))
+      if (key.startsWith('hull.')) hulls.set(handle(), fromBinary(WreckHullSchema, value.data))
+    }
+    if (value.feature === 'debris.v1' && key.startsWith('debris.'))
+      debris.set(handle(), fromBinary(DebrisSchema, value.data))
     if (value.feature !== 'flight.v1') continue
     if (key === 'ship') ship = fromBinary(OwnShipSchema, value.data)
     if (key.startsWith('contact.')) {
@@ -59,7 +92,7 @@ export function project(cut: Cut): Projection {
   }
   if (!ship || ship.observedUs !== cut.frame.atUs) throw Error('owned vehicle unavailable')
   const window = cut.frame.windows.find((w) => w.slot?.entity === ship?.subject && w.slot?.channel === 1)
-  return { ship, systems, sensors, service, window }
+  return { ship, systems, sensors, service, window, damage, damages, wrecks, hulls, debris }
 }
 function base(ship: OwnShip | ServiceLink, atUs: bigint, id: string, lease: string, op: Command['op']) {
   return create(CommandSchema, {

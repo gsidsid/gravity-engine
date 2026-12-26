@@ -1,3 +1,4 @@
+import {knownVehicle} from '../avionics/vehicle.ts'
 import {validFlight,type FlightState,type Instruments,type Switches,type Nozzles,type Vehicle} from '../flightdeck/regulation.ts'
 import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
@@ -102,7 +103,7 @@ export function validSave(data:unknown):data is Save{
  const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
  Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
  Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
- if(s.vehicle!==undefined&&s.vehicle!=='kestrel'&&s.vehicle!=='lander')return false
+ if(s.vehicle!==undefined&&!knownVehicle(s.vehicle))return false
  if(s.vehicle&&(!s.systems||!s.pose||!validFlight(s.systems,s.vehicle))||!s.vehicle&&s.systems!==undefined)return false
  const p=s.pose,a=s.air,h=s.hardware
  if(h!==undefined){
@@ -123,6 +124,7 @@ export function validSave(data:unknown):data is Save{
  if(f!==undefined&&(!f||!vector(f.flaps_rad,4)&&!vector(f.flaps_rad,7)||f.flaps_rad.some((v,i)=>
    Math.abs(v)>(f.flaps_rad.length===7||i<2?elevon:rudder).travel)||!vector(f.air_rad_s2)||
   f.air_rad_s2.some(v=>Math.abs(v)>1000)||!f.stick||!vector(f.stick)||f.stick.some(v=>Math.abs(v)>1)||
+  f.rest_m2!==undefined&&(!Number.isFinite(f.rest_m2)||Math.abs(f.rest_m2)>1e5)||
   f.slope_m2!==undefined&&(!vector(f.slope_m2,2)||f.slope_m2.some(v=>Math.abs(v)>1e5))))return false
  const within=(v:number,top:number)=>Number.isFinite(v)&&v>=0&&v<=top
  if(s.skin!==undefined&&(!s.skin||!within(s.skin.time_s,s.craft?.time_s)||!Array.isArray(s.skin.frost)||

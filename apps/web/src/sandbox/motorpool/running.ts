@@ -26,157 +26,243 @@ import {
   scan,
 } from './shop'
 
+/** Tyre and wheel, spinning as one about [x, h, z] and facing along `s`. */
+function wheel(r: Rig, s: number, at: V, d: number, b: number, index: number, belt: boolean) {
+  const [x, h, z] = at,
+    axis: V = [s, 0, 0]
+  const turn = (m: number, profile: XY[], n = 24) => r.disc(m, at, axis, profile, n)
+  const P = (a: number, u: number, rad: number): V => [
+    s * (x * s + u),
+    h + rad * Math.cos(a),
+    z + rad * Math.sin(a),
+  ]
+  // One vehicle wears one set of rims.
+  const rim = r.id % 3 === 1 ? steel : r.id % 3 ? r.ivory : alloy
+  if (!r.near) {
+    turn(
+      rubber,
+      [
+        [-d, 0],
+        [-d, b],
+        [d, b],
+        [d, b * 0.64],
+      ],
+      12,
+    )
+    turn(
+      rim,
+      [
+        [d, b * 0.64],
+        [d - 0.09, b * 0.3],
+        [d + 0.05, b * 0.25],
+        [d + 0.05, 0],
+      ],
+      12,
+    )
+    return
+  }
+  // The carcass stands between the tread blocks. Its centre rib carries the
+  // full rolling radius, so the contact height never depends on a block.
+  const base = belt ? b : b - 0.03
+  const shoulder = d - 0.024
+  turn(
+    rubber,
+    [
+      [-d + 0.03, b * 0.6],
+      [-d - 0.012, b * 0.8],
+      [-shoulder, base - 0.034],
+      [-shoulder + 0.038, base],
+      ...(belt
+        ? []
+        : ([
+            [-0.021, base],
+            [-0.017, b],
+            [0.017, b],
+            [0.021, base],
+          ] as XY[])),
+      [shoulder - 0.038, base],
+      [shoulder, base - 0.034],
+      [d + 0.019, b * 0.865],
+      [d + 0.024, b * 0.81],
+      [d + 0.018, b * 0.75],
+      [d + 0.023, b * 0.735],
+      [d - 0.016, b * 0.655],
+    ],
+    32,
+  )
+  // Bead seat, rolled flange, deep barrel and the dished centre.
+  const dish = d - 0.108
+  turn(
+    rim,
+    [
+      [d - 0.018, b * 0.664],
+      [d + 0.008, b * 0.659],
+      [d + 0.014, b * 0.643],
+      [d - 0.024, b * 0.612],
+      [dish, b * 0.55],
+      [dish + 0.004, b * 0.47],
+      [dish + 0.034, b * 0.365],
+      [dish + 0.036, b * 0.2],
+    ],
+    30,
+  )
+  // Inboard, the brake drum fills the barrel.
+  turn(
+    iron,
+    [
+      [-d + 0.05, 0],
+      [-d + 0.05, b * 0.55],
+      [-d + 0.03, b * 0.6],
+    ],
+    12,
+  )
+  // Hand holes, a dark well inside a pressed lip.
+  const holes = 8,
+    phase = index * 0.8 + (r.id % 9)
+  for (let j = 0; j < holes; j++) {
+    const a = phase + (j * Math.PI * 2) / holes
+    const seat = P(a, dish + 0.009, b * 0.47)
+    r.disc(
+      rim,
+      seat,
+      axis,
+      [
+        [-0.004, b * 0.088],
+        [0.008, b * 0.076],
+        [0.004, b * 0.068],
+      ],
+      9,
+    )
+    r.disc(
+      gasket,
+      seat,
+      axis,
+      [
+        [0.004, b * 0.069],
+        [0.0035, 0],
+      ],
+      9,
+    )
+  }
+  // Reduction gear: stud circle, stepped housing, bolted cover and plug.
+  const face = dish + 0.036
+  for (let j = 0; j < 10; j++) {
+    const a = phase + (j * Math.PI) / 5
+    r.disc(
+      j === 3 ? dust : steel,
+      P(a, face, b * 0.312),
+      axis,
+      [
+        [-0.002, 0.019],
+        [0.025, 0.013],
+        [0.027, 0],
+      ],
+      6,
+    )
+  }
+  turn(
+    graphite,
+    [
+      [face - 0.002, b * 0.262],
+      [face + 0.056, b * 0.236],
+      [face + 0.056, b * 0.216],
+    ],
+    20,
+  )
+  turn(
+    index % 2 ? iron : graphite,
+    [
+      [face + 0.054, b * 0.22],
+      [face + 0.112, b * 0.196],
+      [face + 0.121, b * 0.172],
+      [face + 0.119, b * 0.09],
+      [face + 0.128, b * 0.08],
+      [face + 0.128, 0],
+    ],
+    20,
+  )
+  for (let j = 0; j < 6; j++)
+    r.disc(
+      steel,
+      P(phase + (j * Math.PI) / 3, face + 0.119, b * 0.133),
+      axis,
+      [
+        [0, 0.011],
+        [0.009, 0],
+      ],
+      6,
+    )
+  // Valve stem, the one thing on a wheel that shows how it has turned.
+  r.pipe(brass, P(phase + 0.2, dish + 0.02, b * 0.55), P(phase + 0.2, d - 0.03, b * 0.52), 0.007, 6)
+  if (belt) return
+  // Staggered blocks wrap the shoulder. Each has walls, so the grooves are
+  // open and the outline of the tyre is broken against the road.
+  const blocks = 22,
+    pitch = (Math.PI * 2) / blocks
+  for (const k of signs)
+    for (let j = 0; j < blocks; j++) {
+      const a = (j + (k > 0 ? 0 : 0.5)) * pitch
+      const wide = pitch * (j % 3 ? 0.62 : 0.68),
+        lean = pitch * 0.34
+      // Stations from the centre groove outwards: height, then the floor.
+      const line: [u: number, top: number, floor: number, shift: number][] = [
+        [0.034, b - 0.001, base - 0.004, 0],
+        [shoulder - 0.022, b - 0.002, base - 0.004, lean],
+        [shoulder + 0.014, b - 0.03, base - 0.04, lean * 1.1],
+        [d + 0.013, b * 0.872, b * 0.86, lean * 1.14],
+      ]
+      for (let i = 1; i < line.length; i++) {
+        const [u, top, floor, lag] = line[i - 1],
+          [v, crown, bed, late] = line[i]
+        const outward: V = [i > 1 ? k * s : 0, Math.cos(a + lag), Math.sin(a + lag)]
+        r.flat(
+          j % 4 ? 0x1b1d1c : 0x212220,
+          [
+            P(a + lag, k * u, top),
+            P(a + lag + wide, k * u, top),
+            P(a + late + wide, k * v, crown),
+            P(a + late, k * v, crown),
+          ],
+          outward,
+        )
+        // The last step runs out into the sidewall and has no walls to show.
+        if (i < 3)
+          for (const e of signs) {
+            const q = e > 0 ? wide : 0
+            r.flat(
+              gasket,
+              [
+                P(a + lag + q, k * u, top),
+                P(a + late + q, k * v, crown),
+                P(a + late + q, k * v, bed),
+                P(a + lag + q, k * u, floor),
+              ],
+              [0, -e * Math.sin(a + lag), e * Math.cos(a + lag)],
+            )
+          }
+      }
+      r.flat(
+        gasket,
+        [
+          P(a, k * 0.034, b - 0.001),
+          P(a + wide, k * 0.034, b - 0.001),
+          P(a + wide, k * 0.034, base - 0.004),
+          P(a, k * 0.034, base - 0.004),
+        ],
+        [-k * s, 0, 0],
+      )
+    }
+}
+
 function hub(r: Rig, s: number, z: number, index: number) {
   const { wheel: h, half } = r.f,
     belt = belted(r.role, r.site)
   const d = rimDepth(r.role)
-  const x = half - d - 0.113,
-    axis: V = [s, 0, 0],
-    at: V = [s * x, h, z]
-  const turn = (m: number, profile: XY[], n = 24) => r.disc(m, at, axis, profile, n)
+  const x = half - d - 0.113
   const b = belt ? h - 0.066 : h
   // Rotate only the wheel. The swing link and pressure line stay on the
   // chassis side of this bearing, independent of the tread speed.
-  r.g.articulated(
-    -32 - z,
-    () => {
-      turn(
-        rubber,
-        r.near
-          ? [
-              [-d, 0],
-              [-d, b * 0.74],
-              [-d + 0.057, b * 0.96],
-              [-d + 0.093, b],
-              [d - 0.066, b],
-              [d - 0.019, b * 0.94],
-              [d, b * 0.802],
-              [d, b * 0.539],
-              [d, 0],
-            ]
-          : [
-              [-d, 0],
-              [-d, b],
-              [d, b],
-              [d, 0],
-            ],
-        r.near ? 32 : 12,
-      )
-      turn(
-        iron,
-        [
-          [d + 0.002, b * 0.782],
-          [d + 0.023, b * 0.73],
-          [d + 0.023, 0],
-        ],
-        24,
-      )
-      turn(
-        index % 2 ? r.trim : r.dark,
-        [
-          [d + 0.027, b * 0.661],
-          [d + 0.059, b * 0.53],
-          [d + 0.061, 0],
-        ],
-        20,
-      )
-      if (!r.near) return
-      turn(steel, [
-        [d + 0.024, b * 0.723],
-        [d + 0.042, b * 0.718],
-        [d + 0.041, b * 0.676],
-        [d + 0.025, b * 0.672],
-      ])
-      turn(graphite, [
-        [d + 0.067, b * 0.543],
-        [d + 0.086, b * 0.514],
-        [d + 0.086, b * 0.302],
-        [d + 0.071, b * 0.293],
-      ])
-      turn(
-        alloy,
-        [
-          [d + 0.064, b * 0.287],
-          [d + 0.097, b * 0.267],
-          [d + 0.097, 0],
-        ],
-        18,
-      )
-      turn(
-        gasket,
-        [
-          [d + 0.098, b * 0.204],
-          [d + 0.112, b * 0.171],
-          [d + 0.112, 0],
-        ],
-        12,
-      )
-      turn(
-        r.accent,
-        [
-          [d + 0.115, b * 0.079],
-          [d + 0.119, 0],
-        ],
-        8,
-      )
-      const P = (a: number, u: number, rad: number): V => [
-        s * (x + u),
-        h + rad * Math.cos(a),
-        z + rad * Math.sin(a),
-      ]
-      const phase = index * 0.8 + (r.id % 9)
-      // Two unequal paint witnesses bridge the retaining ring and
-      // motor shell, making slow rotation and loose rings visible.
-      for (const k of [0, 1]) {
-        const a = phase + k * 0.174
-        const t = k ? 0.038 : 0.103
-        r.flat(
-          k ? r.accent : r.ivory,
-          [
-            P(a, d + 0.027, b * 0.782),
-            P(a + t, d + 0.027, b * 0.782),
-            P(a + t, d + 0.046, b * 0.683),
-            P(a, d + 0.046, b * 0.683),
-          ],
-          axis,
-        )
-      }
-      for (let j = 0; j < 12; j++) {
-        const a = (j * Math.PI) / 6 + phase
-        r.flat(
-          j % 3 ? steel : r.stripe,
-          [
-            P(a, d + 0.087, b * 0.49),
-            P(a + 0.376, d + 0.087, b * 0.49),
-            P(a + 0.472, d + 0.093, b * 0.358),
-            P(a + 0.192, d + 0.093, b * 0.358),
-          ],
-          axis,
-        )
-        r.screw(P(a, d + 0.043, b * 0.705), axis, 0.016)
-      }
-      if (!belt)
-        for (let j = 0; j < 32; j++) {
-          const a = (j * Math.PI) / 16
-          for (const k of signs) {
-            const p = [
-              P(a + 0.008, 0.008 * k, b + 0.003),
-              P(a + 0.135, 0.008 * k, b + 0.004),
-              P(a + 0.189, (d - 0.059) * k, b - 0.004),
-              P(a + 0.083, (d - 0.059) * k, b - 0.004),
-            ]
-            for (const f of p) f[1] = Math.max(0, f[1])
-            r.flat(j % 4 === 1 ? 0x272923 : 0x222322, p, [0, Math.cos(a), Math.sin(a)])
-            r.flat(
-              gasket,
-              [p[0], p[3], P(a + 0.077, (d - 0.059) * k, b - 0.038), P(a, 0.009 * k, b - 0.021)],
-              [0, Math.sin(a), -Math.cos(a)],
-            )
-          }
-        }
-    },
-    h * 0.25,
-  )
+  r.g.articulated(-32 - z, () => wheel(r, s, [s * x, h, z], d, b, index, belt), h * 0.25)
   if (!r.near) return
   // Inboard ball joint, crossed suspension piston and cooling manifold.
   const inside = s * (x - d)
@@ -215,13 +301,20 @@ function track(r: Rig, s: number, lo: number, hi: number) {
     const length = Math.hypot(...normal)
     const at = (u: number, t: number, b: number): V =>
       add(add(mul(p, 1 - t), mul(q, t)), add([u, 0, 0], mul(normal, b / length)))
-    r.flat(rubber, [at(d, 0, 0), at(-d, 0, 0), at(-d, 1, 0), at(d, 1, 0)], normal)
+    // Up close the pads stand proud of the band and carry the vehicle.
+    const band = r.near ? -0.034 : 0
+    r.flat(rubber, [at(d, 0, band), at(-d, 0, band), at(-d, 1, band), at(d, 1, band)], normal)
     r.flat(
-      iron,
-      [at(d * s, 0, 0), at(d * s, 0, -0.087), at(d * s, 1, -0.087), at(d * s, 1, 0)],
+      r.near ? rubber : iron,
+      [at(d * s, 0, band), at(d * s, 0, -0.087), at(d * s, 1, -0.087), at(d * s, 1, band)],
       [s, 0, 0],
     )
     if (!r.near) continue
+    r.flat(
+      rubber,
+      [at(d, 0, -0.087), at(-d, 0, -0.087), at(-d, 1, -0.087), at(d, 1, -0.087)],
+      mul(normal, -1),
+    )
     const n = Math.ceil(length / 0.135)
     for (let j = 0; j < n; j++) {
       const a = (j + 0.13) / n,
@@ -241,22 +334,41 @@ function track(r: Rig, s: number, lo: number, hi: number) {
       r.g.articulated(
         -52 - path,
         () => {
-          // Stepped pin plates ride with their shoe. Paired timing marks
-          // distinguish moving hardware from the fixed guide behind it.
+          // Forged end connectors ride with their shoe and clasp the band.
           const index = Math.floor(path / 0.134) + (r.id % 17)
-          const pin = (t: number, depth: number, lip = 0.014) => at((d + lip) * s, t, -depth)
-          const plate = index % 17 < 2 ? (index % 17 ? r.accent : r.ivory) : index % 3 ? steel : dust
-          r.flat(plate, [pin(a, 0.011), pin(b, 0.011), pin(b, 0.075), pin(a, 0.075)], [s, 0, 0])
-          r.flat(alloy, [pin(a, 0.011), pin(b, 0.011), pin(b, 0.003, 0), pin(a, 0.003, 0)], normal)
-          r.screw(mid, [s, 0, 0], 0.014)
-          const pad = [
-            at(-d * 0.8, a, 0.009),
-            at(d * 0.8, a, 0.009),
-            at(d * 0.8, b, 0.009),
-            at(-d * 0.8, b, 0.009),
-          ]
-          for (const f of pad) f[1] = Math.max(0, f[1])
-          r.flat(0x393934, pad, normal)
+          const pin = (t: number, height: number, lip = 0.014) => at((d + lip) * s, t, height)
+          const plate = index % 17 ? (index % 2 ? iron : steel) : dust
+          const c = a + (b - a) * 0.16,
+            e = b - (b - a) * 0.16
+          r.flat(plate, [pin(c, -0.022), pin(e, -0.022), pin(e, -0.074), pin(c, -0.074)], [s, 0, 0])
+          r.disc(
+            steel,
+            mid,
+            [s, 0, 0],
+            [
+              [0, 0.016],
+              [0.011, 0.011],
+              [0.012, 0],
+            ],
+            5,
+          )
+          // Rubber pad in two halves about the guide groove, with walls.
+          const lead = add(at(0, b, 0), mul(at(0, a, 0), -1))
+          for (const k of signs) {
+            const top = (u: number, t: number) => at(k * u, t, 0),
+              foot = (u: number, t: number) => at(k * u, t, -0.036)
+            const near = 0.022,
+              far = d - 0.012
+            r.flat(
+              j % 3 ? 0x2b2c29 : 0x32322d,
+              [top(near, a), top(far, a), top(far, b), top(near, b)],
+              normal,
+            )
+            r.flat(gasket, [top(near, a), top(far, a), foot(far, a), foot(near, a)], mul(lead, -1))
+            r.flat(gasket, [top(near, b), top(far, b), foot(far, b), foot(near, b)], lead)
+            if (k === s)
+              r.flat(rubber, [top(far, a), top(far, b), foot(far, b), foot(far, a)], [k, 0, 0])
+          }
         },
         beltU(r.role),
       )
@@ -533,68 +645,65 @@ function roller(r: Rig, s: number, at: V, n: V, index: number) {
   r.g.articulated(
     -90 - z,
     () => {
+      if (!r.near) {
+        r.disc(rubber, at, n, [
+          [-0.187, 0.371],
+          [-0.176, 0.454],
+          [0.204, idlerRadius],
+          [0.238, 0.36],
+        ])
+        r.disc(iron, at, n, [
+          [0.238, 0.36],
+          [0.182, 0.24],
+          [0.279, 0.19],
+          [0.279, 0],
+        ])
+        return
+      }
       r.disc(
         rubber,
         at,
         n,
         [
           [-0.187, 0.371],
-          [-0.176, 0.454],
-          [0.204, idlerRadius],
-          [0.238, 0.394],
-          [0.244, 0],
+          [-0.176, 0.44],
+          [-0.15, idlerRadius],
+          [0.196, idlerRadius],
+          [0.222, 0.438],
+          [0.232, 0.394],
+          [0.216, 0.35],
         ],
-        26,
+        24,
       )
-      r.disc(
-        steel,
-        at,
-        n,
-        [
-          [0.242, 0.327],
-          [0.277, 0.274],
-          [0.279, 0],
-        ],
-        21,
-      )
-      if (!r.near) return
       r.disc(
         iron,
         at,
         n,
         [
-          [0.277, 0.263],
-          [0.288, 0.237],
-          [0.288, 0.151],
+          [0.214, 0.352],
+          [0.228, 0.342],
+          [0.221, 0.33],
+          [0.172, 0.305],
+          [0.182, 0.24],
+          [0.242, 0.205],
+          [0.279, 0.19],
+          [0.279, 0],
         ],
-        24,
-      )
-      r.disc(
-        alloy,
-        at,
-        n,
-        [
-          [0.243, 0.372],
-          [0.249, 0.35],
-          [0.248, 0.333],
-        ],
-        28,
+        20,
       )
       const phase = (r.id % 13) + index * 2.08
-      for (let i = 0; i < 8; i++) {
-        const a = phase + (i * Math.PI) / 4
-        r.flat(
-          i === 0 ? r.ivory : i === 1 ? r.accent : steel,
-          [
-            p(a, 0.251, 0.358),
-            p(a + 0.197, 0.251, 0.358),
-            p(a + 0.42, 0.286, 0.265),
-            p(a + 0.131, 0.286, 0.265),
-          ],
+      for (let i = 0; i < 6; i++)
+        r.disc(
+          i ? steel : dust,
+          p(phase + (i * Math.PI) / 3, 0.176, 0.273),
           n,
+          [
+            [0, 0.021],
+            [0.024, 0.014],
+            [0.026, 0],
+          ],
+          6,
         )
-        r.screw(p(a + 0.27, 0.289, 0.211), n, 0.021)
-      }
     },
     h * 0.25,
   )

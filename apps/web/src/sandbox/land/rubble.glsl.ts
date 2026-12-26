@@ -1,8 +1,9 @@
 import { rock_patch_glsl } from '../genesis/rockcache.glsl.ts'
 import { lighting, air } from './atmosphere.ts'
 import { palette } from './palette.ts'
+import { curve } from './curve.ts'
 
-const stoneOf = `
+const stoneOf = `${curve}
 attribute vec3 position,normal;
 attribute float stone;
 uniform highp sampler2D stones;
@@ -10,7 +11,7 @@ uniform vec3 origin;
 uniform vec4 aperture;
 uniform float smallest;
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot;float size;};
+struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot,sunk;float size;};
 Stone read(){
   Stone s;
   int k=int(stone+.5);
@@ -27,8 +28,11 @@ Stone read(){
   float down=close?0.:s.rest.w;
   s.box.y-=down;
   s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
+  // Far from the ship the ground is drawn lower, bent with the planet. A stone
+  // goes down with the ground at its foot. Its texture and light stay in place.
+  s.sunk=vec3(0.,fall((world*vec4(s.foot,1.)).xyz),0.);
   // Small stones sink into the ground before a coarser tile leaves them out.
-  float far=length(cameraPosition-(world*vec4(s.foot,1.)).xyz);
+  float far=length(cameraPosition-(world*vec4(s.foot-s.sunk,1.)).xyz);
   s.size=smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01));
   return s;
 }
@@ -64,9 +68,9 @@ void main(){
   inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
-  seenFrom=cameraPosition-(world*vec4(p,1.)).xyz;
+  seenFrom=cameraPosition-(world*vec4(p-s.sunk,1.)).xyz;
   illuminate(p,s.air.zw);
-  gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+  gl_Position=s.size<=0.?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
 }
 `,
   fragmentSource: `${air}${palette}
@@ -142,9 +146,9 @@ void main(){
   float low=dot(sun,s.up),h=dot(p-s.foot,s.up);
   p+=s.up*(.012+.02*s.name.w)-sun*(max(h,0.)/max(low,.08));
   illuminate(p,s.air.zw);
-  float far=length(cameraPosition-(world*vec4(p,1.)).xyz);
+  float far=length(cameraPosition-(world*vec4(p-s.sunk,1.)).xyz);
   depth=illumination.r*smoothstep(.05,.2,low)*transmission*smoothstep(1.6*smallest,2.6*smallest,s.name.w/max(far,.01));
-  gl_Position=s.size<=0.||depth<=.01?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p,1.);
+  gl_Position=s.size<=0.||depth<=.01?vec4(2.,2.,2.,1.):worldViewProjection*vec4(p-s.sunk,1.);
 }
 `,
   fragmentSource: `

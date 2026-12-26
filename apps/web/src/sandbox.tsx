@@ -1,8 +1,9 @@
+import { kestrelDeck, themed } from './sandbox/avionics/deck'
+import { themeFor, themeStyle } from './sandbox/avionics/theme'
+import { engines, equipment } from './sandbox/avionics/vehicle'
 import { flightMonitor, sounding, type Warnings } from './sandbox/avionics/alerts'
-import { FlightReadout } from './sandbox/avionics/status'
 import type { SurfaceMark } from './sandbox/avionics/waypoint'
-import { WaypointHud } from './sandbox/avionics/waypointHud'
-import { FlightSystems,type PartMenu } from './sandbox/flightdeck/panel'
+import type { PartMenu } from './sandbox/flightdeck/panel'
 import type { Switches } from './sandbox/flightdeck/regulation'
 import {airframe} from './sandbox/transmission'
 import { Arrivals } from './sandbox/berths/landing'
@@ -26,19 +27,19 @@ import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,t
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
-import {Editor,pathNode,ScannerTools} from './sandbox/maneuver/editor'
+import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
 import {stops,type Band} from './sandbox/view/navigation'
-import {OrbitGrips} from './sandbox/orbital/grips'
-import {OrbitalEditor} from './sandbox/orbital/editor'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
 import {Key,Flights,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
 
 const SAVE='gravity.sandbox.kestrel.v1'
-const {setup:initial,band:firstView}=launchParameters(window.location.search,'kestrel')
+const deck=themed(kestrelDeck,themeFor(new URLSearchParams(window.location.search).get('hud')))
+const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor,OrbitGrips}=deck.panels
+const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
-const notices={vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
+const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
 const signed=(v:number,d=1)=>(v>0?'+':'')+pretty(v,d)
 function readSave(){
  try {const s=JSON.parse(localStorage.getItem(SAVE)||'null');return validSave(s)?s:null}
@@ -67,7 +68,7 @@ function App(){
  const ui=useRef<Display|null>(null)
  const worker=useRef<ReturnType<typeof simulator>|null>(null)
  const trials=useRef<ReturnType<typeof simulator>|null>(null)
- const [monitor]=useState(flightMonitor)
+ const [monitor]=useState(()=>flightMonitor(deck.alerts))
  const [alerts,announce]=useState<Warnings>([])
  function silence(){
    const next=monitor.silence()
@@ -128,7 +129,7 @@ function App(){
  const offset=tick?pointingError(tick,target):0
  const range=tick&&rendezvous(tick)
  const ignition=program?program.node.at-t:0
- const power=active&&(manual||coupled||program?.automatic&&program.started)?(craft?.thrust_n??0)/200000:0
+ const power=active&&(manual||coupled||program?.automatic&&program.started)?(craft?.thrust_n??0)/engines(setup).mainN:0
  const actualRate=tick?stepRate(tick,rate,manual,steering,program):rate
  const velocity=air&&craft?mag(surfaceVelocity(craft.state)):craft?.speed_m_s??0
  const clearance=craft?Math.max(0,craft.altitude_m-(air?.ground_m??0)-(air?.support_m??0)):0
@@ -159,7 +160,7 @@ function App(){
    if(!live?.systems||restarting.current)return
    const settings={...requested.current??live.systems.switches,...patch}
    const a=live.air
-   if(!settings.down&&live.systems.gear===1&&live.craft.altitude_m-(a?.ground_m??0)-(a?.support_m??0)<1.25){
+   if(!settings.down&&live.systems.gear===1&&live.craft.altitude_m-(a?.ground_m??0)-(a?.support_m??0)<(equipment(live.setup.vehicle).gear?.lockHeightM??0)){
      settings.down=true;signal('gear')
    }
    if((control.current.program||control.current.coupled)&&Object.keys(patch).some(k=>k!=='lights'))takeControl()
@@ -514,12 +515,16 @@ function App(){
      }else if(c.program&&prior&&elapsed(s)>elapsed(prior)){
        const next=advanceProgram(c.program,prior,s)
        if(!next){
-         cancel();speed(1);sound.current?.cue('success');signal('complete')
+         const reserve=!!c.program.node.course?.points.at(-1)?.orbit?.repeat
+         cancel();speed(1);sound.current?.cue(reserve?'warning':'success');signal(reserve?'reserve':'complete')
        }else if(next.missed){
          cancel();speed(1);signal('missed');sound.current?.cue('warning')
        }else if(next!==c.program){
          if(mag(next.left)>mag(c.program.left)+.000001&&mag(next.left)<.5)stop()
          if(next.node.course!==c.program.node.course&&next.node.path){
+           // The old intercept, timestamps and fuel estimate belong to
+           // the completed lap. Only the live circuit is current now.
+           setRoute({craft:s.craft,range:s.range,maneuver:next.node})
            if(c.local)chooseSpec(next.node)
            selectPoint(0)
          }
@@ -540,7 +545,7 @@ function App(){
      const active=c.active&&!stopped(live)
      sound.current?.warn(active?sounding(monitor.current()):undefined)
      const jets=active?live.pose.jets:zero,ambient=airAt(live)
-     const delivered=active?live.craft.thrust_n/200000:0
+     const delivered=active?live.craft.thrust_n/engines(live.setup).mainN:0
      sound.current?.update(delivered,jets,active&&ambient?clamp(ambient.heat_w/16000000):0)
      serviceFrame(live,dt,c.view==='flight'&&!document.hidden)
      const inCabin=c.cam==='pilot'&&c.view==='flight'
@@ -612,7 +617,7 @@ function App(){
        if(pulse.window){signal('window');sound.current?.cue('lock')}
      }
      if(sim.send(pulse.request))step=0
-    },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand)
+    },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly)
     worker.current.send({kind:'reset',setup:initial})
    }catch(e){fail(String(e))}
    return ()=>{
@@ -710,7 +715,7 @@ function App(){
  const units=clearance>1e4?'km':'m'
  const issued=program?.automatic
  return <main className={['sandbox',view,hide?'cinema':'',panel?'overlay':'',local?'local':'',cam==='pilot'?'seated':'',air?'inside-air':''].join(' ')}
-   data-view={local?'local':view} data-maneuver={program?.node.scope==='local'?program.started?'active':'pending':localDraft?'draft':'none'} data-status={status} data-camera={cam} data-mission={mission} data-seed={setup.seed} data-pod={yard?draft.pod:setup.pod} data-clock={t.toFixed(5)} data-fuel={fuel.toFixed(6)}
+   data-hud={deck.theme.id} style={themeStyle(deck.theme)} data-view={local?'local':view} data-maneuver={program?.node.scope==='local'?program.started?'active':'pending':localDraft?'draft':'none'} data-status={status} data-camera={cam} data-mission={mission} data-seed={setup.seed} data-pod={yard?draft.pod:setup.pod} data-clock={t.toFixed(5)} data-fuel={fuel.toFixed(6)}
    data-flight={tick?.systems?.active?'active':tick?.systems?.switches.mode} data-gear={tick?.systems?.gear.toFixed(4)}
    data-brake={tick?.systems?.switches.brake} data-jets={tick?.systems?.switches.rcs} data-hold={tick?.systems?.switches.hold}
    data-lit={tick?.systems?.switches.lights} data-lift={tick?.actuators?.ventral.toFixed(5)} data-latched={latched}
@@ -752,7 +757,7 @@ function App(){
       <Key label="Speed up" disabled={actualRate===rates.at(-1)||hit} onClick={()=>changeRate(1)}><ChevronRight/></Key>
     </div>}
    </div>
-   {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout tick={tick} alerts={alerts} local={local} silence={silence}/>}
+   {(flight||map)&&tick&&!hit&&!panel&&<FlightReadout data={deck.sample(tick)} alerts={alerts} local={local} silence={silence}/>}
    {(flying||map)&&tick&&!hit&&!panel&&<WaypointHud tick={tick} map={map} surface={surfaceMap} pin={surfacePin}
       center={position=>ui.current?.plot.center(position)} clear={()=>placePin(undefined)}/>}
    {flying&&<Arrivals setup={setup} tick={tick} open={panel==='ports'} automatic={coupled}
@@ -806,6 +811,7 @@ function App(){
      </div>
    </div>}
    {flying&&program&&<div className={'guidance '+(program.node.scope==='local'?'maneuver':'burn')}>
+    {course?.points.at(-1)?.orbit&&<span>Orbit · {program.circuit?.lap??1}</span>}
     <span>{issued?<Play fill="currentColor"/>:<Target/>}{course?pretty(Math.max(0,until(course)-t),1)+' s':ignition>0?clock(ignition):'−'+pretty(-ignition,1)+' s'}</span>
     <span>{course?rangeLabel(remaining):pretty(remaining,remaining<10?3:1)+' m/s'}</span>
     <span className={offset>.32?'caution':''}>{pretty(offset,1)}°</span>
