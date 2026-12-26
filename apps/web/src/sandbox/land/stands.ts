@@ -515,8 +515,8 @@ export function* stands(
         fine.want(first)
         coarse.want(list)
         const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
-        fine.show([...full], [x, y, z])
-        coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id), [x, y, z])
+        fine.show([...full])
+        coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
         return new Set(list.filter((n) => full.has(n.id) || coarse.has(n.id)).map((n) => n.id))
       }
       // Its branches stand in for a tree that is still growing.

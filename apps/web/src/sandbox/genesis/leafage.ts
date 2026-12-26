@@ -18,7 +18,17 @@ export const wide = 2048,
   piece = 256
 /** Heights of the tree that a position can name. */
 export const box = { side: 1.1, low: -0.1, high: 1.35 } as const
-export type Leafage = { table: Uint32Array<ArrayBuffer>; count: number; total: number; size: number }
+/** Entries stand in blocks that are each a fair sample. Within a block each
+ * piece has a corner of the crown of its own, to skip what is out of view. */
+export const corners = (room: number) => (room > 10000 ? 8 : 4)
+export type Leafage = {
+  /** Middle and radius of what each piece holds, in heights of the tree. */
+  bounds: Float32Array<ArrayBuffer>
+  table: Uint32Array<ArrayBuffer>
+  count: number
+  total: number
+  size: number
+}
 
 /** Metres that a needle is long. */
 export const needleOf = (g: { leaf_m: number }) => 1.35 * g.leaf_m
@@ -151,10 +161,14 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     radius = Math.max(radius, Math.abs(place[i * 3]), Math.abs(place[i * 3 + 2]))
   })
   const lit = shade(place, area, height * 1.15, radius, room > 10000 ? 22 : 15)
-  const order = Float64Array.from(all, (o, i) => Math.floor(o.rank * 1048576) * 1048576 + i).sort(),
+  const order = Uint32Array.from(
+      Float64Array.from(all, (o, i) => Math.floor(o.rank * 1048576) * 1048576 + i).sort(),
+      (v) => v % 1048576,
+    ),
+    bounds = parted(order, place, corners(room), H),
     table = new Uint32Array(Math.ceil(room / wide) * wide * 4)
   for (let n = 0; n < count; n++) {
-    const i = order[n] % 1048576,
+    const i = order[n],
       o = all[i],
       [u, v] = fold(o.along)
     // The turn of its face about its own length.
@@ -169,7 +183,37 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
     table[n * 4 + 2] = (bits(u, -1, 1, 10) | (bits(v, -1, 1, 10) << 10) | (bits(l[0], 0, 1, 6) << 20) | (bits(l[2], -1, 1, 6) << 26)) >>> 0
     table[n * 4 + 3] = (o.key | (o.kind << 14) | (bits(l[1], -1, 1, 6) << 16) | (bits(l[3], -1, 1, 6) << 22) | (bits(o.age, 0, 1, 4) << 28)) >>> 0
   }
-  return { table, count, total, size: count ? sum / count : 1 }
+  return { table, bounds, count, total, size: count ? sum / count : 1 }
+}
+/** Puts neighbours of a block into one piece, and says where each piece is. */
+function parted(order: Uint32Array, place: Float32Array, many: number, H: number) {
+  const span = (from: number, to: number) => {
+    const low = [Infinity, Infinity, Infinity],
+      high = [-Infinity, -Infinity, -Infinity]
+    for (let n = from; n < to; n++)
+      for (let c = 0; c < 3; c++) {
+        const v = place[order[n] * 3 + c]
+        low[c] = Math.min(low[c], v)
+        high[c] = Math.max(high[c], v)
+      }
+    return { low, wide: high.map((v, c) => v - low[c]) }
+  }
+  const halve = (from: number, to: number, size: number) => {
+    if (size <= piece || to - from <= piece) return
+    const { wide } = span(from, to),
+      c = wide.indexOf(Math.max(...wide))
+    order.subarray(from, to).sort((a, b) => place[a * 3 + c] - place[b * 3 + c] || a - b)
+    const middle = from + size / 2
+    halve(from, Math.min(to, middle), size / 2)
+    if (middle < to) halve(middle, to, size / 2)
+  }
+  for (let n = 0; n < order.length; n += many * piece) halve(n, Math.min(order.length, n + many * piece), many * piece)
+  const bounds = new Float32Array(Math.ceil(order.length / piece) * 4)
+  for (let n = 0; n < order.length; n += piece) {
+    const { low, wide } = span(n, Math.min(order.length, n + piece))
+    bounds.set([...low.map((v, c) => (v + 0.5 * wide[c]) * H), 0.5 * size(wide as P) * H], (n / piece) * 4)
+  }
+  return bounds
 }
 /** For tests: the way an entry points, from its two numbers. */
 export function unfold(u: number, v: number): P {
