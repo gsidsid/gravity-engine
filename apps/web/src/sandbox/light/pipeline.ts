@@ -250,8 +250,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
       ),
       resolve: stage(
         'supersampling',
@@ -462,6 +462,7 @@ export class Pipeline {
       hazy: single('hazy', size),
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       core: single('lamps', size),
+      pool: single('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
@@ -863,6 +864,20 @@ export class Pipeline {
       from = to
     }
 
+    // Light of every lamp on what stands around it, before the surfaces are shaded.
+    const pooled = this.haze.active && this.haze.pools && !this.view
+    if (pooled) {
+      const times = this.extra.stage === 'pool' ? 1 + this.extra.times : 1
+      for (let i = 0; i < times; i++) {
+        engine.bindFramebuffer(t.pool)
+        this.quad.setViewport()
+        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
+          this.see(e)
+          e._bindTexture('surfaceNormal', this.skin(1))
+        })
+      }
+    }
+
     effect = this.bind('shade', t.lit)
     this.surfaces(effect)
     this.see(effect)
@@ -873,6 +888,8 @@ export class Pipeline {
     effect.setColor3('fogTint', this.scene.fogColor)
     effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
     effect.setFloat('shown', frame.shown)
+    effect.setFloat('pooled', flag(pooled))
+    effect._bindTexture('pools', pooled ? t.pool.texture! : engine.emptyTexture)
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)

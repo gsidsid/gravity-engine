@@ -3,6 +3,7 @@ import { traversal } from './trace'
 import { shelter } from './rain'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
+import { COARSE } from './haze'
 import { lampsGLSL } from './lamps'
 import { bodyLimit } from './motion'
 
@@ -305,6 +306,8 @@ export const shadeShader =
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
+uniform sampler2D pools;
+uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
 uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
@@ -419,6 +422,20 @@ void main(){
     float through=max(0.,-dot(N,sunward));
     light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
   }
+  if(pooled>.5){
+    // Buildings have the light of their own lamps baked in, natural ground and
+    // snow do not. The brighter of the two is the whole of it.
+    ivec2 size=textureSize(pools,0);
+    vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
+    vec3 sum=vec3(0.);float w=1e-5;
+    for(int j=0;j<4;j++){
+      ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
+      float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
+      float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
+      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+    }
+    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
+  }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   light+=body*b.rgb*ao;
   if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
@@ -435,7 +452,7 @@ void main(){
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
-}`
+}`.replaceAll('COARSE', String(COARSE))
 
 /** Temporal supersampling from the render size to the canvas size. */
 export const resolveShader =

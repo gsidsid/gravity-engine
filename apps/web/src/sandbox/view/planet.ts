@@ -502,7 +502,7 @@ vec3 approach(vec3 d,float angle){
   open=reveal(display(open)+sunlight*(.42*sunward+.66*exp(-angle*9.))*disc);
   // Stars, once the sky is dark enough. Haze near the horizon and cloud hide them.
   float night=1.-smoothstep(.0003,.02,skyShare);
-  if(night>0.&&wet<1.)open+=reveal(cosmos(d,max(.000001,length(dFdy(d)))))*(night*(1.-wet)*exp(-(.12+turbidity*1.24)/max(.03,e)))*pow(skyShare,.72*low);
+  if(night>0.&&wet<1.)open+=reveal(cosmos(d,max(.000001,length(dFdy(d)))))*(night*(1.-wet)*exp(-(.12+turbidity*1.24)/max(.03,e))*4.)*pow(skyShare,.72*low);
   vec3 origin=vec3(-6371.*center.x,airborne,-6371.*center.z);
   // Thin feathered cloud sheet above the main deck.
   vec2 upper=origin.xz+d.xz*max(0.,9.4-airborne)/max(.049,e)-advection.xz*1.37;
@@ -534,7 +534,7 @@ vec3 approach(vec3 d,float angle){
     // Direct light once scattered, and two rounds of light that has been
     // scattered more often: it goes deeper and has lost its direction.
     vec3 lobes=vec3(min(2.8,.7*lobe(cosine,.76)+.3*lobe(cosine,-.18)),lobe(cosine,.36),1.);
-    lobes*=vec3(.46,.36,.2);
+    lobes*=vec3(.42,.36,.3);
     vec3 beam=sunAt(bottom+.5*deep,turbidity*.4)*.3183*1.55*pow(skyShare,.32*low);
     vec3 ahead=normalize(vec3(sun.x,max(sun.y,.05),sun.z));
     float trans=1.;
@@ -588,7 +588,11 @@ vec3 approach(vec3 d,float angle){
             far*=3.;
           }
         }
-        vec3 deepness=exp(-block*8.*vec3(1.,.4,.13));
+        vec3 deepness=exp(-block*8.*vec3(1.,.36,.09));
+        // A thin edge has little water to send light aside. Only toward the sun
+        // does it glow, because droplets pass most light nearly straight on.
+        float thin=1.-exp(-density*walk*9.-6.*max(0.,shape)-1.1*(1.-trans));
+        deepness*=mix(mix(.3,1.,thin),1.,smoothstep(.72,.97,cosine));
         // Light reaches the hollows between the knobs from fewer sides.
         float hollow=mix(.5,1.,smoothstep(.1,.85,mix(knobs,fine,.3))*(.6+.4*broad));
         float direct=dot(deepness*lobes,vec3(1.))*mix(hollow,1.,.35)*(1.-.62*rain);

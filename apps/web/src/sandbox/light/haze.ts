@@ -60,6 +60,9 @@ export function adaptation(air: Air) {
     /** For windows and lamp light drawn to be seen by day, where they are
      * stronger than true. */
     kindled: Math.pow(lamp, 0.6),
+    /** The eye opens further for dark ground beside a lamp than for the picture
+     * as a whole: one gain for all light of lamps on what stands around them. */
+    ground: Math.pow(lamp, 0.7),
   }
 }
 
@@ -209,6 +212,49 @@ void main(){
   outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
 }`.replaceAll('COARSE', String(COARSE))
 
+/** Light of the lamps on the ground, walls and snow around them, before the
+ * colour of the surface. Drawn on the same coarse grid as the halos. */
+const poolVertex = vertexHead + camera + sources + String.raw`
+flat out vec3 vAt,vLight,vAxis;
+flat out vec2 vSpan;     // radius, reach
+void main(){
+  Ember e=emberAt(gl_InstanceID);
+  vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
+  float reach=min(sqrt(e.power/.12),90.);
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
+  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  gl_Position=vec4(2.,2.,2.,1.);
+  if(reach<.6||v.z>reach)return;
+  if(-v.z>reach*1.25+clip.x){
+    vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
+    if(r.y*full.y<5.||any(greaterThan(abs(c)-r,vec2(1.))))return;
+    gl_Position=vec4(c+corner*r,0.,1.);
+  }else gl_Position=vec4(corner,0.,1.);
+}`
+const poolFragment = String.raw`
+precision highp float;
+precision highp int;
+uniform highp sampler2D depthMap;
+uniform sampler2D surfaceNormal;
+uniform vec2 full;
+flat in vec3 vAt,vLight,vAxis;
+flat in vec2 vSpan;
+layout(location=0) out vec4 outColor;
+` + camera + String.raw`
+void main(){
+  ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
+  float far=texelFetch(depthMap,q,0).r;
+  if(far>=.999999)discard;
+  vec3 P=worldAt((vec2(q)+.5)/full,metres(far)),L=vAt-P;
+  float d2=dot(L,L),d=sqrt(d2);
+  if(d>=vSpan.y)discard;
+  L/=max(d,1e-3);
+  float window=1.-pow(d/vSpan.y,4.);
+  float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
+  float facing=max(0.,(dot(normalOf(texelFetch(surfaceNormal,q,0)),L)+.1)/1.1);
+  outColor=vec4(vLight*(lobe*facing*window*window/(d2+vSpan.x*vSpan.x+.3)),1.);
+}`.replaceAll('COARSE', String(COARSE))
+
 /** The lamps themselves. One that is smaller than a pixel is drawn as large as
  * a pixel, with the light it has. */
 const coreVertex = vertexHead + camera + sources + seen + String.raw`
@@ -289,9 +335,10 @@ export class Haze {
   on = true
   halos = true
   cores = true
+  pools = true
   /** Development: replaces parts of the simulated air. */
   trial?: Partial<Air>
-  private readonly effects: { halo: Effect; core: Effect }
+  private readonly effects: { halo: Effect; core: Effect; pool: Effect }
   private readonly vao: WebGLVertexArrayObject
   /** Far groups count as one halo, but as separate lamps for as long as the
    * picture can tell them apart. */
@@ -315,11 +362,11 @@ export class Haze {
     const make = (vertexSource: string, fragmentSource: string, uniformsNames: string[]) =>
       engine.createEffect(
         { vertexSource, fragmentSource },
-        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
+        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums', 'surfaceNormal'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
-    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, shared), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -428,12 +475,13 @@ export class Haze {
   }
   active = false
 
-  /** Halos or lamps into the bound target, which is cleared first. */
-  draw(kind: 'halo' | 'core', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, see: (e: Effect) => void) {
+  /** Halos, lamps or their light on surfaces into the bound target, which is
+   * cleared first. */
+  draw(kind: 'halo' | 'core' | 'pool', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, see: (e: Effect) => void) {
     const { engine } = this,
       gl = engine._gl as WebGL2RenderingContext
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
-    if (!(kind === 'halo' ? this.halos : this.cores)) return
+    if (!{ halo: this.halos, core: this.cores, pool: this.pools }[kind]) return
     const effect = this.effects[kind]
     const now = { ...air, ...this.trial }
     engine.enableEffect(effect)
@@ -444,12 +492,13 @@ export class Haze {
     effect._bindTexture('depthMap', depth)
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
-    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, adaptation(now).lamp, this.threshold)
+    const { lamp, ground } = adaptation(now)
+    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, kind === 'pool' ? lamp * ground : lamp, this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))
     if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())
     engine.applyStates()
     engine.bindVertexArrayObject(this.vao, null as never)
-    for (const { texture, count } of [this.still[kind], this.live]) {
+    for (const { texture, count } of [this.still[kind === 'core' ? 'core' : 'halo'], this.live]) {
       if (!count) continue
       effect._bindTexture('embers', texture.getInternalTexture())
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
@@ -464,6 +513,7 @@ export class Haze {
     this.sums.dispose()
     this.effects.halo.dispose()
     this.effects.core.dispose()
+    this.effects.pool.dispose()
     ;(this.engine._gl as WebGL2RenderingContext).deleteVertexArray(this.vao)
   }
 }
