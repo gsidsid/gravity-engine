@@ -62,6 +62,26 @@ const watch = () => {
   }
   requestAnimationFrame(tick)
 }
+// What every frame asks of the graphics card. Only with COUNT=1: it costs time itself.
+const count = () => {
+  const P = WebGL2RenderingContext.prototype, seen = new WeakSet(), log = (window.__calls = [])
+  let now = {}, program
+  const add = (k, n = 1) => { now[k] = (now[k] ?? 0) + n }
+  const wrap = (name, before) => { const f = P[name]; if (f) P[name] = function (...a) { before.call(this, a); const t = performance.now(), r = f.apply(this, a), d = performance.now() - t; if (d > 4) add('ms ' + name, Math.round(d)); return r } }
+  const names = new WeakMap(), text = new WeakMap()
+  wrap('shaderSource', ([s, t]) => text.set(s, t))
+  wrap('attachShader', ([p, s]) => names.set(p, (names.get(p) ?? 0) + (text.get(s)?.length ?? 0)))
+  wrap('linkProgram', () => add('links'))
+  wrap('useProgram', ([p]) => { program = p })
+  for (const d of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'])
+    wrap(d, () => { add('draws'); if (program && !seen.has(program)) { seen.add(program); add('first draws'); add('first kB', Math.round((names.get(program) ?? 0) / 1000)) } })
+  wrap('bufferData', ([, d]) => { add('buffers'); add('buffer kB', Math.round((d?.byteLength ?? d ?? 0) / 1000)) })
+  wrap('bufferSubData', ([, , d]) => add('sub kB', Math.round((d?.byteLength ?? 0) / 1000)))
+  for (const t of ['texImage2D', 'texSubImage2D', 'texImage3D', 'texSubImage3D', 'texStorage2D', 'texStorage3D', 'compressedTexImage2D', 'compressedTexSubImage2D']) wrap(t, (a) => { add(t); const d = a.at(-1); add('texture kB', Math.round((d?.byteLength ?? (d?.width ? d.width * d.height * 4 : 0)) / 1000)) })
+  for (const k of ['generateMipmap', 'bindFramebuffer', 'blitFramebuffer', 'createFramebuffer', 'readPixels', 'finish', 'flush', 'clientWaitSync', 'getError', 'checkFramebufferStatus', 'getBufferSubData']) wrap(k, () => add(k))
+  const tick = (t) => { log.push([Math.round(t), now]); now = {}; requestAnimationFrame(tick) }
+  requestAnimationFrame(tick)
+}
 const browser = await chromium.launch(process.platform === 'darwin' ? { channel: 'chromium', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] } : { executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
 const served = await Promise.all(builds.map(async (b) => ({ name: b.split('=')[0], ...(await serve(b.split('=')[1])) })))
 const rows = []
@@ -73,6 +93,7 @@ for (const flight of flights.split(','))
         const page = await context.newPage(), errors = []
         page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)))
         await page.addInitScript(watch)
+        if (process.env.COUNT) await page.addInitScript(count)
         let cdp
         if (process.env.PROFILE) {
           cdp = await context.newCDPSession(page)
@@ -103,6 +124,14 @@ for (const flight of flights.split(','))
           return `drawn by ${x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)}, ${navigator.hardwareConcurrency} cores`
         }))
         rows.push(row)
+        if (process.env.COUNT) {
+          const calls = await page.evaluate(() => window.__calls)
+          for (const [from, long] of row.gaps.filter((g) => g[1] > 700)) {
+            const i = calls.findIndex(([t]) => t >= from + long - 2)
+            console.log(`${name} visit ${visit}: ${long} ms from ${from}`)
+            for (const [t, c] of calls.slice(Math.max(0, i - 4), i + 2)) console.log('   ', t, JSON.stringify(c))
+          }
+        }
         if (cdp) writeFileSync(join(out, `${flight}-${name}-${turn}-${visit}.gaps.json`), JSON.stringify(row.gaps))
         console.log(JSON.stringify(row))
         if (!turn && visit === 1) await page.screenshot({ path: join(out, `${flight}-${name}.png`) })

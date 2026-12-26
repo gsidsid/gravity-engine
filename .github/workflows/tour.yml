@@ -17,7 +17,6 @@ jobs:
       matrix:
         include:
           - { name: main, ref: main }
-          - { name: turns, ref: work/fewer-shaders }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -71,7 +70,11 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           cd apps/web
           dist() { dirname $(find ../../sites/site-$1 -name sandbox.html); }
-          node scripts/arrive.mjs spaceport 1600x900 3 artifacts/arrive main=$(dist main) turns=$(dist turns)
+          COUNT=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/count main=$(dist main)
+          PROFILE=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/arrive main=$(dist main)
+          node scripts/profile.mjs artifacts/arrive/*.cpuprofile
+          TRACE=1 node scripts/arrive.mjs spaceport 1600x900 1 artifacts/trace main=$(dist main)
+          node scripts/trace.mjs artifacts/trace/*.trace.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:
