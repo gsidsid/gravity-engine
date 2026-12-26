@@ -87,7 +87,7 @@ async function hooks(route) {
   // camera takes its place again once the ground has moved.
   swap(
     /\bscene\.render\(\)/,
-    '(window.__lens && camera.seat && camera.seat.eye.copyFrom(from(window.__lens.eye)), scene.render())',
+    '(window.__lens && camera.seat && (camera.seat.eye.copyFrom(from(window.__lens.eye)), camera.getViewMatrix(true)), scene.render())',
     'the late camera',
   )
   await route.fulfill({ response, body })
