@@ -2,7 +2,7 @@
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {MISSIONS,PODS,dryOf,RADIUS,setupOf,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,vectorOn} from './stations.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
@@ -569,8 +569,8 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  if(q.kind==='reset')now=make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
-   const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...q.save.stand!==undefined?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...q.save.globe?{globe:q.save.globe}:{},...shield!==undefined?{shield}:{}}
+   const {mission,station,complete,air}=q.save
+   const setup=setupOf(q.save)
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(q.save.hardware?.shed??0))

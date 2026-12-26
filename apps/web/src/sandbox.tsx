@@ -26,7 +26,7 @@ import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
 import {launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
-import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
+import {airAt,clock,pretty,rangeLabel,saveFrame,setupOf,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
@@ -276,8 +276,7 @@ function App(){
  }
  function restore(){
   if(!saved)return
-  const {pod,fuel,mission,shield}=saved
-  wipe({pod,fuel,mission,vehicle:saved.vehicle,shield,seed:saved.seed,hull:saved.hull,stand:saved.stand});pause(true)
+  wipe(setupOf(saved));pause(true)
   worker.current?.send({kind:'restore',save:saved})
  }
  function remember(){
