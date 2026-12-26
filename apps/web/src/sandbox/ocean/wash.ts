@@ -18,6 +18,7 @@ const rate = particles / lifetime
 /** Exhaust that strikes the sea, relative to the ship: where, from how high,
  * and the root of its thrust over the air density. */
 export type Blast = { east: number; south: number; height: number; push: number }
+type Whip = readonly [kept: number, gain: number]
 type Point = readonly [number, number]
 type Frame = Pick<OceanFrame, 'offset' | 'wind' | 'time'>
 
@@ -36,6 +37,7 @@ export class Wash {
   // then entrained bubbles outlast the fast surface disturbance.
   readonly pixels = new Uint8Array(cells * cells * 4)
   private field = new Float32Array(cells * cells * 2)
+  private readonly rings = new Float32Array(2 * 512)
   private spare = new Float32Array(cells * cells * 2)
   east = 0
   south = 0
@@ -122,7 +124,7 @@ export class Wash {
     x: number,
     z: number,
     pressure: number,
-    whip: number,
+    whip: Whip,
     wind: Frame['wind'],
   ) {
     const radius = 1.45 + hit.radius * 1.87 + 11 * Math.sqrt(hit.force)
@@ -181,30 +183,48 @@ export class Wash {
     this.stir[3] += (Math.min(1, 1.6 * Math.sqrt(weight)) - this.stir[3]) * ease
   }
 
-  private whip(at: number, cover: number, share: number) {
-    const more = Math.min(1, cover) - this.field[at]
-    if (more > 0) this.field[at] += more * share
+  // Exact over a step of any length: foam rises to the cover and decays at once.
+  private whip(at: number, cover: number, [kept, gain]: Whip) {
+    const next = this.field[at] * kept + Math.min(1, cover) * gain
+    if (next > this.field[at]) this.field[at] = next
+  }
+
+  private whipped(dt: number): Whip {
+    const kept = Math.exp(-dt / foamRise)
+    return [kept, (this.life / (this.life + foamRise)) * (1 - kept * Math.exp(-dt / this.life))]
   }
 
   // Beyond the footprint the gas runs out over the water as a wall jet
   // (airflow.ts). Where it is fast it tears the surface into froth.
-  private scour(blast: Blast, x: number, z: number, whip: number) {
-    const { height, push } = blast
-    const top = (1.32 * push) / height
+  private scour(blast: Blast, x: number, z: number, [kept, gain]: Whip) {
+    const { height } = blast
+    const top = (1.32 * blast.push) / height
     const reach = Math.min(100, height * Math.pow(top / 8, 0.909))
     if (!(reach > 0.3 * height)) return
     const cx = (x + blast.east - this.east) / cell + cells * 0.5 - 0.5
     const cz = (z + blast.south - this.south) / cell + cells * 0.5 - 0.5
     const end = Math.min(cells - 1, cz + reach),
       right = Math.min(cells - 1, cx + reach)
+    // Same speed all around, so work it out once per distance, not per cell.
+    const { rings, field } = this,
+      steps = rings.length / 2
+    for (let i = 0; i < steps; i++) {
+      const far = (Math.sqrt(i / steps) * reach) / height
+      const square = (top * Math.pow(Math.max(0.3, far), -1.1) * Math.min(1, far / 0.3)) ** 2
+      rings[i * 2] = (square / (square + 1600)) * gain
+      rings[i * 2 + 1] = Math.min(1, (1.05 * square) / (square + 520)) * gain
+    }
+    const scale = steps / (reach * reach)
     for (let j = Math.max(0, Math.ceil(cz - reach)); j <= end; j++)
       for (let i = Math.max(0, Math.ceil(cx - reach)); i <= right; i++) {
-        const far = Math.hypot(i - cx, j - cz) * cell / height
-        const speed = top * Math.pow(Math.max(0.3, far), -1.1) * Math.min(1, far / 0.3)
-        const square = speed * speed
-        const at = 2 * (j * cells + i)
-        this.whip(at, square / (square + 1600), whip)
-        this.whip(at + 1, (1.05 * square) / (square + 520), whip)
+        const ring = ((i - cx) * (i - cx) + (j - cz) * (j - cz)) * scale
+        if (ring >= steps) continue
+        const at = 2 * (j * cells + i),
+          from = 2 * Math.floor(ring)
+        const push = field[at] * kept + rings[from],
+          foam = field[at + 1] * kept + rings[from + 1]
+        if (push > field[at]) field[at] = push
+        if (foam > field[at + 1]) field[at + 1] = foam
       }
   }
 
@@ -281,13 +301,13 @@ export class Wash {
       this.field[i + 1] *= bubbles
     }
     const steps = Math.max(1, Math.ceil(distance / 1.35))
-    const whip = 1 - Math.exp(-dt / steps / foamRise)
+    const whip = this.whipped(dt / steps)
     this.follows(hits, blasts, dt)
     for (const blast of blasts) {
       this.lastJet = time
       // The reach is wide, so a few places along the way are enough.
       const stops = Math.max(1, Math.ceil(distance / Math.max(4, blast.height)))
-      const share = 1 - Math.exp(-dt / stops / foamRise)
+      const share = this.whipped(dt / stops)
       for (let i = 0; i < stops; i++) {
         const u = (i + 0.5) / stops
         this.scour(blast, this.x + (x - this.x) * u, this.z + (z - this.z) * u, share)
