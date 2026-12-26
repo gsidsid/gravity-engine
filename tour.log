@@ -1,0 +1,182 @@
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Unable to compile effect:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Vertex code:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Fragment code:
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Offending line [2245] in fragment code: Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.)));
+meadow&globe=1&at=13.7889,74.0429,300 ERROR BJS - [20:19:21]: Error: Error: FRAGMENT SHADER ERROR: 0:2245: 'constructor' : Number of constructor parameters does not match the number of structure fields
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=d3a6b80f:1854:10)
+    at get isReady (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:24:52)
+    at Effect._isReadyInternal (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:1274:59)
+    at http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buE
+meadow&globe=1&at=13.7889,74.0429,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Unable to compile effect:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Vertex code:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Fragment code:
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Offending line [2245] in fragment code: Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.)));
+meadow&globe=1&at=36.0515,-116.5653,300 ERROR BJS - [20:23:22]: Error: Error: FRAGMENT SHADER ERROR: 0:2245: 'constructor' : Number of constructor parameters does not match the number of structure fields
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=d3a6b80f:1854:10)
+    at get isReady (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:24:52)
+    at Effect._isReadyInternal (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:1274:59)
+    at http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buE
+meadow&globe=1&at=36.0515,-116.5653,300 FAILED page.waitForSelector: Timeout 240000ms exceeded.
+Call log:
+  - waiting for locator('#space[data-state=ready]') to be visible
+
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Unable to compile effect:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Uniforms: world worldViewProjection cameraPosition sun mist direction prevailing climateAir viewDistance glimpse crownFrame extent aperture focus lay homes numbers landed strewnFrame pebbledFrame smallest chartAt view vFogInfos vFogColor exposure crownLight skin crags chart cover forest forestKinds shadows gravel strewn pebbled litter loam
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Attributes: position normal climate uv pasture arid earth state burnt
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Defines:
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Vertex code:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: #version 300 es
+#define WEBGL2 
+#define BEND 5.000000e-7
+#define GLOBE
+#define WOODLAND
+#define MEADOW
+#define SHORE 12.000
+#define ECOTONE
+#define TILED
+#define CHARTED
+#define FOREST_FLOOR
+#define NUM_BONE_INFLUENCERS 0
+#define NUM_MORPH_INFLUENCERS 0
+#define FOG
+#define SHADER_NAME vertex:[object Object]
+precision highp float;
+uniform sampler2D crownLight;
+uniform vec4 crownFrame;
+vec2 crownShade(vec2 xz,vec2 broad){
+float strength=length(crownFrame.zw);
+vec2 axis=crownFrame.zw/max(.0001,strength);
+vec2 p=vec2(dot(xz,vec2(axis.y,-axis.x)),dot(xz,axis))-crownFrame.xy;
+p/=384.0;
+float blend=(1.-smoothstep(.318,.491,max(abs(p.x),abs(p.y))))*strength;
+vec2 closeup=texture(crownLight,p+.5).rg;
+return mix(broad,max(closeup,broad*vec2(.31,.39)),blend);
+}
+uniform mat4 world,worldViewProjection;
+uniform vec3 sun,cameraPosition,mist,climateAir;
+uniform vec4 prevailing;
+float g
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Fragment code:
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Offending line [2245] in fragment code: Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.)));
+meadow&globe=1&at=33.0879,-117.3724,300 ERROR BJS - [20:27:31]: Error: Error: FRAGMENT SHADER ERROR: 0:2245: 'constructor' : Number of constructor parameters does not match the number of structure fields
+
+    at _finalizePipelineContext (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:691:11)
+    at _isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:665:4)
+    at Engine._isRenderingStateCompiled (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/thinEngine.pure-B-WPUk9z.js?v=d3a6b80f:1854:10)
+    at get isReady (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:24:52)
+    at Effect._isReadyInternal (http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buEM.js?v=d3a6b80f:1274:59)
+    at http://127.0.0.1:5410/node_modules/.vite-tour-5410/deps/effect.pure-B9q0buE
