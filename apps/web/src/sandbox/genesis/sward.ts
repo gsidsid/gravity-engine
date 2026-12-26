@@ -370,6 +370,8 @@ export function canopy(
   soil: Tone,
   x: number,
   z: number,
+  /** Leaves that fell on the moss and under the grass, over the tone so far. */
+  strew?: (below: Tone) => P,
 ): { tone: P; shade: P; hides: number; height: number; moss: number } {
   const who = stand(t, s, x, z)
   const { vigour, thirst, rich, tall } = mood(t, s, x, z)
@@ -388,6 +390,7 @@ export function canopy(
       ]),
       moss * 0.85,
     )
+  if (strew) tone.splice(0, 3, ...strew(tone))
   let height = 0,
     hides = 0,
     deep = 0.12 * moss

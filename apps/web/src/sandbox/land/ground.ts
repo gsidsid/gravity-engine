@@ -146,6 +146,18 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
   return top;
 }
 
+// Wind combs loose sand into ridges, gentle on the side it comes from and
+// steep behind. They wander, fork and die out: height, then its slope.
+vec3 ripples(vec2 p,float wave){
+  const vec2 wind=vec2(.83,.558);
+  vec4 a=swell(p/(wave*31.)+3.1),b=swell(oblique*p/(wave*6.)+9.7);
+  float f=fract(dot(p,wind)/wave+8.*a.x+1.7*b.x);
+  float s=f<.7?f/.7:(1.-f)/.3;
+  vec2 along=wind+(8./31.)*a.zw+(1.7/6.)*b.zw*oblique;
+  float tall=.075*sat(.75+1.3*a.y+.9*b.y);
+  return vec3(s*s*(3.-2.*s),tall*6.*s*(1.-s)*(f<.7?1./.7:-1./.3)*along);
+}
+
 struct Wall{vec4 crag;vec4 chip;vec2 steep;};
 // Rock from one side: f runs along the wall and up it. Buttresses, joints and
 // chips are stretched differently, since joints run across the beds.
@@ -187,6 +199,8 @@ void main(){
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
+  // Crumbs and grains, a hand wide and less.
+  vec2 crumbs=vec2(0.);
   vec2 q=p.xz;
   // How patchy the cover is, and how wide its patches are, belongs to the land:
   // even swards on gentle dry ground, wide drifts in moist hollows, a fine
@@ -209,6 +223,7 @@ void main(){
       }
       float part=k<4?mix(.25,1.7,wide):k<6?mix(1.05,.22,wide):1.;
       grain+=seen*share*part*s.xy;share*=.8;if(k>4&&k<9)ragged+=seen*s.xy;if(k>3){fleck+=seen*s.xy;tufted+=seen*(k==4?.35:k==5?.7:k<9?1.25:.6)*(5.2*abs(s.x)-.8);}}
+    if(k>7)crumbs+=seen*s.xy;
     lie+=seen*back*(k<2?.1:.2);
     q=oblique*q;turned=oblique*turned;cell*=.36;
   }
@@ -290,23 +305,32 @@ void main(){
   vec3 gravel=screeTint*(.72+.34*mid.z+.24*fine.z);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
-  float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*fleck.y);
+  float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
   parched=mix(sat(parched),smoothstep(.3,.7,parched),.3);
-  vec3 soil=mix(soilLow,soilHigh,sat(parched+.5*(fine.z-.5)));
+  // Wind sorts loose sand until one grain looks much like the next.
+  float dryness=sat(parched+.5*(fine.z-.5));
+  vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
   vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
-  turf=mix(turf,vec3(.07,.115,.062),sat(.5*biome.w+.25*green.y));
+  // Under trees lie drifts of leaves and cushions of moss, and in wet hollows
+  // sedge stands in pale beds.
+  vec3 floored=mix(vec3(.225,.19,.115),vec3(.15,.195,.09),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
+  turf=mix(turf,floored,sat(.75*biome.w+.3*green.y));
+  turf=mix(turf,vec3(.3,.31,.14),.6*sat(green.z)*(1.-.7*biome.w)*smoothstep(.5,.66,.5+1.3*(mid.w-.5)+.3*fleck.x));
   vec3 ground=mix(soil,turf,sat(living*1.35+.3*(mid.w-.5)+.2*fleck.x));
   ground*=.86+.28*mid.z+.2*(fine.z-.5);
   // Tussocks and low shrubs, too many to stand as plants of their own. Where
   // real ones are drawn, theirs make way. The cover's chart takes the same.
   float rich=sat(living*1.2)*(1.-smoothstep(.2,.4,grade));
-  float weave=1.+.3*(fine.z-.5)+rich*mix(.14,.32,uneven)*tufted;
+  // Where water is short they stand apart, on bare soil.
+  float lush=smoothstep(.18,.46,biome.x);
+  float weave=1.+.3*(fine.z-.5)+rich*lush*mix(.14,.32,uneven)*tufted;
   vec4 brush=vec4(0.);
   float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
   if(seen>0.){
-    vec4 t=clumps(p.xz/1.4,.9,ragged*.8);
-    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen);
+    vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),.9,lush),ragged*.8);
+    weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen*lush);
+    ground=mix(ground,mix(turfLow,turfHigh,.25+.6*t.w)*(.62+.8*t.x),.85*seen*(1.-lush)*smoothstep(0.,.1,t.x));
     ground=mix(ground,ground*vec3(1.12,1.04,.8),seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
     grad.xz-=t.yz*.22*seen;
   }
@@ -319,6 +343,31 @@ void main(){
   }
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
+  // Bare ground keeps the stones that wind and rain couldn't carry off.
+  float bare=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y))*(1.-smoothstep(.2,.4,grade));
+  ground*=1.+.75*crumbs.x*sat(1.-living);
+  float lag=smoothstep(.3,.8,.5+1.6*(mid.w-.5)+.5*fleck.y-.8*crest);
+  for(int k=0;k<2&&bare>.01;k++){
+    float size=k==0?.21:.062;
+    float s=bare*(1.-smoothstep(.1,.35,footing/size));
+    if(s<=0.)break;
+    vec4 t=clumps((k==0?p.xz:oblique*p.xz)/size,k==0?.02+.16*lag:.05+.5*lag,(k==0?.3:.2)*fine.zw-.12);
+    s*=smoothstep(0.,.1,t.x);
+    ground=mix(ground,mix(rockLow,rockHigh,t.w)*(.6+.9*t.x),.9*s);
+    grad.xz-=t.yz*.5*s;
+  }
+  // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
+  // of a few steps.
+  float sand=smoothstep(.08,.45,dry.y)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+  for(int k=0;k<3&&sand>.01;k++){
+    float wave=k==0?.14:k==1?1.3:11.;
+    float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?smoothstep(.3,.6,mid.w+.3*fleck.x):.8);
+    if(s<=0.)continue;
+    vec3 t=ripples(p.xz,wave);
+    grad.xz-=t.yz*s*3.2;
+    // Coarse pale grains gather on the crests.
+    ground*=1.+s*.3*(t.x-.5);
+  }
 #ifdef MARSH
   float strand=1.-smoothstep(119.9,121.8,p.y+1.1*(fine.z-.5)+.7*(mid.z-.5));
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);

@@ -292,7 +292,7 @@ export function survey(o: Survey): { id: number; pixels: Uint8Array } {
         const s = land(x, z)
         const wet = mix(1, 0.62, clamp(s.moist))
         const soil = [s.tone[0] * wet, s.tone[1] * wet, s.tone[2] * wet] as const
-        const m = sward.canopy(turf, s, litter.carpet(key, s, from, soil, x, z), x, z)
+        const m = sward.canopy(turf, s, soil, x, z, (below) => litter.carpet(key, s, from, below, x, z))
         for (let c = 0; c < 3; c++) sum[c] += (m.tone[c] * Math.pow(m.shade[c], 0.55)) / looks
         hides += m.hides / looks
       }

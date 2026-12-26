@@ -215,7 +215,7 @@ varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
   float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
-  if(grain<smoothstep(${f(litterReach - 1)},${f(litterReach)},state.w))discard;
+  if(grain<smoothstep(${f(litterReach * 0.45)},${f(litterReach)},state.w))discard;
   gN=normalize(normalAt);
   gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
   grow();gl_FragColor=vec4(0.);
@@ -263,7 +263,36 @@ float tufts(vec2 p,float footprint){
   sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
   sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
   sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
+  // Crumbs of soil and scraps, for an eye at walking height.
+  sum+=.75*tuftNoise(q/.019+13.)*(1.-smoothstep(.006,.018,footprint));
+  sum+=.6*tuftNoise(p/.0075+17.)*(1.-smoothstep(.0025,.0075,footprint));
   return max(.25,1.+sum);
+}
+// Grass past the drawn blades still stands up. The line of sight enters it at
+// the tips and goes down through a few layers until it meets a leaf.
+float upright(vec2 p,vec3 v,float tall,float footprint){
+  float small=1.-smoothstep(.02,.055,footprint),large=1.-smoothstep(.06,.16,footprint);
+  if(tall<.01||large<=0.)return 1.;
+  vec2 lean=v.xz/max(v.y,.07)*tall;
+  float seen=.5;
+  for(int k=0;k<5;k++){
+    float h=.95-.2*float(k);
+    vec2 q=p+lean*h;
+    float leaf=1.5*tuftNoise(q/.034)*small+1.1*tuftNoise(mat2(.8,.6,-.6,.8)*q/.12+3.)+.9*tuftNoise(q/.7+7.);
+    if(leaf>1.15*h-.5){seen=.55+.95*h;break;}
+  }
+  return mix(1.,seen,large*sat(tall/.06));
+}
+// Fallen leaves past the reach of the drawn ones: single ones while a pixel
+// can show them, their mean beyond.
+vec3 strewn(vec3 below,vec2 p,float shed,float moist,float footprint){
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  float cover=sat(shed*(.62+.9*tuftNoise(p/.6)+.5*tuftNoise(q/2.3)));
+  float seen=1.-smoothstep(.02,.07,footprint);
+  float leaf=tuftNoise(p/.047+5.)+.7*tuftNoise(q/.031);
+  float on=mix(cover,smoothstep(-.06,.06,leaf+1.1*(cover-.5)),seen);
+  vec3 dye=mix(vec3(.06,.036,.022),vec3(.27,.165,.1),sat(.5+seen*(1.3*tuftNoise(q/.06+11.)+.5*tuftNoise(p/.02))));
+  return mix(below,dye*mix(1.,.5,smoothstep(.3,.85,moist)),on);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
