@@ -11,6 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { camera, response } from './glsl'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
+import { daylight as shares } from '../view/planet'
 
 /** What the air between the lens and a lamp is like. */
 export type Air = {
@@ -37,12 +38,32 @@ export function daylight({ sunHeight, sunshine, cloud, precipitation }: Air) {
     : 800 * Math.pow(10, Math.max(-6, degrees) * 0.36)
   return clear * sunshine * (1 - 0.75 * Math.pow(cloud, 3.4)) * (1 - 0.7 * precipitation)
 }
-/** Luminance in cd/m² that one unit of scene light stands for. Sunlight enters
- * the scene with one fixed strength, so the scale moves with the hour and the
- * weather as the eye does. Lit streets keep it from falling without end. */
-export function sceneUnit(air: Air) {
-  const level = daylight(air) / (115000 * Math.max(0.2, air.sunHeight))
-  return 17900 * Math.max(0.004, Math.min(1, level))
+/** How bright the scene is drawn against a clear morning, and what a candela is
+ * worth in it. The eye opens as the light falls, so a dusk ten times darker
+ * looks half as bright, and a lamp ten times brighter beside it. The sky is
+ * drawn with the same curve. */
+export function adaptation(air: Air) {
+  const { sun, sky, beam } = shares(air.sunHeight, air.cloud, air.precipitation, air.sight_m * 0.001)
+  const open = Math.min(40, Math.pow(sky, -0.72))
+  // Broken cloud leaves the light of today's pictures, a closed deck does not.
+  const deck = Math.max(1 - Math.pow(air.cloud, 6), Math.min(1, beam) * 0.15) * (1 - 0.8 * air.precipitation)
+  const shown = Math.max(0.02, Math.pow(sky, 0.28)) * (1 - 0.35 * air.precipitation)
+  const real = daylight(air) / (115000 * Math.max(0.2, air.sunHeight))
+  const lamp = Math.min(24, Math.max(1, shown / Math.max(1e-6, real)))
+  return {
+    /** Factors for the direct sun, red, green and blue. */
+    sun: sun.map((c) => c * open * deck) as [number, number, number],
+    /** For surfaces and haze that were drawn for daylight. */
+    shown,
+    /** Scene light per cd/m². */
+    lamp: lamp / 17900,
+    /** For windows and lamp light drawn to be seen by day, where they are
+     * stronger than true. */
+    kindled: Math.pow(lamp, 0.6),
+    /** The eye opens further for dark ground beside a lamp than for the picture
+     * as a whole: one gain for all light of lamps on what stands around them. */
+    ground: Math.pow(lamp, 0.7),
+  }
 }
 
 const sources = String.raw`
@@ -67,6 +88,31 @@ Ember emberAt(int i){
   return e;
 }
 `
+/** Render pixels per halo pixel, each way. */
+export const COARSE = 4
+/** Phase function of the grains summed over the angle seen from a lamp, and the
+ * same times the angle, for a forward and a wide lobe. */
+function sums() {
+  const n = 256,
+    data = new Float32Array(n * 4),
+    phase = (mu: number, g: number) => (0.0795775 * (1 - g * g)) / Math.pow(1 + g * g - 2 * g * mu, 1.5)
+  const fine = 16,
+    step = Math.PI / ((n - 1) * fine)
+  const total = [0, 0, 0, 0]
+  for (let i = 1; i < n; i++) {
+    for (let k = 0; k < fine; k++) {
+      const a = -Math.PI / 2 + ((i - 1) * fine + k + 0.5) * step
+      ;[0.82, 0.2].forEach((g, j) => {
+        const p = phase(-Math.sin(a), g) * step
+        total[j * 2] += p
+        total[j * 2 + 1] += p * a
+      })
+    }
+    data.set(total, i * 4)
+  }
+  return data
+}
+
 const vertexHead = `
 precision highp float;
 precision highp int;
@@ -110,7 +156,8 @@ void main(){
   // Smaller than a pixel, the lamp itself says it all.
   if(-v.z>reach*1.25+clip.x){
     vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
-    if(r.y*full.y<1.2){gl_Position=vec4(2.,2.,2.,1.);return;}
+    // Too small for the coarse grid of the halos.
+    if(r.y*full.y<6.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
     gl_Position=vec4(c+corner*r,0.,1.);
   }else{
@@ -124,48 +171,89 @@ void main(){
 const haloFragment = String.raw`
 precision highp float;
 precision highp int;
-uniform highp sampler2D depthMap;
+uniform highp sampler2D depthMap,phaseSums;
 uniform vec2 full;
 uniform vec4 beam;
-uniform float frame;
 flat in vec3 vAt,vLight,vAxis;
 flat in vec4 vSpan;
 layout(location=0) out vec4 outColor;
 ` + camera + String.raw`
-float phase(float mu,float g){float k=1.+g*g-2.*g*mu;return .0795775*(1.-g*g)/(k*sqrt(k));}
+vec4 upTo(float a){
+  float x=clamp(a/3.14159265+.5,0.,1.)*255.;
+  int i=int(min(x,254.));
+  return mix(texelFetch(phaseSums,ivec2(i,0),0),texelFetch(phaseSums,ivec2(i+1,0),0),x-float(i));
+}
 void main(){
-  vec2 size=full*.5,uv=gl_FragCoord.xy/size;
-  float depth=metres(texelFetch(depthMap,min(ivec2(gl_FragCoord.xy)*2,ivec2(full)-1),0).r);
+  ivec2 q=ivec2(gl_FragCoord.xy)*COARSE+COARSE/2;
+  vec2 uv=(vec2(q)+.5)/full;
+  float depth=metres(texelFetch(depthMap,min(q,ivec2(full)-1),0).r);
   vec3 ray=mat3(observer)*viewRay(uv);
   float along=length(ray),wall=depth*along;ray/=along;
   vec3 to=vAt-observer[3].xyz;
   float b=dot(to,ray),off=sqrt(max(1e-6,dot(to,to)-b*b));
-  if(off>=vSpan.y){discard;}
+  if(off>=vSpan.y)discard;
   float D=max(off,vSpan.x*.5);
   // What stands in front of the source also shades the air before it.
   float open=mix(vSpan.z,1.,smoothstep(-1.5,1.5,wall-b));
-  if(open<.004){discard;}
-  // Steps of equal angle seen from the source (Kulla and Fajardo) fall where
-  // the light is.
+  if(open<.004)discard;
+  // Seen from the source, light along the ray is even over the angle, so the
+  // sum over the grains' phase function can be looked up. Losses on the way and
+  // the direction of the lamp are taken at the middle of that light.
   float from=atan(-b,D),upto=atan(min(wall,b+6.*vSpan.y)-b,D);
-  float shift=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(frame,64.),vec2(.06711056,.00583715))));
-  float sum=0.;
-  const int steps=4;
-  float axis=length(vAxis);
-  for(int i=0;i<steps;i++){
-    float a=mix(from,upto,(float(i)+shift)/float(steps)),t=b+D*tan(a);
-    vec3 w=to-ray*t;float r=max(length(w),1e-3);w/=r;
-    float mu=dot(w,ray);
-    float lobe=max(0.,-dot(vAxis,w))+.25*(1.-axis);
-    // Light scattered a little aside still arrives, so less than half of the
-    // extinction is lost to a halo.
-    float p=beam.y*phase(mu,.82)+(1.-beam.y)*phase(mu,.2);
-    sum+=lobe*p*exp(-.45*beam.x*(max(t,0.)+r));
-  }
+  vec4 sum=upTo(upto)-upTo(from);
+  vec2 s=mix(sum.zw,sum.xy,beam.y);
+  if(s.x<=0.)discard;
+  float a=clamp(s.y/s.x,from,upto),t=b+D*tan(a);
+  vec3 w=to-ray*t;float r=max(length(w),1e-3);
+  float lobe=max(0.,-dot(vAxis,w/r))+.25*(1.-length(vAxis));
   float edge=1.-off*off/(vSpan.y*vSpan.y);
-  sum*=(upto-from)/(float(steps)*D)*beam.x*edge*edge*open;
-  outColor=vec4(vLight*max(sum,0.),1.);
+  // Light scattered a little aside still arrives, so less than half of the
+  // extinction is lost to a halo.
+  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
+}`.replaceAll('COARSE', String(COARSE))
+
+/** Light of the lamps on the ground, walls and snow around them, before the
+ * colour of the surface. Drawn on the same coarse grid as the halos. */
+const poolVertex = vertexHead + camera + sources + String.raw`
+flat out vec3 vAt,vLight,vAxis;
+flat out vec2 vSpan;     // radius, reach
+void main(){
+  Ember e=emberAt(gl_InstanceID);
+  vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
+  float reach=min(sqrt(e.power/.12),90.);
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
+  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  gl_Position=vec4(2.,2.,2.,1.);
+  if(reach<.6||v.z>reach)return;
+  if(-v.z>reach*1.25+clip.x){
+    vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
+    if(r.y*full.y<5.||any(greaterThan(abs(c)-r,vec2(1.))))return;
+    gl_Position=vec4(c+corner*r,0.,1.);
+  }else gl_Position=vec4(corner,0.,1.);
 }`
+const poolFragment = String.raw`
+precision highp float;
+precision highp int;
+uniform highp sampler2D depthMap;
+uniform sampler2D surfaceNormal;
+uniform vec2 full;
+flat in vec3 vAt,vLight,vAxis;
+flat in vec2 vSpan;
+layout(location=0) out vec4 outColor;
+` + camera + String.raw`
+void main(){
+  ivec2 q=min(ivec2(gl_FragCoord.xy)*COARSE+COARSE/2,ivec2(full)-1);
+  float far=texelFetch(depthMap,q,0).r;
+  if(far>=.999999)discard;
+  vec3 P=worldAt((vec2(q)+.5)/full,metres(far)),L=vAt-P;
+  float d2=dot(L,L),d=sqrt(d2);
+  if(d>=vSpan.y)discard;
+  L/=max(d,1e-3);
+  float window=1.-pow(d/vSpan.y,4.);
+  float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
+  float facing=max(0.,(dot(normalOf(texelFetch(surfaceNormal,q,0)),L)+.1)/1.1);
+  outColor=vec4(vLight*(lobe*facing*window*window/(d2+vSpan.x*vSpan.x+.3)),1.);
+}`.replaceAll('COARSE', String(COARSE))
 
 /** The lamps themselves. One that is smaller than a pixel is drawn as large as
  * a pixel, with the light it has. */
@@ -180,7 +268,9 @@ void main(){
   if(v.z>-clip.x*1.5)return;
   float share=length(e.axis),lobe=max(0.,-dot(e.axis,to/d))+.25*(1.-share);
   // Tangent of the angle that one drawn pixel covers.
-  float pixel=2.*lens.y/full.y,wide=max(e.radius/-v.z,.9*pixel);
+  float pixel=2.*lens.y/full.y;
+  // The burner of a marker lamp is smaller than its housing.
+  float wide=max((e.radius<.13?.35:1.)*e.radius/-v.z,.9*pixel);
   vec2 c=v.xy/-v.z/lens.xy-lens.zw;
   if(any(greaterThan(abs(c),vec2(1.05))))return;
   // Windows and panels wide enough to be seen as such are drawn by their own
@@ -219,17 +309,17 @@ uniform vec2 full;
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy),size=textureSize(halo,0);
   float z=metres(texelFetch(depthMap,q,0).r);
-  vec2 at=(vec2(q)+.5)*.5-.5,f=fract(at);
+  vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
   ivec2 i=ivec2(floor(at));
   vec3 sum=vec3(0.);float w=0.;
   for(int j=0;j<4;j++){
     ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
-    float y=metres(texelFetch(depthMap,min(t*2,ivec2(full)-1),0).r);
+    float y=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
     float k=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)/(.02+abs(1./y-1./z)*min(y,z)*4.)+1e-5;
     sum+=texelFetch(halo,t,0).rgb*k;w+=k;
   }
   outColor=vec4(pack(unpack(texelFetch(lit,q,0).rgb)+sum/w+texelFetch(core,q,0).rgb),1.);
-}`
+}`.replaceAll('COARSE', String(COARSE))
 
 const HALOS = 3072,
   CORES = 8192,
@@ -245,9 +335,10 @@ export class Haze {
   on = true
   halos = true
   cores = true
+  pools = true
   /** Development: replaces parts of the simulated air. */
   trial?: Partial<Air>
-  private readonly effects: { halo: Effect; core: Effect }
+  private readonly effects: { halo: Effect; core: Effect; pool: Effect }
   private readonly vao: WebGLVertexArrayObject
   /** Far groups count as one halo, but as separate lamps for as long as the
    * picture can tell them apart. */
@@ -259,7 +350,8 @@ export class Haze {
   private hidden: AbstractMesh[] = []
   private readonly site = Matrix.Identity()
   private tick = 0
-  private threshold = 0.004
+  private threshold = 0.008
+  private readonly sums: RawTexture
   private readonly scene: Scene
   private readonly engine: Engine
   private readonly web: Web
@@ -270,12 +362,14 @@ export class Haze {
     const make = (vertexSource: string, fragmentSource: string, uniformsNames: string[]) =>
       engine.createEffect(
         { vertexSource, fragmentSource },
-        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
+        { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums', 'surfaceNormal'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
-    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'frame']), core: make(coreVertex, coreFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, shared), core: make(coreVertex, coreFragment, shared), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
+    this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
+    this.sums.name = 'Light • scattering'
     const table = (name: string, limit: number): Table => {
       const data = new Float32Array(limit * EMBER)
       const texture = new RawTexture(data, WIDE * 3, limit / WIDE, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
@@ -366,7 +460,7 @@ export class Haze {
     const at = Vector3.TransformCoordinates(eye, Matrix.Invert(this.site))
     // A few metres change nothing for a far group, but near ones split. In
     // fast flight the two lists take turns.
-    for (const [kind, fine, turn] of [['halo', 0.012, 0], ['core', 0.0015, 4]] as const) {
+    for (const [kind, fine, turn] of [['halo', 0.03, 0], ['core', 0.0015, 4]] as const) {
       const t = this.still[kind]
       if (t.from.x !== Infinity && (this.tick % 8 !== turn || Vector3.DistanceSquared(at, t.from) < 4)) continue
       t.from.copyFrom(at)
@@ -381,12 +475,13 @@ export class Haze {
   }
   active = false
 
-  /** Halos or lamps into the bound target, which is cleared first. */
-  draw(kind: 'halo' | 'core', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, frame: number, see: (e: Effect) => void) {
+  /** Halos, lamps or their light on surfaces into the bound target, which is
+   * cleared first. */
+  draw(kind: 'halo' | 'core' | 'pool', air: Air, depth: InternalTexture, full: readonly [number, number], time: number, see: (e: Effect) => void) {
     const { engine } = this,
       gl = engine._gl as WebGL2RenderingContext
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0])
-    if (!(kind === 'halo' ? this.halos : this.cores)) return
+    if (!{ halo: this.halos, core: this.cores, pool: this.pools }[kind]) return
     const effect = this.effects[kind]
     const now = { ...air, ...this.trial }
     engine.enableEffect(effect)
@@ -397,12 +492,13 @@ export class Haze {
     effect._bindTexture('depthMap', depth)
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
-    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, 1 / sceneUnit(now), this.threshold)
+    const { lamp, ground } = adaptation(now)
+    effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, kind === 'pool' ? lamp * ground : lamp, this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))
-    if (kind === 'halo') effect.setFloat('frame', frame)
+    if (kind === 'halo') effect._bindTexture('phaseSums', this.sums.getInternalTexture())
     engine.applyStates()
     engine.bindVertexArrayObject(this.vao, null as never)
-    for (const { texture, count } of [this.still[kind], this.live]) {
+    for (const { texture, count } of [this.still[kind === 'core' ? 'core' : 'halo'], this.live]) {
       if (!count) continue
       effect._bindTexture('embers', texture.getInternalTexture())
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
@@ -414,8 +510,10 @@ export class Haze {
     this.show()
     for (const t of Object.values(this.still)) t.texture.dispose()
     this.live.texture.dispose()
+    this.sums.dispose()
     this.effects.halo.dispose()
     this.effects.core.dispose()
+    this.effects.pool.dispose()
     ;(this.engine._gl as WebGL2RenderingContext).deleteVertexArray(this.vao)
   }
 }

@@ -1,5 +1,6 @@
-# Pictures of lamps and windows in fog, rain and snow from fixed cameras, each
-# without and with their light in the air. They say nothing about speed.
+# Pictures of lamps and windows in fog, rain and snow from fixed cameras, from
+# this version and from the last one without their light in the air. They say
+# nothing about speed.
 name: Lamp pictures
 on:
   push:
@@ -12,20 +13,27 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  BEFORE: 3a97c29cce8e21a17d307b64163d946a07f412fd
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   engine:
+    name: engine ${{ matrix.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      matrix:
+        version: [before, after]
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.version == 'before' && env.BEFORE || github.sha }}
           persist-credentials: false
       - id: built
         uses: actions/cache@v6
@@ -42,12 +50,12 @@ jobs:
           tools/wasm.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: web-engine
+          name: web-engine-${{ matrix.version }}
           path: apps/web/src/pkg
           retention-days: 3
 
   views:
-    name: ${{ matrix.group }}
+    name: ${{ matrix.group }} ${{ matrix.version }}
     needs: engine
     runs-on: macos-15
     timeout-minutes: 25
@@ -55,11 +63,13 @@ jobs:
       fail-fast: false
       matrix:
         group: [range, frost]
+        version: [before, after]
     env:
       GRAVITY_BROWSER: chromium
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.version == 'before' && env.BEFORE || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -68,17 +78,21 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - uses: actions/download-artifact@v8
         with:
-          name: web-engine
+          name: web-engine-${{ matrix.version }}
           path: apps/web/src/pkg
       - run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
+      - if: matrix.version == 'before'
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- apps/web/scripts
       - run: node apps/web/scripts/views.mjs apps/web/scripts/views/lamps.json ${{ matrix.group }}
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lamps-${{ matrix.group }}
+          name: lamps-${{ matrix.group }}-${{ matrix.version }}
           path: apps/web/artifacts/views
           if-no-files-found: ignore
           retention-days: 7

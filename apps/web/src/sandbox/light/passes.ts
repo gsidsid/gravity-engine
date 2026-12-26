@@ -4,6 +4,7 @@ import { shelter } from './rain'
 import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
+import { COARSE } from './haze'
 import { lampsGLSL } from './lamps'
 import { bodyLimit } from './motion'
 
@@ -41,7 +42,7 @@ layout(location=2) out vec4 guide;` +
   reproject +
   String.raw`
 uniform sampler2D bouncePast,guidePast;
-uniform float sparing;
+uniform float sparing,kindled;
 uniform vec3 sunward,sunLight,ambientGain;
 uniform samplerCube sky;
 uniform float skyMips,sunSpread;
@@ -76,7 +77,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
     float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
   }
-  return outgoing+m.glow;
+  return outgoing+m.glow*kindled;
 }
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
@@ -306,6 +307,11 @@ export const shadeShader =
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
+uniform samplerCube sky;
+uniform sampler2D pools;
+uniform float pooled;           // whether lamps light the surfaces around them
+uniform float kindled;          // brightness of windows and lamp light
+uniform float skyMips,shown;    // brightness of things painted for daylight
 uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
 uniform float fogDensity,view;
 // Light lost and gained between the lens and a surface. Haze thins with
@@ -315,17 +321,32 @@ uniform float fogDensity,view;
 // object is gone at the distance of sight, which takes 3.9 (Koschmieder). Clear
 // air keeps the thinner haze that the views were drawn with.
 float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
-vec3 throughAir(vec3 light,vec3 P,vec3 eye){
-  vec3 ray=P-eye;
-  float km=length(ray)*.001;
+// Clear haze has the colour it was painted with. Thick fog is lit from all
+// sides and takes the mean of the sky, so it follows the hour and the clouds.
+vec3 fogLight(vec3 ray){
+  vec3 painted=unpack(adopt(fogTint))*.82*shown;
+  if(skyMips<=0.||airMass.z>20.)return painted;
+  vec3 d=normalize(vec3(ray.x,.45*length(ray.xz)+1e-3,ray.z));
+  vec3 open=min(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.).rgb)),vec3(4.));
+  return mix(open,painted,smoothstep(4.,20.,airMass.z));
+}
+// Kilometres of ground air on the way.
+float airPath(vec3 P,vec3 eye){
+  float km=length(P-eye)*.001;
   float top=max(0.,(eye.y-airMass.w)*.00074),foot=max(0.,(P.y-airMass.w)*.00074);
   float dh=foot-top;
   float thin=abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh;
-  float depth=km*(.022+(.05+murk()+.09*airMass.y)*thin)*airMass.x;
-  vec3 left=exp(-depth*vec3(.72,.96,1.38));
+  return km*thin;
+}
+vec3 throughAir(vec3 light,vec3 P,vec3 eye){
+  vec3 ray=P-eye;
+  float km=length(ray)*.001;
+  float depth=(km*.022+(.05+murk()+.09*airMass.y)*airPath(P,eye))*airMass.x;
+  // Drops and flakes are far larger than a wavelength and take all colours alike.
+  vec3 left=exp(-depth*mix(vec3(1.),vec3(.72,.96,1.38),smoothstep(4.,20.,airMass.z)));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
-  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
+  vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));
   return light*left+glow*(1.-left);
 }
 uniform mat4 toSite;
@@ -375,9 +396,13 @@ void main(){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
     float thick=murk()-.25;
-    if(kind==0&&far>=.999999&&airMass.x>0.&&thick>0.){
-      float lost=1.35*thick*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y);
-      light=pack(mix(unpack(adopt(fogTint))*.82+sunLight*.012,unpack(light),exp(-lost)));
+    bool open=kind==0&&far>=.999999;
+    // The sky knows the hour. Everything else here is painted for daylight and
+    // has the haze of a clear day.
+    if(!open)light=pack(unpack(light)*shown);
+    if(airMass.x>0.&&thick>0.){
+      float lost=thick*(open?1.35*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y):airPath(P,eye));
+      light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
     outColor=vec4(light,1.);return;
   }
@@ -417,7 +442,7 @@ void main(){
   float edge=mix(1.,.2,smoothstep(.35,.85,rough)*(1.-metal));
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
   // Hardly anything shines through what lies on a lamp or a window.
-  vec3 light=unpack(drawn.rgb)*(kind==4?.04:1.);
+  vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
   // The leaves of one spray share a normal here but point every way in truth:
   // a crown glitters a little and never flashes as one mirror.
   if(kind==3)D=.3183;
@@ -425,6 +450,20 @@ void main(){
   if(kind==3){
     float through=max(0.,-dot(N,sunward));
     light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
+  }
+  if(pooled>.5){
+    // Buildings have the light of their own lamps baked in, natural ground and
+    // snow do not. The brighter of the two is the whole of it.
+    ivec2 size=textureSize(pools,0);
+    vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
+    vec3 sum=vec3(0.);float w=1e-5;
+    for(int j=0;j<4;j++){
+      ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
+      float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
+      float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
+      sum+=texelFetch(pools,t,0).rgb*k;w+=k;
+    }
+    light=max(light,sum/w*body*.3183*mix(1.,ao,.5));
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
   light+=body*b.rgb*ao;
@@ -443,7 +482,7 @@ void main(){
   }
   if(sweep.z>0.){light=throughSweep(light,P,eye);seen=pack(light);}
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
-}`
+}`.replaceAll('COARSE', String(COARSE))
 
 /** Temporal supersampling from the render size to the canvas size. */
 export const resolveShader =

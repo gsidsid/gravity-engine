@@ -20,6 +20,7 @@ import {lay,paved} from '../particles/ground'
 import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
+import {adaptation} from '../light/haze'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
@@ -121,8 +122,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lumen=modern&&engine.version>1?new Pipeline(scene,bay):undefined
  lumen?.setQuality(params.get('quality')??'balanced')
  if(lumen)lumen.view=Number(params.get('buffer')??0)
- // Glow around lamps costs too much time per frame to be on for everyone yet.
- if(lumen)lumen.haze.on=params.get('glow')==='on'
+ // `glow=off` in the address leaves out the light of lamps in the air.
+ if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
@@ -360,6 +361,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel)
   sounding=planetScene?.sounding
+  // Rain or snow of a picture test falls from a sky that fits it.
+  const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+  if(staged&&planetScene?.weather){
+    const falls=Math.min(1,Math.max((staged.rain??0)/22,(staged.snowfall??0)/7)),seen=planetScene.weather
+    seen.precipitation=Math.max(seen.precipitation,falls);seen.cloud=Math.max(seen.cloud,Math.min(1,3*falls))
+  }
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
@@ -401,7 +408,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':''),
+  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):undefined)
   captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
@@ -433,6 +440,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
     frame.air={sight_m:frame.haze[2]*1000,cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
       sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
+    // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
+    const hour=frame.haze[0]?adaptation(frame.air):undefined
+    frame.shown=hour?.shown??1
+    frame.kindled=hour?.kindled??1
+    if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])
     const h=flight?sample.hardware:undefined
     const run=air?.environment?.relative_air_m_s??surfaceVelocity(craft.state),speed=mag(run)
     const damp=Math.min(1,.25*(air?.environment?.cloud??0)+2*(air?.environment?.precipitation??0))

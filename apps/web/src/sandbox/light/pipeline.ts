@@ -40,7 +40,7 @@ import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
 import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
-import { Haze, mistShader, type Air } from './haze'
+import { COARSE, Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
 
 export type Quality = {
@@ -83,6 +83,10 @@ export type LightFrame = {
   haze: [number, number, number, number]
   /** The same air as the lamps see it. */
   air: Air
+  /** Brightness of things painted for daylight, 1 on a clear morning. */
+  shown: number
+  /** Brightness of lit windows, panels and lamp light on surfaces, 1 by day. */
+  kindled: number
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
@@ -187,6 +191,8 @@ export class Pipeline {
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
+      shown: 1,
+      kindled: 1,
       flow: stillAir(),
       skin: [290, 290, 290, 290],
       char: 0,
@@ -230,7 +236,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'plan', 'sunMapped', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -248,8 +254,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
       ),
       resolve: stage(
         'supersampling',
@@ -458,8 +464,9 @@ export class Pipeline {
       air: undefined as RenderTargetWrapper | undefined,
       lit: single('lit', size),
       hazy: single('hazy', size),
-      halo: single('halos', half),
+      halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       core: single('lamps', size),
+      pool: single('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
@@ -824,6 +831,7 @@ export class Pipeline {
     effect.setColor3('sunLight', frame.sun)
     effect.setFloat('sunSpread', 0.0068)
     effect.setFloat('sparing', flag(this.sparing && !this.reset))
+    effect.setFloat('kindled', frame.kindled)
     effect.setFloat('grounded', flag(this.grounded))
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
@@ -862,6 +870,20 @@ export class Pipeline {
       from = to
     }
 
+    // Light of every lamp on what stands around it, before the surfaces are shaded.
+    const pooled = this.haze.active && this.haze.pools && !this.view
+    if (pooled) {
+      const times = this.extra.stage === 'pool' ? 1 + this.extra.times : 1
+      for (let i = 0; i < times; i++) {
+        engine.bindFramebuffer(t.pool)
+        this.quad.setViewport()
+        this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
+          this.see(e)
+          e._bindTexture('surfaceNormal', this.skin(1))
+        })
+      }
+    }
+
     effect = this.bind('shade', t.lit)
     this.surfaces(effect)
     this.see(effect)
@@ -870,6 +892,12 @@ export class Pipeline {
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setColor3('fogTint', this.scene.fogColor)
+    effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
+    effect.setFloat('shown', frame.shown)
+    effect.setFloat('pooled', flag(pooled))
+    effect._bindTexture('pools', pooled ? t.pool.texture! : engine.emptyTexture)
+    effect.setFloat('kindled', frame.kindled)
+    effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)
     const { airborne: loft } = frame,
@@ -1044,7 +1072,7 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
         this.quad.setViewport()
-        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, this.count, (e) => this.see(e))
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e))
       }
     }
     const to = lit === t.hazy ? t.lit : t.hazy

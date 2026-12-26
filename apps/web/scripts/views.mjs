@@ -32,7 +32,12 @@ try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(180000)
     page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))
-    page.on('console', (m) => m.type() === 'error' && console.error('console: ' + m.text().slice(0, 800)))
+    page.on('console', (m) => {
+      // A draw that WebGL refuses is only a warning, and leaves a hole in the picture.
+      const refused = /GL_INVALID|INVALID_OPERATION/.test(m.text())
+      if (refused) failed++
+      if (refused || m.type() === 'error') console.error('console: ' + m.text().slice(0, 800))
+    })
     await page.goto(`${url}/sandbox.html?${group.query}`)
     await page.waitForSelector('#space[data-state=ready]')
     console.log(

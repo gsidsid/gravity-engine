@@ -221,9 +221,12 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
  const wrapper=light&&new EffectWrapper({engine,name:'Valley atmosphere',
    fragmentShader:Effect.ShadersStore.gravityValleyFragmentShader
      .replace('float sat(',response+'float sat(')
-     .replace('source.rgb*opacity+result','source.rgb*opacity+adopt(result/max(.001,1.-opacity))*(1.-opacity)')
+     .replace('source.rgb*opacity+result','source.rgb*opacity+pack(unpack(adopt(result/max(.001,1.-opacity)))*shown)*(1.-opacity)')
+     .replace('uniform float phase,altitudeMix;','uniform float phase,altitudeMix,shown;')
+     // Under a closed cloud deck the light on the mist is grey, not blue.
+     .replace('tint*vec3(.39,.5,.68)','tint*vec3(.47,.5,.53)')
      .replace('float obstacle=contact(','float obstacle=0.*contact('),
-   uniformNames:uniforms,samplerNames:['sceneDepth','bottom','bank','textureSampler']})
+   uniformNames:[...uniforms,'shown'],samplerNames:['sceneDepth','bottom','bank','textureSampler']})
  let attached=false
  pass?.onSizeChangedObservable.add(()=>{
    const input=pass.inputTexture
@@ -244,6 +247,7 @@ export function valleyAir(scene:Scene,camera:Camera,region:Region,theme:Theme,su
    effect.setFloat2('clipRange',camera.minZ,camera.maxZ)
    // Heavy snow or dust hides the valley before its own mist can show.
    effect.setFloat('altitudeMix',light?amount*smooth(.12,1.2,light.frame.haze[2]):amount)
+   if(light)effect.setFloat('shown',light.frame.shown)
    effect.setVector3('positionLocal',origin)
    const wind=state.wind_m_s
    const seconds=state.seconds
