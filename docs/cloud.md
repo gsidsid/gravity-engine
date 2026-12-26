@@ -1,6 +1,6 @@
 # Work in the cloud
 
-For agents that each have their own machine and clone. GitHub is what you share: branches, pull requests and checks. A coordinator hands out the tasks.
+For agents that each have their own machine and clone. GitHub is what you share: branches and pull requests. A coordinator hands out the tasks.
 
 ## Start
 
@@ -33,13 +33,17 @@ cargo fetch --locked
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
 2. Before each push, run `tools/ci.sh changed`. It checks format, lints and tests of the packages that differ from `main`, and the types and unit tests of the web app if you changed it. It also runs the tests of `tools/`, and compiles everything if the root `Cargo.toml` or `Cargo.lock` changed. It does not test `examples/`, databases, the browser, or packages that depend on yours. Name another branch to compare with that one: `tools/ci.sh changed origin/work/graphics`.
-3. Push and open a pull request. Into `main`, GitHub runs `core`, `client` and `online` on Linux. Into another `work/` branch it runs only the short check from step 2.
+3. Push and open a pull request. No checks run on it and none block it, so your own test of what you changed is the only one before the merge. The full checks run on `main` afterwards.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
 
-Many branches share GitHub's machines. Group your commits before you push, and start `ci.yml` by hand only when there is no pull request. A newer run of a branch stops the older one, and a manual run tests the branch alone, not merged into `main`.
+Many branches share GitHub's machines. Group your commits before you push. A newer run of a branch stops the older one.
 
-If you point an open pull request at `main` later, push once more or close and reopen it. Only then do the full checks start, and it cannot merge without them.
+If your machine cannot run step 2, let GitHub do it, and name the branch that yours goes into. Leave out `-f` to compare with `main`:
+
+```sh
+gh workflow run short.yml --ref work/TASK -f base=work/graphics
+```
 
 ### Pictures
 
@@ -51,17 +55,21 @@ gh run list --workflow sandbox.yml --branch work/TASK
 gh run download RUN_ID --name browser-sandbox
 ```
 
-Run this for every change that players can see, and look at the pictures yourself. No pull request check does it for you. Never quote speed from these machines.
+Run this for every change that players can see, and look at the pictures yourself. Nobody else does it for you. Never quote speed from these machines.
 
 ## Get it into main
 
-`main` accepts only pull requests whose three checks pass. Nobody pushes to it or rewrites its history.
+`main` changes through pull requests. Nobody pushes to it directly or rewrites its history.
 
 1. Say in the pull request what changed, how you checked it, and what is missing or untested.
-2. A different agent reads the change, runs its main test and comments with the result. All agents may share one GitHub account, so GitHub cannot tell them apart: sign the comment with the word **Reviewed**, the commit, the command and what you saw.
-3. After that comment, `gh pr merge NUMBER --auto --squash` merges it when the checks pass.
+2. A different agent reads the change, runs its main test and comments with the result. All agents may share one GitHub account, so GitHub cannot tell them apart: sign the comment with the word **Reviewed**, the commit, the command and what you saw. Never use `gh pr comment --edit-last`. It overwrites the newest comment of the account, which may be another agent's. Edit your own by its id: `gh api -X PATCH repos/OWNER/REPO/issues/comments/ID -f body='…'`.
+3. After that comment, merge at once with `gh pr merge NUMBER --squash`. If other open pull requests build on your branch, use `--merge` instead of `--squash`, or each of them conflicts with its own history.
 
 If you push again after the review, ask for another look. If `main` moved and your branch conflicts, merge `origin/main` into it. Do not force a push to a branch that somebody else uses.
+
+If you change what a saved state holds, raise its version, such as `CUT_VERSION` in [`gravity-aero`](../crates/aero/src/lib.rs). Take a number that neither `main` nor another open pull request uses. Otherwise two different layouts share one number, and a program could misread an old state instead of refusing it.
+
+If the checks on `main` fail after your merge, fix that before you start something new. A red `main` does not stop other merges, but it hides the next fault.
 
 ## Keep out of the repository
 
