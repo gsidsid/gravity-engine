@@ -86,10 +86,15 @@ impl Cover {
         let growing = Self::growing(k);
         let desert = soil * (1. - fade((rain - 0.08) / 0.25)) * fade((k - 264.) / 28.);
         let usable = (soil - desert).max(0.);
-        let riparian = usable * bank * fade((rain - 0.26) / 0.44) * growing;
+        // Wet ground is a strip along the bed, not the whole valley.
+        let strip = fade((bank - 0.55) / 0.4);
+        let riparian = usable * strip * fade((rain - 0.26) / 0.44) * growing;
         let lowland = usable - riparian;
         let fertile = lowland * fade((rain - 0.29) / 0.28) * growing;
-        let forest = fertile * fade((k - 267.) / 16.) * fade((stand + 0.72 * rain - 0.53) / 0.41);
+        // Trees need clearly more water than grass, and more of it where it is
+        // warm. In between grass holds the land and woods keep to the best soil.
+        let need = 1.42 + ((k - 288.) / 60.).clamp(-0.3, 0.3);
+        let forest = fertile * fade((k - 267.) / 16.) * fade((stand + 1.6 * rain - need) / 0.36);
         let meadow = fertile - forest;
         let dry = lowland - fertile;
         let scrub = dry

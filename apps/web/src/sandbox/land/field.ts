@@ -297,7 +297,7 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
 
 /** Share of the land under trees that the eight covers of a place allow. */
 export const wooded = (cover: (channel: number) => number) =>
-  clamp(cover(1) + 0.3 * cover(2))
+  clamp(cover(1) + 0.12 * cover(2))
 
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes } = data
