@@ -43,6 +43,12 @@ export const outline = (g: Genome): [number, number, number, number] =>
   g.leaflets > 2 ? [0.89 * leafletOf(g), g.leaflets / 2, 0.93, 0.5] : [g.slim, g.lobes, g.cut, g.widest]
 /** Where a simple leaf is widest, and how it narrows to its tip. */
 export const edgeOf = (g: Genome): [number, number] => [g.widest, 0.5 * g.tip + 0.12 * g.tip * g.tip]
+/** How far leaves wither in a dry season, 0 to 1. Flesh holds its own water,
+ * plants of dry country lose little, and wood brings some leaves through. */
+export const wilts = (g: Genome) =>
+  g.thick > 0.25 || g.swell > 0.3
+    ? 0
+    : smooth((g.wet - 0.08) / 0.32) * (1 - 0.6 * smooth((g.wood - 0.35) / 0.35))
 export function blade(g: Genome, key: Key, age: number, sun: number): Blade {
   const v = (n: number, w: number) => 1 + w * bell(key, n)
   return {

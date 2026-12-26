@@ -500,12 +500,12 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
     if(genes){
       // As in organTint, for leaves of middle age.
-      hue=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+      hue=kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33)),kind,seed);
       wood=kindBark[kindAt(kind)]*.78;
     }`],
       // Shrubs get a card, and smaller plants are not seen from this far.
       ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', 'if(genes&&!tree_){float to=kindSeen(kind,origin.w);height*=origin.w<.6?0.:smoothstep(.75*to,to,range);}float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;'],
-      ['hue=leafTint(kind,seed);', 'hue=genes?kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)):leafTint(kind,seed);'],
+      ['hue=leafTint(kind,seed);', 'hue=genes?kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7)),kind,seed):leafTint(kind,seed);'],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
       ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y>.5?(crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)}):32.)?origin.w:0.;`],

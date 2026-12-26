@@ -13,6 +13,7 @@ import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, handover, share, tile } from './farview'
 import { natives, wooded } from './natives'
 import type { Ask } from './order.worker'
+import type { Dryness } from './grove'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -27,7 +28,7 @@ const limbRoom = 1536,
 export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
-export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number) {
+export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0) {
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -61,6 +62,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     places = new Float32Array(total * 4)
   stands.forEach((s, i) => all_.set(s.trees, first[i] * 8))
   for (let i = 0; i < total; i++) for (let c = 0; c < 4; c++) places[i * 4 + c] = all_[i * 8 + c]
+  for (let k = 0; k < total * 8; k += 8) all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
   const plot = new Uint16Array(rows * across * 2)
