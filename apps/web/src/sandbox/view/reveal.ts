@@ -37,9 +37,10 @@ export function drawable(scene:Scene){
  * screen stays, and building may take as long as it needs. When all of a part
  * can be drawn it is shown, and the picture before it fades away on top. */
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
- const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
+ const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts],all=parts.length
+ const tell=(what:string)=>{const g=globalThis as any;(g.__parts??=[]).push([Math.round(performance.now()),all-coming.length,frameNo,what])}
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,
-   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now(),warmed=0,stood=false
+   work:Slices<void>|undefined,trying:Slices<void>|undefined,frameNo=0,js=0,slow=0,rested=performance.now(),warmed=0,stood=false
  function unveil(show:()=>void,fades:boolean){
    // A drawing buffer can only be read in the task that drew it.
    if(fades&&canvas!.parentElement&&canvas!.width){
@@ -66,10 +67,11 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      // Shaders and textures get their time once the ground is there.
      if(stands&&!stood){stood=true;rested=performance.now()}
      const part=coming[0]
+     frameNo++
      if(!part){scene.onAfterRenderObservable.remove(after);return}
      if(!work){
        if(part.when&&!part.when())return
-       work=part.work()
+       work=part.work();js=0;slow=0;tell('begin')
      }
      // Asking what is ready also starts the shaders of the newest pieces. Those
      // of the ground come first.
@@ -80,7 +82,9 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      if(!built){
        const drawing=performance.now()-rested
        built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
+       {const spent=performance.now()-now;js+=spent;slow=Math.max(slow,spent)}
        rested=performance.now()
+       if(built)tell('built js '+Math.round(js)+' longest '+Math.round(slow))
        if(!built||part.show)return
      }
      if(part.show){
@@ -88,10 +92,10 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
        if(!stands||!ready&&performance.now()-rested<1000*patience)return
        // Nobody sees a long frame behind the loading screen.
        if(seen&&part.trial){
-         trying??=part.trial()
+         if(!trying)tell('ready');trying??=part.trial()
          if(!trying.next().done)return
        }
-       unveil(part.show,seen&&part.fades!==false)
+       tell('show ready='+ready);unveil(part.show,seen&&part.fades!==false)
      }
      coming.shift()
      work=trying=undefined
