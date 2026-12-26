@@ -71,9 +71,10 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
   }
   trait=vec4(1.,.6,side*.5+.5,t);
   // Long needles make a brush so wide that a few cover a crown by themselves.
-  // A long shoot without side shoots looks like a rod, so those go first.
+  // A long shoot without side shoots looks like a rod, so those go
+  // first. Where a full tree comes near the eye each needle is drawn.
   float whole_=(what==2&&kindNeedle[kind].z>8.?2.6:1.06)+.22*fract(key*.4142136);
-  if(what==2&&kindNeedle[kind].z<=8.)whole_-=.6*smoothstep(.16,.34,long_*height)*smoothstep(3.,7.,d);
+  if(what==2&&kindNeedle[kind].z<=8.)whole_-=.6*smoothstep(.16,.34,long_*height)*max(smoothstep(1.,1.05,larger),smoothstep(7.,14.,length(toEye*d-foot*height)));
   if(larger>whole_){
     // One plate for several of them, which bunch() draws one by one. It leans
     // towards the eye, so it hides more than a leaf would and can be smaller.
@@ -146,6 +147,9 @@ vec4 bunch(vec3 n){
   ivec2 id=ivec2(floor((turn*at/scale_+from)/${cell}));
   vec4 h=fate(key,uint(id.x*127+id.y*3301+70000));
   float turn_=atan(at.y,at.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z));
+  // Near the eye the sheet is drawn larger than it is, and its soft edges would
+  // break up into dots. They stay one pixel wide.
+  s.r=clamp((s.r-.4)/clamp(foot/scale_*${(side / (cells * cell)).toFixed(2)},.25,1.)+.4,0.,1.);
   // Thin leaves still hide what is behind them.
   float cover=length(at)>rim+.12?0.:min(1.,s.r*(1.+1.2*smoothstep(.04,.3,foot/scale_)));
   float tone=shoot>.5?s.g-.1+.12*(h.w-.5):s.g+.05+.16*(h.z-.5),own_=h.w;
