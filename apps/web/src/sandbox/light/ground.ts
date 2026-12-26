@@ -12,7 +12,7 @@ vec4 seenAround(){
   vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
   // Stored as the film would show it, like the sky beside it.
   light=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
-  return vec4(pow(light,vec3(1./2.2)),1.);
+  return vec4(haze(pow(light,vec3(1./2.2))),1.);
 }
 `
 
@@ -39,6 +39,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       [
         finish,
         `gTone=natural(open);
+  gTone=mix(gTone,weathered(gTone),max(rock,scree)*(1.-snow)*open_);
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
