@@ -40,7 +40,9 @@ import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {createSurface,morning,surfaceLens} from './surface'
+import {sunOver} from '../simulation/sun'
+import type {WorldKey} from '../simulation/worlds'
+import {createSurface,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
@@ -218,8 +220,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const mode=()=>ctrl.view==='entry'||ctrl.view==='hangar'?ctrl.view:
    ctrl.camera!=='track'&&ctrl.camera!=='pilot'?ctrl.camera:
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
- /** Towards the sun. A world keeps its own hour, open space the season's sun. */
- const daylight=(horizon:ReturnType<typeof local>,world:{theme:keyof typeof morning}|undefined,light:number)=>world?from(morning[world.theme]).normalize():
+ /** Towards the sun. A place has the sun of its latitude and season. In a
+  * development build `window.__sun` sets another. */
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||sunOver(world,time)).normalize():
    V.Lerp(from(horizon.project([-.17844,.63086,.7551])),new V(.55,.68,-.48),light).normalize()
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
@@ -314,7 +317,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        active.beta=clamp(camera.beta,.025,Math.PI-.025)
      }
      if(map&&!aimed){
-       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed)))
+       globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed),craft.state.time_s))
        aimed=true;enter(globe)
      }
      if(mapInput!==map){
@@ -372,10 +375,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       : undefined
   const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind)
   // Fixed viewpoints for picture tests, in metres from the ship.
-  const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens:undefined
+  const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
     const eye=from(fixed.eye),nose=from(fixed.at).subtract(eye).normalize()
     const right=V.Cross(nose,V.Up()).normalize()
+    if(fixed.aloft){
+      lens.center.subtractInPlace(eye.subtract(lens.view.eye).scale(1/RADIUS))
+      lens.height=(lens.center.length()-1)*RADIUS
+    }
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
@@ -469,7 +476,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
-      heightAt:around.heightAt,
+      heightAt:around.heightAt,heatAt:site?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
@@ -502,7 +509,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
-  const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light)
+  const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light,craft.state.time_s)
   sun.direction.copyFrom(hangar?new V(-.4,-.74,.5):sunDir.negate())
   sun.diffuse.set(1,.856,.664);sun.intensity=hangar?1.8:2.65-.84*light
   rim.diffuse.set(.46,.76,.94);rim.intensity=hangar?.54:.19+.23*light

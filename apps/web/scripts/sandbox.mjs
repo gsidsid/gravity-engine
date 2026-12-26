@@ -142,6 +142,18 @@ await runBrowser(
     page.on('response', (reply) => {
       if (reply.ok() && reply.url().endsWith('.mp3')) sound.add(reply.url())
     })
+    // The page builds its view again after the browser took its graphics away,
+    // so that alone would pass. Any logged error fails the run.
+    await page.addInitScript(() =>
+      addEventListener(
+        'webglcontextlost',
+        () => {
+          const { mission, view } = document.querySelector('main')?.dataset ?? {}
+          console.error(`Graphics context lost: flight ${mission}, view ${view}`)
+        },
+        true,
+      ),
+    )
     await page.goto(url + '/sandbox.html', { waitUntil: 'domcontentloaded' })
     await ready()
     await above('clock', 0)

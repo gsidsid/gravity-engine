@@ -50,6 +50,8 @@ export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:tru
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
+  /** Without gusts, ten metres above the ground, east and south. */
+  ground_wind_m_s?:[number,number],
   cloud:number,precipitation:number,visibility_m:number,temperature_k:number,humidity:number,
   rain_mm_h:number,snow_mm_h:number,dust_kg_m3:number,water_kg_m3:number,snow_kg_m3:number,
   turbulence_m_s:number,severity:number,inclemency:'calm'|'light'|'moderate'|'severe'|'extreme',
@@ -79,8 +81,8 @@ export const approaches={
   ice:flight('Ice field','ice'),
   ocean:flight('Water landing','ocean'),
 } as const
-/** Direction of the sun over each landing site, in east, up and south. The view
- * draws this light and it dries wet surfaces. */
+/** Direction of the sun over each landing site of the older worlds, in east, up
+ * and south. Ask `sunOver` in sun.ts, which knows the globe too. */
 export const morning:Record<Theme,[number,number,number]>={
  alpine:[-.29,.34,-.91],meadow:[.56,.51,.665],badlands:[-.72,.225,-.63],
  ice:[.31,.27,-.89],dune:[.68,.26,.63],marsh:[.905,.24,-.34],ocean:[.307,.247,-.91],

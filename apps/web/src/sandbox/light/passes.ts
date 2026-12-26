@@ -5,6 +5,7 @@ import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { COARSE } from './haze'
+import { creepGLSL } from './creep'
 import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
@@ -303,7 +304,7 @@ void main(){
 }`
 
 /** Shade the frame. Older materials pass through with their drawn colour. */
-export const shadeShader =
+export const shadeShader = (
   head +
   `layout(location=0) out vec4 outColor;` +
   buffers +
@@ -449,37 +450,10 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
   }
   return light;
 }
-uniform vec4 sweep;      // how far the wind has blown, x and z, strength, wind speed
 uniform vec3 cleared;    // where exhaust strikes the site, and how far it reaches
-uniform vec4 sweepWay;   // its direction, x and z
-uniform vec3 sweepTint;
-// Sand and snow that the wind drives over the ground: a thin sheet in streamers,
-// dense at a glancing view and hardly there when one looks down on it.
-vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
-  if(sweep.z<=.002)return light;
-  const float H=.42;
-  vec3 s=(toSite*vec4(P,1.)).xyz,e=(toSite*vec4(eye,1.)).xyz;
-  if(min(s.y,e.y)>6.*H||s.y<-3.)return light;
-  float d=distance(s,e),rise=e.y-s.y,low=exp(-max(0.,s.y)/H),high=exp(-max(0.,e.y)/H);
-  float path=abs(rise)<.05?d*low:d*H/rise*(low-high);
-  vec2 w=sweepWay.xy,q=s.xz-sweep.xy*.8;
-  float a=dot(q,w),c=dot(q,vec2(-w.y,w.x));
-  c+=1.7*(smoothed(vec2(a*.05,c*.07))-.5);
-  float px=d*.0012/max(.03,abs(rise)/max(d,.01));
-  float gust=smoothed(vec2(a*.017,c*.031)+3.)*.6+smoothed(vec2(a*.05,c*.11)+8.)*.4;
-  float fine=smoothed(vec2(a*.32,c*2.6)),wide=smoothed(vec2(a*.09,c*.62)+5.);
-  float thread=mix(.5,fine,1.-smoothstep(.1,.5,px))*.28+wide*.42+smoothed(vec2(a*.03,c*.21)+13.)*.3;
-  // Each streamer fades out to both sides, and the sheet never quite ends.
-  float dense=smoothstep(.22,.86,thread);dense=dense*dense*(.35+1.3*smoothstep(.25,.75,gust))+.06;
-  // Exhaust drives off whatever creeps along the ground.
-  float gone=1.-smoothstep(.55*cleared.z,1.5*cleared.z,distance(s.xz,cleared.xy));
-  float lost=1.-exp(-path*sweep.z*.5*dense*(1.-gone));
-  float toward=max(0.,dot(normalize(P-eye),sunward));
-  vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
-  // With fine dust in the air as well, both take the same light.
-  if(dust.x>0.)glow=mix(glow,dustGlow(normalize(P-eye)),.9*smoothstep(.1,2.5,dust.x));
-  return mix(light,glow,lost);
-}
+` +
+  creepGLSL +
+  String.raw`
 vec3 lobe(vec3 f0,float rough,float nv){
   // Split-sum approximation (Karis).
   vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
@@ -621,10 +595,49 @@ void main(){
     vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
-  if(sweep.z>0.){light=throughSweep(light,P,eye);seen=pack(light);}
+  vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7));
+  if(low.a<1.){
+    // Exhaust drives off whatever creeps along the ground.
+    low=mix(vec4(0.,0.,0.,1.),low,cleared.z>0.?smoothstep(.55*cleared.z,1.5*cleared.z,distance((toSite*vec4(P,1.)).xz,cleared.xy)):1.);
+    light=light*low.a+low.rgb;seen=pack(light);
+  }
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
-  outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
-}`.replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
+  outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
+}`
+).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
+
+/** Clouds in front of the ground, as seen from a peak or a ship above them.
+ * The sky has them already. Everything it shows here lies over solid things. */
+export const cloudsOverShader =
+  head +
+  response +
+  camera +
+  String.raw`
+layout(location=0) out vec4 outColor;
+uniform highp sampler2D depthMap;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+void main(){
+  float z=texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).r;
+  if(z>=1.)discard;
+  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
+  vec4 there=cloudView*vec4(ray,0.);
+  if(there.w<=0.)discard;
+  // Four soft looks, as the sky takes them.
+  vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
+  vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
+    +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
+  float body=1.-bank.a;
+  if(body<.004)discard;
+  float away=.25*(textureLod(cloudAway,spot+rim,0.).r+textureLod(cloudAway,spot-rim,0.).r
+    +textureLod(cloudAway,spot+side,0.).r+textureLod(cloudAway,spot-side,0.).r)/body;
+  // A slope that rises into a cloud sinks into it softly.
+  float before=smoothstep(.8,1.1,length(ray)*.001/max(.001,away));
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  before*=smoothstep(.08,.6,length(ray)*.001);
+  if(before<=0.)discard;
+  outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),body*before);
+}`
 
 /** Temporal supersampling from the render size to the canvas size. */
 export const resolveShader =
@@ -659,10 +672,11 @@ void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
-  float w=0.,nearest=1.,close=0.;ivec2 front=clamp(centre,ivec2(0),top);
+  float w=0.,nearest=1.,close=0.,blown=0.;ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
-    vec3 c=toY(calm(texelFetch(lit,t,0).rgb));
+    vec4 there=texelFetch(lit,t,0);
+    vec3 c=toY(calm(there.rgb));blown=max(blown,1.-there.a);
     vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
@@ -690,6 +704,8 @@ void main(){
   // Leaves and blades sway without telling how far, so in wind they keep only
   // what the present picture still agrees with.
   float swaying=code/8==${restless}?1.:(code&7)==3?smoothstep(1.,14.,gale):0.;
+  // So does ground under blowing snow or sand.
+  swaying=max(swaying,smoothstep(.02,.3,blown));
   if(moving>.5||nearest>=.9999995||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
     vec3 lo=mean-square*reach,hi=mean+square*reach;

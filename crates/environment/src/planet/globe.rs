@@ -11,12 +11,12 @@
 use super::landform::{Grad, noise};
 use super::{
     Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Shape, Shores,
-    Systems, VERSION, Volcanoes, fade,
+    Systems, VERSION, Volcanoes, fade, season::Season,
 };
 use crate::column::Column;
 use serde::{Deserialize, Serialize};
 
-type V = [f64; 3];
+pub(super) type V = [f64; 3];
 
 /// Shares of the land, 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -28,6 +28,9 @@ pub struct Globe {
     pub sand: f64,
     /// How much land has young volcanoes.
     pub fire: f64,
+    /// Its lean and its year.
+    #[serde(default)]
+    pub season: Season,
 }
 
 impl Default for Globe {
@@ -36,6 +39,7 @@ impl Default for Globe {
             ranges: 0.28,
             sand: 0.38,
             fire: 0.3,
+            season: Season::default(),
         }
     }
 }
@@ -75,6 +79,18 @@ pub struct Soil {
     pub sand: f64,
     /// Mean temperature of the year, in kelvin.
     pub yearly_k: f64,
+    /// Lava and cinders that no soil covers yet.
+    #[serde(default)]
+    pub lava: f64,
+    /// Lava as smooth skin with ropes, or broken into blocks.
+    #[serde(default)]
+    pub rough: f64,
+    /// Loose cinders and ash.
+    #[serde(default)]
+    pub ash: f64,
+    /// Warm ground with steam and sulfur.
+    #[serde(default)]
+    pub heat: f64,
 }
 
 impl Soil {
@@ -91,6 +107,10 @@ impl Soil {
             ice: of(|s| s.ice),
             sand: of(|s| s.sand),
             yearly_k: of(|s| s.yearly_k),
+            lava: of(|s| s.lava),
+            rough: of(|s| s.rough),
+            ash: of(|s| s.ash),
+            heat: of(|s| s.heat),
         }
     }
 }
@@ -129,13 +149,14 @@ pub enum Region {
     ClayPan,
     RedBeds,
     LavaField,
+    AshField,
 }
 
 fn scale(p: V, k: f64) -> V {
     [p[0] * k, p[1] * k, p[2] * k]
 }
 /// Noise with waves of about `length` metres.
-fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
+pub(super) fn wave(seed: u32, salt: u32, field: V, length: f64) -> Grad {
     let k = 1. / length;
     let q = noise(seed ^ salt.wrapping_mul(0x9e37_79b1), scale(field, k));
     Grad {
@@ -152,6 +173,7 @@ impl Globe {
         [self.ranges, self.sand, self.fire]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
+            && self.season.validate()
     }
 
     /// How high the mountains of a place stand, as a share of the tallest.
@@ -217,13 +239,6 @@ impl Globe {
         let at = wave(seed, 14, field, 0.07 * radius_m).v
             + 0.4 * wave(seed, 15, field, 0.025 * radius_m).v;
         fade((at + 1.4 * self.sand - 0.55) / 0.3)
-    }
-
-    /// How much young lava there is.
-    pub(super) fn fiery(self, seed: u32, radius_m: f64, field: V) -> f64 {
-        let at = wave(seed, 16, field, 0.12 * radius_m).v
-            + 0.3 * wave(seed, 17, field, 0.04 * radius_m).v;
-        fade((at + self.fire - 0.72) / 0.18)
     }
 
     /// How much of the rock lies in soft red beds.
@@ -319,14 +334,14 @@ impl super::Surface {
             Glacier
         } else if most(c.snow) {
             SnowField
+        } else if most(s.lava) {
+            if most(s.ash) { AshField } else { LavaField }
         } else if most(s.sand) {
             SandSea
         } else if most(s.pan) {
             ClayPan
         } else if most(c.stone) {
-            if s.pale < 0.12 {
-                LavaField
-            } else if s.iron > 0.6 && m < 0.35 {
+            if s.iron > 0.6 && m < 0.35 {
                 RedBeds
             } else if most(self.loose) {
                 Scree
@@ -420,8 +435,8 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         },
     )?
     .map(|v| Volcanoes {
-        largest_m: v.largest_m.min(22_500.),
-        height_m: v.height_m.min(0.5 * relief_m),
+        largest_m: v.largest_m.min(40_000.),
+        height_m: v.height_m.min(0.6 * relief_m),
         ..v
     });
     Ok(Definition {

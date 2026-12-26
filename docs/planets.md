@@ -35,9 +35,11 @@ The browser worker returns the last three together from `outlook`. Weather does 
 A definition with a `globe` has a climate for every place, and needs no table. A new kind of land or another planet then brings numbers, not code:
 
 1. `climate_at` gives the usual warmth, moisture and wind of a place.
-2. [`sky.rs`](../crates/environment/src/planet/sky.rs) adds the season and the passing highs and lows, which are 0.17 radii across. That gives the wind, humidity, cloud cover, rain or snow and fog of the day, and with the table of storms the odds of each kind.
+2. [`sky.rs`](../crates/environment/src/planet/sky.rs) adds the season and the passing highs and lows, which are 0.17 radii across. That gives the wind, humidity, cloud cover, rain or snow and fog of the day, and with the table of storms the odds of each kind. The seasons come from `season` of the globe ([`season.rs`](../crates/environment/src/planet/season.rs)): the lean, the length of the year, the eccentricity and when the planet is nearest to its star. They move the warmth and the tropical rains. Without it a globe has the lean and the year of the Earth on a circle.
 3. [`dust.rs`](../crates/environment/src/planet/dust.rs) lifts dust where the ground is dry and loose.
 4. [`layers.rs`](../crates/environment/src/planet/layers.rs) says which clouds stand over the place, several at a time.
+
+On a globe the ground brakes the wind in the lowest 400 m: forest a lot, snow, sand and water little. `ground_wind_m_s` is that wind ten metres up, wherever the weather is asked. Take it for whatever lies on the ground, such as blowing snow and dust.
 
 Everything runs smoothly in place and time, and a drawing reads it only from `Weather`. Cloud has no list of types:
 

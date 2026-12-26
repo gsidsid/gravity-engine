@@ -2,7 +2,10 @@
 //!
 //! Each size has a lattice. A cell holds one crater or none, so a place only
 //! asks the cells around it and needs no list of impacts.
-use super::{Faults, Grad, Mixer, V, add, dot, hash, mix, mul, noise, ramp, shown, spread, turn};
+use super::{
+    Faults, Grad, Lanes, Mixer, Stain, V, add, dot, hash, mix, mul, noise, ramp, shown, spread,
+    turn,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 
@@ -31,7 +34,8 @@ pub struct History {
     /// Only later impacts mark it.
     pub flood: f64,
     pub flood_m: f64,
-    /// How dark that lava is against the older land, 0 to 1. Dust hides it.
+    /// How dark that lava is against the older land, 0 to 1. Dust hides it. Below
+    /// zero, down to -1, it is bright ice instead.
     pub dark: f64,
     /// Share of the places for a young crater with bright rays that have one.
     pub rays: f64,
@@ -47,26 +51,54 @@ pub struct History {
     pub vents: f64,
     /// Sine of the latitude where ice around the poles begins, 1 for none.
     pub cap: f64,
+    /// How far winds have cut that ice into spirals, 0 to 1. It takes air and dust.
+    #[serde(default)]
+    pub cut: f64,
+    /// Width of dimples between a net of ridges, as on Triton, 0 for none.
+    #[serde(default)]
+    pub dimple_m: f64,
+    /// How bright the plain ground is, 0 to 1.
+    #[serde(default = "middle")]
+    pub pale: f64,
+    /// How much brighter than the rest all fresh craters are, 0 to 1.
+    #[serde(default)]
+    pub splash: f64,
+    /// Dust and tar on the ground, the lowest first.
+    #[serde(default)]
+    pub stains: [Option<Stain>; 2],
+    /// Lanes of younger ice.
+    #[serde(default)]
+    pub lanes: Option<Lanes>,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
+}
+
+fn middle() -> f64 {
+    0.5
 }
 
 impl History {
     fn validate(&self) -> bool {
         self.flood_m.abs() <= 1e6
+            && (self.dimple_m == 0. || (10. ..=1e6).contains(&self.dimple_m))
             && [
                 self.flood,
-                self.dark,
+                self.dark.abs(),
+                self.pale,
+                self.splash,
                 self.rays,
                 self.swell,
                 self.iron,
                 self.patchy,
                 self.vents,
                 self.cap,
+                self.cut,
             ]
             .iter()
             .all(|v| (0. ..=1.).contains(v))
             && self.faults.iter().flatten().all(Faults::validate)
+            && self.stains.iter().flatten().all(Stain::validate)
+            && self.lanes.is_none_or(|l| l.validate())
     }
 }
 
@@ -589,6 +621,12 @@ mod tests {
             patchy: 0.4,
             vents: 0.,
             cap: 1.,
+            cut: 0.,
+            dimple_m: 0.,
+            pale: 0.5,
+            splash: 0.,
+            stains: [None; 2],
+            lanes: None,
             faults: [None; 3],
         };
         let impacts = Impacts {
@@ -641,5 +679,14 @@ mod tests {
         let back = found((0..2400).rev(), &mut Scars::default());
         let same = |a: &Scar, b: &Scar| a.on == b.on && a.width == b.width && a.age == b.age;
         assert!(on.len() == back.len() && on.iter().zip(&back).all(|(a, b)| same(a, b)));
+    }
+
+    #[test]
+    fn a_history_from_before_the_cut_ice_still_loads() {
+        let old = r#"{"flood":0.2,"flood_m":0.0,"dark":1.0,"rays":0.3,"swell":0.4,
+            "iron":0.1,"patchy":0.4,"vents":0.0,"cap":1.0,"faults":[null,null,null]}"#;
+        let history: History = serde_json::from_str(old).unwrap();
+        assert!(history.validate() && history.cut == 0. && history.dimple_m == 0.);
+        assert!(history.pale == 0.5 && history.splash == 0. && history.lanes.is_none());
     }
 }
