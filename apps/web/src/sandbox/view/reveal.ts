@@ -11,13 +11,13 @@ export function reveal(scene:Scene,standing:()=>boolean,steps:(()=>void)[],show:
  let still:HTMLCanvasElement|undefined,stopped=false,rest=0
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
-     // Let the ground reach the screen first, and a frame between two steps.
-     if(!standing()||rest-->0||!scene.isReady())return
+     // Let the loading screen lift first, and a frame pass between two steps.
+     if(!standing()||rest-->0||canvas?.dataset.state!=='ready'||!scene.isReady())return
      const step=steps.shift()
      if(step){step();rest=1;return}
      scene.onAfterRenderObservable.remove(after)
      // A drawing buffer can only be read in the task that drew it.
-     if(canvas?.parentElement&&canvas.width&&canvas.dataset.state==='ready'){
+     if(canvas.parentElement&&canvas.width){
        still=document.createElement('canvas')
        still.width=canvas.width;still.height=canvas.height
        still.getContext('2d')!.drawImage(canvas,0,0)
