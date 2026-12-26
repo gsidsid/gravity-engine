@@ -181,7 +181,7 @@ export function* stands(
   const windy: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent)
+      ? lawn(root, data, climate, common, cover, coverExtent, terrain)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
