@@ -39,7 +39,14 @@ fn window(planet: &Planet, up: Vec3, wide_m: f64) -> Vec<Option<(f64, f64)>> {
                     (q.height_m - o.height_m) / step,
                 );
                 let normal = (n - e * sx - u * sy).normalize();
-                out.push((y, x, Some((normal.dot(&sun).max(0.), o.soil.sand))));
+                out.push((
+                    y,
+                    x,
+                    Some((
+                        0.96 * normal.dot(&sun).max(0.) + 0.04 * normal.dot(&up).max(0.),
+                        o.soil.sand,
+                    )),
+                ));
             }
         }
         out
