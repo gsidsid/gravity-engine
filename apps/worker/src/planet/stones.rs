@@ -532,32 +532,16 @@ mod tests {
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
 
     #[test]
-    #[ignore = "prints cost, run with --release --nocapture"]
-    fn cost() {
-        for theme in ["alpine", "badlands", "meadow", "dune", "ice"] {
-            let world = format!(r#"{{"theme":"{theme}","seed":7,"port":false}}"#);
-            println!("{theme} {}", rocks(&world).unwrap());
-            for level in 0..=TOP {
-                let (mut n, mut ms) = ([0_u32; 3], vec![]);
-                for k in 0..16 {
-                    let t = std::time::Instant::now();
-                    let out = stones(&world, level, k % 4 - 2, k / 4 - 2).unwrap();
-                    ms.push(t.elapsed().as_secs_f64() * 1e3);
-                    for (i, n) in n.iter_mut().enumerate() {
-                        *n += u32::from_le_bytes(out[4 * i..4 * i + 4].try_into().unwrap())
-                    }
-                }
-                ms.sort_by(f64::total_cmp);
-                println!(
-                    "level {level}: stones {} triangles {} vertices {} in 16 tiles, median {:.1} ms, most {:.1} ms",
-                    n[2],
-                    n[1] / 3,
-                    n[0],
-                    ms[8],
-                    ms[15]
-                );
-            }
+    fn loose_rock_stays_cheap() {
+        let (mut count, mut triangles) = (0, 0);
+        for k in 0..16 {
+            let out = stones(WORLD, 3, k % 4 - 2, k / 4 - 2).unwrap();
+            let n = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap());
+            triangles += n(4) / 3;
+            count += n(8);
         }
+        assert!(count > 30, "{count}");
+        assert!(triangles < 60 * count, "{triangles} for {count}");
     }
     #[test]
     fn a_tile_is_the_same_in_any_order() {
