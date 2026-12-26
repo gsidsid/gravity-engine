@@ -50,18 +50,26 @@ test('every apron is level, holds a ship and is drawn where it holds it', (t) =>
   assert.ok(flat.value < 0.001 && drawn.value < 0.001)
 })
 
-test('no ground stands through the platform of a parcel and none sinks away from it', (t) => {
+test('the ground of a parcel is level, solid where it is built and open elsewhere', (t) => {
   const off = worst()
+  let roofs = 0,
+    courts = 0
   for (const { world, count, parcels } of ports) {
     assert.ok(count > 30, name(world))
     for (const p of parcels) {
       const at = [name(world), p.x, p.z]
-      // The land is graded 3 m below the floor, and the platform is solid.
+      // The land is graded 3 m below the floors. Courts between the buildings
+      // are open, so a ship stands on the land there and on a roof elsewhere.
       off.add(Math.abs(p.drawn - (p.base - 3)), at)
-      if (p.inside) assert.ok(p.obstruction && p.height >= p.base + 1, at.join())
+      assert.equal(p.obstruction, p.built, at.join())
+      if (p.built) assert.ok(p.height >= p.base + 1, at.join())
+      else assert.ok(Math.abs(p.height - p.drawn) < 0.001, at.join())
+      roofs += p.built
+      courts += !p.built
     }
   }
   t.diagnostic(`drawn ground off the grade of its parcel: ${off}`)
+  assert.ok(roofs > 30 && courts > 30, `${roofs} on roofs, ${courts} in courts`)
   assert.ok(off.value < 0.001)
 })
 

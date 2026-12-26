@@ -49,7 +49,14 @@ const parcels = site.districts.flatMap(({ x, z, halfX, halfZ, base }) =>
     [1, 1],
   ].map(([u, v]) => {
     const at = [x + u * halfX, z + v * halfZ]
-    return { x: at[0], z: at[1], inside: !u, base, drawn: ground(...at), ...contact(world, ...at) }
+    return {
+      x: at[0],
+      z: at[1],
+      built: obstacleAt(site, ...at) > -Infinity,
+      base,
+      drawn: ground(...at),
+      ...contact(world, ...at),
+    }
   }),
 )
 const road = [],
