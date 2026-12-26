@@ -64,9 +64,9 @@ export const cabinLamp = `
 export const canopySurface = `
 uniform samplerCube outside;
 uniform highp sampler2D surfaceGuide;
-uniform sampler2D canopyFilm,thickness;
+uniform sampler2D canopyFilm,thickness,rime;
 uniform vec4 surfaceState; // water, frost, fog and dust
-uniform vec4 drops;      // amount, travel in metres, seconds, sheet speed
+uniform vec2 flux;         // rain that lands now, and how wet the ice is
 // The panes also lie in front of their own frame. Water is outside of it.
 float framed(){
   float z=texelFetch(surfaceGuide,ivec2(min(gl_FragCoord.xy*.5,vec2(textureSize(surfaceGuide,0))-1.)),0).z;
@@ -77,63 +77,6 @@ vec3 beyond(vec3 d,float level){
   // Undo the film on the strongest channel only, or bright sky turns yellow.
   float m=max(c.r,max(c.g,c.b));
   return min(unpack(adopt(vec3(m))).r,12.)*unpack(c/max(m,.001));
-}
-// Water on the outer face. xy leans like the surface of a drop, z says how
-// much of one is here.
-vec3 bead(vec2 g,float r,float s,float size,vec2 pull){
-  vec2 v=g-.5-(.5-size)*.9*(vec2(r,s)*2.-1.);
-  // Pinned edges: no two outlines are alike, and air stretches them.
-  float turn=atan(v.y,v.x);
-  float outline=1.+.2*sin(2.*turn+r*37.)+.11*sin(3.*turn+s*53.)+.06*sin(5.*turn+r*91.);
-  v-=pull*dot(v,pull)*.35;
-  if(size<=1e-6)return vec3(0.);
-  float l=length(v)/(size*outline);
-  return l<1.?vec3(v/(size*outline),1.-smoothstep(.8,1.,l)):vec3(0.);
-}
-// Runs with a head and a broken trail. y points where the water goes.
-vec3 runs(vec2 q,float amount,float thin,float travel){
-  float pitch=mix(.047,.019,thin),lane=q.x/pitch,c=floor(lane);
-  float r=grain(vec2(c,5.)),s=grain(vec2(c,11.));
-  if(r>amount)return vec3(0.);
-  float reach=mix(.42,.3+.5*s,thin);
-  float along=-q.y/reach+travel*(.5+s)+s*17.,y=fract(along),n=floor(along);
-  float x=fract(lane)-.5-mix(.2,.07,thin)*sin(q.y*39.+s*60.+n)-mix(.12,.05,thin)*sin(q.y*91.+s*50.);
-  float wide=mix(.07+.1*s,.05+.09*s,thin);
-  vec2 head=vec2(x/wide,(y-.08)*reach/(wide*pitch)/mix(1.5,3.5,thin));
-  float l=length(head);
-  if(l<1.)return vec3(head,1.-smoothstep(.8,1.,l));
-  if(y<.08||y>.85)return vec3(0.);
-  // The trail thins out, then breaks up.
-  float knots=noise2(vec2(n*7.+c,q.y*mix(230.,90.,thin))),w=wide*(.25+.6*knots)*(1.-.6*y);
-  if(abs(x)>w)return vec3(0.);
-  return vec3(x/w,(knots-.6)*.6,.75*smoothstep(.2+.5*y,.35+.5*y,knots));
-}
-vec3 water(vec2 q,vec2 wind,float amount,float px){
-  vec3 found=vec3(0.);
-  float seen=1.-smoothstep(.002,.008,px),rush=sat(drops.w*4.);
-  if(amount<.01||seen<.01)return found;
-  // Patches that were just wiped by a run hold less than others.
-  float patchy=.35+1.3*noise2(q*7.+3.)*noise2(q*19.+9.)*2.;
-  for(int k=0;k<4;k++){
-    float pitch=k==0?.0052:k==1?.0105:k==2?.023:.052;
-    float share=k==0?.62:k==1?.4:k==2?.16*(1.-.6*rush):.07*(1.-.9*rush);
-    if(pitch<px*2.2)continue;
-    vec2 g=q/pitch+float(k)*23.7,c=floor(g);
-    float r=grain(c+3.),s=grain(c+9.);
-    // A bead grows, lets go and comes back at another time.
-    float life=drops.z*(.015+.03*s)+r,age=fract(life);
-    if(grain(c+floor(life)*7.)>amount*share*patchy)continue;
-    float size=(.1+.3*s*s*s+.05*r)*smoothstep(0.,.25,age)*(1.-smoothstep(.96,1.,age));
-    vec3 b=bead(fract(g),r,s,size,wind*rush);
-    if(b.z>0.)found=b;
-  }
-  // Slow water runs down, fast air drives thin streaks along the glass.
-  vec3 fall=runs(vec2(q.x,-q.y),(.08+.35*amount)*(1.-rush),0.,drops.y);
-  vec2 side=vec2(wind.y,-wind.x);
-  vec3 blown=runs(vec2(dot(q,side),dot(q,wind)),(.12+.5*amount)*rush,1.,drops.y);
-  if(fall.z>.01)found=fall;
-  if(blown.z>.01)found=vec3(side*blown.x+wind*blown.y,blown.z);
-  return found*vec3(1.,1.,seen);
 }
 void main(){
   vec3 ray=normalize(p-eye),N=normalize(n);
@@ -174,15 +117,28 @@ void main(){
   // The picture behind holds a power of its light. Add what this veil would
   // add to a scene about as bright as the outside.
   vec3 scene=around*.3+.004,shown=pack(light+scene)-pack(scene);
-  vec3 w=water(q,normalize(vec2(dot(vec3(0.,.45,1.),A),dot(vec3(0.,.45,1.),B))+vec2(0.,1e-4)),drops.x,px);
+  // Water on the outer face. xy leans like the surface of a drop, z says how
+  // much of one is here.
+  vec3 w=vec3(0.);
   float amount=framed();
+  vec2 ice=texture2D(rime,uv).rg;
+  float frost=surfaceState.y,reached=ice.r*1.6;
   if(surfaceState.x>.003){
+    // Pinheads, too small to run. Rain falls everywhere, meltwater stays near
+    // the ice that it came from.
+    float held=surfaceState.x*mix(1.,1.-smoothstep(0.,.3,reached-frost),flux.y*(1.-sat(flux.x*3.)));
+    vec2 g=q/.0046,c=floor(g);
+    if(grain(c)>1.-held*.49){
+      float r=.085+.18*pow(grain(c-13.),2.75);
+      vec2 v=(fract(g)-.24-.5*vec2(grain(c+3.),grain(c+12.)))/r;
+      w=vec3(v,(1.-smoothstep(.8,1.,length(v)))*(1.-smoothstep(.0015,.0035,px)));
+    }
     float h=texture2D(thickness,uv).r;
     if(h>.004){
       vec2 pixel=1./vec2(textureSize(thickness,0));
       vec2 slope=vec2(texture2D(thickness,uv+vec2(pixel.x,0.)).r-texture2D(thickness,uv-vec2(pixel.x,0.)).r,
                       texture2D(thickness,uv+vec2(0.,pixel.y)).r-texture2D(thickness,uv-vec2(0.,pixel.y)).r);
-      vec3 cap=normalize(vec3(slope*vec2(-2.6,2.6),1.));
+      vec3 cap=normalize(vec3(slope*vec2(-4.2,4.2),1.));
       w=vec3(cap.xy,smoothstep(.014,.34,h));
     }
   }
@@ -192,25 +148,33 @@ void main(){
     // the rim where the light is bent away from the eye.
     float l=min(1.,length(w.xy));
     vec3 bent=normalize(ray-(A*w.x+B*w.y)*(.3+.8*l*l));
-    // The view outside is captured without most of the ground.
-    vec3 seen=max(beyond(bent,1.5),around*mix(.3,.62,.5+.5*w.y*l))*(1.-.4*smoothstep(.75,1.,l));
+    // The view outside is captured without most of the ground. Its lower half
+    // shows the sky, its upper half the dark ground.
+    float up=smoothstep(-.12,.3,bent.y);
+    vec3 seen=mix(around*.1,max(beyond(bent,1.5),around*.5),up)*(1.-.4*smoothstep(.75,1.,l));
     vec3 lean=normalize(N+(A*w.x+B*w.y)*.8);
     seen+=sunLight*(.9*pow(sat(dot(reflect(ray,lean),sun)),90.)+.5*pow(sat(dot(bent,sun)),60.));
     shown=mix(shown,pack(seen)*.94,w.z);alpha=mix(alpha,.94,w.z);
   }
-  // Rime nucleates along the seal and advances unevenly toward the
-  // centre. Dirt dries at the rim. Neither can cover the cabin frame.
+  // Neither ice nor dirt can cover the cabin frame.
   if(amount>.01&&dot(surfaceState.yzw,vec3(1.))>.003){
     float field=.64*noise2(q*23.)+.36*noise2(q*58.);
-    float frost=surfaceState.y,fog=surfaceState.z,dust=surfaceState.w;
-    float edge=rim+.093*(.5-field)+.036*(.5-noise2(q*122.+field));
-    float ice=sat(2.3*frost)*(1.-smoothstep(.108*frost-.026,.16*frost+.013,edge));
-    float mist=fog*(.38+.92*field)*exp(-10.*rim);
-    float rime=amount*sat(ice*(.47*field+.86*marks.r+.13*grain(floor(q*1140.))+.09)+.29*mist);
-    vec3 scatter=vec3(.005,.007,.009)+(.39*around+.09*sunLight)*vec3(.65,.88,1.);
-    shown=mix(shown,pack(scatter*(1.+.4*marks.r)),rime);
-    alpha=mix(alpha,.94,rime);
-    float stain=amount*dust*exp(-11.*rim)*(.15+.45*field);
+    float clump=noise2(q*210.),speck=noise2(q*900.),wet=flux.y;
+    // The map tells when ice reaches a spot. Coarse grains roughen the front.
+    float age=step(.003,frost)*(frost+.09*(ice.g-.5)+.05*(clump-.5)-reached+1.)-1.;
+    float thick=smoothstep(-.03,.15,age)*(.16+.84*(1.-exp(-3.4*max(age,0.))));
+    thick*=(.6+.42*ice.g)*(.6+.44*clump+.36*speck)*(1.-.45*wet);
+    float cover=amount*(1.-exp(-2.6*thick));
+    float mist=amount*.29*surfaceState.z*(.38+.92*field)*exp(-10.*rim);
+    // Ice scatters the light from outside into an even, milky veil.
+    vec3 scatter=vec3(.005,.007,.009)+(.34*around+.05*sunLight)*vec3(.88,.96,1.);
+    vec2 lean=normalize(vec2(dot(sun,A),-dot(sun,B))+1e-3)*vec2(.0013,.0023);
+    float relief=(.8+.3*ice.g)*(1.+(.7*(ice.g-texture2D(rime,uv+lean).g)+.34*(speck-.5)+.2*(clump-.5))*(1.-.7*wet));
+    // Melting ice turns glassy and dark at its rim.
+    relief*=1.-.22*wet*(1.-smoothstep(0.,.09,age));
+    shown=mix(shown,pack(scatter),sat(mist));alpha=mix(alpha,.94,sat(mist));
+    shown=mix(shown,pack(scatter*relief),cover);alpha=mix(alpha,.9,cover);
+    float stain=amount*surfaceState.w*exp(-11.*rim)*(.15+.45*field);
     shown=mix(shown,pack(.25*scatter*vec3(.8,.43,.211)),stain);
     alpha=mix(alpha,.88,stain);
   }

@@ -407,7 +407,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
       { vertexSource, fragmentSource },
       {
         attributes,
-        samplers: ['instrumentsLight', 'maneuverLight', 'outside', ...(pipeline && additive ? ['surfaceGuide', 'canopyFilm', 'thickness'] : [])],
+        samplers: ['instrumentsLight', 'maneuverLight', 'outside', ...(pipeline && additive ? ['surfaceGuide', 'canopyFilm', 'thickness', 'rime'] : [])],
         uniforms: [
           'worldViewProjection',
           'stretch',
@@ -420,7 +420,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
           'reveal',
           'lights',
           'tones',
-          ...(pipeline ? ['sunLight', 'drops', 'surfaceState'] : []),
+          ...(pipeline ? ['sunLight', 'flux', 'surfaceState'] : []),
         ],
         needAlphaBlending: additive,
       },

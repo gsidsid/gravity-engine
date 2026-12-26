@@ -3,7 +3,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type {Scene} from '@babylonjs/core/scene'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {width,height,noise,type Drop} from './water'
-import {columns,freeze,hairlines,rows,type Rime} from './rime'
+import {columns,hairlines,moment,rows} from './rime'
 
 function material(name:string,scene:Scene,w:number,h:number){
   const c=document.createElement('canvas')
@@ -46,22 +46,24 @@ export function laminate(scene:Scene){
   return texture
 }
 
-/** Grows the frost map a few milliseconds per frame. Until it is done the
- * pane counts as heated everywhere. */
+/** The frost map comes from a worker. Until it is there the pane counts as
+ * heated everywhere. If ice was already due by then, it still creeps in. */
 export function rimeMap(scene:Scene){
   const texture=RawTexture.CreateRGBATexture(new Uint8Array(columns*rows*4).fill(255),columns,rows,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
   texture.name='Canopy · moment of freezing'
   texture.wrapU=texture.wrapV=Texture.CLAMP_ADDRESSMODE
-  const work=freeze()
-  const out={texture,at:undefined as Rime['at']|undefined,grow(){
-    if(out.at)return
-    const end=performance.now()+3
-    do{
-      const step=work.next()
-      if(step.done){texture.update(step.value.texels);out.at=step.value.at;return}
-    }while(performance.now()<end)
-  }}
-  return out
+  let since=Infinity
+  const worker=new Worker(new URL('./rime.worker.ts',import.meta.url),{type:'module'})
+  const map={texture,at:undefined as ((x:number,y:number)=>number)|undefined,
+    /** How much of the frost may show, from 0 to 1. */
+    grown:()=>Math.min(1,Math.max(0,(performance.now()-since)/900)),
+    dispose(){worker.terminate();texture.dispose()}}
+  worker.onmessage=({data}:MessageEvent<Uint8Array>)=>{
+    texture.update(data);since=performance.now()
+    map.at=(x,y)=>moment(data,x,y)
+    worker.terminate()
+  }
+  return map
 }
 
 export function waterMap(scene:Scene){
