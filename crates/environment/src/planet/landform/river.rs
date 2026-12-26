@@ -806,6 +806,7 @@ mod tests {
             strata_m: 0.,
             impacts: None,
             scarps: None,
+            drained: false,
             glaciers: None,
             volcanoes: None,
             dunes: None,

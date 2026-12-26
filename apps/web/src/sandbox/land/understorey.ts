@@ -7,7 +7,7 @@ import { maskSize, maskExtent } from './groundcover.ts'
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
 export function thickets(data: LandData, groves: Woodland) {
-  const { axis, vertices, biomes } = data
+  const { axis, south: down = axis, vertices, biomes } = data
   const n = axis.length,
     noise = lattice(data.seed ^ 0xab921)
   function tile(i: number, j: number, heath: boolean) {
@@ -24,19 +24,19 @@ export function thickets(data: LandData, groves: Woodland) {
         z = j * 8 + (Math.floor(k / side) + rnd()) * pitch
       if (
         x < axis[0] ||
-        z < axis[0] ||
+        z < down[0] ||
         x >= axis[n - 1] ||
-        z >= axis[n - 1] ||
+        z >= down[n - 1] ||
         clearance(data, x, z) < (heath ? 1.5 : 0.9)
       )
         continue
       const a = locate(axis, x),
-        b = locate(axis, z),
+        b = locate(down, z),
         c = a + n * b
       const dx = axis[a + 1] - axis[a],
-        dz = axis[b + 1] - axis[b]
+        dz = down[b + 1] - down[b]
       const u = (x - axis[a]) / dx,
-        v = (z - axis[b]) / dz
+        v = (z - down[b]) / dz
       const h = elevation(data, x, z)
       const slope = Math.max(
         Math.abs(vertices[c * 4 + 4] - vertices[c * 4]) / dx,

@@ -405,6 +405,11 @@ impl Planet {
         self.spec.landform.is_some() && self.spec.sea_fraction == 0.
     }
 
+    /// No liquid stands in the basins of this world.
+    fn drained(&self) -> bool {
+        self.dry() || self.spec.landform.is_some_and(|s| s.drained)
+    }
+
     /// Height of the plains, as a share of the relief, and how far inland a
     /// place lies.
     fn level(&self, n: Vec3) -> (f64, f64) {
@@ -440,7 +445,16 @@ impl Planet {
         } else {
             // Towards a coast the land sinks as it is, so the sea runs up the
             // valleys first and leaves the spurs as headlands and islands.
-            base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.)
+            let shore = base - 0.35 * (1. - fade(shelf / 0.19)) - 1.5 * (-shelf).max(0.);
+            if !shape.drained {
+                return shore;
+            }
+            // Where no sea comes to lie, the land sinks only to the floor of a
+            // basin, which rolls like the plains around it. The two join over
+            // a hundredth of the relief.
+            let floor = base - 0.093 * shelf + 0.008;
+            let near = (1. - (shore - floor).abs() / 0.01).max(0.);
+            shore.max(floor) + 0.0025 * near * near
         }
     }
 
@@ -621,7 +635,7 @@ impl Planet {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
             Biome::Basalt
-        } else if height == 0. && !self.dry() && (shelf <= 0. || d.landform.is_some()) {
+        } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
             if temperature < 271. {
                 Biome::SeaIce
             } else {
@@ -635,7 +649,7 @@ impl Planet {
             Biome::Alpine
         } else if temperature < 279. {
             Biome::Tundra
-        } else if shelf < 0.04 {
+        } else if shelf < 0.04 && !d.landform.is_some_and(|s| s.drained) {
             Biome::Coast
         } else if moisture < 0.23 {
             Biome::Dune

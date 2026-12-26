@@ -496,7 +496,7 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
     wide_=min(vec2(reach),wide_+abs(wide_.x-wide_.y)*reach*2.*abs(d.y))+broad_-reach;
     broad_=mix(wide_.x,wide_.y,position.y);
     p=middle+H*(right*position.x*2.*broad_+up*(position.y*2.-1.)*tall);
-    vec2 mask_=crownShade(origin.xz,texture2D(cover,origin.xz/extent+.5).rg);
+    vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],

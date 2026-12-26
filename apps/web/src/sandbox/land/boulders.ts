@@ -39,7 +39,7 @@ export function createBoulders(
   root: TransformNode,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   aperture: Vector4,
-  coordinate: (v: number) => number,
+  coordinate: readonly [(v: number) => number, (v: number) => number],
   fine: (x: number, z: number) => boolean,
   ask: (key: RubbleKey) => void,
 ) {
@@ -132,8 +132,8 @@ export function createBoulders(
     if (!d.indices.length) return
     const count = d.stones.length / row
     for (let k = 0; k < count; k++) {
-      d.stones[k * row + 18] = coordinate(d.origin[0] + d.stones[k * row])
-      d.stones[k * row + 19] = coordinate(d.origin[2] + d.stones[k * row + 2])
+      d.stones[k * row + 18] = coordinate[0](d.origin[0] + d.stones[k * row])
+      d.stones[k * row + 19] = coordinate[1](d.origin[2] + d.stones[k * row + 2])
     }
     n.rows = RawTexture.CreateRGBATexture(
       d.stones,

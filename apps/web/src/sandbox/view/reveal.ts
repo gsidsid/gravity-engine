@@ -20,6 +20,8 @@ export type Part={
  trial?:()=>Slices<void>
  /** Without this, the part appears with a later one. */
  show?:()=>void
+ /** Without the fade, for a change too small to be seen as one. */
+ fades?:false
 }
 /** Whether all that is enabled can be drawn. What is still built out of sight
  * doesn't count, unlike in `scene.isReady`. */
@@ -37,9 +39,9 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
  const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,
    work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now()
- function unveil(show:()=>void,seen:boolean){
+ function unveil(show:()=>void,fades:boolean){
    // A drawing buffer can only be read in the task that drew it.
-   if(seen&&canvas!.parentElement&&canvas!.width){
+   if(fades&&canvas!.parentElement&&canvas!.width){
      still?.remove()
      const before=still=document.createElement('canvas')
      before.width=canvas!.width;before.height=canvas!.height
@@ -83,7 +85,7 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
          trying??=part.trial()
          if(!trying.next().done)return
        }
-       unveil(part.show,seen)
+       unveil(part.show,seen&&part.fades!==false)
      }
      coming.shift()
      work=trying=undefined

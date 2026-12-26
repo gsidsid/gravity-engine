@@ -48,7 +48,7 @@ varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -194,8 +194,8 @@ void main(){
   turf=mix(turf,vec3(.07,.115,.062),sat(.5*biome.w+.25*green.y));
   vec3 ground=mix(soil,turf,sat(living*1.25+.5*(mid.w-.5)));
   ground*=.86+.28*mid.z+.2*(fine.z-.5);
-#ifdef MARSH
-  float strand=1.-smoothstep(119.9,121.8,p.y+1.1*(fine.z-.5)+.7*(mid.z-.5));
+#ifdef SHORE
+  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
@@ -236,7 +236,7 @@ void main(){
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=p.xz/extent+.5;
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
   float shade=0.;
   if(inside>0.){
@@ -251,7 +251,7 @@ void main(){
   ground*=1.-.247*wet;
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
-#ifdef MARSH
+#ifdef SHORE
   slick=max(slick,strand);
 #endif
   slick=max(slick,.6*soilLight.z);

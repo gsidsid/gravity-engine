@@ -29,13 +29,13 @@ class Hand {
   answer(q) {
     const key = JSON.stringify(q.world)
     if (q.kind === 'terrain') {
-      const data = unpack(landscape_share(key, q.part, q.parts), q)
+      const data = unpack(landscape_share(key, q.part, q.parts, ...(q.at ?? [0, 0])), q)
       if (q.world.port && !q.part)
         data.site = { version: 2, base: 180, central: [], districts: [], roads: [] }
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
-      return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.to) }
+      return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0])) }
     return { kind: q.kind, tile: q.tile, data: {} }
   }
   terminate() {
@@ -66,7 +66,7 @@ for (const world of [
     same(data.vertices, whole.vertices)
     same(data.biomes, whole.biomes)
     same(data.east, whole.east)
-    same(of('seat')[0].heights, ground_seat(key, 2, seating.half, 0, seating.rows))
+    same(of('seat')[0].heights, ground_seat(key, 2, seating.half, 0, seating.rows, 0, 0))
 
     // The first tiles are made early, yet each arrives once, when asked for.
     assert.equal(of('tile').length, 0)
