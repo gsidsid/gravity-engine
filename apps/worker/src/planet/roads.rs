@@ -867,16 +867,21 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
     }
     for _ in 0..8 {
         for i in 0..points.len() {
-            let [a, b] = beside[i][..] else { continue };
-            let [u, v] = [a, b].map(|j| 1. / gap(points[i], points[j]).max(1.));
-            let bend = (deck[a] - deck[i]) * u + (deck[b] - deck[i]) * v;
-            let step = (bend - bend.clamp(-KINK, KINK)) / (u + v);
-            if !fixed[i] {
-                deck[i] += step;
-                continue;
-            }
-            for j in [a, b].into_iter().filter(|&j| !fixed[j]) {
-                deck[j] -= step;
+            // At a junction every way through it counts.
+            let ways = &beside[i];
+            for (n, &a) in ways.iter().enumerate() {
+                for &b in &ways[n + 1..] {
+                    let [u, v] = [a, b].map(|j| 1. / gap(points[i], points[j]).max(1.));
+                    let bend = (deck[a] - deck[i]) * u + (deck[b] - deck[i]) * v;
+                    let step = (bend - bend.clamp(-KINK, KINK)) / (u + v);
+                    if !fixed[i] {
+                        deck[i] += step;
+                        continue;
+                    }
+                    for j in [a, b].into_iter().filter(|&j| !fixed[j]) {
+                        deck[j] -= step;
+                    }
+                }
             }
         }
     }

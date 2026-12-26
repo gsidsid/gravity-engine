@@ -1,4 +1,5 @@
 import { groves } from './groves.ts'
+import { between, sameChart } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
@@ -11,6 +12,8 @@ export type LandData = {
   /** Reserve the graded spaceport footprint. Wilderness has no paving. */
   port?: boolean
   districts?: readonly District[]
+  /** A port on another chart that this land reaches. */
+  town?: Omit<LandData, 'axis' | 'vertices'>
   /** Laid by the simulation, on ground that is built for them. */
   roads?: readonly Road[]
   /** East of every column of the survey, in site metres. */
@@ -210,12 +213,19 @@ function parcels(plan: Parcels, x: number, z: number) {
   return cells.get(Math.floor(x / 512) + Math.floor(z / 512) * 128)
 }
 
+/** From the chart in use to the one of the port. */
+let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
 // The graded ground reaches past the pavement, and most of a settlement's plot
 // is open. Low growth asks for the distance to pavement, roads and buildings
 // alone and so covers the rest.
-export function clearance(data: LandData, x: number, z: number, low = false) {
+export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
+  if (data.town) {
+    if (!toPort || !sameChart(toPort.place, data.place))
+      toPort = { place: data.place, at: between(data.place, undefined) }
+    return clearance(data.town, ...toPort.at(x, z), low)
+  }
   if (!data.port) return Infinity
   const site = portSite(data.theme)
   const [east, south, width, depth] =
@@ -233,7 +243,7 @@ export function clearance(data: LandData, x: number, z: number, low = false) {
       perimeter = Math.min(perimeter, distance - 17)
     }
   if ((data.roads ?? data.districts)?.length && perimeter > -18) {
-    perimeter = Math.min(perimeter, routes(data).clearance(x, z, low))
+    perimeter = Math.min(perimeter, routes(data as LandData).clearance(x, z, low))
   }
   if (site !== rangeSite) return perimeter
   const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)

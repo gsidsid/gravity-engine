@@ -45,10 +45,26 @@ const step = (dt = 1 / 60) => send({ kind: 'pilot', dt, axes: zero, assist: fals
 const energy = (t) => 0.5 * mag(surfaceVelocity(t.craft.state)) ** 2 + 9.8 * t.craft.altitude_m
 const damage = (t) => Math.max(...(t.hardware.parts ?? [{ damage: 0 }]).map((p) => p.damage))
 
+/** A place without rocks where no ground stands in the way of a ship that comes
+ * from the west 11 m up. The land may change, so it is looked for. */
+async function clearing(key, x, z, height) {
+  for (let k = 0; k < 400; k++) {
+    const at = [x + 48 * (k % 20), z + 48 * Math.floor(k / 20)]
+    if (solid_rocks(key, at[0] - 40, at[1] - 24, 48).length) continue
+    const ground = await height(...at)
+    let rise = 0
+    for (const east of [-24, -16, -8, 8]) rise = Math.max(rise, (await height(at[0] + east, at[1])) - ground)
+    if (rise < 3) return at
+  }
+  assert.fail('no open place without rocks')
+}
+
 test('contact knows the rocks that are drawn', () => {
   let count = 0
-  for (const [i, j] of [[0, 0], [9, 0], [0, 9], [30, 20], [50, 50], [-20, 40], [-60, -10], [12, -45]]) {
-    const [a, b] = [Math.floor(x0 / 8) + i, Math.floor(z0 / 8) + j]
+  // Spread up to 600 m around the start, until there are enough of them.
+  for (let n = 0; n < 600 && count < 12; n++) {
+    const [away, turn] = [3 * Math.sqrt(n), 2.4 * n]
+    const [a, b] = [Math.floor(x0 / 8 + away * Math.cos(turn)), Math.floor(z0 / 8 + away * Math.sin(turn))]
     const tile = unpackRubble(ground_stones(key, 0, a, b))
     const near = solid_rocks(key, 8 * a, 8 * b, 8)
     for (let k = 0; k < tile.stones.length; k += row) {
@@ -60,7 +76,7 @@ test('contact knows the rocks that are drawn', () => {
       count++
     }
   }
-  assert.ok(count > 5, `${count}`)
+  assert.ok(count >= 12, `only ${count} rocks`)
 })
 
 /** Flies on until the ship lies still or is lost. */
@@ -103,11 +119,7 @@ test('a falling ship stops on a large rock and gains nothing', async (t) => {
 
 test('trunks stop a slow ship, and a fast one breaks them', async (t) => {
   // Two kinds that grow in the forest, as records of the page have them.
-  let place
-  for (let k = 0; !place; k++) {
-    const [x, z] = [x0 + 48 * k, z0 + 25]
-    if (!solid_rocks(key, x - 40, z - 24, 48).length) place = [x, z]
-  }
+  const place = await clearing(key, x0, z0 + 25, (x, z) => contact(world, x, z).height)
   const time = worst()
   for (const [species, height, speed] of [[0, 24, 4], [0, 24, 45], [3, 15, 45]]) {
     const ground = contact(world, ...place).height
@@ -160,11 +172,7 @@ test('trunks are as solid far away, and a broken one goes along to the next char
     return send({ kind: 'restore', save: { ...save, craft, air, ...at_zero, ...(felled ? { felled } : {}) } })
   }
   const groundAt = async (east, south) => (await fly(east, south, 0, 6000, 0)).air.ground_m
-  let at
-  for (let k = 0; !at; k++) {
-    const [x, z] = [48 * k - 700, 325]
-    if (!solid_rocks(JSON.stringify(world), x - 40, z - 24, 48).length) at = [x, z]
-  }
+  const at = await clearing(JSON.stringify(world), -700, 325, groundAt)
   const ground = await groundAt(...at)
   const record = new Float32Array([at[0], ground, at[1], 24, 0, 0, 0.37, 0])
   await port.onmessage({ data: { kind: 'trees', world, list: treesOf([{ trees: record }], spread) } })

@@ -356,6 +356,9 @@ export class PortFinish extends MaterialPluginBase {
     const motor = mesh.isVerticesDataPresent('motorPhase')
     Object.assign(defines, {
       PLAIN_FACADE: !this.surfaces && this.name === 'PortMetal' && !motor && plainFacades.has(mesh),
+      // Only WebGPU reads this. Here it makes the same shader twice, once for
+      // meshes with long indices.
+      VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),

@@ -8,7 +8,7 @@ pub use rapier3d_f64::prelude::{Isometry, SharedShape};
 /// Longest way of any point of the body between two looks, in metres. Nothing
 /// thinner than this may be an obstacle.
 const LOOK_M: f64 = 0.12;
-const LOOKS: f64 = 96.;
+const LOOKS: f64 = 512.;
 
 /// A convex part in the axes of the body, about its centre of mass.
 #[derive(Clone)]
@@ -267,6 +267,20 @@ mod tests {
         assert!(first(&ship(), &path, &[trunk(11., 2.5)]).is_none());
         // On the way out again.
         assert!(first(&ship(), &straight(-Vec3::x(), 0.1), &[trunk(9.1, 0.)]).is_none());
+    }
+
+    #[test]
+    fn a_very_fast_fin_does_not_skip_a_thin_trunk() {
+        let fin = [Part::convex(0, &block([0.1, 1., 1.], Vec3::zeros())).unwrap()];
+        for k in 0..20 {
+            let x = 41. + 0.037 * f64::from(k);
+            let thin = Obstacle::new(
+                Isometry::translation(x, 0., 0.),
+                SharedShape::cylinder(20., 0.1),
+            );
+            let t = first(&fin, &straight(Vec3::x() * 600., 0.1), &[thin]).unwrap();
+            assert!((t.fraction * 60. - (x - 0.2)).abs() < 0.01, "{t:?}");
+        }
     }
 
     #[test]

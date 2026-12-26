@@ -63,11 +63,16 @@ function stationAt(row:number,turn:number):Place{
  if(turn>.5)turn-=1
  return [Math.round(row*90e6/rows)||0,Math.round(turn*360e6)||0]
 }
-/** The closest station of the grid. */
-export function nearestStation(direction:Triple):Place{
+/** Row and column of the closest station, and how many stand in that row. */
+function cellOf(direction:Triple){
  const [x,y,z]=unit(direction)
  const row=Math.round(Math.asin(Math.max(-1,Math.min(1,z)))*2*rows/Math.PI),count=countOf(row)
- return stationAt(row,Math.round(Math.atan2(y,x)*count/(2*Math.PI))/count)
+ return {row,column:Math.round(Math.atan2(y,x)*count/(2*Math.PI)),count}
+}
+/** The closest station of the grid. */
+export function nearestStation(direction:Triple):Place{
+ const {row,column,count}=cellOf(direction)
+ return stationAt(row,column/count)
 }
 
 /** Whether two flights, or a flight and its ground, use the same chart. */
@@ -114,6 +119,37 @@ export type Plot={
 const homestead=9000
 const ownerOf=(direction:Triple):Place|undefined=>
  direction[0]>0&&RADIUS*Math.hypot(direction[1],direction[2])<homestead?undefined:nearestStation(direction)
+/** Metres on one chart to those on another. Both are flat pictures of one sphere
+ * seen from its centre, so nine numbers join them. */
+export function between(a:Place|undefined,b:Place|undefined){
+ const from=seatOf(a),to=seatOf(b)
+ const row=(v:Triple)=>[dot(v,from.up)*RADIUS,dot(v,from.east),-dot(v,from.north)] as const
+ const [u0,u1,u2]=row(to.up),[e0,e1,e2]=row(to.east),[s0,s1,s2]=row(scale(to.north,-1))
+ return (east:number,south:number):[number,number]=>{
+  const height=u0+u1*east+u2*south
+  return height>0
+   ?[(e0+e1*east+e2*south)*RADIUS/height,(s0+s1*east+s2*south)*RADIUS/height]:[Infinity,Infinity]
+ }
+}
+/** Whether a place in the metres of a station is closest to that station. Its
+ * land ends at two parallels and two meridians, which needs no angles. */
+function holds(owner:Place|undefined){
+ const {up,east,north}=seatOf(owner)
+ const near2=(homestead/RADIUS)**2
+ const {row,column,count}=cellOf(up)
+ const sine=(r:number)=>r>=rows?2:r<=-rows?-2:Math.sin(r*Math.PI/2/rows)
+ const low=sine(row-.5),high=sine(row+.5)
+ const side=(k:number)=>{const a=k*2*Math.PI/count;return [Math.cos(a),Math.sin(a)] as const}
+ const [wx,wy]=side(column-.5),[ex,ey]=side(column+.5)
+ return (e:number,s:number)=>{
+  const x=up[0]*RADIUS+east[0]*e-north[0]*s,y=up[1]*RADIUS+east[1]*e-north[1]*s,z=up[2]*RADIUS+east[2]*e-north[2]*s
+  const flat=x*x+y*y,all=flat+z*z,home=x>0&&y*y+z*z<near2*all
+  if(!owner||home)return !owner&&home
+  const sin=z/Math.sqrt(all)
+  // A pole has one station for the whole turn.
+  return sin>=low&&sin<high&&(count===1||wx*y-wy*x>=0&&ex*y-ey*x<0)
+ }
+}
 /** Every place belongs to one station, whichever chart shows it. What is sown
  * by lot is sown in the metres of the owner, so a flight that changes its chart
  * finds every tree where it stood. Lists the owners of a square around `at`. */
@@ -125,74 +161,65 @@ export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach
  }
  return [...owners.values()].map(owner=>{
   const name=String(owner)
-  const owns=(east:number,south:number)=>String(ownerOf(directionOn(owner,east,south)))===name
+  const owns=holds(owner)
   if(name===String(place))return {owns:owners.size===1?()=>true:owns,to:(e:number,s:number)=>[e,s] as const,from:(e:number,s:number)=>[e,s] as const}
-  const across=(a?:Place,b?:Place)=>(east:number,south:number)=>offsetOn(b,{position_m:directionOn(a,east,south),time_s:0})
-  return {owns,to:across(owner,place),from:across(place,owner)}
+  return {owns,to:between(owner,place),from:between(place,owner)}
  })
 }
 /** Metres over which a slow pattern of one owner turns into the next one's. */
 const seam=1200
-// Neighbouring samples ask for the same six stations. Keep their positions
-// and axes together. There are at most 4*rows columns, counted half a turn
-// either side of zero, plus one neighbour across the date line.
-type Station={at:Place,seat:ReturnType<typeof seatOf>}
-const origin=seatOf()
-let chart:Station|undefined
-function seatAt(place?:Place){
- if(!place)return origin
- if(!chart||!sameChart(place,chart.at))chart={at:[place[0],place[1]],seat:seatOf(place)}
- return chart.seat
-}
-const seats=new Map<number,Station>()
-function neighbour(row:number,k:number,count:number){
- const key=row*(8*rows)+k
- let station=seats.get(key)
- if(!station){
-  if(seats.size>256)seats.clear()
-  const at=stationAt(row,k/count)
-  seats.set(key,station={at,seat:seatOf(at)})
+type Seat=ReturnType<typeof seatOf>&{place?:Place}
+/** The stations that can be close to a place whose neighbours to the west and
+ * south these are. Asked for every plant, so numbers name them. */
+const around=new Map<number,Seat[]>()
+function neighbours(middle:number,turn:number):Seat[]{
+ const {floor}=Math
+ const below=Math.max(-rows,middle-1),above=Math.min(rows,middle+1)
+ const a=countOf(below),b=countOf(middle),c=countOf(above)
+ const [i,j,k]=[floor(turn*a),floor(turn*b),floor(turn*c)]
+ // Columns of rows next to each other hardly differ, by how much tells them apart.
+ const name=((middle+rows)*8192+j+4096)*4096*4096+(i-j+2048)*4096+(k-j+2048)
+ let list=around.get(name)
+ if(!list){
+  if(around.size>512)around.clear()
+  list=[]
+  for(let row=below;row<=above;row++){
+   const count=countOf(row),first=floor(turn*count)
+   for(const column of count===1?[first]:[first,first+1]){
+    const place=stationAt(row,column/count)
+    list.push({place,...seatOf(place)})
+   }
+  }
+  around.set(name,list)
  }
- return station
+ return list
 }
+let ground:Seat|undefined
+/** The chart in use hardly ever changes. */
+const seatAt=(place?:Place)=>ground&&sameChart(ground.place,place)?ground:ground={place,...seatOf(place)}
+const home=seatOf()
+const ease=(t:number)=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v)}
 /** The stations whose metres count at a place of a chart, with weights that add
  * up to one and change slowly. For patterns that run on over a border, where
  * `plots` would cut them off. */
 export function shares(place:Place|undefined,x:number,z:number):[weight:number,east:number,south:number][]{
- const ease=(t:number)=>{const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v)}
  if(!place&&Math.hypot(x,z)<homestead-1000)return [[1,x,z]]
- const seat=seatAt(place),p=unit(add(scale(seat.up,RADIUS),add(scale(seat.east,x),scale(seat.north,-z))))
- const near:[number,number,number][]=[]
- const include=(owner:Station|undefined,weight:number)=>{
-  if(sameChart(owner?.at,place)){near.push([weight,x,z]);return}
-  const {up,east,north}=owner?.seat??origin,height=dot(p,up)
-  near.push([weight,dot(p,east)*RADIUS/height,-dot(p,north)*RADIUS/height])
+ const {up,east,north}=seatAt(place),long=Math.sqrt(RADIUS*RADIUS+x*x+z*z)
+ const px=(up[0]*RADIUS+east[0]*x-north[0]*z)/long,py=(up[1]*RADIUS+east[1]*x-north[1]*z)/long,pz=(up[2]*RADIUS+east[2]*x-north[2]*z)/long
+ const list:[number,number,number][]=[]
+ const add=(weight:number,seat?:Seat)=>{
+  if(sameChart(seat?.place,place)){list.push([weight,x,z]);return}
+  const {up:u,east:e,north:n}=seat??home,height=px*u[0]+py*u[1]+pz*u[2]
+  list.push([weight,(px*e[0]+py*e[1]+pz*e[2])*RADIUS/height,-(px*n[0]+py*n[1]+pz*n[2])*RADIUS/height])
  }
- const home=p[0]>0?ease((homestead-RADIUS*Math.hypot(p[1],p[2]))/1000):0
- if(home>0)include(undefined,home)
- if(home<1){
-  const middle=Math.round(Math.asin(Math.max(-1,Math.min(1,p[2])))*2*rows/Math.PI)
-  const turn=Math.atan2(p[1],p[0])/(2*Math.PI)
-  const found:Station[]=[],weights:number[]=[]
-  let least=Infinity
-  for(let row=Math.max(-rows,middle-1);row<=Math.min(rows,middle+1);row++){
-   const count=countOf(row),first=Math.floor(turn*count)
-   for(let k=first;k<=first+1;k++){
-    const station=neighbour(row,k,count),{up}=station.seat
-    const d=RADIUS*Math.hypot(p[0]-up[0],p[1]-up[1],p[2]-up[2])
-    found.push(station)
-    weights.push(d)
-    least=Math.min(least,d)
-    if(count===1)break
-   }
-  }
-  // Turn the distances into weights in the same order they were sampled.
-  let sum=0
-  for(let i=0;i<weights.length;i++){
-   weights[i]=ease(1-(weights[i]-least)/seam)
-   sum+=weights[i]
-  }
-  for(let i=0;i<found.length;i++)if(weights[i]>0)include(found[i],(1-home)*weights[i]/sum)
+ const own=px>0?ease((homestead-RADIUS*Math.hypot(py,pz))/1000):0
+ if(own>0)add(own)
+ if(own<1){
+  const near=neighbours(Math.round(Math.asin(Math.max(-1,Math.min(1,pz)))*2*rows/Math.PI),Math.atan2(py,px)/(2*Math.PI))
+  const away=near.map(({up:u})=>RADIUS*Math.sqrt((px-u[0])**2+(py-u[1])**2+(pz-u[2])**2))
+  const least=Math.min(...away)
+  const weights=away.map(d=>ease(1-(d-least)/seam)),sum=weights.reduce((a,b)=>a+b)
+  near.forEach((seat,i)=>{if(weights[i]>0)add((1-own)*weights[i]/sum,seat)})
  }
- return near
+ return list
 }

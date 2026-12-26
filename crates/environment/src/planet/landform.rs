@@ -326,6 +326,8 @@ const FOLD: f64 = 0.93;
 const SPUR: f64 = 2.3;
 /// And for the ribs of low hills, which are too small to carry a main crest.
 const RIB: f64 = 5.3;
+/// And for the summits and notches along the crests of high ground.
+const TOOTH: f64 = 12.1;
 /// Sizes of gullies, each half as wide as the one before.
 const OCTAVES: usize = 6;
 /// Reach of one patch of waves, in its own size, squared.
@@ -413,6 +415,8 @@ struct Base {
     spur: Grad,
     /// The crest lines of low hills.
     rib: Grad,
+    /// Summits and notches on the crests of high ground.
+    tooth: Grad,
     /// What a scarp adds, as a share of the relief, and how much this is a face.
     lift: Grad,
     face: f64,
@@ -458,6 +462,8 @@ const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
 /// How far the land falls from the crest of a low hill to its hollows.
 const RIBBED: f64 = 0.22;
+/// How large the same crests are on the highest ground, against low hills.
+const HORNS: f64 = 1.2;
 
 impl Land<'_> {
     fn base(&self, field: V) -> Base {
@@ -506,6 +512,11 @@ impl Land<'_> {
             } else {
                 Grad::default()
             },
+            tooth: if self.shape.ridged {
+                bent(TOOTH, 0x510e_527f)
+            } else {
+                Grad::default()
+            },
             swell: bent(0.41, 0x3c6e_f372)
                 .scale(0.66)
                 .plus(bent(1.9, 0xbb67_ae85).scale(0.27))
@@ -534,11 +545,15 @@ impl Land<'_> {
             .plus(b.spur.soft_abs(round * SPUR / FOLD).scale(-0.34))
             .shift(0.05);
         // A hill lower than a mountain has crests of its own size. On high
-        // ground the main crests and their spurs take over.
-        let low = chain.fade(0.3, 0.9).scale(-1.).shift(1.);
-        let hill = chain.fade(0.07, 0.3).times(low);
-        let rib = b.rib.soft_abs(round * RIB / FOLD);
+        // ground the main crests and their spurs take over, and these break
+        // them into summits and saddles.
+        let high = chain.fade(0.3, 0.9).scale(1. - HORNS);
+        let hill = chain.fade(0.07, 0.3).times(high.scale(-1.).shift(1.));
+        let rib = b.rib.soft_abs(1.5 * round * RIB / FOLD);
+        let tooth = b.tooth.soft_abs(3.5 * round * TOOTH / FOLD);
+        let tall = chain.fade(0.2, 0.5);
         let up = chain
+            .plus(tall.times(tooth.scale(-0.13).shift(0.015)))
             .plus(hill.times(rib.scale(-RIBBED).shift(0.15 * RIBBED)))
             .soft_floor(0.16);
         // Water and ice steepen a flank towards the top. Without them a summit
@@ -555,7 +570,7 @@ impl Land<'_> {
                     .scale(0.5),
             )
             .scale(keen);
-        let edge = rib.blade(BLADE * RIB / FOLD).scale(0.12 * keen);
+        let edge = rib.blade(BLADE * RIB / FOLD).scale(0.2 * keen);
         let up = up
             .plus(up.fade(0.15, 0.5).times(blade))
             .plus(hill.times(edge))
@@ -617,7 +632,7 @@ impl Land<'_> {
                 centre,
                 along: mul(cross(n, g), close.clamp(0.45, 1.5) / slope.max(1e-9)),
                 strength: steep,
-                soft: 0.2 + 0.8 * ramp(weak, -0.6, 0.25),
+                soft: 0.3 + 0.7 * ramp(weak, -0.6, 0.25),
                 lean: (1.6 * vary(0x3f5e, 2.9)).clamp(-1., 1.),
             }
         } else {
@@ -790,7 +805,7 @@ impl Land<'_> {
                 // Two gullies side by side leave a sharp spur between them
                 // until wear rounds it. The contact mesh cannot draw an edge
                 // sharper than its cells.
-                let round = round + 1500. / (wave * wave);
+                let round = round + 2500. / (wave * wave);
                 let edge = (0.5 * (1. - f.v).max(0.) + round).sqrt();
                 let sharp = 1. + 2. * round.sqrt() - 2. * edge;
                 f.g = mul(f.g, 1. + keen * (0.5 / edge - 1.));
