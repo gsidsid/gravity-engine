@@ -9,6 +9,7 @@ pub mod bedrock;
 pub mod dust;
 mod ecology;
 mod globe;
+mod kinds;
 mod known;
 mod landform;
 mod layers;
@@ -39,13 +40,14 @@ const PAN_M: f64 = 0.;
 /// Distance between samples of the accepted ground. Nothing on it is finer.
 const FINE_M: f64 = 8.;
 use gravity_spatial::Vec3;
+pub use kinds::{Blows, Cause, Kind, Need, StormKind};
 use noise::{NoiseFn, Perlin};
 pub use patch::{Contact, Detail, Face, Patch, Relief, Tile, TileKey};
 use road::Roadway;
 pub use road::{Network, Road};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-pub use storm::{Chance, Ground, Kind, Placed, Storm, Strike, Systems, downburst};
+pub use storm::{Chance, Ground, Placed, Storm, Strike, Systems, downburst};
 pub use weather::{Climate, Cloud, Inclemency, Weather};
 
 pub const VERSION: u16 = 1;
