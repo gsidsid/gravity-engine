@@ -129,8 +129,8 @@
       {
         "name": "trees",
         "on": "land",
-        "eye": [-640, 1.8, -2410],
-        "at": [-608, 3, -2500],
+        "eye": [-600, 4, -2524],
+        "at": [-570, 7, -2610],
         "seconds": 16,
         "hover": [[0, 60]],
         "stage": {
@@ -143,7 +143,39 @@
             "visibility_m": 700,
             "temperature_k": 262,
             "humidity": 0.95,
-            "wind_m_s": [15, 0, 6],
+            "wind_m_s": [10, 0, 4],
+            "snow_kg_m3": 0.0004
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": [0, 0.02, 0.25, 0.6]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0, 0.005, 0.05, 0.1],
+            "wet": 0
+          }
+        }
+      },
+      {
+        "name": "edge",
+        "on": "land",
+        "eye": [-560, 3.5, -2590],
+        "at": [-520, 7, -2650],
+        "seconds": 16,
+        "hover": [[0, 60]],
+        "stage": {
+          "times": [0, 1, 8, 16],
+          "env": {
+            "precipitation": 1,
+            "snow_mm_h": 9,
+            "rain_mm_h": 0,
+            "cloud": 1,
+            "visibility_m": 700,
+            "temperature_k": 262,
+            "humidity": 0.95,
+            "wind_m_s": [10, 0, 4],
             "snow_kg_m3": 0.0004
           },
           "ground": {
@@ -306,7 +338,8 @@
             "dust_kg_m3": 0,
             "wind_m_s": [5, 0, 2]
           }
-        }
+        },
+        "drive": 35
       },
       {
         "name": "hover",
@@ -342,8 +375,35 @@
       {
         "name": "trees",
         "on": "land",
-        "eye": [-640, 1.8, -2410],
-        "at": [-608, 3, -2500],
+        "eye": [-600, 4, -2524],
+        "at": [-570, 7, -2610],
+        "seconds": 12,
+        "hover": [[0, 60]],
+        "stage": {
+          "times": [0, 3, 8, 12],
+          "env": {
+            "cloud": 0.6,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 285,
+            "humidity": 0.5,
+            "wind_m_s": [[2, 0, -1], [3, 0, -1.5], [24, 0, -12], [24, 0, -12]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          }
+        }
+      },
+      {
+        "name": "edge",
+        "on": "land",
+        "eye": [-560, 3.5, -2590],
+        "at": [-520, 7, -2650],
         "seconds": 12,
         "hover": [[0, 60]],
         "stage": {
@@ -380,7 +440,7 @@
       {
         "name": "clearing",
         "on": "land",
-        "eye": [-604, 2.4, -2408],
+        "eye": [-604, 4.5, -2408],
         "at": [-640, 7, -2440],
         "seconds": 14,
         "hover": [[0, 36], [1, 10], [7, -3]],
