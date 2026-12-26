@@ -15,16 +15,24 @@ bevy_ecs = { version="0.17", default-features=false, features=["std"] }
 wasm-bindgen = "=0.2.105"
 gravity-runtime = { path="crates/runtime" }
 
+# Tests fly for simulated hours, so everything that steps physics is optimized
+# lightly and the solvers more. Overflow checks and debug assertions stay on.
 [profile.dev]
 debug = 0
+opt-level = 1
 
-[profile.test]
-debug = 0
+# Other dependencies compile faster this way, and tests spend no time in them.
+[profile.dev.package."*"]
+opt-level = 0
 
-# Field and orbit integration is far too slow unoptimized. Results are the same.
+[profile.dev.package.rapier3d-f64]
+opt-level = 2
+
+[profile.dev.package.parry3d-f64]
+opt-level = 2
+
 [profile.dev.package.gravity-dynamics]
 opt-level = 2
 
-# Its hull tests take 18 minutes without optimization, and 16 seconds with it.
 [profile.dev.package.gravity-aero]
 opt-level = 2
