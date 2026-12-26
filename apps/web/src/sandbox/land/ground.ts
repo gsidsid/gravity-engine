@@ -319,7 +319,7 @@ void main(){
 #endif
   // Under trees lie drifts of leaves and cushions of moss, and in wet hollows
   // sedge stands in pale beds.
-  vec3 floored=mix(vec3(.225,.19,.115),vec3(.15,.195,.09),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
+  vec3 floored=mix(vec3(.255,.22,.135),vec3(.19,.24,.11),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
   turf=mix(turf,floored,sat(.75*biome.w+.3*green.y));
   turf=mix(turf,vec3(.3,.31,.14),.6*sat(green.z)*(1.-.7*biome.w)*smoothstep(.5,.66,.5+1.3*(mid.w-.5)+.3*fleck.x));
   vec3 ground=mix(soil,turf,sat(living*1.35+.3*(mid.w-.5)+.2*fleck.x));
@@ -329,9 +329,11 @@ void main(){
   float rich=sat(living*1.2)*(1.-smoothstep(.2,.4,grade));
   // Where water is short they stand apart, on bare soil.
   float lush=smoothstep(.18,.46,biome.x);
-  float weave=1.+.3*(fine.z-.5)+rich*lush*mix(.14,.32,uneven)*tufted;
+  // In the shade of trees no turf closes, and leaves and moss lie in soft drifts.
+  float sunny=1.-.9*smoothstep(.1,.6,biome.w);
+  float weave=1.+.3*(fine.z-.5)+rich*(lush*mix(.14,.32,uneven)*tufted*sunny+.3*(1.-sunny)*fleck.x);
   vec4 brush=vec4(0.);
-  float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
+  float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*sunny*smoothstep(12.,50.,range);
   if(seen>0.){
     vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),mix(.35,.95,smoothstep(.36,.6,mid.z+.25*fleck.x)),lush),ragged*.8);
     // On even ground they are much alike, on broken ground each is its own.
@@ -343,7 +345,7 @@ void main(){
     ground=mix(ground,ground*vec3(1.12,1.04,.8),apart*seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
     grad.xz-=t.yz*.22*seen;
   }
-  seen=(1.-smoothstep(.12,.4,footing/7.3))*rich*smoothstep(50.,150.,range);
+  seen=(1.-smoothstep(.12,.4,footing/7.3))*rich*sunny*smoothstep(50.,150.,range);
   if(seen>0.){
     vec4 t=clumps(oblique*p.xz/7.3,.5*uneven*smoothstep(.45,.7,mid.z+.4*(.5-parched)-.5*crest),ragged*1.1);
     float on=seen*smoothstep(.0,.16,t.x);
