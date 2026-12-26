@@ -174,6 +174,7 @@ export function createLand(
       'prevailing',
       'climateAir',
       'viewDistance',
+      'glimpse',
       ...(forestFloor ? ['crownFrame'] : []),
     ],
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
