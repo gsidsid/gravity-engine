@@ -11,6 +11,7 @@ import { crag } from './crag'
 import { desertGLSL } from './desert'
 import { volcanicGLSL } from './volcanic'
 import { heathGLSL } from './heath'
+import { sereGLSL } from './sere'
 import { forestGLSL } from '../genesis/forest'
 import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
@@ -166,6 +167,7 @@ vec4 swell(vec2 q){
 }
 ` +
   desertGLSL +
+  sereGLSL +
   volcanicGLSL +
   `
 // Water cuts lines down a slope. Each cell of the lattice has furrows of its
@@ -412,15 +414,24 @@ void main(){
   parched=mix(sat(parched),smoothstep(.3,.7,parched),.3);
   // Wind sorts loose sand until one grain looks much like the next.
   float dryness=sat(parched+.5*(fine.z-.5));
+  // Grass that a dry season turned to straw, first on crowns and thin soil.
+  float depth_=soil.w;
+#ifdef GLOBE
+  float sere_=sereAt(biome.z,biome.x,depth_,.25*(broad.w-.5)+.4*(mid.w-.5)+.12*crest+.1*fleck.y);
+#else
+  const float sere_=0.;
+#endif
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
   // Dry country is tan only where water is short.
   float watered=smoothstep(.3,.62,biome.x);
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
+  turfDark=mix(turfDark,vec3(.39,.3,.15),sere_);turfPale=mix(turfPale,vec3(.65,.52,.3),sere_);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
-  // At the rim of a desert there is water for a part of the ground only. Plants
-  // stand in patches there, with bare soil between them.
-  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),smoothstep(.08,.35,dry.y));
+  // At the rim of a desert there is water for a part of the ground only, and on
+  // thin soil for as much as its cracks hold. Plants stand in patches there,
+  // with bare soil and stones between them.
+  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;
