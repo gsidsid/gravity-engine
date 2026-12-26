@@ -242,7 +242,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const restored=()=>{ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
  const render=()=>{
-  if(document.hidden)return
+  // The event for lost graphics comes later than the loss itself.
+  if(document.hidden||engine._gl.isContextLost())return
   const now=performance.now(),dt=Math.min(.125,(now-previous)/1000)
   previous=now
   tickFrame(dt)

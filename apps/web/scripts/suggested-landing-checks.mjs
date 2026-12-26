@@ -177,6 +177,25 @@ for (const mission of ['forest', 'meadow', 'badlands'])
     assert.ok(landed >= 5, `${landed}`)
   })
 
+test('a new search goes on between the steps of a flight', async () => {
+  const setup = preset('forest')
+  const world = worldFor(setup)
+  await port.onmessage({ data: { kind: 'trees', world, list: new Float32Array() } })
+  const from = await reset(setup)
+  const [x, z] = from.air.environment.offset_m
+  const bare = (await hover(from, x + 200, z, 60)).haven
+  await port.onmessage({ data: { kind: 'trees', world, list: growth(world).list } })
+  // The step does not wait for the answer. The old place stands until then.
+  const step = async () => (await send({ kind: 'systems' }, 'tick')).tick.haven
+  assert.deepEqual(await step(), bare)
+  const end = Date.now() + 20_000
+  while (!replies.length && Date.now() < end) await new Promise((next) => setTimeout(next, 5))
+  assert.deepEqual(replies.splice(0), [{ kind: 'landing' }])
+  const found = await step()
+  assert.notDeepEqual(found, bare)
+  assert.deepEqual(found, (await hover(from, x + 200, z, 60)).haven)
+})
+
 test('the forest flight lands on level ground from where it starts', async () => {
   const start = await reset(preset('forest'))
   const [east, south] = start.air.environment.offset_m
