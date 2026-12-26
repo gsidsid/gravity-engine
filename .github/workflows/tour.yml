@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - { name: main, ref: main }
-          - { name: ahead, ref: work/first-ground }
+          - { name: ahead, ref: work/port-ahead }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -71,7 +71,7 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
-          for f in spaceport; do REST=6000 node scripts/enter.mjs $f 1600x900 3 main=$(dist main) ahead=$(dist ahead); done
+          for f in spaceport; do REST=6000 node scripts/enter.mjs $f 1600x900 5 main=$(dist main) ahead=$(dist ahead); done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
