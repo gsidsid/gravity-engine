@@ -1,6 +1,6 @@
 import { grown, natives, organs } from '../genesis/natives.ts'
 import { heightOf, rivals, settle, type Room } from '../genesis/settle.ts'
-import { smooth, type LandData } from './field.ts'
+import { smooth, sowing, type LandData } from './field.ts'
 import { reading } from './reading.ts'
 
 // Which kind the small plants between grass are: flowers, ferns, low wood and
@@ -17,14 +17,16 @@ const fits: Record<Part, (species: number) => boolean> = {
   },
   // Taller ones are shrubs, which stand in the records of `scatter.ts`.
   low: (s) => natives[s].genome.height_m < 0.6 && (!fits.bloom(s) || natives[s].genome.mat > 0.15),
-  wet: () => true,
+  // Leaves that float belong on water, see `scatter.ts`.
+  wet: (s) => natives[s].genome.shield < 0.12,
 }
 /** Ground that a reed can stand in: its roots need water all year. */
 export const soaked = (moist: number) => smooth((moist - 0.62) / 0.2)
 
 export type Company = ReturnType<typeof company>
 export function company(data: LandData) {
-  const { axis, south = axis, biomes, seed } = data,
+  const { axis, south = axis, biomes } = data,
+    seed = sowing(data),
     n = axis.length,
     ground = reading(data)
   const known = new Map<string, ReturnType<typeof rivals>>()

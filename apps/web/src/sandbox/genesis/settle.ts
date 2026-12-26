@@ -69,7 +69,9 @@ export function rivals(at: Site, room: Room): Rival[] {
     const slow = Math.min(1, Math.max(genome.swell, 2.5 * genome.thick))
     // A tree that breathes through its foot is overgrown wherever others can stand.
     const wades = tree && genome.wet > 0.92 ? 0.03 + 0.97 * rise(at.pool ?? -0.5, -0.35, 0) : 1
-    const well = (wades * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
+    // Leaves made for the dark scorch and dry out in the open.
+    const burnt = tree ? 0 : 0.9 * rise(genome.shade, 0.7, 0.9) * (1 - rise(at.shade, 0.05, 0.5))
+    const well = ((1 - burnt) * wades * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
     if (well <= least) continue
     best = Math.max(best, well)
     out.push({ species, well, lead: 0 })
@@ -92,8 +94,9 @@ function patchesOf(seed: number) {
     const own = child(key, s)
     for (let i = 0; i < size * size; i++) f[k++] = draw(own, i)
   }
-  // One site is planted at a time.
-  fields.clear()
+  // One site is planted at a time: its trees by the seed of the world, and what
+  // stands between them by its own.
+  if (fields.size > 1) fields.clear()
   fields.set(seed, f)
   return f
 }

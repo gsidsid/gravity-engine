@@ -38,12 +38,26 @@ export function paved(east: number, south: number) {
     (Math.abs(x - 95) < 11 && z < 1048) || (Math.abs(z - 927) < 15 && x < 135)
 }
 
+/** Loose dry share of the ground, 0 to 1, and the colour of its dust. */
+export type Soil = { bare: number, tone: Triple }
+/** Between held soil and open desert, for worlds that say what their soil is. */
+function bare({ bare: k, tone }: Soil): Ground {
+  const { meadow: held, dune: open } = beds
+  const to = (a: number, b: number) => a + (b - a) * k
+  const shade = (i: 0 | 1 | 2) => to(held.tone[i], Math.min(0.9, 1.65 * tone[i]))
+  return {
+    dust: to(held.dust, open.dust), lifts_m_s: to(held.lifts_m_s, open.lifts_m_s),
+    tone: [shade(0), shade(1), shade(2)],
+    thick: to(held.thick, open.thick), hangs: to(held.hangs, open.hangs), grain_m: open.grain_m, wet: false,
+  }
+}
+
 /** `sea` is true over open water, `deep` the settled snow in metres. */
-export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0 }): Ground {
+export function lay(theme: string, { sea = false, deck = false, deep = 0, wet = 0, soil }: { sea?: boolean, deck?: boolean, deep?: number, wet?: number, soil?: Soil }): Ground {
   if (sea) return water
   // A film of water flies as mist, and the soil under it stays put.
   if (deep <= 0.02 && wet > 0.5) return deck ? puddled : drenched
-  const bed = deep > 0.02 ? snow : (beds[theme] ?? beds.range)
+  const bed = deep > 0.02 ? snow : soil ? bare(soil) : (beds[theme] ?? beds.range)
   const clean = deck ? 0.6 : 1
   // Rain binds dust. Snow stays loose.
   const bound = bed === snow ? 1 : 1 - 0.85 * wet
