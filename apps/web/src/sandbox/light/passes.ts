@@ -369,6 +369,7 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
 uniform mat4 toSite;
 uniform vec4 dust;       // fine dust: loss per km at the ground, one over its depth in m, how far the wind has blown it
 uniform vec4 dustTone;   // colour, and the height of the ground near the ship
+uniform vec2 fogBank;    // fog: loss per km at the ground, one over the height over which it thins
 uniform vec4 whirls[WHIRLS];   // dust devils: foot, height
 uniform vec4 whirlTurn[WHIRLS];// lean, strength, turn
 // Light that dust sends to the lens. Its grains are larger than the waves of
@@ -379,15 +380,28 @@ vec3 dustGlow(vec3 ray){
   vec3 around=min(unpack(adopt(textureLod(sky,vec3(ray.x,-.6,-ray.z),skyMips-1.).rgb)),vec3(4.));
   return dustTone.rgb*((skyMips>0.?around:unpack(adopt(fogTint)))*1.15+sunLight*(.1+.1*toward*toward+.32*pow(toward,9.)));
 }
+// Kilometres of ground air on the way through a layer that thins with height.
+float layerPath(vec3 P,vec3 eye,vec3 ray,float km,float thins,bool open){
+  float top=max(0.,eye.y-dustTone.w)*thins;
+  if(open)return .001/thins*exp(-top)/max(.035,ray.y);
+  float foot=max(0.,P.y-dustTone.w)*thins,dh=foot-top;
+  return km*(abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh);
+}
+// Fog lies in banks over the lowest ground, bright where the sun comes through.
+vec3 throughFog(vec3 light,vec3 P,vec3 eye,bool open){
+  if(fogBank.x<=0.)return light;
+  vec3 ray=P-eye;float km=length(ray)*.001;ray/=max(1e-4,km*1000.);
+  vec2 at=(eye+ray*min(km*1000.,900.)*.6).xz-dust.zw;
+  float banks=.45+1.1*(.6*smoothed(at*.0021+3.)+.4*smoothed(at*.0072));
+  float left=exp(-fogBank.x*banks*layerPath(P,eye,ray,km,fogBank.y,open));
+  float toward=max(0.,dot(ray,sunward));
+  return light*left+(fogLight(ray)+sunLight*(.03+.05*toward*toward+.2*pow(toward,12.)))*(1.-left);
+}
 vec3 throughDust(vec3 light,vec3 P,vec3 eye,bool open){
+  light=throughFog(light,P,eye,open);
   if(dust.x<=0.)return light;
   vec3 ray=P-eye;float km=length(ray)*.001;ray/=max(1e-4,km*1000.);
-  float top=max(0.,eye.y-dustTone.w)*dust.y,path;
-  if(open)path=.001/dust.y*exp(-top)/max(.035,ray.y);
-  else{
-    float foot=max(0.,P.y-dustTone.w)*dust.y,dh=foot-top;
-    path=km*(abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh);
-  }
+  float path=layerPath(P,eye,ray,km,dust.y,open);
   // Wind lifts it in patches, a few hundred metres to kilometres wide.
   vec2 at=(eye+ray*min(km*1000.,2600.)*.6).xz-dust.zw;
   float patchy=.62+.76*(.6*smoothed(at*.0007)+.4*smoothed(at*.0023+7.));
@@ -492,7 +506,7 @@ void main(){
       float lost=thick*(open?1.35*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y):airPath(P,eye));
       light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
-    if(airMass.x>0.&&dust.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
+    if(airMass.x>0.&&dust.x+fogBank.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -601,7 +615,7 @@ void main(){
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
   if(sweep.z>0.){light=throughSweep(light,P,eye);seen=pack(light);}
-  if(airMass.x>0.&&dust.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
+  if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
 }`.replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
