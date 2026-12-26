@@ -73,6 +73,7 @@ impl WorldKey {
             erosion,
             gully_m,
             strata_m,
+            ridged: true,
             impacts: None,
             scarps: None,
             glaciers: None,

@@ -86,7 +86,6 @@ impl Grad {
             g: self.g,
         }
     }
-    /// |v| with its crease rounded over a width `e`, zero at zero.
     /// One at zero, falling ever slower: half at `w`.
     fn blade(self, w: f64) -> Self {
         let k = w / (w + self.v);
@@ -95,6 +94,7 @@ impl Grad {
             g: mul(self.g, -k * k / w),
         }
     }
+    /// |v| with its crease rounded over a width `e`, zero at zero.
     fn soft_abs(self, e: f64) -> Self {
         let r = (self.v * self.v + e * e).sqrt();
         Self {
@@ -242,6 +242,12 @@ pub struct Shape {
     pub gully_m: f64,
     /// Height of one bed of hard and soft rock. Zero has no steps.
     pub strata_m: f64,
+    /// Whether side ridges branch off the main chains and crests stand sharp.
+    /// Worlds stored before this existed keep their rounder ground, bit for
+    /// bit. The ridged form is still being shaped, so no test records its
+    /// heights yet.
+    #[serde(default)]
+    pub ridged: bool,
     #[serde(default)]
     pub impacts: Option<Impacts>,
     #[serde(default)]
@@ -299,9 +305,9 @@ pub struct Ground {
 }
 
 /// Crest lines per range length.
+const FOLD: f64 = 0.93;
 /// The same for the spurs between the main valleys.
 const SPUR: f64 = 2.3;
-const FOLD: f64 = 0.93;
 /// Sizes of gullies, each half as wide as the one before.
 const OCTAVES: usize = 6;
 /// Reach of one patch of waves, in its own size, squared.
@@ -467,7 +473,11 @@ impl Land<'_> {
         Base {
             n: mul(field, 1. / dot(field, field).sqrt()),
             line: bent(FOLD, 0xa54f_f53a),
-            spur: bent(SPUR, 0x2c91_07e5),
+            spur: if self.shape.ridged {
+                bent(SPUR, 0x2c91_07e5)
+            } else {
+                Grad::default()
+            },
             swell: bent(0.41, 0x3c6e_f372)
                 .scale(0.66)
                 .plus(bent(1.9, 0xbb67_ae85).scale(0.27))
@@ -478,13 +488,21 @@ impl Land<'_> {
         }
     }
     fn round(&self) -> f64 {
-        0.002 + 0.02 * self.shape.wear * (1. + 1.8 * self.shape.wear)
+        let wear = self.shape.wear;
+        if self.shape.ridged {
+            0.002 + 0.02 * wear * (1. + 1.8 * wear)
+        } else {
+            0.012 + 0.14 * wear * wear
+        }
     }
     /// Share of the full height, with crests worn over a width `round`.
     fn form(&self, b: &Base, round: f64) -> Grad {
-        let up = b
-            .swell
-            .plus(b.line.soft_abs(round).scale(-0.68))
+        let chain = b.swell.plus(b.line.soft_abs(round).scale(-0.68));
+        if !self.shape.ridged {
+            let up = chain.soft_floor(0.16);
+            return up.times(up.shift(1.0)).scale(0.5).plus(b.lift);
+        }
+        let up = chain
             .plus(b.spur.soft_abs(round * SPUR / FOLD).scale(-0.34))
             .shift(0.05)
             .soft_floor(0.16);
@@ -540,19 +558,6 @@ impl Land<'_> {
         // whole range more than the bank they cut.
         let g = add(tangent(n, mul(worn.g, self.relief_m)), mul(done.slope, 0.6));
         let slope = dot(g, g).sqrt();
-        let aside = cross(n, g);
-        // Gullies wander, so that some meet and others part.
-        let g = add(
-            g,
-            mul(
-                aside,
-                0.7 * noise(
-                    self.seed ^ mix(0x3f6f + 16 * octave as u32),
-                    mul(centre, 1. / 2.1),
-                )
-                .v,
-            ),
-        );
         // Sound rock is hardly cut and weak rock deeply, and the gullies stand
         // closer in some places than in others. One spacing and one depth
         // everywhere would print a pattern on the mountain.
@@ -560,18 +565,29 @@ impl Land<'_> {
             let salt = mix(salt + 16 * octave as u32);
             noise(self.seed ^ salt, mul(centre, 1. / reach)).v
         };
-        let weak = ramp(
-            0.8 * vary(0x3f1a, 1.7) + 0.7 * vary(0x3f2b, 9.1),
-            -0.6,
-            0.25,
-        );
-        let close = (1. + 0.7 * vary(0x3f3c, 5.3) + 0.8 * vary(0x3f4d, 1.6)).clamp(0.45, 1.5);
-        let s = Swath {
-            centre,
-            along: mul(cross(n, g), close / slope.max(1e-9)),
-            strength: ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm,
-            soft: 0.2 + 0.8 * weak,
-            lean: (1.6 * vary(0x3f5e, 2.9)).clamp(-1., 1.),
+        let steep = ramp(slope, 0., 0.2 + 0.2 * self.shape.wear) * done.calm;
+        let s = if self.shape.ridged {
+            let weak = 0.8 * vary(0x3f1a, 1.7) + 0.7 * vary(0x3f2b, 9.1);
+            let close = 1. + 0.7 * vary(0x3f3c, 5.3) + 0.8 * vary(0x3f4d, 1.6);
+            // Gullies wander, so that some meet and others part.
+            let g = add(g, mul(cross(n, g), 0.7 * vary(0x3f6f, 2.1)));
+            Swath {
+                centre,
+                along: mul(cross(n, g), close.clamp(0.45, 1.5) / slope.max(1e-9)),
+                strength: steep,
+                soft: 0.2 + 0.8 * ramp(weak, -0.6, 0.25),
+                lean: (1.6 * vary(0x3f5e, 2.9)).clamp(-1., 1.),
+            }
+        } else {
+            let weak = ramp(vary(0x3f1a, 3.7) + 0.6 * vary(0x3f2b, 9.1), -0.6, 0.25);
+            let close = (1. + 0.8 * vary(0x3f3c, 5.3)).clamp(0.6, 1.6);
+            Swath {
+                centre,
+                along: mul(cross(n, g), close / slope.max(1e-9)),
+                strength: steep * (0.2 + 0.8 * weak),
+                soft: 1.,
+                lean: 0.,
+            }
         };
         if memo.all.len() >= REMEMBER {
             memo.all.clear();
@@ -662,21 +678,25 @@ impl Land<'_> {
     /// start at the summits and break them into horns.
     fn cut(&self, memo: &mut Memo, base: &Base, octaves: usize, spacing: f64) -> Cut {
         let up = self.form(base, self.round());
+        let ridged = self.shape.ridged;
         let field = mul(base.n, self.radius_m);
         // Where the ground is level there is no fall line. A summit then
         // counts as a crest and a valley floor as a bed.
         let mut out = Cut {
             height: 0.,
             slope: [0.; 3],
-            // Only the crest line itself counts as a crest, or gullies would
-            // leave a flat cap around it.
-            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.).min(
-                1. - 1.5 * (base.line.v.abs() / 0.3).min(1.)
-                    - 0.5 * (base.spur.v.abs() / 0.3).min(1.),
-            ),
+            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.),
             calm: 1.,
             crest: 0.,
         };
+        if ridged {
+            // Only the crest line itself counts as a crest, or gullies would
+            // leave a flat cap around it.
+            let off = |x: Grad| (x.v.abs() / 0.3).min(1.);
+            out.level = out
+                .level
+                .min(1. - 1.5 * off(base.line) - 0.5 * off(base.spur));
+        }
         // Falling rock cuts a raised edge even where nothing flows.
         let worn = self.shape.erosion.max(0.8 * base.face);
         let deep = 0.24 * worn * up.v.min(0.25) * 4.;
@@ -694,17 +714,20 @@ impl Land<'_> {
                 continue;
             }
             let (mut f, [steep, soft]) = self.furrows(memo, octave, field);
-            // Two gullies side by side leave a sharp spur between them until
-            // wear rounds it.
-            // The contact mesh cannot draw an edge sharper than its cells.
-            let round = round + 1500. / (wave * wave);
-            let edge = (0.5 * (1. - f.v).max(0.) + round).sqrt();
-            let sharp = 1. + 2. * round.sqrt() - 2. * edge;
-            f.g = mul(f.g, 1. + keen * (0.5 / edge - 1.));
-            f.v += keen * (sharp - f.v);
+            let mut cut = cut;
+            if ridged {
+                // Hard rock is cut less, but it stands no higher for that.
+                cut *= soft;
+                // Two gullies side by side leave a sharp spur between them
+                // until wear rounds it. The contact mesh cannot draw an edge
+                // sharper than its cells.
+                let round = round + 1500. / (wave * wave);
+                let edge = (0.5 * (1. - f.v).max(0.) + round).sqrt();
+                let sharp = 1. + 2. * round.sqrt() - 2. * edge;
+                f.g = mul(f.g, 1. + keen * (0.5 / edge - 1.));
+                f.v += keen * (sharp - f.v);
+            }
             let v = out.level + (f.v - out.level) * steep;
-            // Hard rock is cut less, but it stands no higher for that.
-            let cut = cut * soft;
             out.height += (v * shown - 0.4) * cut;
             out.slope = add(out.slope, tangent(base.n, mul(f.g, steep * cut * shown)));
             out.crest += v * share * shown * 0.5;
@@ -866,23 +889,29 @@ impl Land<'_> {
         let bare = ramp(slope, 0.4, 0.95) * s.erosion.max(0.7 * base.face);
         let bare = bare * (1. - ramp(lava, 0., 0.05 * self.relief_m));
         if bare > 0. {
-            let mut size = 260.;
+            let mut size = if s.ridged { 260. } else { 210. };
             for octave in 0..5_u32 {
                 let shown = shown(size, spacing);
                 if shown == 0. {
                     break;
                 }
                 let at = mul(field, (1. + height.v / self.radius_m) / size);
-                let q = facets(
-                    self.seed ^ mix(0x4cf5 + octave),
-                    at,
-                    (28. / size).clamp(0.3, 0.8),
-                );
+                let seed = self.seed ^ mix(0x4cf5 + octave);
                 // A block stands out from a wall and not up from it.
-                let out = (1. + slope * slope).sqrt().min(1.4);
-                let deep = 0.12 * out * ramp(size, 30., 200.) * size * bare * shown;
-                height.v += q.v * deep;
-                height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
+                if s.ridged {
+                    let q = facets(seed, at, (28. / size).clamp(0.3, 0.8));
+                    let out = (1. + slope * slope).sqrt().min(1.4);
+                    let deep = 0.12 * out * ramp(size, 30., 200.) * size * bare * shown;
+                    height.v += q.v * deep;
+                    height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
+                } else {
+                    let q = noise(seed, at).soft_abs(0.06);
+                    // The smallest blocks stay low, or they add up to needles.
+                    let part = 0.22 + 0.05 * (slope - 1.).clamp(0., 2.);
+                    let deep = part * size * bare * shown * ramp(size, 0., 60.);
+                    height.v += (0.3 - q.v) * deep;
+                    height.g = add(height.g, tangent(base.n, mul(q.g, -deep / size)));
+                }
                 size *= 0.5;
             }
         }
