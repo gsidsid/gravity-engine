@@ -91,7 +91,7 @@ export function navigation(parent: TransformNode, lenses: Lens[]) {
   return { update: (t: number) => m.setFloat('flash', signal(t)), dispose: () => m.dispose() }
 }
 
-import { fin, wing } from './outfit'
+import { fin, wing } from './foils'
 import type { HullShape } from './shape'
 export function runningLights(shape: HullShape) {
   const lights: Lens[] = []
@@ -100,7 +100,7 @@ export function runningLights(shape: HullShape) {
     lights.push(
       [wing(s, 1, shape)(0.142, 1, 0.034), tint, 0.934, true],
       [fin(s, 1)(0.077, 1, 0.061), tint, 0.711, true],
-      [fin(s, 1)(0.227, 0.481, 0.158), 0xffb46a, 0.549],
+      [fin(s, 1)(0.454, 0.481, 0.158), 0xffb46a, 0.549],
     )
   }
   return lights

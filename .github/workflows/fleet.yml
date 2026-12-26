@@ -2,8 +2,8 @@
 # for a machine without a graphics card.
 name: Fleet pictures
 on:
-  push:
-    branches: [work/T174-draw]
+  pull_request:
+    paths: [apps/web/src/fleet/**, apps/web/tests/fleet/**, apps/web/scripts/fleet.mjs, apps/universe/examples/skirmish.rs, apps/universe/proto/**, .github/workflows/fleet.yml]
   workflow_dispatch:
 permissions:
   contents: read

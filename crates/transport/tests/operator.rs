@@ -167,6 +167,7 @@ impl Model for Empty {
 }
 impl Adapter for Empty {
     type Simulation = Self;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &[]
     }

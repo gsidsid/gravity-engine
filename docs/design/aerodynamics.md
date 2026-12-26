@@ -88,8 +88,8 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 - *Directions* are nodes of a subdivided octahedron, 578 in all, with linear interpolation on its triangles. It has no poles and treats left and right alike.
 - *Nine sums.* A tilted blunt face keeps more pressure at low speed than the square law gives, and has more of it near its leading edge. A narrow rounded edge beside a blunt face, such as the shoulder of a capsule, gets less, and the face beside it keeps full pressure. Each needs a sum of its own. The first was added after comparing with the capsule's lift and drag, the others after comparing with its trim angle. So the capsule is no longer an independent check of the model.
 - *The linear pointed sum acts along the flow.* Along the normal it gave a long booster twice its measured side force near Mach 1.
-- *Lifting parts* came forward from step 3, without hinges. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
-- *Not built yet:* hinges, heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
+- *Lifting parts* came forward from step 3. Lift that the body carries is (1 + body width / span) squared. Wings with an aspect ratio under 2 get vortex lift by Polhamus.
+- *Not built yet:* heat and pressure per patch for the skin, shading bits, tables on disk and the browser. The browser still uses its fixed areas.
 
 **Against published data**
 
@@ -107,6 +107,20 @@ Below about Mach 2 there is no such formula. There the Mach functions are fitted
 **Balance.** The capsule trims within 2 degrees of its flight angle from Mach 0.4 to 4, and 4 degrees too high at Mach 6 and 10 (22 for 18.6). These angles were used to set the leading edge sum, so they are a fit and not a prediction. The mass centre is 41.6 in from station 1000, the bond line of the heat shield, plus about 2 in of heat shield, which is my estimate. The shift toward the leading edge belongs to each unbroken face and falls with the square of its width over its length, so long bodies and separate plates get no false torque. That rule is chosen, not measured. The glider's centre of pressure is about 63% of its length behind the nose at 40 degrees and Mach 10 to 20. No published value was found to compare it with.
 
 The targets of section 7 are met for the capsule's drag and missed for the glider in entry and for lift and drag at low speed. The reports were read as extracted text, not as page images. The entry fit is a textbook curve, not a measurement.
+
+**Hinged parts.** Each has a section and three tables of its own, at both ends of its travel and in between, in the frame that turns with it. Its shadow on other parts stays where it rests. A hinged lifting part behind a wing changes the lift of the strip of wing ahead of it by thin aerofoil theory, at the place of that strip. The body beside a turned surface adds less lift than it does when the whole craft tilts, and adds it at the body, so it gives no roll (slender-body theory, NACA Report 1307). When a flap breaks off, its area leaves the wing. Between the stored angles the force is within 1.1% rms and 6.3% at worst of a craft built at that angle, for the glider with elevons, body flap and rudder, and 0.5% and 3.1% for a booster with four turning fins, at Mach 6 and 100 directions.
+
+The stick turns the craft the right way about each axis from Mach 0.3 to 6 at the angles tested. Three limits follow from the rules. Elevons on a stalled wing answer weakly or the wrong way below the speed of sound. At Mach 6 only the side of a surface that faces the flow works, so roll also pulls the nose down. A rudder behind the body does nothing at 30 degrees.
+
+Elevons of the glider against flight, tunnel and data-book values for the Shuttle orbiter (NASA TP-1779, figures 5 and 7, read from the page images), at Mach 0.4 to 0.6 and 2 to 10 degrees. All per degree of elevon, about 65% of the body length:
+
+| Coefficient | Published | Model |
+| --- | --- | --- |
+| Normal force | 0.014 to 0.019 | 0.023 to 0.024 |
+| Pitch | about -0.0088 | -0.0079 to -0.0084 |
+| Roll, half the difference of left and right | 0.0034 to 0.0041 | 0.0047 to 0.0050 |
+
+Lift is at least a fifth and roll about a fifth too strong. The glider's lift slope at this speed is too steep by about as much, which is probably the main cause. Pitch is 5 to 10% too weak, because the added lift acts too far forward. Nothing was tuned to these values.
 
 **Numerical error**
 
@@ -193,7 +207,7 @@ Other checks: cutting a part in two gives the same force; losing a section chang
 
 1. Surface, sections, tables and four reference ships. Replaces the bounding box and the fixed browser areas.
 2. Several engines, thrust by outside pressure, tanks at their place, body loads.
-3. Lifting parts and hinges from the design, legs and doors as drag, ground effect. Replaces `airframe.ts`.
+3. Lifting parts and hinges from the design, legs and doors as drag, ground effect. The browser sandbox builds its parts from the drawn hull in `airframe.ts`. Above 900 m/s it still uses the drag of a blunt heat shield, because the ship is not stable nose first at those speeds, and its shield covers only the nose.
 4. `Stream`: exhaust on ships, braking on exhaust, base heating.
 5. Shared server.
 

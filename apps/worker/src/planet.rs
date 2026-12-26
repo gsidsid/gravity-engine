@@ -87,6 +87,7 @@ impl WorldKey {
                 vec![settlement::hub(self.theme)]
             },
             weather: Some(Systems::temperate(40_000.)),
+            medium: None,
         }
     }
 
@@ -321,7 +322,7 @@ impl World {
                 let roof = self.facilities.roof(east, south, 0., 0.);
                 if roof > g.height {
                     g.height = roof;
-                    g.obstruction = true;
+                    g.obstruction = !self.facilities.deck_surface(east, south, roof);
                 }
             }
         }
@@ -401,6 +402,29 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
 pub fn site_plan(input: &str) -> Result<String, String> {
     let w = read(input)?;
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
+}
+
+/// Radar overview only. Match the gnomonic landing chart, sampling the
+/// planet recipe on a coarser grid out to the long-range instrument limit.
+/// These observations have no authority over support or touchdown.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn regional_scan(input: &str) -> Result<Vec<u8>, String> {
+    let w = read(input)?;
+    let radius = w.planet.definition().radius_m;
+    let axis: Vec<f64> = (-96..=96)
+        .map(|i| {
+            let t = f64::from(i) / 96.;
+            t * (80000. + 456000. * t * t)
+        })
+        .collect();
+    let mut samples = Vec::with_capacity(axis.len() * axis.len());
+    for &south in &axis {
+        for &east in &axis {
+            let ray = Vec3::new(radius, east, -south).normalize();
+            samples.push(w.planet.surface(ray)?);
+        }
+    }
+    Ok(encode(&w, &axis, &axis, &samples))
 }
 
 pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec<u8>, String> {

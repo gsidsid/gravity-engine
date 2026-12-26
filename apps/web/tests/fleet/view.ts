@@ -30,7 +30,7 @@ const camera = new FreeCamera('Watch', Vector3.Zero(), scene)
 camera.minZ = 0.1
 camera.maxZ = 4000
 const sun = new DirectionalLight('Sun', new Vector3(-0.55, -0.62, -0.56), scene)
-sun.intensity = 4.1
+sun.intensity = 2.9
 sun.diffuse = new Color3(1, 0.96, 0.9)
 const shine = new HemisphericLight('Planet', new Vector3(0.1, -1, 0.25), scene)
 shine.intensity = 0.55
@@ -142,7 +142,7 @@ async function grades(design: number, char: boolean, from: Triple, at: Triple, g
     const damage = Math.round((char ? 0 : level) * 65535)
     for (let k = 0; k < count; k++)
       levels.set([damage & 255, damage >> 8, 1, char ? Math.round(level * 255) : 0], 4 * k)
-    const place: Triple = [0, 0, (i - 2) * gap]
+    const place: Triple = [0, 0, (2 - i) * gap]
     const motion = {
       atUs: 0n,
       place,
@@ -156,7 +156,7 @@ async function grades(design: number, char: boolean, from: Triple, at: Triple, g
   fleet.pose(row)
   fleet.draw(0n, [0, 0, 0])
   camera.position.set(...from)
-  camera.fov = 0.7
+  camera.fov = 0.6
   camera.setTarget(new Vector3(...at))
   await scene.whenReadyAsync()
   for (let i = 0; i < 3; i++) scene.render()

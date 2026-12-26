@@ -41,6 +41,7 @@ fn recipe() -> Definition {
         },
         grades: vec![],
         weather: None,
+        medium: None,
     }
 }
 

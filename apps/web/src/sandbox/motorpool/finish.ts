@@ -9,7 +9,7 @@ export const finish = String.raw`
   if(vDiffuseUV.y< -3.5 && vDiffuseUV.y> -23.08){
     float band= -vDiffuseUV.y-4.;
     float coatId=floor(.5*band+.025);
-    vec2 q=vec2((vDiffuseUV.x-.018)/.192,band-2.*coatId);
+    vec2 q=vec2((abs(vDiffuseUV.x)-.018)/.192,band-2.*coatId);
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -56,6 +56,32 @@ export const finish = String.raw`
       glazing+=min(vec3(.738),finalSpecular*1.112)*mirror;
       glazing*=1.+(.117*wash+.044*grit*fine)*closeSkin;
       float seal=1.-smoothstep(.007,.015+pixel,seam);
+      if(vDiffuseUV.x<0.){
+        // Project two cabin depths through each real saloon window. Use
+        // car-space metres across the mullions, so the seat backs and
+        // continuous ceiling rails move coherently as the viewer walks by.
+        vec3 alongCar=cross(normalW,vec3(0.,1.,0.))*sign(componentP.x);
+        vec2 delta=vec2(dot(-viewDirectionW,alongCar),-viewDirectionW.y)/
+          max(.24,abs(dot(viewDirectionW,normalW)));
+        vec2 wall=componentP.zy+3.82*delta;
+        vec2 chair=componentP.zy+.66*delta;
+        vec2 overhead=componentP.zy+1.49*delta;
+        float door=1.-smoothstep(5.4,5.65,abs(wall.x));
+        float upright=1.-smoothstep(.041,.126,abs(fract(wall.x/1.649)-.5));
+        float wash=1.-smoothstep(.29,.82,abs(wall.y-2.89));
+        float backlit=mix(.54,.89,siteHash(vec2(floor(wall.x/1.649),2.)));
+        vec3 inside=mix(vec3(.079,.099,.108),vec3(.52,.459,.311),door*wash*upright*backlit);
+        float valance=1.-smoothstep(.058,.137,abs(overhead.y-3.791));
+        float strip=1.-smoothstep(.014,.045,abs(overhead.y-3.764));
+        inside+=vec3(.901,.742,.492)*(.28*valance+.88*strip)*
+          (1.-smoothstep(5.33,5.91,abs(overhead.x)));
+        float head=abs(fract(chair.x/1.343)-.5);
+        float seat=1.-smoothstep(.231,.273,length(vec2(head,max(chair.y-2.314,0.))));
+        float rail=1.-smoothstep(.011,.032,abs(fract(chair.x/3.298)-.5));
+        inside=mix(inside,vec3(.039,.044,.059),seat*.93);
+        inside=mix(inside,vec3(.398,.316,.194),rail);
+        glazing+=mix(vec3(.126,.111,.075),inside,closeSkin)*.8*(1.-graze);
+      }
       color.rgb=mix(glazing,vec3(.037,.062,.068),seal*.64*closeSkin);
     }else if(coatId>7.5 && coatId<8.5){
       float tint=siteNoise(ray.xz*4.+ray.yy*vec2(7.,29.));

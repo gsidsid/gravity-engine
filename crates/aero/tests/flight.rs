@@ -1,11 +1,15 @@
 //! Lifting surfaces, automatic hull drag and weather in a complete flight.
 mod common;
 use common::*;
-use gravity_aero::{Control, Member, Providers, Scenario, Simulation, hull::weights};
+use gravity_aero::{
+    Control, Member, Providers, Scenario, Simulation,
+    hull::{Hinge, weights},
+};
 use gravity_assembly::{Port, Socket};
 use gravity_dynamics::PointMass;
 use gravity_environment::{
     Air, RotatingAir,
+    medium::{Gas, Medium, Substance},
     planet::{Climate, Definition, Kind, Placed, Systems},
     wing::{Flap, Wing},
 };
@@ -165,6 +169,7 @@ fn parts_only() -> Scenario {
         sockets: BTreeMap::new(),
         form: None,
         lifting: true,
+        hinge: None,
     };
     let first = craft.members.iter().map(|m| m.id).max().unwrap() + 1;
     let wing = Vec3::new(0.8, 0.05, 1.);
@@ -317,6 +322,7 @@ fn stormy(mut sc: Scenario, severity: f64) -> Scenario {
             }],
             ..Systems::temperate(30_000.)
         }),
+        medium: None,
     });
     sc.initial.position_m = Vec3::x() * (p.radius_m + 800.);
     // Fly north, so the nose is along inertial +Z and up is +X.
@@ -353,6 +359,22 @@ fn a_world_supplies_the_air_and_must_match_the_planet() {
     let copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
     assert_eq!(copy.sample().unwrap(), sim.sample().unwrap());
 
+    // The same with a gas and a liquid of its own.
+    let mut strange = sc.clone();
+    strange.model.planet.world.as_mut().unwrap().medium = Some(Medium {
+        gas: Gas::NITROGEN,
+        condensate: Some(Substance::METHANE),
+        ..Medium::EARTH
+    });
+    let mut sim = strange.start().unwrap();
+    let mut copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
+    let medium = |s: &Simulation| s.model().planet.world.as_ref().unwrap().medium;
+    assert!(medium(&sim).is_some() && medium(&copy) == medium(&sim));
+    for s in [&mut sim, &mut copy] {
+        s.advance(s.now() + 200_000, &Control::default()).unwrap();
+    }
+    assert!(copy.cut().unwrap() == sim.cut().unwrap());
+
     let mut bad = sc.clone();
     bad.model.planet.omega_rad_s *= 2.;
     assert!(bad.start().is_err());
@@ -377,4 +399,91 @@ fn a_world_supplies_the_air_and_must_match_the_planet() {
     let s = sim.sample().unwrap();
     assert_eq!((s.density_kg_m3, s.aero_force_n), (0., Vec3::zeros()));
     assert_eq!(s.spin_rad_s, Vec3::zeros());
+}
+
+/// The craft of parts with an elevon behind each wing.
+fn hinged() -> Scenario {
+    let mut sc = parts_only();
+    let craft = &mut sc.model.craft;
+    let wings: Vec<u32> = craft.members[craft.members.len() - 4..][..2]
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    for (i, wing) in wings.into_iter().enumerate() {
+        let host = craft.members.iter_mut().find(|m| m.id == wing).unwrap();
+        let line = host.center_m - Vec3::x() * host.half_extents_m.x;
+        let half = Vec3::new(0.15, 0.03, 0.9);
+        let id = 700 - i as u32;
+        let socket = |offset_m: Vec3, outward| Socket {
+            kind: "elevon".into(),
+            offset_m: offset_m.into(),
+            outward,
+        };
+        host.sockets
+            .insert(2, socket(line - host.center_m, -Vec3::x()));
+        craft.members.push(Member {
+            id,
+            dry_kg: 5.,
+            half_extents_m: half,
+            center_m: line - Vec3::x() * half.x,
+            orientation_xyzw: None,
+            sockets: BTreeMap::from([(1, socket(Vec3::x() * half.x, Vec3::x()))]),
+            form: None,
+            lifting: true,
+            hinge: Some(Hinge {
+                pivot_m: line,
+                axis: Vec3::z(),
+                travel_rad: [-0.35, 0.35],
+                rate_rad_s: 1.2,
+                mix: None,
+            }),
+        });
+        craft.welds.push([Port(wing.into(), 2), Port(id.into(), 1)]);
+    }
+    sc
+}
+
+#[test]
+fn hinged_members_steer_and_a_saved_copy_follows_them() {
+    for axis in [0, 2] {
+        for sign in [1., -1.] {
+            let mut sim = hinged().start().unwrap();
+            let mut rest = hinged().start().unwrap();
+            fly(&mut sim, 400_000, Vec3::ith(axis, sign), 1.);
+            fly(&mut rest, 400_000, Vec3::zeros(), 1.);
+            let (a, b) = (sim.sample().unwrap(), rest.sample().unwrap());
+            assert!(sign * (a.spin_rad_s - b.spin_rad_s)[axis] > 0.05);
+            assert_eq!(a.hinges_rad.len(), 2);
+            assert!(
+                a.hinges_rad
+                    .iter()
+                    .all(|h| h.abs() > 0.3 && h.abs() <= 0.35)
+            );
+            assert!(b.hinges_rad.iter().all(|h| *h == 0.));
+        }
+    }
+    // Saved while the hinges move.
+    let stick = Vec3::new(0.4, 0., 0.6);
+    let mut whole = hinged().start().unwrap();
+    fly(&mut whole, 100_000, stick, 1.);
+    let mid = whole.sample().unwrap().hinges_rad;
+    assert!(mid.iter().any(|h| (0.05..0.2).contains(&h.abs())));
+    let mut saved = Simulation::restore(&whole.cut().unwrap()).unwrap();
+    fly(&mut whole, 900_000, stick, 1.);
+    fly(&mut saved, 900_000, stick, 1.);
+    assert_eq!(whole.sample().unwrap(), saved.sample().unwrap());
+    assert!(whole.cut().unwrap() == saved.cut().unwrap());
+    let b = whole.balance().unwrap();
+    assert!(b.momentum_residual_ns.norm() < 1e-6 && b.spin_residual_nms.norm() < 1e-6);
+
+    // Hinges need the loads that come from parts, and room beside the wings.
+    let mut both = hinged();
+    both.model.craft.cells = launch().model.craft.cells;
+    assert!(both.start().is_err());
+    let mut many = hinged();
+    many.model.craft.wings = std::iter::repeat_with(|| plane().model.craft.wings)
+        .flatten()
+        .take(15)
+        .collect();
+    assert!(many.start().is_err());
 }

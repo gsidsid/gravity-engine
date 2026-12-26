@@ -21,6 +21,7 @@ fn flow(speed: f64, density_kg_m3: f64, temperature_k: f64) -> Flow {
         snow_kg_m3: 0.,
         humidity: 0.,
         sun_w_m2: Vec3::zeros(),
+        ..Flow::default()
     }
 }
 fn run(from: Frost, p: &Patch, f: &Flow, skin_k: f64, seconds: usize) -> (Frost, f64) {

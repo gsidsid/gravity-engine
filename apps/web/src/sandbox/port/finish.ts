@@ -1,3 +1,14 @@
+import { beamBearing, beaconSites } from '../berths/operations'
+import airfields from '../berths/airfields.json' with { type:'json' }
+import { reliefs, transferShader } from './relief'
+import { lampUniforms, sockets, reflector, illuminate } from './practicals'
+import { plates } from './legends'
+import { finishedStock } from './stock'
+import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import { lensLibrary, fittedGlass } from './curtain'
+import { resurfacing } from '../frontage/resurfacing'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { streets, routeMapName } from '../districts/streets'
 import { serviceFloor } from './workFloor'
@@ -97,6 +108,19 @@ const hangars = halls
   )
   .join('\n')
 
+// Bound the dry volume to actual heated rooms, not to the camera or a
+// global climate control. The exterior and underside of a moving shutter
+// can be in the same frame. Don't push a white frost tint onto indoor steel.
+function chamber(name?:string) {
+  const f=name==='FROST'?airfields.ice:name==='COPPER'?airfields.badlands:null
+  if(!f)return 'float heated=0.;\n'
+  const tests=f.bays.map(([x,z])=>
+    '(siteP.y<98.&&all(lessThan(abs(siteP.xz-vec2('+x+'.,'+z+'.)),vec2(74.,80.))))')
+  const {x,z,roof,u,v,leaves}=f.capital
+  tests.push('(siteP.y<'+(roof-8*(leaves-1)-1)+'.&&all(lessThan(abs(siteP.xz-vec2('+x+'.,'+z+'.)),vec2('+(u+50)+'.,'+(v+65)+'.))))')
+  return 'float heated=('+tests.join('||')+')?1.:0.;\n'
+}
+
 const metal = String.raw`
   vec3 localNormal=normalize(siteN);
   // Blend projected rain streaks at the crowns. Using a single interpolated
@@ -107,30 +131,16 @@ const metal = String.raw`
     axes.z*siteNoise(siteP.xy*vec2(.937,.141))+axes.y*siteNoise(siteP.xz*.456);
   float residue=siteNoise(siteP.xz*.392-siteP.y*vec2(.313,.228));
   float stain=clamp(.41*streak+.44*wet+.41*residue-.233,0.,1.);
-  float damp=1.-smoothstep(.13,4.6,siteP.y);
+  float damp=(1.-heated)*(1.-smoothstep(.13,4.6,siteP.y));
   float facing=1.-abs(dot(normalW,viewDirectionW));
   float fresnel=pow(max(.0,facing),4.);
   float polished=smoothstep(.159,.276,specularColor.b);
   #ifdef DIFFUSE
-    // Only unmarked faces accept structural courses. The footprint of a
-    // pixel controls the cutoff before individual rebates become aliasing.
     // Baked emission remains sub-white on the offices. Energized strips
     // are separate stock in the atlas and retain their radiance in shadow.
     if(vDiffuseUV.x>.5&&vDiffuseUV.y>.875){
       vec3 diode=vDiffuseUV.x>.75?vec3(.614,1.124,1.296):vec3(1.374,.582,.154);
       color.rgb+=diode*(.871+.112*residue);
-    }
-    if(vDiffuseUV.x<0.&&abs(siteP.x)>87.){
-      vec2 zone=abs(localNormal.x)>.707?siteP.zy:abs(localNormal.z)>.707?siteP.xy:siteP.xz;
-      vec2 cell=zone/vec2(6.739,3.413);
-      vec2 footprint=fwidth(cell);
-      vec2 f=fract(cell);
-      vec2 seam=min(f,1.-f);
-      float panel=siteHash(floor(cell))-.5;
-      float groove=1.-min(smoothstep(.002,.008+footprint.x,seam.x),smoothstep(.004,.014+footprint.y,seam.y));
-      float lift=1.-smoothstep(.012,.019+footprint.y,abs(f.y-.023));
-      float clarity=1.-smoothstep(.063,.471,length(footprint));
-      color.rgb*=1.+clarity*(panel*.187-.263*groove+.086*lift);
     }
   #endif
   color.rgb*=mix(vec3(1.093,1.062,1.017),vec3(.776,.751,.727),stain);
@@ -264,6 +274,34 @@ const feeder = String.raw`
   }
   #endif`
 
+// A rotating reflector lights only the quadrant beneath its head. The
+// light uses the true bearing, focal height and radius of the mount.
+const lockLight = String.raw`
+  if(lockAngle.z>0. && siteP.y>lockLens.y-66.){
+    vec2 gap=siteP.xz-lockBay.xy;
+    vec2 s=sign(gap);
+    vec3 rel=(siteP-vec3(lockBay.x+s.x*lockLens.x,lockLens.y,lockBay.y+s.y*lockLens.z))/lockLens.w;
+    float rr=dot(rel,rel);
+    if(rr<16400.){
+      vec2 axis=s.y>0.?-lockAngle.xy:lockAngle.xy;
+      if(s.x*s.y<0.)axis=vec2(-axis.y,axis.x);
+      float axial=dot(axis,rel.xz);
+      float w=.64+.192*max(0.,axial);
+      float spread=exp(-max(.0,rr-axial*axial)/(w*w))*smoothstep(-.22,.46,axial);
+      vec3 n=normalize(siteN);
+      vec3 source=-rel*inversesqrt(.001+rr);
+      vec3 v=normalize(apronEye.xyz-siteP+.0001);
+      float spec=pow(max(0.,dot(n,normalize(source+v+.00001))),57.);
+      float cosine=max(0.,dot(n,source));
+      float pool=1./(1.+.08*rr);
+      float radiance=.49*pool+spread*5.4/(1.+.00187*rr);
+      vec3 paint=baseColor.rgb*(.074+.716*cosine)+vec3(.43*spec);
+      float lens=(1.-smoothstep(.15,.315,rr))*step(.266,axial);
+      color.rgb+=lockAngle.z*vec3(1.,.106,.023)*(radiance*paint+lens*2.84);
+    }
+  }
+`
+
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux
   constructor(material: StandardMaterial, kind: 'deck' | 'metal' | 'street', field: Flux) {
@@ -271,7 +309,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false },
+      { PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -288,7 +326,9 @@ export class PortFinish extends MaterialPluginBase {
   }
   private readonly style: number
   private guide?: BaseTexture
+  private print?: BaseTexture
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
+    if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
   }
   override prepareDefines(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
@@ -300,6 +340,8 @@ export class PortFinish extends MaterialPluginBase {
       )
     }
     Object.assign(defines, {
+      SURVEYED_PARTS:reliefs.has(mesh),
+      PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
       PORT_STYLE: this.style,
@@ -307,20 +349,76 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
-    samplers.push('portFlux')
+    samplers.push('portFlux','portScene','portInk','portHeights')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
     return {
       ubo: [
+        ...['partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
+        { name: 'portFocus', type:'vec4',size:4 },
+        { name: 'portStar', type:'vec4',size:4 },
+        { name: 'portDust', type:'vec4',size:4 },
         { name: 'portTime', type: 'float', size: 1 },
         { name: 'portClimate', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime;',
-      fragment: 'uniform float portTime, portClimate;',
+      fragment: 'uniform float portTime, portClimate; uniform vec4 portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, '+lampUniforms.join(', ')+';',
     }
   }
-  override bindForSubMesh(ubo: UniformBuffer) {
+  override bindForSubMesh(ubo: UniformBuffer, scene:Scene, engine:AbstractEngine, sub:SubMesh) {
+    if(sub.getMesh().isVerticesDataPresent('portFace')){
+      if(!this.print){
+        this.print=plates(scene,this.field.site?.name??'RANGE')
+        this._material.onDisposeObservable.addOnce(()=>this.print?.dispose())
+      }
+      ubo.setTexture('portInk',this.print)
+      const d=(scene.getLightByName('Sun') as DirectionalLight | null)?.direction
+      const env=scene.metadata
+      const focus=env?.gravityRadianceOrigin
+      const cube=env?.gravityRadiance
+      const site=this.field.site?.name
+      if(!env?.portCapture && env?.gravityRadianceTarget==='vessel'&&focus&&cube?.isCube&&cube.isReady()){
+        sub.effect?.setTexture('portScene',cube)
+        ubo.updateFloat4('portFocus',focus.x,focus.y,focus.z,1)
+      }else{
+        sub.effect?._bindTexture('portScene',engine.emptyCubeTexture)
+        ubo.updateFloat4('portFocus',0,0,0,0)
+      }
+      ubo.updateFloat4('portStar',-(d?.x??0),-(d?.y??-1),-(d?.z??0),1)
+      if(site==='FROST')ubo.updateFloat4('portDust',.79,.86,.95,.62)
+      else if(site==='COPPER')ubo.updateFloat4('portDust',.663,.436,.237,.317)
+      else ubo.updateFloat4('portDust',.618,.602,.521,.196)
+    }
+    const survey=reliefs.get(sub.getMesh())
+    if(survey){
+      const {width,height,bottom,top}=survey.bounds
+      ubo.updateFloat4('partSpan',width,height,bottom,top)
+      ubo.setTexture('portHeights',survey.texture)
+    }
+    const lock=this.field.lock
+    if(lock){
+      const {bay,warning,seconds,lift,open}=lock
+      const [x,y,z]=beaconSites(bay)[0], a=beamBearing(seconds,0)
+      ubo.updateFloat4('lockBay',bay.x,bay.z,bay.deck+lift*(bay.capital?.hoist??34),open)
+      ubo.updateFloat4('lockLens',bay.x-x,y,bay.z-z,bay.capital?2.22:1)
+      ubo.updateFloat4('lockAngle',Math.cos(a),Math.sin(a),warning,1)
+    }else ubo.updateFloat4('lockAngle',0,0,0,0)
+    const fixtures=this.field.local
+    const eye=fixtures?.eye
+    ubo.updateFloat4('apronEye',eye?.x??0,eye?.y??0,eye?.z??0,fixtures?.lights.length?1:0)
+    for(let j=0;j<sockets;j++){
+      const source=fixtures?.lights[j]
+      if(source){
+        const {lamp:{at:[x,y,z],size,color,mode=0},strength}=source
+        const lamp=mode<0
+        const glow=(lamp?-mode:.211)*strength/255
+        ubo.updateFloat4(lampUniforms[j*2],x,y,z,lamp?size:Math.min(8,size*1.29))
+        ubo.updateFloat4(lampUniforms[j*2+1],(color>>16)*glow,((color>>8)&255)*glow,(color&255)*glow,mode)
+      }else{
+        ubo.updateFloat4(lampUniforms[j*2],0,0,0,0)
+      }
+    }
     if (this.guide) ubo.setTexture('guideways', this.guide)
     if (this.field.texture) ubo.setTexture('portFlux', this.field.texture)
     ubo.updateFloat('portTime', this.field.time)
@@ -332,6 +430,11 @@ export class PortFinish extends MaterialPluginBase {
       return {
         CUSTOM_VERTEX_DEFINITIONS: String.raw`
           varying vec3 siteP,siteN,componentP;
+          #ifdef PORT_FACE
+            attribute vec4 portFace;
+            varying vec4 fitted;
+            varying vec3 installedUp;
+          #endif
           #ifdef MOTOR_TRACTION
             attribute vec4 motorPhase, motorDemand;
             varying vec2 motorLights;
@@ -368,10 +471,20 @@ export class PortFinish extends MaterialPluginBase {
         `,
         CUSTOM_VERTEX_MAIN_END: String.raw`
       componentP=position;
+      #ifdef PORT_FACE
+        fitted=portFace;
+        installedUp=normalize(finalWorld[1].xyz);
+      #endif
       #ifdef THIN_INSTANCES
         mat4 parcel=mat4(world0,world1,world2,world3);
         siteP=(parcel*vec4(positionUpdated,1.)).xyz;
         siteN=mat3(parcel)*normalUpdated;
+        #ifdef PORT_FACE
+          if(portFace.z>.5&&portFace.z<32.){
+            vec3 side=normalize(vec3(normal.z,0.,-normal.x));
+            fitted.xy*=vec2(length(mat3(parcel)*side),length(parcel[1].xyz));
+          }
+        #endif
       #else
         siteP=position;
         siteN=normal;
@@ -386,19 +499,19 @@ export class PortFinish extends MaterialPluginBase {
       ? '\n#if defined(PORT_ROUTES)\n#define STREETS\n' + weather + '\n' + streets + '\n#endif\n'
       : ''
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode,
+      CUSTOM_FRAGMENT_DEFINITIONS: functions + transferShader + reflector + lensLibrary + deposits + serviceFloor + roadCode,
       CUSTOM_FRAGMENT_BEFORE_FOG:
         (deck
           ? (site?.deck ?? ground + infield + yardDeposit)
           : this.name === 'PortStreet'
             ? street + (site ? '' : access + yardDeposit)
-            : metal +
-              (site ? '' : rangeSpill) +
+            : chamber(site?.name) + metal +
+              (site ? '' : rangeSpill + resurfacing) +
               (site?.roof ?? roofDeposit) +
               (site?.wash ?? '') +
-              vehicleFinish) +
+              fittedGlass + finishedStock + vehicleFinish) +
         (regional ? feeder : '') +
-        lightField(site) +
+        lightField(site) + illuminate + (site ? lockLight : '') +
         (deck || site ? '' : movingSpill),
     }
   }

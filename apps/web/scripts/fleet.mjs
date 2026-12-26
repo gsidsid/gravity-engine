@@ -72,7 +72,7 @@ try {
     ['grades-damage', false],
     ['grades-char', true],
   ]) {
-    await page.evaluate((c) => window.fleet.grades(1, c, [22, 26, 0], [0, 0, 0], 13), char)
+    await page.evaluate((c) => window.fleet.grades(1, c, [34, 62, 0], [0, 0, 0], 14.5), char)
     await page.screenshot({ path: join(artifacts, `${name}.png`) })
   }
   console.log('told anew in', await page.evaluate(() => window.fleet.cost(16)), 'ms')

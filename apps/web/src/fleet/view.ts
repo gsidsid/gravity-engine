@@ -246,7 +246,8 @@ export class FleetView {
       mesh.alwaysSelectAsActiveMesh = true
       mesh.thinInstanceSetBuffer('matrix', at, 16, false)
       mesh.thinInstanceSetBuffer('color', color, 4, false)
-      mesh.thinInstanceCount = 0
+      // One that has no size. The material looks at the first draw whether there are colors.
+      mesh.thinInstanceCount = 1
     }
   }
   /** Every frame that arrives, in order. Debris is only told once. */
@@ -305,7 +306,7 @@ export class FleetView {
           matrix,
         )
         matrix.copyToArray(this.shardAt, 16 * shards)
-        const tone = f.shade < 0.35 ? 0.3 : f.shade < 0.6 ? 0.13 : 0.03
+        const tone = f.shade < 0.35 ? 0.34 : f.shade < 0.6 ? 0.14 : 0.035
         this.shardColor.set([tone, tone * 0.97, tone * 0.93, 1], 4 * shards++)
       }
       for (const f of lights) {
@@ -331,9 +332,8 @@ export class FleetView {
       [this.shards, shards],
       [this.sparks, sparks],
     ] as const) {
-      mesh.thinInstanceCount = count
-      mesh.setEnabled(count > 0)
-      if (!count) continue
+      if (!count) mesh === this.shards ? this.shardAt.fill(0, 0, 16) : this.sparkAt.fill(0, 0, 16)
+      mesh.thinInstanceCount = Math.max(1, count)
       mesh.thinInstanceBufferUpdated('matrix')
       mesh.thinInstanceBufferUpdated('color')
     }

@@ -6,7 +6,8 @@ pub mod wire {
 use anyhow::{Result, ensure};
 use gravity_authority::{Actor, Domain, Model, Slot};
 use prost::Message;
-use std::collections::BTreeMap;
+use serde::{Serialize, de::DeserializeOwned};
+use std::{collections::BTreeMap, time::Duration};
 #[cfg(feature = "client")]
 pub mod client;
 pub mod foresight;
@@ -23,24 +24,51 @@ pub const ORIGIN: &str = "http://127.0.0.1:5173";
 /// clock. It gets a second welcome, and starts again from the frames that follow.
 pub const REGIONS: &str = "regions.1";
 pub type Sections = BTreeMap<String, wire::Payload>;
-/// The latest state of one region of a world.
-#[derive(Clone, Copy)]
-pub struct Seen<'a, M> {
-    pub state: &'a Domain<M>,
+/// The latest state of one region of a world, or its outline.
+pub struct Seen<'a, T> {
+    pub state: &'a T,
     /// The time of the universe when this state was due.
     pub universe_us: i64,
-    /// How fast the clock of the region runs, where 1 is as fast as the universe.
+    /// How fast the clock of the region runs, where 1 is as fast as the universe. It is 0
+    /// for entities between two regions, which nobody computes.
     pub rate: f64,
     /// The region whose clock is that of the universe.
     pub sky: bool,
+    /// How long this state may be continued for want of a newer one.
+    pub ahead_us: i64,
     /// Show only these entities. They have left this region and have not been seen in
     /// another one yet, so this is the last state with them.
     pub only: Option<&'a [u64]>,
+}
+/// One region as a planner sees it.
+pub struct Place<'a, M> {
+    pub domain: &'a str,
+    pub seen: Seen<'a, Domain<M>>,
+    /// The mean time that a tick takes lately, its commit included.
+    pub load: Duration,
+}
+/// A change of regions that a planner asks for. One that can't happen now, for example
+/// because contact came first, changes nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Move {
+    /// These entities leave the sky for this open region, or for a new one.
+    Split { ids: Vec<u64>, into: Option<String> },
+    /// These entities of a region return to the sky.
+    Merge { region: String, ids: Vec<u64> },
+}
+/// Decides which entities need a clock of their own. It runs on a thread of its own, on
+/// states that the regions have already published, and may keep what it learns.
+pub trait Planner<M>: Send {
+    /// The first place is the sky. `ahead` is how long an order can take to have effect.
+    fn plan(&mut self, places: &[Place<M>], ahead: Duration) -> Result<Vec<Move>>;
 }
 /// All wire translation is in the application root. The host cannot serialize
 /// a world into a client stream by accident. This is the only projection API.
 pub trait Adapter: Clone + Send + Sync + 'static {
     type Simulation: Model + Send + Sync;
+    /// What the other regions of a world have to know about one to show it. It goes to
+    /// other machines too, so it should be small.
+    type Outline: Serialize + DeserializeOwned + Send + Sync + 'static;
     fn features(&self) -> &[&str];
     fn rules(&self) -> &str;
     fn content(&self) -> &str;
@@ -61,13 +89,23 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     fn home(&self, _world: &Domain<Self::Simulation>, _actor: Actor) -> bool {
         false
     }
+    /// Only [`Self::look`] reads it. A pilot must never get one, because it also holds
+    /// what they can't see.
+    fn outline(&self, _world: &Domain<Self::Simulation>) -> Result<Self::Outline> {
+        anyhow::bail!("this world has only one region")
+    }
+    /// The outline of entities on their way to the region `guide`, whose motion carries
+    /// them from their own time to that of the universe.
+    fn guided(&self, outline: Self::Outline, _guide: &Self::Outline) -> Self::Outline {
+        outline
+    }
     /// The view of a pilot in `own` who can also see into the other regions. If an entity
     /// is in more than one of `others`, the last one counts. `ahead` is
     /// set for a client that predicts.
     fn look(
         &self,
-        own: Seen<Self::Simulation>,
-        _others: &[Seen<Self::Simulation>],
+        own: Seen<Domain<Self::Simulation>>,
+        _others: &[Seen<Self::Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
@@ -76,6 +114,10 @@ pub trait Adapter: Clone + Send + Sync + 'static {
         } else {
             self.project(own.state, actor)
         }
+    }
+    /// Without one, nothing leaves the sky unless a [`server::Control`] says so.
+    fn planner(&self) -> Option<Box<dyn Planner<Self::Simulation>>> {
+        None
     }
     fn query(&self, _view: &Sections, _payload: &wire::Payload) -> Result<wire::Payload> {
         anyhow::bail!("unsupported query")

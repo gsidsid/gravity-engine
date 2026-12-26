@@ -67,7 +67,7 @@ export function lighting(
       void main(){
         vec4 p=worldView*vec4(position,1.);
         float mode=uv.w;
-        float level=1.;
+        float level=mode<0.?.046:1.;
         if(mode>2.5){
           float pulse=max(0.,cos((mode-3.)*18.84956+t*9.));
           level=.72+1.02*pow(pulse,9.);
@@ -150,9 +150,9 @@ export function lighting(
       if (time !== args[0]) {
         time = args[0]
         glowing.setFloat('t', time % tau)
-        refresh()
         vapor.update(time)
       }
+      refresh()
       dust.update(...args)
     },
     dispose() {

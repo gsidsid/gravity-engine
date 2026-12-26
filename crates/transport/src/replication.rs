@@ -15,6 +15,13 @@ pub struct Publisher {
     offered: VecDeque<(u64, Sections)>,
 }
 impl Publisher {
+    /// Another machine sent the frames up to this one.
+    pub fn resume(serial: u64) -> Self {
+        Self {
+            serial,
+            ..Self::default()
+        }
+    }
     /// The next frame is complete, and none before it counts any more.
     pub fn restart(&mut self) {
         self.baseline = None;
@@ -123,6 +130,8 @@ pub struct Replica {
     pub last_event: u64,
     pub at_us: i64,
     pub tick: u64,
+    /// The speed of the pilot's region in percent of real time. 0 is normal.
+    pub speed: u32,
     pub windows: Vec<wire::Window>,
     bases: VecDeque<(u64, Held)>,
     partial: Option<wire::Frame>,
@@ -270,6 +279,7 @@ impl Replica {
         self.latest = frame.id;
         self.at_us = frame.at_us;
         self.tick = frame.tick;
+        self.speed = frame.speed;
         self.windows = frame.windows;
         self.last_event = cursor;
         ack.last_event = cursor;

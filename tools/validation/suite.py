@@ -59,7 +59,7 @@ NATIVE = {
 }
 # Integration executables are separate to ensure --ignored never swallows ordinary tests.
 DB = {
-    "store": ("store,connect,conflicts,passages,upgrade", "G18"),
+    "store": ("checkpoints,store,connect,conflicts,passages,placement,upgrade", "G18"),
     "cosmos": ("postgres", "G22"),
     "exchange": ("authority", "G21"),
     "berthing": ("corridor", "G20,G21"),
@@ -67,7 +67,7 @@ DB = {
     "host": ("online,worlds", "G19"),
     "transport": ("operator,slow_step,stall", "G19"),
     "hosted": ("online", "G18,G19"),
-    "universe": ("multiplayer,operator,two_domains,regions,crowded_tick,upgrade_drill,reopen", "G18,G19,G20"),
+    "universe": ("mesh,multiplayer,operator,two_domains,regions,planner,crowded_tick,upgrade_drill,reopen,pace", "G18,G19,G20"),
 }
 
 # Tests that take minutes without optimization. They need no database.

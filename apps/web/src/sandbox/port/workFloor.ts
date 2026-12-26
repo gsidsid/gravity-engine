@@ -13,13 +13,12 @@ vec3 workshopFloor(vec3 base,vec2 q,float lead,float bay,float salt,float film){
   float close=1.-smoothstep(.055,.4,m);
   float medium=1.-smoothstep(.29,1.54,m);
   float lightness=dot(base,vec3(.29,.631,.079));
-  // Individual plates, expansion tape and a raised steel lip.
-  vec2 cell=vec2(q.x/4.651,q.y/3.813);
-  vec2 f=fract(cell),border=min(f,1.-f)*vec2(4.651,3.813);
-  float nearest=min(border.x,border.y);
+  // One recessed seal under the sliding weather door. Keep the poured
+  // floor continuous between the jambs and the grated drainage channel.
+  float nearest=abs(q.x-.18);
   float bevel=paintWidth(nearest-.041,.016,m);
   float joint=paintWidth(nearest,.018,m);
-  float slab=siteHash(floor(cell)+bay*1.7)-.5;
+  float slab=siteNoise(q*.253+bay*1.7)-.5;
   float dust=siteNoise(q*.49+bay);
   float drag=siteNoise(q*vec2(.462,5.829)+dust*.733);
   float rubble=siteNoise(q*vec2(11.19,9.42)+bay);

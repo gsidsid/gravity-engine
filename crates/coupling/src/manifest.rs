@@ -60,7 +60,7 @@ impl<W: Wear> Space<W> {
     fn enter(
         &mut self,
         id: u64,
-        ship: Ship,
+        mut ship: Ship,
         rig: Rig,
         record: Option<Record>,
     ) -> Result<(), String> {
@@ -69,7 +69,7 @@ impl<W: Wear> Space<W> {
             || self.fleet.ships.contains_key(&id)
             || self.rigs.contains_key(&id)
             || self.is_active(id)
-            || self.rigs.len() >= 128
+            || self.rigs.len() >= MOST
             || rig.hold
         {
             return Err("admission conflict or capacity".into());
@@ -96,6 +96,10 @@ impl<W: Wear> Space<W> {
         {
             return Err("incompatible field, time, controls or hardware".into());
         }
+        if self.wear.body().is_some() {
+            around::reanchor(&mut ship.vehicle)?;
+        }
+        let v = &ship.vehicle;
         let mut fleet = self.fleet.clone();
         fleet.fuel_endowment_mg = fleet
             .fuel_endowment_mg
@@ -133,7 +137,8 @@ impl<W: Wear> Space<W> {
             mu: self.reference.mu,
         };
         let region = Physical::new(fleet, reference, BTreeMap::new(), BTreeMap::new())?;
-        let mut region = region.wearing::<W>();
+        let wear = W::empty()?;
+        let mut region = region.with(|()| wear);
         region.limit = self.limit;
         if let Some(all) = region.wear.damage_mut() {
             all.wreckage = Wreckage::elsewhere();
@@ -167,40 +172,46 @@ impl<W: Wear> Space<W> {
     }
     /// These craft with the wrecks that go along. What touches stays together. Any other
     /// wreck follows the ship nearest to it, so the last ships to leave take all of them.
-    pub fn company(&self, ids: &[u64]) -> Result<BTreeSet<u64>, String> {
-        let mut goes = BTreeMap::new();
+    pub(super) fn company(&self, ids: &[u64]) -> Result<BTreeSet<u64>, String> {
+        let mut with = self.follows(ids)?;
+        with.retain(|_, ship| ids.contains(ship));
+        Ok(with.into_keys().collect())
+    }
+    /// The ship that each craft and wreck goes along with. For a ship, one of `leaders` and
+    /// a wreck where there is no ship, that is itself.
+    pub(super) fn follows(&self, leaders: &[u64]) -> Result<BTreeMap<u64, u64>, String> {
+        let mut with = BTreeMap::new();
         let mut places = vec![];
         for (&id, ship) in &self.fleet.ships {
             places.push((id, ship.vehicle.state()?.r_m));
-            goes.insert(id, false);
+            with.insert(id, id);
         }
-        goes.extend(ids.iter().map(|&id| (id, true)));
-        let spread = |goes: &mut BTreeMap<u64, bool>| {
-            let next = |goes: &BTreeMap<u64, bool>| {
+        with.extend(leaders.iter().map(|&id| (id, id)));
+        let spread = |with: &mut BTreeMap<u64, u64>| {
+            let next = |with: &BTreeMap<u64, u64>| {
                 let pairs = self.incident.iter();
                 let mut ways = pairs.flat_map(|&[a, b]| [(a, b), (b, a)]);
-                ways.find_map(|(a, b)| match goes.get(&b) {
-                    None => Some((b, *goes.get(&a)?)),
+                ways.find_map(|(a, b)| match with.get(&b) {
+                    None => Some((b, *with.get(&a)?)),
                     Some(_) => None,
                 })
             };
-            while let Some((id, with)) = next(goes) {
-                goes.insert(id, with);
+            while let Some((id, ship)) = next(with) {
+                with.insert(id, ship);
             }
         };
-        spread(&mut goes);
+        spread(&mut with);
         let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks());
         for (&id, w) in wrecks.into_iter().flatten() {
-            if goes.contains_key(&id) {
+            if with.contains_key(&id) {
                 continue;
             }
-            let far = places.iter().map(|(id, r)| ((r - w.body.r_m).norm(), id));
+            let far = places.iter().map(|&(id, r)| ((r - w.body.r_m).norm(), id));
             let nearest = far.min_by(|a, b| a.0.total_cmp(&b.0));
-            goes.insert(id, nearest.is_some_and(|(_, id)| goes[id]));
-            spread(&mut goes);
+            with.insert(id, nearest.map_or(id, |(_, ship)| ship));
+            spread(&mut with);
         }
-        goes.retain(|_, with| *with);
-        Ok(goes.into_keys().collect())
+        Ok(with)
     }
     /// The contact between these craft, for the region that they are about to enter.
     /// There is none if they touch nobody. A pair that touches can't be parted.
@@ -272,7 +283,7 @@ impl<W: Wear> Space<W> {
     }
     /// Take out the damage of these craft, and the wrecks among them.
     fn wear_of(&mut self, company: &BTreeSet<u64>) -> Result<W, String> {
-        let mut wear = W::default();
+        let mut wear = W::empty()?;
         let (Some(all), Some(load)) = (self.wear.damage_mut(), wear.damage_mut()) else {
             return Ok(wear);
         };
@@ -296,6 +307,7 @@ impl<W: Wear> Space<W> {
         left: i64,
         now: i64,
     ) -> Result<(), String> {
+        W::empty()?;
         // A region that ever held a craft still has its definition.
         let new = self.definitions.is_empty();
         let bytes = |h: &Hardware| bincode::serialize(h).map_err(|e| e.to_string());

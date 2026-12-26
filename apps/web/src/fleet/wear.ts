@@ -127,7 +127,7 @@ wearGlow=vec3(0.);
     paint=mix(vec3(.045,.043,.04),vec3(.11,.1,.085),ribs);
   } else if(!frame){
     // Paint chips off first, where dents fold it, and along the edges of holes.
-    float bare=smoothstep(1.02-worn*.8,1.1-worn*.8,fine*.55+grain*.45+hit*.3+worn*.12);
+    float bare=smoothstep(1.02-worn*.8,1.1-worn*.8,fine*.38+grain*.62+hit*.3+worn*.12);
     bare=max(bare*step(.02,worn),rim);
     paint=mix(paint,vec3(.34,.33,.32)*(.6+.6*grit),bare);
     lift=(worn*(grain*.16+fine*.035)-hit*.07-bare*.012)*step(.005,worn);
