@@ -14,7 +14,7 @@ import {
   vertexBytes,
 } from './pasture.ts'
 
-const ground = (over = {}) => {
+const ground = ({ sere = 0, ...over } = {}) => {
   const at = {
     height: 0,
     moist: 0.6,
@@ -29,7 +29,7 @@ const ground = (over = {}) => {
     clay: 0.35,
     ...over,
   }
-  const one = [...Object.values(at), 0.13, 0.09, 0.055]
+  const one = [...Object.values(at), 0.13, 0.09, 0.055, sere]
   assert.equal(one.length, channels)
   return Float32Array.from({ length: (steps + 1) ** 2 * channels }, (_, k) => one[k % channels])
 }

@@ -3,7 +3,7 @@
 //! covers the whole sphere. Tiles of any fineness lie on the six faces of a cube
 //! around it, so a place always has the same tiles.
 use super::{Theme, WorldKey};
-use gravity_environment::planet::{Memo, Planet, Surface};
+use gravity_environment::planet::{Globe, Memo, Planet, Surface};
 use gravity_spatial::Vec3;
 use std::cell::RefCell;
 use std::f64::consts::{PI, TAU};
@@ -180,8 +180,15 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // the darkest.
     let warm = ease(k, 284., 299.);
     let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
-    let lush = ease(m, 0.35, 0.75);
-    let grass = mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush);
+    let grass = if key.globe {
+        // Straw where water is short, as in land/sere.ts.
+        let lack = Globe::need(k) - m + 0.35 * (0.6 - s.soil.depth);
+        let sere = ease(lack, -0.08, 0.24) * ease(k, 279., 289.);
+        mix([0.06, 0.092, 0.027], [0.27, 0.185, 0.07], sere)
+    } else {
+        let lush = ease(m, 0.35, 0.75);
+        mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush)
+    };
     let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
     let reed = [0.045, 0.062, 0.026];
     let shrub = mix(soil, [0.07, 0.08, 0.03], 0.65);
