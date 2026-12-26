@@ -55,10 +55,24 @@ export function createBoulders(
     options = {
       ...common,
       attributes,
-      uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
+      uniforms: [
+        ...common.uniforms,
+        'soil',
+        'arid',
+        'origin',
+        'aperture',
+        'smallest',
+        'extent',
+        'faced',
+      ],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial('Loose rock', scene, pipelineOf(scene) ? stones(rubbleShader) : rubbleShader, options)
+  const rock = new ShaderMaterial(
+    'Loose rock',
+    scene,
+    pipelineOf(scene) ? stones(rubbleShader) : rubbleShader,
+    options,
+  )
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,
@@ -332,7 +346,8 @@ export function createBoulders(
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
       // Lost graphics are followed by a new scene with its own rocks.
-      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost()) return
+      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
+        return
       faces = createFaces(scene, rocks, seed)
       for (const n of nodes.values()) face(n)
     },

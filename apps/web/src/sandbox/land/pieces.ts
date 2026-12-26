@@ -2,7 +2,7 @@
  * one function that returns a `Bed`, and `laid` puts one over another. The
  * pebbles are solid: the ray from the eye meets each one, and the sun throws
  * its shadow, so no picture and no marching is needed. Lengths are metres.
- * Needs `cellsGLSL`, and `swell` and `landed` of ground.ts. */
+ * Needs `cellsGLSL`, and `swell` of ground.ts. */
 export const reliefGLSL = `
 struct Bed{
   vec3 tone;   // times the colour of what the ground is made of
@@ -46,8 +46,8 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
   vec3 l=sun;l.y=max(l.y,.34*length(l.xz));
   vec2 q=p/b.size,i=floor(q),f=q-i;ivec2 c=ivec2(i);
   float px=footing/b.size,nearest=0.,on=0.;
-  vec3 at=vec3(0.),scale=vec3(1.);vec2 turn=vec2(1.,0.),own=vec2(.5),two=vec2(.5);
-  float dark=1.,shut=1.;
+  vec3 at=vec3(0.),cut=vec3(0.),scale=vec3(1.);vec2 turn=vec2(1.,0.),own=vec2(.5),two=vec2(.5);
+  float dark=1.,shut=1.,brim=1.-.16*b.sharp;
   for(int k=0;k<9;k++){
     ivec2 cell=ivec2(k%3-1,k/3-1);
     uint h=keyOf(c+cell,key);
@@ -55,7 +55,7 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
     if(d.x>b.share)continue;
     vec2 e=pairOf(mixed(h+2u));
     // Few are large. Their middle keeps far enough from the rim of the cell.
-    float r=.2+.13*b.share+(.27-.1*b.share)*sat(1.3*d.y*e.x+.25*a.x);
+    float r=.17+.2*b.share+(.3-.14*b.share)*sat(1.4*d.y*e.x+.25*a.x);
     vec2 w=f-vec2(cell)-.5-(a-.5)*(1.-.5*r);
     float reach=r*(1.+2.6*b.tall)+px;
     if(dot(w,w)>reach*reach*4.)continue;
@@ -63,36 +63,39 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
     vec3 size=vec3(r,r*2.*b.tall*(.7+.6*e.x),r*(.62+.34*d.y));
     vec2 u=vec2(t*w.x+s*w.y,-s*w.x+t*w.y);
     vec3 m=vec3(u.x,b.sunk*size.y,u.y)/size;
-    // Its outline is never quite an oval.
-    float bend=atan(m.z,m.x),out_=1.-b.sharp*(.1+.1*sin(3.*bend+6.*a.x)+.07*sin(5.*bend+9.*a.y));
     vec3 ray=vec3(t*v.x+s*v.z,v.y,-s*v.x+t*v.z)/size;
     float aa=dot(ray,ray),bb=dot(m,ray),off=dot(m,m)-bb*bb/aa;
     float edge=px/min(size.x,size.z)*.75;
-    float hit=sat((out_-sqrt(max(0.,off)))/edge+.5);
-    if(hit>0.){
-      float far=(-bb+sqrt(max(0.,bb*bb-aa*(dot(m,m)-1.))))/aa;
-      hit*=smoothstep(0.,.02,far);
-      if(far*step(.001,hit)>nearest){nearest=far;on=max(on,hit);at=m+far*ray;scale=size;turn=vec2(t,s);own=d;two=e;}
+    if(off<1.){
+      // Broken stone: flat faces cut from the oval, wherever the ray meets them.
+      float half_=sqrt((1.-off)/aa),middle=-bb/aa,from=middle-half_,to=middle+half_;
+      vec3 face=vec3(0.);
+      if(seen>.2)for(int j=0;j<7;j++){
+        vec2 g=pairOf(mixed(h+11u+uint(j)));
+        float turn_=6.2832*(float(j)*.1667+.15*g.x+a.x),rise=j==0?.93+.07*g.x:.62*g.y*g.y-.05;
+        vec3 n=vec3(sqrt(1.-rise*rise)*vec2(cos(turn_),sin(turn_)),rise).xzy;
+        float deep=mix(1.,j==0?.42+.4*g.y:.56+.32*g.x,b.sharp),toward=dot(n,ray),meets=(deep-dot(n,m))/toward;
+        if(toward>0.){if(meets<to){to=meets;face=n;}}else from=max(from,meets);
+      }
+      float hit=smoothstep(0.,1.6*edge,(to-from)*sqrt(aa))*smoothstep(0.,.02,to);
+      if(to*step(.001,hit)>nearest){nearest=to;on=max(on,hit);at=m+to*ray;cut=face;scale=size;turn=vec2(t,s);own=d;two=e;}
     }
     // Shadow on the ground here.
     ray=vec3(t*l.x+s*l.z,l.y,-s*l.x+t*l.z)/size;
     float al=length(ray),bl=dot(m,ray)/al;
     float past=sqrt(max(0.,dot(m,m)-bl*bl)),soft=edge+.06+.1*max(0.,-bl);
-    dark*=1.-(1.-smoothstep(out_-soft,out_+soft,past))*smoothstep(.25,-.1,bl);
+    dark*=1.-(1.-smoothstep(brim-soft,brim+soft,past))*smoothstep(.25,-.1,bl);
     // Sky that the piece hides from the ground at its foot.
     shut*=1.-.55*exp(-3.2*max(0.,length(m.xz)-.75));
   }
   on*=seen;
   if(on>0.){
-    // Broken faces are flat and meet in edges.
-    vec3 u=normalize(at),shift=vec3(own,two.x);
-    vec3 flat_=normalize(floor(u*1.6+shift)+.5-shift+.001);
-    vec3 n=normalize(mix(u,flat_,.62*b.sharp)/scale);
+    vec3 n=normalize((dot(cut,cut)>0.?mix(at,cut,.55+.4*b.sharp):at)/scale);
     float light=1.+b.varied*(1.9*own.y*own.y-.45);
     // Grain and stains of the rock, and dust that lies on top.
     float near=1.-smoothstep(.02,.09,px);
     if(near>0.){
-      vec4 g=swell(at.xz*3.1+17.*own),h=swell(at.xz*11.+at.y*7.+29.*two);
+      vec4 g=swell(at.xz*3.1+at.y*2.3+17.*own),h=swell(at.xz*11.+at.y*7.+29.*two);
       light*=1.+near*(.5*g.x+.5*h.x);n=normalize(n+near*vec3(h.z,0.,h.w)*.035/scale);
     }
     vec2 lean=n.xz/max(.22,n.y);
