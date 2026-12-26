@@ -3,7 +3,7 @@ import { servicing } from './servicing'
 import { freightYard, terminalSigns } from './wharf'
 import { handling } from './handling'
 import { traffic, contact } from './traffic'
-import { bakeSite, type Flux } from './irradiance'
+import { bakingSite, type Flux } from './irradiance'
 import { city } from './city'
 import { logistics } from './logistics'
 import { Yard } from './fabrication'
@@ -13,9 +13,10 @@ import { freighterGate } from './gate'
 import { liftComplex } from './lifters'
 import { barriers, transfer } from './industry'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { finish } from '../view/slices'
 import type { Scene } from '@babylonjs/core/scene'
 import { paving } from './paving'
-import { architecture, Works, cream, safety, oxide, tile, carbon, blue, steel } from './kit'
+import { fitting, Works, cream, safety, oxide, tile, carbon, blue, steel } from './kit'
 import { hangar } from './halls'
 import { offices, tower } from './terminal'
 import { fuel, depot } from './freight'
@@ -24,9 +25,13 @@ import { beacons, lighting } from './guidance'
 
 import { blocks, halls, control, vehicles, signs } from './layout'
 
-function campus(g: Works) {
-  for (const [s, x, z, w, d, h, open] of halls) hangar(g, s, x, z, w, d, h, open)
+function* campus(g: Works) {
+  for (const [s, x, z, w, d, h, open] of halls) {
+    hangar(g, s, x, z, w, d, h, open)
+    yield
+  }
   for (const [x, z, w, d, h, s] of blocks) offices(g, x, z, w, d, h, s)
+  yield
   fuel(g)
   transfer(g)
   barriers(g)
@@ -57,9 +62,12 @@ function campus(g: Works) {
 }
 
 /** Geometry and motion can be inspected without a canvas or GPU. */
-export function planPort() {
+export const planPort = () => finish(planningPort())
+/** The same, piece by piece. */
+function* planningPort() {
   const works = new Works()
-  campus(works)
+  yield* campus(works)
+  yield
   const yard = new Yard(works)
   // The same cab and payload in multiple parking bays share one upload.
   // Use a low roof kit under the 3.6 m authored obstruction envelopes.
@@ -72,42 +80,60 @@ export function planPort() {
     yard.order(name, (g) => motor(g, role, { ...setup, detail: 'road' }), [x, 0, z, s === 1 ? 0 : 2])
     yard.detail(name, (g) => motor(g, role, setup), 55)
   }
+  yield
   terrainBlocks(yard)
+  yield
   freighterGate(yard)
+  yield
   handling(yard)
+  yield
   freightYard(yard)
   terminalSigns(yard)
+  yield
   exchange(yard)
+  yield
   city(yard)
+  yield
   liftComplex(yard)
+  yield
   servicing(yard)
+  yield
   railways(yard)
+  yield
   const vents = logistics(yard)
+  yield
   const routes = traffic(yard)
+  yield
   beacons(works)
   return { works, yard, vents, routes }
 }
 
 /** Authored facility in the local east/up/south frame. Place the root at the
  * flat site's actual deck elevation. No terrain mesh or collision authority
- * is created here. Surface paint and flush lights leave the runway clear. */
-export function createPort(scene: Scene, theme = 'alpine') {
+ * is created here. Each pause leaves a part of it standing. Surface paint and flush lights leave the runway clear. */
+export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNode | null = null) {
   const root = new TransformNode('Range 04 • planetary port', scene)
+  root.parent = parent
   const flux: Flux = {
     time: 0,
     climate: theme === 'ice' ? 1 : theme === 'badlands' || theme === 'dune' ? 2 : 0,
   }
-  const deck = paving(scene, root, flux)
-  const facilities = architecture(scene, flux)
-  const { works, yard, vents, routes } = planPort()
-  const deliveries = regionalTraffic(scene, yard, routes)
+  const deck = yield* paving(scene, root, flux)
+  yield
+  const facilities = yield* fitting(scene, flux)
+  yield
+  const { works, yard, vents, routes } = yield* planningPort()
+  yield
+  const deliveries = yield* regionalTraffic(scene, yard, routes)
   const fleet = contact(scene, root, [...routes, ...deliveries])
   fleet.update(0)
-  yard.build(root, facilities)
+  yield* yard.raise(root, facilities)
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
-  const lights = bakeSite(scene, works.lamps)
+  yield
+  const lights = yield* bakingSite(scene, works.lamps)
   flux.texture = lights
-  works.upload(facilities.material, root, 'Range')
+  yield
+  yield* works.build(facilities.material, root, 'Range')
   guidance.update(0, 0, 0)
   let time = 0
   return {

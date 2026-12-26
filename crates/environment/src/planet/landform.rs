@@ -584,8 +584,9 @@ impl Land {
     }
 
     /// The ground at `field`, a place on the sphere in metres, for a view with
-    /// samples `spacing` metres apart.
-    pub fn ground(&self, memo: &mut Memo, field: V, spacing: f64) -> Ground {
+    /// samples `spacing` metres apart. `open` is the share of level soil that
+    /// plants leave to the wind.
+    pub fn ground(&self, memo: &mut Memo, field: V, open: f64, spacing: f64) -> Ground {
         let s = self.shape;
         let (mut height, water, base) = self.watered(memo, field, spacing);
         let up = self.form(&base, self.round());
@@ -677,17 +678,19 @@ impl Land {
         // Ice and sand lie on the finished rock.
         let mut ice = glacier::Cover::default();
         if let Some((glaciers, carved)) = &carved {
-            ice = glaciers.cover(self, carved, height, lean, spacing);
+            // Lava has buried the river and the rubble of the valley.
+            let clear = 1. - ramp(lava, 0., 0.2 * glaciers.deep(self));
+            ice = glaciers.cover(self, carved, height, lean, clear, spacing);
             height = height.plus(ice.by);
         }
         let mut sand = 0.;
         if let Some(dunes) = &s.dunes {
             // Large dunes lie on the land as it is without anything smaller
-            // than themselves, and fill that up. Neither the bed of a glacier
-            // nor the flank of a volcano holds any.
+            // than themselves, and fill that up. The bed of a glacier, the
+            // flank of a volcano and ground under plants hold none.
             let wide = 2. * dunes.largest_m;
             let mut land = self.watered(memo, field, wide).0;
-            let mut supply = 1. - ramp(lava, 0., 0.05 * self.relief_m);
+            let mut supply = open * (1. - ramp(lava, 0., 0.05 * self.relief_m));
             let mut fine = old;
             if let Some((_, carved)) = &carved {
                 // Its slope turns too fast for a dune to follow.

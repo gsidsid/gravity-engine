@@ -199,7 +199,8 @@ function registrations(scene:Scene,theme:Theme,lanes:AirLane[]){
 }
 
 export type Flying = Motion & {lane:AirLane, scale:number}
-export function airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number){
+/** Built in pieces. */
+export function* airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number){
  const meshTypes=new Map<string,Mesh>(), fog=new Vector3()
  const paint=new ShaderMaterial('Port • lift craft',scene,{vertexSource,fragmentSource},{
     attributes:['position','normal','color','uv','uv2','bent','transfer'],
@@ -213,14 +214,15 @@ export function airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirL
  if(theme==='ice')paint.setVector3('daylight',new Vector3(1,.965,.912))
  else if(theme==='badlands')paint.setVector3('daylight',new Vector3(1,.759,.481))
  else paint.setVector3('daylight',new Vector3(1,.856,.664))
- const craft=lanes.map((lane,i)=>{
+ const craft:{mesh:Mesh;lane:AirLane;track:Flying}[]=[]
+ for(const [i,lane] of lanes.entries()){
     const scale=(lane.fleet==='lighter'?1.98:lane.fleet==='tender'?1.31:1.79)*(.89+.17*((lane.seed>>>0)%31)/30)
     const issue=(Math.abs(lane.seed)+i)%3
     const key=lane.fleet+issue
     const name='Port • '+lane.fleet+' '+i
     let mesh=meshTypes.get(key)?.clone(name,root,true)
     if(!mesh){
-       mesh=supportCraft(lane.fleet,theme,issue).upload(name,root,scene,paint,true)
+       mesh=yield* supportCraft(lane.fleet,theme,issue).build(name,root,scene,paint,true)
        meshTypes.set(key,mesh)
     }
     mesh.metadata={registration:i,skipRadiance:true}
@@ -231,8 +233,9 @@ export function airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirL
        const q=airborne(lane,seconds)
        return [q.x,q.y-base,q.z,1+q.yaw*2/Math.PI]
     }
-    return {mesh,lane,track:Object.assign(track,{lane,scale})}
- })
+    craft.push({mesh,lane,track:Object.assign(track,{lane,scale})})
+    yield
+ }
  const bank=Quaternion.Identity()
  return {
    routes:craft.map(c=>c.track),

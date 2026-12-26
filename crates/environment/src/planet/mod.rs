@@ -363,9 +363,9 @@ impl Planet {
     fn eroded(
         &self,
         n: Vec3,
-        base: f64,
-        shelf: f64,
+        [base, shelf]: [f64; 2],
         shape: Shape,
+        open: f64,
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -377,7 +377,7 @@ impl Planet {
             shape,
             radius_m: d.radius_m,
         };
-        let g = land.ground(memo, (n * d.radius_m).into(), spacing);
+        let g = land.ground(memo, (n * d.radius_m).into(), open, spacing);
         // Near the limit of the relief the ground bends towards it, so the
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = if self.dry() {
@@ -406,7 +406,12 @@ impl Planet {
         } else {
             bed * (1. - fade(slope / 0.5)) * (1. - fade(relief / 0.55))
         };
-        let (ice, till) = (fade(g.ice / 4.), g.till.clamp(0., 1.));
+        // The sea takes what glaciers and wind bring down to it.
+        let (ice, till, sand) = if height > 0. {
+            (fade(g.ice / 4.), g.till.clamp(0., 1.), g.sand)
+        } else {
+            (0., 0., 0.)
+        };
         Terrain {
             relief,
             bank,
@@ -416,7 +421,7 @@ impl Planet {
             uplift: g.uplift.clamp(0., 1.),
             ice,
             till,
-            sand: if height > 0. { g.sand } else { 0. },
+            sand,
             face: g.face,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
@@ -456,6 +461,10 @@ impl Planet {
             + 0.26 * noise(land, field / 113.5))
         .clamp(0., 1.);
         let base = 0.022 + 0.093 * shelf + 0.017 * noise(wet, w * 3.5);
+        let climate = d.climate;
+        let polar = n.z * n.z;
+        let plain_k = climate.equator_k + (climate.pole_k - climate.equator_k) * polar;
+        let rain = climate.humidity + 0.29 * noise(wet, n * 4.79) + 0.21 * noise(wet, w * 0.34);
         let Terrain {
             relief,
             bank,
@@ -469,7 +478,12 @@ impl Planet {
             mut face,
             mut loose,
         } = if let Some(shape) = d.landform {
-            self.eroded(n, base, shelf, shape, spacing, memo)
+            let open = if d.air.layers.is_empty() {
+                1.
+            } else {
+                1. - Cover::held(plain_k, rain)
+            };
+            self.eroded(n, [base, shelf], shape, open, spacing, memo)
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
@@ -496,21 +510,14 @@ impl Planet {
                 }
             }
         }
-        let climate = d.climate;
-        let polar = n.z * n.z;
-        let moisture = (climate.humidity
-            + 0.29 * noise(wet, n * 4.79)
-            + 0.21 * noise(wet, w * 0.34)
-            + 0.23 * bank
-            + 0.23 * (stand - 0.5)
-            - 0.21 * relief)
-            .clamp(0., 1.);
-        let temperature = (climate.equator_k + (climate.pole_k - climate.equator_k) * polar
-            - climate.lapse_k_per_km * height * 0.001
+        let moisture = (rain + 0.23 * bank + 0.23 * (stand - 0.5) - 0.21 * relief).clamp(0., 1.);
+        let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
             + 3.5 * noise(wet, n * 9.7)
             + 2.1 * broken)
             .max(1.);
-        let natural = if d.air.layers.is_empty() {
+        let natural = if ice > 0.5 {
+            Biome::Glacier
+        } else if d.air.layers.is_empty() {
             Biome::Basalt
         } else if height == 0. && !self.dry() && (shelf <= 0. || d.landform.is_some()) {
             if temperature < 271. {
@@ -518,7 +525,9 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
-        } else if temperature <= 265. || ice > 0.5 {
+        } else if sand > 0.5 {
+            Biome::Dune
+        } else if temperature <= 265. {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
             Biome::Alpine
