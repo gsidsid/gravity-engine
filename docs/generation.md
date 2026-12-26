@@ -24,7 +24,7 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | Distance | Form | Cost of a tree |
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
-| 38 to 164 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 250 to 1300 triangles |
+| 38 to 164 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
 | from 128 m | one quad. The shader looks for the crown along the line of sight in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
 
