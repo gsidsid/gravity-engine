@@ -20,6 +20,24 @@ export type Rind = {
 }
 /** Radius of the shoot when its skin formed. */
 const young = 0.004
+/** How far the skin of a stem is stretched and cracked, and how thick it is. */
+export function skin(g: Genome, radius: number) {
+  const strain = Math.max(0, log2(radius / young)),
+    cracked = smooth((strain - 0.8 - 5.5 * g.yields) / 2.2)
+  return {
+    strain,
+    cracked,
+    cork: Math.min(0.05, g.cork * g.cork * 0.055 * radius * cracked + 0.0006 * g.cork),
+  }
+}
+/** Plates around a stem and along it, for a shader. */
+export function plates(g: Genome, radius: number, long: number): [number, number] {
+  const wide = 1.6 * (0.006 + 3 * skin(g, radius).cork)
+  return [
+    Math.max(5, Math.min(120, Math.round((6.283185 * radius) / wide))),
+    Math.max(1, Math.min(250, long / (wide * Math.max(1.4, g.strand)))),
+  ]
+}
 /** Steps with short ramps, as where one layer broke off above another. */
 const torn = (s: number) => {
   const n = Math.floor(s)
@@ -65,9 +83,7 @@ export function rind(
   radius: number,
   fine = 0,
 ): Rind {
-  const strain = Math.max(0, log2(radius / young))
-  const cracked = smooth((strain - 0.8 - 5.5 * g.yields) / 2.2)
-  const cork = Math.min(0.05, g.cork * g.cork * 0.055 * radius * cracked + 0.0006 * g.cork)
+  const { strain, cracked, cork } = skin(g, radius)
   let lift = 0,
     tone = 1,
     fresh = 0,

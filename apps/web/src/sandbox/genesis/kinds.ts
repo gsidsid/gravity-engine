@@ -1,4 +1,5 @@
-import { child, type P } from './exact.ts'
+import { skin } from './bark.ts'
+import { child, smooth, type P } from './exact.ts'
 import { palette } from './grow.ts'
 import { grown, natives, organs, spread } from './natives.ts'
 
@@ -62,6 +63,16 @@ export const kindsGLSL =
       s.give,
       s.tree ? 1 : 0,
     ]),
+  ) +
+  // Bark of an old stem: how far it cracks, how deep, how easily plates fall,
+  // and how far pores and scars are pulled into bands.
+  array(
+    'vec4',
+    'kindRind',
+    natives.map(({ genome: g }) => {
+      const { cracked, cork } = skin(g, 0.2)
+      return [cracked, Math.min(1, 0.35 + 60 * cork), g.sheds, smooth(g.yields * 2 - 0.5)]
+    }),
   ) +
   // How the leaves are cut: width of a leaflet per gap, how often divided,
   // depth of the lobes, 1 where the stalk joins inside the blade

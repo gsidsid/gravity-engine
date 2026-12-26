@@ -17,6 +17,7 @@ import {
   type P,
 } from './exact.ts'
 import type { Genome } from './genome.ts'
+import { plates } from './bark.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -38,6 +39,12 @@ const along = (l: Leaf, t: number, curl: number, side: P): { way: P; face: P } =
   return { way, face: unit(cross(side, way)) }
 }
 
+/** How deep the foot of a stem stands in the ground, in radii. */
+export const sunk = 1.6
+/** Length of the needles on a branch drawn as one card: a little longer than
+ * grown ones, so that they still close up from further off. */
+export const needle = (leaf_m: number, long: number) =>
+  Math.max(leaf_m * 1.3, Math.min(leaf_m * 2.6, long * 0.036))
 export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms'> {
   const boughs = s.form === 'boughs' || s.founder === 'shrub'
   g.orders = s.genome.orders
@@ -109,10 +116,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const cob = x.part === 'cob'
     const show = cob ? shows.seed : green || x.part === 'stalk' ? shows.flesh : shows.bark
     const flat = x.face ? 1 - g.flatten : 1
-    const ribs = juicy && !x.part ? Math.round(g.ribs) : 0
-    // One number along: cushions of spines, or nodes.
-    const marks =
-      ribs || (juicy && !x.part)
+    const wood = show === shows.bark ? plates(g, x.radii[0], long) : undefined
+    const ribs = wood ? wood[0] : juicy && !x.part ? Math.round(g.ribs) : 0
+    // One number along: plates of bark, cushions of spines, or nodes.
+    const marks = wood
+      ? wood[1]
+      : ribs || (juicy && !x.part)
         ? long / Math.max(1e-4, g.areole * Math.max(...x.radii))
         : g.joint > 0.3 && x.order === 0
           ? n
@@ -137,6 +146,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           )
         : 0
       const now: { p: P; n: P }[] = []
+      // The foot goes into the ground, which may slope, and parts into roots.
+      const first = m === 0 && x.order === 0 && !x.part
+      const middle = first ? add(x.points[0], way, -sunk * x.radii[0]) : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides,
           c = cos(t),
@@ -154,9 +166,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
         // A tube of few sides is thinner than the round stem it stands for.
         now.push({
           p: add(
-            x.points[i],
+            middle,
             e,
-            Math.max(x.radii[i], juicy ? 0 : 0.0006 * H) * flare * (1 + 0.6 / (sides * sides)),
+            Math.max(x.radii[i], juicy ? 0 : 0.0006 * H) *
+              flare *
+              (1 + 0.6 / (sides * sides)) *
+              (first && wood ? 1.1 + 0.3 * bell(x.key, 40 + (k % sides)) : 1),
           ),
           n: unit(add(f, way, slope)),
         })
@@ -204,7 +219,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     if (x.order === 1) {
       if (fine) card(0.4 * bell(x.key, 71), 0.3, 2, g.leaf_m, 0)
       else {
-        const organ = broad ? g.leaf_m * 2 : Math.max(g.leaf_m * 2.6, long * 0.055)
+        const organ = broad ? g.leaf_m * 2 : needle(g.leaf_m, long)
         card(0.35 * bell(x.key, 72), broad ? 0.95 : 0.72, 3, organ, 1)
         card(1.35 + 0.3 * bell(x.key, 73), broad ? 0.85 : 0.42, 2, organ, 2)
       }
