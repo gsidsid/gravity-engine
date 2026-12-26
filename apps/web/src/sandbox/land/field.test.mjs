@@ -1,7 +1,7 @@
 import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { alive, barren, beach, clearance, castShadows, grid, hollow, triangle, portHalfExtents, portSite } from './field.ts'
+import { alive, barren, beach, clearance, castShadows, grid, hollow, sown, triangle, portHalfExtents, portSite } from './field.ts'
 import { refine } from './detail.ts'
 import { nursery, contacts, maskSize } from './groundcover.ts'
 import { coverExtent, scatter, understory, understoryWindow } from './scatter.ts'
@@ -445,6 +445,13 @@ test('nothing grows under lasting ice, and shrubs stand in groups', () => {
   assert.equal(scatter(data, climate).patches.length, 0)
 })
 
+test('a desert is bare but for the beds where its rain gathers', () => {
+  const bed = terrain(line, (x) => 120 + 9 * Math.min(1, Math.abs(x) / 70))
+  assert.equal(sown(bed, 0, 0, 0, 0.5), 1)
+  assert.ok(sown(bed, 180, 0, 1, 0.15) < 0.02)
+  assert.ok(sown(bed, 0, 0, 1, 0.15) > 0.1)
+  assert.ok(sown(bed, 0, 0, 1, 0.04) < 0.02, 'where it never rains no bed helps')
+})
 test('nothing takes root on the sand of a beach, and dunes and marshes are none', () => {
   const land = { theme: 'alpine', sea: 12 }
   assert.equal(beach(land, 12.5, 1), 1)

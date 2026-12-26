@@ -24,7 +24,7 @@ for (const subdivide of [false, true])
     scene.metadata = { gravityRadianceOrigin: eye }
 
     const n = (quads + 1) ** 2
-    const bytes = new Uint8Array(12 + 24 * n)
+    const bytes = new Uint8Array(12 + 32 * n)
     new DataView(bytes.buffer).setUint32(0, n, true)
     const d = decode(bytes, { level: 0, x: 0, z: 0 }, () => 0)
     if (subdivide) {

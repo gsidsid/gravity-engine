@@ -1,4 +1,5 @@
 import { locate } from './detail.ts'
+import { grain } from '../simulation/survey.ts'
 import { triangle, wooded, woodland, type LandData } from './field.ts'
 
 // What the ground is like at a place, for everything that grows there. The
@@ -10,7 +11,7 @@ import { triangle, wooded, woodland, type LandData } from './field.ts'
 const stands = new WeakMap<object, Float32Array>()
 
 export function reading(data: LandData) {
-  const { axis, south = axis, vertices, biomes, theme } = data,
+  const { axis, south = axis, vertices, biomes, soils, theme } = data,
     n = axis.length
   const seat = data.seat?.cover ? data.seat : undefined
   const side = seat ? Math.round(Math.sqrt(seat.heights.length)) : 0
@@ -23,7 +24,7 @@ export function reading(data: LandData) {
   const [east, down] = data.at ?? [0, 0]
   const at = { k: 0, u: 0, v: 0, s: 0, t: 0 }
   const fine = { on: false, k: 0, u: 0, v: 0 }
-  const byte = (channel: number) => triangle(seat!.cover!, side, fine.k, fine.u, fine.v, channel, 12) / 255
+  const byte = (channel: number) => triangle(seat!.cover!, side, fine.k, fine.u, fine.v, channel, grain) / 255
   function treesAt(k: number) {
     const held = trees![k]
     if (held >= 0) return held
@@ -38,7 +39,7 @@ export function reading(data: LandData) {
       (heights[j * side + b] - heights[j * side + a]) / ((b - a) * step),
       (heights[d * side + i] - heights[c * side + i]) / ((d - c) * step),
     )
-    const of = (channel: number) => cover![12 * k + channel] / 255
+    const of = (channel: number) => cover![grain * k + channel] / 255
     const middle = (side - 1) / 2
     return (trees![k] = share(
       east + (i - middle) * step,
@@ -53,6 +54,8 @@ export function reading(data: LandData) {
   const cover = (channel: number) =>
     !biomes ? 0 : fine.on ? byte(4 + channel) : triangle(biomes, n, at.k, at.u, at.v, channel, 8)
   const of = (list: Float32Array, channel: number) => triangle(list, n, at.k, at.u, at.v, channel)
+  const soil = (channel: number) =>
+    fine.on ? byte(12 + channel) : soils ? triangle(soils, n, at.k, at.u, at.v, channel, 8) / 255 : 0
   return {
     /** The place in the survey: cell, share of it, and in its own pictures. */
     at,
@@ -87,6 +90,17 @@ export function reading(data: LandData) {
     kelvin: () => (fine.on ? 200 + 127.5 * byte(2) : of(vertices, 3)),
     /** Meadow, forest, riparian, steppe, scrub, desert, snow, stone. */
     cover,
+    /** Grey to rust red, dark to white, clay to gravel, bare ground to deep soil. */
+    iron: () => soil(0),
+    pale: () => soil(1),
+    grain: () => soil(2),
+    depth: () => soil(3),
+    /** Dried clay, glacier ice and blown sand, each a share of the ground. */
+    pan: () => soil(4),
+    ice: () => soil(5),
+    sand: () => soil(6),
+    /** Mean of the whole year in kelvin. `kelvin` is that of a summer day. */
+    yearly: () => 200 + 127.5 * soil(7),
     /** Share under trees, for which `climate` of `grid` is asked beyond the even grid. */
     trees(climate: Float32Array) {
       if (!fine.on || (theme === 'ice' && !biomes)) return of(climate, 3)

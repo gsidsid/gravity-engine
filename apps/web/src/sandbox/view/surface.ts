@@ -28,7 +28,7 @@ import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
-import {emptySeat,seating,surveyAhead,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
+import {emptySeat,grain,seating,surveyAhead,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {initialSurvey} from '../simulation/launch'
@@ -155,7 +155,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='seat'){
      if(coming){coming.seat=reply;replace();return}
      seat.heights.set(reply.heights,reply.from*seating.rows)
-     seat.cover.set(reply.cover,12*reply.from*seating.rows);seated+=reply.heights.length
+     seat.cover.set(reply.cover,grain*reply.from*seating.rows);seated+=reply.heights.length
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -405,7 +405,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        temperature=275.15-4*snow/falls
      }
    }
-   const [x,y,z]=weather.aloft_m=transport(world.theme,time,weather.wind_m_s)
+   const [x,y,z]=weather.aloft_m=transport(world.globe?'globe':world.theme,time,weather.wind_m_s)
    weather.transport_m=[x+slip[0],y,z+slip[1]]
    const active=low&&!!a&&Math.hypot(east,south)<gone
    if(land)land.root.setEnabled(active)
@@ -508,7 +508,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   /** Whether this ground still serves a flight, or can bring the next one. */
   serves(t:Tick){
     const next=worldFor(t.setup)
-    if(!next||next.theme!==world.theme||next.seed!==world.seed||next.port&&!world.port)return false
+    if(!next||next.theme!==world.theme||next.globe!==world.globe||next.seed!==world.seed||next.port&&!world.port)return false
     // Some flights begin over the same land without its port.
     if(!next.place&&next.port!==world.port)return false
     if(sameChart(next.place,chart.place)||t.craft.altitude_m>needed)return true

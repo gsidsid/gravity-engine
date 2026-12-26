@@ -24,6 +24,7 @@ mod river;
 mod scarp;
 mod shore;
 mod volcano;
+use super::globe::Globe;
 pub use dunes::{Dunes, Sand};
 pub use glacier::{Cold, Glaciers, Ice};
 pub use impact::Impacts;
@@ -65,19 +66,19 @@ impl Grad {
     pub fn slope(self) -> f64 {
         dot(self.g, self.g).sqrt()
     }
-    fn plus(self, o: Self) -> Self {
+    pub(in crate::planet) fn plus(self, o: Self) -> Self {
         Self {
             v: self.v + o.v,
             g: add(self.g, o.g),
         }
     }
-    fn times(self, o: Self) -> Self {
+    pub(in crate::planet) fn times(self, o: Self) -> Self {
         Self {
             v: self.v * o.v,
             g: add(mul(self.g, o.v), mul(o.g, self.v)),
         }
     }
-    fn scale(self, k: f64) -> Self {
+    pub(in crate::planet) fn scale(self, k: f64) -> Self {
         Self {
             v: self.v * k,
             g: mul(self.g, k),
@@ -98,7 +99,7 @@ impl Grad {
         }
     }
     /// |v| with its crease rounded over a width `e`, zero at zero.
-    fn soft_abs(self, e: f64) -> Self {
+    pub(in crate::planet) fn soft_abs(self, e: f64) -> Self {
         let r = (self.v * self.v + e * e).sqrt();
         Self {
             v: r - e,
@@ -113,7 +114,7 @@ impl Grad {
             g: mul(self.g, 0.5 * (1. + self.v / r)),
         }
     }
-    fn fade(self, low: f64, high: f64) -> Self {
+    pub(in crate::planet) fn fade(self, low: f64, high: f64) -> Self {
         let w = 1. / (high - low);
         let t = ((self.v - low) * w).clamp(0., 1.);
         Self {
@@ -354,6 +355,8 @@ pub struct Ground {
     pub face: f64,
     /// Share of the ground under fallen rock, 0 to 1.
     pub loose: f64,
+    /// Depth of lava in metres.
+    pub lava: f64,
     /// Height above the nearest river, in metres, up to 60. Below zero is
     /// under its water.
     pub above_m: f64,
@@ -452,6 +455,8 @@ pub struct Land<'a> {
     /// Fixed for the planet. A patch must not depend on the place that asked
     /// for it first, not even in its last bit.
     pub radius_m: f64,
+    /// Belts of mountains and plains, for a land with more than one kind.
+    pub globe: Option<Globe>,
     /// Height of the plain that the land stands on, for a place in metres.
     /// Rivers follow it to the sea.
     pub plain: &'a dyn Fn(V) -> f64,
@@ -463,6 +468,8 @@ struct Base {
     /// Share of the full height, and the same with crests worn wider.
     up: Grad,
     worn: Grad,
+    /// The same share where mountains stand at their full height.
+    full: f64,
     /// 1 on a crest between valleys and 0 on a flank.
     crest: f64,
     /// Steepness of the flanks around, which does not vanish on a crest.
@@ -522,6 +529,8 @@ const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
 /// How far the land falls from the crest of a low hill to its hollows.
 const RIBBED: f64 = 0.22;
+/// Height of a ledge on broken rock, as a share of its width.
+const LEDGE: f64 = 0.17;
 /// How large the same crests are on the highest ground, against low hills.
 const HORNS: f64 = 1.2;
 
@@ -580,8 +589,16 @@ impl Land<'_> {
             crest += wet * (1. - crest);
             flank = wet * valleys.flank * self.relief_m;
         }
+        let full = up.v;
+        if let Some(globe) = self.globe {
+            let gain = globe.gain(self.seed, self.radius_m, field);
+            up = up.times(gain);
+            wide = wide.times(gain);
+            flank *= gain.v;
+        }
         Base {
             n,
+            full: full + lift.v,
             up: up.plus(lift),
             worn: wide.plus(lift),
             crest,
@@ -609,7 +626,7 @@ impl Land<'_> {
         let bent: V = std::array::from_fn(|a| field[a] + self.range_m * bend[a].v);
         let long = dot(bent, bent).sqrt();
         let k = self.radius_m / long;
-        let width = |round: f64| 0.007 + 1.1 * round;
+        let width = |round: f64| 0.003 + 0.9 * round;
         let mut high = drain::high(
             self,
             &mut memo.valleys,
@@ -890,7 +907,7 @@ impl Land<'_> {
         let mut out = Cut {
             height: 0.,
             slope: [0.; 3],
-            level: ((up.v - 0.34) * 3.2).clamp(-1., 1.),
+            level: ((base.full - 0.34) * 3.2).clamp(-1., 1.),
             calm: 1.,
             crest: 0.,
         };
@@ -1023,8 +1040,16 @@ impl Land<'_> {
         // is measured by the slope would then stand in steps.
         let old = height;
         let mut lava = 0.;
-        if let Some(volcanoes) = &s.volcanoes {
-            let raised = volcanoes.raise(self.seed, self.radius_m, field, spacing);
+        let fire = self
+            .globe
+            .map_or(1., |g| g.fiery(self.seed, self.radius_m, field));
+        if let Some(volcanoes) = s.volcanoes.as_ref().filter(|_| fire > 0.) {
+            let mut raised = volcanoes.raise(self.seed, self.radius_m, field, spacing);
+            if fire < 1. {
+                raised.height = raised.height.scale(fire);
+                raised.pile = raised.pile.scale(fire);
+                raised.crest *= fire;
+            }
             height = raised.bury(height, self.relief_m);
             height.g = tangent(base.n, height.g);
             crest += raised.crest;
@@ -1043,8 +1068,16 @@ impl Land<'_> {
 
     /// The ground at `field`, a place on the sphere in metres, for a view with
     /// samples `spacing` metres apart. `plain` is the height of the plain there and
-    /// `open` the share of level soil that plants leave to the wind.
-    pub fn ground(&self, memo: &mut Memo, field: V, plain: f64, open: f64, spacing: f64) -> Ground {
+    /// `open` the share of level soil that plants leave to the wind. `bedded` is
+    /// how clearly the rock shows its beds.
+    pub fn ground(
+        &self,
+        memo: &mut Memo,
+        field: V,
+        plain: f64,
+        [open, bedded]: [f64; 2],
+        spacing: f64,
+    ) -> Ground {
         let s = self.shape;
         let Rough {
             base,
@@ -1083,8 +1116,8 @@ impl Land<'_> {
                 now.slope()
             }
         };
-        if s.strata_m > 0. {
-            let high = ramp(height.v / self.relief_m, 0.05, 0.2);
+        if s.strata_m > 0. && bedded > 0. {
+            let high = bedded * ramp(height.v / self.relief_m, 0.05, 0.2);
             // Lava covers the beds and has none.
             let high = if s.ridged {
                 high * (1. - ramp(lava, 0., 0.05 * self.relief_m))
@@ -1121,6 +1154,14 @@ impl Land<'_> {
         let bare = bare * (1. - ramp(lava, 0., 0.05 * self.relief_m));
         if bare > 0. {
             let mut size = if s.ridged { 260. } else { 210. };
+            // Some faces are smooth slabs and others are broken into ledges. On
+            // the walls of a thin tower they would be needles.
+            let broken = if s.ridged {
+                let q = noise(self.seed ^ 0x3c6e_f372, mul(field, 1. / 420.)).v;
+                ramp(q, -0.45, 0.15) * (1. - ramp(slope, 1.6, 3.6))
+            } else {
+                0.
+            };
             for octave in 0..5_u32 {
                 let shown = shown(size, spacing);
                 if shown == 0. {
@@ -1132,7 +1173,9 @@ impl Land<'_> {
                 if s.ridged {
                     let q = facets(seed, at, (28. / size).clamp(0.3, 0.8));
                     let out = (1. + slope * slope).sqrt().min(1.4);
-                    let deep = 0.1 * out * ramp(size, 30., 200.) * size * bare * shown;
+                    let ledge = broken * ramp(size, 4., 40.) * (1. - ramp(size, 60., 250.));
+                    let part = 0.1 * ramp(size, 30., 200.) + LEDGE * ledge;
+                    let deep = part * out * size * bare * shown;
                     height.v += q.v * deep;
                     height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
                 } else {
@@ -1210,6 +1253,7 @@ impl Land<'_> {
             uplift: up.v,
             face: base.face,
             loose: above * rests * gathers * (1. - sand),
+            lava,
             above_m: {
                 let rise = height.v + plain - valley.water_m;
                 // Ground beside a river can lie lower than its water.

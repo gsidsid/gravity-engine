@@ -1,7 +1,7 @@
 import {MISSIONS,preset,type Mission,type Setup} from './schema.ts'
 import {standApproach,selectedStand,type LandingSetup} from '../berths/operations.ts'
 import {surveyAhead} from './survey.ts'
-import {approachFor,worldFor,validWorld,type Place} from './worlds.ts'
+import {approachFor,globeSeed,worldFor,validWorld,type Place} from './worlds.ts'
 
 /** Start the land builders at the flight's approach, including training stands. */
 export function initialSurvey(setup:LandingSetup){
@@ -16,6 +16,11 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  if(vehicle)setup.vehicle=vehicle
  const value=url.get('seed')
  if(value&&/^\d{1,10}$/.test(value)&&validWorld({...setup,seed:Number(value)}))setup.seed=Number(value)
+ // `globe=1` lands on the one planet with every climate.
+ if(url.get('globe')==='1'&&validWorld({...setup,globe:true})){
+  setup.globe=true
+  if(!url.has('seed'))setup.seed=globeSeed
+ }
  // `at=LATITUDE,LONGITUDE` in degrees lands anywhere on the planet. A third
  // number is the height in metres to start from, straight above the site.
  const at=url.get('at')?.split(',').map(Number)
@@ -56,6 +61,8 @@ export function flightAddress(address:string,setup:LandingSetup){
  else url.searchParams.delete('stand')
  if(setup.seed===undefined)url.searchParams.delete('seed')
  else url.searchParams.set('seed',String(setup.seed))
+ if(setup.globe)url.searchParams.set('globe','1')
+ else url.searchParams.delete('globe')
  if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
  else url.searchParams.delete('at')
  return url

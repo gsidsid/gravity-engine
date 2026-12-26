@@ -118,5 +118,7 @@ export function ridges(d: TileData) {
     climate: extend(c, 4),
     arid: extend(arid, 4),
     pasture: extend(d.pasture, 4),
+    earth: extend(d.earth, 4),
+    state: extend(d.state, 4),
   }
 }

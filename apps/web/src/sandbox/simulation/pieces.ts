@@ -6,11 +6,11 @@ import type { WorldKey } from './worlds.ts'
 
 /** The one name of a piece: its world, what it is, and which one. */
 export function pieceName(
-  { theme, seed, port, town, place }: WorldKey,
+  { theme, seed, port, town, place, globe }: WorldKey,
   kind: string,
   ...which: (number | undefined)[]
 ) {
-  const world = [theme, seed, port ? 'port' : town ? 'town' : 'wild', ...(place ?? [])].join(',')
+  const world = [theme, seed, port ? 'port' : town ? 'town' : globe ? 'globe' : 'wild', ...(place ?? [])].join(',')
   return [world, kind, ...which.map((v) => v ?? 0)].join('/')
 }
 
