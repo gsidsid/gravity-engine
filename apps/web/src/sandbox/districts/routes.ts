@@ -1,3 +1,4 @@
+import { destinations } from '../headhouses/termini.ts'
 import { serviceLanes } from '../berths/connections.ts'
 import { occupied, courtyard, receiving, standApproach } from './courtyard.ts'
 import { entrances, type Entrance } from './entrances.ts'
@@ -352,7 +353,7 @@ function build(data: LandData, terminal: Terminal) {
   for (const d of data.districts ?? [])
     if (chartedPad(d) && d.pad && d.hub)
       pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
-  for (const line of [...sections, ...courts, ...pads, ...serviceLanes(data)]) {
+  for (const line of [...destinations(data, sections), ...courts, ...pads, ...serviceLanes(data)]) {
     const { a, b } = line
     const margin = line.endHalf < 0 ? line.half + 12 : 46
     const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
