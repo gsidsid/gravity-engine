@@ -16,7 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: before, ref: 80dbda48 }
+          - { name: before, ref: 80dbda48a03bf5ade32559e52c95800c79d28b75 }
           - { name: after, ref: work/port-watch-2 }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
