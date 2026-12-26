@@ -103,7 +103,10 @@ fn wants() -> Vec<Want> {
             "port alpine",
             &[BroadleafForest, Prairie, ForestSteppe, BorealForest],
         ),
-        port("port ice", &[SnowField, Glacier]),
+        port(
+            "port ice",
+            &[SnowField, Glacier, WetTundra, DryTundra, Rock],
+        ),
         port("port badlands", &[RedBeds, StonyDesert]),
     ]
 }

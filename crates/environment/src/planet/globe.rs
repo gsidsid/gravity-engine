@@ -261,7 +261,7 @@ impl Globe {
         let at = wave(seed, 14, field, 0.17 * radius_m).v
             + 0.45 * wave(seed, 15, field, 0.055 * radius_m).v
             + 0.14 * wave(seed, 26, field, 0.016 * radius_m).v;
-        fade((at + 1.4 * self.sand - 0.62) / 0.26)
+        fade((at + 1.4 * self.sand - 0.38) / 0.26)
     }
 
     /// Where dry land drains to, 0 to 1. Salt and clay end there.
@@ -283,7 +283,7 @@ impl Globe {
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
         let at = wave(seed, 18, field, 0.08 * radius_m).v
             + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
-        fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
+        fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
     /// How much iron the rock holds.

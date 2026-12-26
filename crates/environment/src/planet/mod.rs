@@ -565,15 +565,18 @@ impl Planet {
     }
 
     /// Mean of a summer day at the height of the plains.
-    fn plain_k(&self, n: Vec3) -> f64 {
+    fn natural_k(&self, n: Vec3) -> f64 {
         let (d, c) = (&self.spec, &self.spec.climate);
         let cold = match d.globe {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
         };
         let summer = d.seasons.map_or(0., |s| s.summer(n.z));
-        self.places
-            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold + summer)
+        c.equator_k + (c.pole_k - c.equator_k) * cold + summer
+    }
+    /// The same, with what was set by hand.
+    fn plain_k(&self, n: Vec3) -> f64 {
+        self.places.kelvin(n, self.natural_k(n))
     }
 
     /// Water that falls here, before the shape of the land moves it.
@@ -788,20 +791,22 @@ impl Planet {
         let slope = strand.map_or(slope, |s| slope * s.slope);
         // Water brings fine clay to the lowest ground of a dry plain and leaves
         // it there, level, when it dries. The level hardly changes over a day's
-        // walk, so what lies below it is filled.
+        // walk, so what lies below it is filled. Dunes wander over the clay and
+        // stand on it. They keep their height.
         let dry = arid * fade((shelf - 0.05) / 0.1);
-        let (mut height, mut slope, mut pan) = (height, slope, 0.);
+        let (mut height, mut slope, mut pan, mut filled) = (height, slope, 0., 0.);
         if dry > 0. {
             let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own) + PAN_M;
-            let gap = full - height;
+            let gap = full - (height - g.piled);
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
-            height += dry * fill;
+            filled = dry * fill;
+            height += filled;
             // Clay lies in every small hollow. Samples far apart see the mean.
             let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
             // Only the end of a drainage gets enough of it to stay bare.
             let lake = d.globe.map_or(1., |g| g.salty(d.seed, d.radius_m, field));
-            pan = dry * lake * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
+            pan = dry * lake * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
@@ -867,7 +872,11 @@ impl Planet {
             (
                 fade(g.ice / 4.).max(buried),
                 g.till.clamp(0., 1.) * (1. - buried),
-                g.sand.max(strand.map_or(0., |s| s.sand)) * (1. - buried),
+                // Clay that lifts low land above the reach of the waves buries
+                // their sand.
+                g.sand
+                    .max(strand.map_or(0., |s| s.sand) * (1. - fade((filled - 0.5) / 2.5)))
+                    * (1. - buried),
             )
         } else {
             (0., 0., 0.)
@@ -945,7 +954,8 @@ impl Planet {
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
                         rain - need - 0.12,
-                        Globe::sheet(plain_k),
+                        // A cold place set by hand gets snow, not a sheet of ice.
+                        Globe::sheet(self.natural_k(n)),
                     ]
                 }
                 None => [open, 1., 0., 0., 0.],
