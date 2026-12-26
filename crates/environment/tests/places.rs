@@ -60,9 +60,9 @@ fn a_place_changes_nothing_beyond_its_edge() {
         assert_ne!(east(&p, MEADOW, 300.), east(&wild, MEADOW, 300.), "{rest}");
         // No step anywhere on the way in.
         let mut last = east(&p, MEADOW, 0.).height_m;
-        for i in 1..1800 {
-            let h = east(&p, MEADOW, 4. * f64::from(i)).height_m;
-            assert!((h - last).abs() < 14., "{rest}: {last} to {h}");
+        for i in 1..7200 {
+            let h = east(&p, MEADOW, f64::from(i)).height_m;
+            assert!((h - last).abs() < 6., "{rest}: {last} to {h}");
             last = h;
         }
     }

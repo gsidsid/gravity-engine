@@ -516,13 +516,13 @@ mod tests {
     fn bare_land_is_windier_than_forest_and_the_poles_have_wind() {
         let p = sized(1_000_000.);
         let (mut bare, mut grown, mut polar) = (vec![], vec![], vec![]);
-        for i in 0..600 {
-            let z = 1. - (2. * f64::from(i) + 1.) / 600.;
+        for i in 0..1800 {
+            let z = 1. - (2. * f64::from(i) + 1.) / 1800.;
             let (s, c) = (f64::from(i) * 2.399963).sin_cos();
             let r = (1. - z * z).sqrt();
             let up = Vec3::new(r * c, r * s, z);
             let ground = p.surface(up).unwrap().height_m;
-            if ground < 40. || ground > 1500. {
+            if !(40. ..=1500.).contains(&ground) {
                 continue;
             }
             let w = over(&p, up, ground + 10., 3 * DAY);
@@ -534,7 +534,9 @@ mod tests {
             // It is the wind that someone standing there would measure.
             assert!((east - w.steady_m_s[0]).abs() < 0.6 && (south - w.steady_m_s[2]).abs() < 0.6);
             let zone = p.climate_at(up).unwrap();
-            let speed = east.hypot(south) / zone.wind_m_s[0].hypot(zone.wind_m_s[1]).max(3.);
+            // Against the wind high above, lows and all, only the ground counts.
+            let [e, n] = p.regime(up, &zone, 3 * DAY).unwrap().wind_m_s;
+            let speed = east.hypot(south) / e.hypot(n).max(3.);
             if zone.moist < 0.15 {
                 bare.push(speed);
             } else if zone.moist > 0.6 && zone.kelvin > 288. {
@@ -548,9 +550,11 @@ mod tests {
         assert!(bare.len() > 5 && grown.len() > 5 && polar.len() > 5);
         assert!(
             mean(&bare) > 1.15 * mean(&grown),
-            "{} {}",
+            "{} of {}, {} of {}",
             mean(&bare),
-            mean(&grown)
+            bare.len(),
+            mean(&grown),
+            grown.len()
         );
         assert!(mean(&polar) > 3., "{}", mean(&polar));
     }
