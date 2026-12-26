@@ -16,7 +16,10 @@ export type PlanetWeather = {
   precipitation: number
   wind_m_s: readonly [number, number, number]
   visibility_m: number
+  /** How far the wind has carried what drifts over the drawn chart. */
   transport_m?: readonly [number, number, number]
+  /** The same for the clouds in the sky, which are laid out from the whole planet. */
+  aloft_m?: readonly [number, number, number]
   seconds: number
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
   /** Equirectangular sRGB albedo. North at v=1, prime meridian at u=0.5. */
@@ -671,7 +674,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudDeck',
         deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
       )
-      const travel = weather.transport_m
+      const travel = weather.aloft_m ?? weather.transport_m
       shader.setVector3(
         'advection',
         travel
