@@ -17,10 +17,6 @@
   {"name": "jungle-1-air", "flight": "meadow", "world": "globe=1&at=2.7943,116.3587,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "jungle-2-ground", "flight": "meadow", "world": "globe=1&at=5.8112,93.3696,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "jungle-2-air", "flight": "meadow", "world": "globe=1&at=5.8112,93.3696,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
-  {"name": "coast-1-ground", "flight": "meadow", "world": "globe=1&at=-23.396,-116.9875,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": true, "wait": 4},
-  {"name": "coast-1-air", "flight": "meadow", "world": "globe=1&at=-23.396,-116.9875,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": true, "wait": 4},
-  {"name": "coast-2-ground", "flight": "meadow", "world": "globe=1&at=20.7169,-171.4829,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": true, "wait": 4},
-  {"name": "coast-2-air", "flight": "meadow", "world": "globe=1&at=20.7169,-171.4829,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": true, "wait": 4},
   {"name": "tundra-1-ground", "flight": "ice", "world": "globe=1&at=58.1664,91.3975,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "tundra-1-air", "flight": "ice", "world": "globe=1&at=58.1664,91.3975,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "tundra-2-ground", "flight": "ice", "world": "globe=1&at=57.6273,-163.5559,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
@@ -40,5 +36,11 @@
   {"name": "mountains-1-ground", "flight": "alpine", "world": "globe=1&at=43.2028,-42.0652,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
   {"name": "mountains-1-air", "flight": "alpine", "world": "globe=1&at=43.2028,-42.0652,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
   {"name": "mountains-2-ground", "flight": "alpine", "world": "globe=1&at=-2.0774,102.1507,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "wait": 4},
-  {"name": "mountains-2-air", "flight": "alpine", "world": "globe=1&at=-2.0774,102.1507,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4}
+  {"name": "mountains-2-air", "flight": "alpine", "world": "globe=1&at=-2.0774,102.1507,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "wait": 4},
+  {"name": "coast-1-ground", "flight": "meadow", "world": "globe=1&at=7.776,138.2073,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "coast-1-air", "flight": "meadow", "world": "globe=1&at=7.776,138.2073,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "coast-2-ground", "flight": "meadow", "world": "globe=1&at=46.4082,-123.459,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "coast-2-air", "flight": "meadow", "world": "globe=1&at=46.4082,-123.459,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "coast-3-ground", "flight": "meadow", "world": "globe=1&at=-25.3755,35.9888,300", "on": "land", "eye": [-30, 1.8, 24], "at": [-90, 2.5, -40], "above": true, "fov": 0.95, "sea": 12, "wait": 4},
+  {"name": "coast-3-air", "flight": "meadow", "world": "globe=1&at=-25.3755,35.9888,300", "on": "land", "eye": [-190, 140, 150], "at": [500, 20, -450], "above": true, "fov": 0.95, "sea": 12, "wait": 4}
 ]

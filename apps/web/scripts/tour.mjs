@@ -3,7 +3,8 @@
 //   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
 //
 // The views are in tour.json, and those of every biome in biomes.json. `world` is
-// added to the address of the page, and `sea` turns a view to the lowest land. `on` names the axes of eye and at: the port (site), the
+// added to the address of the page. `sea` is the height of the sea in the axes of the
+// ground: such a view turns to the lowest land and stays above the water. `on` names the axes of eye and at: the port (site), the
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
 // quiet machine. Versions older than the camera hook get it while they are served.
@@ -335,7 +336,7 @@ for (const flight of new Set(views.map(address))) {
       }
       const aim = () =>
         page.evaluate((v) => {
-          const y = (p) => (v.above ? window.__height(p[0], p[2]) : 0)
+          const y = (p) => (v.above ? Math.max(v.sea ?? -Infinity, window.__height(p[0], p[2])) : 0)
           if (v.sea && window.__land) {
             const far = Math.hypot(v.at[0] - v.eye[0], v.at[2] - v.eye[2])
             const ways = Array.from({ length: 24 }, (_, k) => [Math.cos((k * Math.PI) / 12), Math.sin((k * Math.PI) / 12)])
