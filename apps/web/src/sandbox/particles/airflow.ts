@@ -97,10 +97,11 @@ vec4 airJet(int i,vec3 p){
   return vec4(v,length(v));
 }
 vec4 airAt(vec3 p){
-  vec3 v=airWind.xyz+airPlace.w*airGust(p);
+  vec3 v=airWind.xyz;
+  if(airPlace.w>.01)v+=airPlace.w*airGust(p);
   for(int i=0;i<${wakeLimit};i++){
     vec4 w=airWake[i],f=airWakeFlow[i];
-    if(w.w<=0.)continue;
+    if(w.w<=0.)break; // filled from the front, so the rest is empty too
     vec3 q=p-w.xyz;
     // Neighbours along the path blend into one tube.
     vec3 n=f.xyz/max(.001,length(f.xyz));
@@ -110,6 +111,7 @@ vec4 airAt(vec3 p){
   }
   float rule=0.;
   for(int i=0;i<${jetLimit};i++){
+    if(airJets[i*3].w<=0.)break;
     vec4 j=airJet(i,p);
     if(j.w<.01)continue;
     float c=j.w/(j.w+length(v)+.001);
@@ -123,7 +125,7 @@ vec4 airAt(vec3 p){
 vec3 airAside(vec3 p){
   for(int i=0;i<${jetLimit};i++){
     vec4 e=airJets[i*3],d=airJets[i*3+1],g=airJets[i*3+2];
-    if(e.w<=0.)continue;
+    if(e.w<=0.)break;
     vec3 q=p-e.xyz;
     float x=dot(q,d.xyz);
     float reach=min(g.y,.5*e.w);

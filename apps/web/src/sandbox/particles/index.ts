@@ -183,7 +183,7 @@ function build(scene: Scene, ship: TransformNode) {
       puffs.add({
         x, y: y + 0.25, z, vx: c * v, vy: v * up, vz: q * v,
         age: 0, life: between(0.8, 1.8), size, spread: between(1.5, 3.5),
-        matter: between(0.35, 0.75) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
+        matter: between(1, 1.9) * size * size * force * below.thick, tone: shaded(below.tone), lift: 0, seed: rand(), floor: y - 1,
       })
     }
     for (let n = due('grains', 420 * force); n > 0; n--) {
