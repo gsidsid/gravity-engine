@@ -1,4 +1,3 @@
-import { globe } from '../simulation/body.ts'
 import { smooth, type LandData } from './field.ts'
 import type { reading } from './reading.ts'
 
@@ -9,12 +8,10 @@ import type { reading } from './reading.ts'
 // golden in their winter. Further off, frost takes the green out of the grass.
 
 /** Time of the year at a latitude: moisture that it adds to the mean, and how
- * far into its summer the place is, from 1 to -1. As `Planet::season_at` has it.
- * The north has its midsummer at time zero. */
-export function seasonAt(latitude_deg: number, time_s = 0): [rains: number, summer: number] {
-  const z = Math.sin((latitude_deg * Math.PI) / 180),
-    far = Math.abs(z)
-  const summer = Math.cos((2 * Math.PI * time_s) / globe.year_s) * (2 * smooth((z / 0.3 + 1) / 2) - 1)
+ * far into its summer the place is, from 1 to -1, as `summerOver` has it. The
+ * engine says the same with `Planet::season_at`. */
+export function seasonAt(latitude_deg: number, summer: number): [rains: number, summer: number] {
+  const far = Math.abs(Math.sin((latitude_deg * Math.PI) / 180))
   return [0.14 * summer * smooth((far - 0.05) / 0.12) * (1 - smooth((far - 0.3) / 0.15)), summer]
 }
 
@@ -38,7 +35,7 @@ export function sere(
 }
 
 /** The same wherever a survey is read, on the globe. The small worlds have none. */
-export function drying(data: Pick<LandData, 'globe' | 'place'>) {
+export function drying(data: Pick<LandData, 'globe' | 'place' | 'summer'>) {
   const season = seasonOf(data)
   return (at: Pick<ReturnType<typeof reading>, 'kelvin' | 'moist' | 'depth' | 'yearly'>) => {
     if (!data.globe) return 0
@@ -48,8 +45,8 @@ export function drying(data: Pick<LandData, 'globe' | 'place'>) {
     return sere(kelvin, at.moist(), at.depth(), yearly > 200 ? yearly : kelvin, season)
   }
 }
-export const seasonOf = ({ globe: round, place }: Pick<LandData, 'globe' | 'place'>) =>
-  round && place ? seasonAt(place[0] / 1e6) : seasonAt(90)
+export const seasonOf = ({ globe, place, summer = 1 }: Pick<LandData, 'globe' | 'place' | 'summer'>) =>
+  globe && place ? seasonAt(place[0] / 1e6, summer) : seasonAt(90, 1)
 
 /** The same for the ground. uneven_: crowns are dry sooner and hollows later. */
 export const sereGLSL = `

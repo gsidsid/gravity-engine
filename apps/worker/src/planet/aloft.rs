@@ -108,7 +108,7 @@ thread_local! {
 }
 
 fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
-    if input.len() > 128 {
+    if input.len() > 160 {
         return Err("invalid planet request".into());
     }
     let asked: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -171,7 +171,11 @@ fn colour(key: WorldKey, s: &Surface, [rains, summer]: [f64; 2]) -> Rgb {
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
     // Stones that lie bare in a desert for ages get a dark coat, and hide most
     // of the soil between them.
-    let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
+    let arid = if key.globe {
+        1. - ease(m, 0.1, 0.4)
+    } else {
+        0.
+    };
     let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
     let rock = times(rock, coat);
     let stony = times(soil, mix([1.; 3], coat, 0.75));
@@ -304,13 +308,14 @@ pub(super) fn sky(
     if !(0. ..=1e12).contains(&seconds) {
         return Err("invalid weather time".into());
     }
-    let (_, planet) = planet(input)?;
+    let (key, planet) = planet(input)?;
+    let t = (seconds * 1e6) as i64 + key.start_us();
     let view = View::Whole { width };
     let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
     for y in from..end {
         for x in 0..width {
             let (n, _) = view.sample(x.into(), y.into());
-            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
+            let [cloud, heaped, ice] = planet.overcast(n, t)?;
             out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
         }
     }
@@ -324,10 +329,11 @@ pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>
 
 fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
     let (key, planet) = planet(input)?;
+    let start = key.start_us();
     chart(
         &planet,
         key.sea_level_m(),
-        |n, s| colour(key, s, planet.season_at(n, 0)),
+        |n, s| colour(key, s, planet.season_at(n, start)),
         view,
         [from, end],
     )

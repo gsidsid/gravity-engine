@@ -404,7 +404,7 @@ void main(){
     beds=bedsAt(p,ddx,ddy,18.*(broad.w-.5)+5.*(mid.w-.5));
     ledge=mix(ledge,mix(grade,ledge,.35),gentle);
   }
-  float block=mix(.1,.03,gentle),strata=gentle*(.34*(beds.x-.66)+.07*(mid.w-.5)+.05*fleck.y);
+  float block=mix(.1,.03,gentle),strata=gentle*(.5*(beds.x-.7)+.07*(mid.w-.5)+.05*fleck.y);
 #else
   const float block=.1,strata=0.;
 #endif
@@ -434,11 +434,19 @@ void main(){
   float rust=.75*smoothstep(.52,.85,broad.z+.35*(face.hard-.5)+.2*face.tone);
   stone*=mix(vec3(.94,.98,1.04),vec3(1.06,.99,.9),rust);
   stone*=.86+.28*broad.w;
+#ifdef GLOBE
+  // Ledges in a slope are low and old: sun and lichen have bleached them.
+  stone=mix(stone,mix(rockHigh,vec3(.6,.58,.53),.45)*(.62+.6*tone),.75*gentle*(1.-.6*sat(1.4*biome.w)));
+#endif
 
   // Loose stones run down the slope in bands, coarse beside fine.
   float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
   // Between the stones that are drawn one by one lies broken rock.
   vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
+#ifdef GLOBE
+  // What broke off a ledge has its colour, with earth and dead grass between.
+  gravel=mix(gravel,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*gentle);
+#endif
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
@@ -453,10 +461,12 @@ void main(){
   const float sere_=0.;
 #endif
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
+  // Roots and litter darken it wherever grass stands.
+  soil*=1.-.3*sere_;
   // Dry country is tan only where water is short.
   float watered=smoothstep(.3,.62,biome.x);
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
-  turfDark=mix(turfDark,vec3(.4,.33,.2),sere_);turfPale=mix(turfPale,vec3(.63,.54,.36),sere_);
+  turfDark=mix(turfDark,vec3(.4,.33,.2),sere_);turfPale=mix(turfPale,vec3(.56,.49,.31),sere_);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
 #ifdef GLOBE
   // Dry grass grows in tussocks: straw on top, last year's brown between them,
@@ -473,7 +483,7 @@ void main(){
   // At the rim of a desert there is water for a part of the ground only, and on
   // thin soil for as much as its cracks hold. Plants stand in patches there,
   // with bare soil and stones between them.
-  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
+  living*=mix(1.,smoothstep(-.25,.35,living-.35+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;

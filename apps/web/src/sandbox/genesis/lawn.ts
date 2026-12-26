@@ -156,7 +156,7 @@ void main(){
   ink*=ink;
   float lean=${spread(ranges.lean)}turn.w,bend=${spread(ranges.bend)}form.x,twist=${spread(ranges.twist)}form.y;
   float veer=1.6*(fract(own*7.31)-.5),fold=.25+.5*fract(own*3.7),age=rest.y;
-  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.);
+  vec3 push=airBend(airAt(base+site+vec3(0.,.6*size,0.)).xyz,6.+10.*sat(size*2.-.2));
   // The same walk as trail() in sward.ts: equal steps, so nothing stretches.
   vec3 p=vec3(0.,lean>1.3?.005*own:-.002,0.),d=vec3(0.,1.,0.),e=d;
   float stride=size/rows,give=1.5*clamp(size/.12,.12,1.2);

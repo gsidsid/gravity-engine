@@ -31,6 +31,7 @@
           "dimple_m": 0.0,
           "faults": [
             {
+              "around": null,
               "dark": 0.0,
               "depth_m": -47.08836917281431,
               "iron": 0.1,
@@ -44,6 +45,7 @@
               "winding": 0.35
             },
             {
+              "around": null,
               "dark": 0.0,
               "depth_m": 28.253021503688586,
               "iron": 0.1,
@@ -60,6 +62,7 @@
           ],
           "flood": 0.3701325136746476,
           "flood_m": 1957.59030006054,
+          "giant_m": 0.0,
           "iron": 0.1,
           "lanes": null,
           "pale": 0.5,
@@ -70,6 +73,7 @@
             null,
             null
           ],
+          "sulfur": 0.0,
           "swell": 0.10419587697185446,
           "vents": 0.0
         },

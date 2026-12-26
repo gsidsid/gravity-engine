@@ -530,43 +530,5 @@
    0,
    -120
   ]
- },
- {
-  "flight": "meadow",
-  "world": "globe=1&at=-12.5867,-161.1568,300",
-  "on": "land",
-  "above": true,
-  "fov": 0.95,
-  "wait": 4,
-  "name": "young-ground",
-  "eye": [
-   -30,
-   1.8,
-   24
-  ],
-  "at": [
-   -90,
-   2.5,
-   -40
-  ]
- },
- {
-  "flight": "meadow",
-  "world": "globe=1&at=-12.5867,-161.1568,300",
-  "on": "land",
-  "above": true,
-  "fov": 0.95,
-  "wait": 4,
-  "name": "young-air",
-  "eye": [
-   -190,
-   140,
-   150
-  ],
-  "at": [
-   500,
-   20,
-   -450
-  ]
  }
 ]
