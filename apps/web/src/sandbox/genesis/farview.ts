@@ -1,5 +1,5 @@
 import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
-import { splice, before } from '../light/splice.ts'
+import { splice, spliced, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
@@ -47,7 +47,7 @@ vec2 airPush(vec3 foot,float tall,float seed){
 
 /** Grown trees that lean in exhaust and carry snow or dust. Goes around the
  * shader of the near trees, and so also reaches those made of branches. */
-export function burden({ vertexSource, fragmentSource }: Source): Source {
+export const burden = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', pushed + 'varying vec3 ladenAt,ladenEye;\n'),
@@ -68,7 +68,7 @@ export function burden({ vertexSource, fragmentSource }: Source): Source {
       ],
     ]),
   }
-}
+})
 
 // What only the distant forms need to know of a kind: what a leaf of its own
 // shows, 1 where stems are green, width of the leaves in a bunch per length,
@@ -248,7 +248,7 @@ vec4 bunchAt(vec2 uv){
 `
 
 /** Shader of the grown near trees in, shader of trees made of branches out. */
-export function limbs({ vertexSource, fragmentSource }: Source): Source {
+export const limbs = spliced(({ vertexSource, fragmentSource }) => {
   const from = fragmentSource.indexOf('\nvarying vec4 organ;'),
     to = fragmentSource.indexOf('void main(){', from)
   if (from < 0 || to < 0) throw Error('Shader of the grown trees changed')
@@ -277,7 +277,7 @@ export function limbs({ vertexSource, fragmentSource }: Source): Source {
       ['if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy,prevailing.z);if(grain_<turns.x||grain_>=turns.y)discard;'],
     ]),
   }
-}
+})
 
 const crown =
   canopyGLSL +
@@ -438,7 +438,7 @@ void pose(){
 `
 
 /** Shader of the distant cards in, shader of one body for each tree out. */
-export function crowns({ vertexSource, fragmentSource }: Source): Source {
+export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   const from = fragmentSource.indexOf('\nuniform sampler2D crownTone,crownShape;'),
     to = fragmentSource.indexOf('void main(){', from)
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
@@ -509,4 +509,4 @@ export function crowns({ vertexSource, fragmentSource }: Source): Source {
       ['if(crownForm.z>1.5){pose();', 'if(crownTree>.5){pose();'],
     ]),
   }
-}
+})
