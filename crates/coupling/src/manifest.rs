@@ -69,7 +69,7 @@ impl<W: Wear> Space<W> {
             || self.fleet.ships.contains_key(&id)
             || self.rigs.contains_key(&id)
             || self.is_active(id)
-            || self.rigs.len() >= 128
+            || self.rigs.len() >= MOST
             || rig.hold
         {
             return Err("admission conflict or capacity".into());

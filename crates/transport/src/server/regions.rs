@@ -77,8 +77,9 @@ pub(super) struct Passing<M, O> {
 }
 struct Ahead<O> {
     guide: Option<Arc<O>>,
-    /// The speed of a region on another machine, which can't tell in time when they enter.
-    elsewhere: Option<f64>,
+    /// The speed of a region in which their time goes on from the moment they leave. A new
+    /// region begins at that moment, and another machine can't tell in time when they enter.
+    at_once: Option<f64>,
 }
 /// When entities entered a region, in the time of the universe, and the speed of its clock.
 /// It is known before the first state with them, which can take long to compute.
@@ -124,7 +125,7 @@ impl<M, O> Passing<M, O> {
         let ahead = ahead.get(target);
         let guide = ahead.and_then(|a| a.guide.clone());
         // Two machines take some milliseconds, which is less than it takes to hear of it.
-        let entry = ahead.and_then(|a| a.elsewhere);
+        let entry = ahead.and_then(|a| a.at_once);
         let entry = entry.map(|rate| (view.universe_us, rate));
         let mut all = self.all.write().unwrap();
         all.retain(|p| !p.over());
@@ -169,6 +170,8 @@ pub(super) struct Post<M, O> {
     pub sky: bool,
     pub time: Arc<Time>,
     pub passing: Arc<Passing<M, O>>,
+    /// In a new region, tells when its first cargo left where it comes from.
+    pub first: Option<oneshot::Receiver<i64>>,
     /// How far the clock of this region is behind that of the universe.
     pub lag_us: i64,
     /// Counts entities that have entered a region, so that their pilots follow them.
@@ -176,8 +179,8 @@ pub(super) struct Post<M, O> {
 }
 
 enum Order {
-    Split(Vec<u64>, oneshot::Sender<Result<String>>),
-    Merge(String, oneshot::Sender<Result<()>>),
+    Split(Vec<u64>, Option<String>, oneshot::Sender<Result<String>>),
+    Merge(String, Option<Vec<u64>>, oneshot::Sender<Result<()>>),
     Pass(
         String,
         Option<Vec<u64>>,
@@ -189,27 +192,34 @@ enum Order {
 #[derive(Clone)]
 pub struct Control(mpsc::Sender<Order>);
 /// The other end of a [`Control`], for [`run_regions`].
-pub struct Orders(mpsc::Receiver<Order>);
+pub struct Orders(mpsc::Receiver<Order>, mpsc::Sender<Order>);
+impl Orders {
+    pub(super) fn control(&self) -> Control {
+        Control(self.1.clone())
+    }
+}
 pub fn control() -> (Control, Orders) {
     let (tx, rx) = mpsc::channel(16);
-    (Control(tx), Orders(rx))
+    (Control(tx.clone()), Orders(rx, tx))
 }
 impl Control {
-    /// Gives these entities of the sky a region of their own and returns its name. It
-    /// fails, and changes nothing, while one of them touches a craft that would stay.
-    pub async fn split(&self, ids: Vec<u64>) -> Result<String> {
+    /// Moves these entities of the sky to an open region, or to a new one of their own,
+    /// and returns its name. It fails, and changes nothing, while one of them touches a
+    /// craft that would stay, or any craft if the region is not new.
+    pub async fn split(&self, ids: Vec<u64>, into: Option<String>) -> Result<String> {
         let (tx, rx) = oneshot::channel();
         self.0
-            .send(Order::Split(ids, tx))
+            .send(Order::Split(ids, into, tx))
             .await
             .ok()
             .context(GONE)?;
         rx.await.context(GONE)?
     }
-    /// Puts everything in this region back into the sky, at the sky's time.
-    pub async fn merge(&self, domain: &str) -> Result<()> {
+    /// Puts these entities of a region, or all, back into the sky, at the sky's time. The
+    /// region ends when it has none left.
+    pub async fn merge(&self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let (tx, rx) = oneshot::channel();
-        let order = Order::Merge(domain.into(), tx);
+        let order = Order::Merge(domain.into(), ids, tx);
         self.0.send(order).await.ok().context(GONE)?;
         rx.await.context(GONE)?
     }
@@ -286,32 +296,53 @@ impl<A: Adapter> Hub<A> {
         self.open.borrow()[0].clone()
     }
     /// Opens the regions that were open when the last server ended, each at its own time.
-    pub async fn reopen(&mut self) -> Result<()> {
-        let sky_us = self.sky().view.borrow().state.now;
+    /// They compute their last steps again side by side, and the sky doesn't wait for them.
+    async fn reopen(&mut self) -> Result<()> {
+        let mut resumed = tokio::task::JoinSet::new();
         for domain in gravity_store::regions(&self.pool, &self.universe).await? {
-            let key = Key::new(&self.universe, &domain)?;
-            let mut journal =
-                Journal::<A::Simulation>::resume(self.pool.clone(), key, self.adapter.rules())
-                    .await?;
-            if journal.state().model.members().is_empty() && journal.waiting().await?.is_empty() {
-                // The last server ended just before it could close this one.
-                gravity_store::close_region(&self.pool, &self.universe, &domain).await?;
-                continue;
+            let (pool, universe) = (self.pool.clone(), self.universe.clone());
+            let rules = self.adapter.rules().to_owned();
+            let rt = tokio::runtime::Handle::current();
+            let resume = async move {
+                let key = Key::new(&universe, &domain)?;
+                let mut journal =
+                    Journal::<A::Simulation>::resume(pool.clone(), key, &rules).await?;
+                if journal.state().model.members().is_empty() && journal.waiting().await?.is_empty()
+                {
+                    // The last server ended just before it could close this one.
+                    gravity_store::close_region(&pool, &universe, &domain).await?;
+                    return Ok(None);
+                }
+                if journal.state().tick > 0 {
+                    journal.commit(&[Input::Resume]).await?;
+                }
+                anyhow::Ok(Some(journal))
+            };
+            // The steps would hold up a thread that serves the sockets and the database.
+            resumed.spawn_blocking(move || rt.block_on(resume));
+        }
+        while let Some(journal) = resumed.join_next().await {
+            if let Some(journal) = journal?? {
+                let lag = self.sky().view.borrow().state.now - journal.state().now;
+                self.start(journal, lag.max(0), None).await?;
+                // Its pilots look on from the sky until now.
+                self.entered.send_modify(|n| *n += 1);
             }
-            if journal.state().tick > 0 {
-                journal.commit(&[Input::Resume]).await?;
-            }
-            let lag = sky_us - journal.state().now;
-            self.start(journal, lag.max(0)).await?;
         }
         Ok(())
     }
-    async fn start(&mut self, journal: Journal<A::Simulation>, lag_us: i64) -> Result<()> {
+    async fn start(
+        &mut self,
+        journal: Journal<A::Simulation>,
+        lag_us: i64,
+        first: Option<oneshot::Receiver<i64>>,
+    ) -> Result<()> {
         let domain = journal.key().domain.clone();
         let post = Post {
             sky: false,
             time: self.time.clone(),
             passing: self.passing.clone(),
+            first,
             lag_us,
             entered: self.entered.clone(),
         };
@@ -342,33 +373,63 @@ impl<A: Adapter> Hub<A> {
         });
         Ok(())
     }
-    pub async fn obey(mut self, orders: Option<Orders>, mut exit: oneshot::Receiver<()>) {
-        let mut orders = orders.map(|o| o.0);
-        loop {
-            let next = async {
-                match &mut orders {
-                    Some(orders) => orders.recv().await,
-                    None => std::future::pending().await,
-                }
-            };
-            let order = tokio::select! {
-                _ = &mut exit => break,
-                order = next => order,
-            };
-            match order {
-                Some(Order::Split(ids, done)) => _ = done.send(self.split(ids).await),
-                Some(Order::Merge(domain, done)) => _ = done.send(self.merge(&domain).await),
-                Some(Order::Pass(from, ids, to, done)) => {
-                    _ = done.send(self.send(&from, ids, &to).await)
-                }
-                // Nobody can ask for anything any more.
-                None => orders = None,
-            }
+    /// Works until `exit`. That may come in the middle of an order, because the database has
+    /// every passage and the next server finishes it.
+    pub async fn obey(mut self, orders: Orders, exit: oneshot::Receiver<()>) {
+        tokio::select! {
+            _ = exit => {}
+            _ = self.work(orders) => {}
         }
-        for (_, region) in std::mem::take(&mut self.running) {
+        for (_, region) in self.running {
             let _ = region.exit.send(());
             let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
         }
+    }
+    async fn work(&mut self, orders: Orders) {
+        // Another machine may run them, or be about to.
+        if self.peers.is_none()
+            && let Err(error) = self.reopen().await
+        {
+            let _ = self
+                .failed
+                .send(error.context("a region could not be opened again"));
+            return;
+        }
+        // What the last server left on its way takes room too.
+        self.settled().await;
+        let Orders(mut orders, _open) = orders;
+        while let Some(order) = orders.recv().await {
+            match order {
+                Order::Split(ids, into, done) => {
+                    let split = self.split(ids, into).await;
+                    self.stats.moved(&self.stats.splits, split.is_ok());
+                    let _ = done.send(split);
+                }
+                Order::Merge(domain, ids, done) => {
+                    let merged = self.merge(&domain, ids).await;
+                    self.stats.moved(&self.stats.merges, merged.is_ok());
+                    let _ = done.send(merged);
+                }
+                Order::Pass(from, ids, to, done) => {
+                    let _ = done.send(self.send(&from, ids, &to).await);
+                }
+            }
+        }
+    }
+    /// Returns when nothing is on its way.
+    async fn settled(&self) {
+        let regions = self.open.borrow().clone();
+        for region in regions.iter() {
+            let (tx, entered) = oneshot::channel();
+            if region.order(Ingress::Expect(tx)).await.is_ok() {
+                let _ = entered.await;
+            }
+        }
+    }
+    fn region(&self, domain: &str) -> Result<Arc<Region<A::Simulation>>> {
+        let open = self.open.borrow();
+        let region = open.iter().skip(1).find(|r| r.domain == domain);
+        region.cloned().context(NOWHERE)
     }
     /// The region whose clock is that of the universe.
     fn sky_name(&self) -> String {
@@ -389,18 +450,29 @@ impl<A: Adapter> Hub<A> {
         }
         let open = self.open.borrow().clone();
         let from = open.iter().find(|r| r.domain == from);
-        self.pass(from.context("no such region here")?, ids, to)
+        self.pass(from.context("no such region here")?, ids, to, None)
             .await
     }
-    async fn split(&mut self, mut ids: Vec<u64>) -> Result<String> {
+    async fn split(&mut self, mut ids: Vec<u64>, into: Option<String>) -> Result<String> {
         ids.sort_unstable();
         ids.dedup();
         let sky = self.sky();
         ensure!(sky.domain == self.sky_name(), ELSEWHERE);
-        let view = sky.view.borrow().clone();
-        view.state
+        if let Some(domain) = into {
+            self.region(&domain)?;
+            self.pass(&sky, Some(ids), &domain, None).await?;
+            return Ok(domain);
+        }
+        let mut view = sky.view.clone();
+        // The sky can't publish while its view is borrowed, and this takes a while.
+        let now = view.borrow().clone();
+        now.state
             .may_depart(&ids, false)
             .map_err(anyhow::Error::msg)?;
+        // Its ticks end at the same microseconds as those of the sky only if it begins at
+        // one that is not rounded.
+        let whole = |s: &Domain<A::Simulation>| (s.tick * 1_000_000).is_multiple_of(s.hz.into());
+        let view = view.wait_for(|v| whole(&v.state)).await?.clone();
         let model = view.state.model.region(view.state.now, &ids);
         let world = Domain::new(
             view.state.now,
@@ -412,61 +484,74 @@ impl<A: Adapter> Hub<A> {
         let key = Key::new(&self.universe, &domain)?;
         let rules = self.adapter.rules().to_owned();
         let journal = Journal::region(self.pool.clone(), key, &rules, world).await?;
-        self.start(journal, 0).await?;
-        let moved = self.pass(&sky, Some(ids), &domain).await;
+        let (first, begins) = oneshot::channel();
+        self.start(journal, 0, Some(begins)).await?;
+        let moved = self.pass(&sky, Some(ids), &domain, Some(first)).await;
         if moved.is_err() {
             self.close(&domain).await?;
         }
         moved.map(|_| domain)
     }
-    async fn merge(&mut self, domain: &str) -> Result<()> {
+    async fn merge(&mut self, domain: &str, ids: Option<Vec<u64>>) -> Result<()> {
         let sky = self.sky();
         ensure!(sky.domain == self.sky_name(), ELSEWHERE);
-        let region = self
-            .open
-            .borrow()
-            .iter()
-            .skip(1)
-            .find(|r| r.domain == domain)
-            .cloned();
-        let region = region.context(NOWHERE)?;
-        self.pass(&region, None, &sky.domain).await?;
-        self.close(domain).await
+        let region = self.region(domain)?;
+        self.pass(&region, ids, &sky.domain, None).await?;
+        // The last state came before the answer that they have left.
+        if region.view.borrow().state.model.members().is_empty() {
+            self.close(domain).await?;
+        }
+        Ok(())
     }
-    /// Sends entities on their way and returns when they have entered.
+    /// Sends entities on their way and returns when they have entered. `first` starts a new
+    /// region.
+    ///
+    /// Only this puts entities into a region, one group at a time, so the room that it sees
+    /// is still there when they come. Whoever adds ships to the sky in another way has to
+    /// leave room for all that are away. It can't see the room on another machine.
     async fn pass(
         &self,
         from: &Region<A::Simulation>,
         ids: Option<Vec<u64>>,
         target: &str,
+        first: Option<oneshot::Sender<i64>>,
     ) -> Result<()> {
-        let to = self
-            .open
-            .borrow()
-            .iter()
-            .find(|r| r.domain == target)
-            .cloned();
+        let open = self.open.borrow().clone();
+        let to = open.iter().find(|r| r.domain == target);
         let machine = self.peers.as_ref().and_then(|p| p.runs(target));
         ensure!(to.is_some() || machine.is_some(), NOWHERE);
-        let there = match (&to, &self.peers) {
+        if let Some(to) = to {
+            let count = |ids: &Vec<u64>| ids.len();
+            let all = || from.view.borrow().state.model.members().len();
+            let count = ids.as_ref().map_or_else(all, count);
+            let view = to.view.borrow().clone();
+            // A full region lets nobody in for as long as it stays that slow.
+            let full = view.work.full && target != self.sky_name();
+            ensure!(count <= view.state.model.room() && !full, "no room");
+        }
+        let there = match (to, &self.peers) {
             (None, Some(peers)) => Some(peers.shown(target).context(NOWHERE)?),
             _ => None,
         };
         // Whoever has the slow clock sets the way. See `Crossing::next`.
-        let guide = match (&to, &there) {
-            _ if ids.is_none() => None,
+        let guide = match (to, &there) {
+            _ if target == self.sky_name() => None,
             (Some(to), _) => {
                 let view = to.view.borrow().clone();
                 Some(Arc::new(self.adapter.outline(&view.state)?))
             }
             (None, there) => there.as_ref().map(|t| t.outline.clone()),
         };
-        let elsewhere = there.map(|t| t.rate);
-        self.passing.toward(target, Ahead { guide, elsewhere });
+        let at_once = match &first {
+            Some(_) => Some(1.),
+            None => there.map(|t| t.rate),
+        };
+        self.passing.toward(target, Ahead { guide, at_once });
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
             target: target.into(),
+            fresh: first.is_some(),
             done: left_tx,
         };
         let left = async {
@@ -475,7 +560,10 @@ impl<A: Adapter> Hub<A> {
         };
         let left = left.await;
         self.passing.done(target);
-        if left? {
+        if let Some(left_us) = left? {
+            if let Some(first) = first {
+                let _ = first.send(left_us);
+            }
             if let Some(to) = to {
                 let (tx, entered) = oneshot::channel();
                 to.order(Ingress::Expect(tx)).await?;
@@ -529,6 +617,7 @@ pub(super) async fn opening<M: Model>(journal: &Journal<M>, lag_us: i64) -> Resu
         fence: journal.fence() as u64,
         universe_us: journal.state().now + lag_us,
         rate: 1.,
+        work: Default::default(),
     })
 }
 /// Lets the sky go first when there are more regions than processors. On Linux this is
