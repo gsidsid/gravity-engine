@@ -127,7 +127,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
       const wet = species >= grown ? smooth((natives[species].genome.wet - 0.4) / 0.35) : 0
       if (h < sea + (species === 3 || species === 4 ? 0.25 : 0.84 - 0.74 * wet)) return
     }
-    if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
+    if ((data.port || data.town) && shape > smooth(clearance(data, x, z) / 48)) return
     // Bare rock has no soil for a tree. Low wood holds on longer, in its cracks.
     const hardy = species >= grown ? !natives[species].tree : species > 3
     const bare = barren(data, x, z, read.cover(7))

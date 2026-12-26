@@ -509,9 +509,10 @@ export function* stands(
         coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
         return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
       }
-      // The shared shapes stand in for trees that are still growing.
+      // The shared shapes stand in for trees that are still growing. They are
+      // upright, so not for a felled one.
       for (const n of share(near, close20, close55, 22, slots.trees))
-        if (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs') for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+        if (!down.has(n.id) && (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs')) for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
       if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
