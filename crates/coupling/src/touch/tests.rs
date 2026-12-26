@@ -33,10 +33,11 @@ impl Draw {
 
 /// Craft of 60 kg to 9 t near one point of an orbit. Some fly at each other, and in every
 /// other world they stand in a row, so that a hit can throw one at the next.
-fn world(draw: &mut Draw) -> Physical {
+fn world(draw: &mut Draw, parts: u32) -> Physical {
     let dry = [960., 60., 9_000.];
-    let definitions: BTreeMap<u64, Hardware> =
-        (1..).zip(dry.map(|kg| rig::beam(2, kg).unwrap())).collect();
+    let definitions: BTreeMap<u64, Hardware> = (1..)
+        .zip(dry.map(|kg| rig::beam(parts, kg).unwrap()))
+        .collect();
     let height = [101_000., 200_000.][draw.below(2)];
     let centre = (Vec3::x() * height, Vec3::y() * (MU / height).sqrt());
     let size = [60., 400., 2_500.][draw.below(3)];
@@ -108,7 +109,7 @@ fn world(draw: &mut Draw) -> Physical {
     Physical::new(fleet.unwrap(), reference, definitions, rigs).unwrap()
 }
 /// Every pilot thrusts fully toward the nearest craft of another group.
-fn steer(world: &mut Physical, group: &BTreeMap<u64, usize>) {
+fn steer<W: Wear>(world: &mut Space<W>, group: &BTreeMap<u64, usize>) {
     let place = |s: &Ship| s.vehicle.state().unwrap().r_m;
     let all: Vec<_> = world
         .fleet
@@ -134,6 +135,16 @@ fn steer(world: &mut Physical, group: &BTreeMap<u64, usize>) {
     }
 }
 
+/// Heat destroys a part somewhere, which cuts a ship in two.
+fn burn<W: Wear>(world: &mut Space<W>, draw: &mut Draw) {
+    let id = 1 + draw.below(world.rigs.len()) as u64;
+    let parts = world.rigs[&id].cells.len();
+    if let Some(all) = world.wear.damage_mut() {
+        let part = draw.below(parts);
+        all.open(id, parts, 3_000.).burn_through(part);
+    }
+}
+
 #[derive(Debug, Default)]
 struct Seen {
     contacts: usize,
@@ -141,22 +152,21 @@ struct Seen {
     indirect: usize,
     /// Pairs in different groups, over all ticks.
     apart: usize,
+    /// Wrecks that broke off.
+    pieces: usize,
     /// The least room that such a pair had left, beyond the promised one.
     room_m: f64,
 }
 /// Runs random worlds on the real solver and checks every tick of the time ahead.
-fn watch(seeds: std::ops::Range<u64>) -> Seen {
+fn watch<W: Wear>(seeds: std::ops::Range<u64>, parts: u32, make: fn(Physical) -> Space<W>) -> Seen {
     let mut seen = Seen {
         room_m: f64::MAX,
         ..Default::default()
     };
     for seed in seeds {
         let mut draw = Draw(seed);
-        let start = world(&mut draw);
-        let ahead = Ahead {
-            seconds: [0.5, 1., 2.][draw.below(3)],
-            fragment_m_s: 0.,
-        };
+        let start = make(world(&mut draw, parts));
+        let ahead = start.ahead([0.5, 1., 2.][draw.below(3)]);
         let craft = start.craft().unwrap();
         let groups = start.groups(ahead).unwrap();
         let group: BTreeMap<u64, usize> = (0..)
@@ -170,13 +180,27 @@ fn watch(seeds: std::ops::Range<u64>) -> Seen {
         };
         let mut d = Domain::new(E, 60, start).unwrap();
         let mut pairs = BTreeSet::new();
+        // A piece belongs to the group of its ship.
+        let mut family = group.clone();
         for tick in 0..(ahead.seconds * 60.) as u64 {
             if tick % 6 == 0 {
                 steer(&mut d.model, &group);
             }
+            if tick % 10 == 0 {
+                burn(&mut d.model, &mut draw);
+            }
             d = d.propose(&[]).unwrap().0;
+            for (&id, w) in d
+                .model
+                .wear
+                .damage()
+                .iter()
+                .flat_map(|d| d.wreckage().wrecks())
+            {
+                family.insert(id, group[&w.ship.unwrap()]);
+            }
             for pair in &d.model.incident {
-                let [a, b] = pair.map(|id| group[&id]);
+                let [a, b] = pair.map(|id| family[&id]);
                 assert_eq!(a, b, "seed {seed} tick {tick}: missed contact of {pair:?}");
                 pairs.insert(*pair);
             }
@@ -196,14 +220,17 @@ fn watch(seeds: std::ops::Range<u64>) -> Seen {
             }
         }
         seen.contacts += pairs.len();
-        seen.indirect += pairs.into_iter().filter(|p| !direct(*p)).count();
+        let whole = |p: &[u64; 2]| p.iter().all(|id| group.contains_key(id));
+        let whole = pairs.into_iter().filter(whole);
+        seen.indirect += whole.filter(|p| !direct(*p)).count();
+        seen.pieces += family.len() - group.len();
     }
     seen
 }
 #[test]
 fn no_contact_of_the_real_solver_is_missed() {
     let parts = std::thread::scope(|s| {
-        let runs = [0, 1, 2, 3].map(|k| s.spawn(move || watch(k * 250..(k + 1) * 250)));
+        let runs = [0, 1, 2, 3].map(|k| s.spawn(move || watch(k * 250..(k + 1) * 250, 2, |w| w)));
         runs.map(|r| r.join().unwrap())
     });
     println!("{parts:#?}");
@@ -212,6 +239,18 @@ fn no_contact_of_the_real_solver_is_missed() {
     assert!(sum(|s| s.contacts) > 300);
     assert!(sum(|s| s.indirect) > 10);
     assert!(sum(|s| s.apart) > 50_000);
+}
+#[test]
+fn no_piece_of_a_broken_ship_reaches_another_group() {
+    let parts = std::thread::scope(|s| {
+        let runs = [0, 1, 2, 3]
+            .map(|k| s.spawn(move || watch(k * 60..(k + 1) * 60, 16, |w| w.with_damage())));
+        runs.map(|r| r.join().unwrap())
+    });
+    println!("{parts:#?}");
+    let sum = |f: fn(&Seen) -> usize| parts.iter().map(f).sum::<usize>();
+    assert!(sum(|s| s.contacts) > 100);
+    assert!(sum(|s| s.pieces) > 100);
 }
 
 /// A craft of 1 t and 2 m that no engine moves.
@@ -227,8 +266,10 @@ fn stone(id: u64, r_m: Vec3, v_m_s: Vec3) -> Craft {
         radius_m: 2.,
         thrust_m_s2: 0.,
         rim_m_s: 0.,
+        touches: false,
         held: false,
         grounded: false,
+        wreck: false,
         parts: 8,
         shapes: 8,
         thin_m: 0.25,
@@ -412,6 +453,59 @@ fn a_group_in_contact_leaves_only_as_a_whole_and_joins_nobody() {
     assert_eq!(loaded.groups(ahead).unwrap(), groups);
 }
 #[test]
+fn a_ship_that_only_touches_a_wreck_returns() {
+    let start = fixture(E, 3, 0, 16, Access::SharedService).unwrap();
+    let mut d = Domain::new(E, 60, start.with_damage()).unwrap();
+    let exhaust_m_s = d.model.fleet.ships[&1].vehicle.engine.exhaust_m_s;
+    let all = d.model.wear.damage_mut().unwrap();
+    all.open(1, 16, exhaust_m_s).burn_through(7);
+    d = d.propose(&[]).unwrap().0;
+    let wrecks = d.model.wear.wreckage().wrecks();
+    let wreck = *wrecks.keys().next().expect("nothing broke off");
+    let to = d.model.wear.wreckage().wrecks()[&wreck].body;
+    let ship = &mut d.model.fleet.ships.get_mut(&1).unwrap().vehicle;
+    let r_m = ship.state().unwrap().r_m;
+    let along = (to.r_m - r_m).normalize();
+    ship.set_motion(r_m, to.v_m_s + along * 0.2).unwrap();
+    while d.model.incident.is_empty() {
+        assert!(d.tick < 1_200, "it never reached the wreck");
+        d = d.propose(&[]).unwrap().0;
+    }
+    let ahead = d.model.ahead(1.);
+    let groups = d.model.groups(ahead).unwrap();
+    let group = groups.iter().find(|g| g.ids.contains(&1)).unwrap();
+    assert!(group.wrecks.contains(&wreck) && !group.in_contact());
+    // Its cost is that of a contact all the same.
+    assert!(group.now_us > 100.);
+
+    // With a wreck between them, two ships are in one contact.
+    let mut between = d.model.clone();
+    between.incident = [[2, wreck], [3, wreck]].into();
+    assert_eq!(between.fights(), [2, 3, wreck].into());
+    between.incident = [[2, wreck]].into();
+    assert!(between.fights().is_empty());
+
+    let region = d.model.region(d.now, &[1]).unwrap();
+    let mut sky = Domain::new(d.now, 60, region).unwrap();
+    d.may_depart(&[1], true).unwrap();
+    // A wreck that was destroyed since the plan stops nobody.
+    let mut ids = group.ids.clone();
+    let gone = wreck + 1_000;
+    assert!(d.may_depart(&[gone], true).is_err());
+    ids.push(gone);
+    d.model.region(d.now, &ids).unwrap();
+    let (cargo, _) = d.model.depart(&ids, true).unwrap();
+    d.model.validate(d.now).unwrap();
+    sky.model.admit(&cargo, d.now, sky.now).unwrap();
+    let ships = group.ids.len() - group.wrecks.len();
+    assert_eq!(sky.model.size(&sky.model.members()), ships);
+    assert!(sky.model.members().contains(&wreck));
+    for _ in 0..60 {
+        sky = sky.propose(&[]).unwrap().0;
+    }
+    sky.validate().unwrap();
+}
+#[test]
 fn nonsense_is_refused() {
     let a = stone(1, Vec3::zeros(), Vec3::zeros());
     let ahead = Ahead {
@@ -442,8 +536,11 @@ fn load(ids: impl IntoIterator<Item = u64>, tick_us: f64) -> Load {
         tick_us,
     }
 }
+/// From here on they are wrecks.
+const WRECK: u64 = 1_000;
 fn pack(ids: &[u64], held: &[u64], now_us: f64, touching_us: f64) -> Group {
     Group {
+        wrecks: ids.iter().copied().filter(|&id| id >= WRECK).collect(),
         ids: ids.into(),
         held: held.into(),
         now_us,
@@ -502,6 +599,39 @@ fn small_groups_share_a_region() {
         })
         .collect();
     assert_eq!(sizes, [16, 9]);
+}
+#[test]
+fn wrecks_go_where_ships_need_them() {
+    let sky = load([1, 2, WRECK, WRECK + 1], 20_000.);
+    // Too heavy for a tick, but nobody is there.
+    let alone = pack(&[WRECK, WRECK + 1], &[], 10., 30_000.);
+    let ships = [1, 2].map(|id| pack(&[id], &[], 10., 10.));
+    let groups = [alone, ships[0].clone(), ships[1].clone()];
+    assert_eq!(first(&sky, &[], &groups), []);
+    // Nor do ships have to leave because of them.
+    let sky = load([1, 2, 3, 4, WRECK, WRECK + 1], 3_000.);
+    let heavy = pack(&[WRECK, WRECK + 1], &[], 10., 90_000.);
+    let pairs = [[1, 2], [3, 4]].map(|ids| pack(&ids, &[], 10., 100.));
+    let groups = [heavy, pairs[0].clone(), pairs[1].clone()];
+    assert_eq!(first(&sky, &[], &groups), []);
+    // A ship doesn't enter a slow region because of a wreck.
+    let regions = [("a", load([2, WRECK], 10.))];
+    let passing = [pack(&[1, WRECK], &[], 10., 100.)];
+    let orders = first(&load([1], 10.), &regions, &passing);
+    assert_eq!(orders, [merge("a", &[WRECK])]);
+    // Unless that wreck is in a fight there.
+    let fight = [pack(&[1, 2, WRECK], &[2, WRECK], 10., 100.)];
+    let orders = first(&load([1], 10.), &regions, &fight);
+    assert_eq!(orders, [split(&[1], Some("a"))]);
+    // Ships count for more than wrecks, and a wreck that ships could hit comes to them.
+    let regions = [
+        ("a", load([1, 2], 10.)),
+        ("b", load([3, WRECK, WRECK + 1, WRECK + 2], 10.)),
+    ];
+    let all = [1, 2, 3, WRECK, WRECK + 1, WRECK + 2];
+    let group = pack(&all, &[], 10., 100.);
+    let orders = first(&load([], 0.), &regions, &[group]);
+    assert_eq!(orders, [merge("b", &[3, WRECK, WRECK + 1, WRECK + 2])]);
 }
 #[test]
 fn craft_that_can_touch_come_together() {

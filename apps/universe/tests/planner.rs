@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use gravity_assembly::Cluster;
 use gravity_authority::Domain;
-use gravity_coupling::{Physical, fixture};
+use gravity_coupling::{Damaged, Physical, Space, damage::Wear, fixture};
 use gravity_fleet::Access;
 use gravity_flight::{Burn, Plan, Power, Vector};
 use gravity_store::{Journal, Key, Pool};
@@ -14,7 +14,7 @@ use gravity_transport::{
 };
 use gravity_universe::{
     DOMAIN, EPOCH, orbit,
-    physical::{Combined, PHYSICAL_RULES},
+    physical::{Combined, DAMAGE_RULES, PHYSICAL_RULES, Worn},
     pilot,
 };
 use prost::Message;
@@ -128,8 +128,19 @@ struct Server {
     run: JoinHandle<Result<()>>,
 }
 async fn open(pool: &Pool, universe: &str, start: Domain<Physical>) -> Result<Server> {
+    serve(pool, universe, Combined::Physical, start).await
+}
+async fn serve<A: Adapter>(
+    pool: &Pool,
+    universe: &str,
+    app: A,
+    start: Domain<A::Simulation>,
+) -> Result<Server>
+where
+    A::Simulation: serde::Serialize + serde::de::DeserializeOwned,
+{
     let key = Key::new(universe, DOMAIN)?;
-    let journal = Journal::acquire(pool.clone(), key, PHYSICAL_RULES, start).await?;
+    let journal = Journal::acquire(pool.clone(), key, app.rules(), start).await?;
     let listeners = Listeners {
         pilots: TcpListener::bind("127.0.0.1:0").await?,
         operator: Some(TcpListener::bind("127.0.0.1:0").await?),
@@ -141,12 +152,7 @@ async fn open(pool: &Pool, universe: &str, start: Domain<Physical>) -> Result<Se
         stall_limit: Duration::from_secs(5),
         ..Default::default()
     };
-    let run = tokio::spawn(server::run(
-        listeners,
-        journal,
-        Combined::Physical,
-        settings,
-    ));
+    let run = tokio::spawn(server::run(listeners, journal, app, settings));
     Ok(Server {
         port,
         operator,
@@ -171,15 +177,23 @@ async fn metrics(port: u16) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?)
 }
 async fn members(pool: &Pool, universe: &str, domain: &str) -> Result<BTreeSet<u64>> {
+    let world = inspect::<()>(pool, universe, domain).await?;
+    Ok(world.model.rigs.keys().copied().collect())
+}
+async fn inspect<W: Wear>(pool: &Pool, universe: &str, domain: &str) -> Result<Domain<Space<W>>> {
     let key = Key::new(universe, domain)?;
     // It computes a fight again, which would hold up a thread of the server under test.
     let (pool, rt) = (pool.clone(), tokio::runtime::Handle::current());
     let read = move || {
-        let world = gravity_store::inspect::<Physical>(&pool, &key, PHYSICAL_RULES, false);
+        let rules = match W::empty().map_err(anyhow::Error::msg)?.damage() {
+            Some(_) => DAMAGE_RULES,
+            None => PHYSICAL_RULES,
+        };
+        let world = gravity_store::inspect::<Space<W>>(&pool, &key, rules, false);
         rt.block_on(world)
     };
     let (world, _) = tokio::task::spawn_blocking(read).await??;
-    Ok(world.model.rigs.keys().copied().collect())
+    Ok(world)
 }
 #[derive(Debug, Default)]
 struct Watched {
@@ -536,4 +550,71 @@ fn a_visitor_joins_the_fight_of_a_slow_region() -> Result<()> {
     };
     ensure!(plan(&sky)? == [joins], "{:?}", plan(&sky)?);
     Ok(())
+}
+
+/// Two fleets break each other up. Their fight gets its own clock, and at the end every
+/// ship and what is left of the wrecks are back in the sky.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "private postgres"]
+async fn ships_that_break_up_leave_and_come_back() -> Result<()> {
+    const NAME: &str = "planner-damage";
+    let pool = gravity_store::connect().await?;
+    let mut start = world(6.)?;
+    for h in start.model.definitions.values_mut() {
+        h.impulse_limit_ns = 3e4;
+    }
+    let start = Worn::initial(start)?;
+    let whole = dry(&[&start]);
+    let server = serve(&pool, NAME, Worn::new(Combined::Physical), start).await?;
+    let sky = Key::new(NAME, DOMAIN)?;
+    let limit = Instant::now() + Duration::from_secs(90);
+    let (mut regions, mut wrecks, mut most) = (BTreeSet::new(), 0, 0);
+    loop {
+        ensure!(
+            Instant::now() < limit,
+            "too late: {regions:?} {wrecks} {most}"
+        );
+        let open = gravity_store::regions(&pool, NAME).await?;
+        for domain in &open {
+            let inside = inspect::<gravity_coupling::damage::Damage>(&pool, NAME, domain).await?;
+            most = most.max(inside.model.rigs.len());
+            wrecks = wrecks.max(inside.model.damage().wreckage().wrecks().len());
+        }
+        regions.extend(open.iter().cloned());
+        if !regions.is_empty() && open.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!("{} regions, {most} ships, {wrecks} wrecks", regions.len());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    ensure!(!server.run.is_finished(), "the server ended");
+    let page = metrics(server.operator).await?;
+    let counts = page.lines().filter(|l| l.starts_with("gravity_region"));
+    println!("{}", counts.collect::<Vec<_>>().join("\n"));
+    stop(server).await;
+    ensure!(most >= 2 && wrecks > 0, "{most} ships, {wrecks} wrecks");
+    let end: Domain<Damaged> = inspect(&pool, NAME, DOMAIN).await?;
+    ensure!(end.model.rigs.len() == SHIPS as usize);
+    let mut lost = dry(&[&end]) - whole;
+    for domain in &regions {
+        let key = Key::new(NAME, domain)?;
+        gravity_store::audit::<Damaged>(&pool, &key, DAMAGE_RULES).await?;
+        lost += inspect(&pool, NAME, domain)
+            .await
+            .map_or(0., |w: Domain<Damaged>| dry(&[&w]));
+    }
+    ensure!(lost.abs() < 1e-3, "{lost} kg");
+    gravity_store::audit::<Damaged>(&pool, &sky, DAMAGE_RULES).await?;
+    Ok(())
+}
+/// Dry mass of ships and wrecks, with what was shed.
+fn dry(worlds: &[&Domain<Damaged>]) -> f64 {
+    let all = worlds.iter().map(|w| {
+        let wreckage = w.model.damage().wreckage();
+        let ships = w.model.fleet.ships.values().map(|s| s.vehicle.dry_kg);
+        let wrecks = wreckage.wrecks().values().map(|w| w.body.mass_kg);
+        ships.chain(wrecks).sum::<f64>() + wreckage.shed().dry_kg
+    });
+    all.sum()
 }
