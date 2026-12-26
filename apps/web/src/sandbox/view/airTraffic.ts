@@ -11,6 +11,7 @@ import type {Theme} from '../simulation/worlds'
 import {supportCraft} from './supportCraft'
 import {liftCraft} from './liftCraft'
 import {pipelineOf,type Pipeline} from '../light/pipeline'
+import type {Built,Slices} from './slices'
 import {coarsen,gather} from '../light/coarse'
 import {substances} from '../light/substance'
 import {craft as lit,craftAttributes,craftPaint,craftSamplers,craftUniforms,dress,stencils,plates} from '../light/craft'
@@ -254,26 +255,43 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  paint.setTexture('grainMap',grain).setTexture('finishMap',finish)
  paint.setFloat('rows',Math.max(1,lanes.length))
  const models=new Map<string,Mesh[]>()
- const model=(lane:AirLane,issue:number)=>{
+ const model=function*(lane:AirLane,issue:number):Slices<Mesh[]>{
    // Only the heavy lifter carries different loads.
    if(lane.fleet!=='lighter')issue=0
    const key=lane.fleet+issue
    let set=models.get(key)
    if(!set){
-     const [full,light]=[true,false].map(fine=>
-       liftCraft(lane.fleet,issue,fine).upload('Port • '+key+(fine?'':' light'),root,scene,paint,true))
-     set=[full,light,...steps.slice(2).map(([cell])=>reduced(light,cell))]
-     for(const mesh of set)mesh.setEnabled(false)
+     // Both bakes run on other threads while the page draws.
+     const shells=[]
+     for(const fine of [true,false]){
+       const shell=liftCraft(lane.fleet,issue,fine)
+       shell.bake(true)
+       shells.push(shell)
+       yield
+     }
+     set=[]
+     for(const [i,shell] of shells.entries()){
+       const mesh=yield* shell.build('Port • '+key+(i?' light':''),root,scene,paint,true)
+       mesh.setEnabled(false)
+       set.push(mesh)
+       yield
+     }
+     for(const [cell] of steps.slice(2)){
+       const mesh=reduced(set[1],cell)
+       mesh.setEnabled(false)
+       set.push(mesh)
+       yield
+     }
      models.set(key,set)
    }
    return set
  }
 
- const build=(lane:AirLane,i:number)=>{
+ const build=function*(lane:AirLane,i:number){
    const scale=scaleOf(lane),look=dress(theme,lane.fleet,lane.seed,i),body=pipeline.motion.claim()
    const node=new TransformNode('Port • '+lane.fleet+' '+i,scene)
    node.parent=root;node.scaling.setAll(scale);node.rotationQuaternion=Quaternion.Identity()
-   const levels=model(lane,issueOf(lane,i)).map((source,j)=>{
+   const levels=(yield* model(lane,issueOf(lane,i))).map((source,j)=>{
      const mesh=source.clone(node.name+' • '+j,node,true)
      mesh.material=paint
      mesh.metadata={registration:i,skipRadiance:true}
@@ -285,8 +303,8 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
    const drop=pipeline.web.follow(levels[2],pose,()=>1,craftPaint(levels[2],look))
    return {node,lane,levels,look,body,scale,pose,drop,track:routeOf(lane,scale,base)}
  }
- const craft:ReturnType<typeof build>[]=[]
- for(const [i,lane] of lanes.entries()){craft.push(build(lane,i));yield}
+ const craft:Built<typeof build>[]=[]
+ for(const [i,lane] of lanes.entries()){craft.push(yield* build(lane,i));yield}
  paint.onBindObservable.add(mesh=>{
    const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,lane,scale,body}=craft[i]
    effect?.setFloat('serial',i).setFloat('size',scale).setFloat('body',body)
