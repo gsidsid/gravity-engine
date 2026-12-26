@@ -382,7 +382,8 @@ void main(){
   if(range<290.&&pebbledFrame.w>0.){
     vec4 bed=pebbledAt(p.xz);
     vec2 chips=strewnAt(p.xz);
-    joint=chips.y;
+    float settled=smoothstep(0.,1.,pebbledFrame.w);
+    joint=chips.y*settled;
     // Wind and water sort it into drifts, with sand or soil between.
     float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
     float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
@@ -391,10 +392,10 @@ void main(){
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
       vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
-      pebbles=g.cover;
-      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
+      pebbles=g.cover*settled;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade*settled);
       grad*=1.-.7*pebbles;
-      grad.xz+=g.lean*1.2;
+      grad.xz+=g.lean*1.2*settled;
     }
   }
 

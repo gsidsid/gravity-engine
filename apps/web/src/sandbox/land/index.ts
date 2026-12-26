@@ -10,7 +10,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
-import { castShadows, clamp, grid, portSite, triangle, type LandData } from './field'
+import { castShadows, clamp, elevation, grid, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -123,6 +123,7 @@ export function createLand(
     ?.getActiveTextures()
     .find((t) => t.is3D)
   const defines: string[] = []
+  if (!rays) defines.push('#define FORWARD_DAYLIGHT')
   if (volume) defines.push('#define CLOUDS')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
   if (data.theme === 'dune' || data.theme === 'badlands') defines.push('#define DESERT')
@@ -263,7 +264,6 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...(!rays ? ['#define FORWARD_DAYLIGHT'] : []),
           ...(tiled ? ['#define TILED'] : []),
           ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
@@ -429,17 +429,25 @@ export function createLand(
     }
   }
   let asked = '',
-    waiting = false
+    waiting = false,
+    receivedAt = -Infinity
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
+    // Presentation time also runs while the simulation is paused. Only
+    // fade in a new patch. Neighbouring maps share their world texels.
+    if (pebbledFrame.w < 1 && receivedAt !== -Infinity)
+      pebbledFrame.w = clamp((performance.now() - receivedAt) / 260)
     if (boulders) for (const m of [slopes, contact]) m.setFloat('smallest', boulders.smallest)
+    if (!small || waiting) return
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16
-    // From high up the ground's own colour is all there is to see.
-    const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300
-    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > 6400)
+    if (asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > 6400)
       return
+    // This colour map doesn't depend on the final mesh. The first
+    // terrain survey is enough to tell whether it could be visible.
+    const surface = displayedHeight(eye.x, eye.z) ?? elevation(data, eye.x, eye.z)
+    if (eye.y - surface > 300) return
     asked = x + ' ' + z
     waiting = true
     small(x, z)
@@ -447,7 +455,14 @@ export function createLand(
   function receiveGravel(x: number, z: number, pixels: Uint8Array) {
     waiting = false
     pebbled.update(pixels)
-    pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
+    const east = x * mapMetres, south = z * mapMetres
+    if (receivedAt === -Infinity ||
+        Math.max(Math.abs(east - pebbledFrame.x), Math.abs(south - pebbledFrame.y)) > 0.42 * pebbledFrame.z) {
+      receivedAt = performance.now()
+      pebbledFrame.w = 0
+    }
+    pebbledFrame.x = east
+    pebbledFrame.y = south
   }
   let litterOf = -1
   /** Redraw the litter when the camera has moved on or other stones show. */

@@ -129,7 +129,11 @@ void main(){
   // A low sun is drawn redder than it is, for the sake of level ground that it
   // barely grazes. A stone meets it face on and would glow like an ember.
   vec3 ray=mix(beamTint(),vec3(dot(beamTint(),vec3(.3,.59,.11))),.6);
+#ifdef FORWARD_DAYLIGHT
+  vec3 color=tone*sqrt(max(vec3(0.),ambient+ray*beam*1.2*direct));
+#else
   vec3 color=tone*(ambient+ray*beam*1.2*direct);
+#endif
   float gloss=max(1.-rough,.5*climateAir.y);
   color+=ray*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
   gl_FragColor=vec4(haze(color),1.);

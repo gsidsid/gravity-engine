@@ -198,7 +198,6 @@ varying vec3 lawnEye;
 vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
   vec3 v=normalize(lawnEye);
   float wet=climateAir.y;
-  vec3 color=.75*sqrt(max(pigment,vec3(0.)))*(1.-.17*wet);
   float incidence=dot(n,sun);
   float back=pow(sat(-dot(v,sun)),5.);
   float diffuse=mix(.036+.94*max(0.,incidence),.36+.61*abs(incidence)+.319*back,leaf);
@@ -206,7 +205,10 @@ vec4 grassLight(vec3 pigment,vec3 n,vec2 light,float leaf){
   vec3 direct=beamTint()*light.x;
   float sheen=pow(sat(dot(n,normalize(v+sun))),mix(39.,91.,wet));
   float glancing=pow(1.-sat(abs(dot(n,v))),3.);
-  color=color*(fill+direct*diffuse)+(.052+.23*wet)*sheen*direct;
+  // Match the ground chart. Both the stored pigment and the incident
+  // light are linear, including in the blue shade of a mountainside.
+  vec3 color=.75*sqrt(max(pigment*(fill+direct*diffuse),vec3(0.)))*(1.-.17*wet);
+  color+=(.052+.23*wet)*sheen*direct;
   color+=vec3(.024,.042,.054)*glancing*wet*light.y;
   return vec4(haze(color),1.);
 }

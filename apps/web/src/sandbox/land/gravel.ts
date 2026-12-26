@@ -150,7 +150,7 @@ vec2 strewnAt(vec2 at){
 vec4 pebbledAt(vec2 at){
   vec2 q=(at-pebbledFrame.xy)/pebbledFrame.z;
   vec4 s=texture2D(pebbled,q+.5);
-  s.a*=(1.-smoothstep(.42,.5,max(abs(q.x),abs(q.y))))*pebbledFrame.w;
+  s.a*=1.-smoothstep(.42,.5,max(abs(q.x),abs(q.y)));
   return s;
 }
 `

@@ -20,6 +20,11 @@ const vec3 soilLow=vec3(.25,.2,.14),soilHigh=vec3(.44,.375,.26),turfLow=vec3(.10
 vec3 belong(vec3 tone){
   float light=dot(tone,vec3(.3,.59,.11));
   vec3 here=mix(rockLow,rockHigh,.2+.8*smoothstep(.08,.5,light));
+#if defined(FORWARD_DAYLIGHT) && !defined(BADLANDS) && !defined(DESERT)
+  // The stone worker has already encoded tone for display. Only the
+  // local palette is still linear, just as on the adjacent rock wall.
+  here=sqrt(here);
+#endif
   return mix(tone,here,.5);
 }
 `
