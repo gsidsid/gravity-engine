@@ -163,8 +163,10 @@ void main(){
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   worldPoint=(world*vec4(location,1.)).xyz;
-  blow=vec4(airAt(worldPoint+vec3(0.,.5,0.)).xyz-airWind.xyz,0.);
-  blow.w=max(0.,length(blow.xyz)-1.5*airPlace.w);
+  // Only what ships do to the air. Its own gusts are drawn in every pixel.
+  vec3 above=worldPoint+vec3(0.,.5,0.);
+  blow=vec4(airAt(above).xyz-airWind.xyz-airPlace.w*airGust(above),0.);
+  blow.w=length(blow.xyz);
   gl_Position=worldViewProjection*vec4(location,1.);
 }`
 
@@ -272,7 +274,10 @@ void main(){
   float film=value(vec2(row.x*.0031,row.y*.019+bent))*.6+value(vec2(row.x*.011,row.y*.061+bent*2.))*.4;
   film=smoothstep(.56,.74,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
   float rough_=mix(.55,1.5,smoothstep(.25,.75,gust));
-  float ruffle=rough_*(1.-.72*film);
+  // Air dragged along by a ship that passes low is a gust of its own: ripples
+  // rise under it within a second and break up the films.
+  float puff=smoothstep(.4,5.,blow.w);
+  float ruffle=rough_*(1.-.72*film*(1.-puff))*(1.+1.5*puff);
 
   vec2 slope;float crowd,before;
   float level=swell(p,slope,crowd,before);
