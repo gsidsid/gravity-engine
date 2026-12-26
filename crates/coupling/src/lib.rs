@@ -890,9 +890,13 @@ impl<W: Wear> Model for Space<W> {
         self.along(now, self.centre(ids)?)
     }
     fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
-        let company = self.company(ids)?;
+        let ids: Vec<u64> = ids.iter().copied().filter(|&id| !self.gone(id)).collect();
+        if ids.is_empty() {
+            return Err("nothing left to move".into());
+        }
+        let company = self.company(&ids)?;
         let touching = self.touching(&company, guide)?;
-        let load = self.load(ids, &company, guide)?;
+        let load = self.load(&ids, &company, guide)?;
         let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
         self.incident
             .retain(|pair| !pair.iter().any(|id| company.contains(id)));

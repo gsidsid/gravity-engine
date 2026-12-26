@@ -152,7 +152,7 @@ impl<W: Wear> Space<W> {
             v_m_s: Vec3::zeros(),
             mass_kg: 0.,
         };
-        for id in ids {
+        for id in ids.iter().filter(|&&id| !self.gone(id)) {
             let wreck = self.wear.damage().and_then(|d| d.wreckage.wrecks().get(id));
             let body = match (self.fleet.ships.get(id), wreck) {
                 (Some(ship), _) => ship.vehicle.state()?,
@@ -169,6 +169,10 @@ impl<W: Wear> Space<W> {
         sum.r_m /= sum.mass_kg;
         sum.v_m_s /= sum.mass_kg;
         Ok(sum)
+    }
+    /// A wreck can be destroyed after somebody asked for it to move. The others still can.
+    pub(super) fn gone(&self, id: u64) -> bool {
+        self.wear.damage().is_some() && id >= breakup::FIRST_WRECK && !self.is_wreck(id)
     }
     /// These craft with the wrecks that go along. What touches stays together. Any other
     /// wreck follows the ship nearest to it, so the last ships to leave take all of them.

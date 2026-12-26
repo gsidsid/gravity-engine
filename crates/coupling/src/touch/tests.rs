@@ -488,7 +488,12 @@ fn a_ship_that_only_touches_a_wreck_returns() {
     let region = d.model.region(d.now, &[1]).unwrap();
     let mut sky = Domain::new(d.now, 60, region).unwrap();
     d.may_depart(&[1], true).unwrap();
-    let ids = group.ids.clone();
+    // A wreck that was destroyed since the plan stops nobody.
+    let mut ids = group.ids.clone();
+    let gone = wreck + 1_000;
+    assert!(d.may_depart(&[gone], true).is_err());
+    ids.push(gone);
+    d.model.region(d.now, &ids).unwrap();
     let (cargo, _) = d.model.depart(&ids, true).unwrap();
     d.model.validate(d.now).unwrap();
     sky.model.admit(&cargo, d.now, sky.now).unwrap();
@@ -603,6 +608,21 @@ fn wrecks_go_where_ships_need_them() {
     let ships = [1, 2].map(|id| pack(&[id], &[], 10., 10.));
     let groups = [alone, ships[0].clone(), ships[1].clone()];
     assert_eq!(first(&sky, &[], &groups), []);
+    // Nor do ships have to leave because of them.
+    let sky = load([1, 2, 3, 4, WRECK, WRECK + 1], 3_000.);
+    let heavy = pack(&[WRECK, WRECK + 1], &[], 10., 90_000.);
+    let pairs = [[1, 2], [3, 4]].map(|ids| pack(&ids, &[], 10., 100.));
+    let groups = [heavy, pairs[0].clone(), pairs[1].clone()];
+    assert_eq!(first(&sky, &[], &groups), []);
+    // A ship doesn't enter a slow region because of a wreck.
+    let regions = [("a", load([2, WRECK], 10.))];
+    let passing = [pack(&[1, WRECK], &[], 10., 100.)];
+    let orders = first(&load([1], 10.), &regions, &passing);
+    assert_eq!(orders, [merge("a", &[WRECK])]);
+    // Unless that wreck is in a fight there.
+    let fight = [pack(&[1, 2, WRECK], &[2, WRECK], 10., 100.)];
+    let orders = first(&load([1], 10.), &regions, &fight);
+    assert_eq!(orders, [split(&[1], Some("a"))]);
     // Ships count for more than wrecks, and a wreck that ships could hit comes to them.
     let regions = [
         ("a", load([1, 2], 10.)),

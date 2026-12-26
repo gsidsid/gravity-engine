@@ -671,7 +671,9 @@ pub fn decide(
             continue;
         }
         let largest = || {
-            let named = parts.iter().filter(|(at, _)| at.is_some()).rev();
+            // A wreck in a slow region is no reason to go there. It comes to the sky.
+            let with_ships = |(at, ids): &(&Option<_>, &Vec<u64>)| at.is_some() && g.ships(ids) > 0;
+            let named = parts.iter().filter(with_ships).rev();
             named
                 .max_by_key(|(_, ids)| (g.ships(ids), ids.len()))
                 .and_then(|(at, _)| *at)
@@ -696,6 +698,8 @@ pub fn decide(
         }
     }
     let cost = |g: &Group| g.touching_us * next.scale;
+    // A region is for ships. Wrecks alone stay, so only their measured time counts.
+    above.retain(|g| g.ships(&g.ids) > 0);
     // What the measured time already has of it. It can't have more than there is, also when
     // a contact that is cheap so far is about to become a fast one.
     let had = above
@@ -703,8 +707,7 @@ pub fn decide(
         .map(|g| g.now_us.min(g.touching_us) * next.scale);
     let had = had.sum::<f64>().min(sky.tick_us);
     let mut sum = sky.tick_us - had + above.iter().map(|g| cost(g)).sum::<f64>();
-    // A region is for ships. Wrecks alone stay.
-    above.retain(|g| g.ids.len() > 1 && g.ships(&g.ids) > 0);
+    above.retain(|g| g.ids.len() > 1);
     above.sort_by(|a, b| b.touching_us.total_cmp(&a.touching_us));
     let mut fresh = Vec::<(f64, Vec<u64>)>::new();
     for g in above {
