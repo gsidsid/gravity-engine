@@ -59,9 +59,11 @@ export function cruise(
   const drive = dot(along, sub(request, inertial(basis, air)))
   const throttle = limit > 0 ? clamp(drive / limit) : 0
   const slope = t.air!.airframe?.slope_m2 ?? unknown
+  // Holding the nose on the flow costs lift, which the angle has to make up.
+  const rest = pressure * (t.air!.airframe?.rest_m2 ?? 0)
   const incidence = (normal: Triple, axis: 0 | 1, max: number) => {
     const gain = pressure * slope[axis] + throttle * limit
-    return clamp(dot(normal, request) / Math.max(gain, 0.001), -max, max)
+    return clamp((dot(normal, request) - (axis ? 0 : rest)) / Math.max(gain, 0.001), -max, max)
   }
   const pitch = incidence(up, 0, 0.34)
   const yaw = incidence(side, 1, 0.2)
