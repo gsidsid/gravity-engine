@@ -102,7 +102,7 @@ const fields = new WeakMap<Scene, Medium>()
 export const airFor = (scene: Scene) => fields.get(scene)
 
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
- const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.is3D)
+ const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.name==='Drifting vapour')
  if(scene.getEngine().version<2||!volume)return
  const floor=poolMap(scene,region,sun)
  const light=pipelineOf(scene)

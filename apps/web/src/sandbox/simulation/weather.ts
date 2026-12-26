@@ -50,7 +50,9 @@ export function airColours({temperature_k,humidity=.5,dust_kg_m3=0,fog=0}:{tempe
   const cold=ease(281,259,temperature_k),wet=ease(.45,.95,humidity),dusty=1-Math.exp(-dust_kg_m3*6e5/.3)
   const of=(i:0|1|2)=>Math.min(.9,1.5*tone[i]**.625)
   const clean=mix(mix([.655,.712,.735],[.73,.814,.865],cold),[.63,.69,.67],.55*wet*(1-cold))
-  const mist=mix(clean,[of(0),of(1),of(2)],dusty)
+  // Haze is as brown as the share of it that is dust. Clean air has 0.053 per km.
+  const thick=dust_kg_m3*6e5,brown=thick/(thick+.053)
+  const mist=mix(clean,[of(0),of(1),of(2)],brown)
   return {
     mist,
     sun:mix(mix([1,.87,.7],[1,.965,.912],cold),[1,.759,.481],.9*dusty),

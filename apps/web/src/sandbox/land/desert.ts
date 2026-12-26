@@ -1,11 +1,23 @@
 import { cellsGLSL } from './cells.ts'
 
+/** What a kind of bare ground adds where it lies. */
+export const driedGLSL = `
+struct Dried{
+  vec3 tone;   // times the colour of the clay
+  vec2 lean;   // minus the slope
+  float open;  // light of the sky that gets there
+  float lit;   // and of the sun
+  float whole; // share of clay that no sand hides
+};
+`
+
 /** Ground of dry country. Fine clay settles where water stood and dried away.
  * It shrinks and splits: thick clay into large plates between deep cracks, a
  * thin skin into small chips that curl up at the rim. Every plate splits again,
  * and its cracks end at the older ones. Needs `swell` and `landed` of ground.ts. */
 export const desertGLSL =
   cellsGLSL +
+  driedGLSL +
   `
 /** Share of clay that dried here, and of sand that the wind laid. Guesses, until
  * the survey tells both. */
@@ -15,13 +27,6 @@ float panned(float arid,float grade,float crest,float slow){
 float drifted(float arid,float pan,float slow){return sat(arid*smoothstep(.3,.55,slow));}
 /** Clay is paler than the soil around it, for salt and lime dried with it. */
 vec3 clayOf(vec3 soil){float m=dot(soil,vec3(.35,.5,.15));return mix(soil,vec3(1.08,1.,.88)*m,.45)*1.08;}
-struct Dried{
-  vec3 tone;   // times the colour of the clay
-  vec2 lean;   // minus the slope
-  float open;  // light of the sky that gets there
-  float lit;   // and of the sun
-  float whole; // share of clay that no sand hides
-};
 /** thick: 0 no clay, 1 a deep bed of it. footing: width of a pixel in metres. */
 Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   Dried o=Dried(vec3(1.),vec2(0.),1.,1.,0.);

@@ -154,6 +154,15 @@ vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   float gate=mix(.93,mix(.2,.35,sky.g),sky.r);
   // A thin sheet lets the land shine through.
   float body=smoothstep(gate-edge,gate+edge+.12,own)*smoothstep(.02,.16,sky.r)*mix(.55,1.,sat(sky.r*sky.r+sky.g*.4));
+  // On the way down the clouds become those of the low sky, each in its place.
+  float low=theme>.5?1.-smoothstep(22.,60.,height*.001):0.;
+  if(low>0.){
+    vec3 off=(n*(1.+2.6/radiusKm)+center)*radiusKm;
+    low*=1.-smoothstep(50.,140.,length(off));
+    float stands=low>0.&&cloudBody.z>.01?smoothstep(.12,.62,ground(cloudOrigin-advection.xz+off.xz).x):0.;
+    body=mix(body,stands,low);
+    own=mix(own,.35+.4*stands,low);
+  }
   vec3 wisp=vec3(g.xy*.5,g.z*1.5)+bend*(70./radiusKm);
   float veil=sky.b*smoothstep(.4,.95,.5*around(wisp,90.,seen)+.3*around(wisp.yzx,23.,seen)+.2*small+.22*sky.b);
   return vec3(body,own,veil*.5);

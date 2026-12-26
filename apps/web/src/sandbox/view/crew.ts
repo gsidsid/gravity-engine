@@ -198,6 +198,10 @@ export function foresee(world?:WorldKey){
    })
  }}
 }
+/** Let the crew go that was foreseen for this world, because the ground at hand serves it. */
+export function spare(world?:WorldKey){
+ if(waiting&&waiting.key===JSON.stringify(world))foresee()
+}
 /** The crew that is already at work on this world, or a new one. */
 export function summon(world:WorldKey,receive:(reply:SurveyResult)=>void,fail:(message:string)=>void){
  const known=waiting

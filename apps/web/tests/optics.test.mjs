@@ -461,7 +461,7 @@ test('surface and orbital chains retain bounded slots and release their history 
   scene.useRightHandedSystem=true
   const camera=new FreeCamera('observer',Vector3.Zero(),scene)
   const mat=new ShaderMaterial('Horizon',scene,{vertexSource:'void main(){}',fragmentSource:'void main(){}'},{})
-  mat.getActiveTextures=()=>[{is3D:true}]
+  mat.getActiveTextures=()=>[{is3D:true,name:'Drifting vapour'}]
   const lens=lensLight(scene,camera)
   const sun=new Vector3(.5,.6,0)
   const air=valleyAir(scene,camera,{east:[],vertices:[],sea:0},'alpine',sun)

@@ -31,7 +31,7 @@ import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
-import {summon} from './crew'
+import {spare,summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
@@ -378,6 +378,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),
+     base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind,
+     clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus},
      ...world.globe&&a?localAir(a):{}
    }
    state=craft.state
@@ -523,7 +525,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
      current?.dispose();current=world?region(scene,camera,world,report):undefined
-   }
+   }else spare(worldFor(t.setup))
    return current
  }
  return {set,dispose(){current?.dispose();current=undefined}}
