@@ -1,4 +1,4 @@
-# Frame time of the ground before and after a change, in turns on one machine.
+# What each part of the ground shader costs on a real graphics card.
 # This branch is for measuring only and is not meant for main.
 name: Tour
 on:
@@ -14,9 +14,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
       GRAVITY_BROWSER: chromium
     steps:
       - uses: actions/checkout@v7
@@ -29,33 +26,12 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
-          folder=wasm-bindgen-0.2.105-aarch64-apple-darwin
-          mkdir -p .local
-          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          GRAVITY_WASM_PROFILE=release tools/wasm.sh
-      - name: Before and after, in turns
+      - name: Pieces of the ground shader
         run: |
           cd apps/web
-          for round in 1 2 3 4; do
-            for side in before now; do
-              commit=97c7599eb47125e29cb1d4b7a8f6f5676be011ac; [ $side = now ] && commit=bdc1c62ed200170162b9437e80269521acb19534
-              git checkout -q $commit -- src/sandbox
-              node scripts/tour.mjs artifacts/tour/$side-$round || true
-            done
+          for round in 1 2; do
+            timeout 600 node scripts/ground/bench.mjs scripts/ground/variants.json | tee -a bench.log
           done
-          # Shown with the run, to read without the artifact.
-          for side in before now; do
-            echo "::notice title=$side::$(grep -h median artifacts/tour/$side-*/tour.log | tr '\n' ';')"
-          done
-          echo "::notice title=other::$(grep -hv median artifacts/tour/*/tour.log | cut -c1-200 | sort | uniq -c | tr '\n' ';')"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ground-time
-          path: apps/web/artifacts/tour
-          if-no-files-found: ignore
-          retention-days: 7
+          echo "::notice title=pieces::$(tr '\n' ';' < bench.log)"
