@@ -33,7 +33,7 @@ import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
 import { finish } from '../view/slices'
 import type { refine } from './detail'
-import { elevation as heightOf, smooth, type LandData } from './field'
+import { alive, elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
@@ -129,7 +129,8 @@ export function* stands(
   shadows.name = 'Basin • ground contact'
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
   const focus = new Vector4(0, 0, maskExtent, 0)
-  const atlasSize = data.theme === 'ice' ? 1 : 1536
+  const forest = alive(data)
+  const atlasSize = forest ? 1536 : 1
   const phyllo = atlasSize > 1 ? 512 : 1
   const shoots = RawTexture.CreateRGBATexture(
     phyllo > 1 ? (sprayPixels ??= yield* shootMap(phyllo)) : new Uint8Array(8),
@@ -283,7 +284,6 @@ export function* stands(
       mesh.forcedInstanceCount = count / 8
     }
   }
-  const forest = data.theme !== 'ice'
   // Unique trees bring their own table of records, in `woods.ts`.
   if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
@@ -721,7 +721,7 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      if (lower) grass([understory(data, i * 77, j * 77, 234)])
+      if (lower) grass([understory(data, i * 77, j * 77, 234, !hire)])
       else if (below) grass([])
       below = lower
     },
