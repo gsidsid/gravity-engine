@@ -39,11 +39,14 @@ impl Stain {
         } else {
             s - self.edge
         };
-        if inside < -0.75 {
-            return 0.;
-        }
+        let soft = 0.2 - 0.14 * self.ragged;
         let mut long = 0.7 * radius_m;
         let mut high = 0.22 + 0.33 * self.ragged;
+        let less = 0.45 + 0.27 * self.ragged;
+        // Patches reach no further than all octaves together.
+        if inside < -soft - high / (1. - less) {
+            return 0.;
+        }
         let mut fray = 0.;
         for octave in 0..6_u32 {
             let seen = shown(0.5 * long, spacing);
@@ -53,9 +56,8 @@ impl Stain {
             let k = 1. / long;
             fray += high * seen * noise(seed ^ mix(0x57a1 + octave), mul(field, k)).v;
             long *= 0.42;
-            high *= 0.45 + 0.27 * self.ragged;
+            high *= less;
         }
-        let soft = 0.2 - 0.14 * self.ragged;
         self.cover * ramp(inside + fray, -soft, soft)
     }
 }
@@ -132,6 +134,29 @@ impl Lanes {
 #[cfg(test)]
 mod tests {
     use super::{super::add, *};
+
+    /// Rare patches lie far from the edge. A cut that is too near would end
+    /// them at a straight line.
+    #[test]
+    fn patches_of_a_ragged_stain_are_not_cut_off() {
+        let stain = Stain {
+            axis: [0., 0., 1.],
+            edge: 0.1,
+            belt: false,
+            pale: 0.1,
+            iron: 0.5,
+            cover: 1.,
+            ragged: 1.,
+        };
+        let far = (0..400_000).filter(|i| {
+            let (s, c) = (f64::from(*i) * 2.399_963).sin_cos();
+            let z = -0.66 - 0.04 * f64::from(*i) / 400_000.;
+            let r = (1. - z * z).sqrt();
+            let n = [r * c, r * s, z];
+            stain.at(5, 1.5e6, mul(n, 1.5e6), n, 1.) > 0.02
+        });
+        assert!(far.count() > 10);
+    }
 
     /// The slope that comes with a height is that of the heights.
     #[test]

@@ -143,7 +143,6 @@ impl Made {
             vents: if hot(body) { 0.6 } else { 0. },
             cap: cap(body),
             cut: cut(body),
-            // Blobs of soft ice that rose through the crust, 35 km apart.
             pale: pale(body),
             splash: if body.kind == Kind::Ice && ground_kg_m3 == 0. {
                 0.8 * (1. - 1.5 * body.albedo).max(0.)
@@ -152,6 +151,7 @@ impl Made {
             },
             stains: self.stains(body),
             lanes: lanes(body, radius_m),
+            // Blobs of soft ice that rose through the crust, 35 km apart.
             dimple_m: if soft(body) { 35e3 * small } else { 0. },
             faults: faults(body, small, iron),
         };
