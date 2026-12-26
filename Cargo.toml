@@ -21,6 +21,10 @@ debug = 0
 [profile.test]
 debug = 0
 
+# Field and orbit integration is far too slow unoptimized. Results are the same.
+[profile.dev.package.gravity-dynamics]
+opt-level = 2
+
 # Its hull tests take 18 minutes without optimization, and 16 seconds with it.
 [profile.dev.package.gravity-aero]
 opt-level = 2
