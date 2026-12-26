@@ -38,7 +38,8 @@ impl<K: Eq + Hash + Copy, T: Clone, const MOST: usize> Recent<K, T, MOST> {
         }
         self.young.insert(key, answer);
     }
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    fn len(&self) -> usize {
         self.young.len() + self.old.len()
     }
 }

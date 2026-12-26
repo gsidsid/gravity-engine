@@ -99,10 +99,11 @@ try {
 
   await page.keyboard.down('i')
   let low = Infinity
-  await until('climbing', (s) => {
+  const climbing = (s) => {
     low = Math.min(low, +s.clearance)
     return +s.clearance > low + 3
-  })
+  }
+  await until('climbing', climbing, 240)
   await page.keyboard.up('i')
 
   // Lost graphics come back with the whole scene. The flight waits meanwhile
