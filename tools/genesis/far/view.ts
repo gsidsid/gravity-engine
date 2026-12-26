@@ -13,8 +13,10 @@ import { Airflow, airUniforms } from '../../../apps/web/src/sandbox/particles/ai
 import { child, draw, fractal, root } from '../../../apps/web/src/sandbox/genesis/exact'
 import { burden, crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
 import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesis/grove'
+import { leaves } from '../../../apps/web/src/sandbox/genesis/leafview'
 import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
 import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
+import { draw as drawn } from '../../../apps/web/src/sandbox/genesis/sprigmap'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
 import { bend } from '../../../apps/web/src/sandbox/land/curve'
 import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
@@ -142,8 +144,8 @@ castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
-const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
-const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'limbs', 'bodies', 'habits', 'records', 'plots']
+const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
+const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
 vec3 shown_;
@@ -151,7 +153,8 @@ const vec3 SUN=vec3(3.1,2.8,2.35),SKY=vec3(.30,.40,.56);
 vec3 airy(vec3 c,float d){float k=1.-exp(-d*.00016);return mix(c,vec3(.50,.62,.78),k);}
 void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
   float l=dot(n,sun);
-  float direct=kind>2.5?max(0.,l)*.86+.14*max(0.,-l)+.05:max(0.,l);
+  // As in light/passes.ts: what a leaf lets through is yellower.
+  vec3 direct=kind>2.5?max(0.,l)+max(0.,-l)*.69*vec3(.9,1.1,.45):vec3(max(0.,l));
   shown_=airy(albedo*(SUN*direct*sunlit+SKY*ao*(.62+.38*n.y)+.05*ao),1./gl_FragCoord.w);
 }
 `
@@ -209,7 +212,13 @@ const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
 const fine = query.has('fine')
-const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire)
+const slots = +(query.get('slots') ?? (query.has('fine') ? 14 : 110))
+const leafRoom = fine ? 32768 : 8192
+const leafMesh = new Mesh('Leaves', scene)
+leafMesh.alwaysSelectAsActiveMesh = true
+const leafMaterial = material('Leaves', studio(leaves(leafRoom)(growing), 0), ['sheaf']).setFloat('layer', 6)
+const close = grove(scene, nearMesh, nearMaterial, slots, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
+leafMesh.material = leafMaterial
 nearMesh.material = nearMaterial
 
 const floor = ground()
@@ -231,6 +240,7 @@ far.last()
 export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; cost?: boolean }
 let count = 0
 async function shoot(s: Shot) {
+  await drawn()
   const eye = Vector3.FromArray(s.eye),
     at = Vector3.FromArray(s.at)
   camera.position.copyFrom(eye)
@@ -249,11 +259,12 @@ async function shoot(s: Shot) {
     if (Math.abs(p.x - eye.x) > 260 || Math.abs(p.z - eye.z) > 260) return
     for (let k = 0; k < p.trees.length; k += 8) {
       const d = (p.trees[k] - eye.x) ** 2 + (p.trees[k + 1] - eye.y) ** 2 + (p.trees[k + 2] - eye.z) ** 2
+      if ((p.trees[k] - eye.x) * gaze.x + (p.trees[k + 2] - eye.z) * gaze.z < -12) continue
       if (form === 0 ? d < 200 ** 2 : d < 55 ** 2) near.push({ id: i * 65536 + k / 8, record: p.trees, at: k, far: d })
     }
   })
   near.sort((a, b) => a.far - b.far)
-  const ready = () => near.slice(0, fine ? 14 : 110).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
+  const ready = () => near.slice(0, slots).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
   const t = performance.now()
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   while (true) {
@@ -268,7 +279,7 @@ async function shoot(s: Shot) {
   const sum = new Float32Array(w * h * 4),
     frames = s.frames ?? 12
   const waited = performance.now() - t
-  for (const m of materials) if (!m.isReady(undefined, true)) await new Promise<void>((r) => m.forceCompilationAsync(m === painted ? canopy : m === earth ? floor : m === nearMaterial ? nearMesh : far.meshes[0], { useInstances: true }).then(() => r(), (e) => { console.error(String(e)); r() }))
+  for (const m of materials) if (!m.isReady(undefined, true)) await new Promise<void>((r) => m.forceCompilationAsync(m === painted ? canopy : m === earth ? floor : m === nearMaterial ? nearMesh : m === leafMaterial ? leafMesh : far.meshes[0], { useInstances: true }).then(() => r(), (e) => { console.error(String(e)); r() }))
   camera.unfreezeProjectionMatrix()
   const project = camera.getProjectionMatrix(true).clone()
   const gl = (engine as unknown as { _gl: WebGL2RenderingContext })._gl,
@@ -279,10 +290,10 @@ async function shoot(s: Shot) {
     m.addAtIndex(8, ((((f + 0.5) * 0.7548776662) % 1) - 0.5) * (2 / w))
     m.addAtIndex(9, ((((f + 0.5) * 0.569840291) % 1) - 0.5) * (2 / h))
     camera.freezeProjectionMatrix(m)
-    wind.set(0, 0, (s.time ?? 0) + (f + 0.5) / 61, s.wind ?? 0)
+    wind.set(0, 0, s.time ?? 0, s.wind ?? 0)
     air.update({ time_s: s.time ?? 0, origin_m: [0, 0, 0], wind_m_s: [s.wind ?? 0, 0, 0.3 * (s.wind ?? 0)], gust_m_s: 0, density_kg_m3: 1.2, movers: [], jets: s.jet ? [{ at: s.jet, along: [0, -1, 0], thrust_n: 900000, speed_m_s: 2800, radius_m: 0.8, ground_m: land(s.jet[0], s.jet[2]) }] : [] })
     for (const m of materials) {
-      m.setVector3('sun', sun).setVector4('prevailing', wind).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
+      m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
       m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
     }
@@ -303,8 +314,8 @@ async function shoot(s: Shot) {
   // ratio between two versions of a shader means anything.
   const cost: Record<string, number> = {}
   if (s.cost) {
-    const parts: [string, Mesh[]][] = [['near', [nearMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
-    const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isEnabled()]))
+    const parts: [string, Mesh[]][] = [['wood', [nearMesh]], ['leaves', [leafMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
+    const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isVisible]))
     const time = () => {
       const all = [0, 1, 2, 3].map(() => {
         const t0 = performance.now()
@@ -314,14 +325,14 @@ async function shoot(s: Shot) {
       })
       return all.sort((a, b) => a - b)[1]
     }
-    for (const m of on.keys()) m.setEnabled(false)
+    for (const m of on.keys()) m.isVisible = false
     const bare = time()
     for (const [label, meshes] of parts) {
-      for (const m of meshes) m.setEnabled(on.get(m)!)
+      for (const m of meshes) m.isVisible = on.get(m)!
       cost[label] = Math.round(time() - bare)
-      for (const m of meshes) m.setEnabled(false)
+      for (const m of meshes) m.isVisible = false
     }
-    for (const [m, was] of on) m.setEnabled(was)
+    for (const [m, was] of on) m.isVisible = was
     cost.all = Math.round(time() - bare)
   }
   const image = new ImageData(w, h)
@@ -347,6 +358,6 @@ async function shoot(s: Shot) {
   flat.width = w
   flat.height = h
   flat.getContext('2d')!.putImageData(image, 0, 0)
-  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length } }
+  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length, leaves: close.leaves() } }
 }
 Object.assign(window, { shoot, far })

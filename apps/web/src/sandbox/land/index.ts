@@ -207,6 +207,7 @@ export function createLand(
       'mist',
       'direction',
       'prevailing',
+      'tick',
       'climateAir',
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
@@ -592,6 +593,8 @@ export function createLand(
         .setVector2('direction', direction)
         .setVector3('sun', sun)
         .setVector4('prevailing', wind)
+        // Counts pictures, not time: a paused world still gets its smooth edges.
+        .setFloat('tick', scene.getFrameId() % 64)
         .setVector3('climateAir', air)
         .setFloat('viewDistance', Math.max(1, viewDistanceMetres))
   }

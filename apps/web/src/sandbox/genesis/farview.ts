@@ -1,10 +1,12 @@
 import { canopyGLSL, plantSnowGLSL } from '../light/canopy.ts'
 import { splice, spliced, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
-import { bent, highest, levels, loose, sides, tallest, widest } from './far.ts'
+import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { kindsGLSL } from './kinds.ts'
+import { needleOf } from './leafage.ts'
+import { bunches, fields, lighted } from './leafview.ts'
 import { natives, organs } from './natives.ts'
-import { cuts, skinned } from './spray.ts'
+import { cuts, finer, skinned } from './spray.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
 // trees so that it draws sprays from the table of branches: same wind, light
@@ -22,11 +24,16 @@ export const tile = { wide: sides + 2, high: levels + 1, across: 56, down: 81 } 
 export const across = 1024
 export const bodyRoom = tile.across * tile.down
 
-/** Share of the branches that is drawn at a distance. */
-const kept = { from: 62, power: 0.75 } as const
-/** The second spray of a branch, which fills it out, is given up sooner. */
-const doubled = { from: 60, power: 1.9 } as const
-export const share = (d: number, second = false) => Math.min(1, ((second ? doubled : kept).from / Math.max(1, d)) ** (second ? doubled : kept).power)
+/** Bunches of leaves on a tree made of branches: how many up to `from` metres,
+ * and how fast they get fewer and larger after that. */
+const kept = { most: 480, from: 50, power: 1.5 } as const
+export const bunchesAt = (d: number) => kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power)
+/** Quads for the trunk, and for a tree from `d` metres on. */
+export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
+
+/** Added to the slot of a tree that is drawn from its branches at any distance,
+ * because its grown form is not there yet. */
+export const standIn = 32768
 
 /** Lean of a tree in exhaust and wakes, as a share of its height at the top.
  * One value for the whole tree, so that every form of it leans alike. The
@@ -72,51 +79,78 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
 
 // What only the distant forms need to know of a kind: what a leaf of its own
 // shows, 1 where stems are green, width of the leaves in a bunch per length,
-// where fewer are drawn than grow.
-const kindFar = `const vec3 kindFar[${natives.length}]=vec3[${natives.length}](${natives
-  .map(({ leaf, genome: g }) => `vec3(${leaf === organs.fan ? '2.' : '1.'},${g.swell > 0.5 || g.wood < 0.3 || g.joint > 0.5 ? '1.' : '0.'},${(g.slim * (g.holds < 0.5 ? 2 : 1)).toFixed(4)})`)
+// where fewer are drawn than grow, and how far the shoots of a tree hang.
+// For needles the last is the length of a shoot in metres.
+const kindFar = `const vec4 kindFar[${natives.length}]=vec4[${natives.length}](${natives
+  .map(({ leaf, genome: g }) => `vec4(${leaf === organs.fan ? '2.' : '1.'},${g.swell > 0.5 || g.wood < 0.3 || g.joint > 0.5 ? '1.' : '0.'},${(g.slim * (g.holds < 0.5 ? 2 : 1)).toFixed(4)},${(leaf === organs.needles ? Math.min(0.5, Math.max(0.36, 2.6 * needleOf(g))) : g.weep).toFixed(3)})`)
   .join(',')});\n`
 const table = String.raw`
 uniform highp usampler2D limbs;
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
 attribute float plot;varying vec2 turns;
 vec3 position,treeNormal;vec4 trait,own;
-// corner: branch, card, row, side.
-void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float form_,float give_,vec3 of){
-  int i=int(corner.x);
+varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;
+vec4 leafLight=vec4(1.,0.,0.,0.);
+// corner: quad, quads for a piece that is told, share along it, side.
+float off(uint w,int at){return part(w,at,9,-${held.off.toFixed(2)},${held.off.toFixed(2)});}
+void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float form_,float give_,vec4 of,float field,float width_){
+  int c=int(corner.x)-4,per=int(corner.y);
   uvec4 first=texelFetch(limbs,ivec2(0,row),0);
   int count=int(first.w&0xFFFFu),stems=int(first.w>>16u);
   // Told in pieces, with wider ranges and a use for each piece.
   bool told=form_<-.5,green=told&&of.y>.5;
   position=vec3(0.);treeNormal=vec3(0.,1.,0.);trait=vec4(0.);own=vec4(0.);
-  // Fewer and wider sprays further off. Each closes before it is dropped.
-  float keep=told?float(count):float(count)*min(1.,pow(${kept.from.toFixed(1)}/d,${kept.power.toFixed(2)}));
-  if(i==0){
-    if(corner.y>.5)return;
+  leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);leafOwn=vec3(0.);
+  if(c<0){
     vec2 mid=vec2(part(first.x,0,10,-.25,.25),part(first.x,10,10,-.25,.25)),top=vec2(part(first.y,0,10,-.25,.25),part(first.y,10,10,-.25,.25));
-    float h=part(first.y,20,10,.5,1.2),t=corner.z,r=part(first.z,0,16,0.,${loose.radius.toFixed(3)});
+    float h=part(first.y,20,10,.5,1.2),t=(float(c+4)+corner.z)*.25,r=part(first.z,0,told?16:14,0.,${loose.radius.toFixed(3)});
     vec2 bow=2.*mid-.5*top;
     vec3 side=normalize(vec3(toEye.z,0.,-toEye.x)+vec3(1e-5,0.,0.));
     r*=(told?give_<.5?mix(1.,.8,t):mix(1.,.55,t):pow(1.-t*.97,.85))*(give_<.5?1.:1.+.5*max(0.,1.-t*11.));
-    position=vec3(2.*t*(1.-t)*bow+t*t*top,h*t).xzy+side*r*corner.w;
+    vec2 at_=2.*t*(1.-t)*bow+t*t*top;
+    if(!told){
+      // A tree has wandered at every quarter of its trunk.
+      vec2 line[5]=vec2[5](vec2(0.),vec2(off(first.x,0),off(first.x,9)),vec2(off(first.x,18),off(first.y,0)),vec2(off(first.y,9),off(first.y,18)),vec2(off(first.z,14),off(first.z,23)));
+      at_=line[c+4+int(corner.z+.5)];
+      h=.5+.7*float((first.x>>27u)|((first.y>>27u)<<5u))/1023.;
+    }
+    position=vec3(at_,h*t).xzy+side*r*corner.w;
     treeNormal=normalize(side*corner.w*1.4+toEye);
     trait=vec4(green?4./255.:0.,.5,corner.w*.25+.5,t);
     if(green)own.z=give_<.5?leaf/1023.98:0.;
     return;
   }
-  if(corner.y>.5&&!told)keep=float(count)*min(1.,pow(${doubled.from.toFixed(1)}/d,${doubled.power.toFixed(2)}));
-  float open=i<=stems?1.:clamp(keep-float(i),0.,1.);
+  int i=1+c/per,sub=c%per,nth=0;
+  bool other=per==4?sub>1:sub==1,bare=false;
+  float t=per==4?(float(sub&1)+corner.z)*.5:corner.z,open=1.,keep=float(count),many_=1.;
+  if(!told){
+    // The branches themselves show between broad leaves, then their leaves.
+    int wood=broad?min(40,count-1):0;
+    bare=c<wood;
+    if(count<2||c>=wood+${kept.most})return;
+    nth=c-wood;i=bare?1+c:1+nth%(count-1);
+    many_=${kept.most.toFixed(1)}*min(1.,pow(${kept.from.toFixed(1)}/d,${kept.power.toFixed(2)}));
+    open=bare?1.-smoothstep(70.,100.,d):clamp((many_-float(nth))/(.15*many_),0.,1.);
+  }
   if(i>=count||open<=0.)return;
   uvec4 w=texelFetch(limbs,ivec2(i,row),0);
-  vec3 foot=vec3(part(w.x,0,8,-.125,.125),part(w.x,16,11,0.,1.1),part(w.x,8,8,-.125,.125));
+  if(!told&&!bare&&nth>=count-1){
+    // Once each branch has a bunch, the longer of two takes the next one.
+    uint o=(uint(nth)*0x9E3779B1u)^(w.w*0x85EBCA77u);o^=o>>15;
+    uvec4 v=texelFetch(limbs,ivec2(1+int(o%uint(count-1)),row),0);
+    vec3 p=vec3(part(w.y,0,10,-1.,1.),part(w.y,10,10,-1.,1.),part(w.y,20,10,-1.,1.)),q=vec3(part(v.y,0,10,-1.,1.),part(v.y,10,10,-1.,1.),part(v.y,20,10,-1.,1.));
+    if(dot(q,q)>dot(p,p))w=v;
+  }
+  const float off_=${held.off.toFixed(2)},bow_=${held.bow.toFixed(2)};
+  vec3 foot=vec3(part(w.x,0,10,-off_,off_),part(w.x,20,12,0.,1.1),part(w.x,10,10,-off_,off_));
   vec3 span=vec3(part(w.y,0,10,-1.,1.),part(w.y,10,10,-1.,1.),part(w.y,20,10,-1.,1.));
-  vec3 bow=vec3(part(w.z,0,7,-.12,.12),part(w.z,7,7,-.12,.12),part(w.z,14,7,-.12,.12));
-  float tone=part(w.z,21,6,.3,1.3),t=corner.z,l=length(span);
-  bool other=corner.y>.5;
+  vec3 bow=told?vec3(part(w.z,0,7,-1.,1.),part(w.z,7,7,-1.,1.),part(w.z,14,7,-1.,1.)):vec3(part(w.z,0,8,-bow_,bow_),part(w.z,8,8,-bow_,bow_),part(w.z,16,8,-bow_,bow_));
+  float tone=part(w.z,told?21:24,6,.3,1.3),l=length(span);
+  if(!told)t=corner.z;
   float across_=0.;int show_=0;
   if(told){
     foot=vec3(part(w.x,0,8,-${loose.foot.toFixed(3)},${loose.foot.toFixed(3)}),part(w.x,16,11,0.,${loose.high.toFixed(1)}),part(w.x,8,8,-${loose.foot.toFixed(3)},${loose.foot.toFixed(3)}));
-    span*=${loose.span.toFixed(3)};bow*=${loose.bow.toFixed(3)}/.12;l=length(span);
+    span*=${loose.span.toFixed(3)};bow*=${loose.bow.toFixed(3)};l=length(span);
     show_=int(w.w>>30u);
     if(show_==2){
       // A stem: a strip that faces the eye, round by its normals.
@@ -133,32 +167,66 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     if(other&&show_==1&&of.x>1.5)return;
     across_=part(w.w,16,12,0.,${loose.wide.toFixed(3)})*(other&&show_==1?.55:1.);
   }
+  if(!told){
+    vec3 way=span/max(l,1e-5);
+    if(bare){
+      t*=.8;
+      vec3 side=normalize(cross(way,toEye)+vec3(1e-5,0.,0.));
+      float r=.4*part(first.z,0,14,0.,${loose.radius.toFixed(3)})*min(1.,2.2*l)*(1.-.9*t)*open;
+      position=foot+span*t+bow*4.*t*(1.-t)+side*corner.w*r;
+      treeNormal=normalize(side*corner.w*1.4+toEye);
+      trait=vec4(0.,.4,corner.w*.25+.5,t);
+      return;
+    }
+    // One bunch: somewhere among the side twigs of this branch, where the
+    // grown tree has them.
+    uint key=uint(w.w&0xFFFFu)+uint(nth)*7919u;
+    uint h=key*0x9E3779B1u;h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
+    vec4 e=vec4(h&255u,(h>>8u)&255u,(h>>16u)&255u,h>>24u)/255.;
+    float s=broad?.25+.8*pow(e.x,.65):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.52*mix(.35,1.,smoothstep(0.,.45,s)):.36)*l*pow(max(0.,1.-.82*s),.85);
+    vec3 flat_=normalize(cross(way,abs(way.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.))),high_=cross(flat_,way);
+    if(high_.y<0.)high_=-high_;
+    vec3 out_=broad?cos(turn_)*flat_+.6*sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
+    float share_=sqrt(e.z);
+    vec3 mid=foot+span*s+bow*4.*s*(1.-s)+(out_*.8+way*.6)*reach_*share_;
+    if(broad)mid.y-=min(.3,.45*of.w)*l*share_*s;
+    // As large as the bunches of the grown tree when it draws as many.
+    float half_=(broad?2.:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?1.15:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
+    half_=wide_*one*open;
+    vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
+    vec2 uv=vec2(corner.w,corner.z*2.-1.);
+    position=mid+(across*uv.x+along*uv.y)*half_;
+    leafUv=uv*wide_;leafAcross=across;treeNormal=broad?face:normalize(face+.4*toEye);
+    leafForm=vec4(3.,wide_,field,broad?0.:1.);leafOwn=vec3(float(h&16383u),1.,0.);own.x=leafOwn.x/65535.;
+    // More light towards the rim, and most on the side of the sun.
+    vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
+    float rim=min(1.,length(rel));
+    leafLight=vec4(broad?.1+.24*rim*rim:.14+.3*rim*rim,(broad?.36:.4*rim)*rel*min(1.,1.2/max(.01,length(rel))));
+    // Within a bough the outer and upper sprays shade the others.
+    leafLight*=broad?.6+.45*share_:.45+.9*share_*share_*(.6+.4*e.w);
+    trait=vec4(1.,.6*mix(.85,1.,share_),corner.w*.5+.5,corner.z);
+    return;
+  }
   float roll=other?part(w.z,27,5,.45,2.25):part(w.x,27,5,told?-${loose.roll.toFixed(2)}:-1.05,told?${loose.roll.toFixed(2)}:1.05);
-  float wide=told?across_:broad?(other?.85:.95):(other?.42:.72);
+  float wide=across_;
   vec3 way=span/max(l,1e-5),flat_=normalize(cross(way,abs(way.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.)));
   vec3 across=cos(roll)*flat_+sin(roll)*cross(way,flat_);
-  // One spray must do the work of many further off, so it turns to the eye.
   vec3 facing=cross(way,toEye);
   float sine=length(facing);
   facing*=(dot(facing,across)<0.?-1.:1.)/max(sine,1e-4);
   if(show_!=1)across=normalize(mix(across,facing,.62*smoothstep(48.,125.,d)*sine));
   treeNormal=cross(across,way);
   if(treeNormal.y<0.)treeNormal=-treeNormal;
-  float grown=min(1.5,sqrt(float(count)/max(1.,keep)));
-  position=foot+span*t+bow*4.*t*(1.-t)+across*corner.w*.5*wide*l*open*grown;
+    position=foot+span*t+bow*4.*t*(1.-t)+across*corner.w*.5*wide*l;
   trait=vec4(1.,tone*(.84+.28*t)/1.604,corner.w*.5+.5,t);
-  float organ=broad?leaf*2.:max(leaf*2.6,l*height*.055);
-  own.x=float(other&&!told?w.w>>16u:w.w&0xFFFFu)/65535.;
-  own.z=min(1.,l*height/organ/1023.98);own.w=wide/8.;
+  own.x=float(w.w&0xFFFFu)/65535.;
+  own.w=wide/8.;
   if(show_==1){trait.x=(of.x+32.*float((w.w>>28u)&3u))/255.;own.z=leaf/1023.98;}
   // Bunches of small leaves: length of one per length of the bunch.
   else if(told){trait.x=8./255.;own.z=min(1.,leaf/(l*height));}
 }
 `
 
-// The spray of spray.ts when its leaves are smaller than a pixel: the share of
-// a pixel that each twig covers, from the same draws, so nothing moves when
-// one takes over from the other.
 const sprayFar = String.raw`
 varying vec4 organ;varying vec2 turns;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.);
@@ -168,58 +236,7 @@ vec4 fate(uint a,uint b){
   uint k=h*0x9E3779B1u;k^=k>>14;
   return vec4(h&0xFFFFu,h>>16,k&0xFFFFu,k>>16)/65535.;
 }
-void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,inout vec4 best){
-  float len=1./N,ac=abs(c),half_=len*(broad?.95:.72);
-  float soft=max(.1*half_,.5*foot);
-  if(a<-.3*len-foot||a>L+len+foot||ac>1.25*len+foot)return;
-  vec4 r=fate(key,77u);
-  float rag=.16*sin(a*N*2.7+6.*r.y)+.1*sin(a*N*6.1+6.*r.z+c*N*2.);
-  rag*=1.-smoothstep(.5,1.6,foot*N);
-  float edge=(.8-rag)*half_;
-  // Broad leaves hang in bunches with gaps, not in an even strip.
-  if(broad){
-    float u=a*N*.23+r.w*3.,i=floor(u);
-    vec4 one=fate(key,300u+uint(int(i)+9)),two=fate(key,301u+uint(int(i)+9));
-    edge*=mix(one.x,two.x,smoothstep(0.,1.,u-i))*1.5+.3;
-  }
-  // A twig thinner than a pixel covers a part of it.
-  float in_=clamp((edge+soft-ac)/(2.*soft),0.,1.)*min(1.,2.*edge/(edge+soft))*smoothstep(-.1*len-soft,.1*len+soft,a)*(1.-smoothstep(L+.2*len-soft,L+.5*len+soft,a));
-  // Leaves that lean each their own way are darker on the whole than flat ones.
-  if(in_>best.a)best=vec4((broad?.42:.34)+.24*(r.x-.5)+.5*rag,1.,0.,in_);
-}
-varying float broadLeaved;
-vec4 twigAt(vec2 uv,float species){
-  uint key=uint(organ.x*65535.+.5);
-  float N=max(2.,organ.z*1023.98),W=organ.w*8.;
-  bool broad=broadLeaved>.5;
-  vec4 r=fate(key,1u);
-  vec2 p=vec2((uv.x-.5)*W,uv.y);
-  p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
-  float foot=max(length(dFdx(uv*vec2(W,1.))),length(dFdy(uv*vec2(W,1.))));
-  vec4 best=vec4(0.);
-  float T=broad?5.+floor(3.*r.z):8.+floor(5.*r.z),phi=broad?.85:.92;
-  leavesOn(p.y,p.x,.97,key,N,broad,foot,best);
-  float x=abs(p.x),i0=floor((p.y-x/tan(phi))*T);
-  int s=p.x>0.?1:0;
-  float sum=0.;
-  for(int k=-1;k<=1;k++){
-    float i=i0+float(k);
-    if(i<0.||i>=T)continue;
-    vec4 h=fate(key,uint(int(i)*2+s+16));
-    if(h.w<.07)continue;
-    float y0=(i+.15+.7*h.x)/T,ph=phi*(1.15-.35*y0)+.35*(h.y-.5);
-    float L=.47*W/sin(phi)*pow(1.-y0,.55)*smoothstep(-.25,.3,y0)*(.62+.5*h.z);
-    vec2 o=vec2(p.y-y0,x),d=vec2(cos(ph),sin(ph));
-    float a=dot(o,d),c=o.x*d.y-o.y*d.x;
-    c+=.05*L*sin(a/L*3.+6.*h.w);
-    vec4 one=vec4(0.);
-    leavesOn(a,c,L,key+uint(int(i)*2+s+1)*7919u,N,broad,foot,one);
-    sum+=one.a;
-    if(one.a>best.a)best=one;
-  }
-  best.a=max(best.a,min(1.,sum));
-  return best;
-}
+const bool bunched=true;
 `
 
 // Narrow leaves along a twig or in a rosette at its end, each from its own draw.
@@ -257,24 +274,26 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec3 position,treeNormal;', 'attribute vec4 corner;' + table],
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
-      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5);'],
+      [finer, 'vec2 finer=vec2(0.);'],
+      ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (standIn - 1) + ';'],
       [
         'organ=own;',
         `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz;
-  limb(slot,origin.w,normalize(stood),length(stood),form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)]);organSlim=kindFar[kindAt(detail.w)].z;
+  limb(slot,origin.w,normalize(stood),length(stood),form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)],kindField[kindAt(detail.w)].x,kindForm[kindAt(detail.w)].x*form.x);organSlim=kindFar[kindAt(detail.w)].z;
   organ=own;`,
       ],
-      ['void main(){', kindFar + 'flat varying float organSlim;void main(){'],
+      ['void main(){', kindFar + fields + 'flat varying float organSlim;void main(){'],
+      before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${standIn - 0.5}?0.:1.-smoothstep(${range(handover.near)},d),tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', bunch + 'vec4 organAt(').replace('if(organKind<.5)', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
       [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.
       // The other side of the same grain as in the grown tree and in the body,
       // so that each pixel shows exactly one of them.
-      ['if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy,prevailing.z);if(grain_<turns.x||grain_>=turns.y)discard;'],
+      ['if(grainAt(gl_FragCoord.xy)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy);if(grain_<turns.x||grain_>=turns.y)discard;'],
     ]),
   }
 })
@@ -374,14 +393,11 @@ vec3 heaps(float turn_,float h){
 float turnOf(vec3 p){return atan(p.z,p.x)*.159154943;}
 // How thin the boughs are spread, 0 to 1.
 float thin(vec2 found){return clamp(1.15-.24*found.y/max(.02,found.x),0.,1.);}
-// Boughs that rise outwards one above the other, -1 to 1.
-float sprays(vec3 p){
-  float turn_=turnOf(p);
-  return 1.5*lumps(vec2(turn_*9.,(p.y-.55*length(p.xz))*24.+3.*lumps(vec2(turn_*5.,p.y*5.),5,crownKey+401u)),9,crownKey+433u);
-}
+// Clumps of leaves at the ends of boughs, with the sky between them, -1 to 1.
+float sprays(vec3 p){return 1.7*lumps3(p*vec3(12.,14.,12.),crownKey+401u)+.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u);}
 vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
-  float grain=grainAt(gl_FragCoord.xy,prevailing.z),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
+  float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   // A tree made of branches stands here nearer by.
   if(grain<1.-(crownOwn.y>.5?(crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z)):smoothstep(${range(handover.near)},crownAt.z)))discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
@@ -424,7 +440,7 @@ void pose(){
     best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
   }
   if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);heaped=true;best+=found.x*.42*(heap.z-.55*crownMass);}
-  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.45*thin(found)*crownFine*found.x*(.5-.5*spray);}
+  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.3*thin(found)*crownFine*found.x*(.5-.5*spray);}
   bool in_=best>0.;
   if(in_){
     // Where the line of sight enters: first as if the crown were a cylinder,
@@ -450,7 +466,7 @@ void pose(){
     float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     // Few boughs that reach far leave gaps to see through.
     if(sparse>0.&&crownFine>0.&&!sprayed)spray=sprays(here);
-    if(sparse>0.)cover*=1.-min(.93,1.25*sparse)*(1.-smoothstep(-.16,.16,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.2-.5*sparse));
+    if(sparse>0.)cover*=1.-min(.97,1.6*sparse)*(1.-smoothstep(-.1,.1,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.8-.5*sparse));
     if(cover<=third*.98+.01)discard;
   }
   float r=length(here.xz),h=clamp(here.y,0.,1.);
@@ -497,7 +513,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
       ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
     float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
-    crownKind=vec4(kindBroad(kind)?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
+    crownKind=vec4(kindBroad(kind)||genes&&habit.y<.5?0.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
     if(genes){
       // As in organTint, for leaves of middle age.
       hue=kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));

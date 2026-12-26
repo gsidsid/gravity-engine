@@ -10,9 +10,10 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, handover, share, tile } from './farview'
+import { across, bodyRoom, handover, quadsFrom, standIn, tile } from './farview'
 import { natives, wooded } from './natives'
 import type { Ask } from './order.worker'
+import { sprigmap } from './sprigmap'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -106,19 +107,15 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const rings = reaches.map((_, i) => {
     const mesh = new Mesh('Woods ' + i, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
-    const branches = Math.min(most, Math.ceil(most * share(from)) + 1),
-      doubled = Math.ceil(most * share(from, true)) + 1
     const corner: number[] = [],
-      index: number[] = []
-    for (let b = 0; b < branches; b++)
-      for (const card of b && b < doubled ? [0, 1] : [0]) {
-        const rows = b === 0 ? 4 : i === 0 ? (card ? 1 : 2) : 1
-        for (let r = 0; r <= rows; r++) {
-          const v = corner.length / 4
-          corner.push(b, card, r / rows, -1, b, card, r / rows, 1)
-          if (r) index.push(v - 2, v - 1, v + 1, v - 2, v + 1, v)
-        }
-      }
+      index: number[] = [],
+      // Plants told in pieces use four quads for each near by and one far off.
+      per = [4, 2, 1][i]
+    for (let q = 0; q < Math.max(quadsFrom(from - 7), 120 * per + 4); q++) {
+      const v = q * 4
+      corner.push(q, per, 0, -1, q, per, 0, 1, q, per, 1, 1, q, per, 1, -1)
+      index.push(v, v + 1, v + 2, v, v + 2, v + 3)
+    }
     mesh.setVerticesData('position', new Float32Array((corner.length / 4) * 3))
     mesh.setVerticesData('corner', corner, false, 4)
     mesh.setIndices(index)
@@ -133,7 +130,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   })
   const material = make(rings[0].mesh)
   for (const r of rings) r.mesh.material = material
-  material.setTexture('limbs', limbs).setTexture('roots', roots)
+  material.setTexture('limbs', limbs).setTexture('sprigs', sprigmap(scene)).setTexture('roots', roots)
 
   const near = slots(limbRoom),
     all = slots(bodyRoom)
@@ -262,6 +259,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     ask()
   }
   const hidden = new Set<number>()
+  let grown: ReadonlySet<number> | undefined
   let view = ''
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
     for (const r of rings) r.shown = 0
@@ -275,12 +273,14 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
         dy = r[k + 1] + 0.5 * r[k + 3] - y,
         dz = r[k + 2] - z,
         d = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (d < handover.near[0] - 14) continue
+      // Its branches stand in for a near tree that is still growing.
+      const alone = !!grown && d < handover.near[1] + 9 && !grown.has(w.id)
+      if (d < handover.near[0] - 14 && !alone) continue
       const along = dx * gaze.x + dy * gaze.y + dz * gaze.z
       // Outside the picture, allowing for the height of the tree.
       if (along < d * Math.cos(Math.min(3.1, cone + Math.atan2(0.7 * r[k + 3], d)))) continue
       const ring = rings[d < reaches[0] + 7 ? 0 : d < reaches[1] + 7 ? 1 : 2]
-      ring.list[ring.shown++] = slot
+      ring.list[ring.shown++] = slot + (alone ? standIn : 0)
     }
     stats.branches = stats.triangles = 0
     for (const r of rings) {
@@ -314,6 +314,12 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       }
       changed = false
       show(x, y, z, gaze, cone + 0.16)
+    },
+    /** The near trees that are drawn as grown, all others are drawn from here. */
+    stand(ids: ReadonlySet<number>) {
+      if (grown && ids.size === grown.size && [...ids].every((id) => grown!.has(id))) return
+      grown = ids
+      changed = true
     },
     /** Leaves these trees out, and shows all others again. */
     hide(ids: Iterable<number>) {
