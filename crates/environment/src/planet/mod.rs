@@ -377,6 +377,14 @@ impl Definition {
             })
             .transpose()?;
         let places = Places::new(&self.places, self.radius_m, self.relief_m)?;
+        if let Some(w) = &self.weather {
+            let known = |name: &String| w.kinds.iter().any(|k| k.name.name() == name);
+            for f in self.places.iter().filter_map(|p| p.weather.as_ref()) {
+                if let Some(name) = f.storms.keys().find(|n| !known(n)) {
+                    return Err(format!("no storm of the kind {name:?} on this planet"));
+                }
+            }
+        }
         Ok(Planet {
             land: Perlin::new(self.seed),
             moisture: Perlin::new(self.seed ^ 0x3f01_4852),
