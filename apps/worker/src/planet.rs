@@ -592,21 +592,40 @@ pub fn road_plan(input: &str, axis: &[f64], heights: &[f32]) -> Result<String, S
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
+/// Lattice address of the middle of a survey, `at` metres east and south of the
+/// site. It lies on a vertex, inside the landing patch.
+fn middle(at: [f64; 2]) -> Result<[i32; 2], String> {
+    let [x, z] = at.map(|v| v / CELL_M);
+    let fits = |v: f64| v.abs() <= f64::from(HALF) && v == v.trunc();
+    if !fits(x) || !fits(z) {
+        return Err("invalid survey centre".into());
+    }
+    Ok([x as i32, z as i32])
+}
+
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
-/// the site, as f32 in rows `from..to`. Plants and rocks stand on it.
-pub fn seat(input: &str, stride: u32, half: u32, from: u32, to: u32) -> Result<Vec<f32>, String> {
+/// a place `at` metres east and south of the site, as f32 in rows `from..to`. Plants and rocks stand on it.
+pub fn seat(
+    input: &str,
+    stride: u32,
+    half: u32,
+    from: u32,
+    to: u32,
+    at: [f64; 2],
+) -> Result<Vec<f32>, String> {
     if !(1..=16).contains(&stride) || !(1..=320).contains(&half) || from >= to || to > 2 * half + 1
     {
         return Err("invalid ground grid".into());
     }
     let w = read(input)?;
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
+    let [x, z] = middle(at)?;
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let mut out = Vec::with_capacity((2 * half as usize + 1) * (to - from) as usize);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
-            let s = land.vertex(&mut memo, i * step, j * step, stride);
+            let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
             out.push(s.ok_or("no even lattice")?.height_m as f32);
         }
     }
@@ -711,9 +730,18 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
 }
 
 /// Some rows of the coarse survey, behind the header and axes of all of it.
-fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
+fn band(
+    w: &World,
+    land: &Patch,
+    rows: std::ops::Range<usize>,
+    at: [f64; 2],
+) -> Result<Vec<u8>, String> {
+    let [x, z] = middle(at)?;
     let steps = overview();
-    let axis: Vec<_> = steps.iter().map(|&i| f64::from(i) * CELL_M).collect();
+    let axis = |from: i32| -> Vec<_> {
+        let line = steps.iter().map(|&i| f64::from(from + i) * CELL_M);
+        line.collect()
+    };
     let mut samples = Vec::with_capacity(steps.len() * rows.len());
     let mut memo = w.memo.borrow_mut();
     // The widest gap to a neighbour tells what this place can show.
@@ -724,16 +752,17 @@ fn band(w: &World, land: &Patch, rows: std::ops::Range<usize>) -> Result<Vec<u8>
     for b in rows {
         for (a, &i) in steps.iter().enumerate() {
             let gap = gap(a).max(gap(b)) as u32;
-            let s = land.vertex(&mut memo, i, steps[b], gap);
+            let s = land.vertex(&mut memo, x + i, z + steps[b], gap);
             samples.push(s.ok_or("no even lattice")?);
         }
     }
-    Ok(encode(w, &axis, &axis, &samples))
+    Ok(encode(w, &axis(x), &axis(z), &samples))
 }
 
 /// Share `part` of `parts` of the coarse survey, so that several workers can
-/// make it together. Together the shares hold what `landscape` sends.
-pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+/// make it together. Together the shares hold what `landscape` sends for a survey
+/// around the site. This one may lie around another place.
+pub fn share(input: &str, part: u32, parts: u32, at: [f64; 2]) -> Result<Vec<u8>, String> {
     if !(1..=64).contains(&parts) || part >= parts {
         return Err("invalid survey share".into());
     }
@@ -741,7 +770,7 @@ pub fn share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
     let land = w.land.as_ref().ok_or("no ground mesh at sea")?;
     let rows = overview().len();
     let edge = |k: u32| rows * k as usize / parts as usize;
-    band(&w, land, edge(part)..edge(part + 1))
+    band(&w, land, edge(part)..edge(part + 1), at)
 }
 
 /// Radar overview only. Match the gnomonic landing chart, sampling the
@@ -780,7 +809,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
             )?;
             Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
         } else {
-            band(&w, land, 0..overview().len())
+            band(&w, land, 0..overview().len(), [0.; 2])
         }
     } else if detail {
         Err("no ground mesh at sea".into())
