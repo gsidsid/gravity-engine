@@ -84,6 +84,10 @@ test('species numbers in plant records never move', () => {
       'dogrose',
       'ginger',
       'taro',
+      'rattan',
+      'banana',
+      'heliconia',
+      'shadewood',
     ],
   )
 })

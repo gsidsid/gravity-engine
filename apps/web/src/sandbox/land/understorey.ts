@@ -89,7 +89,11 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
           own = rnd()
         const kind = company ? company.kind('fern', x, z) : -1
         if (!company) ferns.push(x, h, z, tall, u0, v0, own, gold)
-        else if (kind >= 0 && own < 0.4) ferns.push(x, h, z, company.height(kind, own * 2.5, x, z), u0, v0, (own * 97) % 1, kind)
+        else if (kind >= 0) {
+          // Where winter never stops them, leaves fill every place below the trees.
+          const full = 0.4 + 0.6 * smooth((ground.kelvin() - 290) / 8) * smooth((wet - 0.55) / 0.3) * woods
+          if (own < full) ferns.push(x, h, z, company.height(kind, own / full, x, z), u0, v0, (own * 97) % 1, kind)
+        }
       }
       if (rnd() < 0.0062 * woods * woods && slope < 0.22 && clearance(data, x, z) > 3.8)
         fallen.push(x, h, z, 0.43 + 1.07 * rnd(), u0, v0, rnd(), gold)
