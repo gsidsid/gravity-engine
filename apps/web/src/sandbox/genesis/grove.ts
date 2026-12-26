@@ -5,6 +5,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import { spread } from './natives'
 import { stride, type Grown, type Order } from './pack'
 
 // The trees around the camera, each with a body of its own. All of them share
@@ -91,7 +92,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
           held[g.slot] = { id: g.id, quads: g.quads, used: clock }
           where.set(g.id, g.slot)
           for (let q = 0; q < 8; q++) table[(q >> 2) * slots * 4 + g.slot * 4 + (q & 3)] = r[k + q]
-          table[2 * slots * 4 + g.slot * 4] = g.reach / [0.165, 0.145, 0.185, 0.25][r[k + 7]]
+          table[2 * slots * 4 + g.slot * 4] = g.reach / spread[r[k + 7]]
           roots.update(table)
           buffer.updateDirectly(new Uint8Array(g.data) as unknown as Float32Array, g.slot * room * 4 * stride, undefined, true)
         })

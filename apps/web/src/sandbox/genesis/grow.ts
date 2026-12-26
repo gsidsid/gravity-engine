@@ -78,7 +78,9 @@ export type Plant = {
   radius: number
   genome: Genome
   /** Width of the needles of a twig drawn as one ribbon, per needle. */ full?: number
+  /** Whole flowers, for those who draw each as one card. */ heads?: Head[]
 }
+export type Head = { at: P; up: P; size: number; key: Key; petals: number }
 
 /** `orders`: how far growth is followed. `keep`: share of leaves grown, each
  * then larger by the root of what is left out, so the crown keeps its cover. */
@@ -552,6 +554,7 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     const n = Math.max(3, Math.round(g.petals + 0.25 * bell(kf, 0)))
     const open = 1.15 + 0.2 * bell(kf, 1),
       side = beside(up)
+    ;(out.heads ??= []).push({ at: c, up, size: g.petal_m, key: kf, petals: n })
     for (let q = 0; q < n; q++) {
       const kq = child(kf, q)
       // Many petals stand in more than one ring.

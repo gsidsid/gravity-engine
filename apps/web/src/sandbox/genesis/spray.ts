@@ -1,4 +1,6 @@
-import { splice } from '../light/splice'
+import { splice } from '../light/splice.ts'
+import { kindsGLSL } from './kinds.ts'
+import { grown } from './natives.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
 // key of the twig go in. Which leaf is hit, its shape, hue and tilt come out.
@@ -60,10 +62,11 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
     if(cover>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,max(best.a*(1.-blur),cover));
   }
 }
+varying float broadLeaved;
 vec4 twigAt(vec2 uv,float species){
   uint key=uint(organ.x*65535.+.5);
   float N=max(2.,organ.z*1023.98),W=organ.w*8.;
-  bool broad=species>2.5;
+  bool broad=broadLeaved>.5;
   vec4 r=fate(key,1u);
   vec2 p=vec2((uv.x-.5)*W,uv.y);
   p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
@@ -90,6 +93,145 @@ vec4 twigAt(vec2 uv,float species){
   return best;
 }
 `
+// What the other cards show: leaves cut into leaflets or lobes, flesh with
+// ribs, spines and flowers. Same rule: where the pixel is and the key of the
+// leaf go in, and a detail smaller than a pixel turns into the share it covers.
+export const cuts = String.raw`
+flat varying vec4 organCut;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;
+vec3 organN=vec3(0.,1.,0.);bool organFlesh=false;
+// Longest leaflets a third of the way out, as in the grown leaf.
+float leafletAt(float v){return clamp(v<.3?.5+1.36*v:pow(max(0.,1.02-v),.75)*1.17,0.,1.);}
+vec4 frond(vec2 uv,uint key){
+  float N=max(3.,organ.z*1023.98),W=organ.w*8.;
+  vec4 r=fate(key,1u);
+  float side=uv.x<.5?-1.:1.,x=abs(uv.x*2.-1.),v=uv.y,out_=x*W*.5;
+  float foot=max(length(dFdx(vec2(out_,v))),length(dFdy(vec2(out_,v))));
+  if(out_<max(.0055*(1.1-v),.4*foot))return vec4(.62,.7,0.,1.);
+  // Leaflets lean forward, more towards the tip.
+  float v0=v-out_*mix(.3,.95,v);
+  if(v0<0.||v0>1.)return vec4(0.);
+  float u=v0*N,i=floor(u),c=u-i-.5;
+  vec4 h=fate(key,uint(int(i)*2+(side>0.?1:0)+64));
+  float blur=smoothstep(.35,1.,foot*N),reach_=leafletAt((i+.5)/N)*(.9+.17*h.x),t=x/max(.02,reach_);
+  if(t>=1.||h.w<.025)return vec4(0.);
+  c+=(h.y-.5)*.14*t;
+  float w=.5*organCut.x*pow(1.-t,.42)*min(1.,.45+t*4.),shine=1.-smoothstep(0.,.16,abs(c)/max(.05,w));
+  float cover=1.;
+  if(organCut.y>1.5){
+    // Divided again: each leaflet is a small frond.
+    w=.5*min(1.02,.35+.75*(1.-t))*min(1.,.4+t*5.);
+    float M=floor(6.+5.*h.z),q=t*M-abs(c)*1.5,j=floor(q),e=abs(q-j-.5);
+    float gap=smoothstep(.27,.33+foot*N,e)*smoothstep(.05,.12,abs(c));
+    if(j<0.)gap*=.5;
+    cover-=gap*mix(1.,.8,blur);
+  }
+  float in_=1.-smoothstep(w-foot*N*.6,w+foot*N*.6+1e-4,abs(c));
+  cover*=mix(in_,min(1.,2.*w),blur);
+  leafHue=vec3(.9+.2*h.z);
+  leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
+  return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
+}
+vec4 lobed(vec2 uv,uint key){
+  float count=max(1.,organ.z*1023.98);
+  bool round_=organCut.w>.5;
+  vec4 r=fate(key,1u);
+  vec2 p=vec2(uv.x*2.-1.,(uv.y-(round_?.5:.34))*2.);
+  float R=length(p),turn_=atan(p.x,p.y),half_=round_?3.14159:2.25,foot=max(length(dFdx(p)),length(dFdy(p)));
+  if(abs(turn_)>half_)return vec4(0.);
+  float s=turn_/half_*.5*count,n=floor(s+.5),off=abs(s-n)*2.;
+  vec4 h=fate(key,uint(int(n)+90));
+  float deep=organCut.z,edge=(round_?.94:mix(.92,1.3,.5+.5*cos(turn_)))*(.93+.07*h.x+.03*sin(turn_*(5.+4.*r.x)+6.*r.y));
+  float sharp=mix(2.2,.8,deep);
+  edge*=1.-deep*pow(off,sharp)*.95;
+  float gap=deep>.6?smoothstep(.8,.97,off)*smoothstep(1.-deep,1.12-deep,R):0.;
+  float cover=(1.-smoothstep(edge-foot,edge+foot,R))*(1.-gap*(1.-smoothstep(.3,1.,foot*count/max(.1,R))));
+  float vein=1.-smoothstep(0.,.05+foot*count*.4,abs(s-n)*R);
+  leafHue=vec3(.94+.12*h.y);
+  // Pleats along the veins.
+  leafLean=vec3(cos(turn_),0.,-sin(turn_))*(s-n)*.8*min(1.,count/9.);
+  return vec4(.46+.14*vein+.06*h.z+.05*(1.-R),1.,0.,cover);
+}
+vec4 blossom(vec2 uv,uint key){
+  vec2 p=uv*2.-1.;
+  float n=max(3.,organ.z*1023.98),disc=organ.w*8.,R=length(p),foot=max(length(dFdx(p)),length(dFdy(p)));
+  vec4 r=fate(key,1u);
+  if(R<disc){leafHue=organMiddle;return vec4(.5+.12*sin(R*90.)*(1.-smoothstep(.02,.06,foot)),1.,0.,1.);}
+  float rings=n>12.&&disc<.3?2.:1.,s=(atan(p.y,p.x)/6.28318+r.x)*n/rings,i=floor(s);
+  vec4 h=fate(key,uint(int(i)+40));
+  float off=abs(s-i-.5)*2.,u=R/(.86+.14*h.x);
+  float w=pow(clamp(u*1.35,0.,1.),.7)*pow(clamp((1.-u)*3.2,0.,1.),.5);
+  float cover=1.-smoothstep(w-.12,w+.12,off*(rings>1.?.8:1.));
+  if(rings>1.){float s2=fract(s+.5),w2=pow(clamp(u*1.6,0.,1.),.7)*pow(clamp((.72-u)*4.,0.,1.),.5);cover=max(cover,1.-smoothstep(w2-.1,w2+.1,abs(s2-.5)*2.));}
+  if(foot*n>1.2)cover=mix(cover,step(u,1.)*.75,.7);
+  leafHue=vec3(.8+.25*u);
+  leafLean=vec3(p.x,0.,p.y)*.5;
+  return vec4(.55,1.,0.,cover);
+}
+vec4 bristle(vec2 uv,uint key){
+  vec2 p=vec2(uv.x*2.-1.,uv.y);
+  float n=max(3.,organ.z*1023.98),R=length(p),foot=max(length(dFdx(p)),length(dFdy(p)));
+  float s=atan(p.x,p.y)/3.14159*n+n*.5,i=floor(s);
+  vec4 h=fate(key,uint(int(i)+40));
+  float off=abs(s-i-.5-(h.y-.5)*.6)/n*3.14159*R,long_=.45+.55*h.x;
+  float wide_=.022*(1.05-R/long_),seen=max(wide_,.5*foot);
+  if(R>long_)return vec4(0.);
+  return vec4(.5+.2*h.z,1.,0.,clamp((seen-off)/max(1e-4,.5*foot)+.5,0.,1.)*min(1.,wide_/seen+.25));
+}
+/** Skin of a stem that stays alive: ribs, cushions of spines, or nodes. */
+vec4 flesh(vec2 uv,vec3 n,uint key){
+  float ribs=organ.z*1023.98,marks=organ.w*256.,tone=.56;
+  organFlesh=true;
+  vec3 round_=normalize(cross(abs(n.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.),n));
+  float footX=fwidth(uv.x*max(1.,ribs)),footY=fwidth(uv.y*max(1.,marks));
+  if(ribs>.5){
+    float a=uv.x*ribs*6.28318,show_=1.-smoothstep(.3,.8,min(footX,1.-0.*footX));
+    organN=normalize(n-round_*sin(a)*.75*show_);
+    tone*=mix(.8,.66+.42*(.5+.5*cos(a)),show_);
+  }
+  if(marks>.5&&ribs<.5&&organSpine.x<0.){
+    float q=fract(uv.y*marks);
+    tone*=1.-.35*(1.-smoothstep(.03,.06+footY,min(q,1.-q)))*(1.-smoothstep(.4,1.,footY));
+  }else if(marks>.5&&organSpine.x>=0.){
+    float around=max(5.,ribs);
+    vec2 c=vec2(uv.x*around,uv.y*marks);
+    if(ribs<.5)c.x+=.5*mod(floor(c.y),2.);else c.x+=.5;
+    vec2 e=fract(c)-.5;
+    vec4 h=fate(key,uint(int(floor(c.x))*131+int(floor(c.y))+7));
+    float fine_=1.-smoothstep(.35,1.1,max(fwidth(uv.x*around),footY)),R=length(e);
+    float ray=abs(fract(atan(e.y,e.x)/6.28318*7.+h.x)-.5)*2.;
+    float hit=max(1.-smoothstep(.07,.11,R),(1.-smoothstep(.12,.3,(1.-ray)*R*2.6))*(1.-smoothstep(.32,.46,R))*.8);
+    leafHue=mix(vec3(1.),organSpine,mix(.1,hit,fine_));
+  }
+  return vec4(tone,1.,0.,1.);
+}
+vec4 organAt(vec2 uv,float species,vec3 n){
+  if(organKind<.5)return twigAt(uv,species);
+  uint key=uint(organ.x*65535.+.5);
+  organN=n*(dot(n,organEye)<0.?-1.:1.);
+  if(organKind<1.5)return frond(uv,key);
+  if(organKind<2.5)return lobed(uv,key);
+  if(organKind<3.5)return vec4(.47+.1*(1.-abs(uv.x*2.-1.))+.05*sin(uv.x*41.)*(1.-smoothstep(.02,.08,fwidth(uv.x))),1.,0.,1.);
+  if(organKind<4.5){organN=n;return flesh(uv,n,key);}
+  if(organKind<5.5)return bristle(uv,key);
+  if(organKind<6.5)return blossom(uv,key);
+  return vec4(.42+.2*fate(uint(uv.x*37.)*97u+uint(uv.y*61.),5u).x,1.,0.,1.);
+}
+`
+/** Colour, wind and outline of a kind, in the vertex shader. */
+const dressing = String.raw`
+flat varying vec4 organCut;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;varying float broadLeaved;
+float organShow(float code){return code>254.5?0.:mod(code,32.);}
+// Every plant differs a little from the mean of its kind, and some have turned.
+vec3 organTint(float code,float species,float seed){
+  int k=kindAt(species);
+  float show=organShow(code),age=code>254.5?0.:floor(code/32.);
+  vec3 mean=kindLeaf[k]*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33));
+  if(show>4.5&&show<5.5)return kindSpine[k];
+  if(show>5.5&&show<6.5)return kindPetal[k];
+  if(show>6.5)return kindSeed[k];
+  return age>2.5?vec3(.2,.13,.065):mix(mean,kindOld[k],age*.33);
+}
+`
 export type Source = { vertexSource: string; fragmentSource: string }
 /** Turns the shader of the shared near trees into one for grown trees. */
 export function sprays({ vertexSource, fragmentSource }: Source): Source {
@@ -100,7 +242,21 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
   origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);
   organ=own;
   vec3 p=landPoint(origin.xyz);`],
+      ['void main(){', kindsGLSL + dressing + 'void main(){'],
       ['float angle=6.283185*seed;', 'float angle=0.;'],
+      ['float bend=sat(prevailing.w*.091)', 'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)'],
+      ['q.y+=trait.x*.008*', 'q.y+=leafy*.008*'],
+      // Small plants need not be seen as far as trees.
+      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;', `bool tall=habit.w>.5&&origin.w>=4.5;float near_=clamp(70.*origin.w,14.,47.);
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`],
+      ['vec3 leaf=leafTint(species,seed)*lively(species,seed);', `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
+  organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organSpine=organKind>3.5&&habit.z<.5?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`],
+      ['vec3 wood=barkTint(species);', 'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);'],
+      ['mix(wood,leaf,trait.x)', 'mix(wood,leaf,leafy)'],
+      ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw);'],
+      ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
+      ['reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);', '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));'],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
       ['q.xz*=mix(1.,fullness,smoothstep(.01,.069,radial));', ''],
       ['q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;', 'q.xz+=h*h*direction*bend;'],
@@ -108,10 +264,13 @@ export function sprays({ vertexSource, fragmentSource }: Source): Source {
       ['*trait.y*(.72+.42*h);', '*trait.y*1.604*(.72+.42*h);'],
     ]),
     fragmentSource: splice(fragmentSource, [
-      ['void main(){', organs + 'void main(){'],
-      ['vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));', 'vec4 twig=scale.x>.5?twigAt(scale.zw,scale.y):vec4(1.);'],
+      ['void main(){', organs + cuts + 'void main(){'],
+      ['vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));', 'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);'],
       ['if(scale.x>.5&&twig.a<.412)discard;', 'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n if(scale.x>.5)twig/=twig.a;'],
-      ['gTone=natural(skin*mix(.9,1.22,leaf));', 'gN=normalize(gN+.62*leafLean*leaf);gTone=natural(skin*mix(.9,1.22,leaf))*mix(vec3(1.),leafHue,leaf);'],
+      ['gTone=natural(skin*mix(.9,1.22,leaf));', `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
+ // Genes give measured colours, the older kinds display colours.
+ gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*mix(vec3(1.),leafHue,leaf);`],
+      ['gKind=scale.x>.5?3.:1.;', 'gKind=scale.x>.5&&!organFlesh?3.:1.;'],
     ]),
   }
 }

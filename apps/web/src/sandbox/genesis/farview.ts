@@ -3,6 +3,7 @@ import { splice, before } from '../light/splice.ts'
 import { airflowGLSL } from '../particles/airflow.ts'
 import { bent, levels, sides, tallest, widest } from './far.ts'
 import { natives } from './natives.ts'
+import { cuts } from './spray.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
 // trees so that it draws sprays from the table of branches: same wind, light
@@ -143,10 +144,11 @@ void leavesOn(float a,float c,float L,uint key,float N,bool broad,float foot,ino
   float in_=clamp((edge+soft-ac)/(2.*soft),0.,1.)*min(1.,2.*edge/(edge+soft))*smoothstep(-.1*len-soft,.1*len+soft,a)*(1.-smoothstep(L+.2*len-soft,L+.5*len+soft,a));
   if(in_>best.a)best=vec4(.5+.24*(r.x-.5)+.5*rag,1.,0.,in_);
 }
+varying float broadLeaved;
 vec4 twigAt(vec2 uv,float species){
   uint key=uint(organ.x*65535.+.5);
   float N=max(2.,organ.z*1023.98),W=organ.w*8.;
-  bool broad=species>2.5;
+  bool broad=broadLeaved>.5;
   vec4 r=fate(key,1u);
   vec2 p=vec2((uv.x-.5)*W,uv.y);
   p.x+=.035*sin(uv.y*(4.+3.*r.x)+6.28*r.y)*uv.y;
@@ -192,12 +194,12 @@ export function limbs({ vertexSource, fragmentSource }: Source): Source {
       [
         'organ=own;',
         `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz;
-  limb(slot,origin.w,normalize(stood),length(stood),form.y,detail.w>2.5);
+  limb(slot,origin.w,normalize(stood),length(stood),form.y,kindBroad(detail.w));
   organ=own;`,
       ],
-      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(1.-smoothstep(${range(handover.near)},d),1.-smoothstep(${range(handover.far)},d));grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + cuts + fragmentSource.slice(to), [
       // The other side of the same grain as in the grown tree and in the body,
       // so that each pixel shows exactly one of them.
       ['if(grainAt(gl_FragCoord.xy,prevailing.z)>=shown)discard;', 'float grain_=grainAt(gl_FragCoord.xy,prevailing.z);if(grain_<turns.x||grain_>=turns.y)discard;'],

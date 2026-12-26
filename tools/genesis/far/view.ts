@@ -13,6 +13,7 @@ import { Airflow, airUniforms } from '../../../apps/web/src/sandbox/particles/ai
 import { child, draw, fractal, root } from '../../../apps/web/src/sandbox/genesis/exact'
 import { burden, crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
 import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesis/grove'
+import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
 import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
 import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
@@ -93,7 +94,11 @@ function plant() {
     const kinds = (query.get('kinds') ?? '0,1,2,3').split(',').map(Number),
       gap = Number(query.get('gap') ?? 9)
     const n = Number(query.get('n') ?? 8)
-    for (let i = 0; i < n; i++) add((i - (n - 1) / 2) * gap, 0, 12 + 4 * draw(key, i + 50), kinds[Math.floor((i * kinds.length) / n)], draw(key, i))
+    for (let i = 0; i < n; i++) {
+      // Every kind at the height it grows to, up to 16 m.
+      const kind = kinds[Math.floor((i * kinds.length) / n)]
+      add((i - (n - 1) / 2) * gap, 0, kind < 4 ? 12 + 4 * draw(key, i + 50) : Math.min(16, natives[kind].genome.height_m * (0.85 + 0.3 * draw(key, i + 50))), kind, draw(key, i))
+    }
   } else {
     // One tree tried for each cell, denser and by species in groves.
     const reach = Number(query.get('reach') ?? 1500),
@@ -145,7 +150,7 @@ function studio(s: Source, form: 0 | 1 | 2): Source {
   f = swap(f, surfaceOutputs, lit).replaceAll('grow();gl_FragColor=vec4(0.);', 'grow();gl_FragColor=vec4(sqrt(shown_*.25),1.);')
   f = swap(f, 'precision highp float;', only)
   v = swap(v, 'precision highp float;', only)
-  if (form === 0) v = v.replace('1.-smoothstep(38.,47.,d)', '(only.x>0.?only.y:1.-smoothstep(38.,47.,d))')
+  if (form === 0) v = v.replace('1.-smoothstep(38.,47.,d)', '(only.x>0.?only.y:1.-smoothstep(38.,47.,d))').replace('1.-smoothstep(.75*near_,near_,d)', '(only.x>0.?only.y:1.-smoothstep(.75*near_,near_,d))')
   if (form === 1) v = v.replace('grow=shown=turns.x<1.', 'if(only.x>0.)turns=vec2(1.-only.z,1.);grow=shown=turns.x<1.')
   if (form === 2) {
     v = v.replace('range>(plot.y>.5?', 'only.x<.5&&range>(plot.y>.5?').replace('?origin.w:0.;', '||only.x>1.5?origin.w:0.;')
@@ -191,7 +196,8 @@ const hire = gardener()
 const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
-const close = grove(scene, nearMesh, nearMaterial, 110, 1200, false, world, hire)
+const fine = query.has('fine')
+const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, fine ? 6144 : 1200, fine, world, hire)
 nearMesh.material = nearMaterial
 
 const floor = ground()
@@ -233,7 +239,7 @@ async function shoot(s: Shot) {
     }
   })
   near.sort((a, b) => a.far - b.far)
-  const ready = () => near.slice(0, 110).every((n) => close.has(n.id)) && !far.stats.waiting
+  const ready = () => near.slice(0, fine ? 14 : 110).every((n) => close.has(n.id)) && !far.stats.waiting
   const t = performance.now()
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   while (true) {
