@@ -342,7 +342,7 @@ export function createLand(
     }
   }
   const last = new Vector3()
-  if (import.meta.env.DEV) Object.assign(globalThis, { __tiles: () => tiles?.stats })
+  if (import.meta.env.DEV) Object.assign(globalThis, { __tiles: () => tiles?.stats, __ground: (x: number, z: number) => tiles?.height(x, z) })
   function update(time: number, weather: PlanetWeather, sun: Vector3, viewDistanceMetres = 20000) {
     if (Vector3.DistanceSquared(last, sun) > 0.00004) {
       castShadows(data, geometry.illumination, sun.x, sun.y, sun.z)
