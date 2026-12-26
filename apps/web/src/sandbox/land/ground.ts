@@ -94,6 +94,9 @@ uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
+#ifdef GLACIAL
+uniform float gradeHeight;
+#endif
 #endif
 #ifdef YARD_EDGE
 ` +
@@ -238,8 +241,16 @@ void main(){
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
   Relief form=Relief(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)));
   float oldIce=glacial(),clear=-1.;
+  // Grading levels the ground but the outcrop map still describes the
+  // original cliff. On the cold, wet terminal grade snow can settle even
+  // over that rock. The wind relief and final colour need the same supply.
+  float settledSnow=0.;
+#if defined(GLACIAL) && defined(GRADED_SITE)
+  settledSnow=.91*(1.-smoothstep(.15,2.,abs(p.y-gradeHeight)))*(1.-smoothstep(.002,.027,1.-n.y));
+  settledSnow*=smoothstep(.26,.61,biome.x)*(1.-smoothstep(267.,275.,biome.z))*(1.-oldIce);
+#endif
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
-  float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
+  float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,max(dry.z,settledSnow))*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
@@ -582,7 +593,7 @@ void main(){
   float supply=dry.z;
   // Bare stone takes its share of a steep place. What counts for the snow is how
   // much of the rest is white.
-  supply/=1.-.65*dry.w;
+  supply=max(settledSnow,supply/(1.-.65*dry.w));
   float snow=0.,lip=0.;vec3 drift=vec3(0.);
   if(supply>.02){
     float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
@@ -690,13 +701,19 @@ void main(){
 #ifdef FORWARD_CHART
   // Draw the same plants at subpixel scales. The chart stores linear
   // albedo. This forward path lights display colours, as for the blades.
-  if(chartAt.z>0. && rock<1. && snow<1. && scree<1.){
+  // The grass chart represents the low plants between stones. Keep some
+  // of the finer grain and all exposed chips, roots and wind-scoured soil.
+  float room=(1.-pebbles)*(1.-trodden)*(1.-claimed)*(1.-rock)*(1.-snow)*(1.-scree);
+#ifdef SHORE
+  room*=1.-sandy;
+#endif
+  if(chartAt.z>0. && room>0.){
     vec4 low=chartOf(p.xz);
-    float coverWeight=low.a*(1.-rock)*(1.-snow)*(1.-scree);
+    float coverWeight=.71*low.a*room;
     if(coverWeight>0.){
-      float clumps=(.62+.3*mid.z+.46*fine.z)*tufts(p.xz,max(length(px),length(py)));
+      float clumps=clamp(weave,.42,1.67)*tufts(p.xz,footing);
       ground=mix(ground,.75*sqrt(max(vec3(0.),low.rgb*clumps)),coverWeight);
-      strength*=1.-.6*coverWeight;
+      strength*=1.-.21*coverWeight;
     }
   }
 #endif

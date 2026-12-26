@@ -313,17 +313,27 @@ uniform vec4 chartAt;
 float chartDeep;
 vec4 chartTexel(ivec2 c,int l){
   c=((c%${across})+${across})%${across};
-  vec4 t=texelFetch(chart,ivec2(c.x,c.y+l*${across}),0);
-  return t.a>.4?vec4(t.rgb*t.rgb*(1.-chartDeep*(t.a*2.-1.)),1.):vec4(0.);
+  return texelFetch(chart,ivec2(c.x,c.y+l*${across}),0);
 }
-vec4 chartLevel(vec2 p,int l,float texel){
+vec4 chartLevel(vec2 p,int l,float texel,inout float missing){
   vec2 off=abs(p-chartAt.xy)/(texel*${f(across)});
   float inside=1.-smoothstep(.33,.43,max(off.x,off.y));
   if(inside<=0.)return vec4(0.);
   vec2 q=p/texel-.5,i=floor(q);
   q-=i;
   ivec2 c=ivec2(i);
-  return inside*mix(mix(chartTexel(c,l),chartTexel(c+ivec2(1,0),l),q.x),mix(chartTexel(c+ivec2(0,1),l),chartTexel(c+1,l),q.x),q.y);
+  vec4 a=chartTexel(c,l),b=chartTexel(c+ivec2(1,0),l);
+  vec4 d=chartTexel(c+ivec2(0,1),l),e=chartTexel(c+1,l);
+  vec4 w=vec4(1.-q.x,q.x,1.-q.x,q.x)*vec4(1.-q.y,1.-q.y,q.y,q.y)*(inside*missing);
+  // The survey writes 0 while loading, 128 for exposed soil and 255 for
+  // closed turf. A known bare spot must also stop coarser plants filling it.
+  vec4 tags=vec4(a.a,b.a,d.a,e.a);
+  missing-=dot(w,step(vec4(.5),tags));
+  vec4 cover=clamp((tags*255.-128.)/127.,0.,1.);
+  w*=cover;
+  float alpha=dot(w,vec4(1.));
+  w*=1.-chartDeep*cover;
+  return vec4(a.rgb*a.rgb*w.x+b.rgb*b.rgb*w.y+d.rgb*d.rgb*w.z+e.rgb*e.rgb*w.w,alpha);
 }
 // Tufts smaller than a texel, light tips and dark gaps. They come from the
 // place itself, so they never repeat, and end where a pixel holds several.
@@ -414,8 +424,9 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
+  float missing=1.;
   chartDeep=.5*(1.-smoothstep(${f(thinning.reach * 0.08)},${f(thinning.reach * 0.4)},length(vec3(p-chartAt.xy,chartAt.w))));
-${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)});`).join('\n')}
+${texels.map((v, l) => `  if(missing>.001)sum+=chartLevel(p,${l},${f(v)},missing);`).join('\n')}
   return vec4(sum.rgb/max(sum.a,.001),sum.a*chartAt.z);
 }
 `

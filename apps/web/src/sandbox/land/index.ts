@@ -292,6 +292,7 @@ export function createLand(
       ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
+    if (site && data.theme === 'ice') uniforms.push('gradeHeight')
     const slopes = new ShaderMaterial(
       name,
       scene,
@@ -331,6 +332,7 @@ export function createLand(
       slopes
         .setVector4('apronBounds', new Vector4(x, z, width, depth))
         .setFloat('apronCorner', site.corner)
+      if (data.theme === 'ice') slopes.setFloat('gradeHeight', elevation(data, site.center[0], site.center[1]))
     }
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
