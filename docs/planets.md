@@ -14,7 +14,7 @@ Start with [a complete recipe and contact tests](../crates/environment/tests/pla
 
 Set `Definition.weather` to a [`Systems`](../crates/environment/src/planet/storm.rs) table. Without it a planet has only the wind, clouds and showers of its climate, and results stay as they were. `Systems::temperate(spacing_m)` is a table for an Earth-like planet.
 
-- Each biome lists the storms that it can form: `rain`, `thunder`, `snow`, `dust` or `gale`, each with odds and a range of severity from 0 to 1. A biome without an entry forms none.
+- On a planet without a `globe` each biome lists the storms that it can form, each with odds and a range of severity from 0 to 1. A biome without an entry forms none.
 - The biome under the centre when a storm starts decides its kind. The storm then drifts with the prevailing wind, so a dust storm can cross a coast.
 - `placed` adds a storm at a chosen place and time, for a scenario or an event.
 - A planet without air has no weather. Very thin air carries no liquid rain and little dust. The same snowstorm falls as rain in warm air.
@@ -35,7 +35,7 @@ The browser worker returns the last three together from `outlook`. Weather does 
 A definition with a `globe` has a climate for every place, and needs no table. A new kind of land or another planet then brings numbers, not code:
 
 1. `climate_at` gives the usual warmth, moisture and wind of a place.
-2. [`sky.rs`](../crates/environment/src/planet/sky.rs) adds the season and the passing highs and lows, which are 0.17 radii across. That gives the wind, humidity, cloud cover, rain or snow and fog of the day, and the odds of each kind of storm.
+2. [`sky.rs`](../crates/environment/src/planet/sky.rs) adds the season and the passing highs and lows, which are 0.17 radii across. That gives the wind, humidity, cloud cover, rain or snow and fog of the day, and with the table of storms the odds of each kind.
 3. [`dust.rs`](../crates/environment/src/planet/dust.rs) lifts dust where the ground is dry and loose.
 4. [`layers.rs`](../crates/environment/src/planet/layers.rs) says which clouds stand over the place, several at a time.
 
@@ -49,6 +49,16 @@ Everything runs smoothly in place and time, and a drawing reads it only from `We
 | `middle` | Second layer at 3 to 4 km: `convection` 1 is a mackerel sky, 0 a grey sheet ahead of rain |
 | `veil`, `cirrus` | Even sheet of high ice with a halo, and wisps |
 | `fog`, `fog_top_m` | Thickness and depth of fog on low ground |
+
+A new kind of storm is one entry in [`storms.json`](../crates/environment/src/planet/storms.json), or in `Definition.weather.kinds` for one planet only:
+
+```json
+{ "name": "ember", "blows": "along", "wind_m_s": 40, "gusts_m_s": 5,
+  "dust_kg_m3": 1e-3, "cloud": 0.6, "top": 0.4, "odds": 0.2,
+  "needs": [{ "of": "loose", "from": 0.2, "to": 0.6 }], "severity": [0.8, 1] }
+```
+
+`needs` says where and when it forms. Each one rises smoothly from `from` to `to`, and `of` is `warm`, `moist`, `low` (from a high at -1 to a low at 1), `wind` or `loose` ground. The fields are explained in [`kinds.rs`](../crates/environment/src/planet/kinds.rs).
 
 `cargo run --release -p gravity-environment --example weather_map -- OUT.ppm` prints a year's weather for each kind of land.
 
