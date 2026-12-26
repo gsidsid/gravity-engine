@@ -328,7 +328,7 @@ export const leaves = (room: number) =>
         ['void main(){', needles + hands + table + 'flat varying vec4 leafNeedle;void main(){'],
         // Light through the crown, as its own leaves let it.
         before('bulge=normalize(', lighted),
-        ['*trait.y*1.604*(.72+.42*h);', '*trait.y*1.604;'],
+        ['*trait.y*(genes&&habit.w<.5?1.05:1.604)*(.72+.42*h);', '*trait.y*(genes&&habit.w<.5?1.05:1.604);'],
       ]),
       fragmentSource: splice(fragmentSource.slice(0, from) + '\n' + drawn + fragmentSource.slice(to), [
         [skinned, ''],
