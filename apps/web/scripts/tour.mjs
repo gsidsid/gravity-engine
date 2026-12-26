@@ -40,7 +40,7 @@ for (const v of views) {
   const [kind, nth] = v.land.split(' ')
   const at = lands[kind]?.[nth - 1]
   if (!at) throw Error(`${v.name}: the globe has no place ${v.land}`)
-  v.world = `globe=1&at=${at},300`
+  v.world = `at=${at},300`
 }
 const [width, height] = o.size.split('x').map(Number)
 const say = (...words) => {
@@ -122,7 +122,7 @@ function install() {
     const [x, y, z] = [p[0], p[1] + up, p[2]]
     const place = [0, 1, 2].map((i) => x * m[i] + y * m[4 + i] + z * m[8 + i] + m[12 + i])
     // Ground far from the ship is drawn lower, as in land/curve.ts.
-    if (view.above && window.__land) place[1] -= (place[0] ** 2 + place[2] ** 2) / (2 * 6_371_000)
+    if (view.above && window.__land) place[1] -= (place[0] ** 2 + place[2] ** 2) / (2 * (window.__radius ?? 6_371_000))
     return place
   }
   let view
@@ -182,6 +182,7 @@ async function survey() {
   const world = worldFor(launchParameters(location.search).setup)
   if (!world || world.theme === 'ocean') return
   const key = JSON.stringify(world)
+  window.__radius = (await import('/src/sandbox/simulation/body.ts').catch(() => {}))?.bodyOf(world).radius_m
   window.__land = (x, z) => {
     const [tx, tz] = [Math.floor(x / 512), Math.floor(z / 512)]
     const bytes = engine.ground_tile(key, 0, tx, tz)

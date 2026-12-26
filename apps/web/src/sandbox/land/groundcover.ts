@@ -18,6 +18,7 @@ import {
 import { locate } from './detail.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
+import type { Slices } from '../view/slices.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
@@ -98,8 +99,8 @@ export function nursery(data: LandData, company?: Company) {
           if (company) {
             const east = a + (rand() - 0.5) * 2.26,
               south = b + (rand() - 0.5) * 1.79
-            const { moist, marsh } = company.read(east, south)
-            const flooded = shore > 0.1 || rand() < soaked(moist, marsh)
+            const { moist, marsh: share } = company.read(east, south)
+            const flooded = shore > 0.1 || rand() < soaked(moist, share)
             // Few low bushes, and reeds only where the ground is soaked.
             if (!flooded && (marsh || rand() > 0.12)) continue
             const kind = company.kind(flooded ? 'wet' : 'low', east, south)
@@ -186,7 +187,7 @@ export function nursery(data: LandData, company?: Company) {
   // Cache small world-anchored blocks. A flight updates only the entering
   // strip, never reseeding the entire disk as it crosses a cell boundary.
   let cache = new Map<string, ReturnType<typeof sow>>()
-  return (x: number, z: number, east = 0, south = 0) => {
+  return function* (x: number, z: number, east = 0, south = 0): Slices<Groundcover> {
     const grasses: Float32Array[] = [],
       flowers: Float32Array[] = [],
       reeds: Float32Array[] = []
@@ -209,6 +210,7 @@ export function nursery(data: LandData, company?: Company) {
         }
         const plants = seen ?? sow(col, row)
         next.set(key, plants)
+        if (!seen) yield
         reeds.push(plants.reeds)
         if (d < 51) {
           grasses.push(plants.grasses)
@@ -219,25 +221,26 @@ export function nursery(data: LandData, company?: Company) {
     return { grasses, flowers, reeds }
   }
 }
-export type Groundcover = ReturnType<ReturnType<typeof nursery>>
+export type Groundcover = { grasses: Float32Array[]; flowers: Float32Array[]; reeds: Float32Array[] }
 export const maskSize = 768,
   maskExtent = 130
 
 // Receiver mask in world metres for nearby pebbles, seed heads and roots.
 // The two channels preserve direct extinction and contact shade separately.
-export function contacts(
+export function* contacts(
   field: Uint8Array,
   plants: Groundcover,
   cx: number,
   cz: number,
   sun: { x: number; y: number; z: number },
-) {
+): Slices<void> {
   field.fill(0)
   const scale = maskSize / maskExtent
   const east = -sun.x / Math.max(0.163, sun.y),
     south = -sun.z / Math.max(0.163, sun.y)
-  function stamp(groups: Float32Array[], spread: number, strength: number) {
-    for (const group of groups)
+  function* stamp(groups: Float32Array[], spread: number, strength: number) {
+    for (const group of groups) {
+      yield
       for (let i = 0; i < group.length; i += 8) {
         const x = (group[i] - cx) * scale + maskSize * 0.5 - 0.5,
           z = (group[i + 2] - cz) * scale + maskSize * 0.5 - 0.5
@@ -266,8 +269,9 @@ export function contacts(
             field[k + 1] = Math.max(field[k + 1], amount * contact)
           }
       }
+    }
   }
-  stamp(plants.grasses, 0.48, 0.61)
-  stamp(plants.flowers, 0.15, 0.42)
-  stamp(plants.reeds, 0.32, 0.86)
+  yield* stamp(plants.grasses, 0.48, 0.61)
+  yield* stamp(plants.flowers, 0.15, 0.42)
+  yield* stamp(plants.reeds, 0.32, 0.86)
 }

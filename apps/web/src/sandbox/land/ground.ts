@@ -5,6 +5,7 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { morphGLSL } from './tile'
 import { crag } from './crag'
 import { desertGLSL } from './desert'
 import { heathGLSL } from './heath'
@@ -20,11 +21,15 @@ import { siteNoise, yardOutline } from '../port/weathering'
 export const vertexSource =
   lighting +
   curve +
+  morphGLSL +
   `
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state;
+#ifdef TILED
+attribute vec4 farNormal,farPasture,farArid,farState;
+#endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
@@ -45,6 +50,13 @@ void main(){
 #endif
   green=pasture;dry=arid;soil=earth;lasting=state;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
+#ifdef TILED
+  // Coarse ground knows no small hollows, so it is drier and holds less snow.
+  // A tile takes on the covers and slopes of the coarser one before they meet.
+  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
+  biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
+#endif
 }
 `
 
@@ -123,11 +135,17 @@ vec2 lots(ivec2 c){
 }
 // Two fields at once, and the slope of the first.
 vec4 swell(vec2 q){
+  // Every corner tilts its surroundings one way. Corners that lift them instead
+  // leave flat squares, which show wherever a patch ends at a sharp edge.
+  q*=.663;
   vec2 i=floor(q),f=q-i,u=f*f*f*(f*(f*6.-15.)+10.),d=30.*f*f*(f*(f-2.)+1.);
   ivec2 c=ivec2(i);
   vec2 a=lots(c),b=lots(c+ivec2(1,0)),g=lots(c+ivec2(0,1)),h=lots(c+1);
-  vec2 v=mix(mix(a,b,u.x),mix(g,h,u.x),u.y);
-  return vec4(v,d.x*mix(b.x-a.x,h.x-g.x,u.y),d.y*mix(g.x-a.x,h.x-b.x,u.x));
+  vec4 x=vec4(f.x,f.x-1.,f.x,f.x-1.),y=vec4(f.y,f.y,f.y-1.,f.y-1.),gx=vec4(a.x,b.x,g.x,h.x),gy=vec4(a.y,b.y,g.y,h.y);
+  vec4 w=vec4((1.-u.x)*(1.-u.y),u.x*(1.-u.y),(1.-u.x)*u.y,u.x*u.y),t=gx*x+gy*y;
+  vec2 lean=vec2(dot(w,gx)+d.x*mix(t.y-t.x,t.w-t.z,u.y),dot(w,gy)+d.y*mix(t.z-t.x,t.w-t.y,u.x));
+  // As high and as steep as it is wide: about .23 up and down.
+  return vec4(2.56*dot(w,t),2.56*dot(w,gx*y-gy*x),1.697*lean);
 }
 ` +
   desertGLSL +
@@ -324,7 +342,7 @@ void main(){
 #endif
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
-    face=rockAt(p,n,ddx,ddy,range,broad,mid);
+    face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
@@ -342,7 +360,8 @@ void main(){
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
-  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y);
+  // A real cliff stays bare.
+  float loosened=1.-.55*sat(1.4*biome.w)*smoothstep(.5,.85,climateAir.y)*(1.-smoothstep(.3,.42,grade));
   float rock=smoothstep(.17,.27,mix(ledge,grade,.35)*loosened+.06*jitter+.16*crest+.1*face.high+.09*(dry.w-.45));
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade*loosened));
   float scree=smoothstep(.075,.16,grade*loosened+.07*jitter*loosened)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
