@@ -12,6 +12,8 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
+#[cfg_attr(not(test), expect(dead_code, reason = "no world has dunes yet"))]
+mod dunes;
 mod impact;
 mod nature;
 mod scarp;
