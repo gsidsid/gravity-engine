@@ -9,6 +9,7 @@ import {
   cross,
   dot,
   draw,
+  exp,
   fractal,
   mix,
   noise,
@@ -794,6 +795,8 @@ export function clods(
   j1: number,
   fine: (x: number, z: number) => number,
   humus = 0,
+  /** How much of the soil a living carpet hides at a place, 0 to 1. */
+  hidden: (s: Spot, x: number, z: number) => number = () => 0,
 ): Piece {
   const out = piece()
   const k0 = child(key, 46)
@@ -805,15 +808,28 @@ export function clods(
       const k = at(k0, i, j)
       const f = fine(cx, cz)
       const broken = loose(key, s, cx, cz, humus)
-      const lumps = 170 * broken * broken * (1 - 0.97 * s.sand) * (1 - 0.6 * rise(s.shed, 0.2, 0.8)),
-        stones = 30 * s.stone
+      // Lumps are soil, so bare rock has none, and roots and moss hold them fast.
+      const earthy = rise(s.soil, 0.02, 0.25) * (1 - rise(s.stone, 0.35, 0.8)),
+        open = 1 - 0.95 * hidden(s, cx, cz)
+      const lumps =
+          170 *
+          broken *
+          broken *
+          (1 - 0.97 * s.sand) *
+          (1 - 0.6 * rise(s.shed, 0.2, 0.8)) *
+          earthy *
+          open,
+        stones = 30 * s.stone * open * (0.1 + 0.9 * earthy)
+      // Rain and frost take large lumps apart, unless feet and wheels make new ones.
+      const holds = mix(0.006, 0.03, Math.max(s.worn, s.fresh))
       const n = Math.floor(lumps + stones + draw(k, 0))
       for (let m = 0; m < n; m++) {
         const q = child(k, 1 + m)
         const isStone = draw(q, 0) * (lumps + stones) < stones
         // Numbers fall with the 2.4th power of size, as broken things do.
-        const r = Math.min(isStone ? 0.035 : 0.028, 0.002 * pow(1 - 0.9995 * draw(q, 1), -1 / 2.4))
-        if (r < f * 0.8) continue
+        const r = 0.002 * pow(1 - 0.9995 * draw(q, 1), -1 / 2.4)
+        if (r < f * 0.8 || r > 0.045) continue
+        if (!isStone && draw(q, 60) > exp(-r / holds)) continue
         const x = (i + draw(q, 2)) * clump,
           z = (j + draw(q, 3)) * clump
         const { at: points, faces } = ball(r > f * 16 ? 4 : r > f * 8 ? 3 : r > f * 3 ? 2 : 1)
@@ -863,10 +879,37 @@ export function clods(
         }
         const from = out.indices.length
         for (const v of faces) out.indices.push(first + v)
-        smoothNormals(out, first, from)
+        // Few triangles are the broken faces themselves, many are a worn surface.
+        if (r > f * 8) smoothNormals(out, first, from)
+        else facets(out, from)
       }
     }
   return out
+}
+/** Gives every triangle from index `from` on corners of its own, so that it is flat. */
+function facets(out: Piece, from: number) {
+  const first = Math.min(...out.indices.slice(from)),
+    corners = out.indices.splice(from)
+  const take = (list: number[], wide: number) => {
+    const had = list.splice(first * wide)
+    for (const v of corners) for (let e = 0; e < wide; e++) list.push(had[(v - first) * wide + e])
+  }
+  take(out.positions, 3)
+  take(out.tones, 3)
+  take(out.kinds, 1)
+  take(out.part, 4)
+  corners.forEach((_, i) => out.indices.push(first + i))
+  const p = out.positions
+  for (let v = first; v < first + corners.length; v += 3) {
+    const [a, b, c] = [v * 3, v * 3 + 3, v * 3 + 6]
+    const n = unit(
+      cross(
+        [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+        [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]],
+      ),
+    )
+    out.normals.push(...n, ...n, ...n)
+  }
 }
 function smoothNormals(out: Piece, first: number, from: number) {
   const p = out.positions,

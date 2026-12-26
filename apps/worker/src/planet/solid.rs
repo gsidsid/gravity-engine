@@ -421,6 +421,7 @@ mod tests {
         theme: Theme::Alpine,
         seed: 7,
         port: false,
+        town: false,
         place: None,
     };
     /// A place of the chart in flight axes at time zero.

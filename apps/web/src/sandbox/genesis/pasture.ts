@@ -33,7 +33,7 @@ export const levels = [
 /** What lies on the ground is built once for a plot and drawn this near. Then
  * the smallest length that its leaves, wood, clods and herbs show. */
 export const litterReach = 7
-const smallest = { leaves: 0.018, wood: 0.03, clods: 0.03, herbs: 0.045 }
+const smallest = { leaves: 0.018, wood: 0.03, clods: 0.022, herbs: 0.045 }
 
 export type Order = {
   id: number
@@ -115,8 +115,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
     const slope = Math.sqrt(sx * sx + sz * sz)
     // The ground turns to rock and scree where `land/ground.ts` draws them.
     const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
-    const held =
-      (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
+    const held = (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
     return {
       height: v[0],
       slope,
@@ -221,7 +220,15 @@ export function strew(o: Omit<Order, 'level'>): Strewn {
     kinds: number[]
     cuts?: number[]
   }[] = [
-    litter.clods(key, land, flat, ...grid(litter.clump), () => smallest.clods),
+    litter.clods(
+      key,
+      land,
+      flat,
+      ...grid(litter.clump),
+      () => smallest.clods,
+      0,
+      (s, x, z) => sward.hides(turf, s, x, z),
+    ),
     sward.herbs(turf, land, flat, ...grid(sward.plot), () => smallest.herbs),
   ]
   if (o.ground.some((v, k) => k % channels === 5 && v > 0.02)) {
