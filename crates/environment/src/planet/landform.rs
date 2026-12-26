@@ -482,6 +482,8 @@ const KEEN: f64 = 0.235;
 const BLADE: f64 = 0.15;
 /// How far the land falls from the crest of a low hill to its hollows.
 const RIBBED: f64 = 0.22;
+/// Height of a ledge on broken rock, as a share of its width.
+const LEDGE: f64 = 0.17;
 /// How large the same crests are on the highest ground, against low hills.
 const HORNS: f64 = 1.2;
 
@@ -1082,6 +1084,14 @@ impl Land<'_> {
         let bare = bare * (1. - ramp(lava, 0., 0.05 * self.relief_m));
         if bare > 0. {
             let mut size = if s.ridged { 260. } else { 210. };
+            // Some faces are smooth slabs and others are broken into ledges. On
+            // the walls of a thin tower they would be needles.
+            let broken = if s.ridged {
+                let q = noise(self.seed ^ 0x3c6e_f372, mul(field, 1. / 420.)).v;
+                ramp(q, -0.45, 0.15) * (1. - ramp(slope, 1.6, 3.6))
+            } else {
+                0.
+            };
             for octave in 0..5_u32 {
                 let shown = shown(size, spacing);
                 if shown == 0. {
@@ -1093,7 +1103,9 @@ impl Land<'_> {
                 if s.ridged {
                     let q = facets(seed, at, (28. / size).clamp(0.3, 0.8));
                     let out = (1. + slope * slope).sqrt().min(1.4);
-                    let deep = 0.1 * out * ramp(size, 30., 200.) * size * bare * shown;
+                    let ledge = broken * ramp(size, 4., 40.) * (1. - ramp(size, 60., 250.));
+                    let part = 0.1 * ramp(size, 30., 200.) + LEDGE * ledge;
+                    let deep = part * out * size * bare * shown;
                     height.v += q.v * deep;
                     height.g = add(height.g, tangent(base.n, mul(q.g, deep / size)));
                 } else {

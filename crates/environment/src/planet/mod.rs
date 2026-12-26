@@ -224,6 +224,7 @@ pub struct Planet {
     kept: Kept,
     /// Dusty ground by region, for the weather.
     loose: dust::Loose,
+    births: storm::Births,
     roads: Option<Roadway>,
 }
 
@@ -340,6 +341,7 @@ impl Definition {
             charts,
             kept: Kept::default(),
             loose: dust::Loose::default(),
+            births: storm::Births::default(),
             roads,
         })
     }
