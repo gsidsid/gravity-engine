@@ -328,8 +328,7 @@ impl Planet {
     fn eroded(
         &self,
         n: Vec3,
-        base: f64,
-        shelf: f64,
+        [base, shelf]: [f64; 2],
         shape: Shape,
         open: f64,
         spacing: f64,
@@ -449,7 +448,7 @@ impl Planet {
             } else {
                 1. - Cover::held(plain_k, rain)
             };
-            self.eroded(n, base, shelf, shape, open, spacing, memo)
+            self.eroded(n, [base, shelf], shape, open, spacing, memo)
         } else {
             self.ridged(w, base, shelf_gain, field, broken)
         };
