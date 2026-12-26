@@ -2,7 +2,7 @@ import { type Shell, type V, type Axes, X, Y, Z, add, mul } from '../vessel/geom
 import { flightPaint as p } from '../vessel/finish'
 import { trace } from '../vessel/skin'
 import type { Joint } from './articulation'
-import { armLength, pin, shutter, wheels } from './layout'
+import { armLength, pin, shutter, wheels, wheelLayout, type WheelProfile } from './layout'
 
 const axle: Axes = [Z, X, Y]
 const lug = armLength * pin.lug
@@ -217,12 +217,9 @@ function tie(g: Shell, trim: boolean) {
   }
 }
 
-const axleHeight = wheels.radius - pin.toe
-const axles = [-wheels.pitch, 0, wheels.pitch]
-
-function wheel(g: Shell, x: number, side: number, trim: boolean) {
-  const hub: V = [x, axleHeight, side * wheels.track]
-  const out: Axes = [mul(Z, side), mul(X, side), Y]
+function wheel(g: Shell, hub: V, side: number, size: number, trim: boolean) {
+  // Turn a reference tire and its hardware at one uniform size.
+  const out: Axes = [mul(Z, side * size), mul(X, side * size), mul(Y, size)]
   if (!trim) {
     // Two broad tread ribs and a recessed drain. Cardinal samples on
     // both shoulders keep the rolling radius exact at the contact plane.
@@ -267,16 +264,19 @@ function wheel(g: Shell, x: number, side: number, trim: boolean) {
   g.band(p.bronze, hub, 0.089, 0.099, 0.026, 0, 0, 6, out)
   for (let i = 0; i < 6; i++) {
     const angle = i * Math.PI / 3
-    const bolt = add(hub, [0.053 * Math.cos(angle), 0.053 * Math.sin(angle), side * 0.072])
+    const bolt = add(hub, mul([0.053 * Math.cos(angle), 0.053 * Math.sin(angle), side * 0.072], size))
     g.turn(p.steel, bolt, [[0, 0.008], [0.01, 0.008], [0.01, 0]], 6, out)
   }
 }
 
-function bogie(g: Shell, trim: boolean) {
+function bogie(g: Shell, trim: boolean, profile: WheelProfile) {
+  const { axleHeight, size, centers } = wheelLayout(profile)
+  const { pitch, track } = profile
   journal(g, 0, 0.1, 0.145, trim)
-  for (const x of axles) {
-    if (!trim) g.band(p.steel, [x, axleHeight, 0], -0.193, 0.193, 0.046, 0, 0, 10, axle)
-    for (const s of sides) wheel(g, x, s, trim)
+  const stub = track - 0.054 * size
+  for (const x of centers) {
+    if (!trim) g.band(p.steel, [x, axleHeight, 0], -stub, stub, 0.046, 0, 0, 10, axle)
+    for (const s of sides) wheel(g, [x, axleHeight, s * track], s, size, trim)
   }
   for (const s of sides) {
     const z = s * 0.102
@@ -286,15 +286,15 @@ function bogie(g: Shell, trim: boolean) {
       g.loft(
         p.zinc,
         [
-          [-0.562, 0.045, 0.035, 0.013],
-          [-0.49, 0.079, 0.044, 0.018],
-          [-0.326, 0.088, 0.041, 0.02, 0.047],
+          [-pitch - 0.07, 0.045, 0.035, 0.013],
+          [-pitch, 0.079, 0.044, 0.018],
+          [-pin.tie, 0.088, 0.041, 0.02, 0.047],
           [-0.115, 0.124, 0.038, 0.02, 0.108],
           [0, 0.179, 0.035, 0.021, 0.117],
           [0.107, 0.12, 0.04, 0.017, 0.104],
-          [0.373, 0.068, 0.04, 0.017, 0.013],
-          [0.49, 0.079, 0.044, 0.018],
-          [0.562, 0.045, 0.035, 0.013],
+          [pitch * 0.758, 0.068, 0.04, 0.017, 0.013],
+          [pitch, 0.079, 0.044, 0.018],
+          [pitch + 0.07, 0.045, 0.035, 0.013],
         ],
         [0, axleHeight, z],
       )
@@ -339,10 +339,10 @@ function leaf(g: Shell, s: number, trim: boolean) {
   g.box(p.vermilion, [-0.684, -0.032, -s * 0.223], [0.127, 0.009, 0.366])
 }
 
-export function truck(g: Shell, joint: Joint, trim: boolean) {
+export function truck(g: Shell, joint: Joint, trim: boolean, profile = wheels) {
   switch (joint) {
     case 'pad':
-      return bogie(g, trim)
+      return bogie(g, trim, profile)
     case 'tie':
       return tie(g, trim)
     case 'arm':

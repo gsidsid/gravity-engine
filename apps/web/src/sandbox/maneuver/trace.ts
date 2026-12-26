@@ -1,3 +1,5 @@
+import { depthScale } from './lens.ts'
+import type { Relief } from '../view/contours.ts'
 import type { Knot, Triple, Maneuver, Track } from '../simulation/schema.ts'
 import { add, clamp, dot, mag, scale, sub } from '../simulation/frames.ts'
 import type { Point } from '../view/gizmo.ts'
@@ -115,4 +117,66 @@ export function trace(
     }
   }
   return result
+}
+
+// Depth-test the *strokes*, not just their endpoints. A long, perfectly
+// straight burn often has only two knots and can cross several ridgelines.
+// Group like segments to preserve joins and phase across dashed courses.
+export function strokeRoute(
+  c: CanvasRenderingContext2D,
+  path: (Point & { drive?: number })[],
+  span: number,
+  ground: Relief | undefined,
+  ink: string, width: number, dash: number[] = [], phase = 0,
+) {
+  if (path.length < 2) return
+  const transform = c.getTransform()
+  const w = c.canvas.width / transform.a, h = c.canvas.height / transform.d
+  c.save()
+  c.lineJoin = c.lineCap = 'round'
+  c.strokeStyle = ink
+  const alpha = c.globalAlpha
+  let prior = -1, distance = 0
+  function flush() {
+    if (prior >= 0) c.stroke()
+    prior = -1
+  }
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i-1], b = path[i]
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z
+    const length = Math.hypot(dx, dy)
+    if (!Number.isFinite(length) || !length) continue
+    if (phase && (b.drive ?? 0) * phase <= 0 ||
+        a.x < -6 && b.x < -6 || a.x > w+6 && b.x > w+6 ||
+        a.y < -6 && b.y < -6 || a.y > h+6 && b.y > h+6) {
+      flush()
+      distance += length
+      continue
+    }
+    const steps = clamp(Math.ceil(length / (ground ? 3.5 : 20)), 1, 768)
+    for (let j = 0; j < steps; j++) {
+      const t = (j + .5) / steps
+      const p = { x: a.x + t*dx, y: a.y + t*dy, z: a.z + t*dz }
+      const far = (p.z - .5) * depthScale / span
+      const shade = ground?.hidden(p) ? 0 : Math.round(12 * clamp(1 - .4 * far, .47, 1))
+      if (shade !== prior) {
+        flush()
+        if (!shade && (phase || width >= 3)) {
+          distance += length / steps
+          continue
+        }
+        c.globalAlpha = alpha * (shade ? shade / 12 : .24)
+        c.setLineDash(shade ? dash : [2.5, 5])
+        c.lineDashOffset = -distance
+        c.lineWidth = shade ? width : Math.min(1.3, width)
+        c.beginPath()
+        c.moveTo(a.x + dx*j/steps, a.y + dy*j/steps)
+        prior = shade
+      }
+      c.lineTo(a.x + dx*(j+1)/steps, a.y + dy*(j+1)/steps)
+      distance += length / steps
+    }
+  }
+  flush()
+  c.restore()
 }
