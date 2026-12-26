@@ -1107,8 +1107,9 @@ impl Planet {
                     moisture,
                 );
                 match tint {
+                    // Dust settles on old flows, and the young ones are dark.
                     Some([pale, iron, sulfur]) => Soil {
-                        pale,
+                        pale: pale * (1. - 0.45 * crust.lava * (0.75 - crust.age).max(0.)),
                         iron,
                         sulfur,
                         ..soil
