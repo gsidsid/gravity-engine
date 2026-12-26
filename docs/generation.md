@@ -12,7 +12,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Bark and dead wood | `bark.ts`, `decay.ts` | skin that cracks as the stem outgrows it, and rot by years, warmth and wet |
 | Quick draws | `swift.ts` | the draws of `exact.ts` without arrays, equal to the last bit |
 | Plants in the engine | `pack.ts`, `gardener.worker.ts`, `grove.ts` | each near tree grown in a worker into a slot of one buffer |
-| Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
+| Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `order.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris. Not yet compiled into the crate |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
@@ -27,9 +27,9 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | Distance | Form | Cost of a tree |
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
-| 38 to 164 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
+| 38 to 118 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
 | 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
-| from 128 m | one quad. The shader looks for the crown along the line of sight in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
+| from 92 m | one quad. The shader looks up the crown where the line of sight lies deepest in it, in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
 
 The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `natives.ts` picks the way it is measured, so a new kind of tree needs no code here.
