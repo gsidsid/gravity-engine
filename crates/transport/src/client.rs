@@ -2,6 +2,7 @@
 //! the embedding application. No privileged simulation data is required.
 use super::{wire::packet::Body, *};
 use anyhow::{Context, bail};
+use foresight::Foresight;
 use futures_util::{SinkExt, StreamExt};
 use replication::Replica;
 use tokio::{
@@ -35,6 +36,27 @@ impl Client {
         domain: &str,
         join: wire::Join,
     ) -> Result<Self> {
+        Self::open(port, universe, domain, join, None).await
+    }
+    /// Predict with `rules` if the server knows them, and else take its older updates.
+    pub async fn connect_foreseeing(
+        port: u16,
+        universe: &str,
+        domain: &str,
+        mut join: wire::Join,
+        rules: &'static dyn Foresight,
+    ) -> Result<Self> {
+        join.features.push(rules.name().into());
+        Self::open(port, universe, domain, join, Some(rules)).await
+    }
+    async fn open(
+        port: u16,
+        universe: &str,
+        domain: &str,
+        join: wire::Join,
+        rules: Option<&'static dyn Foresight>,
+    ) -> Result<Self> {
+        let resumed = join.last_event;
         let mut req = format!("ws://127.0.0.1:{port}/ws").into_client_request()?;
         req.headers_mut().insert("Origin", ORIGIN.parse()?);
         let (socket, _) = connect_async(req).await?;
@@ -58,6 +80,9 @@ impl Client {
         let Body::Welcome(hello) = c.read().await? else {
             bail!("welcome expected")
         };
+        if let Some(rules) = rules.filter(|r| hello.features.iter().any(|f| f == r.name())) {
+            c.replica = Replica::foreseeing(resumed, rules);
+        }
         c.welcome = hello;
         c.update().await?;
         Ok(c)

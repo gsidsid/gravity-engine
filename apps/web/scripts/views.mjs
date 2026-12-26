@@ -2,7 +2,10 @@
 //   node scripts/views.mjs scripts/views/weather.json [group]
 // A file holds groups. Each opens the sandbox once: its page query, then its
 // views. `eye` and `at` are metres in the axes of the site, or of the parked
-// shuttle with `on: "shuttle"`. Pictures land in artifacts/views.
+// shuttle with `on: "shuttle"`. `jet` fires an engine straight down: where it
+// is, its thrust in newtons, and the height of the ground. `sun` points at the
+// sun, east, up and south. With `pair` a view is taken twice, first without the
+// light of lamps in the air. Pictures land in artifacts/views.
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -42,8 +45,9 @@ try {
     )
     await page.keyboard.press('h')
     await page.waitForFunction(() => __light.mapped)
-    for (const view of group.views) {
-      await page.evaluate((view) => {
+    const takes = group.views.flatMap((v) => (v.pair ? [{ ...v, name: v.name + '-0', lamps: false }, { ...v, name: v.name + '-1' }] : [v]))
+    for (const view of takes) {
+      await page.evaluate(async (view) => {
         const { frame } = __light
         const Vector = frame.sunward.constructor
         const parked = () => {
@@ -57,8 +61,43 @@ try {
         window.__lens = { ...view, eye: place(view.eye), at: place(view.at) }
         window.__weather = view.weather
         window.__air = view.air
+        if (view.sun) {
+          const { morning } = await import('/src/sandbox/view/surface.ts')
+          for (const theme in morning) morning[theme] = view.sun
+        }
+        if (__light.haze) __light.haze.on = view.lamps !== false
         __light.cut()
       }, view)
+      await page.evaluate(async (jet) => {
+        window.__jet?.remove()
+        if (!jet) return
+        const { airflowOf } = await import('/src/sandbox/particles/airflow.ts')
+        const air = airflowOf(__scene)
+        const { frame } = __light
+        const Vector = frame.sunward.constructor
+        window.__jet = __scene.onBeforeRenderObservable.add(() => {
+          const site = frame.site.getWorldMatrix()
+          const place = (y) => Vector.TransformCoordinates(new Vector(jet.at[0], y, jet.at[2]), site)
+          air.update({
+            time_s: frame.weather.time,
+            origin_m: [0, 0, 0],
+            wind_m_s: frame.weather.wind,
+            gust_m_s: 0.5,
+            density_kg_m3: 1.2,
+            movers: [],
+            jets: [
+              {
+                at: place(jet.at[1]).asArray(),
+                along: [0, -1, 0],
+                thrust_n: jet.thrust_n,
+                speed_m_s: 2500,
+                radius_m: 0.8,
+                ground_m: place(jet.ground).y,
+              },
+            ],
+          })
+        })
+      }, view.jet)
       // Light gathers over frames, and a hosted machine draws few per second.
       await page.waitForTimeout((view.wait ?? 1.5) * 1000)
       await page.evaluate(
