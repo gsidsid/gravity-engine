@@ -18,7 +18,7 @@ The first prints our solar system as a table. The second makes a system with a p
 | Place | Star, distance | Light, temperature of a bare ball, the light that strips air, zone | `Place` in `factory/planet.rs` |
 | Limits | Place, mass | Kinds that can exist here, the most air that stays, whether water and life can | `Limits` |
 | Planet | Settings within the limits | Everything the ground step needs: radius, gravity, day, tilt, air by gas, temperatures, liquid, ice, craters, activity | `Body` |
-| World | One `Body` | Ground, rocks, biomes, plants, weather, places worth building on | Next. The home planet has its own, see [one planet with every climate](design/biomes.md) |
+| World | One `Body` | Ground, air, dust and storms for airless and thin-aired bodies. Other climates, colours, minerals and places worth building on come next. The home planet has its own, see [one planet with every climate](design/biomes.md) | `factory/ground.rs` |
 | Field | Belts and rings | Extent, ice and temperature | `Made::fields` |
 
 A moon goes through the same steps as a planet, with its planet as host for its tides.
@@ -76,10 +76,36 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 - A year shrinks by `orbits^1.5 / stars`, so an Earth year is 52 days.
 - The generator raises `orbits` for small stars, whose planets lie close, until each body has room.
 
+## Ground
+
+`Made::ground` turns an airless or thin-aired body into a planet `Definition`, the same type that the home planet uses. So flight, contact and weather need nothing new. Each process is on only where the body allows it:
+
+| Process | Follows from |
+| --- | --- |
+| Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones |
+| Volcanoes | `activity` over 0.2. Io has them and no craters, the Moon the other way round |
+| Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
+| Old gullies | Thin air on a rocky body that could keep water |
+| Mountain chains | None. The land swells and sinks over a third of the radius |
+
+- Heights shrink by the square root of `bodies` and craters by `bodies`. They keep the shapes that they have at true size.
+- Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
+- A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
+- Air under 1 Pa counts as none.
+- Heights count from `radius_m` up. On the smallest moons the mean ground lies up to 7% of the radius above it, and the pull there is that much weaker.
+- Tides can make a small cold moon too active, since the rule takes every body to be soft inside. `sol.json` sets Mimas by hand.
+- Not there yet: dark plains and bright rays, terraces and peaks in the largest craters, beds of rock, polar caps, colours, canyons, thick air and seas.
+
+```sh
+cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm
+```
+
+draws the body and windows of 150, 20 and 3 km, and prints the definition.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
 - One star. No pairs of stars, no moons of moons, no drawing yet.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
-- Tests: `cargo test --release -p gravity-cosmos --test factory`.
+- Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.

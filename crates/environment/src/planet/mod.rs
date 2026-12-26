@@ -8,7 +8,7 @@
 pub mod bedrock;
 pub mod dust;
 mod ecology;
-mod globe;
+pub mod globe;
 mod kinds;
 mod known;
 mod landform;
@@ -449,6 +449,13 @@ impl Planet {
         self.dry() || self.spec.landform.is_some_and(|s| s.drained)
     }
 
+    /// Air that never carries any water, over eroded land. Nothing is wet,
+    /// white or green there: bare rock, and dust between it.
+    fn barren(&self) -> bool {
+        let d = &self.spec;
+        d.climate.humidity == 0. && d.landform.is_some() && d.globe.is_none()
+    }
+
     /// Height of the plains, as a share of the relief, and how far inland a
     /// place lies.
     fn level(&self, n: Vec3) -> (f64, f64) {
@@ -811,6 +818,7 @@ impl Planet {
         }
         // Roots reach the water under a valley floor.
         let seep = 0.12 * (1. - fade(above / 35.));
+        let rain = if self.barren() { -1. } else { rain };
         let moisture =
             (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
         let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
@@ -827,8 +835,10 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
-        } else if sand > 0.5 {
+        } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
             Biome::Dune
+        } else if self.barren() {
+            Biome::Basalt
         } else if temperature <= 265. {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
@@ -848,6 +858,8 @@ impl Planet {
         };
         let cover = if d.globe.is_some() {
             Globe::cover(temperature, moisture, outcrop, bank, stand)
+        } else if self.barren() && !d.air.layers.is_empty() {
+            Cover::bare(outcrop)
         } else {
             Cover::resolve(
                 temperature,

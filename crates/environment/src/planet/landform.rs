@@ -145,32 +145,50 @@ fn spread(h: u32) -> V {
 }
 
 /// Gradient noise with its exact derivative, about -1..1.
+///
+/// Ground spends most of its time here. Value and derivative are worked out as
+/// rows of four, which a compiler can do at once, and added corner by corner,
+/// so that the bits do not depend on whether it does.
 pub fn noise(seed: u32, p: V) -> Grad {
     let f = p.map(f64::floor);
-    let c = f.map(|x| x as i64);
     let r = [p[0] - f[0], p[1] - f[1], p[2] - f[2]];
     let u = r.map(|t| t * t * t * (t * (t * 6. - 15.) + 10.));
     let d = r.map(|t| 30. * t * t * (t * (t - 2.) + 1.));
-    let mut out = Grad::default();
-    for corner in 0..8 {
-        let o = [corner & 1, (corner >> 1) & 1, corner >> 2];
-        let g = spread(hash(
-            seed,
-            c[0] + o[0] as i64,
-            c[1] + o[1] as i64,
-            c[2] + o[2] as i64,
-        ));
-        let at = [r[0] - o[0] as f64, r[1] - o[1] as f64, r[2] - o[2] as f64];
-        let w: V = std::array::from_fn(|a| if o[a] == 1 { u[a] } else { 1. - u[a] });
-        let e: V = std::array::from_fn(|a| if o[a] == 1 { d[a] } else { -d[a] });
-        let value = dot(g, at);
-        let all = w[0] * w[1] * w[2];
-        out.v += value * all;
-        out.g[0] += g[0] * all + value * e[0] * w[1] * w[2];
-        out.g[1] += g[1] * all + value * w[0] * e[1] * w[2];
-        out.g[2] += g[2] * all + value * w[0] * w[1] * e[2];
+    // Place, weight and its derivative on both sides of the cell.
+    let side = |a: usize| [(r[a], 1. - u[a], -d[a]), (r[a] - 1., u[a], d[a])];
+    let (wide, high, deep) = (side(0), side(1), side(2));
+    // The numbers of `hash`, with the steps that corners share done once.
+    let part = |a: usize, by: u32| {
+        let c = f[a] as i64 as u32;
+        [c.wrapping_mul(by), c.wrapping_add(1).wrapping_mul(by)]
+    };
+    let (i, j, k) = (
+        part(0, 0x9e37_79b1),
+        part(1, 0x85eb_ca6b),
+        part(2, 0xc2b2_ae35),
+    );
+    let row = |a: [f64; 4], b: [f64; 4]| [a[0] * b[0], a[1] * b[1], a[2] * b[2], a[3] * b[3]];
+    let sum = |a: [f64; 4], b: [f64; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let mut out = [0.; 4];
+    for z in 0..2 {
+        let (at_z, w_z, e_z) = deep[z];
+        for y in 0..2 {
+            let (at_y, w_y, e_y) = high[y];
+            let edge = mix(j[y] ^ k[z]);
+            for x in 0..2 {
+                let (at_x, w_x, e_x) = wide[x];
+                let g = spread(mix(seed ^ mix(i[x] ^ edge)));
+                let value = dot(g, [at_x, at_y, at_z]);
+                let all = w_x * w_y * w_z;
+                let own = row([value, g[0], g[1], g[2]], [all; 4]);
+                let turn = row([value; 4], [0., e_x, w_x, w_x]);
+                let turn = row(row(turn, [0., w_y, e_y, w_y]), [0., w_z, w_z, e_z]);
+                out = sum(out, sum(own, turn));
+            }
+        }
     }
-    out.scale(1.35)
+    let [v, x, y, z] = out;
+    Grad { v, g: [x, y, z] }.scale(1.35)
 }
 
 /// Rock parted along its joints: flat facets that lean each its own way and
@@ -1134,7 +1152,14 @@ impl Land<'_> {
             height = height.plus(ice.by);
         }
         let mut sand = 0.;
-        if let Some(dunes) = &s.dunes {
+        // Where a globe has no sand to spare, not one dune is worked out. They
+        // sink into the ground towards the edge of such land.
+        let sanded = if self.globe.is_some() {
+            ramp(open, 0., 0.15)
+        } else {
+            1.
+        };
+        if let Some(dunes) = s.dunes.as_ref().filter(|_| sanded > 0.) {
             // Large dunes lie on the land as it is without anything smaller
             // than themselves, and fill that up. The bed of a glacier, the
             // flank of a volcano and ground under plants hold none.
@@ -1159,7 +1184,11 @@ impl Land<'_> {
                 supply,
                 even: s.ridged,
             };
-            let (piled, share) = dunes.pile(self.seed, self.radius_m, field, spacing, bed);
+            let (mut piled, mut share) = dunes.pile(self.seed, self.radius_m, field, spacing, bed);
+            if sanded < 1. {
+                piled = piled.scale(sanded);
+                share *= sanded;
+            }
             let deep = piled.scale(1. / (0.1 * dunes.largest_m));
             let k = 1. / (1. + deep.v);
             let filled = Grad {

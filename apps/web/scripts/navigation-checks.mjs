@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { initSync } from '../src/pkg/gravity.js'
 import { mag, sub, zero, local, dot } from '../src/sandbox/simulation/frames.ts'
-import { saveFrame, preset, validSave } from '../src/sandbox/simulation/schema.ts'
+import { saveFrame, preset, setupOf, validSave } from '../src/sandbox/simulation/schema.ts'
 import { relativeFrame } from '../src/sandbox/simulation/neighborhood.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
@@ -214,7 +214,10 @@ test('flight links roundtrip seeds and isolate camera settings from a subsequent
   const hull = resolveHull({ span: 20.6 })
   const next = nextSetup({ ...setup, hull }, 'ice', 4294967295)
   assert.deepEqual(next.hull, hull)
-  assert.equal(next.seed, 4294967295)
+  // On the globe another number is another place of the same planet.
+  assert.ok(next.globe && next.place)
+  assert.equal(next.seed, preset('ice').seed)
+  assert.notDeepEqual(nextSetup(setup, 'ice', 1).place, nextSetup(setup, 'ice', 2).place)
   const link = flightAddress('http://localhost/sandbox.html?camera=orbit&extra=1', next)
   assert.equal(link.searchParams.get('extra'), '1')
   assert.equal(launchParameters(link.search).band, 'ship')
@@ -224,7 +227,24 @@ test('flight links roundtrip seeds and isolate camera settings from a subsequent
     launchParameters('?flight=constructor&seed=-1&camera=toString').setup,
     preset('station'),
   )
+  assert.deepEqual(launchParameters(link.search).setup.place, next.place)
   assert.deepEqual(launchParameters('?flight=ice&seed=1e2').setup, preset('ice'))
+  // An old address still finds its own small world.
+  for (const query of ['?flight=ice&seed=50', '?flight=ice&globe=0']) {
+    const old = launchParameters(query).setup
+    assert.deepEqual([old.seed, old.globe, old.place], [50, undefined, undefined])
+    const again = flightAddress('http://localhost/sandbox.html', old)
+    assert.deepEqual(launchParameters(again.search).setup, old)
+  }
+})
+
+test('the address of a restored save leads back to its own place', async () => {
+  const flight = nextSetup(preset('station'), 'meadow', 3)
+  const saved = saveFrame(await send({ kind: 'reset', setup: flight }))
+  assert.ok(validSave(saved))
+  const link = flightAddress('http://localhost/sandbox.html', setupOf(saved))
+  const again = launchParameters(link.search).setup
+  assert.deepEqual([again.place, again.globe, again.seed], [flight.place, true, flight.seed])
 })
 
 test('port approaches include orthogonal flight and a recoverable vertical landing', async () => {
