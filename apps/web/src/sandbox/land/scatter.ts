@@ -235,6 +235,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
               h < sea + 0.7 && seeded(seed, xx, zz) < 0.045
                 ? settle((wet ??= rivals(site(), 'wet')), seed, xx, zz)
                 : -1
+            if (own >= 0 && natives[own].genome.shield > 0.12 && h > sea - 0.1) continue
             if (own < 0) emit(xx, zz, height, 7, shape)
             else emit(xx, zz, heightOf(own, height / 2.3, seed, xx, zz), own, shape, true)
           }

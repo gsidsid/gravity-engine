@@ -1,4 +1,4 @@
-import { beach, clearance, clamp, lattice, random, smooth, lush, elevation, type LandData } from './field.ts'
+import { beach, clearance, clamp, lattice, random, smooth, lush, sowing, elevation, type LandData } from './field.ts'
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
@@ -11,13 +11,14 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
     ground = reading(data),
-    noise = lattice(data.seed ^ 0xab921)
+    seed = sowing(data),
+    noise = lattice(seed ^ 0xab921)
   function tile(i: number, j: number, heath: boolean) {
     const grass: number[] = [],
       ferns: number[] = [],
       fallen: number[] = []
     const rnd = random(
-      data.seed ^ Math.imul(i, 0x534dd261) ^ Math.imul(j, 0x621f03a7) ^ (heath ? 0xac23a : 0),
+      seed ^ Math.imul(i, 0x534dd261) ^ Math.imul(j, 0x621f03a7) ^ (heath ? 0xac23a : 0),
     )
     const side = heath ? 4 : 10,
       pitch = 8 / side

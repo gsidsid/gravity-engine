@@ -92,8 +92,9 @@ function patchesOf(seed: number) {
     const own = child(key, s)
     for (let i = 0; i < size * size; i++) f[k++] = draw(own, i)
   }
-  // One site is planted at a time.
-  fields.clear()
+  // One site is planted at a time: its trees by the seed of the world, and what
+  // stands between them by its own.
+  if (fields.size > 1) fields.clear()
   fields.set(seed, f)
   return f
 }

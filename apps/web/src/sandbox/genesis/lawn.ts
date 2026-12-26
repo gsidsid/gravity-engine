@@ -17,7 +17,7 @@ import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
 import { reading } from '../land/reading'
-import { beach, clearance, elevation, lush, portSite, type LandData } from '../land/field'
+import { beach, clearance, elevation, lush, portSite, sowing, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -632,7 +632,7 @@ export function lawn(
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods), crowns(woods))
   const trees = shedders(woods)
-  const world = data.seed >>> 0
+  const world = sowing(data) >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
     new Float32Array((wrap * each) ** 2 * 4),

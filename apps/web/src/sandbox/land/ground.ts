@@ -611,6 +611,10 @@ void main(){
   ground*=1.-.247*wet;
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
+  // Below trees leaves cover the soil and drink the rain, and crowns hide the
+  // sky that a puddle would mirror. The floor of a wet wood is dark.
+  slick*=1.-.93*sat(1.4*biome.w);
+  ground*=1.-.3*wet*sat(1.4*biome.w);
 #ifdef SHORE
   slick=max(slick*(1.-sandy),max(strand,.75*sandy*soaked));
 #endif
