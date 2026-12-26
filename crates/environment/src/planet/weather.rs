@@ -176,14 +176,38 @@ impl Planet {
         let field = &self.weather;
         let front = noise(field, p * 0.32 + Vec3::new(-3.2, 1.6, 3.7));
         let cell = noise(field, p + Vec3::new(4., -0.43, 7.697));
+        // Fronts and rain change the temperature by less on a colder world.
+        let front_k = 2. * front * rain.scale();
+        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
+            - c.lapse_k_per_km * height * 0.001
+            + front_k;
+        let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
+        // Below the triple point nothing is liquid. Above the boiling point no
+        // vapour condenses, so there is no cloud either. A world without a
+        // medium of its own keeps the simpler rules it was made with.
+        let own = d.medium.is_some();
+        let pressure = medium.gas.pressure_pa(a.density_kg_m3, a.sound_m_s);
+        let least = rain.triple_pa / Substance::WATER.triple_pa;
+        let liquid = fade((pressure - 611. * least) / (300. * least));
+        let condenses = if own {
+            fade((rain.boiling_k(pressure) - calm_k) / (10. * rain.scale()))
+        } else {
+            1.
+        };
         let mut cloud = if dry {
             0.
         } else {
-            (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.)
+            (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.) * condenses
         };
         let mut precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
         let dust = (1. - c.humidity) * fade((c.wind_east_m_s.hypot(c.wind_north_m_s) - 3.) / 20.);
         let thin = 1. - fade(height / c.mixing_height_m);
+        let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
+        let mut snow_mm_h = 4. * precipitation * thin * freezing;
+        if own {
+            rain_mm_h *= liquid;
+            precipitation *= freezing + (1. - freezing) * liquid;
+        }
         let mut visible =
             1. / (1. / 74000. + thin * (precipitation / 3800. + dust / 5400. + cloud / 62000.));
         // Limit weather to the mixing layer. The time-varying gusts remain
@@ -200,19 +224,11 @@ impl Planet {
             thin * 0.14 * g * gust_u,
             -thin * polar * (c.wind_north_m_s + g * gust_n),
         ];
-        // Fronts and rain change the temperature by less on a colder world.
-        let front_k = 2. * front * rain.scale();
-        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
-            - c.lapse_k_per_km * height * 0.001
-            + front_k;
-        let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
-        let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
-        let mut snow_mm_h = 4. * precipitation * thin * freezing;
         let mut chill = 4. * precipitation;
         let mut humidity = if dry {
             0.
         } else {
-            (c.humidity + 0.2 * front).clamp(0., 1.)
+            (c.humidity + 0.2 * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
@@ -232,6 +248,9 @@ impl Planet {
             if dry {
                 (m.showers_mm_h, m.snow_mm_h, m.cloud) = (0., 0., 0.);
             }
+            for v in [&mut m.showers_mm_h, &mut m.snow_mm_h, &mut m.cloud] {
+                *v *= condenses;
+            }
             turbulence_m_s = m.turbulence.hypot(0.35 * g) * thin;
             let shake = if turbulence_m_s > 0. {
                 self.eddies(v, height, t, systems.turbulence_m)
@@ -243,16 +262,12 @@ impl Planet {
                 steady[i] = (*w + m.wind[i]) * hold + m.burst[i];
                 *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
             }
-            // Warm air holds more water. Below the triple point none is liquid.
+            // Warm air holds more water.
             let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
                 .exp()
                 .min(1.5);
-            let pressure = medium.gas.pressure_pa(a.density_kg_m3, a.sound_m_s);
-            let least = rain.triple_pa / Substance::WATER.triple_pa;
             let showers = m.showers_mm_h * supply;
-            rain_mm_h = (showers + m.snow_mm_h)
-                * (1. - freezing)
-                * fade((pressure - 611. * least) / (300. * least));
+            rain_mm_h = (showers + m.snow_mm_h) * (1. - freezing) * liquid;
             // Cold cloud drops far less water than warm cloud.
             snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
             // Thin air cannot lift dust.
@@ -289,6 +304,8 @@ impl Planet {
         let water_kg_m3 = 7.2e-5 * rain_mm_h.powf(0.88) * heavy * (6. / medium.rain_m_s)
             + 3e-4 * cloud * inside * thin;
         let snow_kg_m3 = snow_mm_h / 3600. * heavy / medium.snow_m_s;
+        // An invented liquid that falls very slowly must not outweigh the air.
+        let [water_kg_m3, snow_kg_m3] = [water_kg_m3, snow_kg_m3].map(|v| v.min(1.));
         a.velocity_m_s += at.east * wind[0] + at.up * wind[1] + at.south * wind[2];
         let base = a.temperature_k;
         let temp = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z

@@ -39,14 +39,14 @@ let titan = Medium::new(Gas::NITROGEN, Some(Substance::METHANE), 1.352, &air.lay
 ```
 
 - `gas` sets the pressure, the heat that air carries to a ship and the heat of entry.
-- `condensate` is the one substance that rains, snows, freezes on a ship and dries. Its melting point decides between rain and snow. Its triple point pressure decides whether it can be liquid. With `None` the sky stays clear and storms bring only wind and dust.
+- `condensate` is the one substance that rains, snows, freezes on a ship and dries. Its melting point decides between rain and snow. Its triple point pressure decides whether it can be liquid. Air above its boiling point has no cloud, rain or snow. With `None` the sky stays clear and storms bring only wind and dust.
 - `Medium::new` derives the speed of rain and snow and the air needed to lift dust from the gravity and the air at the ground. You can also set them yourself.
 
 `rain`, `snow`, `ice` and `water` in other names then mean that substance. `rain_mm_h` is a depth of its liquid.
 
 Air, nitrogen, carbon dioxide, water and methane are built in. [Tests](../crates/environment/tests/worlds.rs) run an airless world, Mars, Titan and an invented hot dense world with the same code.
 
-Limits: one substance for each planet. Biomes, plants and cloud height still follow Earth's temperatures. Radiation from a hot shock layer is not included. A ship that flies between planets carries its ice over as the new planet's substance.
+Limits: one substance for each planet. Biomes, plants and cloud height still follow Earth's temperatures. Radiation from a hot shock layer is not included. Still air thicker than Earth's cools and heats a parked ship no faster than Earth's. A ship that flies between planets carries its ice over as the new planet's substance.
 
 ## Heat, ice and water on a ship
 

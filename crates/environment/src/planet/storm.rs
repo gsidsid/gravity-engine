@@ -623,7 +623,7 @@ impl Planet {
             }
             let warm = (now.temperature_k - rain.melt_k).max(0.);
             snow_mm += now.snow_mm_h * weight;
-            let thaw = (0.3 * ease * warm * hours).min(snow_mm);
+            let thaw = (0.3 * ease / heavy * warm * hours).min(snow_mm);
             snow_mm -= thaw;
             left.water_mm += now.rain_mm_h * weight + thaw;
             // More than a millimetre runs off or sinks in within minutes.

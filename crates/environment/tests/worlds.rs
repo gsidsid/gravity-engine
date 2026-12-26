@@ -315,6 +315,64 @@ fn a_dense_hot_world_storms_without_rain() {
 }
 
 #[test]
+fn nothing_condenses_in_air_too_hot_or_too_thin_for_the_liquid() {
+    let water = Some(Substance::WATER);
+    let world = |temperature_k, pressure_pa, condensate| World {
+        temperature_k,
+        pressure_pa,
+        condensate,
+        humidity: 0.9,
+        ..TITAN
+    };
+    // Each with and without its own storms.
+    let both = |w: &World| {
+        let mut d = w.definition(Kind::Rain);
+        let stormy = d.clone().build().unwrap();
+        d.weather = None;
+        [stormy, d.build().unwrap()]
+    };
+    for w in [
+        world(700., 1e5, water),
+        world(735., 92e5, water),
+        world(150., 1.47e5, Some(Substance::METHANE)),
+        world(300., 1000., water),
+        world(285., 500., water),
+    ] {
+        for planet in both(&w) {
+            let (_, now, ground) = storm(&planet);
+            for v in [
+                now.rain_mm_h,
+                now.snow_mm_h,
+                now.precipitation,
+                now.cloud,
+                now.humidity,
+                now.water_kg_m3,
+                now.snow_kg_m3,
+            ] {
+                assert_eq!(v, 0., "{} K, {} Pa", w.temperature_k, w.pressure_pa);
+            }
+            let left = planet.ground_weather(ground, MIDDLE, 0.).unwrap();
+            assert_eq!((left.water_mm, left.snow_m), (0., 0.));
+        }
+    }
+    // Cooler or denser air of the same worlds still rains.
+    for w in [
+        world(300., 1e5, water),
+        world(400., 92e5, water),
+        world(94., 1.47e5, Some(Substance::METHANE)),
+    ] {
+        for planet in both(&w) {
+            let now = storm(&planet).1;
+            println!(
+                "{} K, {} Pa: {:.1} mm/h",
+                w.temperature_k, w.pressure_pa, now.rain_mm_h
+            );
+            assert!(now.rain_mm_h > 1. && now.cloud > 0.5);
+        }
+    }
+}
+
+#[test]
 fn the_gas_sets_the_heat_of_entry() {
     let flow = |gas| {
         Flow {
