@@ -992,7 +992,7 @@ impl Planet {
             pan *= 1. - ash;
             // Steam finds its way out in single places.
             let patch = globe::wave(d.seed, 32, field.into(), 640.).v;
-            crust.heat *= fade((broken + 0.7 * patch - 0.32) / 0.25);
+            crust.heat *= fade((broken + 0.7 * patch - 0.36) / 0.5);
         }
         // New rock has no soil. Rain and roots make some, sooner where it is
         // warm and wet, and in the cracks and hollows first.

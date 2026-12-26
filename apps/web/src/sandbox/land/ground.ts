@@ -568,9 +568,15 @@ void main(){
       crust_=old*smoothstep(.05,.24,.8*spots.x+.35*spots.y+.6*(mid.z-.5)+.4*(biome.x-.4))*(1.-ashy);
     }
     tone_=mix(tone_,vec3(.17,.175,.14)*(.6+.6*sat(o.open)),.55*crust_);
-    // Steam leaves sulfur and bleaches the rock around it.
-    float warm=smoothstep(.12,.6,fired.w+.3*fired.w*(fleck.x+mid.z-.5));
-    tone_=mix(tone_,mix(vec3(.36,.33,.28),vec3(.62,.5,.09),smoothstep(-.05,.22,fleck.y+.3*(fine.z-.5)))*(.55+.6*fine.z),warm);
+    // Steam leaves sulfur and bleaches the rock
+    // around cracks, in thin crusts that no line bounds.
+    float warm=0.;
+    if(fired.w>.01){
+      vec4 vent=swell(home.p/5.3+4.1),pore=footing<.5?swell(home.p/.71+8.3):vec4(0.);
+      warm=smoothstep(.25,1.05,fired.w+.9*vent.x+.45*pore.x+.35*(mid.z-.5));
+      vec3 salt=mix(vec3(.2,.18,.155),vec3(.42,.34,.09),smoothstep(.0,.3,vent.y+.6*pore.y));
+      tone_=mix(tone_,salt*(.6+.6*fine.z),.8*warm);
+    }
     tone_*=.82+.36*broad.w;
     ground=mix(ground,1.054*sqrt(max(vec3(0.),tone_)),raw);
     grad.xz=mix(grad.xz,.25*grad.xz+2.*(facing*o.lean),raw);

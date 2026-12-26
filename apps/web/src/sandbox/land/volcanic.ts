@@ -68,14 +68,17 @@ Bed ropyAt(vec2 p,float footing,vec3 v,vec3 sun){
   if(footing<.3)small=(1.-smoothstep(.12,.3,footing))*swell(p/.83+2.7);
   float turn=5.*slow.x+1.6*mid.x;
   vec2 flow=vec2(cos(turn),sin(turn));
-  o.tone*=1.+.3*slow.y+.22*mid.y;
-  o.lean-=.16*mid.zw;
+  // Glassy black where it is young, dull grey where the skin has gone.
+  vec4 far_=swell(p/131.+5.7);
+  o.tone*=(1.+.38*far_.x+.3*slow.y+.22*mid.y)*mix(1.,.72,smoothstep(.02,.2,far_.y+.5*slow.x));
+  o.lean-=.16*mid.zw+.15*slow.zw+.09*far_.zw;
   for(int k=0;k<3;k++){
     float size=k==0?7.9:k==1?2.7:.86;
-    float seen=1.-smoothstep(.06,.2,footing/size);
+    // From the air a field of tongues runs together, with a trace of the largest.
+    float seen=k==0?1.-.6*smoothstep(.015,.06,footing/size)-.4*smoothstep(.1,.25,footing/size):1.-smoothstep(.06,.2,footing/size);
     if(seen<=0.)break;
     // Small toes broke out only here and there.
-    float some=k==2?smoothstep(.0,.13,small.y+.8*mid.y-.04):k==1?smoothstep(-.34,-.2,mid.y+.5*slow.y):1.;
+    float some=k==2?smoothstep(.0,.13,small.y+.8*mid.y-.04):k==1?smoothstep(-.34,-.2,mid.y+.5*slow.y):.25+.75*smoothstep(-.3,.05,slow.x+.4*mid.y);
     if(some<=0.)continue;
     vec2 q=(p+.5*size*(k==0?mid.xy:small.xy))/size;
     float ragged=.5*small.x+(footing<.06?.12*swell(p/.21+4.4).x:0.);
