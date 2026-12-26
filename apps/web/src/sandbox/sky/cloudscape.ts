@@ -187,9 +187,9 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
     vec4 n=textureLod(cloudFine,q*1.55+vec3(.13,.4,.7),f);
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
-    if(t<14.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(6.,14.,t));
-    crease-=.34*(carve-.52)*smoothstep(14.,4.,t);
-    d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.6,1.9,smoothstep(20.,4.,t));
+    if(t<20.)carve=mix(carve,mix(1.-textureLod(cloudFine,q*5.3,f+1.).r,carve,.62),1.-smoothstep(8.,20.,t));
+    crease-=.5*(carve-.5)*smoothstep(24.,6.,t);
+    d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,smoothstep(24.,5.,t));
   }
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t)),0.,1.);
 }
@@ -253,7 +253,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       if(i>0){t=max(start,t-walk*1.5);continue;}
     }
     slow=4;
-    float folds=mix(.55,1.3,smoothstep(.25,.62,crease));
+    float folds=mix(.38,1.4,smoothstep(.22,.66,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
     for(int j=0;j<5;j++){
@@ -271,9 +271,9 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // The thinnest edge has too little water to send much light aside.
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
-    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*folds*skyC*(.42+.58*h)/(1.+1.1*over*mix(1.,1.8,rain))+2.2*folds*floorC*(1.-.8*h);
+    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*folds*skyC*(.42+.58*h)/(1.+1.1*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
     // The brightest heads keep their shapes instead of going plain white.
-    light/=1.+.36*dot(light,vec3(.3333));
+    light/=1.+.26*dot(light,vec3(.3333));
     float pass=exp(-sigma*walk);
     float seen=exp(-t*fade);
     // Far clouds dissolve into the air that lies in front of them.
