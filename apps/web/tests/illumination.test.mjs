@@ -15,6 +15,7 @@ function block(parent, x, scale = 0.01) {
   const size = new Vector3(scale, scale, scale)
   const center = Vector3.Zero()
   return {
+    name: 'Block',
     parent,
     isVisible: true,
     isEnabled: () => true,
@@ -74,6 +75,8 @@ function fixture() {
     useRightHandedSystem: true,
     onMeshRemovedObservable: new Observable(),
     onReadyObservable: new Observable(),
+    onBeforeRenderingGroupObservable: new Observable(),
+    onAfterDrawPhaseObservable: new Observable(),
     onBeforeRenderObservable: new Observable(),
     onAfterRenderObservable: new Observable(),
     customRenderTargets: [cube],

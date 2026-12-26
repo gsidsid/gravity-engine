@@ -110,7 +110,7 @@ test('lawn and litter use the drawn tile in site coordinates in both renderers',
   }
 })
 
-test('classic lawn is limited to vegetated sites and available sampler slots', (t) => {
+test('forward ground charts require thawed land and room for all three sampler budgets', (t) => {
   globalThis.location = { search: '' }
   globalThis.Worker = class {}
   t.after(() => {
@@ -119,19 +119,28 @@ test('classic lawn is limited to vegetated sites and available sampler slots', (
   })
   const caps = {
     textureFloat: true,
-    maxTexturesImageUnits: 8,
+    maxTexturesImageUnits: 14,
     maxVertexTextureImageUnits: 7,
-    maxCombinedTexturesImageUnits: 10,
+    maxCombinedTexturesImageUnits: 16,
   }
   const scene = { getEngine: () => ({ version: 2, getCaps: () => caps }) }
   // Four numbers for a place. The third is its warmth.
   const warm = new Float32Array([0, 0, 290, 0]), frozen = new Float32Array([0, 0, 230, 0])
-  for (const biome of ['meadow', 'alpine', 'marsh']) assert.ok(lawned(scene, warm, biome))
-  assert.ok(!lawned(scene, frozen, 'ice'))
-  for (const biome of ['badlands', 'dune']) assert.ok(!lawned(scene, warm, biome))
-  globalThis.location.search = '?lawn=old'
-  assert.ok(!lawned(scene, warm, 'meadow'))
+  // Ground now samples the chart on dry sites too. Local cover, not a
+  // world name, tells the worker where vegetation can take root.
+  assert.ok(lawned(scene, warm))
+  assert.ok(!lawned(scene, frozen))
+  assert.ok(lawned(scene, new Float32Array([...frozen, ...warm])))
+  for (const search of ['?lawn=old', '?shared']) {
+    globalThis.location.search = search
+    assert.ok(!lawned(scene, warm))
+  }
   globalThis.location.search = ''
-  caps.maxVertexTextureImageUnits--
-  assert.ok(!lawned(scene, warm, 'meadow'))
+  for (const field of ['maxVertexTextureImageUnits', 'maxTexturesImageUnits', 'maxCombinedTexturesImageUnits']) {
+    caps[field]--
+    assert.ok(!lawned(scene, warm), field)
+    caps[field]++
+  }
+  caps.textureFloat = false
+  assert.ok(!lawned(scene, warm))
 })
