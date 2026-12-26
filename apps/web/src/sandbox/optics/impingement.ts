@@ -1,8 +1,7 @@
 import type { Tick, Triple } from '../simulation/schema.ts'
-import { body, clamp, dot, local, mag, scale, unit, zero } from '../simulation/frames.ts'
-import { liftN, mainN, trimN } from '../flightdeck/regulation.ts'
-import { drives, exitPoint, layout } from '../thrusters/layout.ts'
-import { landingGeometry } from '../undercarriage/layout.ts'
+import { body, clamp, local, mag, scale, zero } from '../simulation/frames.ts'
+import { mainN, trimN } from '../flightdeck/regulation.ts'
+import { burning, delivered } from './nozzles.ts'
 
 /** A footprint on the tangent plane beneath the craft, in site metres.
  * (u,w) are the horizontal components of the unit exhaust direction.
@@ -17,24 +16,16 @@ export type Impact = {
   w: number
 }
 
-const valves = layout().map(port => ({ ...port, exit: exitPoint(port) }))
-const area = drives.reduce((a, [, r]) => a + r * r, 0)
-const aft: Triple = [-1, 0, 0]
-
 /** Project each firing nozzle separately, including the height change
  * across a banked hull. clearanceM is altitude above the receiving plane
  * measured from the simulation position, not the lowest landing pad. */
 export function impingement(t: Tick, clearanceM: number, power: number): Impact[] {
   const hits: Impact[] = []
-  const { air, craft, pose, actuators, hardware } = t
-  if (!air || air.landed || air.crashed || air.failed || craft.impact || hardware?.failed ||
-      !Number.isFinite(clearanceM) || clearanceM>98) return hits
-  const main = actuators?.main ?? (Number.isFinite(air.thrust_n)
-    ? air.thrust_n / mainN : power * (hardware?.thrust_fraction ?? 1))
-  const lift = actuators?.ventral ?? (air.ventral_n ?? 0) / liftN
-  const trim = actuators?.trim ?? zero
-  const gas = pose.rcs_kg>0 && (hardware?.rcs_fraction ?? 1)>0 && t.systems?.switches.rcs!==false
-  if (!(main>0 || lift>0 || gas && (mag(pose.jets)>0 || mag(trim)>0))) return hits
+  if (!t.air || !Number.isFinite(clearanceM) || clearanceM>98) return hits
+  const {craft,pose} = t
+  const state = delivered(t,power)
+  const {main,lift,jets,trim}=state
+  if(!(main || lift || jets[0] || jets[1] || jets[2] || mag(trim))) return hits
 
   const basis = body(pose)
   const frame = local(craft.state.position_m)
@@ -65,26 +56,12 @@ export function impingement(t: Tick, clearanceM: number, power: number): Impact[
       force, radius:(radius+distance*.139)/Math.sqrt(Math.max(.23,down)),kind,u,w })
   }
 
-  if (main>0 && craft.state.fuel_kg>0)
-    for (const [origin,r] of drives) emit('drive',origin,aft,clamp(main)*r*r/area,r,84)
-  if (lift>0 && craft.state.fuel_kg>0) {
-    const [a,b]=actuators?.vanes ?? [0,0]
-    const direction=unit([-a,-1,-b])
-    for (const origin of landingGeometry.motors)
-      emit('lift',origin,direction,clamp(lift)/landingGeometry.motors.length,.61,52)
-  }
-  if (gas) {
-    // Same signed torque mask as the visible jet shader. Opposite members
-    // of a couple can point away from the surface or reach it at different
-    // distances, even when their total force on the ship is zero.
-    for (const valve of valves) {
-      const level=clamp(dot(valve.command,pose.jets))
-      if(level>=.0001)emit('jet',valve.exit,valve.direction,.032*level,.169,17)
-    }
-    // The translation controller reports a resultant through the centre
-    // of mass, in body coordinates, separately from the torque valves.
-    const strength=mag(trim)
-    if(strength>0)emit('jet',zero,scale(trim,-1/strength),clamp(strength)*trimN/mainN,.38,25)
-  }
+  burning(state, (kind,origin,dir,level,radius,share)=>{
+    emit(kind,origin,dir,level*share,radius,kind==='drive'?84:kind==='lift'?52:17)
+  })
+  // The controller also supplies translation as a resultant through the
+  // centre of mass. It disturbs loose material without a fictional nozzle.
+  const strength=mag(trim)
+  if(strength>0)emit('jet',zero,scale(trim,-1/strength),clamp(strength)*trimN/mainN,.38,25)
   return hits
 }
