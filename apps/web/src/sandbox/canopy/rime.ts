@@ -25,11 +25,12 @@ export function hairlines(): Hairline[] {
   }))
 }
 
-export type Rime = {
-  /** Red: moment of freezing over `span`. Green: how thick the fibre is. */
-  texels: Uint8Array
-  /** Moment at which ice reaches a spot. x and y run from 0 to 1, from the upper left. */
-  at(x: number, y: number): number
+/** Reads a map from `freeze`: the moment at which ice reaches a spot. x and y
+ * run from 0 to 1, from the upper left. */
+export function moment(texels: Uint8Array, x: number, y: number) {
+  const i = Math.min(columns - 1, Math.max(0, Math.floor(x * columns)))
+  const j = Math.min(rows - 1, Math.max(0, Math.floor(y * rows)))
+  return (texels[(i + j * columns) * 4] / 255) * span
 }
 
 const smooth = (x: number) => x * x * (3 - 2 * x)
@@ -60,8 +61,9 @@ function inside(x: number, y: number) {
   return Math.min(slant, Math.abs(y - 0.075), Math.abs(y - 0.72), Math.abs(0.886 - across))
 }
 
-/** Works in short steps. Every `yield` is a place to give the frame back. */
-export function* freeze(): Generator<void, Rime> {
+/** Takes about half a second, so a worker calls it. Red is the moment of
+ * freezing over `span`, green how thick the fibre is. */
+export function freeze() {
   const cells = columns * rows
   const time = new Float32Array(cells).fill(Infinity)
   const heading = new Float32Array(cells)
@@ -112,7 +114,6 @@ export function* freeze(): Generator<void, Rime> {
       seal(0.5 + side * 0.498, y, side > 0 ? Math.PI : 0)
     }
   }
-  yield
   for (const line of hairlines()) {
     if (line.length < 0.008) continue
     const when = 40 + 700 * inside(line.x, line.y) + 60 * random()
@@ -122,11 +123,9 @@ export function* freeze(): Generator<void, Rime> {
       start(x, y, when + 25 * random(), line.angle + (random() < 0.5 ? 1 : -1) * (0.7 + 0.9 * random()))
     }
   }
-  yield
   // Dust and skin oil. Near the cold frame most specks freeze over, further in
   // few do. Dirty stretches turn grainy, clean ones leave room for feathers.
   for (let i = 0; i < 60000; i++) {
-    if (i % 2000 === 0) yield
     const x = random()
     const y = random()
     if (random() > 1.7 * broad(x * 9 + 70, y * 5) - 0.35) continue
@@ -139,13 +138,11 @@ export function* freeze(): Generator<void, Rime> {
       if ((x || y) && (Math.max(Math.abs(x), Math.abs(y)) === 1 || Math.abs(x * y) === 2))
         steps.push([x, y, Math.hypot(x, y), Math.atan2(y, x)])
   const open = new Uint8Array(cells)
-  let turn = 0
   for (let slot = 0; waiting; slot++) {
     const bucket = buckets[slot & 2047]
     for (let k = 0; k < bucket.length; k++) {
       const cell = bucket[k]
       waiting--
-      if (++turn % 2000 === 0) yield
       if (open[cell]) continue
       open[cell] = 1
       const x = cell % columns
@@ -178,22 +175,18 @@ export function* freeze(): Generator<void, Rime> {
     }
     bucket.length = 0
   }
-  yield
 
   // Turn time into the share of the pane that is frozen by then. In the
   // hardest frost the heater still keeps the rest clear.
   const last = 4000
   const count = new Float64Array(last)
   for (let j = 42; j < 388; j++) {
-    if (j % 40 === 0) yield
     for (let i = 0; i < columns; i++) count[Math.min(last - 1, Math.floor(time[i + j * columns] * 2))]++
   }
   for (let i = 1; i < last; i++) count[i] += count[i - 1]
-  yield
 
   const texels = new Uint8Array(cells * 4)
   for (let cell = 0; cell < cells; cell++) {
-    if (cell % 20000 === 0) yield
     const x = cell % columns
     const y = (cell - x) / columns
     const slot = Math.min(last - 1, time[cell] * 2)
@@ -205,12 +198,5 @@ export function* freeze(): Generator<void, Rime> {
     texels[cell * 4 + 1] = Math.round(255 * (0.7 * body[cell] + 0.3 * lumps))
     texels[cell * 4 + 3] = 255
   }
-  return {
-    texels,
-    at(x, y) {
-      const i = Math.min(columns - 1, Math.max(0, Math.floor(x * columns)))
-      const j = Math.min(rows - 1, Math.max(0, Math.floor(y * rows)))
-      return (texels[(i + j * columns) * 4] / 255) * span
-    },
-  }
+  return texels
 }
