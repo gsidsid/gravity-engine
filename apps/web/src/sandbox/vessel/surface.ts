@@ -95,11 +95,11 @@ uniform sampler2D marks;
 #ifndef STATION
 varying vec3 sheet;
 ${coverageGLSL}
+#endif
 uniform highp sampler2D inkMap;
 uniform sampler2D inkFar;
 uniform vec4 inkGrid,inkPlace;
 ${inkGLSL}
-#endif
 #ifdef HARDWARE_RADIANCE
   uniform samplerCube gravityRadiance;
   uniform float maxRadianceMip;
@@ -254,7 +254,13 @@ void main(){
   float ao=surface.a;
 #ifdef STATION
   vec3 atlas=texture2D(marks,detail.xy).rgb;
-  base*=atlas*atlas;
+  vec2 at=detail.xy*1024.;
+  // The name board has its paint below the sheet, in its own proportions.
+  if(all(equal(floor(detail.xy*4.),vec2(2.))))at=vec2((at.x-512.)*3.359,at.y+512.);
+  vec4 print=inkPaint(at,at/vec2(1024.,1280.));
+  vec2 worn=vec2(local.x+.6*local.z,local.y-.4*local.z)*1.7;
+  print*=mix(1.,inkWear(worn,.5*(length(dFdx(worn))+length(dFdy(worn)))),.3);
+  base*=atlas*atlas*(1.-print.a)+print.rgb;
   if(kind>3.5){
     float signal=kind>5.5?.24+beacon*1.35:1.;
     #ifdef LUMEN

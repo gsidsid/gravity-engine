@@ -9,6 +9,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { surface } from '../light/splice'
@@ -387,7 +388,8 @@ export function lawn(
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   cover: RawTexture,
   extent: number,
-  terrain: RawTexture,
+  /** Heights of the drawn tiles, from `land/footings.ts`. */
+  terrain: BaseTexture,
   traced: boolean,
 ) {
   const scene = root.getScene(),

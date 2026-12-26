@@ -215,6 +215,18 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       vec3 tn=T/size.x,bn=B/size.y;
       bool pane=${paneIds.map((id) => 'id==' + id).join('||')};
       float line=length(fwidth(lumenP));
+      #ifdef PORT_FACE
+      // Safety and wayfinding plates, printed on satin sheet and lit from within.
+      float stock=floor(fitted.z+.5);
+      vec2 card=stock<80.?vec2(-4.):vec2(mod(stock,2.),floor((stock-80.)*.5))+
+        (sheet-.12)/.76*vec2(.987,.958)+vec2(.0065,.021);
+      vec4 legend=legendPaint(card*vec2(512.,128.),card/vec2(2.,8.));
+      if(stock>=80.){
+        albedo=legend.rgb/max(legend.a,.01);
+        glow=albedo*fitted.w*1.5;
+        worn=-.12;
+      }else
+      #endif
       if(pane){
         #ifdef PANES
         // Rebuilt in metres: storeys, bays, frames and rooms behind them.

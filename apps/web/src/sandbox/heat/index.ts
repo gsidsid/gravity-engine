@@ -105,7 +105,10 @@ export function createHeat(scene: Scene, root: TransformNode) {
     }
     const visible = visibility(root)
     const coverage = cockpit > 0 ? 1 : visible
-    plasma.update(phase, air ? power * coverage : 0, failed && coverage > 0, cockpit > 0)
+    // The light pipeline traces the gas only around a visible hull. From the
+    // seat the shell takes over, dimmed to match how that pipeline adds light.
+    const shell = air || (cockpit > 0 && !root.isEnabled())
+    plasma.update(phase, shell ? (air ? power : power * 0.73) * coverage : 0, failed && coverage > 0, cockpit > 0)
     fragments.update(phase, failed && visible > 0, wind)
   }
   update(0, 0, 288, 0, false, xAxis)

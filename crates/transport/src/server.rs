@@ -718,29 +718,36 @@ async fn serve<A: Adapter>(
         let _ = done_tx.send(r);
     })?;
     let (hub_exit, hub_exits) = oneshot::channel();
-    let _planning = planner
+    let planning = planner
         .map(|p| plan::spawn(p, plan_regions, orders.control(), plan_stats))
         .transpose()?;
     let hub = tokio::spawn(hub.obey(orders, hub_exits));
     let mut done = done_rx;
-    let result = tokio::select! {
-        result=&mut done=>result.context("writer exited")?,
-        // A world can't go on without one of its regions.
-        Some(error)=failures.recv()=>{
-            let _=exit_tx.send(());
-            done.await??;Err(error)
+    // A failure must not skip what has to end below.
+    let result = async {
+        tokio::select! {
+            result=&mut done=>result.context("writer exited")?,
+            // A world can't go on without one of its regions.
+            Some(error)=failures.recv()=>{
+                let _=exit_tx.send(());
+                done.await??;Err(error)
+            }
+            result=axum::serve(gate,router.into_make_service_with_connect_info::<gate::Pass>())=>{
+                let _=exit_tx.send(());
+                done.await??;Ok(result?)
+            }
+            _=stop=>{
+                watch.stopping();
+                let _=exit_tx.send(());
+                done.await?
+            }
         }
-        result=axum::serve(gate,router.into_make_service_with_connect_info::<gate::Pass>())=>{
-            let _=exit_tx.send(());
-            done.await??;Ok(result?)
-        }
-        _=stop=>{
-            watch.stopping();
-            let _=exit_tx.send(());
-            done.await?
-        }
-    };
+    }
+    .await;
     join.join().map_err(|_| anyhow::anyhow!("writer panic"))?;
+    if let Some(planning) = planning {
+        planning.stop().await;
+    }
     let _ = hub_exit.send(());
     let _ = hub.await;
     // Every pilot holds a permit until the socket is closed. Give them time to say why.
