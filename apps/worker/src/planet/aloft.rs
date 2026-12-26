@@ -1,0 +1,462 @@
+//! The planet as it looks from above: colour, relief and water of any part of
+//! it, from the same recipe that makes the ground under a ship. A coarse chart
+//! covers the whole sphere. Tiles of any fineness lie on the six faces of a cube
+//! around it, so a place always has the same tiles.
+use super::{Theme, WorldKey};
+use gravity_environment::planet::{Memo, Planet, Surface};
+use gravity_spatial::Vec3;
+use std::cell::RefCell;
+use std::f64::consts::{PI, TAU};
+use std::rc::Rc;
+
+/// Bytes of one sample: colour and ice (4 x u8), then height in km above the
+/// sea, its slope along the rows and down the columns, and bare rock (4 x f16).
+pub(super) const SAMPLE: usize = 12;
+
+/// Samples to a side of a tile.
+pub(super) const TILE: u32 = 128;
+/// Samples from the middle of a face to its edge, in tiles of level 0.
+const REACH: i32 = 4;
+/// The finest level. On a globe of 1,000 km its samples are 7.6 m apart.
+const FINEST: u32 = 8;
+
+/// Part of the sphere that a chart shows.
+#[derive(Clone, Copy)]
+enum View {
+    /// Longitude and latitude, twice as wide as high, the south first.
+    Whole { width: u32 },
+    /// Part of the plane that touches the sphere in the middle of a face.
+    Tile {
+        up: Vec3,
+        east: Vec3,
+        south: Vec3,
+        /// Distance of two samples, in radii.
+        step: f64,
+        from: [i64; 2],
+    },
+}
+
+impl View {
+    /// Faces 0 to 3 stand on the equator, their middles a quarter turn apart
+    /// from the prime meridian eastwards. Then come the north and the south.
+    /// A tile may lie past the edge of its face, up to half a face away.
+    fn tile([face, level]: [u32; 2], [x, y]: [i32; 2]) -> Result<Self, String> {
+        let most = (2 * REACH) << level.min(FINEST);
+        if face > 5 || level > FINEST || [x, y].iter().any(|v| !(-most..most).contains(v)) {
+            return Err("tile outside the planet".into());
+        }
+        let quarter = |k: u32| [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]][k as usize];
+        let (up, east) = match face {
+            4 => (Vec3::z(), Vec3::y()),
+            5 => (-Vec3::z(), Vec3::y()),
+            _ => {
+                let ([a, b], [c, d]) = (quarter(face), quarter((face + 1) % 4));
+                (Vec3::new(a, b, 0.), Vec3::new(c, d, 0.))
+            }
+        };
+        Ok(Self::Tile {
+            up,
+            east,
+            south: east.cross(&up),
+            step: 1. / f64::from((TILE as i32 * REACH) << level),
+            from: [x, y].map(|v| i64::from(v) * i64::from(TILE)),
+        })
+    }
+    fn size(self) -> [i64; 2] {
+        match self {
+            Self::Whole { width } => [i64::from(width), i64::from(width / 2)],
+            Self::Tile { .. } => [i64::from(TILE); 2],
+        }
+    }
+    /// Direction of a sample, and its distance in radii to the next one along
+    /// its row and its column.
+    fn sample(self, x: i64, y: i64) -> (Vec3, [f64; 2]) {
+        match self {
+            Self::Whole { width } => {
+                let step = TAU / f64::from(width);
+                // One row past a pole lies on the other side of it.
+                let ((z, r), (s, c)) = (
+                    ((y as f64 + 0.5) * step - PI / 2.).sin_cos(),
+                    ((x as f64 + 0.5) * step - PI).sin_cos(),
+                );
+                (
+                    Vec3::new(r * c, r * s, z),
+                    [step * r.abs().max(0.3 * step), step],
+                )
+            }
+            Self::Tile {
+                up,
+                east,
+                south,
+                step,
+                from,
+            } => {
+                let at = |k: usize, v: i64| ((from[k] + v) as f64 + 0.5) * step;
+                let v = up + east * at(0, x) + south * at(1, y);
+                let long = v.norm();
+                // The plane leans away from the sphere further out.
+                (v / long, [step / long, step / long])
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// The planet that was asked for last. It needs no landing chart.
+    static KNOWN: RefCell<Option<(WorldKey, Rc<Planet>)>> = const { RefCell::new(None) };
+}
+
+fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
+    if input.len() > 128 {
+        return Err("invalid planet request".into());
+    }
+    let asked: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    // A port is too small to be seen from here.
+    let key = WorldKey {
+        port: false,
+        town: false,
+        place: None,
+        ..asked
+    };
+    KNOWN.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some((known, p)) = slot.as_ref()
+            && *known == key
+        {
+            return Ok((key, p.clone()));
+        }
+        let made = Rc::new(key.recipe()?.build()?);
+        *slot = Some((key, made.clone()));
+        Ok((key, made))
+    })
+}
+
+type Rgb = [f64; 3];
+fn mix(a: Rgb, b: Rgb, k: f64) -> Rgb {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
+}
+fn times(a: Rgb, b: Rgb) -> Rgb {
+    std::array::from_fn(|i| a[i] * b[i])
+}
+fn ease(v: f64, low: f64, high: f64) -> f64 {
+    let t = ((v - low) / (high - low)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Iron and paleness of the older worlds, which have one rock each.
+fn rock_of(key: WorldKey, s: &Surface) -> [f64; 2] {
+    if key.globe {
+        return [s.soil.iron, s.soil.pale];
+    }
+    match key.theme {
+        Theme::Badlands => [0.62, 0.5],
+        Theme::Dune => [0.34, 0.6],
+        Theme::Ice => [0.02, 0.3],
+        _ => [0.12, 0.3],
+    }
+}
+
+/// Mean colour of the land in linear light, as the ground shader shows it from
+/// far enough that single plants and stones run together.
+fn colour(key: WorldKey, s: &Surface) -> Rgb {
+    let [iron, pale] = rock_of(key, s);
+    let (c, k, m) = (s.cover, s.temperature_k, s.moisture);
+    // Display values as in land/palette.ts, squared to light.
+    let iron = iron.clamp(0., 1.).powf(0.6);
+    let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
+    let hue = mix([1.02, 1., 0.95], [1.27, 0.94, 0.68], iron);
+    let rock = light(hue.map(|h| h * (0.09 + 0.75 * pale) * 0.78));
+    let dust = mix([1.07, 1., 0.84], [1.3, 0.92, 0.55], iron);
+    let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
+    let sand = light(mix([0.7, 0.61, 0.46], [0.72, 0.56, 0.37], iron));
+    // Leaves darken with the warmth and the water of a wood, and needles are
+    // the darkest.
+    let warm = ease(k, 284., 299.);
+    let wood = mix([0.028, 0.045, 0.024], [0.026, 0.056, 0.016], warm);
+    let lush = ease(m, 0.35, 0.75);
+    let grass = mix([0.21, 0.175, 0.075], [0.065, 0.098, 0.03], lush);
+    let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
+    let reed = [0.045, 0.062, 0.026];
+    let shrub = mix(soil, [0.082, 0.082, 0.035], 0.55);
+    let dry = mix(soil, [0.22, 0.18, 0.085], 0.6);
+    let snow = [0.8, 0.84, 0.88];
+    let ice = [0.52, 0.66, 0.76];
+    let bare = mix(
+        soil,
+        sand,
+        if key.globe {
+            s.soil.sand
+        } else {
+            f64::from(u8::from(key.theme == Theme::Dune))
+        },
+    );
+    // A dry lake is paler than all around it.
+    let bare = mix(bare, times(bare, [1.1, 1.13, 1.16]), s.soil.pan);
+    let parts = [
+        grass,
+        wood,
+        reed,
+        dry,
+        shrub,
+        bare,
+        mix(snow, ice, 0.8 * s.soil.ice),
+        rock,
+    ];
+    let mut out = [0.; 3];
+    for (part, share) in parts.iter().zip(c.layers()) {
+        for i in 0..3 {
+            out[i] += part[i] * share;
+        }
+    }
+    out
+}
+
+fn srgb(v: f64) -> u8 {
+    let v = v.clamp(0., 1.);
+    let v = if v < 0.003_130_8 {
+        12.92 * v
+    } else {
+        1.055 * v.powf(1. / 2.4) - 0.055
+    };
+    (v * 255.).round() as u8
+}
+
+/// A number with 11 bits, as graphics cards read it. Nothing here is large
+/// enough to leave its range.
+fn half(v: f64) -> [u8; 2] {
+    let bits = (v as f32).to_bits();
+    let sign = (bits >> 16) & 0x8000;
+    let power = ((bits >> 23) & 0xff) as i32 - 112;
+    let digits = bits & 0x007f_ffff;
+    let out = if power <= 0 {
+        // Too small to matter: under a tenth of a metre.
+        0
+    } else if power >= 31 {
+        sign | 0x7bff
+    } else {
+        // Rounding up may carry into the power, which is right.
+        (sign | ((power as u32) << 10) | (digits >> 13)) + ((digits >> 12) & 1)
+    };
+    (out as u16).to_le_bytes()
+}
+
+struct Spot {
+    /// Above the sea, or below it.
+    height_m: f64,
+    colour: Rgb,
+    ice: f64,
+    rock: f64,
+}
+
+/// Rows `from` to `end` of the chart of the whole planet.
+pub(super) fn whole(input: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    if !(16..=4096).contains(&width) || !width.is_multiple_of(2) {
+        return Err("invalid planet chart resolution".into());
+    }
+    if from >= end || end > width / 2 {
+        return Err("rows outside the chart".into());
+    }
+    rows(input, View::Whole { width }, from.into(), end.into())
+}
+
+/// Weather above rows `from` to `end` of a chart of the whole planet.
+pub(super) fn sky(
+    input: &str,
+    width: u32,
+    [from, end]: [u32; 2],
+    seconds: f64,
+) -> Result<Vec<u8>, String> {
+    if !(16..=1024).contains(&width) || !width.is_multiple_of(2) || from >= end || end > width / 2 {
+        return Err("rows outside the chart".into());
+    }
+    if !(0. ..=1e12).contains(&seconds) {
+        return Err("invalid weather time".into());
+    }
+    let (_, planet) = planet(input)?;
+    let view = View::Whole { width };
+    let mut out = Vec::with_capacity(((end - from) * width * 4) as usize);
+    for y in from..end {
+        for x in 0..width {
+            let (n, _) = view.sample(x.into(), y.into());
+            let [cloud, heaped, ice] = planet.overcast(n, (seconds * 1e6) as i64)?;
+            out.extend([cloud, heaped, ice, 1.].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
+        }
+    }
+    Ok(out)
+}
+
+/// One tile: its face and level, then its place on the face.
+pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>, String> {
+    rows(input, View::tile(which, at)?, 0, TILE.into())
+}
+
+fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
+    let [wide, _] = view.size();
+    let (key, planet) = planet(input)?;
+    let radius = planet.definition().radius_m;
+    let sea = key.sea_level_m();
+    let mut memo = Memo::default();
+    let mut look = |x: i64, y: i64| -> Result<Spot, String> {
+        let (n, step) = view.sample(x, y);
+        // Near a pole the samples of a row crowd together, those of a column
+        // don't.
+        let s = planet.view(n, step[0].max(step[1]) * radius, &mut memo)?;
+        let over = s.height_m - sea.unwrap_or(0.);
+        let wet = sea.is_some() && over < 0.;
+        let mut spot = Spot {
+            height_m: over,
+            colour: colour(key, &s),
+            ice: s.cover.snow.clamp(0., 1.),
+            rock: s.rock,
+        };
+        if wet {
+            // The recipe keeps no height below its zero. The plain goes on.
+            spot.height_m = over.min(planet.plain_m(n) - sea.unwrap_or(0.));
+            spot.ice = 1. - ease(s.temperature_k, 268.5, 272.5);
+            // What shows through shallow water.
+            spot.colour = mix([0.3, 0.26, 0.18], [0.74, 0.8, 0.85], spot.ice);
+            spot.rock = 0.;
+        }
+        Ok(spot)
+    };
+    // One sample more on every side, for the slopes.
+    let mut line =
+        |y: i64| -> Result<Vec<Spot>, String> { (-1..=wide).map(|x| look(x, y)).collect() };
+    let mut before = line(from - 1)?;
+    let mut here = line(from)?;
+    let mut out = Vec::with_capacity(((end - from) * wide) as usize * SAMPLE);
+    for y in from..end {
+        let next = line(y + 1)?;
+        for x in 0..wide as usize {
+            let i = x + 1;
+            let s = &here[i];
+            let (_, step) = view.sample(x as i64, y);
+            let top = |s: &Spot| s.height_m.max(0.);
+            let run = [step[0] * 2. * radius, step[1] * 2. * radius];
+            let slope = [
+                (top(&here[i + 1]) - top(&here[i - 1])) / run[0],
+                (top(&next[i]) - top(&before[i])) / run[1],
+            ];
+            out.extend(s.colour.map(srgb));
+            out.push((s.ice * 255.).round() as u8);
+            for v in [s.height_m * 0.001, slope[0], slope[1], s.rock] {
+                out.extend(half(v));
+            }
+        }
+        before = std::mem::replace(&mut here, next);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GLOBE: &str = r#"{"theme":"meadow","seed":2026,"port":false,"globe":true}"#;
+
+    fn number(b: &[u8]) -> f64 {
+        let v = u16::from_le_bytes([b[0], b[1]]);
+        let (sign, power, digits) = (v >> 15, i32::from(v >> 10 & 31), f64::from(v & 1023));
+        let size = if power == 0 {
+            0.
+        } else {
+            (1. + digits / 1024.) * 2_f64.powi(power - 15)
+        };
+        if sign == 1 { -size } else { size }
+    }
+
+    #[test]
+    fn halves_keep_eleven_bits() {
+        for v in [0., 1., -1., 0.333_33, 3.9, -0.012, 1e-9, 65_000., 1.999_9] {
+            let got = number(&half(v));
+            assert!((got - v).abs() <= v.abs() / 2000. + 1e-4, "{v} {got}");
+        }
+    }
+
+    #[test]
+    fn bands_join_and_a_near_chart_shows_the_land_of_the_whole() {
+        let all = whole(GLOBE, 64, 0, 32).unwrap();
+        assert_eq!(all.len(), 64 * 32 * SAMPLE);
+        let bands: Vec<u8> = [(0, 5), (5, 32)]
+            .iter()
+            .flat_map(|&(a, b)| whole(GLOBE, 64, a, b).unwrap())
+            .collect();
+        assert!(all == bands);
+    }
+
+    #[test]
+    fn tiles_show_the_land_at_their_places() {
+        let p = planet(GLOBE).unwrap().1;
+        for (face, level, x, y) in [(0, 0, -1, 2), (1, 2, 5, -7), (4, 1, 0, 3), (5, 3, -9, 0)] {
+            let view = View::tile([face, level], [x, y]).unwrap();
+            let bytes = tile(GLOBE, [face, level], [x, y]).unwrap();
+            assert_eq!(bytes.len(), (TILE * TILE) as usize * SAMPLE);
+            for (i, j) in [(3, 4), (120, 9), (57, 127)] {
+                let (n, [step, _]) = view.sample(i, j);
+                let there = p
+                    .view(n, step * p.definition().radius_m, &mut Memo::default())
+                    .unwrap();
+                let k = (j * i64::from(TILE) + i) as usize * SAMPLE;
+                let height = 1000. * number(&bytes[k + 4..]) + 12.;
+                if height > 0. {
+                    assert!((height - there.height_m).abs() < 4.);
+                } else {
+                    assert!(there.height_m < 12.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn faces_are_right_handed_and_neighbours_share_an_edge() {
+        for face in 0..6 {
+            let Ok(View::Tile {
+                up, east, south, ..
+            }) = View::tile([face, 0], [0, 0])
+            else {
+                panic!()
+            };
+            assert!((east.cross(&up) - south).norm() < 1e-12);
+            if face < 4 {
+                assert!(south.z < -0.99);
+            }
+        }
+        // The last sample of one tile lies one step from the first of the next.
+        let (a, b) = (
+            View::tile([2, 1], [3, -2]).unwrap(),
+            View::tile([2, 1], [4, -2]).unwrap(),
+        );
+        assert!((a.sample(128, 5).0 - b.sample(0, 5).0).norm() < 1e-12);
+    }
+
+    #[test]
+    fn the_sky_is_that_of_the_weather() {
+        let bytes = sky(GLOBE, 32, [0, 16], 5e4).unwrap();
+        assert_eq!(bytes.len(), 32 * 16 * 4);
+        let p = planet(GLOBE).unwrap().1;
+        let (n, _) = View::Whole { width: 32 }.sample(20, 9);
+        let [cloud, ..] = p.overcast(n, 50_000_000_000).unwrap();
+        assert!((f64::from(bytes[(9 * 32 + 20) * 4]) / 255. - cloud).abs() < 0.003);
+        // Some places are clear and others are not.
+        let cover = || bytes.iter().step_by(4);
+        assert!(cover().any(|&v| v < 40) && cover().any(|&v| v > 200));
+        assert!(sky(GLOBE, 32, [0, 17], 0.).is_err());
+        assert!(sky(GLOBE, 32, [0, 1], f64::NAN).is_err());
+    }
+
+    #[test]
+    fn odd_requests_are_refused() {
+        for (width, from, end) in [(15, 0, 1), (64, 0, 33), (64, 4, 4)] {
+            assert!(whole(GLOBE, width, from, end).is_err());
+        }
+        for (which, at) in [
+            ([6, 0], [0, 0]),
+            ([0, 9], [0, 0]),
+            ([0, 0], [8, 0]),
+            ([0, 0], [0, -9]),
+        ] {
+            assert!(tile(GLOBE, which, at).is_err());
+        }
+        assert!(whole("{}", 64, 0, 1).is_err());
+    }
+}

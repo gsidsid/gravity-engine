@@ -39,9 +39,9 @@ vec3 ground(vec2 q){
   if(cloudKind.y>.01){
     // Storms stand some 25 km apart, one tower each, and keep the rest low.
     float storm=textureLod(cloudMap,place*.0066+.11,1.).b+.35*(a.r-.5);
-    float core=smoothstep(.56,.95,storm)*cloudKind.y;
+    float core=smoothstep(.62,.82,storm)*cloudKind.y;
     c=max(c*(1.-.5*cloudKind.y*(1.-core)),core);
-    tall=mix(tall*(1.-.55*cloudKind.y),1.6,core);
+    tall=mix(tall*(1.-.55*cloudKind.y),2.6,core);
     spread=smoothstep(.36,.72,storm)*cloudKind.y;
   }
   // The layer ends softly, however tall they would like to be.

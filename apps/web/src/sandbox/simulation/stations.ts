@@ -186,10 +186,13 @@ export function plots(place:Place|undefined,[x,z]:readonly [number,number],reach
   return {owns,to:between(owner,place),from:between(place,owner)}
  })
 }
+/** A number for the patterns that a shader lays out from the middle of a chart.
+ * Without one all charts would show the same ground. */
+export const numberOf=(place:Place|undefined)=>place?(Math.imul(place[0],0x27d4eb2d)^Math.imul(place[1],0x165667b1))&0x7fffff:0
 /** The stations around a place of a chart: metres east and south of the chart,
- * cosine and sine of the turn between both. Always in the same order, for
+ * cosine and sine of the turn between both, and a number of its own. Always in the same order, for
  * patterns that a shader lays out in the metres of the closest one. */
-export function homes(place:Place|undefined,[x,z]:readonly [number,number],most=8):[number,number,number,number][]{
+export function homes(place:Place|undefined,[x,z]:readonly [number,number],most=8):[number,number,number,number,number][]{
  const found=new Map<string,Place|undefined>(anchors.map(a=>[a?String(a):'',a]))
  for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){
   const near=nearestStation(directionOn(place,x+4000*i,z+4000*j))
@@ -197,7 +200,7 @@ export function homes(place:Place|undefined,[x,z]:readonly [number,number],most=
  }
  return [...found].map(([name,owner])=>{
   const to=between(owner,place),[a,b]=to(0,0),[c,d]=to(1000,0),long=Math.hypot(c-a,d-b)
-  return {name,away:Math.hypot(a-x,b-z),seat:[a,b,(c-a)/long,(d-b)/long] as [number,number,number,number]}
+  return {name,away:Math.hypot(a-x,b-z),seat:[a,b,(c-a)/long,(d-b)/long,numberOf(owner)] as [number,number,number,number,number]}
  }).filter(({away})=>away<20000).sort((a,b)=>a.away-b.away).slice(0,most)
   .sort((a,b)=>a.name<b.name?-1:1).map(({seat})=>seat)
 }

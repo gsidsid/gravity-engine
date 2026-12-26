@@ -7,7 +7,7 @@
       "name": "Range 04",
       "at": [47.3657, 78.1223],
       "area": { "round_m": 9000, "edge_m": 9000 },
-      "climate": { "kelvin": 289, "moist": 0.55 },
+      "climate": { "kelvin": 289, "moist": 0.55, "wind_m_s": [3, 0] },
       "light": { "strength": 1, "colour": [1, 0.82, 0.6], "width_m": 9000 },
       "data": { "layout": "alpine", "seed": 7 }
     },

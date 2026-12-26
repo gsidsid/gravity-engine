@@ -18,7 +18,7 @@ const LAPSE: f64 = 0.65;
 /// Air with less pressure counts as none.
 const LEAST_PA: f64 = 1.;
 /// Relief for each metre of the deepest crater.
-const ROOM: f64 = 5.;
+const ROOM: f64 = 6.;
 /// Highest relief, as a share of the radius.
 const MOST_RELIEF: f64 = 0.1;
 /// Air at the ground of the Earth.
@@ -55,10 +55,9 @@ impl Made {
         let first = Shape::of(nature)?;
 
         // Mountains stand as high as rock carries: 9 km on the Earth, and no
-        // more than a share of a small body. Heights shrink less than widths,
-        // or a climb of nine kilometres would become a hill.
-        let tall = small.sqrt();
-        let relief_m = (90_000. / g).min(0.008 * body.radius_m) * tall;
+        // more than a share of a small body. Heights shrink as widths do. Any
+        // taller, and the body no longer looks round from orbit.
+        let land_m = (90_000. / g).min(0.008 * body.radius_m) * small;
         // Craters keep the look they have at true size: on the Moon the bowls
         // end and the flat floors begin at 19 km, here at 3 km.
         let impacts = first.impacts.map(|i| {
@@ -78,7 +77,7 @@ impl Made {
             all
         });
         let deepest = impacts.map_or(0., |i| i.depth(i.largest_m));
-        let relief_m = relief_m
+        let relief_m = land_m
             .max(ROOM * deepest)
             .clamp(50., MOST_RELIEF * radius_m);
 
@@ -90,7 +89,7 @@ impl Made {
         };
         let volcanoes = planet::Volcanoes::of(nature, magma)?.map(|v| {
             // Height and foot shrink alike, so a shield stays a shield.
-            let k = (0.4 * relief_m / v.height_m).min(1.);
+            let k = (0.4 * land_m / v.height_m).min(1.);
             let largest_m = (v.largest_m * k).max(v.smallest_m);
             planet::Volcanoes {
                 height_m: v.height_m * k,
@@ -124,6 +123,8 @@ impl Made {
         // Under thin air on a body that could keep water, rivers once ran.
         let ran = body.climate == Climate::Thin && body.limits.water && body.kind == Kind::Rock;
         let landform = Shape {
+            // Billions of years without new chains leave no sharp crests.
+            wear: 0.6,
             erosion: if ran { 0.3 } else { 0. },
             gully_m: 1800.,
             // Beds show in cliffs. On these gentle slopes, cut by small

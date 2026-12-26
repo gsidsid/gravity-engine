@@ -1,6 +1,7 @@
 //! The reference flight's planet recipes. Resolved surfaces are immutable.
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
+mod aloft;
 mod haven;
 mod home;
 mod roads;
@@ -1140,55 +1141,27 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     solid::bump(input)
 }
 
-/// South-first equirectangular albedo in sRGB. The surface materials blend
-/// continuously at the same coordinates used for sampled landing patches.
-pub fn atlas(input: &str, width: u32) -> Result<Vec<u8>, String> {
-    if !(32..=1024).contains(&width) || !width.is_power_of_two() {
-        return Err("invalid planet atlas resolution".into());
-    }
-    let w = read(input)?;
-    let mut out = Vec::with_capacity((width * width * 2) as usize);
-    use std::f64::consts::{PI, TAU};
-    let palette: [[f64; 3]; 8] = [
-        [128., 142., 78.],
-        [57., 82., 49.],
-        [66., 103., 70.],
-        [157., 144., 87.],
-        [126., 97., 66.],
-        [200., 157., 99.],
-        [215., 225., 228.],
-        [114., 106., 101.],
-    ];
-    let water = w.key.sea_level_m().unwrap_or(0.);
-    let pixel = TAU * w.planet.definition().radius_m / f64::from(width);
-    // Not the memo of the ground, which would forget the land near the ship.
-    let mut memo = Memo::default();
-    let lon: Vec<_> = (0..width)
-        .map(|x| ((f64::from(x) + 0.5) * TAU / f64::from(width) - PI).sin_cos())
-        .collect();
-    for y in 0..width / 2 {
-        let (z, r) = ((f64::from(y) + 0.5) * TAU / f64::from(width) - PI / 2.).sin_cos();
-        for &(s, c) in &lon {
-            let p = w
-                .planet
-                .view(Vec3::new(r * c, r * s, z), pixel, &mut memo)?;
-            let submerged = p.height_m <= water;
-            let mut color = [0.; 3];
-            let deep = p.moisture * 0.4 + p.rock * 0.2;
-            if submerged && p.temperature_k > 271. {
-                color = [14. + deep * 11., 39. + deep * 56., 66. + deep * 59.];
-            } else {
-                for (row, mix) in palette.iter().zip(p.cover.layers()) {
-                    for i in 0..3 {
-                        color[i] += row[i] * mix;
-                    }
-                }
-            }
-            out.extend(color.map(|v| v.round().clamp(0., 255.) as u8));
-            out.push(255);
-        }
-    }
-    Ok(out)
+/// Rows of the chart of the whole planet, `aloft::SAMPLE` bytes a sample.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_rows(world: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    aloft::whole(world, width, from, end)
+}
+/// One tile of the planet from above, `aloft::TILE` samples to a side.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_tile(world: &str, face: u32, level: u32, x: i32, y: i32) -> Result<Vec<u8>, String> {
+    aloft::tile(world, [face, level], [x, y])
+}
+/// Weather of the whole planet at a time, for rows of a chart: four bytes a
+/// sample, how much is under cloud, how heaped it is, high ice, and a full one.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn planet_sky(
+    world: &str,
+    width: u32,
+    from: u32,
+    end: u32,
+    seconds: f64,
+) -> Result<Vec<u8>, String> {
+    aloft::sky(world, width, [from, end], seconds)
 }
 
 #[cfg(test)]

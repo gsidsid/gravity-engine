@@ -384,6 +384,39 @@ fn rain_wets_the_ground_and_dries_after() {
 }
 
 #[test]
+fn snow_lies_after_a_storm_and_melts_when_the_sun_comes_out() {
+    let world = |equator_k| {
+        let mut d = recipe(Some(only(Kind::Snow, 1.)));
+        d.climate.equator_k = equator_k;
+        d.build().unwrap()
+    };
+    let at = |p: &Planet, s: f64, sun| p.ground_weather(Vec3::x(), (s * 1e6) as i64, sun).unwrap();
+    let gone_at = |p: &Planet, sun| {
+        (18..400)
+            .map(|i| i as f64 * 50.)
+            .find(|s| at(p, *s, sun).snow_m < 0.001)
+    };
+    // Light frost.
+    let p = world(271.);
+    let fresh = at(&p, 1800., 0.);
+    assert!(fresh.snow_m > 0.005, "{fresh:?}");
+    let (shade, sunny) = (gone_at(&p, 0.), gone_at(&p, 900.));
+    println!("{fresh:?}, gone after {shade:?} s in shade, {sunny:?} s in sun");
+    assert!(sunny.unwrap() > 2000. && shade.is_none_or(|s| s > sunny.unwrap() + 600.));
+    // The melt water wets the ground below.
+    assert!((36..200).any(|i| at(&p, i as f64 * 50., 900.).wet > 0.5));
+    for i in 0..400 {
+        let s = i as f64 * 30.;
+        let step = (at(&p, s + 1., 900.).snow_m - at(&p, s, 900.).snow_m).abs();
+        assert!(step < 0.001, "{s}: {step}");
+    }
+    // Deep frost takes the heat away as fast as the sun brings it.
+    let p = world(235.);
+    let (sun, dark) = (at(&p, 3000., 900.), at(&p, 3000., 0.));
+    assert!(dark.snow_m > 0.005 && sun.snow_m > 0.9 * dark.snow_m);
+}
+
+#[test]
 fn definitions_are_checked_and_old_recipes_still_load() {
     let text = serde_json::to_string(&recipe(None)).unwrap();
     // Version 0.1.0 stored a recipe without naming the weather.

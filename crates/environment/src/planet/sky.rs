@@ -19,6 +19,11 @@ const LOW_M_S: f64 = 11.;
 const CROSSINGS: f64 = 2.6;
 /// How far apart the pressure is compared to find that wind, in sizes of a low.
 const REACH: f64 = 0.082;
+/// Clouds keep their height over land that is evened out over about three times
+/// this length, so that single peaks still stand in them.
+const BROAD_M: f64 = 15_000.;
+/// The land is read for this as a view with samples this far apart.
+const LAND_M: f64 = 1000.;
 
 /// What the climate, the date and the passing weather make of a place, before
 /// any storm. All of it is smooth in place and time.
@@ -105,6 +110,35 @@ impl Planet {
         )
     }
 
+    /// Height of the land around a place, without its peaks and valleys. It has
+    /// no steps, because every point of the grid fades in and out.
+    pub(super) fn broad_land_m(&self, body: Vec3) -> f64 {
+        let at = body * (self.spec.radius_m / BROAD_M);
+        let near = at.map(f64::round);
+        let weight = |away: f64| {
+            let x = away.abs();
+            if x < 0.5 {
+                0.75 - x * x
+            } else {
+                0.5 * (1.5 - x).max(0.).powi(2)
+            }
+        };
+        let mut sum = 0.;
+        for i in 0..27 {
+            let point = near + Vec3::new(f64::from(i % 3), f64::from(i / 3 % 3), f64::from(i / 9))
+                - Vec3::repeat(1.);
+            let key = [point.x, point.y, point.z].map(|v| v as i64);
+            let away = at - point;
+            let land = self.broad.at(key, || {
+                let up = point.normalize();
+                let ground = self.kept.lend(|memo| self.sample(up, LAND_M, memo));
+                ground.height_m.max(0.)
+            });
+            sum += weight(away.x) * weight(away.y) * weight(away.z) * land;
+        }
+        sum
+    }
+
     /// Weather of a place from its climate, at the height of the plains.
     pub(super) fn regime(&self, body: Vec3, zone: &Zone, t: i64) -> Result<Regime, String> {
         let d = &self.spec;
@@ -176,6 +210,14 @@ impl Planet {
             track,
             warm,
         })
+    }
+
+    /// Cloud over a place that turns with the planet, how heaped it is, and high
+    /// ice, each from 0 to 1. This is the weather without its storms, which cost
+    /// a thousand times more to find.
+    pub fn overcast(&self, direction: Vec3, at_us: i64) -> Result<[f64; 3], String> {
+        let r = self.regime(direction, &self.climate_at(direction)?, at_us)?;
+        Ok([r.cloud, r.convection, r.cirrus])
     }
 
     /// Odds of each kind of storm where and when one could be born. They follow
@@ -353,9 +395,9 @@ mod tests {
             .build()
             .unwrap();
         assert!(
-            !serde_json::to_string(globe().definition())
+            serde_json::to_string(globe().definition())
                 .unwrap()
-                .contains("\"kinds\"")
+                .contains("\"kinds\":null")
         );
         let ember = Kind::new("ember").unwrap();
         let days = |up: Vec3| {
@@ -372,6 +414,45 @@ mod tests {
         );
         let meadow = days(place(42.2281, -139.4487));
         assert!(meadow.iter().all(|w| w.storm != Some(ember)));
+    }
+
+    #[test]
+    fn clouds_keep_their_height_over_high_land() {
+        let p = globe();
+        let r = p.definition().radius_m;
+        let spots = (0..240).map(|i| {
+            let z = 1. - (f64::from(i) + 0.5) / 120.;
+            let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
+            let flat = (1. - z * z).sqrt();
+            Vec3::new(c * flat, s * flat, z)
+        });
+        let mut high = 0;
+        for up in spots {
+            let land = p.broad_land_m(up);
+            // It says what the ground around is like on average.
+            let chart = Chart::new(up, r).unwrap();
+            let around = (0..40).map(|k| {
+                let (s, c) = (f64::from(k) * 2.4).sin_cos();
+                let m = 22_000. * (f64::from(k) / 40.).sqrt();
+                let up = chart.direction(c * m, s * m);
+                p.kept
+                    .lend(|memo| p.sample(up, LAND_M, memo))
+                    .height_m
+                    .max(0.)
+            });
+            let mean = around.sum::<f64>() / 40.;
+            assert!((land - mean).abs() < 200. + 0.35 * mean, "{land} {mean}");
+            // No step along a flight, and no steep slope either.
+            let next = p.broad_land_m(chart.direction(100., 0.));
+            assert!((next - land).abs() < 20., "{land} {next}");
+            if mean > 600. {
+                high += 1;
+                let w = over(&p, up, land + 20., 0);
+                assert!(w.cloud_base_m > land + 100. && w.cloud_top_m > w.cloud_base_m);
+                assert!(w.layers.middle.base_m > w.cloud_base_m);
+            }
+        }
+        assert!(high > 2, "{high}");
     }
 
     #[test]

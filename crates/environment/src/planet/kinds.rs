@@ -184,6 +184,20 @@ pub fn usual() -> Vec<StormKind> {
     USUAL.clone()
 }
 
+/// The usual kinds are stored as nothing. The field itself is always there,
+/// because binary formats have no names to tell that one is missing.
+pub(super) mod stored {
+    use super::{StormKind, USUAL, usual};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(kinds: &Vec<StormKind>, s: S) -> Result<S::Ok, S::Error> {
+        (*kinds != *USUAL).then_some(kinds).serialize(s)
+    }
+    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<StormKind>, D::Error> {
+        Ok(Option::deserialize(d)?.unwrap_or_else(usual))
+    }
+}
+
 pub(super) fn validate(kinds: &[StormKind]) -> Result<(), String> {
     for (i, k) in kinds.iter().enumerate() {
         if !k.valid() || kinds[..i].iter().any(|o| o.name == k.name) {

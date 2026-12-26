@@ -167,16 +167,21 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float k=h/max(.05,g.y);
   float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h)*(1.-smoothstep(.6,1.,g.z));
   edge=0.;
+  float ice=0.;
   // Where a storm meets the lid of the weather it runs out flat to all sides,
   // thinner and more torn the further it gets.
-  if(g.z>0.&&h>.6&&h<1.){
-    float under=mix(.9,.62,g.z*g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
-    vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
-    float ice=smoothstep(.0,.75,1.25*sqrt(g.z)*plate-.62*(1.-f.g)-.38*(1.-e.r));
-    // An edge above one says that nothing is carved from it.
-    if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
+  if(g.z>0.&&h>.42&&h<1.){
+    // Its underside comes down to the tower like a funnel.
+    float under=.9-.28*g.z*g.z-.14*smoothstep(.72,1.,g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
+    float most=1.25*sqrt(g.z)*plate;
+    if(most>.12){
+      vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
+      ice=smoothstep(.0,.75,most-.62*(1.-f.g)-.38*(1.-e.r));
+      // An edge above one says that nothing is carved from it.
+      if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
+    }
   }
-  if(profile<=0.||h<=0.||k>=1.2)return 0.;
+  if(profile<=0.||h<=0.||k>=1.2){edge=2.;return .5*ice;}
   // Water condenses at one height, so the lowest part goes straight down to a
   // level base instead of closing to a ball.
   // Large clouds sag and billow below.
@@ -194,6 +199,8 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float sag=mix(.05,.2,heavy)*(1.-n.g);
   float foot=smoothstep(sag,sag+.03+.08*n.b,h);
   float d=shape-(1.-min(1.,profile*foot));
+  // No gap may open where the tower meets its ice.
+  if(.5*ice>d){edge=2.;return .5*ice;}
   edge=d;
   return d;
 }
@@ -272,17 +279,25 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     q.xz-=cloudLean*h;
     vec3 g=ground(q.xz);
     q.y=height;
+    // The ice that a storm spreads is soft and wide, and hides nothing small.
+    bool spread=g.z>0.&&h>.62;
+    // One stride back must stay short enough to be walked again in small steps.
+    float back=walk*1.5;
+    // Its thin edge keeps short strides, or it frays into rows of dots.
+    if(spread&&trans<.75)walk*=2.;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
     if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
     if(rho<=0.){
-      t+=walk*(slow>0?1.:g.x<=0.&&(g.z<=0.||h<.66)?3.2:1.6);
+      // Between the low heads of a storm and its ice there is nothing to miss.
+      bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4;
+      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42)?3.2:1.6);
       slow--;
       continue;
     }
     if(slow<=0){
       slow=4;
-      if(i>0){t=max(start,t-walk*1.5);continue;}
+      if(i>0){t=max(start,t-back);continue;}
     }
     slow=4;
     float folds=mix(mix(.8,.38,cloudLook.x),mix(1.15,1.4,cloudLook.x),smoothstep(.22,.66,crease));
@@ -291,14 +306,16 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     // What lies behind much cloud adds little, and a flat sheet is even inside.
     int rays=trans>.6?5:trans>.25?4:3;
     if(cloudBody.w>.6)rays=3;
-    float grow=rays>4?2.3:rays>3?3.04:5.29;
+    if(spread){rays=2;far=.32;}
+    int near=g.z>0.?3:2;
+    float grow=rays>4?2.3:rays>3?3.04:rays>2?5.29:4.;
     for(int j=0;j<rays;j++){
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
       s.xz-=cloudLean*(hs-h);
       // The first steps stay under the same part of the cloud.
-      float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
+      float w=bodyAt(s,hs,j<near?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
       before=far;far*=grow;
     }
@@ -309,7 +326,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
     // Ice at the top is white in every light.
-    float icy=g.z*smoothstep(.55,.75,h);
+    float icy=smoothstep(0.,.5,g.z)*smoothstep(.36,.6,h);
     vec3 dome=mix(skyC,vec3(1.35*dot(skyC,vec3(.3,.5,.2))),icy);
     vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*dome*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
     light=settled(light,skyC);
