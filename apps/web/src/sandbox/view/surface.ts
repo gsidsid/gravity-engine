@@ -279,15 +279,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    let skies:TransformNode
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
-   // and builds what stands along them, so the districts come first. Those roads
-   // lie on the finer ground under plants.
+   // and builds what stands along them, so the districts come first. It
+   // stands on levelled land and needn't wait for the ground under plants, only for
+   // that on screen, which would come later otherwise.
    return [{
      when:()=>!!land,
      *work(){belt=yield* buildDistricts(scene,world,town!.districts,land!.data,site)},
    },{
-     when:()=>seated>=seat.heights.length,
+     when:()=>standing,
      *work(){
-       land!.data.seat=seat
        hub=yield* world.theme==='ice'?createArctic(scene,site):world.theme==='badlands'?createCopper(scene,site):createPort(scene,world.theme,site)
        const plan=town!
        hub.root.position.y=plan.base
