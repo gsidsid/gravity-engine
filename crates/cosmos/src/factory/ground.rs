@@ -4,6 +4,7 @@
 //! Only processes that could have worked there are switched on. All numbers go
 //! into the definition, so a later rule never moves a stored world.
 use super::{Body, Climate, Gas, Kind, Made, chance};
+use crate::interest::{Interest, survey};
 use gravity_environment::{
     column::{Column, Layer},
     medium::{self, Medium},
@@ -38,6 +39,12 @@ impl Made {
             ));
         }
         self.land(body).map_err(|e| format!("{}: {e}", body.name))
+    }
+
+    /// Up to `each` places for every purpose, see [`crate::interest`].
+    pub fn interests(&self, body: &Body, each: usize) -> Result<Vec<Interest>, String> {
+        let planet = self.ground(body)?.build()?;
+        survey(&planet, body.kind == Kind::Ice || cracked(body), each)
     }
 
     fn land(&self, body: &Body) -> Result<Definition, String> {
@@ -129,6 +136,7 @@ impl Made {
                 0.4
             },
             vents: if hot(body) { 0.6 } else { 0. },
+            cap: cap(body),
             faults: faults(body, small, iron),
         };
         let mut impacts = Impacts {
@@ -320,6 +328,16 @@ impl Made {
             layers: layers.collect(),
         }
     }
+}
+
+/// Sine of the latitude from which water frost lasts all year in thin air.
+fn cap(body: &Body) -> f64 {
+    const LASTS_K: f64 = 194.;
+    if body.climate != Climate::Thin || !body.limits.water || body.pole_k >= LASTS_K {
+        return 1.;
+    }
+    let share = (body.equator_k - LASTS_K) / (body.equator_k - body.pole_k);
+    share.clamp(0.25, 1.).sqrt()
 }
 
 /// New lava and sulfur cover all that is older: Io.

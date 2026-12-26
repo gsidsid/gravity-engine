@@ -112,11 +112,35 @@ void strewPieces(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Be
   }
   left_*=mix(vec2(1.),vec2(dark,shut),seen);
 }
-/** The same on a grid that is turned, so that two sizes never line up. The eye,
- * the sun and the slopes turn with it, or its shadows would fall another way. */
-void strewTurned(vec2 p,Pieces b,uint key,float footing,vec3 v,vec3 sun,inout Bed o,inout vec2 left_){
-  v.xz=oblique*v.xz;sun.xz=oblique*sun.xz;o.lean=oblique*o.lean;
-  strewPieces(oblique*p,b,key,footing,v,sun,o,left_);
-  o.lean=o.lean*oblique;
+/** Every kind of loose piece: size of a cell, share, height, sharpness, then
+ * how varied, how sunk, and where its grid starts. Neighbours in a list lie on
+ * grids that are turned, so that two sizes never line up. */
+const vec4 shapes[14]=vec4[14](
+  vec4(.26,.1,.3,1.),vec4(.115,.42,.33,1.),vec4(.049,.9,.36,1.),vec4(.021,1.,.4,1.),vec4(.0088,1.,.45,.8),vec4(.004,1.,.45,.7),
+  vec4(.0125,.16,.5,.6),vec4(.0052,.5,.5,.5),
+  vec4(.034,.3,.4,1.),vec4(.0125,.55,.42,1.),vec4(.0048,.75,.45,.9),
+  vec4(.046,.75,.42,.3),vec4(.0185,1.,.45,.3),vec4(.0074,.95,.45,.3));
+const vec3 lies[14]=vec3[14](
+  vec3(.6,.25,0.),vec3(.6,.25,0.),vec3(.6,.25,3.),vec3(.55,.25,7.),vec3(.5,.25,1.3),vec3(.5,.25,1.9),
+  vec3(.7,.3,0.),vec3(.7,.3,0.),
+  vec3(.3,.2,0.),vec3(.3,.2,0.),vec3(.3,.2,5.),
+  vec3(.1,.72,0.),vec3(.1,.7,0.),vec3(.1,.65,2.));
+const ivec2 floorOfStones=ivec2(0,6),grainsOfSand=ivec2(6,8),crumbsOfClay=ivec2(8,11),budsOfSalt=ivec2(11,14);
+/** Lays every size of one kind, the largest first. The many copies of this that
+ * one call for each size would make are slow, even where none of them runs. */
+void strew(vec2 p,ivec2 kind,float many,uint key,float footing,vec3 v,vec3 sun,inout Bed o,inout vec2 left_){
+  // On a turned grid the eye, the sun and the slopes turn with it, or its
+  // shadows would fall another way.
+  vec3 vTurned=vec3(oblique*v.xz,v.y).xzy,sunTurned=vec3(oblique*sun.xz,sun.y).xzy;
+  for(int k=kind.x;k<kind.y;k++){
+    // What is left between the pieces is too little for another size.
+    if(o.whole>.99)break;
+    vec4 a=shapes[k];vec3 b=lies[k];
+    bool turned=((k-kind.x)&1)==1;
+    if(turned)o.lean=oblique*o.lean;
+    vec2 q=p+b.z;
+    strewPieces(turned?oblique*q:q,Pieces(a.x,a.y*many,a.z,a.w,b.x,b.y),key+uint(k),footing,turned?vTurned:v,turned?sunTurned:sun,o,left_);
+    if(turned)o.lean=o.lean*oblique;
+  }
 }
 `

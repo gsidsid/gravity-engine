@@ -214,6 +214,20 @@ fn mars_is_dry_dusty_and_neither_white_nor_green() {
         dusty += usize::from(s.biome == Biome::Dune);
     }
     assert!(dusty > 900, "{dusty}");
+    // Ice lies on both poles and nowhere else, and it is not a step.
+    for z in [-1., 1.] {
+        let soil = mars.surface(Vec3::new(0., 0., z)).unwrap().soil;
+        assert!(soil.pale > 0.85 && soil.iron < 0.1, "{soil:?}");
+        let mut last = None;
+        for i in 0..40_000 {
+            let a = f64::from(i) * 1e-5;
+            let s = mars.surface(Vec3::new(a.sin(), 0., z * a.cos())).unwrap();
+            let rise = last.map_or(0., |h: f64| (s.height_m - h).abs());
+            assert!(rise < 12., "{rise} m in 5 m at {i}");
+            last = Some(s.height_m);
+        }
+    }
+    assert!(mars.surface(Vec3::x()).unwrap().soil.iron > 0.7);
     // The air at the ground is that of the body, not that of the lowest pit.
     let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
     let mean = around(400)
@@ -264,4 +278,45 @@ fn thin_air_is_in_balance() {
     };
     let share = at(12_000.) / ground.density_kg_m3;
     assert!((0.28..0.42).contains(&share), "{share}");
+}
+
+#[test]
+fn a_cap_of_any_width_ends_without_a_cliff() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mut spec = made.ground(body).unwrap();
+    for cap in [0.5, 0.7, 0.957] {
+        let land = spec.landform.as_mut().unwrap();
+        // Gullies have rare steps of their own, on worlds without caps too.
+        land.erosion = 0.;
+        land.impacts.as_mut().unwrap().history.as_mut().unwrap().cap = cap;
+        let planet = spec.clone().build().unwrap();
+        let mut memo = Memo::default();
+        // From one pole to the other along some meridians, two metres apart at
+        // the places where the height changes most.
+        for lon in 0..12 {
+            let (s, c) = (f64::from(lon) * 0.52 + 0.1).sin_cos();
+            let mut at = |t: f64| {
+                let (z, r) = t.sin_cos();
+                let n = Vec3::new(r * c, r * s, z);
+                planet.view(n, 0., &mut memo).unwrap().height_m
+            };
+            let half = std::f64::consts::FRAC_PI_2;
+            let step = 2. * half / 600.;
+            for i in 0..600 {
+                let mut low = f64::from(i) * step - half;
+                let mut wide = step;
+                // Halve towards the steeper side.
+                for _ in 0..24 {
+                    wide *= 0.5;
+                    let [a, b, c] = [low, low + wide, low + 2. * wide].map(&mut at);
+                    if (c - b).abs() > (b - a).abs() {
+                        low += wide;
+                    }
+                }
+                let jump = (at(low + wide) - at(low)).abs();
+                assert!(jump < 0.3, "cap {cap}: {jump} m at {low}, line {lon}");
+            }
+        }
+    }
 }

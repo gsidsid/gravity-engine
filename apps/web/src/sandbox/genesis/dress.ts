@@ -82,9 +82,13 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     fine = o.fine
   const wide = Math.max(1e-4, plant.radius)
 
+  // A club and the stalk that carries it go together: the tallest have room.
+  const clubs = new Map(plant.axes.filter((x) => x.part === 'cob' && x.stem).map((x) => [x.stem!, x]))
+  const carried = [...clubs].sort((a, b) => b[1].points[0][1] - a[1].points[0][1])
+
   // Stems, the thickest first
   const stems = plant.axes
-    .filter((x) => x.radii.length > 1 && x.part !== 'tassel')
+    .filter((x) => x.radii.length > 1 && x.part !== 'tassel' && !clubs.has(x) && x.part !== 'cob')
     .map((x) => ({
       x,
       long: size(add(x.points[x.points.length - 1], x.points[0], -1)),
@@ -112,6 +116,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
   const total = () => stems.reduce((sum, x) => sum + wish(x, ease).sides * wish(x, ease).steps, 0)
   while (ease > 0.12 && total() > share) ease *= 0.8
   const green = juicy || g.wood < 0.3 || g.joint > 0.5
+  for (const [stalk, club] of carried.slice(0, Math.ceil(o.quads / (fine ? 80 : 30)))) {
+    tube(stalk, 1, 3, fine ? 3 : 2)
+    tube(club, 1, fine ? 6 : 4, fine ? 5 : 3)
+  }
   for (const x of stems) {
     const { sides, steps } = wish(x, ease)
     if (out.quads() + sides * steps > share) break
@@ -138,11 +146,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const rooted = wood && s.tree && s.form === 'boughs' && x.order === 0 && g.stems < 2 && steps > 1
     for (let m = rooted ? 1 : 0; m <= steps; m++) {
       // Rings crowd towards the round top of a swollen stem.
-      const at = juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
+      const at = cob ? clamp(0.5 - 0.5 * cos((m / steps) * 3.14159265)) : juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
       const i = m === steps ? n : Math.round(at * n)
       const way = unit(add(x.points[Math.min(n, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, way, -dot(a, way)))
       const b = cross(way, a)
+      const round = cob ? Math.sqrt(Math.max(0.03, 1 - pow(Math.abs(2 * at - 1), 6))) : 1
       const flare =
         !juicy && x.order === 0 && !x.part && i < 3 && g.stems < 2 ? 1 + 0.5 * (1 - i / 3) : 1
       const slope = juicy
@@ -156,7 +165,12 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       const now: { p: P; n: P }[] = []
       // The foot goes into the ground, which may slope, and parts into roots.
       const first = m === 0 && x.order === 0 && !x.part
-      const middle = first ? add(x.points[0], way, -sunk * x.radii[0]) : x.points[i]
+      const j = Math.min(n - 1, Math.floor(at * n))
+      const middle = first
+        ? add(x.points[0], way, -sunk * x.radii[0])
+        : cob
+          ? add(x.points[j], add(x.points[j + 1], x.points[j], -1), at * n - j)
+          : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides,
           c = cos(t),
@@ -178,6 +192,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
             e,
             Math.max(x.radii[i], juicy ? 0 : 0.0006 * H) *
               flare *
+              round *
               (1 + 0.6 / (sides * sides)) *
               (first && wood ? 1.1 + 0.3 * bell(x.key, 40 + (k % sides)) : 1),
           ),
