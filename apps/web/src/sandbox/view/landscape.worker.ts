@@ -2,9 +2,12 @@
 import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
+import {groundOf,mix} from '../land/groundwork.ts'
+import {grid} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import engine from '../../pkg/gravity_bg.wasm?url'
+import type {Theme} from '../simulation/worlds.ts'
 import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
@@ -25,7 +28,7 @@ function nameOf(q:SurveyRequest){
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'atlas':return pieceName(world,'atlas',q.width)
-   case 'rocks':case 'region':return pieceName(world,q.kind)
+   case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
  }
 }
 const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as ArrayBuffer]:v&&typeof v==='object'?Object.values(v).flatMap(arrays):[]
@@ -45,6 +48,17 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       // It was kept with the ground that asked for it then.
       if(known.kind==='tile'||known.kind==='rubble')known.to='to' in q?q.to:undefined
       self.postMessage(known,{transfer:[...new Set(arrays(known))]})
+      return
+    }
+    // These two need no engine.
+    if(q.kind==='paint'){
+      const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
+      await send({kind:q.kind,paint},arrays(paint),name)
+      return
+    }
+    if(q.kind==='ground'){
+      const geometry=grid(groundOf(q.world,q.data,q.at))
+      await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
     await ready

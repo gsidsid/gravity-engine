@@ -12,6 +12,7 @@ import {valleyAir} from './weather'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
+import {groundOf as groundData,type Groundwork} from '../land/groundwork'
 import type {Rocks} from '../land/rockface'
 import type {TileData,TileKey} from '../land/tile'
 import {buildDistricts} from '../districts'
@@ -121,6 +122,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
+   // The crew keeps these for itself.
+   if(reply.kind==='paint'||reply.kind==='ground')return
    const d=reply.data
    if(reply.kind==='region'){if(sounding)sounding.regional=d;return}
    if(reply.kind==='detail'){
@@ -133,19 +136,18 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      return
    }
    if(coming){
-     coming.data=d;coming.land=lay(d,coming.at,coming.id)
+     coming.data=d;coming.land=lay(d,coming.at,coming.id,reply.kind==='terrain'?reply.made:undefined)
      coming.land.root.setEnabled(false)
      if(rocks)coming.land.receiveRocks(rocks)
      replace()
-   }else raise(d)
+   }else raise(d,reply.kind==='terrain'?reply.made:undefined)
  }
  /** The ground that asked for a tile, if it is still there. */
  const groundOf=(id=0)=>id===current?land:id===coming?.id?coming.land:undefined
  const digs=(d:Region)=>world.port&&!!d.site?.districts.some(b=>b.openGround)
- function lay(d:Region,at:Spot,to:number){
+ function lay(d:Region,at:Spot,to:number,work?:Groundwork){
    const theme=world.theme as Exclude<Theme,'ocean'>
-   const data={theme,seed:world.seed,port:world.port,at,
-     axis:d.east,south:d.south,vertices:d.vertices,biomes:d.biomes,sea:d.waves.length?d.sea:undefined,districts:d.site?.districts,roads:d.site?.roads}
+   const data=groundData(world,d,at)
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(tile))
      // Asked from inside a frame, so answer after it, as a worker would.
@@ -153,11 +155,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      else send({world,kind:'tile',tile,to})
    }
    return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
-     digs(d)?foundations(portTheme(theme)):undefined)
+     digs(d)?foundations(portTheme(theme)):undefined,work)
  }
- function raise(d:Region){
+ function raise(d:Region,made?:Groundwork){
    if(world.theme!=='ocean'){
-      land=lay(d,middle,current)
+      land=lay(d,middle,current,made)
       send({world,kind:'rocks'})
       if(digs(d))excavate=excavation(land.root,portTheme(world.theme))
    }

@@ -10,7 +10,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
-import { castShadows, clamp, grid, portSite, type LandData } from './field'
+import { castShadows, clamp, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -24,8 +24,8 @@ import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
 import { maskExtent } from './groundcover'
-import { relief, skin } from './relief'
-import { bedSize, woodlandSoil } from './duff'
+import { bedSize } from './duff'
+import { prepare, reliefSize, wooded } from './groundwork'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
@@ -44,15 +44,17 @@ const colors = {
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
  * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
- * where a port has built below the ground. `loose` asks for loose rock. */
+ * where a port has built below the ground. `loose` asks for loose rock.
+ * `made` is what another thread has prepared of it. */
 export function createLand(
   scene: Scene,
   data: LandData,
   ask?: (key: TileKey) => void,
   loose?: (key: RubbleKey) => void,
   dug?: Cut[],
+  made = prepare(data),
 ) {
-  const geometry = grid(data)
+  const { geometry, paint } = made
   const root = new TransformNode('Basin • ' + data.theme, scene)
   const surface = new Mesh('Geological surface', scene)
   surface.parent = root
@@ -88,11 +90,10 @@ export function createLand(
   )
   exp.name = 'Basin • skylight'
   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
-  const size = 512
-  const veins = relief(data.seed, size)
+  const size = reliefSize
   const rays = !!pipelineOf(scene)
   const skinMap = RawTexture.CreateRGBATexture(
-    skin(veins, size),
+    paint.skin,
     size,
     size,
     scene,
@@ -104,7 +105,7 @@ export function createLand(
   skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
   skinMap.anisotropicFilteringLevel = 4
   const tile = RawTexture.CreateRGBATexture(
-    veins,
+    paint.veins,
     size,
     size,
     scene,
@@ -132,7 +133,7 @@ export function createLand(
   const site = data.port ? portSite(data.theme) : undefined
   if (site) defines.push('#define GRADED_SITE')
   if (site?.rounded) defines.push('#define ROUNDED_APRON')
-  const forestFloor = data.theme === 'alpine' || data.theme === 'meadow'
+  const forestFloor = wooded(data.theme)
   const common = {
     defines,
     uniforms: [
@@ -165,8 +166,7 @@ export function createLand(
     guide.name = routeMapName
     guide.metadata = { districts: data.districts }
   }
-  function substrate() {
-    const maps = woodlandSoil(data.seed)
+  function substrate(maps: NonNullable<typeof paint.soil>) {
     const load = (name: string, pixels: Uint8Array) => {
       const t = RawTexture.CreateRGBATexture(
         pixels,
@@ -184,7 +184,7 @@ export function createLand(
     }
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
-  const duff = forestFloor ? substrate() : undefined
+  const duff = paint.soil && substrate(paint.soil)
   const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
