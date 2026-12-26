@@ -1,0 +1,66 @@
+# Times the flight worker in the real sandbox, with the engine from before and
+# after a change, in turns on one machine.
+name: Flight pace
+on:
+  push:
+    branches: ['work/*-pace']
+permissions:
+  contents: read
+jobs:
+  engine:
+    strategy:
+      matrix:
+        include:
+          - { name: before, ref: 6a4d96e }
+          - { name: after, ref: '' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: matrix.ref != ''
+        run: git checkout -q ${{ matrix.ref }}
+      - run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.name }}
+          path: apps/web/src/pkg
+          retention-days: 7
+  pace:
+    needs: engine
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GRAVITY_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-before
+          path: .local/before
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-after
+          path: .local/after
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - run: node apps/web/scripts/pace.mjs .local/before .local/after
