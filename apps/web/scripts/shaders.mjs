@@ -9,6 +9,8 @@ const server = await createServer({ configFile: false, root: process.cwd(), serv
 const L = '/src/sandbox/light/'
 const drifts = await server.ssrLoadModule(L + 'drifts.ts'), snow = await server.ssrLoadModule(L + 'snow.ts'), rain = await server.ssrLoadModule(L + 'rain.ts')
 const lawn = await server.ssrLoadModule('/src/sandbox/genesis/lawn.ts')
+// The planet's curve, as the game hands it to everything on the ground.
+const bend = (await server.ssrLoadModule('/src/sandbox/land/curve.ts')).bend().replace('#define ', '')
 const low = []
 {
   const growth = await server.ssrLoadModule(L + 'growth.ts')
@@ -36,7 +38,7 @@ const lit = (await server.ssrLoadModule(L + 'ground.ts')).ground(await server.ss
 // What the renderer does to a material before it compiles it.
 const modern = (s, defines) =>
   v3(defines.map((d) => `#define ${d}\n`).join('') + 'precision highp float;\nprecision highp int;\nprecision highp sampler3D;\nlayout(location=0) out vec4 glFragColor;\n' + s.replace(/\bvarying\b/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace(/texture2D/g, 'texture'))
-const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED']).replace('layout(location=0) out vec4 glFragColor;\n', '')
+const planted = (s) => modern(s.replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, 'out'), ['TILED', bend]).replace('layout(location=0) out vec4 glFragColor;\n', '')
 const v3 = (s) => '#version 300 es\n' + s
 const jobs = [
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
