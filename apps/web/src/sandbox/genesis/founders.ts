@@ -176,11 +176,11 @@ export const founders = {
   // Floor of warm wet woods
   ginger: founder({ // leaning canes with two rows of long leaves
     height_m: 1.5, stout: 0.0075, taper: 0.5, units: 13, stems: 9, splay: 0.45, bare: 0.12, orders: 0, up: 0.3, weep: 0.35, kink: 0.04, leaf_m: 0.4, leaves: 1, holds: 1, lean: 0.8, slim: 0.12, widest: 0.42, tip: 1.6, parallel: 0.6, gloss: 0.6, fold: 0.25, curl: 0.55, ripple: 0.05,
-    green: 0.3, dark: 0.5, turned: 0.2, bark: 0.6, warm_k: 299, width_k: 8, wet: 0.75, shade: 0.85, root_m: 0.12, wood: 0.35,
+    green: 0.3, dark: 0.5, turned: 0.2, bark: 0.6, warm_k: 299, width_k: 8, wet: 0.9, shade: 0.85, root_m: 0.12, wood: 0.35,
   }),
   taro: founder({ // heart-shaped blades on long stalks from the ground
     height_m: 0.12, stout: 0.12, units: 4, stems: 2, splay: 0.6, orders: 0, leaves: 1, holds: 0.6, leaf_m: 0.42, lean: 0.4, slim: 0.42, widest: 0.3, tip: 1.3, heart: 0.9, stalk: 1.3, palm: 1, shield: 0.2, lobes: 5, cut: 0, curl: -0.5, fold: 0.18, ripple: 0.08, gloss: 0.45,
-    green: 0.35, dark: 0.65, turned: 0.4, warm_k: 299, width_k: 9, wet: 0.8, shade: 0.9, root_m: 0.08, wood: 0.1,
+    green: 0.35, dark: 0.65, turned: 0.4, warm_k: 299, width_k: 9, wet: 0.95, shade: 0.9, root_m: 0.08, wood: 0.1,
   }),
   // Wet ground
   bogmyrtle: founder({ // knee-high thicket on ground that never dries
