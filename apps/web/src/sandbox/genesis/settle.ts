@@ -1,4 +1,4 @@
-import { child, draw, log2, root, type Key } from './exact.ts'
+import { child, draw, log2, rise, root, type Key } from './exact.ts'
 import { thrives } from './genome.ts'
 import { grown, natives } from './natives.ts'
 
@@ -7,7 +7,15 @@ import { grown, natives } from './natives.ts'
 // with a head start from what already grows around: each kind has its own
 // wide patches. There is no list of kinds per biome.
 
-export type Site = { kelvin: number; moist: number; rock: number; slope: number; shade: number }
+export type Site = {
+  kelvin: number
+  moist: number
+  rock: number
+  slope: number
+  shade: number
+  /** Depth of still water, metres. Below 0 how far the ground is from it. */
+  pool?: number
+}
 /** `lead` is what `well` counts for when a place is settled. */
 type Rival = { species: number; well: number; lead: number }
 /** `tall` a place in a wood, `low` one between trees, `wet` one in shallow water. */
@@ -59,7 +67,11 @@ export function rivals(at: Site, room: Room): Rival[] {
     const spare = Math.max(0, place.moist - 0.1 - 1.3 * genome.wet) / 0.11
     // A thick body full of water is slow as well, and drifting sand buries it.
     const slow = Math.min(1, Math.max(genome.swell, 2.5 * genome.thick))
-    const well = (does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
+    // A tree that breathes through its foot is overgrown wherever others can stand.
+    const wades = tree && genome.wet > 0.92 ? 0.03 + 0.97 * rise(at.pool ?? -0.5, -0.35, 0) : 1
+    // Leaves made for the dark scorch and dry out in the open.
+    const burnt = tree ? 0 : 0.9 * rise(genome.shade, 0.7, 0.9) * (1 - rise(at.shade, 0.05, 0.5))
+    const well = ((1 - burnt) * wades * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
     if (well <= least) continue
     best = Math.max(best, well)
     out.push({ species, well, lead: 0 })
@@ -82,8 +94,9 @@ function patchesOf(seed: number) {
     const own = child(key, s)
     for (let i = 0; i < size * size; i++) f[k++] = draw(own, i)
   }
-  // One site is planted at a time.
-  fields.clear()
+  // One site is planted at a time: its trees by the seed of the world, and what
+  // stands between them by its own.
+  if (fields.size > 1) fields.clear()
   fields.set(seed, f)
   return f
 }

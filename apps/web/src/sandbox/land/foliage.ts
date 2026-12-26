@@ -57,6 +57,8 @@ vec3 barkTint(float species){
  return abs(species-3.)<.49?vec3(.417,.404,.369):vec3(.257,.206,.163);
 }
 `
+/** Clumps of the undergrowth have no height from this far. */
+export const clumpReach = 175
 export const vertexSource =
   lighting +
   planting +
@@ -112,7 +114,7 @@ void main(){
     if(layer>.5){
       float angle=rotation+face*1.0472;
       axis=vec2(cos(angle),sin(angle));
-      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?175.:429.,range);
+      height*=1.-smoothstep(layer>1.5?104.:276.,layer>1.5?${clumpReach.toFixed(1)}:429.,range);
 #ifdef WOODLAND
       if(layer<1.5&&kind<3.5){
         // Neighboring planes sample different leaders of the same species.

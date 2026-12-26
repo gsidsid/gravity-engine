@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { boils, frost, homeward, shore, wedges } from './frost.ts'
+import { boils, frost, homeward, mounds, shore, wedges } from './frost.ts'
 import { between, homes, nearestStation, directionOn } from '../simulation/stations.ts'
 
 const flat = () => 0
@@ -48,7 +48,7 @@ test('the shader and the plants use the same numbers', () => {
     ...numbers(glsl, 'Home homeAt(', 'struct Wedge'),
     ...numbers(glsl, 'float lowland(', '// Straight breaks'),
   ])
-  const planted = new Set(numbers(script, 'const hollows', '/** Share of a place'))
+  const planted = new Set(numbers(script, 'const hollows', '/** How far the land leans'))
   // The script writes mix(10, 1.7) as 10 - 8.3 of a share.
   if (planted.delete(8.3)) planted.add(1.7)
   assert.deepEqual([...drawn].sort(), [...planted].sort())
@@ -73,4 +73,22 @@ test('ponds and cracks stay where they are when a flight changes its chart', () 
     assert.ok(Math.abs(here.gathers - there.gathers) < 0.002)
   }
   assert.ok(owners.size > 1, 'the places reach over a border')
+})
+
+test('hummocks stand on moist cold ground only, and keep their numbers in the shader', () => {
+  const sunk = mounds({})
+  const depth = (ground) => share((x, z) => sunk(ground, flat, x, z))
+  assert.ok(depth(place(268, 0.5)) > 0.05 && depth(place(268, 0.5)) < 0.25)
+  assert.equal(depth(place(285, 0.6, 290)), 0)
+  assert.equal(depth(place(268, 0.1)), 0)
+  assert.equal(depth(place(250, 0.5, 258)), 0)
+  const glsl = readFileSync(new URL('./arctic.ts', import.meta.url), 'utf8')
+  const script = readFileSync(new URL('./frost.ts', import.meta.url), 'utf8')
+  const shape = glsl.slice(glsl.indexOf('float hummocks('), glsl.indexOf('// Relief that is finer')),
+    twin = script.slice(script.indexOf('export function mounds('))
+  for (const n of [3.7, 6.3, 0.45, 1.45, 2.1, 0.28, 0.22, 0.3, 263, 270, 0.25, 0.55, 0.72]) {
+    const text = new RegExp(`(?<![\\d.])${String(n).replace(/^0/, '0?').replace('.', '\\.')}(?!\\d)`)
+    assert.match(shape, text)
+    assert.match(twin, text)
+  }
 })
