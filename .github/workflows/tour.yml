@@ -16,7 +16,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: main, ref: main }
           - { name: branch, ref: work/keep-land }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
@@ -41,7 +40,7 @@ jobs:
           GRAVITY_WASM_PROFILE=release tools/wasm.sh
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          cd apps/web && npx vite build --outDir dist --emptyOutDir --logLevel error
+          cd apps/web && npx vite build --minify false --outDir dist --emptyOutDir --logLevel error
       - uses: actions/upload-artifact@v7
         with:
           name: site-${{ matrix.name }}
@@ -63,12 +62,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: sites
+          pattern: site-*
+          merge-multiple: false
       - run: |
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          node scripts/arrive.mjs spaceport 1280x720 2 artifacts/arrive main=../../sites/site-main branch=../../sites/site-branch
+          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive branch=../../sites/site-branch
       - if: always()
         uses: actions/upload-artifact@v7
         with:

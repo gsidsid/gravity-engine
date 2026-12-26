@@ -71,9 +71,21 @@ for (const flight of flights.split(','))
         const page = await context.newPage(), errors = []
         page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)))
         await page.addInitScript(watch)
+        let cdp
+        if (process.env.PROFILE) {
+          cdp = await context.newCDPSession(page)
+          await cdp.send('Profiler.enable')
+          await cdp.send('Profiler.setSamplingInterval', { interval: 1000 })
+          await cdp.send('Profiler.start')
+        }
         await page.goto(`${url}/sandbox.html?flight=${flight}`)
         const row = { flight, name, turn, visit }
         try {
+          if (cdp) {
+            await page.waitForFunction(() => window.__log.ground, null, { timeout: 100000 })
+            const { profile } = await cdp.send('Profiler.stop')
+            writeFileSync(join(out, `${flight}-${name}-${turn}-${visit}.cpuprofile`), JSON.stringify(profile))
+          }
           await page.waitForFunction(() => window.__log.whole, null, { timeout: 150000 })
           // The last tiles are here when none came for two seconds.
           await page.waitForFunction(() => performance.now() - Math.max(window.__log.whole, window.__log.tiles.at(-1) ?? 0) > 2000, null, { timeout: 20000 }).catch(() => {})
