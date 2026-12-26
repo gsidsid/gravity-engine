@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [ship, street, rain, wash, dust]
+        group: [ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
     steps:
