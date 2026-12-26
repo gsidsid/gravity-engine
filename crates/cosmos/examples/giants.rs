@@ -34,7 +34,7 @@ fn draw(body: &Body, giant: &Giant, side: usize) -> Vec<u8> {
     let to = [high.cos(), 0., high.sin()];
     let right = [0., 1., 0.];
     let over = [-high.sin(), 0., high.cos()];
-    let sun = unit([0.8, -0.55, 0.25]);
+    let sun = unit([0.75, -0.5, 0.42]);
     let turn = std::f64::consts::TAU / body.spin_s;
     // The spin pushes the middle out.
     let flat = 1. - 0.6 * (turn * turn * body.radius_m / body.gravity_m_s2).min(0.4);
