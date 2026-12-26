@@ -55,8 +55,11 @@ export class Canopy {
     const more = Math.max(0, e.depth_m - this.lay) * 100,
       missed = Math.max(0, more - this.counted)
     this.counted = Math.max(0, this.counted - more)
+    // What melts on the ground melts on a plant too, and there the air reaches
+    // it from all sides.
+    const left = Number.isFinite(matter.melts) && e.depth_m < this.lay ? (e.depth_m / this.lay) ** 1.5 : 1
     this.lay = e.depth_m
-    let load = this.laden.x
+    let load = this.laden.x * left
     if (dt >= 0 && dt < 5) {
       // Exact for a steady hour, so the frame rate does not matter.
       const rate = gain + loss
