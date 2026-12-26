@@ -1,5 +1,6 @@
 // view OUT.ppm W H VIEW [seed]: picture of the solid rock, for judging against photos.
 #[path = "../src/planet/bedrock.rs"]
+#[allow(dead_code)]
 mod bedrock;
 use bedrock::*;
 use std::io::Write;
@@ -220,8 +221,8 @@ fn main() {
                     )
                 }
             }
-            for i in 0..3 {
-                let x = col[i] * 0.5;
+            for c in col {
+                let x = c * 0.5;
                 let m = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14);
                 out.push((m.clamp(0., 1.).powf(1. / 2.2) * 255.) as u8)
             }
