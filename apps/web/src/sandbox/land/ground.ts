@@ -351,20 +351,26 @@ void main(){
     // Grains sorted by the waves: pale and dry above their reach, coarser and
     // darker in bands where the last ones let it fall.
     float reach=rise+.22*(mid.z-.5)+.1*(fine.z-.5)+.3*(broad.w-.5);
-    vec3 grains=mix(vec3(.4,.35,.285),vec3(.475,.425,.35),sat(.5+.8*(mid.z-.5)+.5*(broad.w-.5)));
-    grains*=.93+.14*fine.w;
-    // Broken shell and grit in patches, dark weed along the last high water.
-    float grit=smoothstep(.56,.8,fine.w+.35*(mid.w-.5)-.1*abs(reach-.7));
-    grains=mix(grains,mix(vec3(.3,.275,.25),vec3(.56,.53,.47),fine.z),.55*grit*near);
-    float wrack=exp(-pow((reach-.82)*7.,2.))+.6*exp(-pow((reach-1.35-.3*(mid.w-.5))*6.,2.));
-    grains=mix(grains,vec3(.13,.1,.065),.8*sat(wrack)*smoothstep(.52,.7,fine.w+.5*(mid.z-.5)));
-    // Wet up to where the waves ran, and dark with it.
+    // How far the last waves ran. The light stage darkens what is wet.
     soaked=1.-smoothstep(.18,.52,reach);
-    grains*=mix(vec3(1.),vec3(.56,.54,.52),soaked);
-    ground=mix(ground,grains,sandy);
+    // Hollows of a hand and single grains, for an eye that stands on it.
+    vec4 dent=vec4(.5),speck=vec4(.5);
+    float seen=1.-smoothstep(.03,.14,footing);
+    if(seen>0.)dent=mix(dent,scattered(p.xz*.43+bend,px*.43,py*.43),seen);
+    float fineSeen=1.-smoothstep(.006,.03,footing);
+    if(fineSeen>0.)speck=mix(speck,scattered(oblique*p.xz*2.3,oblique*px*2.3,oblique*py*2.3),fineSeen);
+    vec3 grains=mix(vec3(.4,.35,.285),vec3(.475,.425,.35),sat(.5+.8*(mid.z-.5)+.5*(broad.w-.5)));
+    grains*=(.92+.16*fine.w)*(.86+.28*dent.z)*(.8+.4*speck.z);
+    // Broken shell and grit in patches, dark weed along the last high water.
+    float loose=.45*dent.w+.35*fine.w+.2*speck.w;
+    float grit=smoothstep(.5,.62,speck.w+.5*(loose-.5)+.3*(mid.w-.5)-.1*abs(reach-.7));
+    grains=mix(grains,mix(vec3(.3,.275,.25),vec3(.56,.53,.47),speck.z),.5*grit*fineSeen);
+    float wrack=exp(-pow((reach-.82)*7.,2.))+.6*exp(-pow((reach-1.35-.3*(mid.w-.5))*6.,2.));
+    grains=mix(grains,vec3(.15,.115,.075),.75*sat(wrack)*smoothstep(.55,.68,loose+.35*(mid.z-.5)));
+    ground=mix(ground,grains,sandy);living*=1.-sandy;
     scree*=1.-sandy;rock*=1.-.9*sandy;
-    // Sand lies smooth where waves pass over it. The wind roughs up the rest.
-    grad.xz*=mix(1.,mix(.75,.12,soaked),sandy);
+    // Sand lies smooth where waves pass over it. Wind and feet dent the rest.
+    grad.xz=mix(grad.xz,grad.xz*mix(.6,.1,soaked)+((dent.xy*2.-1.)*mix(.55,.05,soaked)+(speck.xy*2.-1.)*.3),sandy);
   }
 #endif
   ground=mix(ground,gravel,sat(scree));
@@ -423,6 +429,9 @@ void main(){
   float wet=climateAir.y;
 #ifdef FOREST_FLOOR
   float duff=clamp(.29+.54*living+.3*biome.w,0.,1.)*(1.-rock)*(1.-snow)*(1.-scree)*smoothstep(.415,.88,n.y);
+#ifdef SHORE
+  duff*=1.-sandy;
+#endif
   if(range<77.)forestLight(p.xz,v,n,range,duff,snow,bend*.4,ground,grad,soilLight);
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
