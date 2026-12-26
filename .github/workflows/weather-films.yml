@@ -1,0 +1,102 @@
+# Films the weather acting on ports, ships, plants and water, for people who judge
+# the look: a clip and a row of stills for each scene. Start it by hand, or push
+# a branch that changes the scenes.
+name: Weather films
+on:
+  push:
+    branches: ['work/**']
+    paths:
+      - apps/web/scripts/films.mjs
+      - apps/web/scripts/views/films.json
+      - .github/workflows/weather-films.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: built
+        uses: actions/cache@v6
+        with:
+          path: apps/web/src/pkg
+          key: web-engine-release-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock', 'tools/wasm.sh') }}
+      - name: Build the engine for the browser
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+          retention-days: 3
+
+  film:
+    name: ${{ matrix.group }}
+    needs: engine
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rain, blizzard, blizzard-wild, landing-snow, dust, water, gale, landing-wild]
+    env:
+      GRAVITY_BROWSER: chromium
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-engine
+          path: apps/web/src/pkg
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - run: node apps/web/scripts/films.mjs apps/web/scripts/views/films.json ${{ matrix.group }}
+      - name: Make the clips and rows
+        if: always()
+        run: |
+          command -v ffmpeg > /dev/null || brew install -q ffmpeg
+          cd apps/web/artifacts/films
+          for film in */; do
+            film=${film%/}
+            count=$(ls "$film" | wc -l)
+            [ "$count" -ge 5 ] || continue
+            ffmpeg -v error -y -framerate 24 -i "$film/%04d.jpg" -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart "$film.mp4"
+            mkdir -p "rows/$film"
+            for i in 0 1 2 3 4 5; do cp "$film/$(printf %04d $((i * (count - 1) / 5))).jpg" "rows/$film/$i.jpg"; done
+            ffmpeg -v error -y -i "rows/$film/%d.jpg" -vf "scale=960:-1,tile=2x3" -frames:v 1 -q:v 3 "$film.jpg"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: films-${{ matrix.group }}
+          path: |
+            apps/web/artifacts/films/*.mp4
+            apps/web/artifacts/films/*.jpg
+          if-no-files-found: ignore
+          retention-days: 14
