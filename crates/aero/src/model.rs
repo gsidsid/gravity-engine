@@ -2,7 +2,7 @@
 //! are rebuilt and validated on restore. No material constants live here.
 use crate::{
     Control, VERSION, Wheel,
-    hull::{Block, Hull},
+    hull::{Block, Hinge, Hull},
     terrain::{Ground, Patch},
 };
 use gravity_assembly::{Cluster, Form, Part, Port, Pose, Socket};
@@ -70,6 +70,11 @@ pub struct Member {
     /// so do not list it under `Craft.wings` as well.
     #[serde(default)]
     pub lifting: bool,
+    /// Turns the member as a control surface that the stick drives. Hinged
+    /// members stand after `Craft.wings` in the order of their IDs, and both
+    /// together take at most 16 places.
+    #[serde(default)]
+    pub hinge: Option<Hinge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +235,7 @@ impl Member {
             half_extents_m: self.half_extents_m,
             form: self.form.clone(),
             lifting: self.lifting,
+            hinge: self.hinge,
         })
     }
     fn part(&self) -> Result<Part, String> {
@@ -348,8 +354,8 @@ impl Model {
             }
             j.validate()?;
         }
-        if c.wings.len() > crate::WING_SLOTS {
-            return Err("wing count exceeds profile".into());
+        if c.wings.len() + c.hinges().count() > crate::WING_SLOTS {
+            return Err("wing and hinge count exceeds profile".into());
         }
         for (i, w) in c.wings.iter().enumerate() {
             w.validate().map_err(|e| format!("wing {i}: {e}"))?;
@@ -442,17 +448,20 @@ impl Model {
             return Err("thermal stiffness exceeds the microsecond domain".into());
         }
         let skin = if c.cells.iter().any(|k| k.facet.is_some()) {
-            if c.members.iter().any(|m| m.lifting) {
-                return Err("lifting members need a craft without authored facets".into());
+            if c.members.iter().any(|m| m.lifting || m.hinge.is_some()) {
+                return Err(
+                    "lifting and hinged members need a craft without authored facets".into(),
+                );
             }
             None
         } else {
-            Some(Hull::compile(
-                c.members
-                    .iter()
-                    .map(Member::block)
-                    .collect::<Result<_, _>>()?,
-            )?)
+            let blocks = c.members.iter().map(Member::block);
+            let skin = Hull::compile(blocks.collect::<Result<_, _>>()?)?;
+            let hinges = c.members.iter_mut().filter_map(|m| m.hinge.as_mut());
+            for (h, mix) in hinges.zip(skin.mixes(dry.center_m.coords)?) {
+                h.mix.get_or_insert(mix);
+            }
+            Some(skin)
         };
         Ok(Compiled {
             world,
