@@ -18,6 +18,7 @@ import {createCopper} from '../copper'
 import {createArctic} from '../port/arctic'
 import {createPort} from '../port'
 import {createOcean} from '../ocean'
+import {seas,type Sea} from '../ocean/liquids'
 import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import type {Region,SurveyRequest,SurveyResult} from '../simulation/survey'
@@ -39,6 +40,10 @@ export const morning:Record<Theme,Triple>={
  alpine:[-.29,.34,-.91],meadow:[.56,.51,.665],badlands:[-.72,.225,-.63],
  ice:[.31,.27,-.89],dune:[.68,.26,.63],marsh:[.905,.24,-.34],ocean:[.307,.247,-.91],
 }
+/** What fills the seas of a world. Worlds without an entry have salt water. */
+const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
+/** Development only: `?sea=methane` fills a world with another liquid. */
+const trialSea=():Sea|undefined=>import.meta.env.DEV?seas[new URLSearchParams(location.search).get('sea') as keyof typeof seas]:undefined
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -107,7 +112,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         if(d.flights?.length)flights=airTraffic(scene,port.root,world.theme,d.flights,d.site.base)
       }
    }
-   if(d.waves.length){ocean=createOcean(scene);ocean.setSeabed(d,d.sea)}
+   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
  }
@@ -174,7 +179,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ended=strike?Math.min(8,ended+dt):0
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({time:time+ended,offset:a.offset_m,
-       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,sun,waves:data.waves,
+       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
        contact:strike?{time,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)
@@ -203,6 +208,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root:undefined,
+     fixed:active?land?.root??ocean?.anchor:undefined,
      ready:!!data,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,get fleet(){

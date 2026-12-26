@@ -1,0 +1,552 @@
+import { camera, response, sampling } from './glsl'
+import { traversal } from './trace'
+import { dropsGLSL, shelter } from './rain'
+import { sunLookup } from './sunmap'
+import { hotSkin } from './shroud'
+import { lampsGLSL } from './lamps'
+import { bodyLimit } from './motion'
+
+const head = `
+precision highp float;
+precision highp int;
+in vec2 vUV;
+`
+export const buffers = String.raw`
+uniform highp sampler2D depthMap;
+uniform sampler2D emission,surfaceNormal,surfaceBase,surfaceMeta;
+uniform vec2 full;       // main target in pixels
+// The surface belongs to the ship. Higher numbers are other moving bodies.
+bool aboard(int code){return code/8==1;}
+`
+
+/** One stochastic path for a quarter of the pixels: sun, bounce, reflection. */
+const reproject = String.raw`
+uniform mat4 siteBefore,shipBefore;
+vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
+`
+
+export const traceShader =
+  head +
+  `layout(location=0) out vec4 bounce;
+layout(location=1) out vec4 mirror;
+layout(location=2) out vec4 guide;` +
+  buffers +
+  camera +
+  sampling +
+  response +
+  traversal +
+  shelter +
+  sunLookup +
+  reproject +
+  String.raw`
+uniform sampler2D bouncePast,guidePast;
+uniform float sparing;
+uniform vec3 sunward,sunLight,ambientGain;
+uniform samplerCube sky;
+uniform float skyMips,sunSpread;
+// The drawn sky is paler than one that would light these surfaces.
+// A bright, broken overcast: level ground gets about four times as much from
+// the sun as from the sky.
+const float skyGain=2.9;
+vec3 skyward(vec3 d,float level){
+  vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),level).rgb;
+  return min(unpack(adopt(seen)),vec3(12.));
+}
+mat3 turn;
+vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
+  Hit h=castRay(o,d*turn_(),reach);
+  travelled=h.solid<0?reach:h.t;
+  // A short ray that ends under a roof has not found the sky.
+  if(h.solid<0)return skyward(d,level)*gain*(near?mix(.3,1.,open(o+(d*turn_())*reach)):1.);
+  Matter m=matterAt(h,d*turn_());
+  vec3 n=turn*m.normal;
+  vec3 at=o+(d*turn_())*h.t+m.normal*(.01+.0004*h.t);
+  float facing=max(0.,dot(n,sunward));
+  float lit=0.;
+  if(facing>0.){
+    lit=sunFromMap(at,m.normal,true);
+    if(lit<0.)lit=blocked(at,sunward*turn_(),900.)?0.:1.;
+  }
+  vec3 around=skyGain*skyward(normalize(n+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,n.y));
+  vec3 body=m.albedo*(1.-.8*m.metal);
+  vec3 outgoing=body*(sunLight*facing*lit*.3183+around);
+  if(m.metal>.2||m.rough<.3){
+    vec3 r=reflect(d,n);
+    float f=.04+.96*pow(1.-max(0.,-dot(d,n)),5.);
+    outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
+  }
+  return outgoing+m.glow;
+}
+uniform float grounded;
+// Plants, stones and other small things are not in the ray geometry. A short
+// walk through the drawn depth finds them, at the height they are drawn at.
+bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){
+  mat3 back=transpose(mat3(observer));
+  vec3 a=back*(P-observer[3].xyz),b=back*d*reach;
+  for(int i=0;i<steps;i++){
+    float t=(float(i)+shift)/float(steps);t*=t;
+    vec3 v=a+b*max(t,.004);
+    if(v.z>-clip.x*1.5)return false;
+    vec2 at=(v.xy/(-v.z)/lens.xy-lens.zw)*.5+.5;
+    if(any(lessThan(at,vec2(0.)))||any(greaterThanEqual(at,vec2(1.))))return false;
+    ivec2 c=ivec2(at*full);
+    float seen=metres(texelFetch(depthMap,c,0).r),gap=-v.z-seen;
+    if(gap>.0025*seen+.015&&gap<thick+.3*t*reach){
+      // The ship and the port have rays of their own.
+      int found=int(texelFetch(surfaceMeta,c,0).a*255.+.5);
+      if(found>0&&found<8)return true;
+    }
+  }
+  return false;
+}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  int turnIndex=int(mod(frame,4.));
+  ivec2 o=turnIndex==0?ivec2(0,0):turnIndex==1?ivec2(1,1):turnIndex==2?ivec2(1,0):ivec2(0,1);
+  ivec2 q=min(p*2+o,ivec2(full)-1);
+  float z=texelFetch(depthMap,q,0).r;
+  vec4 meta=texelFetch(surfaceMeta,q,0);
+  int code=int(meta.a*255.+.5),kind=code&7;
+  bounce=vec4(0.);mirror=vec4(0.);guide=vec4(0.);
+  if(z>=.9999995||kind==0||texelFetch(emission,q,0).a>.5)return;
+  float depth=metres(z);
+  vec2 uv=(vec2(q)+.5)/full;
+  vec3 eye=observer[3].xyz,P=worldAt(uv,depth),V=normalize(eye-P);
+  vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
+  vec4 base=texelFetch(surfaceBase,q,0);
+  float rough=base.a;
+  seed(p);
+  turn=transpose(mat3(toSite));
+  float lift=.006+.0009*depth;
+  vec3 from=(toSite*vec4(P+N*lift+V*lift*.5,1.)).xyz;
+  float sun=0.;
+  if(dot(N,sunward)>0.||kind==3){
+    vec2 u=stratum(gl_FragCoord.xy,1.);
+    float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
+    vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
+    sun=sunFromMap(from,kind==3?sunToward:N*turn_(),false);
+    bool shaded=grounded>.5&&!aboard(code)&&kind!=3&&nearby(P+N*lift,l,clamp(.12*depth,1.5,60.),clamp(.05*depth,.4,8.),14,stratum(gl_FragCoord.xy,5.).x);
+    if(shaded)sun=0.;
+    else if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;
+    else if(sun>0.&&blockedByMovers(from,l*turn_(),1500.))sun=0.;
+  }
+  float far;
+  // Where past frames already agree on the bounce light, every second pixel
+  // rests for a frame. A negative length says so.
+  bool rest=false;
+  if(sparing>.5&&((p.x+p.y+int(mod(frame,4096.))/4)&1)==0){
+    vec4 c=before(P,aboard(code));
+    ivec2 size=textureSize(guidePast,0),t=ivec2(floor((c.xy/c.w*.5+.5)*vec2(size)));
+    if(c.w>0.&&t.x>0&&t.y>0&&t.x<size.x-1&&t.y<size.y-1){
+      vec4 old=texelFetch(guidePast,t,0);
+      rest=old.z!=0.&&(old.z<0.)==aboard(code)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
+    }
+  }
+  vec3 light=vec3(0.);
+  if(rest)bounce=vec4(0.,0.,0.,-1.);
+  else{
+  vec3 d=cosineLobe(N,stratum(gl_FragCoord.xy,2.));
+  light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
+  // What stands close by hides the sky and gives back a little of its own.
+  if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  light*=min(1.,6./max(.001,luminance(light)));
+  bounce=vec4(light,far);
+  }
+  if(rough<.45||kind==2||kind==5){
+    vec3 r=glossLobe(V,N,rough,stratum(gl_FragCoord.xy,3.));
+    if(dot(r,N)<=0.)r=reflect(-V,N);
+    vec3 seen=sample_(from,r,rough<.2?1600.:160.,rough*skyMips*.8,1.25,false,far);
+    seen*=min(1.,14./max(.001,luminance(seen)));
+    mirror=vec4(seen,min(far,3000.));
+  }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
+  guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
+}`.replaceAll('turn_()', 'turn')
+
+/** Blend this frame's paths into those of the same surface last frame. */
+export const gatherShader =
+  head +
+  `layout(location=0) out vec4 bounce;
+layout(location=1) out vec4 mirror;
+layout(location=2) out vec4 guide;` +
+  camera +
+  reproject +
+  String.raw`
+uniform sampler2D bounceNow,mirrorNow,guideNow,bouncePast,mirrorPast,guidePast,surfaceBase;
+uniform vec2 full;
+uniform float frame,reset,moving;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  vec4 g=texelFetch(guideNow,p,0),b=texelFetch(bounceNow,p,0),m=texelFetch(mirrorNow,p,0);
+  bool rest=b.a<0.,dull=m.a<0.;
+  guide=g;bounce=vec4(b.rgb,1.);mirror=m;
+  if(g.z==0.)return;
+  vec4 lentB=vec4(0.),lentM=vec4(0.);
+  int k=int(mod(frame,4.));
+  ivec2 o=k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
+  ivec2 q=min(p*2+o,ivec2(full)-1);
+  float rough=texelFetch(surfaceBase,q,0).a;
+  vec3 P=worldAt((vec2(q)+.5)/full,abs(g.z)),N=octDecode(g.xy);
+  vec4 c=before(P,g.z<0.);
+  vec2 size=vec2(textureSize(guidePast,0));
+  vec2 uv=c.xy/c.w*.5+.5;
+  // Range of the current neighbourhood, for reflections and the sun.
+  vec3 lo=m.rgb,hi=m.rgb;float sLo=g.w,sHi=g.w,sMean=0.,total=0.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 t=clamp(p+ivec2(x,y),ivec2(0),ivec2(size)-1);
+    vec4 gg=texelFetch(guideNow,t,0);
+    if(gg.z==0.||abs(gg.z-g.z)>.04*abs(g.z))continue;
+    vec4 v=texelFetch(mirrorNow,t,0),e=texelFetch(bounceNow,t,0);
+    if(e.a>=0.)lentB+=vec4(e.rgb,1.);
+    if(v.a>=0.){
+      lentM+=vec4(v.rgb,1.);
+      if(dull&&lentM.a<1.5){lo=v.rgb;hi=v.rgb;}
+      lo=min(lo,v.rgb);hi=max(hi,v.rgb);
+    }
+    sLo=min(sLo,gg.w);sHi=max(sHi,gg.w);
+    sMean+=gg.w;total+=1.;
+  }
+  vec4 sumB=vec4(0.),sumM=vec4(0.);float sumS=0.,w=0.;
+  if(reset<.5&&c.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
+    vec2 at=uv*size-.5-(vec2(o)-.5)*.5,f=fract(at);
+    ivec2 i=ivec2(floor(at));
+    for(int j=0;j<4;j++){
+      ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),ivec2(size)-1);
+      vec4 old=texelFetch(guidePast,t,0);
+      if(old.z==0.||(old.z<0.)!=(g.z<0.))continue;
+      float gap=abs(abs(old.z)-c.w);
+      if(gap>.03*c.w+.05||dot(octDecode(old.xy),N)<.86)continue;
+      float a=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.001;
+      sumB+=a*texelFetch(bouncePast,t,0);
+      sumM+=a*texelFetch(mirrorPast,t,0);
+      sumS+=a*old.w;w+=a;
+    }
+  }
+  // A resting pixel without a usable past borrows from its neighbours.
+  if(rest&&w<=.01)bounce=vec4(lentB.rgb/max(1.,lentB.a),1.);
+  if(dull){m=vec4(lentM.rgb/max(1.,lentM.a),60.);mirror=m;}
+  if(w>.01){
+    sumB/=w;sumM/=w;sumS/=w;
+    float n=min(sumB.a+1.,moving>.5?28.:256.);
+    if(rest){n=sumB.a;bounce=sumB;}
+    else bounce=vec4(mix(sumB.rgb,b.rgb,1./n),n);
+    float gloss=moving>.5?mix(.34,.09,smoothstep(.02,.4,rough)):0.;
+    vec3 pastM=moving>.5?clamp(sumM.rgb,lo-(hi-lo)*.25,hi+(hi-lo)*.25):sumM.rgb;
+    mirror=vec4(mix(pastM,m.rgb,dull&&lentM.a<.5?0.:max(1./n,gloss)),mix(sumM.a,m.a,.2));
+    float pastS=moving>.5?clamp(sumS,sLo,sHi):sumS;
+    guide.w=mix(pastS,g.w,max(1./n,moving>.5?.12:0.));
+  }
+}`
+
+/** Edge-stopping wavelet. Bounce light spreads widely, the sun's penumbra and
+ * reflections only as far as their own blur allows. */
+export const smoothShader =
+  head +
+  `layout(location=0) out vec4 bounce;
+layout(location=1) out vec4 mirror;` +
+  camera +
+  String.raw`
+uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
+uniform vec2 full;
+uniform float stride,level;
+float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(guideMap,0);
+  vec4 g=texelFetch(guideMap,p,0),b=texelFetch(bounceMap,p,0),m=texelFetch(mirrorMap,p,0);
+  // The first level moves the sun's visibility into the bounce alpha.
+  if(level<.5)b.a=g.w;
+  bounce=b;mirror=m;
+  if(g.z==0.)return;
+  float count=texelFetch(countMap,p,0).a;
+  vec3 N=octDecode(g.xy);
+  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2,ivec2(full)-1),0).a;
+  float pixel=depth*lens.y*4./full.y;
+  float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));
+  vec4 sb=b*.14,sm=m*.14;float wb=.14,ws=.14,wm=.14,sun=b.a*.14;
+  vec3 P=vec3(viewRay((vec2(p)+.5)/vec2(size)).xy*depth,-depth);
+  float glossy=smoothstep(.03,.45,rough)*min(1.,.25+m.a*.08);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    if(x==0&&y==0)continue;
+    ivec2 t=p+ivec2(x,y)*int(stride);
+    if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,size)))continue;
+    vec4 h=texelFetch(guideMap,t,0);
+    if(h.z==0.||(h.z<0.)!=(g.z<0.))continue;
+    vec3 M=octDecode(h.xy);
+    float near=max(0.,dot(N,M));
+    float plane=abs(h.z)-depth;
+    // Depth slope expected from the surface's own tilt.
+    vec3 ray=viewRay((vec2(t)+.5)/vec2(size));
+    vec3 Q=ray*abs(h.z);
+    float offPlane=abs(dot(Q-P,N*mat3(observer)));
+    float e=pow(near,24.)*exp(-offPlane/(pixel*1.5+.0025*depth));
+    float k=(x==0||y==0)?.12:.075;
+    vec4 c=texelFetch(bounceMap,t,0);
+    float s=level<.5?h.w:c.a;
+    float w=k*e*exp(-abs(lum(c.rgb)-l)/(loose*(.06+l)));
+    sb+=vec4(c.rgb,0.)*w;wb+=w;
+    if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
+    vec4 r=texelFetch(mirrorMap,t,0);
+    float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
+    sm+=r*v;wm+=v;
+  }
+  bounce=vec4(sb.rgb/wb,sun/ws);
+  mirror=sm/wm;
+}`
+
+/** Shade the frame. Older materials pass through with their drawn colour. */
+export const shadeShader =
+  head +
+  `layout(location=0) out vec4 outColor;` +
+  buffers +
+  camera +
+  response +
+  hotSkin +
+  lampsGLSL +
+  String.raw`
+uniform sampler2D bounceMap,mirrorMap,guideMap;
+uniform vec3 sunward,sunLight,fogTint;
+uniform vec4 airMass;    // haze per km at the ground, wetness, sight in km, ground height
+uniform float fogDensity,view;
+// Light lost and gained between the lens and a surface. Haze thins with
+// height, so a summit stays clearer than the valley floor below it. Blue is
+// scattered out first, and haze near the sun glows.
+vec3 throughAir(vec3 light,vec3 P,vec3 eye){
+  vec3 ray=P-eye;
+  float km=length(ray)*.001;
+  float top=max(0.,(eye.y-airMass.w)*.00074),foot=max(0.,(P.y-airMass.w)*.00074);
+  float dh=foot-top;
+  float thin=abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh;
+  float depth=km*(.022+(.05+1.35/airMass.z+.09*airMass.y)*thin)*airMass.x;
+  vec3 left=exp(-depth*vec3(.72,.96,1.38));
+  float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
+  vec3 glow=unpack(adopt(fogTint))*.82+sunLight*(.012+.05*pow(toward,6.)+.07*pow(toward,40.));
+  return light*left+glow*(1.-left);
+}
+vec3 lobe(vec3 f0,float rough,float nv){
+  // Split-sum approximation (Karis).
+  vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+  float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+  vec2 k=vec2(-1.04,1.04)*a+r.zw;
+  return f0*k.x+k.y;
+}
+void main(){
+  ivec2 q=ivec2(gl_FragCoord.xy);
+  vec4 drawn=texelFetch(emission,q,0);
+  vec4 meta=texelFetch(surfaceMeta,q,0);
+  int code=int(meta.a*255.+.5),kind=code&7;
+  // Materials from before this pipeline draw finished light over the target
+  // and leave the surface behind them in the other three.
+  if(kind==0||drawn.a>.5){outColor=vec4(adopt(drawn.rgb),1.);return;}
+  float depth=metres(texelFetch(depthMap,q,0).r);
+  vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
+  vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
+  vec4 base=texelFetch(surfaceBase,q,0);
+  vec3 albedo=base.rgb*base.rgb;
+  float rough=max(.03,base.a),metal=meta.r,ao=meta.b;
+  // Joint upsampling from the quarter-resolution paths.
+  ivec2 size=textureSize(guideMap,0);
+  vec2 at=(vec2(q)+.5)*.5-.5,f=fract(at);
+  ivec2 i=ivec2(floor(at));
+  vec4 b=vec4(0.),m=vec4(0.);float w=0.;
+  vec4 nb=vec4(0.),nm=vec4(0.);float least=1e9;
+  for(int j=0;j<4;j++){
+    ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
+    vec4 g=texelFetch(guideMap,t,0);
+    if(g.z==0.)continue;
+    float gap=abs(abs(g.z)-depth)/depth+.4*(1.-max(0.,dot(octDecode(g.xy),N)));
+    vec4 bb=texelFetch(bounceMap,t,0),mm=texelFetch(mirrorMap,t,0);
+    float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.02)*exp(-gap*60.);
+    b+=bb*k;m+=mm*k;w+=k;
+    if(gap<least){least=gap;nb=bb;nm=mm;}
+  }
+  if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
+  float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  float sun=b.a*meta.g;
+  vec3 H=normalize(V+sunward);
+  float nh=max(0.,dot(N,H)),vh=max(0.,dot(V,H)),a=rough*rough,a2=max(1e-5,a*a);
+  // Specular antialiasing by the normal's screen-space spread is done by the
+  // surface; here the lobe only has the sun's own width added.
+  a2=max(a2,2.2e-5);
+  float dd=nh*nh*(a2-1.)+1.;
+  float D=a2/(3.14159*dd*dd);
+  float G=.5/max(1e-4,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
+  // Stones and pores shade each other at a glancing view.
+  float edge=mix(1.,.2,smoothstep(.35,.85,rough)*(1.-metal));
+  vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(1.-vh,5.);
+  vec3 light=unpack(drawn.rgb);
+  // The leaves of one spray share a normal here but point every way in truth:
+  // a crown glitters a little and never flashes as one mirror.
+  if(kind==3)D=.3183;
+  light+=sunLight*sun*nl*(body*(1.-F)*.3183+min(D*G,60.)*F*(kind==3?.35:1.));
+  if(kind==3){
+    float through=max(0.,-dot(N,sunward));
+    light+=sunLight*sun*through*body*vec3(.9,1.1,.45)*.22;
+  }
+  if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  light+=body*b.rgb*ao;
+  if(aboard(code)&&max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.){
+    vec3 lp=(toShip*vec4(P,1.)).xyz,ln=normalize(mat3(toShip)*N);
+    float grain=fract(sin(dot(floor(lp*vec3(2.6,3.1,3.1)),vec3(12.99,78.23,37.72)))*43758.5);
+    // Seams and wells shed heat slowly and see hot neighbours.
+    light+=embers(skinHeat(lp,ln,grain)*(1.+.05*(1.-ao)))*(kind==2?.35:1.-.3*metal);
+  }
+  float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
+  light+=m.rgb*min(lobe(f0,rough,nv),max(f0,vec3(edge)))*mix(1.,occluded,.8)*(kind==3?.45:1.);
+  vec3 seen=pack(light);
+  if(view>.5){
+    vec3 v=view<1.5?albedo:view<2.5?N*.5+.5:view<3.5?b.rgb:view<4.5?m.rgb:view<5.5?vec3(b.a):view<6.5?vec3(rough,metal,ao):unpack(drawn.rgb);
+    outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
+  }
+  outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
+}`
+
+/** Temporal supersampling from the render size to the canvas size. */
+export const resolveShader =
+  head +
+  `layout(location=0) out vec4 outColor;` +
+  camera +
+  reproject +
+  String.raw`
+uniform sampler2D lit,past,surfaceMeta;
+uniform highp sampler2D depthMap;
+uniform vec2 full,target,jitter;
+uniform float reset,moving,shipDepth,gale,bodies;
+uniform mat4 bodyBefore[${bodyLimit}];
+vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
+vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
+vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
+vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+vec4 pastAt(vec2 uv){
+  // Catmull-Rom through bilinear fetches.
+  vec2 p=uv*target,c=floor(p-.5)+.5,f=p-c;
+  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+  vec2 w12=w1+w2,o=w2/w12,a=(c-1.)/target,b=(c+o)/target,d=(c+2.)/target;
+  vec4 s=textureLod(past,vec2(b.x,b.y),0.)*w12.x*w12.y;
+  float k=w12.x*w12.y;
+  s+=textureLod(past,vec2(b.x,a.y),0.)*w12.x*w0.y;k+=w12.x*w0.y;
+  s+=textureLod(past,vec2(a.x,b.y),0.)*w0.x*w12.y;k+=w0.x*w12.y;
+  s+=textureLod(past,vec2(d.x,b.y),0.)*w3.x*w12.y;k+=w3.x*w12.y;
+  s+=textureLod(past,vec2(b.x,d.y),0.)*w12.x*w3.y;k+=w12.x*w3.y;
+  return max(s/k,vec4(0.));
+}
+void main(){
+  vec2 at=vUV*full;                 // unjittered position in render pixels
+  ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
+  vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
+  float w=0.,nearest=1.,close=0.;ivec2 front=clamp(centre,ivec2(0),top);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
+    vec3 c=toY(calm(texelFetch(lit,t,0).rgb));
+    vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
+    float k=exp(-2.4*dot(d,d));
+    sum+=c*k;w+=k;close=max(close,k);
+    mean+=c;square+=c*c;
+    float z=texelFetch(depthMap,t,0).r;
+    if(z<nearest){nearest=z;front=t;}
+  }
+  vec3 now=sum/w;
+  mean/=9.;square=sqrt(max(vec3(0.),square/9.-mean*mean));
+  float depth=metres(min(nearest,.9999999));
+  int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
+  bool ship=code/8==1||depth<shipDepth;
+  int body=code/8-2;
+  vec2 uv=vUV;
+  vec3 P=worldAt((vec2(front)+.5)/full,depth);
+  vec4 c=body>=0&&body<int(bodies)&&!ship?bodyBefore[body]*vec4(P,1.):before(P,ship);
+  // Displacement of the nearest surface, applied to this output pixel.
+  vec2 shift=c.xy/c.w*.5+.5-(vec2(front)+.5-jitter)/full;
+  uv+=shift;
+  bool lost=reset>.5||c.w<=0.||any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)));
+  vec4 old=pastAt(uv);
+  float speed=length(shift*target);
+  vec3 history=toY(calm(old.rgb));
+  float hold=old.a;
+  // Leaves and blades sway without telling how far, so in wind they keep only
+  // what the present picture still agrees with.
+  float swaying=(code&7)==3?smoothstep(1.,14.,gale):0.;
+  if(moving>.5||nearest>=.9999995||swaying>0.){
+    float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
+    vec3 lo=mean-square*reach,hi=mean+square*reach;
+    lo=min(lo,now);hi=max(hi,now);
+    vec3 v=history-mean,u=abs(v/max(square*reach,vec3(1e-4)));
+    float m=max(u.x,max(u.y,u.z));
+    if(m>1.)history=mean+v/m;
+    hold=min(hold,mix(14.,7.,clamp(speed*.1+.8*swaying,0.,1.)));
+  }
+  float weight=close/(close+hold);
+  if(lost){weight=1.;hold=0.;}
+  vec3 result=wake(fromY(mix(history,now,weight)));
+  outColor=vec4(max(result,vec3(0.)),min(hold+close,240.));
+}`
+
+export const shrinkShader =
+  head +
+  `layout(location=0) out vec4 outColor;` +
+  response +
+  String.raw`
+uniform sampler2D source;
+uniform vec2 pitch;
+uniform float first;
+vec3 at(vec2 d){
+  vec3 c=textureLod(source,vUV+d*pitch,0.).rgb;
+  if(first>.5){c=unpack(c);c/=1.+.12*luminance(c);}
+  return c;
+}
+void main(){
+  vec3 e=at(vec2(0.));
+  vec3 inner=at(vec2(-1.,-1.))+at(vec2(1.,-1.))+at(vec2(-1.,1.))+at(vec2(1.,1.));
+  vec3 cross_=at(vec2(-2.,0.))+at(vec2(2.,0.))+at(vec2(0.,-2.))+at(vec2(0.,2.));
+  vec3 outer=at(vec2(-2.,-2.))+at(vec2(2.,-2.))+at(vec2(-2.,2.))+at(vec2(2.,2.));
+  outColor=vec4(e*.125+inner*.125+cross_*.0625+outer*.03125,1.);
+}`
+export const growShader =
+  head +
+  `layout(location=0) out vec4 outColor;` +
+  String.raw`
+uniform sampler2D source,below;
+uniform vec2 pitch;
+uniform float spread;
+vec3 at(vec2 d){return textureLod(below,vUV+d*pitch,0.).rgb;}
+void main(){
+  vec3 s=at(vec2(0.))*4.+(at(vec2(1.,0.))+at(vec2(-1.,0.))+at(vec2(0.,1.))+at(vec2(0.,-1.)))*2.
+    +at(vec2(1.,1.))+at(vec2(-1.,1.))+at(vec2(1.,-1.))+at(vec2(-1.,-1.));
+  outColor=vec4(mix(textureLod(source,vUV,0.).rgb,s/16.,spread),1.);
+}`
+
+export const filmShader =
+  head +
+  `layout(location=0) out vec4 outColor;` +
+  response +
+  camera +
+  dropsGLSL +
+  String.raw`
+uniform sampler2D source,glow;
+uniform vec2 pitch;
+uniform float bloom,frame,exposure,raw,falling;
+uniform vec3 airlight;
+float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+void main(){
+  vec3 e=textureLod(source,vUV,0.).rgb;
+  if(raw>.5){outColor=vec4(e,1.);return;}
+  vec3 n=textureLod(source,vUV+vec2(0.,pitch.y),0.).rgb,s=textureLod(source,vUV-vec2(0.,pitch.y),0.).rgb;
+  vec3 a=textureLod(source,vUV+vec2(pitch.x,0.),0.).rgb,b=textureLod(source,vUV-vec2(pitch.x,0.),0.).rgb;
+  // Restore the edge contrast a temporal filter takes away, inside the local range.
+  vec3 lo=min(e,min(min(n,s),min(a,b))),hi=max(e,max(max(n,s),max(a,b)));
+  e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
+  vec3 light=unpack(e);
+  light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
+  if(falling>.5){
+    float veil,d=drops(vUV,veil);
+    vec3 far=textureLod(glow,vUV,0.).rgb;
+    light=mix(light,mix(airlight,far,.5),veil);
+    light+=d*(airlight*.8+far*.5);
+  }
+  vec2 c=vUV-.5;
+  light*=exposure*(1.-.34*dot(c,c));
+  // Film holds more detail in shade than this curve does. Pure black stays.
+  light*=1.+.4*exp(-luminance(light)*24.);
+  vec3 shown=pack(toneCurve(light));
+  float g=grain(gl_FragCoord.xy+mod(frame,61.)*17.13)-.5;
+  shown+=g*(.006+.012*(1.-luminance(shown))*sqrt(max(0.,luminance(shown))));
+  outColor=vec4(shown,1.);
+}`
