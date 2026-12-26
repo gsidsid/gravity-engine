@@ -7,6 +7,7 @@ pub mod jump;
 /// Star, planets, moons, rings and belts from a few settings.
 pub mod factory;
 mod generation;
+pub mod interest;
 pub use generation::{Address, Definition, Generator, Manifest, Orbit, World};
 mod motion;
 pub use motion::{Passage, Probe, Switch, System};

@@ -52,9 +52,8 @@ export class Web {
   private readonly waiting: Slices<() => void>[] = []
   private readonly late: Slices<() => void>[] = []
   private readonly arrived: (() => void)[] = []
-  private hidden?: TransformNode
-  private readonly backstage: (() => Slices<() => void>)[] = []
-  private readonly entrances: (() => void)[] = []
+  /** What waits under each hidden node: trees to build, and built ones to let in. */
+  private readonly hidden = new Map<TransformNode, { builds: (() => Slices<() => void>)[]; entrances: (() => void)[] }>()
   private data = new Float32Array(0)
   private stale = false
   private stillRoot = 0
@@ -73,20 +72,30 @@ export class Web {
 
   /** Rays miss what is built under this node until `show`. */
   hide(node: TransformNode) {
-    this.hidden = node
+    this.hidden.set(node, { builds: [], entrances: [] })
   }
-  /** Build the trees of what is hidden, a few milliseconds at a time. */
-  *prepare(): Slices<void> {
-    for (let build = this.backstage.shift(); build; build = this.backstage.shift()) {
-      this.entrances.push(yield* build())
+  /** Build the trees of what is hidden under it, a few milliseconds at a time. */
+  *prepare(node: TransformNode): Slices<void> {
+    const stage = this.hidden.get(node)
+    for (let build = stage?.builds.shift(); build; build = stage!.builds.shift()) {
+      stage!.entrances.push(yield* build())
       yield
     }
   }
-  /** Let rays meet all that was hidden, in one step. */
-  show() {
-    this.hidden = undefined
-    for (const build of this.backstage.splice(0)) this.waiting.push(build())
-    for (const enter of this.entrances.splice(0)) enter()
+  /** Let rays meet all that was hidden under it, in one step. */
+  show(node: TransformNode) {
+    const stage = this.hidden.get(node)
+    this.hidden.delete(node)
+    for (const build of stage?.builds ?? []) this.waiting.push(build())
+    for (const enter of stage?.entrances ?? []) enter()
+  }
+  /** Where a mesh waits if it is hidden. One hidden node can lie in another. */
+  private stageOf(mesh: AbstractMesh) {
+    if (this.hidden.size)
+      for (let node = mesh.parent; node; node = node.parent) {
+        const stage = this.hidden.get(node as TransformNode)
+        if (stage) return stage
+      }
   }
 
   private shape(mesh: AbstractMesh, paint: Painter, done: (id: number) => void, solid?: Solid) {
@@ -134,8 +143,9 @@ export class Web {
         this.stale = true
       }
     }.bind(this)
+    const stage = solid ? undefined : this.stageOf(mesh)
     if (solid) this.late.push(build())
-    else if (this.hidden && mesh.isDescendantOf(this.hidden)) this.backstage.push(build)
+    else if (stage) stage.builds.push(build)
     else this.waiting.push(build())
   }
 
@@ -391,7 +401,8 @@ export class Web {
   }
   dispose() {
     this.texture?.dispose()
-    this.late.length = this.arrived.length = this.waiting.length = this.backstage.length = this.entrances.length = 0
+    this.late.length = this.arrived.length = this.waiting.length = 0
+    this.hidden.clear()
     this.movers.clear()
     this.still.length = 0
     this.shapes.length = 0

@@ -26,11 +26,12 @@ import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
 import {pipelineOf} from '../light/pipeline'
+import {highest_m,liftsSand,liftsSnow} from '../light/creep'
 import {stir,toneOf,type Soils} from '../light/dust'
 import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
-import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
-import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
+import {portSeen,worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
+import {felledOn,offsetOn,sameChart,between} from '../simulation/stations'
 import {spare,summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
@@ -180,10 +181,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   * how far to shift them, so that a new chart doesn't change those over the ship. */
  const slip:[number,number]=[0,0]
  let state:Tick['craft']['state']|undefined
- /** Where the port stands on the drawn chart, in metres east and south. */
- let seen:[number,number]=[0,0]
+ /** Where the port stands on the drawn chart, in metres east and south, and how
+  * its own axes are turned there. Nothing on the chart of the port. */
+ let seen:{x:number,z:number,cos:number,sin:number}|undefined
  function settle(){
-   for(const node of [wings,sketch?.root])if(node){node.position.x=seen[0];node.position.z=seen[1]}
+   for(const node of [wings,sketch?.root])if(node){node.position.x=seen?.x??0;node.position.z=seen?.z??0;node.rotation.y=seen?-Math.atan2(seen.sin,seen.cos):0}
    const near=chart.port||!!chart.town
    wings?.setEnabled(ported&&near)
    sketch?.root.setEnabled(near)
@@ -197,9 +199,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
    }
    chart=next.world;turns++
-   // Near a port the axes of all charts are parallel within a few centimetres
-   // across its buildings, so it only has to move.
-   seen=chart.town?offsetOn(chart.place,{position_m:directionOn(undefined,0,0),time_s:0}):[0,0]
+   seen=undefined
+   const port=portSeen(chart)
+   if(port){
+     // Two charts are turned against each other, the more the closer to a pole.
+     const to=between(port.place,chart.place),[x,z]=to(0,0),[u,v]=to(1000,0),long=Math.hypot(u-x,v-z)
+     seen={x,z,cos:(u-x)/long,sin:(v-z)/long}
+   }
    focus=closeup=undefined;working=regionalRequested=false
    sounding=sound(d)
  }
@@ -211,7 +217,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.port)town??=d.site
    const theme=world.theme as Exclude<Theme,'ocean'>
    const data=groundData(world,{...d,site:world.port?town:d.site},at,
-     world.town&&town?{theme,seed:world.seed,port:true,districts:town.districts,roads:town.roads}:undefined)
+     world.town&&town?{theme,seed:world.seed,port:true,place:portSeen(world)?.place,districts:town.districts,roads:town.roads}:undefined)
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(world,tile))
      // Asked from inside a frame, so answer after it, as a worker would.
@@ -277,7 +283,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    web?.hide(site)
    sketch=distantPort(scene,world)
    sketch.root.setEnabled(false)
-   let skies:TransformNode
+   let skies:TransformNode|undefined
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
    // and builds what stands along them, so the districts come first. It
@@ -300,11 +306,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        approach=approachLights(scene,hub!.root,theme,hub!.receiving)
        districts=belt;port=hub!
      },
-     trial:()=>rehearse(site),
+     trial:()=>rehearse(site,skies),
      show(){ported=true;sketch?.dispose();sketch=undefined;settle()},
    },{
-     *work(){if(web)yield* web.prepare()},
-     show(){web?.show()},
+     *work(){if(web)yield* web.prepare(site)},
+     show(){web?.show(site)},
    },plants,{
      *work(){
        skies=new TransformNode('Air traffic',scene)
@@ -312,10 +318,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        web?.hide(skies)
        const plan=data!
        if(plan.flights?.length)flights=yield* airTraffic(scene,skies,world.theme,plan.flights,plan.site!.base)
-       if(web)yield* web.prepare()
+       if(web)yield* web.prepare(skies)
      },
-     trial:()=>rehearse(skies),
-     show(){skies.setEnabled(true);web?.show()},
+     trial:()=>rehearse(skies!),
+     show(){skies!.setEnabled(true);web?.show(skies!)},
    }]
  }
  /** Plant the ground that is coming, then let it take over between two frames. */
@@ -446,7 +452,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       if(built&&(chart.port||chart.town)&&town){
         // Far ground sinks with the planet. The port sinks as a whole, never
         // further than the ground under its nearest edge.
-        const away=Math.hypot(land.root.position.x+seen[0],land.root.position.z+seen[1])-Math.hypot(...portHalfExtents(world.theme))
+        const away=Math.hypot(land.root.position.x+(seen?.x??0),land.root.position.z+(seen?.z??0))-Math.hypot(...portHalfExtents(world.theme))
         built.position.y=town.base-fall(Math.max(0,away))
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
@@ -471,12 +477,32 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
      fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
-   const dusty=pipelineOf(scene)?.frame.dust
+   const lumen=pipelineOf(scene),dusty=lumen?.frame.dust
    if(dusty){
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
        thrust:power>.05?25+4*Math.max(0,40-clearance):0,soils:world.globe?soilsOf(data):undefined})
      else dusty.loss_per_km=dusty.fog_per_km=0
+     const {creep,airborne,weather:lies}=lumen!.frame
+     creep.dry=0
+     const [ex,ez]=[eye.x+east,eye.z+south]
+     if(active&&a&&data&&sheltered<1&&eye.y+craft.altitude_m+foot-elevation(data,ex,ez)<highest_m){
+       const high=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
+       const fresh=clamp(lies.snowDepth/.03),sandy=world.theme==='dune'||world.theme==='badlands'?1:0
+       creep.at=[east,south];creep.lift=lift;creep.wind=[...a.ground_wind_m_s??[high[0],high[2]] as const]
+       creep.run=[airborne.run[0],airborne.run[2]]
+       creep.snow_m_s=liftsSnow(a.temperature_k);creep.sand_m_s=liftsSand
+       // Rain and wet ground hold everything down.
+       creep.dry=(1-clamp(1.6*(sample.ground?.wet??0)))*(1-clamp((a.rain_mm_h??0)/1.5))*(1-sheltered)
+       if(Math.hypot(...creep.wind)>4)creep.creep.update(ex,ez,{
+         height:(x,z)=>elevation(ground,x,z)+lift,
+         loose(x,z,into){
+           if(ocean&&elevation(ground,x,z)<ground.sea+.1)return void(into.snow=into.sand=0)
+           soil?.go(x,z)
+           into.snow=Math.max(fresh,soil?soil.cover(6):world.theme==='ice'?1:0)
+           into.sand=soil?clamp(soil.sand()+soil.pan()+.35*soil.cover(5))*(1-into.snow):sandy
+         }},ground,lift)
+     }
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
@@ -491,7 +517,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        f.g+=(.216-f.g)*sheltered
        f.b+=(.262-f.b)*sheltered
      }
-     const observerPosition:Triple=[east-seen[0]+eye.x,craft.altitude_m+foot+eye.y,south-seen[1]+eye.z]
+     const {x:px,z:pz,cos,sin}=seen??{x:0,z:0,cos:1,sin:0},ex=east-px+eye.x,ez=south-pz+eye.z
+     const observerPosition:Triple=[ex*cos+ez*sin,craft.altitude_m+foot+eye.y,ez*cos-ex*sin]
      districts?.update(time,observerPosition)
      streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }
@@ -511,6 +538,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     const [east,south]=offsetOn(chart.place,t.craft.state)
     return whole&&Math.hypot(east,south)<gone
   },
+  /** Warm ground that steams, 0 to 1, on the axes of the chart. */
+  heatAt(east:number,south:number){if(!data||!world?.globe)return 0;const soil=soilsOf(data);soil.go(east,south);return soil.heat()},
   get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){

@@ -51,7 +51,9 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::{bump, haven, outlook, planet_rows, planet_sky, planet_tile, seek_haven, solid_rocks};
+pub use planet::{
+    body_rows, bump, haven, outlook, planet_rows, planet_sky, planet_tile, seek_haven, solid_rocks,
+};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]

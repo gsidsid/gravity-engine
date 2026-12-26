@@ -81,7 +81,7 @@ void lit(vec3 p,vec2 grid){
   lawnEye=cameraPosition-p-site;
   illuminate(p,grid);
   vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
-  illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
+  illumination.r*=1.-.79*dapple(p,sun,sat(stamp.r+.51*stamp.g));
   illumination.g*=1.-.26*stamp.g;
 }
 `
@@ -599,7 +599,7 @@ export function habitat(
             sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
-            (1 - 0.6 * dry) *
+            (1 - (data.globe ? 0.85 : 0.6) * dry) *
             (1 - 0.5 * near) *
             (1 - 0.82 * sour) *
             (verge ? 1 - 0.7 * worn : 1),

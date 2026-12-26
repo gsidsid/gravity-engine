@@ -2,6 +2,7 @@ import { add, at as address, bell, child, clamp, cos, cross, dot, draw, mix, roo
 import { plates } from './bark.ts'
 import { individual } from './genome.ts'
 import { grow, type Axis } from './grow.ts'
+import { vines } from './vines.ts'
 import { dress } from './dress.ts'
 import { feet } from './feet.ts'
 import { leafage, needleOf, type Leafage } from './leafage.ts'
@@ -14,6 +15,9 @@ import { sheet, stride } from './quads.ts'
 export { stride }
 export type Order = { id: number; species: number; x: number; z: number; height: number; fullness: number; fine: boolean; slot: number; quads: number; world: number; gravity?: number; /** Leaves that there is room for. */ leaves?: number }
 export type Grown = { id: number; slot: number; quads: number; data: ArrayBuffer; reach: number; ms: number; leaves?: Leafage }
+
+/** The share of its leaves that a kind last had room for, to grow no more. */
+const shares = new Map<string, number>()
 
 export function pack(o: Order): Omit<Grown, 'ms'> {
   const s = natives[o.species]
@@ -31,7 +35,19 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
   g.bloom = 0
   g.orders = 3
   g.reach = s.genome.reach * o.fullness
-  const plant = grow(g, key, { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8 }, o.height)
+  const most = o.leaves ?? 4096,
+    kind = `${o.species} ${most}`
+  // Most leaves of a tree further off would be thrown away again. The guess
+  // changes only the time this takes: one that is too low is made again.
+  let sample = needles ? 1 : (shares.get(kind) ?? 1)
+  const raise = () => grow(g, key, { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: o.gravity ?? 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8 }, o.height, 9, 1, sample)
+  let plant = raise()
+  const fits = most / Math.max(1, plant.leaves.length + plant.skipped)
+  if (sample < 1 && fits > 0.95 * sample) {
+    sample = 1
+    plant = raise()
+  }
+  if (!needles) shares.set(kind, Math.min(1, 1.5 * fits))
   const out = sheet(o.quads, o.height, o.slot),
     { data, put } = out
   const room = () => out.left() > 0
@@ -89,6 +105,8 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     if (x.order === 0) limb(x, o.fine ? 11 : 5, o.fine ? 1 : 3, 0.8)
     else if (x.order === 1) limb(x, o.fine ? (needles ? 4 : 6) : 3, o.fine ? 2 : 4, needles ? 1 : 0.7)
   }
+  // What climbs the tree, before thin twigs fill the room that is left.
+  vines(out, { key, genome: g, height: o.height, axes: plant.axes, room: 0.16 * o.quads, fine: o.fine })
   // Needles bring the twigs that they stand on. Where a crown has more twigs than
   // there is room for, the thinnest are left to the leaves around them.
   if (o.fine) {
@@ -96,6 +114,6 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       every = needles ? 6 : twigs.length > 420 ? 3 : 2
     for (const x of twigs) limb(x, 3, every, 0.62)
   }
-  const leaves = leafage(plant, o.height, o.leaves ?? 4096, needles)
+  const leaves = leafage(plant, o.height, most, needles)
   return { id: o.id, slot: o.slot, quads: out.quads(), data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35), leaves }
 }

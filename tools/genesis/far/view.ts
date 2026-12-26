@@ -16,6 +16,7 @@ import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesi
 import { leaves } from '../../../apps/web/src/sandbox/genesis/leafview'
 import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
 import { sprays } from '../../../apps/web/src/sandbox/genesis/spray'
+import { draw as drawn } from '../../../apps/web/src/sandbox/genesis/sprigmap'
 import { woods } from '../../../apps/web/src/sandbox/genesis/woods'
 import { bend } from '../../../apps/web/src/sandbox/land/curve'
 import { fragmentSource, vertexSource } from '../../../apps/web/src/sandbox/land/foliage'
@@ -144,7 +145,7 @@ if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
 const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
-const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'limbs', 'bodies', 'habits', 'records', 'plots']
+const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
 vec3 shown_;
@@ -211,11 +212,12 @@ const nearMesh = new Mesh('Near', scene)
 nearMesh.alwaysSelectAsActiveMesh = true
 const nearMaterial = material('Near', studio(growing, 0), ['position', 'own', 'trait', 'treeNormal']).setFloat('layer', 6)
 const fine = query.has('fine')
+const slots = +(query.get('slots') ?? (query.has('fine') ? 14 : 110))
 const leafRoom = fine ? 32768 : 8192
 const leafMesh = new Mesh('Leaves', scene)
 leafMesh.alwaysSelectAsActiveMesh = true
 const leafMaterial = material('Leaves', studio(leaves(leafRoom)(growing), 0), ['sheaf']).setFloat('layer', 6)
-const close = grove(scene, nearMesh, nearMaterial, fine ? 14 : 110, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
+const close = grove(scene, nearMesh, nearMaterial, slots, +(query.get('room') ?? (fine ? 6144 : 1200)), fine, world, hire, { mesh: leafMesh, material: leafMaterial, room: leafRoom, most: +(query.get('most') ?? 200000) })
 leafMesh.material = leafMaterial
 nearMesh.material = nearMaterial
 
@@ -238,6 +240,7 @@ far.last()
 export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; cost?: boolean }
 let count = 0
 async function shoot(s: Shot) {
+  await drawn()
   const eye = Vector3.FromArray(s.eye),
     at = Vector3.FromArray(s.at)
   camera.position.copyFrom(eye)
@@ -261,7 +264,7 @@ async function shoot(s: Shot) {
     }
   })
   near.sort((a, b) => a.far - b.far)
-  const ready = () => near.slice(0, fine ? 14 : 110).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
+  const ready = () => near.slice(0, slots).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
   const t = performance.now()
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   while (true) {
@@ -311,8 +314,8 @@ async function shoot(s: Shot) {
   // ratio between two versions of a shader means anything.
   const cost: Record<string, number> = {}
   if (s.cost) {
-    const parts: [string, Mesh[]][] = [['near', [nearMesh, leafMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
-    const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isEnabled()]))
+    const parts: [string, Mesh[]][] = [['wood', [nearMesh]], ['leaves', [leafMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
+    const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isVisible]))
     const time = () => {
       const all = [0, 1, 2, 3].map(() => {
         const t0 = performance.now()
@@ -322,14 +325,14 @@ async function shoot(s: Shot) {
       })
       return all.sort((a, b) => a - b)[1]
     }
-    for (const m of on.keys()) m.setEnabled(false)
+    for (const m of on.keys()) m.isVisible = false
     const bare = time()
     for (const [label, meshes] of parts) {
-      for (const m of meshes) m.setEnabled(on.get(m)!)
+      for (const m of meshes) m.isVisible = on.get(m)!
       cost[label] = Math.round(time() - bare)
-      for (const m of meshes) m.setEnabled(false)
+      for (const m of meshes) m.isVisible = false
     }
-    for (const [m, was] of on) m.setEnabled(was)
+    for (const [m, was] of on) m.isVisible = was
     cost.all = Math.round(time() - bare)
   }
   const image = new ImageData(w, h)

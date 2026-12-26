@@ -1,5 +1,5 @@
 import { add, atan2, child, clamp, cross, dot, exp, log2, size, unit, type P } from './exact.ts'
-import type { Axis, Plant } from './grow.ts'
+import { rankOf, type Axis, type Plant } from './grow.ts'
 import { draw } from './swift.ts'
 
 // Every leaf and every shoot of a grown tree in 16 bytes, for `leafview.ts`.
@@ -168,13 +168,14 @@ export function leafage(plant: Plant, height: number, room: number, needles: num
   const sticks = all.length,
     leaves = needles ? [] : plant.leaves,
     first_ = Float64Array.from(leaves, (l, i) =>
-      l.kind === 'leaf' ? Math.floor(draw(l.key, 92) * 1048576) * 1048576 + i : Infinity,
+      l.kind === 'leaf' ? Math.floor(rankOf(l.key) * 1048576) * 1048576 + i : Infinity,
     ).sort()
-  let grown = first_.length
-  while (grown && first_[grown - 1] === Infinity) grown--
+  let listed = first_.length
+  while (listed && first_[listed - 1] === Infinity) listed--
+  const grown = listed + (needles ? 0 : plant.skipped)
   const total = sticks + grown,
     part = Math.min(1, room / Math.max(1, total)),
-    kept = Math.min(grown, Math.ceil(grown * part))
+    kept = Math.min(listed, Math.ceil(grown * part))
   const share = grown / Math.max(1, kept)
   if (part < 1) all.sort((a, b) => a.rank - b.rank).splice(Math.min(sticks, room - kept))
   for (let i = 0; i < kept; i++) {
