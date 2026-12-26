@@ -776,7 +776,7 @@ void main(){
   }
   ground=mix(ground,1.3*sqrt(rift.tone),rift.share);
   snow*=1.-rift.share;rock*=1.-rift.share;living*=1.-rift.share;
-  dryLight=mix(dryLight,vec2(rift.lit,rift.open),rift.share);
+  dryLight=mix(dryLight,vec2(rift.lit,1.),rift.share);dryLight.y*=rift.open;
   float strength=mix(.5,.75,snow);
   grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
