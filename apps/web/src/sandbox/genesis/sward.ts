@@ -231,7 +231,11 @@ function grassAt(t: Turf, s: Spot, x: number, z: number) {
   })
   // What the place could bear, and what stands there now.
   const fit = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room(s)
-  return { grass, grassy: fit * gaps, fit }
+  // Where summers are short, thin sedge stands in wet hollows, and moss and
+  // lichen have the rest.
+  const wet = s.moist + 0.7 * damp(t, x, z) + 0.35 * patch(child(t.key, 21), x, z, 3.1)
+  const sedge = mix(0.02 + 0.6 * rise(wet, 0.62, 1.05), 1, rise(s.kelvin, 273, 285))
+  return { grass, grassy: fit * gaps * sedge, fit }
 }
 function herbAt(t: Turf, s: Spot, x: number, z: number, cover: number) {
   let herby = 0
@@ -350,7 +354,7 @@ const lowly = (v: number, most: number) =>
   v < most * 0.6 ? v : most * (1 - 0.4 * exp((0.6 - v / most) / 0.4))
 /** The longest blades that a summer has time for. */
 const tallest = (s: Spot) => mix(0.12, 1.4, pow(summer(s), 2))
-const broadest = (s: Spot) => mix(0.003, 0.008, summer(s))
+const broadest = (s: Spot) => mix(0.0018, 0.008, summer(s))
 /** Plants of short summers are olive, and turn ochre and red as they wither. */
 const wan = (c: P, season: number, turn: number): P => [
   c[0] * mix(1.9 + 1.3 * turn, 1, season),
@@ -364,13 +368,23 @@ function mood(t: Turf, s: Spot, x: number, z: number) {
   const wet = damp(t, x, z)
   // Where a summer day stays cold, blades have weeks to grow and wither early.
   const season = summer(s)
+  // A warm summer with little water leaves grass standing as straw. It shot up on
+  // the rain of spring before, except where even that is missing.
+  const parched = rise(s.kelvin, 285, 297) * (1 - rise(s.moist, 0.5, 0.82))
   return {
     vigour:
-      clamp(0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet) *
+      clamp(
+        0.1 + 0.8 * rise(s.moist, 0.1, 0.7) + 1.15 * wet + 0.45 * parched * rise(s.moist, 0.16, 0.36),
+      ) *
       (1 - 0.6 * s.worn) *
       mix(0.12, 1, season),
     thirst: clamp(
-      1.05 - 1.5 * s.moist - 0.7 * wet + 0.75 * (1 - season) + 0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
+      1.05 -
+        1.5 * s.moist -
+        0.7 * wet +
+        0.75 * (1 - season) +
+        0.85 * parched +
+        0.5 * fractal(child(t.key, 6), x / 1.7, 0, z / 1.7, 3),
     ),
     // Tussocks, hollows and humps: growth differs over metres as well.
     tall: clamp(1 + 1.3 * fractal(child(t.key, 11), x / 2.9, 0, z / 2.9, 3), 0.45, 1.6),
@@ -595,6 +609,7 @@ export function* grass(
             bend: stem
               ? 0.25
               : (0.1 + 1.5 * g.curl * draw(q, 10) + 1.0 * g.weep * rise(length, 0.06, 0.3)) *
+                mix(0.4, 1, summer(s)) *
                 (0.35 + 1.1 * draw(q, 11)),
             veer: 0.5 * bell(q, 12),
             snap: 0.25 + 0.6 * draw(q, 13),
@@ -715,8 +730,7 @@ export function herbs(
       const g = {
         ...h.g,
         height_m: lowly(h.g.height_m, 0.2),
-        leaf_m:
-          small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
+        leaf_m: small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
         bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0,
       }
       const p = grow(

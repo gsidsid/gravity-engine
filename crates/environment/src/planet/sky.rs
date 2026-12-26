@@ -6,7 +6,7 @@
 //! and highs and lows, sized by the planet, pass over it. Clouds, rain, fog
 //! and the odds of each kind of storm all follow from these three.
 use super::{
-    Chance, Chart, Kind, Planet, Zone, fade, noise, rotate, storm::Odds, weather::rotate_x,
+    Chart, Planet, Zone, fade, kinds::Causes, noise, rotate, storm::Odds, weather::rotate_x,
 };
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
@@ -19,6 +19,11 @@ const LOW_M_S: f64 = 11.;
 const CROSSINGS: f64 = 2.6;
 /// How far apart the pressure is compared to find that wind, in sizes of a low.
 const REACH: f64 = 0.082;
+/// Clouds keep their height over land that is evened out over about three times
+/// this length, so that single peaks still stand in them.
+const BROAD_M: f64 = 15_000.;
+/// The land is read for this as a view with samples this far apart.
+const LAND_M: f64 = 1000.;
 
 /// What the climate, the date and the passing weather make of a place, before
 /// any storm. All of it is smooth in place and time.
@@ -105,6 +110,35 @@ impl Planet {
         )
     }
 
+    /// Height of the land around a place, without its peaks and valleys. It has
+    /// no steps, because every point of the grid fades in and out.
+    pub(super) fn broad_land_m(&self, body: Vec3) -> f64 {
+        let at = body * (self.spec.radius_m / BROAD_M);
+        let near = at.map(f64::round);
+        let weight = |away: f64| {
+            let x = away.abs();
+            if x < 0.5 {
+                0.75 - x * x
+            } else {
+                0.5 * (1.5 - x).max(0.).powi(2)
+            }
+        };
+        let mut sum = 0.;
+        for i in 0..27 {
+            let point = near + Vec3::new(f64::from(i % 3), f64::from(i / 3 % 3), f64::from(i / 9))
+                - Vec3::repeat(1.);
+            let key = [point.x, point.y, point.z].map(|v| v as i64);
+            let away = at - point;
+            let land = self.broad.at(key, || {
+                let up = point.normalize();
+                let ground = self.kept.lend(|memo| self.sample(up, LAND_M, memo));
+                ground.height_m.max(0.)
+            });
+            sum += weight(away.x) * weight(away.y) * weight(away.z) * land;
+        }
+        sum
+    }
+
     /// Weather of a place from its climate, at the height of the plains.
     pub(super) fn regime(&self, body: Vec3, zone: &Zone, t: i64) -> Result<Regime, String> {
         let d = &self.spec;
@@ -159,7 +193,7 @@ impl Planet {
         // Still wet air cools at the ground until it gives up its water, here
         // more than there. Over warm land that hardly happens.
         let calm = 1. - fade((wind_m_s[0].hypot(wind_m_s[1]) - 4.) / 9.);
-        let fog = fade((0.75 * damp + 0.25 * calm - 0.66 + 0.7 * patch) / 0.22)
+        let fog = fade((0.75 * damp + 0.25 * calm - 0.62 + 0.7 * patch) / 0.3)
             * calm
             * (1. - 0.75 * warm)
             * (1. - fade(falls_mm_h / 1.5));
@@ -178,8 +212,16 @@ impl Planet {
         })
     }
 
+    /// Cloud over a place that turns with the planet, how heaped it is, and high
+    /// ice, each from 0 to 1. This is the weather without its storms, which cost
+    /// a thousand times more to find.
+    pub fn overcast(&self, direction: Vec3, at_us: i64) -> Result<[f64; 3], String> {
+        let r = self.regime(direction, &self.climate_at(direction)?, at_us)?;
+        Ok([r.cloud, r.convection, r.cirrus])
+    }
+
     /// Odds of each kind of storm where and when one could be born. They follow
-    /// from warmth, water, wind and loose ground.
+    /// from warmth, water, wind and loose ground, by the table of the planet.
     pub(super) fn chances(&self, origin: Vec3, born: i64) -> Result<Odds, String> {
         let rain = self.spec.medium().condensate.unwrap_or(Substance::WATER);
         let zone = self.climate_at(origin)?;
@@ -190,34 +232,21 @@ impl Planet {
         } else {
             [0.; 2]
         };
-        let above = (r.kelvin - rain.melt_k) / rain.scale();
-        let moist = fade((zone.moist - 0.08) / 0.4);
-        let lift = 0.55 + 0.45 * r.low;
-        let gusty = fade((r.wind_m_s[0].hypot(r.wind_m_s[1]) - 5.) / 11.);
-        let row = |kind, odds: f64, low: f64, high: f64| Chance {
-            kind,
-            odds,
-            severity: [low, high],
-        };
-        let warm = fade((above - 8.) / 16.);
-        // Snow and rain are one kind of storm on two sides of the melting point.
-        let cold = if above < 0. { Kind::Snow } else { Kind::Rain };
-        Ok([
-            row(
-                Kind::Thunder,
-                0.16 * warm * moist * lift,
-                0.25,
-                0.7 + 0.3 * warm,
-            ),
-            row(cold, 0.3 * moist * lift, 0.1, 0.5 + 0.3 * moist),
-            row(
-                Kind::Dust,
-                0.3 * (sand + 0.7 * clay).min(1.) * (0.4 + 0.6 * gusty) * fade((above + 5.) / 15.),
-                0.1,
-                0.6 + 0.4 * gusty,
-            ),
-            row(Kind::Gale, 0.03 + 0.16 * gusty, 0.1, 0.6 + 0.4 * gusty),
-        ])
+        let causes: Causes = [
+            (r.kelvin - rain.melt_k) / rain.scale(),
+            zone.moist,
+            r.low,
+            r.wind_m_s[0].hypot(r.wind_m_s[1]),
+            (sand + 0.7 * clay).min(1.),
+        ];
+        let kinds = self.spec.weather.iter().flat_map(|w| &w.kinds);
+        let mut all: Vec<_> = kinds.map(|k| k.chance(&causes)).collect();
+        // There is room for one storm at a time.
+        let sum: f64 = all.iter().map(|c| c.odds).sum();
+        for c in &mut all {
+            c.odds /= sum.max(1.);
+        }
+        Ok(all.into())
     }
 }
 
@@ -226,7 +255,7 @@ mod tests {
     use super::*;
     use crate::{
         column::Layer,
-        planet::{Column, Definition, Weather, terra},
+        planet::{Column, Definition, Kind, Weather, terra},
     };
 
     fn globe() -> Planet {
@@ -273,7 +302,12 @@ mod tests {
         let kinds = |up: Vec3, kind: Kind| {
             (0..40)
                 .map(|k| p.chances(up, k * 9 * DAY).unwrap())
-                .flat_map(|all| all.into_iter().filter(|c| c.kind == kind).map(|c| c.odds))
+                .map(|all| {
+                    all.iter()
+                        .filter(|c| c.kind == kind)
+                        .map(|c| c.odds)
+                        .sum::<f64>()
+                })
                 .sum::<f64>()
                 / 40.
         };
@@ -344,6 +378,81 @@ mod tests {
             assert!(all.iter().all(|w| w.rain_mm_h < 1. || w.cloud > 0.3));
         }
         assert!(showers > 3, "{showers}");
+    }
+
+    #[test]
+    fn a_new_kind_of_storm_is_one_row_of_data() {
+        let row = r#"{ "name": "ember", "blows": "along", "wind_m_s": 40, "gusts_m_s": 5,
+            "dust_kg_m3": 1e-3, "cloud": 0.6, "top": 0.4, "odds": 0.9,
+            "needs": [{ "of": "loose", "from": 0.2, "to": 0.6 }], "severity": [0.8, 1] }"#;
+        let mut d = globe().definition().clone();
+        let kinds = &mut d.weather.as_mut().unwrap().kinds;
+        kinds.push(serde_json::from_str(row).unwrap());
+        // It comes back from a stored planet, which a planet without it leaves out.
+        let text = serde_json::to_string(&d).unwrap();
+        let p = serde_json::from_str::<Definition>(&text)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(
+            !serde_json::to_string(globe().definition())
+                .unwrap()
+                .contains("\"kinds\"")
+        );
+        let ember = Kind::new("ember").unwrap();
+        let days = |up: Vec3| {
+            let height = p.surface(up).unwrap().height_m + 12.;
+            (0..300)
+                .map(|k| over(&p, up, height, k * DAY / 4))
+                .collect::<Vec<_>>()
+        };
+        let sand_sea = days(place(-23.188, 52.9814));
+        assert!(
+            sand_sea
+                .iter()
+                .any(|w| w.storm == Some(ember) && w.dust_kg_m3 > 1e-4)
+        );
+        let meadow = days(place(42.2281, -139.4487));
+        assert!(meadow.iter().all(|w| w.storm != Some(ember)));
+    }
+
+    #[test]
+    fn clouds_keep_their_height_over_high_land() {
+        let p = globe();
+        let r = p.definition().radius_m;
+        let spots = (0..240).map(|i| {
+            let z = 1. - (f64::from(i) + 0.5) / 120.;
+            let (s, c) = (f64::from(i) * 2.399_963).sin_cos();
+            let flat = (1. - z * z).sqrt();
+            Vec3::new(c * flat, s * flat, z)
+        });
+        let mut high = 0;
+        for up in spots {
+            let land = p.broad_land_m(up);
+            // It says what the ground around is like on average.
+            let chart = Chart::new(up, r).unwrap();
+            let around = (0..40).map(|k| {
+                let (s, c) = (f64::from(k) * 2.4).sin_cos();
+                let m = 22_000. * (f64::from(k) / 40.).sqrt();
+                let up = chart.direction(c * m, s * m);
+                p.kept
+                    .lend(|memo| p.sample(up, LAND_M, memo))
+                    .height_m
+                    .max(0.)
+            });
+            let mean = around.sum::<f64>() / 40.;
+            assert!((land - mean).abs() < 200. + 0.35 * mean, "{land} {mean}");
+            // No step along a flight, and no steep slope either.
+            let next = p.broad_land_m(chart.direction(100., 0.));
+            assert!((next - land).abs() < 20., "{land} {next}");
+            if mean > 600. {
+                high += 1;
+                let w = over(&p, up, land + 20., 0);
+                assert!(w.cloud_base_m > land + 100. && w.cloud_top_m > w.cloud_base_m);
+                assert!(w.layers.middle.base_m > w.cloud_base_m);
+            }
+        }
+        assert!(high > 2, "{high}");
     }
 
     #[test]

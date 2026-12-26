@@ -1,8 +1,9 @@
 import { reading } from './reading.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { curve, fall } from './curve.ts'
-import { corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
+import { bend, curve, fall } from './curve.ts'
+import { globe, goTo, older } from '../simulation/body.ts'
+import { coarsened, corners, decode, quads, skirt, tileIndices, woodland } from './tile.ts'
 import { elevation } from './field.ts'
 
 const side = quads + 1
@@ -56,6 +57,33 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   assert.deepEqual([...d.state.slice(4 * 9, 4 * 10)], [42, 52, 62, 72])
   assert.throws(() => decode(packed().subarray(0, 100), key, () => 0))
   assert.throws(() => decode(new Uint8Array(12 + 24 * side * side), key, () => 0))
+})
+
+test('a tile takes the covers of the coarser one along the rim they share', () => {
+  const key = { level: 2, x: -1, z: 3 },
+    own = decode(packed(), key, () => 0),
+    parent = decode(packed(), { level: 3, x: -1, z: 1 }, () => 0)
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++)
+      for (let c = 0; c < 4; c++) {
+        parent.pasture[4 * (j * side + i) + c] = i + 2 * j + c
+        parent.normal[4 * (j * side + i) + c] = i - j - c
+      }
+  // It is the south east quarter, so it starts at 32, 32 of the coarser tile.
+  const far = coarsened(key, own, parent)
+  for (const [i, j] of [
+    [0, 0],
+    [64, 64],
+    [10, 64],
+    [6, 8],
+  ]) {
+    const k = 4 * (j * side + i)
+    assert.deepEqual([...far.farPasture.slice(k, k + 4)], [0, 1, 2, 3].map((c) => 96 + i / 2 + j + c))
+    assert.deepEqual([...far.farNormal.slice(k, k + 4)], [0, 1, 2, 3].map((c) => i / 2 - j / 2 - c))
+    assert.equal(far.farState[k + 3], 2)
+  }
+  const alone = coarsened(key, own)
+  assert.deepEqual([alone.farPasture, alone.farArid, alone.farNormal], [own.pasture, own.arid, own.normal])
 })
 
 test('trees keep off steep ground, high ground and graded sites', () => {
@@ -145,16 +173,20 @@ test('a port world keeps trees off its roads', () => {
 })
 
 test('far ground falls away with the planet, in the shader as in the formula', () => {
-  const radius = 6_371_000
-  for (const far of [100, 4550, 20_000, 32_000]) {
-    // The exact place of level ground seen from a ship over the site.
-    const exact = radius - (radius * radius) / Math.hypot(radius, far)
-    assert.ok(Math.abs(fall(far) - exact) < 0.01, `${far}: ${fall(far)} for ${exact}`)
+  for (const body of [older, globe]) {
+    goTo({ globe: body === globe || undefined })
+    const radius = body.radius_m
+    for (const far of [100, 4550, 20_000, 32_000]) {
+      // How far below the horizontal level ground is seen from a ship over the site.
+      const exact = (Math.hypot(radius, far) - radius) / far
+      assert.ok(Math.abs(fall(far) / far - exact) < 5e-6, `${far}: ${fall(far)}`)
+    }
+    // Every material gets the bend as a define when it is made.
+    assert.ok(curve.includes('*BEND;'))
+    const factor = Number(bend().split(' ')[2])
+    assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
   }
-  const factor = Number(curve.match(/\*([\d.e+-]+);/)[1])
-  assert.ok(Math.abs(factor * 20_000 ** 2 - fall(20_000)) < 1e-3)
-  // Plants reach 4.55 km. There the bend is under a pixel of a 1080 line view.
-  assert.ok(fall(4550) < (4550 * 0.75) / 1080)
+  goTo()
 })
 
 test('a skirt reaches past the worst step between two levels', () => {
