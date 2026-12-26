@@ -320,3 +320,19 @@ fn a_cap_of_any_width_ends_without_a_cliff() {
         }
     }
 }
+
+#[test]
+fn the_moon_of_the_game_is_the_one_of_the_factory() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
+    let file: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../worlds/moon.json")).unwrap();
+    // If this fails, write the file anew: examples/planet.rs says how.
+    let near = |a: &serde_json::Value, b: f64| (a.as_f64().unwrap() / b - 1.).abs() < 1e-9;
+    let at = made.placed(body);
+    assert!(near(&file["radius_m"], at.radius_m));
+    assert!(near(&file["orbit"]["radius_m"], at.distance_m));
+    assert!(near(&file["orbit"]["period_s"], at.orbit_s));
+    let ground = serde_json::to_value(made.ground(body).unwrap()).unwrap();
+    assert_eq!(file["definition"]["landform"], ground["landform"]);
+}
