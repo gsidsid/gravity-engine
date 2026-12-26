@@ -4,6 +4,7 @@ import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {skinNames,type Frost,type Loads} from './airframe.ts'
 import {approaches,validWorld,worldFor,type Environment} from './worlds.ts'
+import type {RoadPlan} from './roadPlan.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
 export const RADIUS=6_371_000
@@ -66,7 +67,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
-export type Reply={kind:'tick',tick:Tick}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
+export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.
 export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{

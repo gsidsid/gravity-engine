@@ -241,7 +241,7 @@ export class Airframe extends Shell {
 
   /** One skin with rolled edges, held `lift` above the surface. `lean` moves
    * its far side along the surface, so that joints need not run square. */
-  sheet(
+  tile(
     s: Surface,
     a: Range,
     b: Range,
@@ -322,7 +322,7 @@ export class Airframe extends Shell {
         for (const side of mirror ? [1, -1] : [1]) {
           const u: Range = [us[i - 1] + shift(i - 1, 0), us[i] + shift(i, 0)]
           const l: Range = [shift(i - 1, 1) - shift(i - 1, 0), shift(i, 1) - shift(i, 0)]
-          this.sheet(s, u, [side * vs[j - 1], side * vs[j]], plate, l)
+          this.tile(s, u, [side * vs[j - 1], side * vs[j]], plate, l)
         }
       }
   }

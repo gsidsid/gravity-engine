@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,translationIsp,trimN,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,exhaust,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
@@ -408,6 +408,14 @@ function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
  return {...t,setup,...systems?{systems}:{}}
 }
 
+let paved=''
+/** The road plan of a port, once when its world is new here. */
+function newRoads(setup:Setup){
+ const world=worldFor(setup),key=world?.port?JSON.stringify(world):''
+ if(key===paved)return
+ paved=key
+ return world&&key?{world,numbers:planned_roads(key)}:undefined
+}
 function apply(q:Request):Reply {
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
@@ -449,7 +457,7 @@ function apply(q:Request):Reply {
      now=future
    }
  }
- return {kind:'tick',tick:now}
+ return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
  try{await ready;self.postMessage(apply(q))}

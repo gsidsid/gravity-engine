@@ -636,7 +636,13 @@ pub(super) fn hub(theme: Theme) -> Grade {
 }
 
 impl Site {
-    pub fn design(key: WorldKey, recipe: &mut Definition, axis: &[f64]) -> Result<Self, String> {
+    /// `laid` are the roads of this very site, if another thread planned them.
+    pub fn design(
+        key: WorldKey,
+        recipe: &mut Definition,
+        axis: &[f64],
+        laid: Option<Vec<Section>>,
+    ) -> Result<Self, String> {
         let mut site = Self {
             version: 2,
             base: APRON_M,
@@ -908,6 +914,26 @@ impl Site {
             });
             site.districts.push(d);
         }
+        site.roads = match laid {
+            Some(roads) => roads,
+            None => site.connect(key, recipe, &field, [cx, cz, cw, cd])?,
+        };
+        recipe.roads = Some(Network {
+            id: ROADS,
+            direction: [1., 0., 0.],
+            roads: site.roads.iter().map(Section::built).collect(),
+        });
+        Ok(site)
+    }
+
+    /// Plan the roads on the land with all parcels level.
+    fn connect(
+        &self,
+        key: WorldKey,
+        recipe: &Definition,
+        field: &Airfield,
+        [cx, cz, cw, cd]: [f64; 4],
+    ) -> Result<Vec<Section>, String> {
         let graded = recipe.clone().build()?;
         let mut memo = Memo::default();
         // Level ground: the plazas of the port, then the parcels.
@@ -919,7 +945,7 @@ impl Site {
         };
         let mut parcels: Vec<_> = field.areas.iter().map(plaza).collect();
         let mut blocked = field.reserved();
-        for d in &site.districts {
+        for d in &self.districts {
             parcels.push(Parcel {
                 x: d.x,
                 z: d.z,
@@ -928,7 +954,11 @@ impl Site {
             });
             let halls = d.blocks.iter().map(|&[x, z, u, v, _]| [x, z, u, v]);
             let pad = d.pad.map(|r| [d.hub[0], d.hub[1], r, r]);
-            blocked.extend(halls.chain(pad).map(|[x, z, u, v]| [x, z, u + 10., v + 10.]));
+            blocked.extend(
+                halls
+                    .chain(pad)
+                    .map(|[x, z, u, v]| [x, z, u + 10., v + 10.]),
+            );
         }
         let hub = Some(Parcel {
             x: cx,
@@ -936,7 +966,7 @@ impl Site {
             half: [cw, cd],
             stop: None,
         });
-        site.roads = roads::plan(
+        Ok(roads::plan(
             key.theme,
             &parcels,
             &blocked,
@@ -948,13 +978,10 @@ impl Site {
                     .view(n, detail_m.max(super::CELL_M), &mut memo)
                     .map_or(f64::NAN, |s| s.height_m)
             },
-        );
-        recipe.roads = Some(Network {
-            id: ROADS,
-            direction: [1., 0., 0.],
-            roads: site.roads.iter().map(Section::built).collect(),
-        });
-        Ok(site)
+        ))
+    }
+    pub fn roads(&self) -> &[Section] {
+        &self.roads
     }
 
     // The outer guard band catches lateral strikes. Only the broad

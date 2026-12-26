@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
@@ -20,7 +20,8 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
     await ready
     const key=JSON.stringify(q.world)
-    if(q.kind==='terrain'){
+    if(q.kind==='roads')lay_roads(key,q.plan)
+    else if(q.kind==='terrain'){
       const {part,parts}=q
       const packed=parts>1?landscape_share(key,part,parts):landscape(key,false,0,0)
       const data=unpack(packed,parts>1?q:undefined)
