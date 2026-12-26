@@ -1,6 +1,6 @@
 import { add, at as address, bell, beside, child, clamp, cos, cross, dot, draw, mix, noise, pow, root, sin, size, smooth, turn, unit, type Key, type P } from './exact.ts'
 import { individual, type Genome, type Species } from './genome.ts'
-import { grow, type Setting } from './grow.ts'
+import { burden, girthOf, grow, limbs, parts, timber, type Setting } from './grow.ts'
 import { grown, natives, organs } from './natives.ts'
 
 // Trees too far off to grow in full. Each is still the tree that stands there:
@@ -88,20 +88,21 @@ export function boughs(t: Tree, world: number): { trunk: P[]; radius: number; li
     const shape = crownShape(g, t_)
     for (let j = 0; j < many; j++) {
       const kb = child(kn, 10 + j)
-      let long = reach * shape * (1 + 0.16 * bell(kb, 1))
+      const limb = limbs(g, kb)
+      let long = reach * shape * (1 + 0.16 * bell(kb, 1)) * limb.long
       const round = spin + ((j + 0.14 * bell(kb, 2)) * 6.283185) / Math.max(1, many)
-      const angle = clamp(g.fork - g.close * t_ + 0.11 * bell(kb, 3), 0.08, 2.2)
+      const angle = clamp(g.fork - g.close * t_ + 0.11 * bell(kb, 3), 0.08, 2.2) * limb.angle
       const e = turn(beside(d), d, round)
       const way = unit(add([d[0] * cos(angle), d[1] * cos(angle), d[2] * cos(angle)], e, sin(angle)))
       const lee = 1 + 0.045 * (way[0] * wx + way[2] * wz)
       long *= mix(0.35, 1.08, smooth(light * 1.25)) * clamp(lee, 0.3, 1.4)
       if (draw(kb, 7) < 0.045) long *= 0.35
       if (long < H * 0.004) continue
-      const radius = Math.min(thick * 0.72, bare.radii[0] * 0.62 * pow(long / H, 0.95) + H * 0.00035)
+      const radius = girthOf(g, thick, bare.radii[0], long, H, H)
       // The branch itself: `axis` of grow.ts for an order of 1.
-      const parts = Math.max(2, Math.min(9, Math.round(2 + (long / reach) * 7))),
-        s = long / parts,
-        rate = 3 / parts
+      const n_ = parts(g, 1, long / reach),
+        s = long / n_,
+        rate = 3 / n_
       const lever = (long / Math.max(1e-4, radius)) * 0.0062,
         sag = g.weep * lever * rate * (1.35 - g.wood) * 1.4,
         rise = g.up * 0.42 * rate,
@@ -111,22 +112,24 @@ export function boughs(t: Tree, world: number): { trunk: P[]; radius: number; li
       let [px, py, pz] = foot,
         [dx, dy, dz] = way
       let middle: P = foot
-      for (let q = 0; q < parts; q++) {
+      const heavy = timber(g)
+      for (let q = 0; q < n_; q++) {
+        const load = heavy ? burden(g, (q + 0.5) / n_, 1 - t_, long / reach) : { rise: 1, sag: 0 }
         if (crooked) {
-          const w = g.kink
+          const w = g.kink * (1 - 0.6 * g.joint) * (heavy ? Math.min(1.2, 6 / n_) : 1)
           dx += w * noise(kb, q * 0.83, 0.2, 0.7) * 1.3
           dy += w * noise(kb, q * 0.83, 5.2, 0.7) * 1.1
           dz += w * noise(kb, q * 0.83, 9.2, 0.7) * 1.3
         }
-        dx += lx * seek + wx * blow
-        dy += rise + ly * seek - Math.min(1.1, sag * ((q + 0.5) / parts))
-        dz += lz * seek + wz * blow
+        dx += lx * seek * load.rise + wx * blow
+        dy += (rise + ly * seek) * load.rise - load.sag / n_ - Math.min(1.1, sag * ((q + 0.5) / n_))
+        dz += lz * seek * load.rise + wz * blow
         const l = Math.sqrt(dx * dx + dy * dy + dz * dz)
         dx /= l
         dy /= l
         dz /= l
         // The middle lies between two steps when their number is odd.
-        const half = parts / 2 - q
+        const half = n_ / 2 - q
         if (half > 0 && half <= 1) middle = [px + dx * s * half, py + dy * s * half, pz + dz * s * half]
         px += dx * s
         py += dy * s

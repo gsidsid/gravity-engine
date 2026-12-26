@@ -21,14 +21,43 @@ export function transport(theme:Theme|'globe',seconds:number,wind:readonly numbe
   const eddy=2.7*(1-Math.exp(-Math.max(0,seconds)/2.7))+.8*Math.sin(seconds*.63)
   return [x*seconds+eddy*(wind[0]-x),wind[1]*eddy,z*seconds+eddy*(wind[2]-z)]
 }
-export function hydrometeors(theme:Theme,temperatureK:number,precipitation:number,wind:readonly number[]){
+/** What the simulation and the land say of a place, where no theme has to. */
+export type Local={dust_kg_m3:number,
+  /** Share of the ground under snow that stays. */
+  lying:number}
+/** Rain, snow and what the wind lifts, 0 to 1 each. The older worlds have no
+ * `local` and go by their theme. */
+export function hydrometeors(theme:Theme,temperatureK:number,precipitation:number,wind:readonly number[],local?:Local){
   const speed=Math.hypot(wind[0],wind[2])
-  const sand=theme==='badlands'||theme==='dune'
   const freezing=Math.min(1,Math.max(0,(275.15-temperatureK)*.25))
-  const drift=sand?Math.min(.56,Math.max(0,(speed-6)/20))*(1-precipitation):0
-  const spindrift=theme==='ice'?Math.min(.19,Math.max(0,(speed-5)*.018)):0
+  const sand=local?.56*(1-Math.exp(-Math.max(0,local.dust_kg_m3-1.5e-7)/2.5e-6)):
+    theme==='badlands'||theme==='dune'?Math.min(.56,Math.max(0,(speed-6)/20)):0
+  const drift=sand*(1-precipitation)
+  // Snow drifts where it lies, as long as it is dry.
+  const lying=local?local.lying*freezing:theme==='ice'?1:0
+  const spindrift=lying*Math.min(.19,Math.max(0,(speed-5)*.018))
   const snow=Math.min(1,precipitation*freezing+spindrift)
   const rain=precipitation*(1-freezing)
   return {rain,snow,drift}
 }
 
+const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
+const mix=(a:Triple,b:Triple,k:number):Triple=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k]
+/** Colours of the air, for display, from what is in it: cold air is clear and
+ * blue, wet air is grey, and dust has the colour of the soil. `tone` is that
+ * colour, linear. */
+export function airColours({temperature_k,humidity=.5,dust_kg_m3=0,fog=0}:{temperature_k:number,humidity?:number,dust_kg_m3?:number,fog?:number},tone:readonly [number,number,number]){
+  const cold=ease(281,259,temperature_k),wet=ease(.45,.95,humidity),dusty=1-Math.exp(-dust_kg_m3*6e5/.3)
+  const of=(i:0|1|2)=>Math.min(.9,1.5*tone[i]**.625)
+  const clean=mix(mix([.655,.712,.735],[.73,.814,.865],cold),[.63,.69,.67],.55*wet*(1-cold))
+  // Haze is as brown as the share of it that is dust. Clean air has 0.053 per km.
+  const thick=dust_kg_m3*6e5,brown=thick/(thick+.053)
+  const mist=mix(clean,[of(0),of(1),of(2)],brown)
+  return {
+    mist,
+    sun:mix(mix([1,.87,.7],[1,.965,.912],cold),[1,.759,.481],.9*dusty),
+    /** Height of the air that hangs in valleys, how dense it is, and its tint. */
+    valley:[90+90*Math.max(cold,dusty),1.05+.45*wet+1.1*dusty+1.6*fog,
+      Math.min(1,1.17*mist[0]),Math.min(1,1.17*mist[1]),Math.min(1,1.17*mist[2])] as [number,number,number,number,number],
+  }
+}

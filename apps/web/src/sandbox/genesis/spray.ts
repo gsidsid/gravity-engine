@@ -296,9 +296,11 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       // lets go breaks into plates, and some of those still hang together.
       float loose_=smoothstep(.36,.54,sheds);
       vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),rough=fibre(p*vec2(4.,2.3),around*4.,key+12u);
-      vec3 far_=fibre(p*vec2(1.,.13),around,key+16u)*vec3(1.,1.,.13)+rough*vec3(.24,.96,.55);
+      // Old wood has wider ridges than there are plates, so they tell from afar.
+      float wide_=max(3.,floor(around*.62+.5))/around;
+      vec3 far_=fibre(p*vec2(wide_,.1),wide_*around,key+16u)*vec3(1.,wide_,.1)+rough*vec3(.24,.96,.55)*(1.-.6*loose_);
       vec2 across=far_.yz/max(.25,length(far_.yz));
-      float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.12+(.09+.05*loose_)*deep;
+      float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.15+.13*deep;
       if(gap<0.){gap=-gap;across=-across;}
       across=-across;
       float tall=mix(.42,.62,loose_);
@@ -353,7 +355,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
     }
     // Weather turns old plates grey. Where one has fallen it is still red.
     hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.38),vec3(1.08,.98,.9),fallen),deep*plate_)*(.86+.22*who.w+.2*(layer-.4))*(1.+.55*strand_);
-    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.5+.35*deep),fine_);
+    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.6+.36*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
   if(organRind.w>.02){

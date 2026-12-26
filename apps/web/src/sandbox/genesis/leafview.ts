@@ -68,7 +68,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
     vec3 face=normalize(cross(way,abs(way.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.)));
     if(!shoot){float a=(turned-.5)*6.283185307;face=cos(a)*face+sin(a)*cross(way,face);}
     if(dot(face,toEye)<0.)face=-face;
-    vec3 flat_=normalize(mix(face,toEye,shoot?.85:.6)),along=normalize(way-flat_*dot(way,flat_)+vec3(1e-4,0.,0.)),across=cross(flat_,along);
+    vec3 flat_=normalize(mix(face,toEye,shoot?.85:.45)),along=normalize(way-flat_*dot(way,flat_)+vec3(1e-4,0.,0.)),across=cross(flat_,along);
     // Shoots in a bunch are all young ones, however long the twig is.
     float full=max(1.,larger/(shoot?4.:9.)),one=(shoot?min(1.4*long_,kindNeedle[kind].x*10./height):long_)*full,wide_=max(.75,mix(.41,.35,smoothstep(3.,8.,larger))*larger*(shoot?sqrt(long_*one):long_)/one+.12);
     vec2 uv=vec2(side,t*2.-1.)*wide_;
@@ -125,7 +125,9 @@ vec4 bunch(vec3 n){
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
   float open=1.,top=-1.,tone=.5,own_=.5;vec3 lean=n;vec4 r=fate(key,2u);
   vec2 cell=floor(p/.72-.5);
-  for(int i=0;i<4;i++){
+  // Leaves smaller than a pixel are not worked out one by one.
+  float haze=smoothstep(.35,.7,foot);
+  if(haze<1.)for(int i=0;i<4;i++){
     vec2 c=cell+vec2(float(i&1),float(i>>1));
     vec4 h=fate(key,uint(int(c.x)*127+int(c.y)*3301+70000));
     vec2 at=(c+.5+.7*(fract(h.xy*7.31)-.5))*.72;
@@ -144,6 +146,7 @@ vec4 bunch(vec3 n){
       float rim=mix(.2,.52-.05*abs(A),pow(1.-f,1.4))*step(abs(A),2.75)*(1.+.12*sin(A*17.));
       w=abs(off)+(rim-R)*.8;
     }
+    if(lobes<.5&&shoot<.5&&organCut.y>1.)w*=1.-organCut.z*pow(.5+.5*cos(6.283185*(t*organCut.y+.3*(h.z-.5))),1.4)*smoothstep(0.,.15,t)*(1.-smoothstep(.8,1.,t));
     if(w<=0.)continue;
     // Needles in rows, as far as they can be told apart.
     float comb=0.;
@@ -162,13 +165,14 @@ vec4 bunch(vec3 n){
       lean=n+mix(1.5,.9,shoot)*((h.y-.5)*across+(h.z-.5)*along)+across*off/w*mix(-.25,.9,shoot);
     }
   }
-  // Leaves smaller than a pixel: the share of the bunch that they cover.
-  float haze=smoothstep(.35,.9,foot);
+  // The share of the bunch that such small leaves cover.
   if(haze>0.){
     float turn_=atan(p.y,p.x),rim=edge*(1.+.28*sin(turn_*2.+6.28*r.x)+.2*sin(turn_*5.+6.28*r.z))+.45;
     // They sit in tufts with gaps between, and the rim frays.
     vec2 q=p*.62+r.xy*7.;ivec2 tuft=ivec2(floor(q+.35*sin(q.yx*2.7)));
-    float full=fate(key,uint(tuft.x*127+tuft.y*3301+90000)).x;
+    vec4 h=fate(key,uint(tuft.x*127+tuft.y*3301+90000));float full=h.x;
+    tone=mix(tone,mix(.52,.42,shoot)+.16*(h.y-.5),haze);own_=mix(own_,h.z,haze);
+    lean=mix(lean,n+1.1*((h.y-.5)*across+(h.w-.5)*along),haze);
     open=mix(open,1.-mix(.12,.94,step(.34,full))*clamp((rim-length(p)-.5*full)/max(foot,.3)+.5,0.,1.),haze);
   }
   lean=normalize(lean);

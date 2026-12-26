@@ -124,6 +124,13 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
   }
   if(i>=count||open<=0.)return;
   uvec4 w=texelFetch(limbs,ivec2(i,row),0);
+  if(!told&&!bare&&nth>=count-1){
+    // Once each branch has a bunch, the longer of two takes the next one.
+    uint o=(uint(nth)*0x9E3779B1u)^(w.w*0x85EBCA77u);o^=o>>15;
+    uvec4 v=texelFetch(limbs,ivec2(1+int(o%uint(count-1)),row),0);
+    vec3 p=vec3(part(w.y,0,10,-1.,1.),part(w.y,10,10,-1.,1.),part(w.y,20,10,-1.,1.)),q=vec3(part(v.y,0,10,-1.,1.),part(v.y,10,10,-1.,1.),part(v.y,20,10,-1.,1.));
+    if(dot(q,q)>dot(p,p))w=v;
+  }
   vec3 foot=vec3(part(w.x,0,8,-.125,.125),part(w.x,16,11,0.,1.1),part(w.x,8,8,-.125,.125));
   vec3 span=vec3(part(w.y,0,10,-1.,1.),part(w.y,10,10,-1.,1.),part(w.y,20,10,-1.,1.));
   vec3 bow=vec3(part(w.z,0,7,-.12,.12),part(w.z,7,7,-.12,.12),part(w.z,14,7,-.12,.12));
@@ -162,17 +169,17 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     }
     // One bunch: somewhere among the side twigs of this branch, where the
     // grown tree has them.
-    uint key=uint(w.w&0xFFFFu)+uint(nth/(count-1))*7919u;
+    uint key=uint(w.w&0xFFFFu)+uint(nth)*7919u;
     uint h=key*0x9E3779B1u;h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
     vec4 e=vec4(h&255u,(h>>8u)&255u,(h>>16u)&255u,h>>24u)/255.;
-    float s=broad?.2+.8*sqrt(e.x):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.44:.36)*l*pow(max(0.,1.-.82*s),.85);
+    float s=broad?.12+.88*pow(e.x,.7):.16+.84*pow(e.x,.75),turn_=e.y*6.283185,reach_=(broad?.52*mix(.35,1.,smoothstep(0.,.45,s)):.36)*l*pow(max(0.,1.-.82*s),.85);
     vec3 flat_=normalize(cross(way,abs(way.y)>.95?vec3(1.,0.,0.):vec3(0.,1.,0.))),high_=cross(flat_,way);
     if(high_.y<0.)high_=-high_;
-    vec3 out_=broad?cos(turn_)*flat_+sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
+    vec3 out_=broad?cos(turn_)*flat_+.6*sin(turn_)*high_:(e.y<.5?-1.:1.)*flat_-.25*high_*e.w;
     float share_=sqrt(e.z);
     vec3 mid=foot+span*s+bow*4.*s*(1.-s)+(out_*.8+way*.6)*reach_*share_;
     // As large as the bunches of the grown tree when it draws as many.
-    float half_=.41*(broad?4.3:7.5)*width_/sqrt(many_)*clamp(l/((broad?.95:.6)*width_),.35,1.6),one=max(broad?1.1*leaf:min(.16,6.5*leaf),.0013*d)/height,wide_=max(.75,half_/one);
+    float half_=(broad?1.9:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?1.15:1.6),one=max(broad?1.1*leaf:min(.16,6.5*leaf),.0013*d)/height,wide_=max(.75,half_/one);
     half_=wide_*one*open;
     vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
     vec2 uv=vec2(corner.w,corner.z*2.-1.);

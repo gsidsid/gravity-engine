@@ -1,3 +1,4 @@
+import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { routeMapName } from '../districts/streets'
@@ -34,6 +35,7 @@ import { prepare, reliefSize, wooded } from './groundwork'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
+import { homes } from '../simulation/stations'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -51,6 +53,11 @@ const colors = {
  * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
  * where a port has built below the ground. `loose` asks for loose rock.
  * `made` is what another thread has prepared of it. */
+/** A number for the lattices of the ground shader. Every chart counts its metres
+ * from its own middle, so without one all of them would show the same ground. */
+const numberOf = (place: LandData['place']) =>
+  place ? (Math.imul(place[0], 0x27d4eb2d) ^ Math.imul(place[1], 0x165667b1)) & 0x7fffff : 0
+
 export function createLand(
   scene: Scene,
   data: LandData,
@@ -128,11 +135,27 @@ export function createLand(
   crags.wrapU = crags.wrapV = Texture.WRAP_ADDRESSMODE
   crags.anisotropicFilteringLevel = 4
   // The roof of far woods, and what they are made of in each climate.
-  const crowns = RawTexture.CreateRGBATexture(paint.roof, roofSize, roofSize, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  const crowns = RawTexture.CreateRGBATexture(
+    paint.roof,
+    roofSize,
+    roofSize,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
   crowns.name = 'Basin • forest roof'
   crowns.wrapU = crowns.wrapV = Texture.WRAP_ADDRESSMODE
   crowns.anisotropicFilteringLevel = 4
-  const kinds = RawTexture.CreateRGBATexture(paint.climates, 2 * tints, tints, scene, false, false, Texture.BILINEAR_SAMPLINGMODE)
+  const kinds = RawTexture.CreateRGBATexture(
+    paint.climates,
+    2 * tints,
+    tints,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
   kinds.name = 'Basin • forest kinds'
   kinds.wrapU = kinds.wrapV = Texture.CLAMP_ADDRESSMODE
   const tile = RawTexture.CreateRGBATexture(
@@ -147,12 +170,11 @@ export function createLand(
   tile.name = 'Basin • mineral relief'
   tile.wrapU = tile.wrapV = Texture.WRAP_ADDRESSMODE
   tile.anisotropicFilteringLevel = 4
-  const volume = scene
-    .getMaterialByName('Horizon')
-    ?.getActiveTextures()
-    .find((t) => t.is3D)
+  // The light stage shades every pixel under a cloud. Without it the ground does so.
+  const cover = pipelineOf(scene) ? undefined : cloudCoverOf(scene)
   const defines: string[] = []
-  if (volume) defines.push('#define CLOUDS')
+  if (cover) defines.push('#define CLOUDS')
+  if (data.globe) defines.push('#define GLOBE')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
   if (data.theme === 'dune' || data.theme === 'badlands') defines.push('#define DESERT')
   if (data.theme === 'alpine' || data.theme === 'meadow') defines.push('#define WOODLAND')
@@ -179,10 +201,11 @@ export function createLand(
       'tick',
       'climateAir',
       'viewDistance',
+      ...(cover ? ['cloudBody', 'cloudStyle'] : []),
       'glimpse',
       ...(forestFloor ? ['crownFrame'] : []),
     ],
-    samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
+    samplers: ['exposure', ...(cover ? ['cloudMap'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
   // The town and the port read this map as well, so the next ground takes it over.
   let guide = scene.textures.find(
@@ -276,6 +299,8 @@ export function createLand(
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
   const charted = lawned(scene, geometry.climate, data.theme)
+  const around = homes(data.place, data.at ?? [0, 0])
+  const stations = Array.from({ length: 8 }, (_, i) => around[i] ?? [1e9, 1e9, 1, 0]).flat()
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
@@ -283,6 +308,8 @@ export function createLand(
       'aperture',
       'focus',
       'lay',
+      'homes',
+      'landed',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -333,6 +360,8 @@ export function createLand(
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
+    slopes.setArray4('homes', stations)
+    slopes.setInt('landed', numberOf(data.place))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
@@ -416,7 +445,11 @@ export function createLand(
   function light(material: ShaderMaterial) {
     materials.push(material)
     material.setTexture('exposure', exp).setVector3('mist', sky)
-    if (volume) material.setTexture('bank', volume)
+    if (cover)
+      material
+        .setTexture('cloudMap', cover.map)
+        .setVector4('cloudBody', cover.body)
+        .setVector4('cloudStyle', cover.style)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
   light(slopes)
@@ -428,7 +461,8 @@ export function createLand(
   function displayedHeight(x: number, z: number) {
     if (fine && x >= aperture.x && x <= aperture.z && z >= aperture.y && z <= aperture.w) {
       const { east, south, heights } = fine
-      const i = locate(east, x), j = locate(south, z)
+      const i = locate(east, x),
+        j = locate(south, z)
       const u = (x - east[i]) / (east[i + 1] - east[i])
       const v = (z - south[j]) / (south[j + 1] - south[j])
       return triangle(heights, east.length, j * east.length + i, u, v, 0, 1)
@@ -507,7 +541,8 @@ export function createLand(
     strewn.update(chips)
   }
   const last = new Vector3()
-  if (import.meta.env.DEV) Object.assign(globalThis, {
+  if (import.meta.env.DEV)
+    Object.assign(globalThis, {
       __tiles: () => tiles?.stats,
       __ground: (x: number, z: number) => tiles?.height(x, z),
       __stones: () => boulders && { ...boulders.stats, gravel: pebbledFrame.w },
