@@ -33,7 +33,7 @@ import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
-import {sightWithout,withoutDust} from '../light/dust'
+import {fogOf,sightWithout,withoutDust} from '../light/dust'
 import {windscreen} from '../canopy'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
@@ -514,8 +514,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
     canvas.dataset.detail=String(planetScene?.detail)
     canvas.dataset.atlas=String(planetScene?.chart??0)
-    if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
-    if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
+    const local=world.globe?planetScene?.weather?.colours:undefined
+    if(local)sun.diffuse.set(...local.sun)
+    else if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
+    else if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
   }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.atlas}
   const meridian=(world&&inFlight?.5:.487)+(phi-time*spin)/tau
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
@@ -601,8 +603,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       if(rain||snowfall||trial.drift)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:trial.drift??(snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0),amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
     }
     const open=planetScene?.ground,seen=planetScene?.weather
-    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(sightWithout(seen.visibility_m*.001,air?.environment?.dust_kg_m3??0),frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
-    const dusty=frame.haze[0]?frame.dust.loss_per_km:0
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(sightWithout(seen.visibility_m*.001,air?.environment?.dust_kg_m3??0,fogOf(air?.environment??{},clearance)),frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    const dusty=frame.haze[0]?frame.dust.loss_per_km+fogOf(air?.environment??{},clearance):0
     thicknessOf(scene).value=thicknessFor(frame.haze,withoutDust(scene.fogColor,plainAir))+dusty*.001
     // Lamps shine through the same air. Drops and flakes throw light ahead,
     // fine dust and thin haze more to the sides.

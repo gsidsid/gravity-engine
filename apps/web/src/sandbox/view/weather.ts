@@ -114,7 +114,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  const caps=scene.getEngine().getCaps()
  const dust=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
    caps.textureHalfFloatLinearFiltering ? createDust(scene,theme,region) : undefined
- const [height,density,r,g,b]=phases[theme]
+ let [height,density,r,g,b]=phases[theme]
  let port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
  let basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
  // The flight-line and outlying terminals use different cell pitches in
@@ -150,7 +150,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
      else effect.setFloat3(drift,wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
      effect.setFloat3('tint',r,g,b)
      effect.setFloat4('weather',height,density*(.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45),
-       theme==='marsh'?.73+.27*state.precipitation:state.precipitation,state.cloud)
+       theme==='marsh'&&!state.colours?.73+.27*state.precipitation:state.precipitation,state.cloud)
    }
  }
  const traced=!!light
@@ -159,6 +159,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
  return {
    update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick,power=0){
      state=weather
+     if(weather.colours)[height,density,r,g,b]=weather.colours.valley
      // The weather can be ready many frames before the terminal.
      if(region.site) {
        if(!port && !deferred){
