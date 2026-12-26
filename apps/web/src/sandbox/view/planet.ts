@@ -2,6 +2,7 @@ import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { bankOnlyUniforms, banksOnly, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
 import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
+import { createWanderers, wandererUniforms, wandererView } from '../aloft/wanderers'
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
@@ -125,6 +126,7 @@ vec3 cosmos(vec3 d,float pixel){
   return c;
 }
 ${moonView}
+${wandererView}
 ${cloudBank}
 ${approach}
 ${planetView}
@@ -158,7 +160,7 @@ void main(){
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
     vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
     color+=sqrt(moonlit.rgb)*behind;
-    if(visibility>0.)color+=(1.-moonlit.a)*cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
+    if(visibility>0.&&km>24.)color+=(1.-moonlit.a)*(cosmos(d,pixel)+wandererGlow(d,pixel))*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
     // Skip the disc and both glare lobes when the planet hides the sun.
     if(visibility>0.){
       // Project the sun in world space. The subtle streak follows camera roll.
@@ -283,6 +285,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'site',
         ...globeUniforms,
         ...moonUniforms,
+        ...wandererUniforms,
         'theme',
         'climate',
         'advection',
@@ -319,6 +322,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   )
   maps.globe = globe
   const moon = createMoon(scene, shader, () => globe.settled)
+  const wanderers = createWanderers(shader)
   scene.onDisposeObservable.addOnce(() => globe.dispose())
   let seed = 19331
   const pixels = Uint8Array.from({ length: 256 * 256 }, () => {
@@ -485,7 +489,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     /** Place of the eye in open space, and its directions in the picture. */
     space?: { from: Triple; project: (v: Triple) => Triple },
   ) => {
-    if (space) moon(space.from, elapsed, space.project)
+    if (space) {
+      moon(space.from, elapsed, space.project)
+      wanderers([sun.x, sun.y, sun.z], space.project([0, 0, 1]), elapsed)
+    }
     shader.setFloat('theme', weather ? themes[weather.theme] : 0)
     const radii = Math.max(0, center.length() - 1)
     const height = radii * RADIUS
