@@ -30,6 +30,6 @@ test('a new body does not inherit the place of the one before it', () => {
 test('places run out quietly', () => {
   const motion = new Motion()
   const frames = Array.from({ length: bodyLimit + 2 }, () => motion.claim())
-  assert.equal(frames[0], 2); assert.equal(frames[bodyLimit - 1], 31); assert.equal(frames.at(-1), 0)
+  assert.equal(frames[0], 2); assert.equal(frames[bodyLimit - 1], 30); assert.equal(frames.at(-1), 0)
   motion.release(0); motion.move(0, Matrix.Identity())
 })

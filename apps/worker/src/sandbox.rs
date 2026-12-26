@@ -12,7 +12,26 @@ use std::{cell::Cell, f64::consts::TAU};
 const MU: f64 = 3.986_004_418e14;
 const R: f64 = 6_371_000.;
 const MAX_THRUST: f64 = 200_000.;
-const EXHAUST: f64 = 460. * 9.80665;
+pub(super) const EXHAUST: f64 = 460. * 9.80665;
+
+/// A sandbox loadout, independent of the reference chemical engine and
+/// of the dynamics kernel. The Survey tank holds about 9.4 km/s before
+/// gravity and drag losses. Keep the planner in avionics/propellant.ts in sync.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Drive {
+    #[default]
+    Standard,
+    Kestrel,
+}
+impl Drive {
+    pub(super) fn exhaust(self) -> f64 {
+        match self {
+            Self::Standard => EXHAUST,
+            Self::Kestrel => 2150. * 9.80665,
+        }
+    }
+}
 const SURFACE_EPS: f64 = 1e-6;
 /// Numerical zero when approaching the velocity-direction singularity, m/s.
 const REST_EPS: f64 = 1e-7;
@@ -39,6 +58,8 @@ fn near_unit<const N: usize>(v: [f64; N]) -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    drive: Drive,
     state: Option<State>,
     altitude_m: Option<f64>,
     eccentricity: Option<f64>,
@@ -151,7 +172,14 @@ fn direction(body: &Body, aim: Aim) -> Option<[f64; 3]> {
 /// One smooth interval, split by the caller at burnout. Constant mass flow has
 /// a closed form. Use the dynamics integrator's stage time to evaluate both
 /// wet mass and the continuously rotating direction without committing a trial.
-fn propagate(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<Body, String> {
+fn propagate(
+    b: Body,
+    dt: f64,
+    dry: f64,
+    force: f64,
+    aim: Aim,
+    exhaust: f64,
+) -> Result<Body, String> {
     if dt == 0. {
         return Ok(b);
     }
@@ -163,7 +191,7 @@ fn propagate(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<Body, S
             ..b
         });
     }
-    let flow = force / EXHAUST;
+    let flow = force / exhaust;
     let undefined = Cell::new(false);
     let field = |time: f64, body: &Body| {
         let mut acceleration = PointMass(MU).acceleration(time, body);
@@ -222,8 +250,15 @@ fn curvature(a: Body, b: Body, dt: f64, force: f64, aim: Aim) -> f64 {
 /// Find the first sphere crossing in chronological order. A burn can have
 /// both a maximum and a minimum inside one interval, even with two upward
 /// endpoints. Discard a span only when the entire sweep is certified clear.
-fn interval(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<(Body, f64, bool), String> {
-    let at = |t| propagate(b, t, dry, force, aim);
+fn interval(
+    b: Body,
+    dt: f64,
+    dry: f64,
+    force: f64,
+    aim: Aim,
+    exhaust: f64,
+) -> Result<(Body, f64, bool), String> {
+    let at = |t| propagate(b, t, dry, force, aim, exhaust);
     let end = at(dt)?;
     if end.r_m.norm() > R + SURFACE_EPS {
         // Until first contact r'' >= -mu/R² - thrust/min_mass. The lower
@@ -279,7 +314,7 @@ fn interval(b: Body, dt: f64, dry: f64, force: f64, aim: Aim) -> Result<(Body, f
 /// Bound a retrograde trial before its velocity direction becomes singular.
 /// The maximum possible speed loss in t is c*t + slope*t²/2. Shortening to
 /// 75% leaves a margin for the intermediate Runge-Kutta stages.
-fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64) -> f64 {
+fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64, exhaust: f64) -> f64 {
     let speed = b.v_m_s.norm();
     let r = b.r_m.norm();
     let radial = radial_motion(b) / r;
@@ -295,7 +330,7 @@ fn braking_step(b: Body, force: f64, dry: f64, dt: f64, speed_bound: f64) -> f64
     } else {
         g_max
     };
-    let flow = force / EXHAUST;
+    let flow = force / exhaust;
     let c = force / b.mass_kg + gravity;
     let slope = force / b.mass_kg * flow / (b.mass_kg - flow * dt).max(dry);
     let allowed = 0.75 * speed;
@@ -316,7 +351,8 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
     let mut b = start.body(q.dry_kg);
     let mut impact = b.r_m.norm() <= R + SURFACE_EPS;
     let commanded = MAX_THRUST * q.throttle;
-    let flow = commanded / EXHAUST;
+    let exhaust = q.drive.exhaust();
+    let flow = commanded / exhaust;
     let mut fuel = start.fuel_kg;
     let mut elapsed = 0.;
     let mut steps = 0;
@@ -336,12 +372,12 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
             if force >= b.mass_kg * g {
                 // Exact gravity balance at rest. dm/dt = -m*g/exhaust.
                 b.v_m_s.fill(0.);
-                let stop = (fuel / q.dry_kg).ln_1p() * EXHAUST / g;
+                let stop = (fuel / q.dry_kg).ln_1p() * exhaust / g;
                 let hold = left.min(stop);
                 fuel = if hold >= stop {
                     0.
                 } else {
-                    (fuel + b.mass_kg * (-hold * g / EXHAUST).exp_m1()).max(0.)
+                    (fuel + b.mass_kg * (-hold * g / exhaust).exp_m1()).max(0.)
                 };
                 b.mass_kg = q.dry_kg + fuel;
                 elapsed = if hold == left {
@@ -357,14 +393,14 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
             aim = Aim::RadialOut;
             dt = dt.min((b.mass_kg * g - force) / (flow * g));
         }
-        let mass_end = (b.mass_kg - force * dt / EXHAUST).max(q.dry_kg);
+        let mass_end = (b.mass_kg - force * dt / exhaust).max(q.dry_kg);
         // Bound displacement before asking a point-gravity solver for a trial.
         // This keeps an inbound trajectory away from the central singularity.
         let speed_bound =
-            b.v_m_s.norm() + 4. * MU / R.powi(2) * dt + EXHAUST * (b.mass_kg / mass_end).ln();
+            b.v_m_s.norm() + 4. * MU / R.powi(2) * dt + exhaust * (b.mass_kg / mass_end).ln();
         dt = dt.min((b.r_m.norm() - 0.5 * R) / speed_bound.max(1.));
         if firing && matches!(aim, Aim::Retrograde) {
-            dt = braking_step(b, force, q.dry_kg, dt, speed_bound);
+            dt = braking_step(b, force, q.dry_kg, dt, speed_bound, exhaust);
             // Near balance, opposing gravity and thrust can leave speed
             // almost unchanged while the heading turns rapidly. Resolve the
             // heading time scale until the descent is effectively radial.
@@ -380,7 +416,7 @@ fn advance(q: &Input) -> Result<(State, bool), String> {
                 dt = dt.min(6. * b.v_m_s.norm() / rate);
             }
         }
-        let (end, spent, hit) = interval(b, dt, q.dry_kg, force, aim)?;
+        let (end, spent, hit) = interval(b, dt, q.dry_kg, force, aim, exhaust)?;
         elapsed = if spent == left {
             q.step_s
         } else {
@@ -477,7 +513,7 @@ fn report(q: &Input, state: State, impact: bool) -> Result<Report, String> {
         periapsis_m: peri - R,
         apoapsis_m: apo.map(|x| x - R),
         period_s,
-        delta_v_m_s: EXHAUST * (state.fuel_kg / q.dry_kg).ln_1p(),
+        delta_v_m_s: q.drive.exhaust() * (state.fuel_kg / q.dry_kg).ln_1p(),
         thrust_n: if impact || state.fuel_kg == 0. {
             0.
         } else if matches!(q.aim, Aim::Retrograde) && speed <= REST_EPS {
@@ -641,6 +677,7 @@ mod tests {
 
     fn command() -> Input {
         Input {
+            drive: Drive::Standard,
             state: None,
             altitude_m: None,
             eccentricity: None,

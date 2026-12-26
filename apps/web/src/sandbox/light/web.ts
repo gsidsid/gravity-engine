@@ -131,9 +131,21 @@ export class Web {
   /** Fixed copies of a mesh. Matrices are site-local and column-major. */
   fix(mesh: AbstractMesh, matrices: Float32Array, paint: Painter) {
     const copy = matrices.slice()
-    this.shape(mesh, paint, (shape) =>
-      this.still.push({ shape, matrices: copy, count: () => copy.length / 16 }),
-    )
+    let entry: Placement | undefined,
+      gone = false
+    // A place that is left behind must not throw shadows into the next one.
+    mesh.onDisposeObservable.addOnce(() => {
+      gone = true
+      const at = entry ? this.still.indexOf(entry) : -1
+      if (at < 0) return
+      this.still.splice(at, 1)
+      this.stale = true
+    })
+    this.shape(mesh, paint, (shape) => {
+      if (gone) return
+      entry = { shape, matrices: copy, count: () => copy.length / 16 }
+      this.still.push(entry)
+    })
   }
   /** Copies that move. The caller keeps `matrices` current. */
   follow(mesh: AbstractMesh, matrices: Float32Array, count: () => number, paint: Painter) {

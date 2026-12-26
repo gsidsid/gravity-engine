@@ -31,12 +31,14 @@ export class Marking {
   private clip: Bounds | undefined
   private pieces: Piece[] = []
   private readonly paint: Set<number>
+  private readonly bareGround: CanvasRenderingContext2D
   constructor(
-    private readonly bareGround: CanvasRenderingContext2D,
+    bareGround: CanvasRenderingContext2D,
     bounds: Bounds,
     paint: readonly string[],
     cell = 4,
   ) {
+    this.bareGround = bareGround
     const { width, height } = bareGround.canvas
     const small = document.createElement('canvas')
     small.width = width / 2

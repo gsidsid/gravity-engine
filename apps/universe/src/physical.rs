@@ -1,13 +1,23 @@
 //! The combined profile is an optional composition. The smaller wire and
 //! database packages compile without Rapier or this application root.
 use crate::*;
-use gravity_coupling::{Outline, Physical, Region, fixture, traffic::Survey};
+use gravity_coupling::{
+    Damaged, Outline, Physical, Region, Space,
+    damage::{Record, Wear},
+    fixture,
+    traffic::Survey,
+};
 use gravity_spatial::canonical;
 use gravity_transport::Seen;
 use serde_json::{Value, json};
 
 pub const ENGINEERING: &str = "engineering.v1";
 pub const PHYSICAL_RULES: &str = "gravity.physical.1.5.0";
+/// Lasting damage for each part, sent to every pilot who can see the ship.
+pub const DAMAGE: &str = gravity_foresight::DAMAGE;
+/// The rules of [`Worn`] worlds. A saved physical world stays under
+/// [`PHYSICAL_RULES`] until its operator upgrades it.
+pub const DAMAGE_RULES: &str = "gravity.physical.1.6.0";
 #[derive(Clone, Debug)]
 pub enum Combined {
     Physical,
@@ -54,7 +64,7 @@ impl Combined {
         }
     }
 }
-pub fn report(d: &Domain<Physical>) -> Result<Value> {
+pub fn report<W: Wear>(d: &Domain<Space<W>>) -> Result<Value> {
     let p = &d.model;
     let total = p.fleet.accounted_mg().map_err(anyhow::Error::msg)?;
     let power = p.rigs.values().map(|r| r.consumed_mj as u128).sum::<u128>();
@@ -88,25 +98,6 @@ pub fn report(d: &Domain<Physical>) -> Result<Value> {
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
 }
-fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections {
-    if let Some(id) = world.fleet.subject(actor) {
-        let r = &world.rigs[&id];
-        let reading = api::Engineering {
-            orientation_xyzw: canonical(&r.orientation).into(),
-            spin_rad_s: Some(vector(r.spin)),
-            members: r.cells.len() as u32,
-            constrained: world.is_active(id),
-            failed: r.failed,
-            peak_core_k: r.core_peak(),
-            spent_mj: r.consumed_mj,
-            last_contact_us: r.last_hit_us,
-            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
-            core_k: r.cells.iter().map(|t| t.core_k).collect(),
-        };
-        view.insert("systems".into(), payload(ENGINEERING, &reading));
-    }
-    view
-}
 impl Adapter for Combined {
     type Simulation = Physical;
     type Outline = Outline;
@@ -133,23 +124,22 @@ impl Adapter for Combined {
         Orbital.control(p)
     }
     fn project(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
-        let fleet = &world.model.fleet;
-        let view = project_fleet(fleet, world.now, &world.leases, actor)?;
-        Ok(with_systems(view, &world.model, actor))
+        sections(world, actor, 10)
     }
     fn foresight(&self) -> &'static dyn Foresight {
         &gravity_foresight::Orbit
     }
     fn survey(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
-        let fleet = &world.model.fleet;
-        let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
-        Ok(with_systems(view, &world.model, actor))
+        sections(world, actor, IN_SIGHT)
     }
     fn home(&self, world: &Domain<Physical>, actor: Actor) -> bool {
         world.model.fleet.subject(actor).is_some()
     }
     fn outline(&self, world: &Domain<Physical>) -> Result<Outline> {
         world.model.outline().map_err(anyhow::Error::msg)
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
     }
     fn look(
         &self,
@@ -158,27 +148,196 @@ impl Adapter for Combined {
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
-        let state = own.state;
-        let own = Region {
-            now: state.now,
-            orbit: &state.model.reference,
-            universe_us: own.universe_us,
-            rate: own.rate,
-            sky: own.sky,
+        look(own, others, actor, ahead)
+    }
+    fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
+        Orbital.event(e)
+    }
+    fn query(&self, s: &Sections, p: &wire::Payload) -> Result<wire::Payload> {
+        Orbital.query(s, p)
+    }
+}
+
+fn with_systems<W: Wear>(mut view: Sections, world: &Space<W>, actor: Actor) -> Sections {
+    if let Some(id) = world.fleet.subject(actor) {
+        let r = &world.rigs[&id];
+        let reading = api::Engineering {
+            orientation_xyzw: canonical(&r.orientation).into(),
+            spin_rad_s: Some(vector(r.spin)),
+            members: r.cells.len() as u32,
+            constrained: world.is_active(id),
+            failed: r.failed,
+            peak_core_k: r.core_peak(),
+            spent_mj: r.consumed_mj,
+            last_contact_us: r.last_hit_us,
+            skin_k: r.cells.iter().map(|t| t.skin_k).collect(),
+            core_k: r.cells.iter().map(|t| t.core_k).collect(),
         };
-        let mut outside = std::collections::BTreeMap::new();
-        for o in others {
-            let seen = own.sees(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
-            let mut seen = seen.map_err(anyhow::Error::msg)?;
-            if let Some(ids) = o.only {
-                seen.retain(|id, _| ids.contains(id));
-            }
-            outside.extend(seen);
+        view.insert("systems".into(), payload(ENGINEERING, &reading));
+    }
+    view
+}
+/// What a pilot sees. `cap` limits the contacts.
+fn sections<W: Wear>(world: &Domain<Space<W>>, actor: Actor, cap: usize) -> Result<Sections> {
+    let view = survey_fleet(&world.model.fleet, world.now, &world.leases, actor, cap)?;
+    let view = with_systems(view, &world.model, actor);
+    Ok(with_damage(view, world, &[], actor))
+}
+/// The same with craft in other regions of the world.
+fn look<W: Wear>(
+    own: Seen<Domain<Space<W>>>,
+    others: &[Seen<Outline>],
+    actor: Actor,
+    ahead: bool,
+) -> Result<Sections> {
+    let state = own.state;
+    let own = Region {
+        now: state.now,
+        orbit: &state.model.reference,
+        universe_us: own.universe_us,
+        rate: own.rate,
+        sky: own.sky,
+    };
+    let mut outside = std::collections::BTreeMap::new();
+    for o in others {
+        let seen = own.sees(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
+        let mut seen = seen.map_err(anyhow::Error::msg)?;
+        if let Some(ids) = o.only {
+            seen.retain(|id, _| ids.contains(id));
         }
-        let cap = if ahead { IN_SIGHT } else { 10 };
-        let fleet = &state.model.fleet;
-        let view = survey_among(fleet, state.now, &state.leases, actor, cap, &outside)?;
-        Ok(with_systems(view, &state.model, actor))
+        outside.extend(seen);
+    }
+    let cap = if ahead { IN_SIGHT } else { 10 };
+    let fleet = &state.model.fleet;
+    let view = survey_among(fleet, state.now, &state.leases, actor, cap, &outside)?;
+    let view = with_systems(view, &state.model, actor);
+    Ok(with_damage(view, state, others, actor))
+}
+/// Adds the damage of the pilot's own ship and of every contact in the view, under
+/// the handle that this pilot has for it. The ship's own number stays private.
+fn with_damage<W: Wear>(
+    mut view: Sections,
+    own: &Domain<Space<W>>,
+    others: &[Seen<Outline>],
+    actor: Actor,
+) -> Sections {
+    // A ship is in one region. The last one counts, and the pilot's own before all.
+    let find = |id: u64| {
+        if let Some(rig) = own.model.rigs.get(&id) {
+            let record = own.model.wear().damage()?.ship(id)?;
+            return Some(damage(record, rig.failed, true));
+        }
+        let shown =
+            |o: &&Seen<Outline>| o.only.is_none_or(|ids| ids.contains(&id)) && o.state.shows(id);
+        let (record, lost) = others.iter().rev().find(shown)?.state.damage(id)?;
+        Some(damage(record, lost, false))
+    };
+    let fleet = &own.model.fleet;
+    let scope = fleet.scopes.get(&actor).into_iter().flatten();
+    let seen = scope
+        .filter(|(_, handle)| view.contains_key(&format!("contact.{}", handle.0)))
+        .map(|(id, handle)| (format!("damage.{}", handle.0), id.0));
+    let mine = fleet.subject(actor).map(|id| ("damage".into(), id));
+    for (key, id) in mine.into_iter().chain(seen).collect::<Vec<_>>() {
+        if let Some(shown) = find(id) {
+            view.insert(key, shown);
+        }
+    }
+    view
+}
+
+/// The same worlds with damage by degrees instead of one failure for the ship.
+#[derive(Clone, Debug)]
+pub struct Worn {
+    base: Combined,
+    rules: String,
+}
+impl Worn {
+    pub fn new(base: Combined) -> Self {
+        let rules = base.rules().replacen(PHYSICAL_RULES, DAMAGE_RULES, 1);
+        Self { base, rules }
+    }
+    /// The converter for `gravity_store::upgrade`.
+    pub fn convert(old: &Domain<Physical>) -> Result<Damaged> {
+        Ok(old.model.clone().with_damage())
+    }
+    /// The tick-0 world of the same content.
+    pub fn initial(old: Domain<Physical>) -> Result<Domain<Damaged>> {
+        ensure!(old.tick == 0, "not an initial world");
+        let model = old.model.with_damage();
+        Domain::new(old.epoch_us, old.hz, model).map_err(anyhow::Error::msg)
+    }
+    pub fn hello(&self, grant: String, last_event: u64) -> wire::Join {
+        wire::Join {
+            features: self.features().iter().map(|s| s.to_string()).collect(),
+            rules: self.rules.clone(),
+            ..self.base.hello(grant, last_event)
+        }
+    }
+}
+/// `here` is whether the ship is in the region of the viewer. The clock of another one may
+/// run at another rate, so its times would be new in every frame.
+fn damage(record: &Record, lost: bool, here: bool) -> wire::Payload {
+    let marks = record.marks.iter().map(|m| api::HitMark {
+        part: m.part.into(),
+        cause: m.cause as u32,
+        at_us: if here { m.at_us } else { 0 },
+        point_m: m.point_m.into(),
+        normal: m.normal.into(),
+        size_m: m.size_m,
+    });
+    let body = api::ShipDamage {
+        parts: record.parts.len() as u32,
+        levels: record.parts.iter().flat_map(|p| p.bytes()).collect(),
+        marks: marks.collect(),
+        lost,
+    };
+    payload(DAMAGE, &body)
+}
+impl Adapter for Worn {
+    type Simulation = Damaged;
+    type Outline = Outline;
+    fn features(&self) -> &[&str] {
+        &[FEATURE, ENGINEERING, DAMAGE]
+    }
+    fn rules(&self) -> &str {
+        &self.rules
+    }
+    fn content(&self) -> &str {
+        self.base.content()
+    }
+    fn action(&self, p: &wire::Payload) -> Result<Action> {
+        Orbital.action(p)
+    }
+    fn control(&self, p: &wire::Payload) -> Result<Manual> {
+        Orbital.control(p)
+    }
+    fn project(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
+        sections(world, actor, 10)
+    }
+    fn foresight(&self) -> &'static dyn Foresight {
+        &gravity_foresight::Orbit
+    }
+    fn survey(&self, world: &Domain<Damaged>, actor: Actor) -> Result<Sections> {
+        sections(world, actor, IN_SIGHT)
+    }
+    fn home(&self, world: &Domain<Damaged>, actor: Actor) -> bool {
+        world.model.fleet.subject(actor).is_some()
+    }
+    fn outline(&self, world: &Domain<Damaged>) -> Result<Outline> {
+        world.model.outline().map_err(anyhow::Error::msg)
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
+    }
+    fn look(
+        &self,
+        own: Seen<Domain<Damaged>>,
+        others: &[Seen<Outline>],
+        actor: Actor,
+        ahead: bool,
+    ) -> Result<Sections> {
+        look(own, others, actor, ahead)
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)

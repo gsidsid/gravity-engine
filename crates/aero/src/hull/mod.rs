@@ -347,6 +347,11 @@ impl Hull {
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
+    /// Rear and front end of the craft along its longest axis. `read` takes the
+    /// air at these two points and halfway between them.
+    pub fn ends(&self) -> [Vec3; 2] {
+        self.span
+    }
     pub fn length_m(&self) -> f64 {
         (self.span[1] - self.span[0]).norm()
     }

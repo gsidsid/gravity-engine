@@ -1,3 +1,5 @@
+import { pipelineOf } from '../light/pipeline'
+import { webOf } from '../light/web'
 import { registerReveal, visibility } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -29,6 +31,26 @@ export function createHeat(scene: Scene, root: TransformNode) {
   const coating = finish(scene)
   registerReveal(root, coating.material)
   const hardware = entryShield().upload('Kestrel • ablative shield', root, scene, coating.material)
+  // Rays meet the shield as charred solid where it stands this frame.
+  const pose = new Float32Array(16)
+  const drop = webOf(scene)?.follow(
+    hardware,
+    pose,
+    () => (hardware.isEnabled() ? 1 : 0),
+    (_triangle, _index, out) => {
+      out.r = out.g = out.b = 0.2
+      out.rough = 0.9
+      out.metal = 0
+    },
+  )
+  const place =
+    drop &&
+    scene.onBeforeRenderObservable.add(() => {
+      const site = pipelineOf(scene)?.frame.site
+      const world = hardware.computeWorldMatrix(true)
+      const local = site?.isEnabled() ? world.multiply(Matrix.Invert(site.computeWorldMatrix(true))) : world
+      local.copyToArray(pose)
+    })
   const stream = new TransformNode('Kestrel • entry wind frame', scene)
   // The vessel's exterior is culled at the pilot eyepoint. Keep the
   // existing shock geometry alive there, with the same motion and phase.
@@ -90,6 +112,8 @@ export function createHeat(scene: Scene, root: TransformNode) {
   return {
     update,
     dispose() {
+      drop?.()
+      if (place) scene.onBeforeRenderObservable.remove(place)
       hardware.dispose()
       mount.dispose()
       fragments.dispose()

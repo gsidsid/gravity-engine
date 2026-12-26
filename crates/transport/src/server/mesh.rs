@@ -30,7 +30,8 @@ const PERIOD: Duration = Duration::from_millis(50);
 const IN_FLIGHT: u64 = 3;
 /// How long a published state may be continued while its machine answers.
 pub(super) const AHEAD: Duration = Duration::from_millis(200);
-/// The same for entities between two regions, where no newer state can come.
+/// The same for entities that have entered a region which is still computing its first
+/// state with them.
 const BETWEEN: Duration = Duration::from_secs(2);
 /// How often to look for other machines.
 const SEARCH: Duration = Duration::from_millis(500);
@@ -98,19 +99,25 @@ pub(super) struct Shown<O> {
     pub only: Option<Vec<u64>>,
 }
 impl<O> Shown<O> {
-    /// Only these entities, which have left the region since.
-    pub fn between(self, ids: Vec<u64>) -> Self {
+    /// Only these entities, which have left the region since. The orbit of the outline
+    /// carries them, and their own time goes on from their entry into the next region.
+    fn between(self, ids: Vec<u64>, (universe_us, rate): Entry) -> Self {
         Self {
+            universe_us,
+            rate,
             ahead_us: BETWEEN.as_micros() as i64,
+            sky: false,
             only: Some(ids),
             ..self
         }
     }
-    pub fn seen(&self) -> Seen<'_, O> {
+    /// For a view at this time of the universe.
+    pub fn seen(&self, at_us: i64) -> Seen<'_, O> {
+        let outside = self.only.is_some() && at_us < self.universe_us;
         Seen {
             state: &self.outline,
             universe_us: self.universe_us,
-            rate: self.rate,
+            rate: if outside { 0. } else { self.rate },
             sky: self.sky,
             ahead_us: self.ahead_us,
             only: self.only.as_deref(),
@@ -121,7 +128,12 @@ struct Drawn<A: Adapter> {
     of: Arc<View<A::Simulation>>,
     outline: Arc<A::Outline>,
     /// For other machines, made when the first one asks.
-    sent: Option<Vec<u8>>,
+    sent: Option<(Entry, Vec<u8>)>,
+}
+/// Until they enter somewhere, their time stands still.
+fn entry<M, O>(passed: &Passed<M, O>) -> Entry {
+    let entry = passed.entry.get().copied();
+    entry.unwrap_or((passed.view.universe_us, 0.))
 }
 /// The outline of each region of this server at its latest state, and of the last state
 /// before each passage under the name of that. All pilots share them.
@@ -137,15 +149,20 @@ impl<A: Adapter> Outlines<A> {
         adapter: &A,
         domain: &str,
         view: &Arc<View<A::Simulation>>,
+        guide: Option<&A::Outline>,
         read: impl FnOnce(&mut Drawn<A>) -> Result<T>,
     ) -> Result<T> {
         let mut all = self.0.lock().unwrap();
         if let Some(drawn) = all.get_mut(domain).filter(|d| Arc::ptr_eq(&d.of, view)) {
             return read(drawn);
         }
+        let mut outline = adapter.outline(&view.state)?;
+        if let Some(guide) = guide {
+            outline = adapter.guided(outline, guide);
+        }
         let drawn = Drawn {
             of: view.clone(),
-            outline: Arc::new(adapter.outline(&view.state)?),
+            outline: Arc::new(outline),
             sent: None,
         };
         all.insert(domain.into(), drawn);
@@ -158,7 +175,27 @@ impl<A: Adapter> Outlines<A> {
         view: &Arc<View<A::Simulation>>,
         sky: bool,
     ) -> Result<Shown<A::Outline>> {
-        let outline = self.with(adapter, domain, view, |d| Ok(d.outline.clone()))?;
+        self.drawn(adapter, domain, view, sky, None)
+    }
+    /// What has left a region and has not entered the next one.
+    pub fn between(
+        &self,
+        adapter: &A,
+        passed: &Passed<A::Simulation, A::Outline>,
+    ) -> Result<Shown<A::Outline>> {
+        let guide = passed.guide.as_deref();
+        let shown = self.drawn(adapter, &passed.passage, &passed.view, false, guide)?;
+        Ok(shown.between(passed.ids.clone(), entry(passed)))
+    }
+    fn drawn(
+        &self,
+        adapter: &A,
+        name: &str,
+        view: &Arc<View<A::Simulation>>,
+        sky: bool,
+        guide: Option<&A::Outline>,
+    ) -> Result<Shown<A::Outline>> {
+        let outline = self.with(adapter, name, view, guide, |d| Ok(d.outline.clone()))?;
         Ok(Shown {
             outline,
             universe_us: view.universe_us,
@@ -172,7 +209,7 @@ impl<A: Adapter> Outlines<A> {
     pub fn keep(
         &self,
         open: &[Arc<Region<A::Simulation>>],
-        passing: &[Arc<Passed<A::Simulation>>],
+        passing: &[Arc<Passed<A::Simulation, A::Outline>>],
     ) {
         let mut all = self.0.lock().unwrap();
         all.retain(|domain, _| {
@@ -263,7 +300,7 @@ impl<O> Remote<O> {
             only: None,
         };
         match &self.only {
-            Some(ids) => shown.between(ids.clone()),
+            Some(ids) => shown.between(ids.clone(), (self.universe_us, self.rate)),
             None => shown,
         }
     }
@@ -370,6 +407,13 @@ impl<A: Adapter> Peers<A> {
     }
     pub fn runs(&self, domain: &str) -> Option<String> {
         let here = |m: &str, d: &str, _: &Remote<_>, _| (d == domain).then(|| m.to_owned());
+        self.each(here).pop()
+    }
+    /// A region that another machine runs.
+    pub fn shown(&self, domain: &str) -> Option<Shown<A::Outline>> {
+        let here = |_: &str, d: &str, region: &Remote<A::Outline>, silent| {
+            (d == domain).then(|| region.shown(silent))
+        };
         self.each(here).pop()
     }
     pub fn sky(&self) -> &str {
@@ -723,23 +767,29 @@ fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     if app.holding.as_ref().is_some_and(|h| h.left().is_zero()) {
         return Ok((vec![], vec![]));
     }
-    let draw = |name: &str, view: &Arc<View<A::Simulation>>, sky, only: Option<&[u64]>| {
-        app.outlines.with(&app.adapter, name, view, |drawn| {
-            if let Some(sent) = &drawn.sent {
+    let draw = |name: &str,
+                view: &Arc<View<A::Simulation>>,
+                sky,
+                passed: Option<&Passed<A::Simulation, A::Outline>>| {
+        let only = passed.map(|p| &p.ids);
+        let guide = passed.and_then(|p| p.guide.as_deref());
+        app.outlines.with(&app.adapter, name, view, guide, |drawn| {
+            let at = passed.map_or((view.universe_us, view.rate), entry);
+            if let Some((_, sent)) = drawn.sent.as_ref().filter(|(of, _)| *of == at) {
                 return Ok(sent.clone());
             }
             let home = |a: &Actor| only.is_none() && app.adapter.home(&view.state, *a);
             let sent = gravity_store::encode(&Sent {
                 domain: name.into(),
                 fence: view.fence,
-                universe_us: view.universe_us,
-                rate: view.rate,
+                universe_us: at.0,
+                rate: at.1,
                 sky,
                 pilots: (1..=app.settings.actors).filter(home).collect(),
                 outline: gravity_store::encode(&*drawn.outline)?,
-                only: only.map(<[u64]>::to_vec),
+                only: only.cloned(),
             })?;
-            drawn.sent = Some(sent.clone());
+            drawn.sent = Some((at, sent.clone()));
             Ok(sent)
         })
     };
@@ -758,7 +808,7 @@ fn sent<A: Adapter>(app: &App<A>) -> Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     app.outlines.keep(&open, &all);
     let passing = all
         .iter()
-        .map(|p| draw(&p.passage, &p.view, p.sky, Some(&p.ids)));
+        .map(|p| draw(&p.passage, &p.view, false, Some(p)));
     let passing = passing.collect::<Result<_>>()?;
     Ok((regions, passing))
 }

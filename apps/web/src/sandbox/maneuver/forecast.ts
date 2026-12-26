@@ -1,3 +1,4 @@
+import { contactReason, type Rejection } from '../avionics/rejection.ts'
 import type { Maneuver, NodeSpec, Reply, Tick, Track, Request, Knot } from '../simulation/schema.ts'
 import { accumulate } from './impulses.ts'
 import { elapsed, interrupted, stopped } from '../simulation/burn.ts'
@@ -39,10 +40,16 @@ export function courseCommand(
   const { axes, throttle } = command
   const now = elapsed(t)
   const gate = course.nodes.find((node) => node.time > now + 1e-6)
-  const step = Math.min(dt, seconds, gate ? gate.time - now : Infinity)
+  const boundary = gate?.via?.find((node) => node.time > now + 1e-6) ?? gate
+  const step = Math.min(dt, seconds, boundary ? boundary.time - now : Infinity)
   // While the pilot owns the course, hand over the attitude and power
   // loops together. Independent altitude or braking requests would change
   // both the measured impulse and the trajectory shown in the inspector.
+  const instruments = command.instruments ?? { inhibit: true }
+  // Request the real 3.8 s extension in preview and live flight alike. A
+  // lock too late for first contact must still fail in the contact solver.
+  if (course.points.at(-1)?.land && t.setup.vehicle === 'kestrel' && t.systems && !t.systems.switches.down)
+    instruments.settings = { ...t.systems.switches, down: true }
   return {
     kind: 'pilot',
     dt: Math.max(1e-7, step),
@@ -50,7 +57,7 @@ export function courseCommand(
     throttle,
     assist: true,
     samples,
-    ...(t.setup.vehicle ? { instruments: command.instruments ?? { inhibit: true } } : {}),
+    ...(t.setup.vehicle ? { instruments } : {}),
   }
 }
 
@@ -73,7 +80,7 @@ export function flyPreview(start: Tick, spec: NodeSpec, revision: number, pilot:
   let reason: Maneuver['reason'] = interrupted(start)
   if (!reason && duration > (frame.kind==='station'?maximumSeconds:durationLimit)) reason = 'duration'
   const coincident = course.points.findIndex(
-    (p, i) => p.speed > 0 && mag(sub(p.p, course.nodes[i].p)) < 1e-5,
+    (p, i) => !p.orbit && p.speed > 0 && mag(sub(p.p, course.nodes[i].p)) < 1e-5,
   )
   let gate: GateMiss | undefined
   if (!reason && coincident >= 0) {
@@ -169,7 +176,13 @@ export function flyPreview(start: Tick, spec: NodeSpec, revision: number, pilot:
     target: terminal,
   }
   if (stopped(t)) track.end = t.air?.landed ? 'contact' : 'failure'
+  let rejection: Rejection | undefined
+  if (reason === 'impact')
+    rejection = contactReason(t, !!course.points.at(-1)?.land, until(course) - elapsed(t))
+  else if (reason === 'precision' && t.pose.rcs_kg <= 0)
+    rejection = {cause: 'jets'}
   const evaluation = {
+    ...(rejection ? {rejection} : {}),
     ...residual(t, course),
     arrivals,
     firings,
