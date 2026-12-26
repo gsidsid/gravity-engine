@@ -42,7 +42,7 @@ jobs:
           cd apps/web
           for round in 1 2 3 4; do
             for side in before now; do
-              commit=ddf95ca0; [ $side = now ] && commit=34bb2a92d8a74d91a11e94aa32c1110600521cde
+              commit=97c7599eb47125e29cb1d4b7a8f6f5676be011ac; [ $side = now ] && commit=79f70b00bb62dc1f02fbdd0a464f82d55d22183a
               git checkout -q $commit -- src/sandbox
               node scripts/tour.mjs artifacts/tour/$side-$round || true
             done
