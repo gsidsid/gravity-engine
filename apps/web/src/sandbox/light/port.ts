@@ -142,7 +142,10 @@ export const portVertex = {
 
 const L = layers
 /** Size of one bay of windows by sheet. */
-const units = Object.entries(bays).reduceRight((rest, [id, [w, h]]) => `id==${id}?vec2(${w.toFixed(2)},${h.toFixed(2)}):${rest}`, 'vec2(2.4,3.6)')
+const units = Object.entries(bays).reduceRight(
+  (rest, [id, [w, h]]) => `id==${id}?vec2(${w.toFixed(2)},${h.toFixed(2)}):${rest}`,
+  'vec2(2.4,3.6)',
+)
 /** Ends the fragment. `kind` is the finish the port's plugin was made for. */
 export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
 {
@@ -284,11 +287,16 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           ? String.raw`
       // Cast slabs with sealed joints, each poured in its own shade.
       vec2 slab=xz/vec2(7.,6.);vec2 g=fract(slab),e=min(g,1.-g)*vec2(7.,6.);
-      float px=length(fwidth(xz)),joint=1.-smoothstep(.012,.02+px,min(e.x,e.y));
+      float px=length(fwidth(xz));
+      // Across a joint only the pixel's reach in that direction counts, or a
+      // low view would smear two centimetres into thirty.
+      vec2 wide=max(vec2(1e-4),abs(dFdx(xz))+abs(dFdy(xz)));
+      vec2 cut=clamp((.013-e)/wide+.5,0.,1.)*min(vec2(1.),.026/wide);
+      float joint=max(cut.x,cut.y);
       float shade=lumenHash(floor(slab));
       float keep=1.-smoothstep(.3,1.6,px);
       albedo*=1.+(shade-.5)*.16*keep;
-      albedo*=1.-.62*joint*keep;ao=1.-.4*joint*keep;`
+      albedo*=1.-.78*joint*keep;ao=1.-.5*joint*keep;`
           : ''
       }
     }`
@@ -332,20 +340,23 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
     #endif`
         : String.raw`
-    #if PORT_STYLE==0
     if(siteN.y>.7){
       vec2 at=siteP.xz,far=abs(at);
       float px=max(1e-4,.5*(length(dFdx(at))+length(dFdy(at))));
       Worn aged=Worn(albedo,rough,ao,vec2(0.));
       // Stands and yards are busy, the strip in the middle is only crossed.
       float busy=mix(.35,1.,smoothstep(40.,56.,far.x));
+      ${kind === 'deck' ? 'apronWeather(aged,at,busy,.5,px);' : 'apronWeather(aged,at,busy,1.,px);'}
+      #if PORT_STYLE==0
       ${kind === 'deck' ? 'if(far.x<39.&&far.y>60.)apronRubber(aged,at,px);' : ''}
+      #endif
       apronAge(aged,at,busy,px);
+      #if PORT_STYLE==0
       ${kind === 'deck' ? 'if(far.x<60.&&far.y<60.&&siteP.y<3.)apronScorch(aged,at,px);' : ''}
+      #endif
       albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
       bump+=vec3(aged.slope.x,0.,aged.slope.y);
-    }
-    #endif`
+    }`
     }
   }
   // Tilt the world normal with the object's own frame.
