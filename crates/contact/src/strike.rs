@@ -147,7 +147,8 @@ pub fn first(parts: &[Part], path: &Path, obstacles: &[Obstacle]) -> Option<Touc
             clear = f;
             continue;
         };
-        for _ in 0..8 {
+        // To 4 mm, which is less than what counts as sunk in.
+        for _ in 0..5 {
             let middle = (clear + hit.fraction) / 2.;
             match look(middle) {
                 Some(t) => hit = t,

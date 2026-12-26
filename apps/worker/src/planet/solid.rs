@@ -231,6 +231,9 @@ fn width(t: &Tree, height: f64) -> f64 {
     2. * (a[3] + (b[3] - a[3]) * f)
 }
 
+/// A part, and the name of the thing that it touches.
+type Touching = (usize, (bool, usize));
+
 #[derive(Clone, Copy)]
 enum Thing {
     Rock(usize, f64),
@@ -312,7 +315,7 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     };
     let start = path;
     let (mut left, mut turn) = (q.step_s, Vec3::zeros());
-    let mut hits: Vec<((usize, (bool, usize)), Hit)> = vec![];
+    let mut hits: Vec<(Touching, Hit)> = vec![];
     let mut felled = vec![];
     for _ in 0..BLOWS {
         let Some(t) = strike::first(&parts, &path, &obstacles) else {
