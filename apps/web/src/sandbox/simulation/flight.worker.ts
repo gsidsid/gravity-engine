@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,planned_roads} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground} from './schema.ts'
+import init,{sandbox,steer,descent,hardware,skin,outlook,haven,planned_roads} from '../../pkg/gravity.js'
+import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground,type Haven} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
@@ -10,8 +10,9 @@ import {engines,equipment,knownVehicle} from '../avionics/vehicle.ts'
 import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
 import {burnTrial,type Step} from './burn.ts'
 import { slewTime } from '../orbital/slew.ts'
+import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
-import {neighborhood} from './neighborhood.ts'
+import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
 
@@ -103,6 +104,21 @@ function groundOf(setup:Setup,craft:State):Ground|undefined{
  if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
   reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,unit(morning[world.theme])[1])}))).ground}
  return below.ground
+}
+// How far a ship looks for a place to land. The place stays where it is, so
+// the search is only repeated once the way there has changed.
+const HAVEN_REACH=400
+let nearest:{key:string,at:Triple,slack:number,haven:Haven|null}|undefined
+function havenOf(t:Tick):Haven|null|undefined{
+ const world=worldFor(t.setup),at=world&&!t.air?.landed&&!t.air?.crashed?settling(t,relativeFrame(t)):undefined
+ if(!at)return
+ const key=JSON.stringify(world)
+ if(nearest?.key!==key||Math.hypot(at[0]-nearest.at[0],at[2]-nearest.at[2])>nearest.slack||Math.abs(at[1]-nearest.at[1])>15){
+  const found=JSON.parse(haven(JSON.stringify({world,offset_m:[at[0],at[2]],altitude_m:at[1],reach_m:HAVEN_REACH}))) as Haven|null
+  const away=found?Math.hypot(at[0]-found.offset_m[0],at[2]-found.offset_m[1]):HAVEN_REACH
+  nearest={key,at,slack:Math.max(4,away/16),haven:found}
+ }
+ return nearest.haven
 }
 function make(setup:Setup):Tick {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
@@ -476,6 +492,7 @@ function apply(q:Request):Reply {
      now=future
    }
  }
+ now.haven=havenOf(now)
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{

@@ -378,6 +378,34 @@ export function destination(t: Tick): Triple | undefined {
   return [stand?.x ?? 0, apronDatum + (stand?.deck ?? 0), stand?.z ?? 0]
 }
 
+/** Where a low and slow ship comes to rest, at its own altitude. Undefined for
+ * a ship that is too high or too fast to land next. */
+export function settling(t: Tick, f: ReturnType<typeof relativeFrame>): Triple | undefined {
+  if (f.kind !== 'surface') return
+  const p = f.position(t),
+    v = f.velocity(t)
+  if (p[1] - (t.air?.ground_m ?? 0) < 600 && Math.hypot(v[0], v[2]) < 6)
+    return [p[0] + v[0] * 1.8, p[1], p[2] + v[2] * 1.8]
+}
+
+/** A landing on the nearest level ground. A place to the side gets a gate
+ * above it, so that the ship crosses clear of the land in between. */
+function settle(t: Tick, p: Triple, rest: Triple): Waypoint[] {
+  const { haven } = t,
+    ground = t.air?.ground_m ?? 0
+  // No level ground in reach. Climb for a look at more of it.
+  if (haven === null) return [{ p: [rest[0], Math.max(rest[1], ground + 60) + 60, rest[2]], speed: 0 }]
+  if (!haven) return [{ p: [rest[0], ground, rest[2]], speed: 0, land: true }]
+  const [east, south] = haven.offset_m
+  const land: Waypoint = { p: [east, haven.ground_m, south], speed: 0, land: true }
+  if (haven.gate_m === undefined) return [land]
+  // Sink through the gate: a full stop there would ask for more precision.
+  // Cross gently, so that a gust on the way is made good before it.
+  const over: Triple = [east, haven.gate_m, south]
+  const seconds = Math.max(3, Math.sqrt(3 * mag(sub(over, p))))
+  return [{ p: over, speed: 5, velocity: [0, -5, 0], seconds }, land]
+}
+
 // Starter control point in the current chart. A body passing a station
 // aims for a stand-off position, never for its centre of mass.
 export function suggestion(t: Tick): Path {
@@ -390,11 +418,10 @@ export function suggestion(t: Tick): Path {
     const offset = scale(unit(p, [1, 0, 0]), Math.min(190, 0.65 * mag(p)))
     goal = { p: offset, speed: 0 }
   } else if (f.kind === 'surface') {
-    const h = t.air?.ground_m ?? 0
+    const rest = settling(t, f)
     if (pad && Math.hypot(p[0] - pad[0], p[2] - pad[2]) < 250 && p[1] - pad[1] < 600)
       goal = { p: pad, speed: 0, land: true }
-    else if (p[1] - h < 600 && Math.hypot(velocity[0], velocity[2]) < 6)
-      goal = { p: [p[0] + velocity[0] * 1.8, h, p[2] + velocity[2] * 1.8], speed: 0, land: true }
+    else if (rest) return pathFrom(t, settle(t, p, rest))
     else {
       const speed = mag(velocity)
       // A trimmed lifting body can enter a constant ground-track pass in
