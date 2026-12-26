@@ -7,6 +7,7 @@
   { "name": "show-scree", "flight": "alpine", "on": "land", "eye": [2800, 1.7, 5180], "at": [2760, 2, 5180], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-forest", "flight": "forest", "on": "land", "eye": [-900, 124, -2000], "at": [1200, 60, -4200], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-forest-floor", "flight": "forest", "on": "land", "eye": [-640, 1.8, -2380], "at": [-600, 4, -2470], "above": true, "wait": 5 },
+  { "name": "knoll", "flight": "alpine", "on": "land", "eye": [900, 1.7, -2100], "at": [918, 3, -2082], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-scree-foot", "flight": "forest", "on": "land", "eye": [1820, 1.7, 5320], "at": [1805, 2, 5357], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-blizzard", "flight": "snowport", "on": "site", "eye": [-216, 5, -1160], "at": [-150, 2, -1120], "weather": { "snowfall": 9, "wind": [17, 0, 7], "snowDepth": 0.12 }, "wait": 5 },
   { "name": "show-snow-hall", "flight": "snowport", "on": "site", "eye": [-200, 60, -1100], "at": [-320, 0, -700], "wait": 5 },
