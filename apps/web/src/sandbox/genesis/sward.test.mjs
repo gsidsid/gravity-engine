@@ -109,13 +109,23 @@ test('fewer, wider blades cover the same ground', () => {
 })
 test('grass grows wherever it is warm and moist, in cool and in hot places', () => {
   for (const seed of [3, 5, 7, 26])
-    for (const kelvin of [276, 288, 298, 308]) {
+    for (const kelvin of [284, 288, 298, 308]) {
       const t = S.turf(root(seed))
       const s = { ...spot, kelvin }
       let sum = 0
       for (let i = 0; i < 40; i++) sum += S.stand(t, s, i * 1.7, i).grassy / 40
       assert.ok(sum > 0.5, `${sum} at ${kelvin} K in world ${seed}`)
     }
+})
+test('short summers leave thin sedge in wet places, and moss has the rest', () => {
+  const t = S.turf(root(5))
+  const mean = (moist, what) => {
+    let sum = 0
+    for (let i = 0; i < 60; i++) sum += S.stand(t, { ...spot, kelvin: 274, moist }, i * 1.7, i)[what] / 60
+    return sum
+  }
+  assert.ok(mean(0.5, 'grassy') < 0.2)
+  assert.ok(mean(0.9, 'grassy') > 2 * mean(0.5, 'grassy'))
 })
 test('leaves of low herbs face the sky, so none is lit from below', () => {
   const f = S.herbs(S.turf(root(26)), land({ moist: 0.7 }), flat, 0, 0, 30, 30, () => 0.003)

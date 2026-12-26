@@ -1,0 +1,197 @@
+//! From a body of the factory to ground that a ship can stand on.
+use gravity_cosmos::factory::{AirSettings, Climate, Gas, Made, Settings, Wish};
+use gravity_environment::planet::{Biome, Memo, Planet, Surface};
+use gravity_spatial::Vec3;
+
+fn sol() -> Made {
+    let text = include_bytes!("../../../examples/systems/sol.json");
+    Settings::read(text).unwrap().make().unwrap()
+}
+fn planet(made: &Made, name: &str) -> Planet {
+    let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+    made.ground(body).unwrap().build().unwrap()
+}
+/// `n` places spread evenly over the sphere.
+fn around(n: usize) -> impl Iterator<Item = Vec3> {
+    (0..n).map(move |i| {
+        let z = 1. - (2. * i as f64 + 1.) / n as f64;
+        let (s, c) = (i as f64 * 2.399_963).sin_cos();
+        Vec3::new(c, s, 0.) * (1. - z * z).sqrt() + Vec3::z() * z
+    })
+}
+fn slope(planet: &Planet, up: Vec3, at: Surface, step: f64) -> f64 {
+    let east = Vec3::z().cross(&up).normalize();
+    let mut memo = Memo::default();
+    let rise = |d: Vec3, memo: &mut Memo| {
+        let p = (up + d * (step / planet.definition().radius_m)).normalize();
+        (planet.view(p, 8., memo).unwrap().height_m - at.height_m) / step
+    };
+    rise(east, &mut memo).hypot(rise(up.cross(&east), &mut memo))
+}
+
+#[test]
+fn every_airless_and_thin_body_gets_ground_and_the_others_say_no() {
+    let made = sol();
+    let mut done = 0;
+    for body in &made.bodies {
+        let ground = made.ground(body);
+        if !matches!(body.climate, Climate::Airless | Climate::Thin) {
+            assert!(ground.unwrap_err().contains(&body.name));
+            continue;
+        }
+        done += 1;
+        let at = made.placed(body);
+        let ground = ground.unwrap();
+        assert_eq!(ground.radius_m, at.radius_m);
+        assert_eq!(ground.air.layers.is_empty(), body.air.is_none());
+        // The same settings give the same ground, from a file too.
+        let text = serde_json::to_string(&ground).unwrap();
+        let again = serde_json::to_string(&made.ground(body).unwrap()).unwrap();
+        assert_eq!(text, again);
+        let planet = ground.build().unwrap();
+        let relief_m = planet.definition().relief_m;
+        let mut pressed = 0;
+        for up in around(100) {
+            let s = planet.surface(up).unwrap();
+            assert!((0.0..=relief_m).contains(&s.height_m), "{}", body.name);
+            // From here up, heights bend towards the limit.
+            pressed += usize::from(s.height_m > 0.7 * relief_m);
+        }
+        println!("{} {pressed}%", body.name);
+        assert!(pressed < 30, "{}: {pressed}%", body.name);
+    }
+    assert!(done >= 18, "{done}");
+}
+
+#[test]
+fn other_star_systems_get_ground_too() {
+    let mut done = 0;
+    for seed in 0..25 {
+        let made = Settings::generate("Test", seed, Wish::default())
+            .and_then(|s| s.make())
+            .unwrap();
+        for body in &made.bodies {
+            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+                let built = made.ground(body).and_then(|d| d.build());
+                built.unwrap_or_else(|e| panic!("{seed} {}: {e}", body.name));
+                done += 1;
+            }
+        }
+    }
+    assert!(done > 40, "{done}");
+}
+
+#[test]
+fn a_trace_of_air_on_a_small_body_is_no_trouble() {
+    let mut set: Settings =
+        Settings::read(include_bytes!("../../../examples/systems/sol.json")).unwrap();
+    for pressure_pa in [0.002, 0.05, 0.9, 1.1, 40.] {
+        for planet in &mut set.planets {
+            for moon in &mut planet.moons {
+                if ["Mimas", "Miranda", "Charon", "Moon"].contains(&moon.name.as_str()) {
+                    let gases = [(Gas::Nitrogen, 1.)].into();
+                    moon.air = Some(AirSettings { pressure_pa, gases });
+                    moon.because = Some("a test".into());
+                }
+            }
+        }
+        let made = set.make().unwrap();
+        for body in &made.bodies {
+            if matches!(body.climate, Climate::Airless | Climate::Thin) {
+                let built = made.ground(body).and_then(|d| d.build());
+                built.unwrap_or_else(|e| panic!("{pressure_pa} Pa: {e}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_moon_is_all_craters_and_has_room_to_land() {
+    let made = sol();
+    let moon = planet(&made, "Moon");
+    let shape = moon.definition().landform.unwrap();
+    assert!(shape.impacts.unwrap().share > 0.8);
+    assert!(shape.volcanoes.is_none() && shape.dunes.is_none() && shape.erosion == 0.);
+    let slopes: Vec<_> = around(1500)
+        .map(|up| {
+            let s = moon.surface(up).unwrap();
+            assert_eq!(s.biome, Biome::Basalt);
+            slope(&moon, up, s, 16.)
+        })
+        .collect();
+    let share = |most: f64| slopes.iter().filter(|s| **s < most).count() as f64 / 1500.;
+    println!("below 5°: {:.2}, 30°: {:.2}", share(0.087), share(0.577));
+    assert!(share(0.087) > 0.35 && share(0.577) > 0.94);
+    // Io makes new ground faster than craters fall.
+    let io = planet(&made, "Io").definition().landform.unwrap();
+    assert!(io.impacts.is_none() && io.volcanoes.is_some());
+}
+
+#[test]
+fn mars_is_dry_dusty_and_neither_white_nor_green() {
+    let made = sol();
+    let mars = planet(&made, "Mars");
+    let shape = mars.definition().landform.unwrap();
+    assert!(shape.dunes.is_some() && shape.volcanoes.is_some() && shape.impacts.is_some());
+    let mut dusty = 0;
+    for up in around(1500) {
+        let s = mars.surface(up).unwrap();
+        assert!(matches!(s.biome, Biome::Dune | Biome::Basalt), "{s:?}");
+        let c = s.cover;
+        assert!(c.snow + c.forest + c.meadow + c.steppe + c.scrub + c.riparian < 1e-9);
+        assert!((c.desert + c.stone - 1.).abs() < 1e-9);
+        assert_eq!(s.moisture, 0.);
+        dusty += usize::from(s.biome == Biome::Dune);
+    }
+    assert!(dusty > 900, "{dusty}");
+    // The air at the ground is that of the body, not that of the lowest pit.
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let mean = around(400)
+        .map(|up| {
+            let height = mars.surface(up).unwrap().height_m;
+            let at = up * (mars.definition().radius_m + height);
+            mars.observe(at, 0).unwrap().0.density_kg_m3
+        })
+        .sum::<f64>()
+        / 400.;
+    let whole = body.air.as_ref().unwrap().density_kg_m3;
+    assert!((mean / whole - 1.).abs() < 0.12, "{mean} of {whole}");
+    // Somewhere on the planet a dust storm blows, and nothing rains.
+    let storms: Vec<_> = around(400)
+        .map(|up| {
+            let height = mars.surface(up).unwrap().height_m + 300.;
+            mars.observe(up * (mars.definition().radius_m + height), 0)
+        })
+        .map(|o| o.unwrap().1)
+        .collect();
+    println!(
+        "dust {:?}",
+        storms.iter().map(|w| w.dust_kg_m3).fold(0., f64::max)
+    );
+    assert!(storms.iter().any(|w| w.dust_kg_m3 > 1e-5));
+    assert!(
+        storms
+            .iter()
+            .all(|w| w.rain_mm_h + w.snow_mm_h + w.cloud == 0.)
+    );
+}
+
+#[test]
+fn thin_air_is_in_balance() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
+    let column = made.column(body, 0.);
+    column.validate().unwrap();
+    let ground = column.layers[0];
+    let air = body.air.as_ref().unwrap();
+    assert!((ground.density_kg_m3 / air.density_kg_m3 - 1.).abs() < 1e-9);
+    // Viking measured about a third of the ground density 12 km up.
+    let at = |h: f64| {
+        let i = column.layers.iter().rposition(|l| l.height_m <= h).unwrap();
+        let (a, b) = (column.layers[i], column.layers[i + 1]);
+        let t = (h - a.height_m) / (b.height_m - a.height_m);
+        a.density_kg_m3 * (b.density_kg_m3 / a.density_kg_m3).powf(t)
+    };
+    let share = at(12_000.) / ground.density_kg_m3;
+    assert!((0.28..0.42).contains(&share), "{share}");
+}

@@ -10,6 +10,7 @@ postgres = ["dep:gravity-store", "dep:sqlx", "dep:anyhow", "dep:tokio"]
 
 [dependencies]
 gravity-dynamics = { path = "../dynamics" }
+gravity-environment = { path = "../environment" }
 gravity-spatial = { path = "../spatial" }
 gravity-regions = { path = "../regions" }
 gravity-runtime.workspace = true

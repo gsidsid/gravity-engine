@@ -8,7 +8,7 @@ export const volcanicGLSL = `
  * sharp backs. Height, then the slope. */
 vec3 brokenAt(vec2 p,float size,float finest,float falls,float footing){
   vec3 sum=vec3(0.);float share=1.;mat2 turn=mat2(1.);
-  for(int k=0;k<9;k++){
+  for(int k=0;k<11;k++){
     float seen=1.-smoothstep(.15,.45,footing/size);
     if(seen<=0.||size<finest)break;
     vec4 s=swell(p/size+float(k)*7.7);
@@ -138,7 +138,7 @@ Bed ropyAt(vec2 p,float footing,vec3 v,vec3 sun){
 Bed blockyAt(vec2 p,float footing,vec3 v,vec3 sun){
   Bed o=level(),bits=level();vec2 left_=vec2(1.);
   vec4 slow=swell(p/17.+1.3);
-  vec3 b=brokenAt(p,2.9,.004,.86,footing);
+  vec3 b=brokenAt(p,7.1,.004,.88,footing);
   o.lean=-.34*b.yz-.2*slow.zw;
   // Gaps between the lumps are deep and hold no light.
   float deep=smoothstep(-.42,.16,b.x);
