@@ -113,8 +113,8 @@ vec3 blueIce(vec2 p,vec3 v,float px,out float rough,out vec2 lean){
 // tracts, most of all rises and slopes that face it.
 float swept(vec2 p,float lee,float rise){
   vec2 w=downwind(p);
-  vec4 wide=swell(w*vec2(.0007,.0016)+5.1),tract=swell(w*vec2(.006,.021)+wide.xy);
-  return .75*wide.x+.35*tract.x-.9*lee+.35*rise;
+  vec4 wide=swell(w*vec2(.0007,.0016)+5.1),tract=swell(w*vec2(.006,.021)+wide.xy),patch_=swell(w*vec2(.043,.11)+tract.xy);
+  return .75*wide.x+.35*tract.x+.2*patch_.x-.9*lee+.35*rise;
 }
 
 // Low plants of the cold: moss in the wet, sedge, dwarf birch that turns red,
@@ -138,11 +138,10 @@ vec3 tundra(vec2 p,float moist,float dry,float px){
   return t*(.86+.3*fine_.y);
 }
 
-// What the climate says about a place. One line each, so that a value of the
-// ground can take its place.
-float yearly(){return biome.z-7.;}
+// What the climate says about a place. The mean of the whole year, in kelvin.
+float yearly(){return 200.+127.5*lasting.w;}
 // Share of old ice below the snow: where more falls than melts, for ever.
-float glacial(){return smoothstep(.8,.97,dry.z)*(1.-smoothstep(262.,267.,yearly()))*(1.-smoothstep(.3,.7,dry.w));}
+float glacial(){return smoothstep(.3,.8,lasting.y)*(1.-smoothstep(.3,.7,dry.w));}
 // Share of ground that stays frozen below, and is level and soft enough to crack.
 float frozen(float grade){
   return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.8*sat(dry.y));
