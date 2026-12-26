@@ -5,7 +5,7 @@
 name: Tree pictures
 on:
   push:
-    branches: [work/tree-pictures]
+    branches: [work/tree-glow]
   workflow_dispatch:
     inputs:
       only:
@@ -63,22 +63,25 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 14
       - name: Take the views
-        run: cd apps/web && node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree,show}" --query quality=high
+        run: cd apps/web && node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree-spruce}" --query quality=high
       - name: Try one suspect at a time
         continue-on-error: true
         run: |
           cd apps/web
-          g=src/sandbox/light/growth.ts s=src/sandbox/genesis/spray.ts
+          g=src/sandbox/genesis was=a6bb62f58e5d7c128d893e057cfdaef093859d65
           try() {
-            git diff --stat -- src/sandbox | cat
-            node scripts/tour.mjs "artifacts/$1" --only tree-spruce-far --query quality=high || true
+            git diff --stat HEAD -- src/sandbox | cat
+            node scripts/tour.mjs "artifacts/$1" --only tree-spruce --query quality=high || true
             mkdir -p artifacts/tour
-            for f in artifacts/$1/*.jpg; do cp "$f" "artifacts/tour/try-$1.jpg"; done
-            git checkout -q -- src/sandbox
+            for f in artifacts/$1/tree-spruce.jpg; do cp "$f" "artifacts/tour/try-$1.jpg"; done
+            cp artifacts/$1/tour.log "artifacts/tour/try-$1.log" || true
+            git checkout -q HEAD -- src/sandbox
           }
-          perl -pi -e 's/^uniform float tick;/const float tick=0.;/' $g; try tick
-          perl -pi -e 's/\+organ\.x\*397\.//' $s; try offset
-          perl -pi -e 's/organEye=cameraPosition-\(world\*vec4\(p,1\.\)\)\.xyz/organEye=eye/' $s; try eye
+          git checkout -q $was -- $g/spray.ts; perl -pi -e 's/,prevailing\.z\)/)/ if /grainAt\(/' $g/spray.ts; try spray
+          perl -pi -e 's/if\(near2>0\.\)//; s/if\(near3>0\.\)//' $g/spray.ts; try grain
+          git checkout -q $was -- $g/feet.ts; try feet
+          git checkout -q $was -- src/sandbox/land/stands.ts; try budget
+          perl -pi -e 's/if\(haze>0\.\)\{/if(false){/' $g/leafview.ts; try haze
       - name: Publish the pictures on their own branch
         if: always()
         env:
