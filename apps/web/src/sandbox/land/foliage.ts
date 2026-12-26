@@ -124,7 +124,8 @@ void main(){
     } else {
       // Pitch the distant crown slightly when seen from directly above.
       p.xz-=horizontal*above*width*height*(vertical-.579)*.83;
-      height*=1.-smoothstep(4180.,5560.,range);
+      // Beyond this the ground itself carries the wood, see genesis/forest.ts.
+      height*=1.-smoothstep(2900.,3860.,range);
     }
     float strength=clamp(prevailing.w*.082,.0,1.9);
 #ifdef WOODLAND
