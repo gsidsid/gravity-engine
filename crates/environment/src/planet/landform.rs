@@ -570,7 +570,7 @@ impl Land<'_> {
         let bent: V = std::array::from_fn(|a| field[a] + self.range_m * bend[a].v);
         let long = dot(bent, bent).sqrt();
         let k = self.radius_m / long;
-        let width = |round: f64| 0.007 + 1.1 * round;
+        let width = |round: f64| 0.003 + 0.9 * round;
         let mut high = drain::high(
             self,
             &mut memo.valleys,

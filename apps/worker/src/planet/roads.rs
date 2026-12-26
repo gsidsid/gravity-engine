@@ -34,9 +34,10 @@ const FREEBOARD_M: f64 = 2.5;
 /// Level ground beside the outer lanes: the painted verge and one cell of the
 /// contact mesh, so that no wheel touches a facet of the slope beside it.
 const VERGE_M: f64 = 10.;
-/// Two roads this close may differ in height no more than one road over the
-/// same distance.
+/// Two roads this close may differ in height by `ACROSS` over the distance
+/// between them. The ground under one then leans little towards the other.
 const NEAR_M: f64 = 40.;
+const ACROSS: f64 = 0.1;
 
 /// End of the painted lanes at the port, and the way out from there. Kept equal
 /// to `districts/entrances.ts`, which the landing checks compare.
@@ -787,14 +788,29 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
     // Every way from one point to another: along a road, and across to another
     // road so close by that both share a verge.
     let mut links = vec![vec![]; points.len()];
-    let mut link = |a: usize, b: usize| {
-        let rise = GRADE * gap(points[a], points[b]);
+    let mut link = |a: usize, b: usize, grade: f64| {
+        let rise = grade * gap(points[a], points[b]);
         links[a].push((b, rise));
         links[b].push((a, rise));
     };
     for &[a, b] in &ends {
-        link(a, b);
+        link(a, b, GRADE);
     }
+    // Which way the roads run at each point.
+    let mut runs = vec![vec![]; points.len()];
+    for &[a, b] in &ends {
+        let long = gap(points[a], points[b]);
+        let way = [0, 1].map(|k| (points[b][k] - points[a][k]) / long);
+        runs[a].push(way);
+        runs[b].push(way);
+    }
+    let along = |i: usize, j: usize| {
+        let [x, z] = [0, 1].map(|k| points[j][k] - points[i][k]);
+        let long = gap(points[i], points[j]);
+        runs[i]
+            .iter()
+            .any(|w: &Point| (x * w[0] + z * w[1]).abs() > 0.8 * long)
+    };
     let mut cells = HashMap::<[i32; 2], Vec<usize>>::new();
     for (i, &p) in points.iter().enumerate() {
         let c = p.map(|v| (v / NEAR_M).floor() as i32);
@@ -802,7 +818,8 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
             for z in c[1] - 1..=c[1] + 1 {
                 for &j in cells.get(&[x, z]).into_iter().flatten() {
                     if gap(p, points[j]) < NEAR_M {
-                        link(i, j);
+                        let same = along(i, j) || along(j, i);
+                        link(i, j, if same { GRADE } else { ACROSS });
                     }
                 }
             }
@@ -824,8 +841,9 @@ fn finish<F: FnMut(f64, f64, f64) -> f64>(sections: &mut [Section], survey: &mut
         wish.iter().zip(&fixed).map(pin).collect::<Vec<_>>()
     };
     // Two parcels can be too close together for the height between them. The
-    // shortest way from one to the other is then as steep as it must be.
-    for _ in 0..64 {
+    // shortest way from one to the other is then as steep as it must be. Each
+    // round settles one way, and roads on steep land can need about a hundred.
+    for _ in 0..1000 {
         let (above, back) = spread(&links, pins(f64::INFINITY), 1.);
         let Some(i) = (0..points.len()).find(|&i| fixed[i] && above[i] < wish[i] - 0.05) else {
             break;

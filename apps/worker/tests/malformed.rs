@@ -300,6 +300,7 @@ fn entries() -> Vec<Entry> {
         Entry {
             name: "hardware",
             call: gravity_worker::hardware,
+            limit: 49_152,
             cases: 2000,
             sample: json!({"step_s":0.25,"nose":[1.,0.,0.],"velocity_m_s":[-50.,7000.,0.],"heat_w":4e6,
                 "dynamic_pressure_pa":20000.,"fuel_kg":20.,"burned_kg":2.,"coating_kg":2.,"ablated_kg":0.01,

@@ -537,10 +537,10 @@ void main(){
   if(woods>.015){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
-    vec3 crowns=wood.hue*(.22+.8*smoothstep(.08,.85,wood.depth));
+    vec3 crowns=wood.hue*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
-    ground=mix(ground,ground*vec3(.62,.66,.6),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,crowns,wood.cover);
     grad=mix(grad,-wood.slope*.8,wood.cover);
     strength=mix(strength,1.,wood.cover);
