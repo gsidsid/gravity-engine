@@ -150,6 +150,18 @@ vec2 rings(vec2 p,float t,float amount){
   }
   return sum;
 }
+// Drops that stand on paint: how the nearest one leans away from its top, and
+// its height, 0 beside it. They keep to cells in space, so they need no map.
+vec4 beads(vec3 at,vec3 g,float size,float amount){
+  vec3 q=at/size,c=floor(q);
+  float a=hash(c.xy+c.z*17.31),b=hash(c.yz+c.x*9.73+3.),d=hash(c.zx+c.y*13.57+7.);
+  if(fract(a*7.7+b*3.1)>amount)return vec4(0.);
+  vec3 off=q-c-.5-.36*(vec3(a,b,d)-.5);
+  // Seen from above the paint each is round, whichever way the paint faces.
+  off-=g*dot(off,g);
+  float radius=.12+.2*fract(d*5.3),t=length(off)/radius;
+  return t<1.?vec4(off/radius,sqrt(1.-t*t)):vec4(0.);
+}
 vec3 spot(ivec2 q){return worldAt((vec2(q)+.5)/full,metres(texelFetch(depthMap,q,0).r));}
 // The flat face under a pixel, without the relief its material painted on.
 vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
@@ -286,6 +298,10 @@ void main(){
       }
     }
   }
+  else if(ship){
+    // Water runs along the hull and flies with it.
+    at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
+  }
   vec3 g=axes*gw;
   // Whether something is above depends on the true face, the snow on the form.
   vec3 form=g;
@@ -347,12 +363,20 @@ void main(){
     float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
     // On paint and metal the film gathers in runs down the slope. They are darker
     // and smoother than the thin film between them, and they dry last.
-    float sealed=1.-porous,slide=length(g.xz),run=.5;
+    float sealed=1.-porous,slide=length(g.xz),run=.5,near_=1.-smoothstep(.012,.035,px);
     if(sealed>.01&&slide>.05){
       vec2 d=g.xz/slide,q=vec2(dot(at.xz,vec2(-d.y,d.x)),dot(at.xz,d)*g.y-at.y*slide);
       float bands=smoothed(vec2(q.x*2.1,q.y*.14))*.5+smoothed(vec2(q.x*7.7,q.y*.31+5.))*.32+smoothed(vec2(q.x*21.,q.y*.9+11.))*.18;
       run=mix(.5,smoothstep(.43,.6,bands),smoothstep(.05,.2,slide)*(1.-smoothstep(.05,.2,px)));
       damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
+      if(near_>0.){
+        // The rim of a run is round and catches light from the side.
+        vec2 e=vec2(.008,0.);
+        float rim=(smoothed(vec2((q.x+e.x)*7.7,q.y*.31+5.))-smoothed(vec2((q.x-e.x)*7.7,q.y*.31+5.)))*.32+
+          (smoothed(vec2((q.x+e.x)*21.,q.y*.9+11.))-smoothed(vec2((q.x-e.x)*21.,q.y*.9+11.)))*.18;
+        rim*=smoothstep(.4,.47,bands)*(1.-smoothstep(.58,.68,bands));
+        N=normalize(N-(vec3(-d.y,0.,d.x)*axes)*clamp(rim*7.,-.4,.4)*near_*sealed*min(1.,damp*2.)*smoothstep(.05,.2,slide));
+      }
     }
     float grey=dot(albedo,vec3(.3,.6,.1));
     // Water in the pores traps light: darker and a little more saturated.
@@ -366,6 +390,20 @@ void main(){
     // mirror the sky together.
     if(kind==3)sheen=max(sheen,.52);
     rough=mix(rough,min(rough,sheen),damp);
+    // Between the runs water stands on paint and metal in drops.
+    if(sealed>.3&&kind!=3&&px<.012){
+      float many=.75*sealed*min(1.,damp*2.5)*(1.-.6*run);
+      for(int i=0;i<2;i++){
+        float size=i==0?.045:.017,seen=1.-smoothstep(.1,.26,px/size);
+        if(seen<=0.)continue;
+        vec4 drop=beads(at+float(i)*3.7,g,size,many*(i==0?.55:1.));
+        if(drop.w<=0.)continue;
+        N=normalize(N+(drop.xyz*axes)*.85*seen);
+        rough=mix(rough,.04,seen);
+        // Each is a small lens: dark at its rim, bright in the middle.
+        albedo*=mix(1.,.62+.5*drop.w,seen*(1.-metal));
+      }
+    }
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){
       float lane=across*23.+1.3*(smoothed(vec2(across*3.,at.y*.9))-.5);
