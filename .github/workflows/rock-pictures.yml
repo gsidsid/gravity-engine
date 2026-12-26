@@ -1,39 +1,26 @@
-name: Rock pictures
+name: Page to time
 on:
   push:
-    branches: [work/cliffs]
+    branches: [work/rock-timing]
 permissions:
   contents: read
-concurrency:
-  group: rock-pictures-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  draw:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        scene: [mountain, cliff]
+    env:
+      RUSTUP_TOOLCHAIN: 1.90.0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.scene == 'mountain'
-        run: |
-          tools/genesis/crag.sh
-          for view in mount wall ledge near; do
-            timeout 600 target/genesis/crag/view target/genesis/$view.ppm 960 540 $view 7 &&
-              python3 tools/genesis/png.py target/genesis/$view.ppm target/genesis/$view.png || true
-          done
-      - if: matrix.scene == 'cliff'
-        run: |
-          for view in mid near foot; do
-            timeout 900 tools/genesis/draw.sh rock $view 960 540 7 && mv target/genesis/$view.png target/genesis/$view-7.png || true
-          done
-          rustc --edition 2024 -O crates/environment/examples/rock_honest.rs -o target/genesis/honest && target/genesis/honest 20000 trace
-      - uses: actions/upload-artifact@v7
-        if: always()
+      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          name: rock-${{ matrix.scene }}
-          path: target/genesis/*.png
+          save-if: false
+      - run: cargo install wasm-bindgen-cli --locked --version 0.2.105
+      - run: GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worker
+          path: apps/web/src/pkg
           retention-days: 5
