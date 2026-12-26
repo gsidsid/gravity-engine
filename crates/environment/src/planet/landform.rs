@@ -280,7 +280,7 @@ pub struct Memo {
 impl Memo {
     /// Small enough to keep between queries. A planet keeps a few of them.
     pub(super) fn is_light(&self) -> bool {
-        self.all.len() <= LIGHT
+        self.all.len() <= LIGHT && self.paths.is_light()
     }
 }
 #[derive(Debug, Default)]
