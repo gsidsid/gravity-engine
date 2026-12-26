@@ -728,7 +728,12 @@ export function herbs(
           )
         out.kinds.push(kind === 1 || kind === 3 ? 1 : 0)
       }
-      for (const v of one.normals) out.normals.push(v)
+      // A leaf is seen and lit from above, also where it grew over on its back.
+      for (let v = 0; v < one.normals.length; v += 3) {
+        const thin = one.part[(v / 3) * 4]
+        const up = (thin === 1 || thin === 3) && one.normals[v + 1] < 0 ? -1 : 1
+        for (let c = 0; c < 3; c++) out.normals.push(up * one.normals[v + c])
+      }
       for (const v of one.part) out.part.push(v)
       for (let v = 0; v < (one.along?.length ?? 0); v += 2)
         out.along.push(first + one.along![v], one.along![v + 1])
