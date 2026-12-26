@@ -574,7 +574,7 @@ export function habitat(
           : 0.7 *
             settled *
             living *
-            sown(data, x, z, share(5), wet) *
+            sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
             (1 - 0.6 * dry) *

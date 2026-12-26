@@ -64,6 +64,7 @@ varying vec4 side,biome,green,dry,soil,lasting;
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
 uniform vec2 lay;           // where the wind that lays the snow blows to
+uniform int landed;         // a number for every chart, or all places would look alike
 uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
@@ -82,7 +83,7 @@ vec4 layer(vec2 uv,vec2 dx,vec2 dy){return textureGrad(skin,uv,dx,dy);}
 // are not read.
 float lot(ivec2 c){
   uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
-  uint h=(q.x^q.y)*1597334673u;
+  uint h=(q.x^q.y^uint(landed))*1597334673u;
   return float((h^(h>>16))&65535u)/65535.;
 }
 void copy(vec2 uv,vec2 dx,vec2 dy,ivec2 corner,float weight,inout vec4 sum,inout float all){
@@ -113,7 +114,7 @@ const mat2 oblique=mat2(.8,.6,-.6,.8);
 // at every scale from half a kilometre down to what a pixel can show.
 vec2 lots(ivec2 c){
   uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
-  uint h=(q.x^q.y)*1597334673u;
+  uint h=(q.x^q.y^uint(landed))*1597334673u;
   h^=h>>15;h*=2246822519u;h^=h>>13;
   return vec2(h&65535u,h>>16)/65535.-.5;
 }
@@ -166,8 +167,7 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
 
 // Wind combs loose sand into ridges, gentle on the side it comes from and
 // steep behind. They wander, fork and die out: height, then its slope.
-vec3 ripples(vec2 p,float wave){
-  const vec2 wind=vec2(.83,.558);
+vec3 ripples(vec2 p,float wave,vec2 wind){
   vec4 a=swell(p/(wave*31.)+3.1),b=swell(oblique*p/(wave*6.)+9.7);
   float f=fract(dot(p,wind)/wave+8.*a.x+1.7*b.x);
   float s=f<.7?f/.7:(1.-f)/.3;
@@ -193,6 +193,12 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 void main(){
   vec3 p=landPoint;
   if(p.x>aperture.x&&p.x<aperture.z&&p.z>aperture.y&&p.z<aperture.w)discard;
+#ifdef GLOBE
+  settle(soil,sat(dry.y));
+  bedded=.5+.5*sat(soil.x);
+#endif
+  // Taken before the colour of the soil gets the name.
+  float gritty=soil.z;
   vec3 n=normalize(side.xyz);
   float range=length(eye);
   vec3 v=eye/max(.01,range);
@@ -395,7 +401,13 @@ void main(){
   // the sand away.
   vec2 dryLight=vec2(1.);
   float parting=dry.y*(1.-sat(living));
+#ifdef GLOBE
+  float ragged_=.5*fleck.x+.3*(mid.w-.5);
+  float pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
+  float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
+#else
   float pan=panned(parting,grade,crest,broad.z),blown=drifted(parting,pan,broad.w);
+#endif
   if(pan>.02){
     Dried o=driedAt(p.xz,pan,footing,v,sun);
     ground=mix(ground,clayOf(soil)*o.tone,o.whole);
@@ -404,6 +416,10 @@ void main(){
     blown*=1.-o.whole;pan=o.whole;
   }else pan=0.;
   float floor_=smoothstep(.1,.6,parting)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
+#ifdef GLOBE
+  // Where the wind heaps up sand, a slope is a dune and buries every stone.
+  floor_*=smoothstep(.1,.6,gritty)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
+#endif
   if(floor_>.02){
     Dried o=pavedAt(p.xz,floor_*(.75+1.1*(mid.w-.5)),footing);
     ground=mix(ground,mix(rockLow,rockHigh,.5)*o.tone,o.whole);
@@ -417,7 +433,7 @@ void main(){
     float wave=k==0?.14:k==1?1.3:11.;
     float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?.6*smoothstep(.5,.85,mid.w+.35*fleck.x+.5*(broad.z-.5)):.22*smoothstep(.35,.7,broad.w));
     if(s<=0.)continue;
-    vec3 t=ripples(p.xz,wave);
+    vec3 t=ripples(p.xz,wave,lay);
     grad.xz-=t.yz*s*3.2;
     // Coarse pale grains gather on the crests.
     ground*=1.+s*.3*(t.x-.5);

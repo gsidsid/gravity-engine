@@ -141,10 +141,11 @@ export function wash(data: LandData, x: number, z: number) {
   return smooth((low(60) - 0.02) / 0.09) * smooth((low(20) - 0.01) / 0.07)
 }
 /** Share of what could grow here that does. A desert is bare, but for a rare
- * plant that lives on dew, and for places where the little rain runs together. */
-export function sown(data: LandData, x: number, z: number, desert: number, moist: number) {
+ * plant that lives on dew, and for places where the little rain runs together.
+ * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */
+export function sown(data: LandData, x: number, z: number, desert: number, moist: number, laid = 0) {
   if (desert <= 0) return 1
-  const held = 0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z)
+  const held = (1 - laid) * (0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z))
   // Dry steppe already thins out long before it is a desert.
   return mix(1, held, smooth((desert - 0.15) / 0.6))
 }

@@ -255,7 +255,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
           (1 - 0.85 * smooth((stand - 0.3) / 0.4)) *
           (0.3 + cohorts)
         const short = thirst(moist)
-        const life = sown(data, x, z, read.cover(5), moist)
+        const life = sown(data, x, z, read.cover(5), moist, read.laid())
         // In grass a few trees got away from fire and grazing. Most of them stand
         // in loose groups, far apart, and more of them where the ground is moist.
         const grass = read.cover(0) + 1.6 * read.cover(2) + 0.55 * read.cover(3) + 0.35 * read.cover(4)
@@ -386,7 +386,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
       const rand = lot(seed + 11, i, j, 0)
-      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read.cover(5), read.moist())
+      const life = sown(data, (i + 0.5) * side, (j + 0.5) * side, read.cover(5), read.moist(), read.laid())
       const density = life * (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
       for (let q = 0; q < count; q++) {

@@ -3,7 +3,7 @@ import { cellsGLSL } from './cells.ts'
 /** Ground of dry country. Fine clay settles where water stood and dried away.
  * It shrinks and splits: thick clay into large plates between deep cracks, a
  * thin skin into small chips that curl up at the rim. Every plate splits again,
- * and its cracks end at the older ones. Needs `swell` of ground.ts. */
+ * and its cracks end at the older ones. Needs `swell` and `landed` of ground.ts. */
 export const desertGLSL =
   cellsGLSL +
   `
@@ -25,9 +25,11 @@ struct Dried{
 /** thick: 0 no clay, 1 a deep bed of it. footing: width of a pixel in metres. */
 Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   Dried o=Dried(vec3(1.),vec2(0.),1.,1.,0.);
-  vec4 slow=swell(p/23.+4.1),mid=swell(p/3.1+9.3),small=swell(p/.47+1.7);
+  vec4 slow=swell(p/23.+4.1),mid=vec4(0.),small=vec4(0.),bent=vec4(0.);
+  if(footing<1.5)mid=(1.-smoothstep(.7,1.5,footing))*swell(p/3.1+9.3);
   // Cracks bend a little on their way.
-  vec4 bent=swell(p/1.07+6.1);
+  if(footing<.4)bent=(1.-smoothstep(.2,.4,footing))*swell(p/1.07+6.1);
+  if(footing<.2)small=(1.-smoothstep(.1,.2,footing))*swell(p/.47+1.7);
   vec2 q=p+.6*mid.xy+.24*bent.xy+.11*small.xy;
   // Crumbs break from the brim, so no edge is a clean cut.
   float rough=0.;
@@ -39,12 +41,14 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   // How far each size of crack is open. Thin clay cannot carry large plates.
   float deep=smoothstep(.3,.95,seep),curls=smoothstep(.05,.3,slow.y+.3*mid.x)*(1.-.7*deep);
   float dust=smoothstep(.12,.42,-slow.y+.5*mid.x)*(1.-.5*deep);
-  uint key=77u;
+  uint key=77u+uint(landed);
   float size=16.,shade=1.;
   float inside=0.;
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   for(int k=0;k<4;k++){
-    if(footing>size*.5)break;
+    // Cracks fade before they are too fine to see.
+    float fades=1.-smoothstep(.14,.28,footing/size);
+    if(fades<=0.)break;
     Cell c=cellAt((k==0?p+4.5*slow.xy+1.9*mid.xy+.5*bent.xy:q)/size,key,k==0?.8:.86);
     key=c.key;
     vec2 own=pairOf(mixed(key+9u));
@@ -56,7 +60,7 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     if(k==3)half_*=smoothstep(.6,.95,own.y+.4*mid.x+.6*small.x);
     float down=min(half_*7.,k==0?.35:k==1?.11:.028)*(1.-.85*dust);
     float soft=.5*footing+.0004;
-    float within=(1.-smoothstep(-soft,soft,edge-half_))*min(1.,2.*half_/footing)*top;
+    float within=(1.-smoothstep(-soft,soft,edge-half_))*min(1.,2.*half_/footing)*top*fades;
     if(within>0.&&half_>0.){
       vec2 to=vec2(.7,.3);
       // Closer than a few pixels to a crack its walls can be told apart.
@@ -86,10 +90,24 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   if(s>0.){vec4 g=swell(p/.021);o.lean-=s*.10*g.zw;shade*=1.+.1*s*g.y;}
   s=1.-smoothstep(.2,.7,footing/.0052);
   if(s>0.){vec4 g=swell(p/.0052+3.3);o.lean-=s*.13*g.zw;shade*=1.+.16*s*g.y;}
-  float line=slow.x*9.+1.4*mid.x;
-  shade*=1.+.05*sin(line)+.16*slow.y+.1*mid.y;
-  float salt=smoothstep(.16,.42,slow.x+.3*mid.y-.25*small.x)*smoothstep(.5,1.,thick);
-  o.tone=shade*mix(vec3(1.),vec3(1.12,1.15,1.2),salt);
+  // The last water shrank to its lowest part and left a line wherever it
+  // stood for a while. Silt that streams brought lies in darker tongues.
+  vec4 lake=swell(p/690.+2.3),arm=swell(p/171.+8.7);
+  vec2 drawn=p+34.*arm.xy+9.*slow.xy;
+  vec4 silt=swell(drawn/vec2(118.,71.)+5.2);
+  float level_=lake.x+.33*arm.x+.07*slow.x+.02*mid.x;
+  float rings=0.;
+  for(int k=0;k<2;k++){
+    float wave=k==0?.115:.031,at=level_/wave+(k==0?0.:1.7*arm.y);
+    // Too narrow to see: no line at all, or it would flicker.
+    float seen=1.-smoothstep(.1,.4,footing/(k==0?60.:16.));
+    float f=fract(at);
+    rings+=seen*(k==0?1.:.5)*(smoothstep(0.,.75,f)*(1.-smoothstep(.75,1.,f))-.5);
+  }
+  float dark=smoothstep(-.02,.3,silt.x+.5*lake.y+.12*slow.y);
+  shade*=1.+.12*rings-.23*dark+.08*slow.y+.07*mid.y;
+  float salt=smoothstep(.02,.3,.75*level_-.35*dark+.22*silt.y+.3*slow.x+.12*mid.y-.1*small.x)*smoothstep(.5,1.,thick);
+  o.tone=shade*mix(vec3(1.),vec3(1.15,1.19,1.25),salt);
   // Below the pale crust the clay is damp and brown.
   o.tone*=mix(vec3(1.),vec3(1.12,.94,.76),inside);
   o.open=sky;o.lit=lit;
@@ -112,7 +130,7 @@ Dried pavedAt(vec2 p,float close_,float footing){
     o.tone=mix(o.tone,mix(o.tone,vec3(.86),1.-o.whole),part*(1.-seen));
     far=part*(1.-seen)*(1.-o.whole)*.72;
     if(seen>0.&&o.whole<1.){
-      Cell c=cellAt((k==1?oblique*q:q)/size+float(k)*13.7,uint(k)*911u+5u,.95);
+      Cell c=cellAt((k==1?oblique*q:q)/size+float(k)*13.7,uint(k)*911u+5u+uint(landed),.95);
       vec2 way=k==1?c.out_*oblique:c.out_;
       vec2 own=pairOf(mixed(c.key+3u)),two=pairOf(mixed(c.key+4u));
       float rim=.03+.13*two.x,soft=.6*footing/size+.012;
