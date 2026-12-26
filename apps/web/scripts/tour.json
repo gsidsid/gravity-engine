@@ -28,7 +28,7 @@
   { "name": "ocean-hover", "flight": "ocean", "on": "ship", "steps": [["key", "p"], ["hover", 10]], "eye": [56, 2, 46], "at": [0, -6, 0] },
   { "name": "dust-landing", "flight": "dustport", "on": "ship", "steps": [["key", "p"], ["hover", 13]], "eye": [60, 0, 50], "at": [0, -7, 0] },
   { "name": "dust-launch", "flight": "dustport", "on": "ship", "steps": [["climb"], ["wait", 2200]], "eye": [70, -6, 60], "at": [0, -4, 0] },
-  {"name": "sky-a", "flight": "spaceport", "on": "site", "eye": [2300, 160, 1900], "at": [0, 520, 0], "fov": 1.0, "wait": 5},
+  {"name": "sky-a", "flight": "spaceport", "on": "site", "eye": [2300, 380, 1900], "at": [0, 640, 0], "fov": 1.0, "wait": 5},
   {"name": "sky-b", "flight": "spaceport", "on": "site", "eye": [-1700, 220, 1500], "at": [200, 620, -200], "fov": 1.0, "wait": 5},
   {"name": "sky-c", "flight": "spaceport", "on": "site", "eye": [1500, 260, -1500], "at": [0, 560, 200], "fov": 1.0, "wait": 5},
   {"name": "sky-d", "flight": "spaceport", "on": "site", "eye": [-1500, 120, -1700], "at": [100, 560, 200], "fov": 1.0, "wait": 5}
