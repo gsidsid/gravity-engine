@@ -58,7 +58,7 @@ pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spa
     // Mud and peat have filled most basins almost up to the water. Those are
     // the swamps. Deep ones, and the middle of some others, are open lakes.
     let mud = fade((0.42 - noise(seed ^ 0x11d3_7e05, field.map(|v| v / 2300.)).v) / 0.2)
-        * (1. - fade((below - 45.) / 30.));
+        * (1. - fade((below - 90.) / 50.));
     let lake = below * (1. - mud);
     let depth = 2.2 * lake / (lake + 4.) + 0.1 * mud * fade(below / 2.);
     let floor = raised * (1. - fade((lake - 3.) / 9.)) - depth;
@@ -101,6 +101,7 @@ mod tests {
         }
         assert!(pools > 1000 && mud > 300, "{pools} {mud}");
         assert_eq!(at(0, 106.).height_m, 106.);
-        assert!(at(0, 10.).pool_m > 1.);
+        // A basin of 160 m is too deep to have filled up.
+        assert!(at(0, -60.).pool_m > 1.);
     }
 }

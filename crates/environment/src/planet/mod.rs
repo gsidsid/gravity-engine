@@ -700,7 +700,7 @@ impl Planet {
             let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own);
             // The water sinks away towards drier land instead of thinning out.
             let sunk = 44. * (1. - plain * fade(spare / 0.1));
-            let wet = marsh::flood(d.seed, field, height, full + 14. - sunk, spacing);
+            let wet = marsh::flood(d.seed, field, height, full + 9. - sunk, spacing);
             height = wet.height_m;
             slope *= wet.slope;
             pool = wet.pool_m;
