@@ -5,7 +5,7 @@ use std::{collections::HashMap, hash::Hash, sync::Mutex};
 pub(super) struct Known<K, V>(Mutex<HashMap<K, V>>);
 
 /// Answers to keep before starting afresh.
-const MOST: usize = 4096;
+const MOST: usize = 16384;
 
 impl<K: Eq + Hash, V: Clone> Known<K, V> {
     pub fn at(&self, key: K, look: impl FnOnce() -> V) -> V {

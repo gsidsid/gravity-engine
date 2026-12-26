@@ -98,7 +98,7 @@ impl Lanes {
             && (0. ..=1.).contains(&self.pale)
     }
 
-    /// Straight bands of all widths at all angles. An older one ends where a
+    /// Torn bands of all widths at all angles. An older one ends where a
     /// younger one crosses it, so the land between them is cut into blocks.
     pub(super) fn at(&self, seed: u32, radius_m: f64, field: V, n: V, spacing: f64) -> Laned {
         let mut ridges = Grad::default();
@@ -111,31 +111,63 @@ impl Lanes {
                 g: tangent(n, mul(w.g, high / long)),
             }
         };
-        // No edge is quite straight.
-        let sway = part(0x1a4e, 0.6 * radius_m, 0.07 * radius_m).plus(part(
-            0x1a5e,
-            0.6 * self.width_m,
-            0.05 * self.width_m,
-        ));
+        // Two patterns of weak ice. Each lane follows its own share of both, so
+        // no two bend alike.
+        let bends = |salt: u32| {
+            part(salt, 0.8 * radius_m, 0.2 * radius_m)
+                .plus(part(salt + 1, 0.3 * radius_m, 0.07 * radius_m))
+                .plus(part(salt + 2, 0.7 * self.width_m, 0.12 * self.width_m))
+        };
+        let (one, two) = (bends(0x1a4e), bends(0x1a5e));
+        // Lanes swell to wide plains, thin out and break off, with torn edges.
+        let mut torn = Grad::default();
+        for (octave, high) in (0_u32..).zip([1.1, 0.75, 0.5, 0.3, 0.16]) {
+            let long = 2.6 * self.width_m * [1., 0.4, 0.17, 0.07, 0.03][octave as usize];
+            let seen = shown(0.5 * long, spacing);
+            if seen == 0. {
+                break;
+            }
+            torn = torn.plus(part(0x1a7e + octave, long, high * seen));
+        }
+        // Ridges wander, fork and die out: they slip against each other, and
+        // whole patches of a lane are smooth.
+        let long = self.width_m / self.ridges;
+        let seen = shown(0.5 * long, spacing);
+        let (slip, rough) = if seen > 0. {
+            (
+                part(0x1a91, 11. * long, 2.6)
+                    .plus(part(0x1a92, 4. * long, 1.1))
+                    .plus(part(0x1a93, 1.6 * long, 0.35)),
+                part(0x1a94, 7. * long, 1.).fade(-0.4, 0.05),
+            )
+        } else {
+            Default::default()
+        };
         let count = ((DENSE * radius_m / self.width_m) as usize).clamp(3, MOST);
         let mut off = [Grad::default(); MOST];
         for i in 0..count {
             let h = mix(seed ^ mix(0x1a6e + i as u32));
             let [shift, wide, bright] = spread(mix(h ^ 0x51));
+            let [lean, other, side] = spread(mix(h ^ 0x52));
             let axis = spread(h);
             let axis = mul(axis, 1. / dot(axis, axis).sqrt().max(1e-3));
             off[i] = Grad {
                 v: radius_m * (dot(n, axis) - 0.4 * shift),
                 g: tangent(n, axis),
             }
-            .plus(sway);
+            .plus(one.scale(lean))
+            .plus(two.scale(other));
             // Few are wide.
             let half = 0.5 * self.width_m * (0.35 + 1.3 * wide * wide);
-            let far = off[i].scale(off[i].v.signum() / half);
-            if far.v >= 1.05 || free.v <= 0. {
+            let far = off[i]
+                .soft_abs(0.1 * half)
+                .scale(1. / half)
+                .plus(torn.scale(if side < 0. { -1.3 } else { 1.3 }))
+                .shift(0.1);
+            if far.v >= 1.1 || free.v <= 0. {
                 continue;
             }
-            let mut inside = far.fade(0.9, 1.05).scale(-1.).shift(1.);
+            let mut inside = far.fade(0.8, 1.1).scale(-1.).shift(1.);
             for (k, back) in [(h >> 7) as usize % 4, 4 + (h >> 13) as usize % 5]
                 .into_iter()
                 .enumerate()
@@ -150,18 +182,22 @@ impl Lanes {
                 continue;
             }
             let on = inside.times(free);
-            let long = self.width_m / self.ridges;
-            let seen = shown(0.5 * long, spacing);
-            let [cos, sin] = turn(off[i].v / long);
             if seen > 0. {
-                let high = self.groove_m * seen;
-                let wave = Grad {
-                    v: high * cos,
-                    g: mul(off[i].g, -high * std::f64::consts::TAU / long * sin),
-                };
-                ridges = ridges.plus(wave.times(on));
+                // Two sets of ridges of different width, so no two are alike.
+                let mut wave = Grad::default();
+                for (tight, high) in [(1., 0.8), (0.37, 0.6)] {
+                    let phase = off[i].scale(tight / long).plus(slip.scale(tight));
+                    let [cos, sin] = turn(phase.v);
+                    wave = wave.plus(Grad {
+                        v: high * cos,
+                        g: mul(phase.g, -high * std::f64::consts::TAU * sin),
+                    });
+                }
+                let wave = wave.times(rough);
+                ridges = ridges.plus(wave.scale(self.groove_m * seen).times(on));
+                tone += on.v * 1.6 * seen * wave.v;
             }
-            tone += on.v * (0.5 * bright + 1.6 * seen * cos);
+            tone += on.v * 0.5 * bright;
             free = free.times(inside.scale(-1.).shift(1.));
         }
         Laned {
