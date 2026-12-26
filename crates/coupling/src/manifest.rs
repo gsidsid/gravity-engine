@@ -60,7 +60,7 @@ impl<W: Wear> Space<W> {
     fn enter(
         &mut self,
         id: u64,
-        ship: Ship,
+        mut ship: Ship,
         rig: Rig,
         record: Option<Record>,
     ) -> Result<(), String> {
@@ -96,6 +96,10 @@ impl<W: Wear> Space<W> {
         {
             return Err("incompatible field, time, controls or hardware".into());
         }
+        if self.wear.body().is_some() {
+            around::reanchor(&mut ship.vehicle)?;
+        }
+        let v = &ship.vehicle;
         let mut fleet = self.fleet.clone();
         fleet.fuel_endowment_mg = fleet
             .fuel_endowment_mg
@@ -133,7 +137,8 @@ impl<W: Wear> Space<W> {
             mu: self.reference.mu,
         };
         let region = Physical::new(fleet, reference, BTreeMap::new(), BTreeMap::new())?;
-        let mut region = region.wearing::<W>();
+        let wear = W::empty()?;
+        let mut region = region.with(|()| wear);
         region.limit = self.limit;
         if let Some(all) = region.wear.damage_mut() {
             all.wreckage = Wreckage::elsewhere();
@@ -272,7 +277,7 @@ impl<W: Wear> Space<W> {
     }
     /// Take out the damage of these craft, and the wrecks among them.
     fn wear_of(&mut self, company: &BTreeSet<u64>) -> Result<W, String> {
-        let mut wear = W::default();
+        let mut wear = W::empty()?;
         let (Some(all), Some(load)) = (self.wear.damage_mut(), wear.damage_mut()) else {
             return Ok(wear);
         };
@@ -296,6 +301,7 @@ impl<W: Wear> Space<W> {
         left: i64,
         now: i64,
     ) -> Result<(), String> {
+        W::empty()?;
         // A region that ever held a craft still has its definition.
         let new = self.definitions.is_empty();
         let bytes = |h: &Hardware| bincode::serialize(h).map_err(|e| e.to_string());

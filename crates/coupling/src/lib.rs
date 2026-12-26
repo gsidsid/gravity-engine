@@ -1,5 +1,7 @@
 //! Optional physical composition. Timers, free flight and isolated mechanisms
 //! have no dependency on this integration. Only contact cohorts use Rapier.
+mod around;
+pub use around::Around;
 pub mod breakup;
 pub mod damage;
 mod hull;
@@ -12,7 +14,7 @@ pub mod traffic;
 use damage::{BEAT_US, Blow, Damage, Wear};
 use gravity_authority::{Actor, Call, Emit, Model, Op, Permit, Slot};
 use gravity_contact::Island;
-use gravity_dynamics::{Body, Field, PointMass, coast};
+use gravity_dynamics::{Body, Field, PointMass, attractor::Attractor, coast};
 use gravity_fleet::{Action, Fleet, Manual};
 use gravity_runtime::Phase;
 use gravity_spatial::{Motion, Point, Vec3, rotation};
@@ -123,9 +125,18 @@ impl Physical {
     /// The same world from now on with damage by degrees. No earlier hit was
     /// recorded, so every part starts sound. Lost ships stay lost.
     pub fn with_damage(self) -> Damaged {
-        self.wearing()
+        self.with(|()| Damage::default())
     }
-    fn wearing<W: Wear>(self) -> Space<W> {
+}
+impl Damaged {
+    /// The harmed ships of this world.
+    pub fn damage(&self) -> &Damage {
+        &self.wear
+    }
+}
+impl<W> Space<W> {
+    /// The same world with another last field.
+    fn with<V>(self, change: impl FnOnce(W) -> V) -> Space<V> {
         Space {
             fleet: self.fleet,
             reference: self.reference,
@@ -141,14 +152,8 @@ impl Physical {
             hulls: self.hulls,
             incident: self.incident,
             failures: self.failures,
-            wear: W::default(),
+            wear: change(self.wear),
         }
-    }
-}
-impl Damaged {
-    /// The harmed ships of this world.
-    pub fn damage(&self) -> &Damage {
-        &self.wear
     }
 }
 impl<W: Wear> Space<W> {
@@ -167,15 +172,22 @@ impl<W: Wear> Space<W> {
     }
     /// A craft that reached the primary. It failed there and rests in the
     /// primary's frame with its remaining stock aboard, outside flight and contact.
-    /// Free fall never has exactly zero velocity at a cut, so no saved field is needed.
+    /// Free fall never has exactly the velocity of the ground at a cut, so no saved
+    /// field is needed. A round primary does not turn. A body that is not round does.
     pub fn is_grounded(&self, id: u64) -> bool {
         self.rigs.get(&id).is_some_and(|r| r.failed)
             && self
                 .fleet
                 .ships
                 .get(&id)
-                .and_then(|s| s.vehicle.state().ok())
-                .is_some_and(|b| b.v_m_s == Vec3::zeros())
+                .and_then(|s| Some((s.vehicle.now(), s.vehicle.state().ok()?)))
+                .is_some_and(|(now, b)| {
+                    let ground = self.wear.body().map(|body| {
+                        let omega = body.omega_rad_s(&body.attitude(now, 0.));
+                        omega.cross(&b.r_m)
+                    });
+                    b.v_m_s == ground.unwrap_or_default()
+                })
     }
     /// Craft that reach into the band of the separated survey population.
     fn surveyed(&self) -> Result<BTreeSet<u64>, String> {
@@ -235,11 +247,10 @@ impl<W: Wear> Space<W> {
             return Ok(());
         };
         let dt = (until - from) as f64 / 1e6;
-        let lower = self.fleet.primary_radius_m;
-        let pad = 0.5 * self.reference.mu / lower.powi(2) * dt * dt;
+        let pull = self.strongest_m_s2();
         let low = all.wreckage.wrecks().iter().filter(|(id, w)| {
-            let reach = self.hull(**id).bound_m + w.body.v_m_s.norm() * dt + pad;
-            w.body.r_m.norm() - reach < lower
+            let radius = self.hull(**id).bound_m;
+            self.reaches(from, &w.body, radius, dt, pull).is_some()
         });
         for id in low.map(|(&id, _)| id).collect::<Vec<_>>() {
             self.drop_wreck(id, breakup::Why::Surface, from)?;
@@ -257,6 +268,7 @@ impl<W: Wear> Space<W> {
         origin: Body,
     ) -> Result<BTreeMap<u64, Vec3>, String> {
         let dt = (until - from) as f64 / 1e6;
+        let gravity = self.strongest_m_s2();
         let mut envelopes = Vec::new();
         let mut awake = BTreeSet::new();
         let mut close = BTreeSet::new();
@@ -269,13 +281,12 @@ impl<W: Wear> Space<W> {
                 continue;
             }
             let radius = self.hull(id).bound_m;
-            let lower = self.fleet.primary_radius_m;
-            let amax = self.reference.mu / lower.powi(2)
-                + v.engine.exhaust_m_s * v.engine.flow_mg_s as f64 / (1e6 * v.dry_kg);
+            let amax =
+                gravity + v.engine.exhaust_m_s * v.engine.flow_mg_s as f64 / (1e6 * v.dry_kg);
             let pad = 0.5 * amax * dt * dt;
-            if body.r_m.norm() - radius - body.v_m_s.norm() * dt - pad < lower {
+            if let Some(rest) = self.reaches(from, &body, radius, dt, amax) {
                 // This model has no surface to land on. Only this craft is lost.
-                down.insert(id, body.r_m.normalize() * (lower + radius));
+                down.insert(id, rest);
                 continue;
             }
             if r.hold {
@@ -284,7 +295,6 @@ impl<W: Wear> Space<W> {
             envelopes.push((id, body, radius + pad));
         }
         let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks());
-        let gravity = self.reference.mu / self.fleet.primary_radius_m.powi(2);
         for (&id, w) in wrecks.into_iter().flatten() {
             // A wreck stays in contact as long as it is solid.
             awake.insert(id);
@@ -382,15 +392,20 @@ impl<W: Wear> Space<W> {
             self.reference.orbit = self.reference.at(from)?;
             self.reference.epoch = from;
         }
-        let origin = self.reference.at(from)?;
-        let end = self.reference.at(to)?;
+        let origin = self.origin(from)?;
+        let end = self.origin_after(from, to)?;
         self.drop_fallen(from, to)?;
         let down = self.protect(from, to, origin)?;
         let (ids, wrecks) = self
             .island
             .ids()
             .partition::<BTreeSet<_>, _>(|id| self.rigs.contains_key(id));
-        let field = PointMass(self.reference.mu);
+        let primary = self.wear.body().cloned();
+        let point = PointMass(self.reference.mu);
+        let pull = |t: f64, b: &Body| match &primary {
+            None => point.acceleration(t, b),
+            Some(body) => body.pull(from, t, b.r_m),
+        };
         let mut propulsion = BTreeMap::new();
         let mut masses = BTreeMap::new();
         let mut solved = BTreeMap::new();
@@ -398,6 +413,7 @@ impl<W: Wear> Space<W> {
         for id in self.rigs.keys().copied().collect::<Vec<_>>() {
             let v = &self.fleet.ships[&id].vehicle;
             let load = v.delivery(to)?;
+            let resting = self.is_grounded(id);
             let r = self.rigs.get_mut(&id).unwrap();
             let def = &self.definitions[&r.hardware];
             let thrust_n = load.force_n.norm();
@@ -425,7 +441,7 @@ impl<W: Wear> Space<W> {
                 self.failures.insert(id, reason.to_owned());
             }
             if let Some(&r_m) = down.get(&id) {
-                if !r.failed || v.state()?.v_m_s != Vec3::zeros() {
+                if !resting {
                     r.spin = Vec3::zeros();
                     r.last_hit_us = Some(to);
                     self.failures.insert(id, "SURFACE_IMPACT".into());
@@ -433,9 +449,17 @@ impl<W: Wear> Space<W> {
                         all.open(id, r.cells.len(), v.engine.exhaust_m_s).crush();
                     }
                 }
+                let (mut r_m, mut v_m_s) = (r_m, Vec3::zeros());
+                if let Some(body) = &primary {
+                    let turn;
+                    (turn, r_m, v_m_s) = around::carry(body, from, to, r_m);
+                    r.orientation = turn * r.orientation;
+                    r.orientation.renormalize();
+                    r.spin = body.omega_rad_s(&body.attitude(to, 0.));
+                }
                 let rest = Body {
                     r_m,
-                    v_m_s: Vec3::zeros(),
+                    v_m_s,
                     mass_kg: load.end_kg,
                 };
                 solved.insert(id, rest);
@@ -460,7 +484,7 @@ impl<W: Wear> Space<W> {
             // contact drift. Only relative gravity is applied in this translating,
             // non-rotating frame. A force is never also integrated by free flight.
             let thrust = load.force_n / mid_kg;
-            let relative = field.acceleration(0., &b) - field.acceleration(0., &origin);
+            let relative = pull(0., &b) - pull(0., &origin);
             self.island.set_velocity(
                 id,
                 local.motion.velocity_m_s + (relative + thrust) * (dt * 0.5),
@@ -474,7 +498,7 @@ impl<W: Wear> Space<W> {
             if !agrees(&local, &b, &origin) {
                 return Err("divergent wreck state".into());
             }
-            let relative = field.acceleration(0., &b) - field.acceleration(0., &origin);
+            let relative = pull(0., &b) - pull(0., &origin);
             let velocity = local.velocity_m_s + relative * (dt * 0.5);
             self.island.set_velocity(id, velocity)?;
         }
@@ -511,7 +535,7 @@ impl<W: Wear> Space<W> {
                 v_m_s: b.motion.velocity_m_s + end.v_m_s,
                 mass_kg: masses[&id],
             };
-            let relative = field.acceleration(dt, &world) - field.acceleration(dt, &end);
+            let relative = pull(dt, &world) - pull(dt, &end);
             let velocity = b.motion.velocity_m_s + (relative + propulsion[&id]) * (dt * 0.5);
             self.island.set_velocity(id, velocity)?;
             world.v_m_s = velocity + end.v_m_s;
@@ -525,10 +549,13 @@ impl<W: Wear> Space<W> {
             w.spin = b.omega_rad_s;
             w.body.r_m = b.motion.position_m.coords + end.r_m;
             w.body.v_m_s = b.motion.velocity_m_s + end.v_m_s;
-            let relative = field.acceleration(dt, &w.body) - field.acceleration(dt, &end);
+            let relative = pull(dt, &w.body) - pull(dt, &end);
             let velocity = b.motion.velocity_m_s + relative * (dt * 0.5);
             w.body.v_m_s = velocity + end.v_m_s;
             self.island.set_velocity(id, velocity)?;
+        }
+        if primary.is_some() {
+            (self.reference.epoch, self.reference.orbit) = (to, end);
         }
         Ok(solved)
     }
@@ -676,7 +703,18 @@ impl<W: Wear> Model for Space<W> {
                 return Err("a ship has the number of a wreck".into());
             }
         }
-        let origin = self.reference.at(at)?;
+        if let Some(body) = self.wear.body() {
+            if self.survey.is_some()
+                || body.mu_m3_s2() != self.reference.mu
+                || self.fleet.primary_radius_m != body.shape().inner_radius_m().max(1.)
+            {
+                return Err("the world does not fit its body".into());
+            }
+            for ship in self.fleet.ships.values() {
+                ship.vehicle.fits(body)?;
+            }
+        }
+        let origin = self.origin(at)?;
         for (&id, rig) in &self.rigs {
             let h = self
                 .definitions
@@ -770,7 +808,8 @@ impl<W: Wear> Model for Space<W> {
         }
         let surveyed = self.surveyed()?;
         let solved = self.step_physics(from, out.at())?;
-        self.fleet.arrive_with(out, solved)?;
+        let primary = self.wear.body().map(|body| body as &dyn Attractor);
+        self.fleet.arrive_around(primary, out, solved)?;
         // The survey population does not interact with craft. Tell the pilot once.
         for id in self.surveyed()?.difference(&surveyed) {
             out.to(self.fleet.ships[id].owner, *id, "SURVEY_BAND", "", b"")?;
@@ -802,7 +841,7 @@ impl<W: Wear> Model for Space<W> {
         if result == "TRANSFERRED"
             && let Action::Donate { to, .. } = action
         {
-            let origin = self.reference.at(out.at())?;
+            let origin = self.origin(out.at())?;
             for body in [id, *to] {
                 if self.is_active(body) {
                     let state = self.fleet.ships[&body].vehicle.state()?;
