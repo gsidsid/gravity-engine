@@ -309,6 +309,23 @@ impl Island {
 }
 
 impl Island {
+    /// Measure everything from another origin, which changes no distance or relative speed.
+    /// Contacts keep their impulses, so a fight goes on where it was.
+    pub fn shift(&mut self, by_m: Vec3, by_m_s: Vec3) -> Result<(), String> {
+        if !by_m.norm().is_finite() || !by_m_s.norm().is_finite() {
+            return Err("nonfinite shift".into());
+        }
+        let s = &mut self.state;
+        for &handle in self.index.values() {
+            let b = &mut s.bodies[handle];
+            b.set_translation(b.translation() + by_m, true);
+            b.set_linvel(b.linvel() + by_m_s, true);
+        }
+        s.bodies
+            .propagate_modified_body_positions_to_colliders(&mut s.shapes);
+        self.query.update(&s.shapes);
+        Ok(())
+    }
     pub fn set_velocity(&mut self, id: u64, velocity: Vec3) -> Result<(), String> {
         if !velocity.norm().is_finite() {
             return Err("nonfinite velocity".into());

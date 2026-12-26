@@ -115,12 +115,13 @@ impl Aero {
             out.readings.push(sample);
         }
         // An empty sky needs no more queries.
-        if center.density_kg_m3 > 0. {
-            for f in &cfg.skin {
-                let x = f.sample(air, motion, q, omega, [])?.exchange;
-                out.load.force_n += x.load.force_n;
-                out.load.torque_nm += x.load.torque_nm;
-            }
+        if center.density_kg_m3 > 0.
+            && let Some(hull) = &cfg.skin
+        {
+            let x = hull.sample(air, motion, q, omega, cfg.dry_center.coords)?;
+            out.pressure = out.pressure.max(x.dynamic_pressure_pa);
+            out.load.force_n += x.load.force_n;
+            out.load.torque_nm += x.load.torque_nm;
         }
         for (w, &flap) in model.craft.wings.iter().zip(flaps_rad) {
             let lift = w.sample(air, motion, q, omega, flap)?;

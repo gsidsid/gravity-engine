@@ -152,6 +152,10 @@ impl Record {
         let loose = |(i, p): (usize, &Level)| p.destroyed() && !self.is_away(i);
         self.parts.iter().enumerate().any(loose) && self.held() > 1
     }
+    /// The same marks on a clock that is `by_us` ahead.
+    pub(crate) fn shift(&mut self, by_us: i64) {
+        self.marks.iter_mut().for_each(|m| m.at_us += by_us);
+    }
     /// Share of the engine that still works. The engine is where its heat goes.
     pub fn engine(&self, def: &Hardware) -> f64 {
         let parts = self.parts.iter().zip(&def.engine_heat_fraction).enumerate();
@@ -190,6 +194,9 @@ pub struct Damage {
 pub trait Wear: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn damage(&self) -> Option<&Damage>;
     fn damage_mut(&mut self) -> Option<&mut Damage>;
+    /// The same kind of record for a new region or a passage, without any harm in it.
+    /// An error where craft cannot cross between regions.
+    fn empty() -> Result<Self, String>;
     /// The primary, if it is not round.
     fn body(&self) -> Option<&Irregular> {
         None
@@ -197,6 +204,9 @@ pub trait Wear: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
 }
 /// Takes no bytes in a save.
 impl Wear for () {
+    fn empty() -> Result<Self, String> {
+        Ok(())
+    }
     fn damage(&self) -> Option<&Damage> {
         None
     }
@@ -205,6 +215,9 @@ impl Wear for () {
     }
 }
 impl Wear for Damage {
+    fn empty() -> Result<Self, String> {
+        Ok(Self::default())
+    }
     fn damage(&self) -> Option<&Damage> {
         Some(self)
     }

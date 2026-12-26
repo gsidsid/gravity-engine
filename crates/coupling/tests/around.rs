@@ -1,8 +1,8 @@
 //! A shared world around a body that is not round.
 use gravity_authority::{Domain, Event};
 use gravity_coupling::{
-    Around, Physical, Reference, Space, breakup::FIRST_WRECK, damage::Wear, fixture, rig::beam,
-    traffic::Survey,
+    Around, Physical, Reference, Region, Space, breakup::FIRST_WRECK, damage::Wear, fixture,
+    rig::beam, traffic::Survey,
 };
 use gravity_dynamics::{
     Body,
@@ -266,4 +266,28 @@ fn a_ship_from_a_round_world_joins_in_the_middle_of_its_coast() {
     assert_eq!(at(&world, 2).r_m, before.r_m);
     world = world.propose(&[]).unwrap().0;
     assert!((at(&world, 2).r_m - before.r_m).norm() < 0.1);
+}
+
+/// Regions carry craft along two-body orbits, so nothing may cross around the body.
+#[test]
+fn craft_around_the_body_stay_in_one_region() {
+    let start = [
+        (Vector::x() * 9000., Vector::y() * 0.7),
+        (Vector::x() * 9500., Vector::y() * 0.7),
+    ];
+    let round = Domain::new(E, 60, ships(&start)).unwrap();
+    round.may_depart(&[2], false).unwrap();
+    let world = Domain::new(E, 60, ships(&start).around(rock()).unwrap()).unwrap();
+    let why = "regions need a round planet";
+    assert_eq!(world.may_depart(&[2], false).unwrap_err(), why);
+    let orbit = world.model.centre(&[2]).unwrap();
+    assert_eq!(world.model.along(E, orbit).err().unwrap(), why);
+    let region = Region {
+        world: &world.model,
+        universe_us: E,
+        rate: 1.,
+        sky: true,
+        left: false,
+    };
+    assert_eq!(region.sees(&region).err().unwrap(), why);
 }

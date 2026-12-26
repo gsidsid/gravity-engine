@@ -21,7 +21,7 @@ Each part has a level from 0 (sound) to 1 (destroyed) in 16 bits. It never heals
 
 Every pilot who can see a ship gets the section `damage.v1` with these values. A ship that was never harmed has no record, costs nothing and sends nothing.
 
-Limits today: a design does not say which part holds the battery or the controls, so power does not weaken by degrees. Damaged ships cannot be handed to another district.
+Limits today: a design does not say which part holds the battery or the controls, so power does not weaken by degrees.
 
 ## Any kind of ship
 
@@ -56,7 +56,7 @@ The rules below run in every `Damaged` world, in `breakup.rs`.
 - **Lost parts count as lost mass**, so a ship that breaks in two may be lost although most parts are sound.
 - **Wrecks** are solid pieces of at least 1% of the design's mass. They collide, wear down and fall to the planet, but do not split again. One that is half destroyed becomes debris.
 - **Speed limit.** No wreck leaves its ship faster than `LEAVE_M_S`, 20 m/s. Pieces separate only by the spin the ship already had, so a cap on their speed would break the balance of momentum. A piece that would be faster leaves as debris instead, with its true motion. The center of mass of the ship itself also moves when it loses parts. It then flies on with the speed that point of the hull already had.
-- **Debris** is read with `damage().wreckage().debris(after)`. It is one body with its parts, mass, motion, spin and a seed, and is never saved.
+- **Debris** is read with `damage().wreckage().debris(after)`. It is one body with its parts, mass, motion, spin and a seed, and is never saved. The seed tells which debris is new.
 - **Replacement.** `Damaged::scrap` takes a lost ship out and leaves its hull as wreckage. `install` puts the next one in.
 - **Events.** `PARTS_LOST` for each split, and `BROKEN_UP` when the split loses the ship.
 
@@ -97,7 +97,7 @@ A busy region may run slower than the rest of the universe. It computes the same
 1. The rate is never an input to the model. It decides when a tick runs, not what is in it.
 2. Marks, debris and the age of wrecks carry the region's time. Clients draw debris by that clock.
 3. Whatever can touch shares one clock. A ship and its pieces, or the pieces of one wreck, are never split between regions.
-4. Small pieces do not cross into another region. Pieces with cargo or a pilot do. The others end at the edge and become debris.
+4. When ships leave for another region, each wreck goes with the ship it touches, or else with the nearest one, so the last ships to leave take all of them and the region can close. A wreck keeps its number, its marks and its age. Every group that leaves the first region takes a block of 2^32 unused numbers along, so two regions never give out the same one. If a region gets more than 64 wrecks this way, the oldest become debris; an arrival is never refused for that.
 5. A region gives an estimate of its cost before each tick, as a relative number from its bodies, wreck pieces and waiting shape work. No single tick should take more than about 50 ms, because one long tick is a freeze at any clock rate.
 
 ### Three sizes of update

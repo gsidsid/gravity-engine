@@ -17,6 +17,10 @@ pub struct Around<W> {
     wear: W,
 }
 impl<W: Wear> Wear for Around<W> {
+    /// Regions carry craft along two-body orbits.
+    fn empty() -> Result<Self, String> {
+        Err("regions need a round planet".into())
+    }
     fn damage(&self) -> Option<&Damage> {
         self.wear.damage()
     }

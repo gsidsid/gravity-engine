@@ -8,7 +8,7 @@ use gravity_dynamics::{
 };
 use gravity_networks::{Demand, Link, Network, Port};
 use gravity_runtime::Id;
-use nalgebra::Vector3;
+use nalgebra::{Rotation3, Vector3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -804,8 +804,15 @@ impl Vehicle {
     /// Re-anchor after isotropic material loss. The caller owns the outgoing
     /// mass, momentum and heat account. No propellant is spent by this edit.
     pub fn shed_dry(&mut self, kg: f64) -> Result<(), String> {
-        let dry = self.dry_kg - kg;
-        if !(kg > 0. && dry < self.dry_kg && dry >= 1e-3) {
+        if kg.is_nan() || kg <= 0. {
+            return Err("invalid dry mass loss".into());
+        }
+        self.keep_dry(self.dry_kg - kg)
+    }
+    /// The same by the mass that is left. A small rest of a heavy craft keeps its own
+    /// digits this way, and not those of the difference.
+    pub fn keep_dry(&mut self, dry: f64) -> Result<(), String> {
+        if !(dry < self.dry_kg && dry >= 1e-3) {
             return Err("invalid dry mass loss".into());
         }
         let next_config = self
@@ -875,6 +882,31 @@ impl Vehicle {
         let mut next = self.clone();
         next.frame = frame.into();
         next.mu_m3_s2 = mu;
+        next.now = at_us;
+        next.set_motion(r_m, v_m_s)?;
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+    /// Go on under another clock. Everything the craft has planned keeps its distance in
+    /// time, and its direction as seen from the craft, which `turn` moved along with it.
+    pub fn change_clock(
+        &mut self,
+        at_us: i64,
+        turn: &Rotation3<f64>,
+        r_m: Vector,
+        v_m_s: Vector,
+    ) -> Result<(), String> {
+        let shift = at_us.checked_sub(self.now).ok_or("clock overflow")?;
+        let mut next = self.clone();
+        let burns = next.plans.iter_mut().flat_map(|p| p.legs.iter_mut());
+        for burn in burns.chain(next.active.as_mut().map(|a| &mut a.burn)) {
+            burn.start_us = burn.start_us.checked_add(shift).ok_or("clock overflow")?;
+            burn.power.axis = (turn * burn.power.axis).normalize();
+        }
+        if let Some(power) = &mut next.manual {
+            power.axis = (turn * power.axis).normalize();
+        }
         next.now = at_us;
         next.set_motion(r_m, v_m_s)?;
         next.validate()?;

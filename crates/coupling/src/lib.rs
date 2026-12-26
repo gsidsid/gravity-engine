@@ -6,6 +6,9 @@ pub mod breakup;
 pub mod damage;
 mod hull;
 mod manifest;
+mod outside;
+pub use manifest::Way;
+pub use outside::Region;
 pub mod rig;
 pub mod traffic;
 use damage::{BEAT_US, Blow, Damage, Wear};
@@ -859,6 +862,37 @@ impl<W: Wear> Model for Space<W> {
     }
     fn neutral(value: &Manual) -> bool {
         Fleet::neutral(value)
+    }
+    fn members(&self) -> Vec<u64> {
+        // Ships have the lower numbers, so these stay in order.
+        let wrecks = self.wear.damage().map(|d| d.wreckage.wrecks().keys());
+        let ships = self.rigs.keys();
+        ships.chain(wrecks.into_iter().flatten()).copied().collect()
+    }
+    fn region(&self, now: i64, ids: &[u64]) -> Result<Self, String> {
+        self.along(now, self.centre(ids)?)
+    }
+    fn depart(&mut self, ids: &[u64], guide: bool) -> Result<(Vec<u8>, Vec<Actor>), String> {
+        let company = self.company(ids)?;
+        let touching = self.touching(&company, guide)?;
+        let load = self.load(ids, &company, guide)?;
+        let mut body = bincode::serialize(&load).map_err(|e| e.to_string())?;
+        if let Some(touching) = touching {
+            self.incident
+                .retain(|pair| !pair.iter().any(|id| company.contains(id)));
+            bincode::serialize_into(&mut body, &touching).map_err(|e| e.to_string())?;
+        }
+        Ok((body, load.owners()))
+    }
+    fn admit(&mut self, mut body: &[u8], left: i64, now: i64) -> Result<(), String> {
+        self.compile()?;
+        let load = bincode::deserialize_from(&mut body).map_err(|e| e.to_string())?;
+        let touching = if body.is_empty() {
+            None
+        } else {
+            Some(bincode::deserialize(body).map_err(|e| e.to_string())?)
+        };
+        self.unload(load, touching, left, now)
     }
     fn resolve(&mut self, phase: Phase, out: &mut Emit) -> Result<(), String> {
         if phase == Phase::Invalidate {
