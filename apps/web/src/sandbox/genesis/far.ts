@@ -217,12 +217,40 @@ function body(list: Bough[], trunk: P[], radius: number, height: number, broad: 
           mass[c] += here * 0.22
         }
     }
-  const out = new Uint8Array(sides * levels * 2 + 6)
+  // The shader looks once, square to the line of sight. A branch that points
+  // partly that way fills the outline there too.
+  const own = reach.slice()
+  for (let l = 0; l < levels; l++)
+    for (let a = 0; a < sides; a++)
+      for (let n = broad ? 2 : 1; n > 0; n--) {
+        const by = (n > 1 ? 0.7 : broad ? 0.9 : 0.8) * Math.max(own[l * sides + ((a + n) % sides)], own[l * sides + ((a + sides - n) % sides)])
+        reach[l * sides + a] = Math.max(reach[l * sides + a], by)
+      }
+  const out = new Uint8Array(sides * levels * 2 + 8)
   bend.forEach((v, i) => (out[sides * levels * 2 + i] = store(v, -bent, bent, 8)))
   out[sides * levels * 2 + 4] = store(radius * H, 0, 0.05, 8)
   for (let i = 0; i < reach.length; i++) {
     out[i * 2] = Math.round(clamp(reach[i] / widest) * 255)
     out[i * 2 + 1] = Math.round(clamp(mass[i]) * 255)
+  }
+  // Half widths at the foot and the top of the narrowest card that holds the
+  // crown with the twigs that stand out of it.
+  let best = Infinity
+  for (let q = -6; q <= 6; q++) {
+    const slope = q * 0.08
+    let low = 0.03
+    for (let l = 0; l < levels; l++) {
+      let far = 0
+      for (let a = 0; a < sides; a++) far = Math.max(far, reach[l * sides + a])
+      if (far > 0) low = Math.max(low, far * 1.2 + 0.03 - slope * ((l + 0.5) / levels))
+    }
+    low = Math.max(low, 0.03 - slope)
+    const area = low + 0.5 * slope
+    if (area < best) {
+      best = area
+      out[sides * levels * 2 + 6] = Math.ceil(clamp(low) * 255)
+      out[sides * levels * 2 + 7] = Math.ceil(clamp(low + slope) * 255)
+    }
   }
   return out
 }

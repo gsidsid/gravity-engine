@@ -122,7 +122,7 @@ if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RG, scene, true, false, 3)
 const defines = ['#define WOODLAND']
 const uniforms = ['world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
-const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'limbs', 'bodies', 'habits']
+const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', 'roots', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
 vec3 shown_;
@@ -176,13 +176,8 @@ const canopy = new Mesh('Canopy', scene)
 canopy.setVerticesData('position', [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0])
 canopy.setIndices([0, 1, 2, 0, 2, 3])
 canopy.alwaysSelectAsActiveMesh = true
-const records = new Float32Array(patches.reduce((n, p) => n + p.trees.length, 0))
-patches.reduce((at, p) => (records.set(p.trees, at), at + p.trees.length), 0)
-const stream = new Buffer(engine, records, false, 8, false, true)
-canopy.setVerticesBuffer(stream.createVertexBuffer('origin', 0, 4, 8, true))
-canopy.setVerticesBuffer(stream.createVertexBuffer('detail', 4, 4, 8, true))
-canopy.forcedInstanceCount = records.length / 8
-const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentSource })), 2), ['position', 'origin', 'detail', 'plot'])
+const total = patches.reduce((n, p) => n + p.trees.length / 8, 0)
+const painted = material('Canopy', studio(crowns(cards({ vertexSource, fragmentSource })), 2), ['position', 'pick'])
 painted.setFloat('layer', 0)
 canopy.material = painted
 const world = 4101
@@ -208,7 +203,9 @@ earth.backFaceCulling = false
 floor.material = earth
 materials.push(earth)
 
-export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number }
+far.last()
+
+export type Shot = { eye: [number, number, number]; at: [number, number, number]; fov?: number; frames?: number; only?: number; wind?: number; time?: number; bare?: boolean; jet?: [number, number, number]; laden?: number; cost?: boolean }
 let count = 0
 async function shoot(s: Shot) {
   const eye = Vector3.FromArray(s.eye),
@@ -233,7 +230,7 @@ async function shoot(s: Shot) {
     }
   })
   near.sort((a, b) => a.far - b.far)
-  const ready = () => near.slice(0, 110).every((n) => close.has(n.id)) && !far.stats.waiting
+  const ready = () => near.slice(0, 110).every((n) => close.has(n.id)) && !far.stats.waiting && !far.stats.sorting
   const t = performance.now()
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   while (true) {
@@ -279,6 +276,31 @@ async function shoot(s: Shot) {
       sum[i + 3] += a
     }
   }
+  // Milliseconds that each form adds to the ground on this processor. Only the
+  // ratio between two versions of a shader means anything.
+  const cost: Record<string, number> = {}
+  if (s.cost) {
+    const parts: [string, Mesh[]][] = [['near', [nearMesh]], ['branches', far.meshes], ['bodies', [canopy]]]
+    const on = new Map(parts.flatMap(([, m]) => m).map((m) => [m, m.isEnabled()]))
+    const time = () => {
+      const all = [0, 1, 2, 3].map(() => {
+        const t0 = performance.now()
+        scene.render()
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+        return performance.now() - t0
+      })
+      return all.sort((a, b) => a - b)[1]
+    }
+    for (const m of on.keys()) m.setEnabled(false)
+    const bare = time()
+    for (const [label, meshes] of parts) {
+      for (const m of meshes) m.setEnabled(on.get(m)!)
+      cost[label] = Math.round(time() - bare)
+      for (const m of meshes) m.setEnabled(false)
+    }
+    for (const [m, was] of on) m.setEnabled(was)
+    cost.all = Math.round(time() - bare)
+  }
   const image = new ImageData(w, h)
   const film = (x: number) => {
     x *= 0.95
@@ -302,6 +324,6 @@ async function shoot(s: Shot) {
   flat.width = w
   flat.height = h
   flat.getContext('2d')!.putImageData(image, 0, 0)
-  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: records.length / 8, waited: Math.round(waited), total: Math.round(performance.now() - t), ...far.stats, near: near.length } }
+  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length } }
 }
 Object.assign(window, { shoot, far })
