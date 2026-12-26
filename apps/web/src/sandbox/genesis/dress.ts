@@ -18,6 +18,7 @@ import {
 } from './exact.ts'
 import type { Genome } from './genome.ts'
 import { plates } from './bark.ts'
+import { feet } from './feet.ts'
 import { grow, type Axis, type Head, type Leaf } from './grow.ts'
 import { organs, spread, type natives } from './natives.ts'
 import type { Grown, Order } from './pack.ts'
@@ -128,7 +129,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           : 0
     let a = x.face ?? beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
-    for (let m = 0; m <= steps; m++) {
+    // A trunk of wood stands on roots.
+    const rooted = wood && s.tree && s.form === 'boughs' && x.order === 0 && g.stems < 2 && steps > 1
+    for (let m = rooted ? 1 : 0; m <= steps; m++) {
       // Rings crowd towards the round top of a swollen stem.
       const at = juicy && steps > 2 ? 1 - pow(1 - m / steps, 1.5) : m / steps
       const i = m === steps ? n : Math.round(at * n)
@@ -187,6 +190,19 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           put(now[k + 1].p, now[k + 1].n, show, tone, (k + 1) / sides, t1, own, ribs, marks / 32)
           put(now[k].p, now[k].n, show, tone, k / sides, t1, own, ribs, marks / 32)
         }
+      else if (rooted)
+        feet(out, {
+          key: x.key,
+          genome: g,
+          at: x.points[0],
+          radius: x.radii[0],
+          ring: now,
+          own: Math.floor(draw(x.key, 80) * 65535),
+          tone: 0.8,
+          fine,
+          around: ribs,
+          rows: marks / long,
+        })
       last = now
     }
   }

@@ -2,7 +2,8 @@ import { add, at as address, bell, child, clamp, cos, cross, dot, draw, mix, roo
 import { plates } from './bark.ts'
 import { individual } from './genome.ts'
 import { grow, type Axis } from './grow.ts'
-import { dress, needle, sunk } from './dress.ts'
+import { dress, needle } from './dress.ts'
+import { feet } from './feet.ts'
 import { grown, natives, spread } from './natives.ts'
 import { sheet, stride } from './quads.ts'
 
@@ -27,25 +28,24 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
   const plant = grow(g, key, { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8 }, o.height, o.fine ? 2 : 1)
   const out = sheet(o.quads, o.height, o.slot),
     { data, put } = out
-  let quads = 0
-  const room = () => quads < o.quads
+  const room = () => out.left() > 0
   function limb(x: Axis, sides: number, every: number, tone: number) {
-    const pick = x.points.map((_, i) => i).filter((i) => i % every === 0 || i === x.points.length - 1)
+    const pick = x.points.map((_, i) => i).filter((i) => (i % every === 0 && (i > 0 || x.order > 0)) || i === x.points.length - 1)
+    const long = size(add(x.points[x.points.length - 1], x.points[0], -1))
     let a = beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
     const own = Math.floor(draw(x.key, 80) * 65535),
-      [around, rows] = plates(g, x.radii[0], size(add(x.points[x.points.length - 1], x.points[0], -1)))
+      [around, rows] = plates(g, x.radii[0], long)
     pick.forEach((i, m) => {
       const along = unit(add(x.points[Math.min(x.points.length - 1, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, along, -dot(a, along)))
       const b = cross(along, a)
       const flare = x.order === 0 && i < 3 ? 1 + 0.5 * (1 - i / 3) : 1
       const now: { p: P; n: P }[] = []
-      const foot = x.order === 0 && i === 0 ? add(x.points[0], along, -sunk * x.radii[0]) : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides
         const n: P = [a[0] * cos(t) + b[0] * sin(t), a[1] * cos(t) + b[1] * sin(t), a[2] * cos(t) + b[2] * sin(t)]
-        now.push({ p: add(foot, n, x.radii[i] * flare * (1 + (i || x.order ? 0.12 : 0.3) * bell(x.key, k % sides))), n })
+        now.push({ p: add(x.points[i], n, x.radii[i] * flare * (1 + 0.12 * bell(x.key, k % sides))), n })
       }
       if (last)
         for (let k = 0; k < sides && room(); k++) {
@@ -55,8 +55,8 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
           put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, own, around, rows / 32)
           put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, own, around, rows / 32)
           put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
-          quads++
         }
+      else if (x.order === 0) feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, around, rows: rows / long })
       last = now
     })
   }
@@ -90,7 +90,6 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       put(add(a, wide, half), normal, 255, tone * (0.84 + 0.28 * t0), 1, t0, own, long / organ, width)
       put(add(b, wide, half), normal, 255, tone * (0.84 + 0.28 * t1), 1, t1, own, long / organ, width)
       put(add(b, wide, -half), normal, 255, tone * (0.84 + 0.28 * t1), 0, t1, own, long / organ, width)
-      quads++
     }
   }
   const leafy = s.leaf === 1
@@ -114,5 +113,5 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     }
     if (x.order === 0) for (let i = 0; i < 2; i++) spray({ ...x, points: x.points.slice(-4) }, i * 1.57, 0.5, 2, g.leaf_m * (o.fine ? 1 : 2.4), 5 + i)
   }
-  return { id: o.id, slot: o.slot, quads, data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35) }
+  return { id: o.id, slot: o.slot, quads: out.quads(), data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35) }
 }
