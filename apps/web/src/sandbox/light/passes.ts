@@ -412,7 +412,7 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
     float up=clamp(q.y/w.w,0.,1.);
     vec2 axis=w.xy+t.xy*q.y+w.z*.55*up*vec2(sin(up*7.+t.w*.31),cos(up*6.+t.w*.27));
     k=dot(axis-e.xz,d.xz)/flat_;
-    float wide=w.z*(.45+.35*up+1.9*up*up+1.5*exp(-up*26.));
+    float wide=w.z*(.45+.35*up+1.9*up*up+1.9*exp(-up*13.));
     if(k<0.||k-wide>far)continue;
     q=e+d*k;up=q.y/w.w;
     if(up<-.02||up>1.)continue;
@@ -423,9 +423,12 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
     float near_=smoothed(vec2(around*2.2+t.w*2.1,q.y/w.z*.5-around*1.1-t.w*.7)+float(i)*17.);
     float back=smoothed(vec2(-around*2.6+t.w*2.1,q.y/w.z*.7+around*1.3-t.w*.7)+float(i)*29.);
     float rim=1.-side*side,hollow=mix(1.,.62,smoothstep(.0,1.,rim)*(1.-up));
-    float thick=(.25+1.1*near_*near_+.6*back)*rim*sqrt(rim)*hollow*(1.-smoothstep(.45,1.,up))*(1.+1.8*exp(-up*18.));
-    float lost=(1.-exp(-2.2*t.z*thick))*clamp((far-k+wide)/(2.*wide),0.,1.);
-    light=mix(light,dustGlow(d)*(.8+.35*near_),lost);
+    float thick=(.25+1.1*near_*near_+.6*back)*rim*sqrt(rim)*hollow*(1.-smoothstep(.45,1.,up))*(1.+.9*exp(-up*7.))*smoothstep(-.02,.05,up+.05*near_);
+    float lost=(1.-exp(-3.2*t.z*thick))*clamp((far-k+wide)/(2.*wide),0.,1.);
+    // The sun lights one side of the column, and dust in front of dust is brighter.
+    vec2 ahead=d.xz/sqrt(flat_),wall=vec2(ahead.y,-ahead.x)*side-ahead*sqrt(max(0.,rim));
+    float lit=.5+.5*dot(wall,sunward.xz);
+    light=mix(light,dustGlow(d)*(.62+.35*near_)+dustTone.rgb*sunLight*.34*lit*lit*(.6+.8*near_),lost);
   }
   return light;
 }
@@ -456,6 +459,8 @@ vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
   float lost=1.-exp(-path*sweep.z*.5*dense*(1.-gone));
   float toward=max(0.,dot(normalize(P-eye),sunward));
   vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
+  // With fine dust in the air as well, both take the same light.
+  if(dust.x>0.)glow=mix(glow,dustGlow(normalize(P-eye)),.65*smoothstep(.1,1.5,dust.x));
   return mix(light,glow,lost);
 }
 vec3 lobe(vec3 f0,float rough,float nv){

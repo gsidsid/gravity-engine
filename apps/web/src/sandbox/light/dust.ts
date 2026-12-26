@@ -76,7 +76,7 @@ export function whirlsNear(east: number, south: number, seconds: number, air: We
         time = seconds / life_s + chance(a, b, 0, 0),
         round = Math.floor(time),
         age = time - round
-      if (chance(a, b, round, 1) > 0.28) continue
+      if (chance(a, b, round, 1) > 0.2) continue
       // It goes with the wind, and the middle of its way is in its own cell.
       const ride = (age - 0.5) * life_s * 0.8,
         e = (a + chance(a, b, round, 2)) * cell_m + wind[0] * ride,
