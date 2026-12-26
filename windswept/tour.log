@@ -1,0 +1,5 @@
+spaceport ready after 86.1 s
+sky-a sky on, off (median), on, off (quarter): 117.4 110.6 101.5 99 ms, median 120.1 ms, best 103.9 ms, load 33
+sky-b sky on, off (median), on, off (quarter): 116 111.9 106.6 102.6 ms, median 144.6 ms, best 101.7 ms, load 22
+sky-c sky on, off (median), on, off (quarter): 103.8 93.1 95.3 87.1 ms, median 119.8 ms, best 98.2 ms, load 23
+sky-d sky on, off (median), on, off (quarter): 101.1 83.1 92.3 76.3 ms, median 105.4 ms, best 88.9 ms, load 32
