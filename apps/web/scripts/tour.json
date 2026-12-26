@@ -4,7 +4,7 @@
   { "name": "show-apron-rain", "flight": "spaceport", "on": "site", "eye": [40, 3, 160], "at": [0, 8, 0], "weather": { "rain": 0, "wet": 0.6, "wind": [4, 0, 2] }, "wait": 5 },
   { "name": "show-meadow", "flight": "meadow", "on": "land", "eye": [300, 1.8, 300], "at": [330, 1.2, 200], "above": true, "wait": 5 },
   { "name": "show-meadow-air", "flight": "meadow", "wait": 5 },
-  { "name": "show-scree", "flight": "alpine", "on": "land", "eye": [1279, 1.7, -4578], "at": [1320, 5, -4560], "above": true, "fov": 0.9, "wait": 5 },
+  { "name": "show-scree", "flight": "alpine", "on": "land", "eye": [1279, 1.7, -4578], "at": [1320, 11, -4560], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-forest", "flight": "forest", "on": "land", "eye": [-2700, 124, 4000], "at": [-2816, 0, 3300], "above": true, "fov": 0.9, "wait": 5 },
   { "name": "show-forest-floor", "flight": "forest", "on": "land", "eye": [-2816, 1.8, 3584], "at": [-2790, 4, 3500], "above": true, "wait": 5 },
   { "name": "show-scree-foot", "flight": "forest", "on": "land", "eye": [2133, 1.7, 2304], "at": [2160, 5, 2340], "above": true, "fov": 0.9, "wait": 5 },
