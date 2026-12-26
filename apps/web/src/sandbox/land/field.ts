@@ -141,6 +141,22 @@ export function wash(data: LandData, x: number, z: number) {
     reach
   return smooth((low(60) - 0.02) / 0.09) * smooth((low(20) - 0.01) / 0.07)
 }
+/** Whether the survey of a small world is dry country. On the globe only the
+ * place itself can say, by its water. */
+export const parched = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>, moist: number) =>
+  globe ? thirst(moist) > 0.5 : theme === 'dune' || theme === 'badlands'
+/** Whether woods have a floor of ferns, seedlings and litter. */
+export const floored = ({ theme, globe }: Pick<LandData, 'theme' | 'globe'>) =>
+  !!globe || theme === 'alpine' || theme === 'meadow'
+/** Seed of what is sown in the metres of one landing site. Every site of a globe
+ * shares the seed of the globe, and would else have the same plants. */
+export const sowing = ({ seed, place }: Pick<LandData, 'seed' | 'place'>) =>
+  place ? (seed ^ Math.imul(place[0] | 0, 0x2f0b4c47) ^ Math.imul(place[1] | 0, 0x5bd1e995)) >>> 0 : seed
+
+/** Where neither cold nor drought ever stops growth, 1. Such woods have no
+ * gaps for long, and every height below the crowns is filled. */
+export const lush = (kelvin: number, moist: number) => smooth((kelvin - 290) / 8) * smooth((moist - 0.55) / 0.3)
+
 /** Share of what could grow here that does. A desert is bare, but for a rare
  * plant that lives on dew, and for places where the little rain runs together.
  * `laid` is the share of ground that no root holds on to, as `reading.ts` tells it. */
