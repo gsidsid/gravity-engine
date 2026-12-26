@@ -27,7 +27,7 @@ export type Part={
 /** Whether all that is enabled can be drawn. What is still built out of sight
  * doesn't count, unlike in `scene.isReady`. */
 export function drawable(scene:Scene){
- let all=!scene.getWaitingItemsCount()
+ let all=!scene.getWaitingItemsCount()&&substancesReady(scene)
  for(const mesh of scene.meshes)if(mesh.isEnabled()&&mesh.isVisible&&mesh.subMeshes?.length&&!mesh.isReady(true))all=false
  return all
 }
@@ -39,7 +39,7 @@ export function drawable(scene:Scene){
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,
-   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now()
+   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now(),warmed=0,stood=false
  function unveil(show:()=>void,fades:boolean){
    // A drawing buffer can only be read in the task that drew it.
    if(fades&&canvas!.parentElement&&canvas!.width){
@@ -63,6 +63,8 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      const seen=canvas?.dataset.state==='ready',stands=standing()
      // Let the loading screen lift first.
      if(stands&&!seen&&!veiled())return
+     // Shaders and textures get their time once the ground is there.
+     if(stands&&!stood){stood=true;rested=performance.now()}
      const part=coming[0]
      if(!part){scene.onAfterRenderObservable.remove(after);return}
      if(!work){
@@ -71,7 +73,10 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      }
      // Asking what is ready also starts the shaders of the newest pieces. Those
      // of the ground come first.
-     const ready=!part.show||stands&&scene.isReady()&&substancesReady(scene)
+     // Going through all meshes takes a while, so not with every piece.
+     const now=performance.now(),look=built||now>=warmed
+     if(look)warmed=now+135
+     const ready=!part.show||look&&stands&&scene.isReady()&&substancesReady(scene)
      if(!built){
        const drawing=performance.now()-rested
        built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
