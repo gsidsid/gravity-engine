@@ -234,6 +234,69 @@
           "hoar": 0,
           "shipWet": 0.15
         }
+      },
+      {
+        "name": "hull",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 0,
+          "wet": 0,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        }
+      },
+      {
+        "name": "hull-skin",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 0,
+          "wet": 0,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        },
+        "show": 6
+      },
+      {
+        "name": "hull-wet-skin",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        },
+        "show": 6
+      },
+      {
+        "name": "hull-wet-colour",
+        "on": "shuttle",
+        "eye": [-40, 30, 62],
+        "at": [0, 14, 18],
+        "wait": 2,
+        "weather": {
+          "rain": 20,
+          "wet": 1,
+          "snowDepth": 0,
+          "hoar": 0,
+          "snowfall": 0,
+          "shipSnow": 0
+        },
+        "show": 1
       }
     ]
   }
