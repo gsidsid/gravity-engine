@@ -1,0 +1,24 @@
+# Puts the finished clips of a filming run on their own branch.
+name: Film pictures
+on:
+  push:
+    branches: [work/film-pictures]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(cat film-run)
+          mkdir -p /tmp/out && gh run download "$run" -p 'films-*' -D /tmp/out
+          cd /tmp/out && git init -q -b pictures && git add -A
+          git -c user.name=tour -c user.email=actions@users.noreply.github.com commit -qm "Films of run $run"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/work/tour-$run"
