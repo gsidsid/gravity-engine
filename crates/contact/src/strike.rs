@@ -3,6 +3,7 @@
 //! which blow.
 use super::*;
 use rapier3d_f64::parry::{bounding_volume::BoundingSphere, query::contact};
+pub use rapier3d_f64::prelude::{Isometry, SharedShape};
 
 /// Longest way of any point of the body between two looks, in metres. Nothing
 /// thinner than this may be an obstacle.

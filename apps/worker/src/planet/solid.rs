@@ -1,0 +1,491 @@
+//! Rocks and tree trunks that the hull runs into. Each has the shape that is
+//! drawn: rocks are the triangles of the finest tile, trunks are the axis and
+//! radii that the page grows its trees on.
+use super::{World, WorldKey, rotate, stones};
+use gravity_contact::strike::{self, Bulk, Isometry, Obstacle, Part, Path, SharedShape};
+use gravity_spatial::{Point, Rotation, Vec3};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+/// Blows in one step. More would have to come from a thicket of trunks.
+const BLOWS: usize = 6;
+/// Bark and rock on a hull.
+const FRICTION: f64 = 0.35;
+/// Wood crushes much sooner than a frame does, so the hull takes the smaller
+/// share of what it costs to break a trunk.
+const SHARE: f64 = 0.3;
+/// Energy to break a living conifer, in J for its width in cm: Dorren and
+/// Berger, Tree Physiology 26 (2006), from trunks hit by a swung trolley.
+fn breaks_j(width_m: f64) -> f64 {
+    38.7 * (100. * width_m).powf(2.31)
+}
+/// Numbers for each point of a trunk: east, up and south of its foot, radius.
+const KNOT: usize = 4;
+/// Sides of a trunk.
+const SIDES: u32 = 12;
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct End {
+    position_m: Vec3,
+    velocity_m_s: Vec3,
+    attitude_xyzw: [f64; 4],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    world: WorldKey,
+    time_s: f64,
+    step_s: f64,
+    from: End,
+    to: End,
+    /// In body axes.
+    omega_rad_s: Vec3,
+    mass_kg: f64,
+    inertia_kg_m2: f64,
+    /// Parts that are no longer there.
+    lost: Vec<usize>,
+    /// Rocks near the ship, by key.
+    rocks: Vec<u64>,
+    /// Trees near the ship: the caller's own number, and the foot.
+    trunks: Vec<Tree>,
+    parts: Box<RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tree {
+    id: u32,
+    east_m: f64,
+    south_m: f64,
+    knots: Vec<f64>,
+}
+
+/// One hit on the hull, in body axes.
+#[derive(Debug, Serialize)]
+struct Hit {
+    part: usize,
+    at_m: Vec3,
+    /// Into the ship.
+    normal: Vec3,
+    speed_m_s: f64,
+    /// What the ship takes of it.
+    energy_j: f64,
+    width_m: f64,
+    kind: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct Felled {
+    id: u32,
+    /// The way that it falls, east and south, and the speed of the push.
+    way: [f64; 2],
+    speed_m_s: f64,
+}
+
+/// The end of the step after all blows.
+#[derive(Debug, Serialize)]
+struct Outcome {
+    position_m: Vec3,
+    velocity_m_s: Vec3,
+    attitude_xyzw: [f64; 4],
+    omega_rad_s: Vec3,
+    hits: Vec<Hit>,
+    felled: Vec<Felled>,
+}
+
+/// Rocks as contact knows them. They are made when a ship comes near.
+struct Rocks {
+    world: WorldKey,
+    known: HashMap<u64, (stones::Lump, Option<Obstacle>)>,
+}
+type Hull = (String, Rc<Vec<Part>>);
+thread_local! {
+    static ROCKS: RefCell<Option<Rocks>> = const { RefCell::new(None) };
+    static HULL: RefCell<Option<Hull>> = const { RefCell::new(None) };
+}
+/// Rocks that are kept, and the smallest that a ship feels. Its feet press
+/// smaller ones into the ground.
+const KEPT: usize = 4096;
+const LEAST_M: f64 = 0.5;
+
+/// Rocks within `reach` of a place of the landing chart: key (low and high 32
+/// bits), east, south and width of each. The caller leaves out those that it
+/// does not draw, and names the others when it asks for blows.
+pub fn rocks(world: WorldKey, at: [f64; 2], reach: f64) -> Result<Vec<f64>, String> {
+    let w = world.resolve()?;
+    let found = stones::lumps(&w, at, reach, LEAST_M)?;
+    ROCKS.with_borrow_mut(|slot| {
+        let fits = |r: &&mut Rocks| r.world == world && r.known.len() < KEPT;
+        let kept = match slot.as_mut().filter(fits) {
+            Some(r) => r,
+            None => slot.insert(Rocks {
+                world,
+                known: HashMap::new(),
+            }),
+        };
+        let row = |r: stones::Lump| {
+            let row = [
+                (r.key() & 0xffff_ffff) as f64,
+                (r.key() >> 32) as f64,
+                r.centre()[0],
+                r.centre()[2],
+                r.width(),
+            ];
+            kept.known.entry(r.key()).or_insert((r, None));
+            row
+        };
+        Ok(found.into_iter().flat_map(row).collect())
+    })
+}
+
+fn hull(text: &str) -> Result<Rc<Vec<Part>>, String> {
+    if let Some(found) = HULL.with_borrow(|h| {
+        let (_, parts) = h.as_ref().filter(|(key, _)| key == text)?;
+        Some(parts.clone())
+    }) {
+        return Ok(found);
+    }
+    #[derive(Deserialize)]
+    struct Shape {
+        points_m: Vec<Vec3>,
+    }
+    let shapes: Vec<Shape> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let parts = shapes.iter().enumerate().map(|(i, s)| {
+        let points: Vec<_> = s.points_m.iter().map(|v| Point::from(*v)).collect();
+        Part::convex(i, &points)
+    });
+    let made = Rc::new(parts.collect::<Result<Vec<_>, _>>()?);
+    HULL.set(Some((text.into(), made.clone())));
+    Ok(made)
+}
+
+/// Flight axes and the axes around a place: east, up and south there. Distances
+/// are those of the chart, which are true to a millimetre near the ship.
+struct Chart {
+    turn: Rotation,
+    spin: f64,
+    radius: f64,
+    rot: f64,
+}
+impl Chart {
+    fn new(w: &World, r: Vec3, seconds: f64) -> Self {
+        let d = w.planet.definition();
+        let rot = d.spin_rad_s * seconds;
+        let up = rotate(r, -rot).normalize();
+        let south = (-Vec3::z() - up * -up.z).normalize();
+        let east = up.cross(&south);
+        let axes = nalgebra::Matrix3::from_rows(&[
+            rotate(east, rot).transpose(),
+            rotate(up, rot).transpose(),
+            rotate(south, rot).transpose(),
+        ]);
+        Self {
+            turn: Rotation::from_matrix(&axes),
+            spin: d.spin_rad_s,
+            radius: d.radius_m,
+            rot,
+        }
+    }
+    fn place(&self, r: Vec3, later: f64) -> Vec3 {
+        let v = rotate(r, -self.rot - self.spin * later);
+        let scale = self.radius / v.x;
+        Vec3::new(v.y * scale, r.norm() - self.radius, -v.z * scale)
+    }
+    fn motion(&self, e: &End) -> Vec3 {
+        self.turn * (e.velocity_m_s - Vec3::z().cross(&e.position_m) * self.spin)
+    }
+}
+
+fn trunk(w: &World, t: &Tree) -> Result<Obstacle, String> {
+    let foot = w
+        .spot([t.east_m, t.south_m])
+        .ok_or("a trunk outside the land")?
+        .height;
+    let mut shapes = vec![];
+    let ring = |k: &[f64; KNOT]| {
+        let [x, y, z, r] = *k;
+        (0..SIDES).map(move |i| {
+            let a = f64::from(i) * std::f64::consts::TAU / f64::from(SIDES);
+            Point::new(x + r * a.cos(), y, z + r * a.sin())
+        })
+    };
+    for two in t.knots.as_chunks::<KNOT>().0.windows(2) {
+        let points: Vec<_> = ring(&two[0]).chain(ring(&two[1])).collect();
+        let shape = SharedShape::convex_hull(&points).ok_or("a flat trunk")?;
+        shapes.push((Isometry::identity(), shape));
+    }
+    Ok(Obstacle::new(
+        Isometry::translation(t.east_m, foot, t.south_m),
+        SharedShape::compound(shapes),
+    ))
+}
+/// Width of a trunk where it is hit.
+fn width(t: &Tree, height: f64) -> f64 {
+    let knots = t.knots.as_chunks::<KNOT>().0;
+    let two = knots.windows(2).find(|k| k[1][1] >= height);
+    let [a, b] = two.map_or([knots[knots.len() - 1]; 2], |k| [k[0], k[1]]);
+    let f = ((height - a[1]) / (b[1] - a[1]).max(1e-6)).clamp(0., 1.);
+    2. * (a[3] + (b[3] - a[3]) * f)
+}
+
+#[derive(Clone, Copy)]
+enum Thing {
+    Rock(f64),
+    Trunk(usize),
+}
+
+pub fn bump(input: &str) -> Result<Option<String>, String> {
+    if input.len() > 200_000 {
+        return Err("oversize contact request".into());
+    }
+    let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let good = |e: &End| {
+        let turn: f64 = e.attitude_xyzw.iter().map(|v| v * v).sum();
+        e.position_m.norm() > 1000. && e.velocity_m_s.norm() < 1e5 && (turn - 1.).abs() < 1e-6
+    };
+    let knots = |t: &Tree| t.knots.len() >= 2 * KNOT && t.knots.len().is_multiple_of(KNOT);
+    let fits = [q.from, q.to].iter().all(good)
+        && q.step_s > 0.
+        && q.step_s <= 1.
+        && q.mass_kg > 0.
+        && q.inertia_kg_m2 > 0.
+        && q.trunks.iter().all(knots)
+        && q.rocks.len() + q.trunks.len() <= 512;
+    if !fits {
+        return Err("contact request outside limits".into());
+    }
+    let w = q.world.resolve()?;
+    let mut things = vec![];
+    let mut obstacles = vec![];
+    ROCKS.with_borrow_mut(|slot| {
+        let kept = slot.as_mut().filter(|r| r.world == q.world);
+        let kept = kept.ok_or("ask for the rocks of this world first")?;
+        for key in &q.rocks {
+            let (rock, made) = kept.known.get_mut(key).ok_or("unknown rock")?;
+            if made.is_none() {
+                *made = Some(rock.obstacle()?);
+            }
+            obstacles.extend(made.clone());
+            things.push(Thing::Rock(rock.width()));
+        }
+        Ok::<_, String>(())
+    })?;
+    for (i, t) in q.trunks.iter().enumerate() {
+        obstacles.push(trunk(&w, t)?);
+        things.push(Thing::Trunk(i));
+    }
+    let all = hull(q.parts.get())?;
+    let parts: Vec<_> = all
+        .iter()
+        .filter(|p| !q.lost.contains(&p.id))
+        .cloned()
+        .collect();
+    let bulk = Bulk {
+        mass_kg: q.mass_kg,
+        inertia_kg_m2: q.inertia_kg_m2,
+    };
+
+    let chart = Chart::new(&w, q.from.position_m, q.time_s);
+    let turned = |e: &End| {
+        let [x, y, z, s] = e.attitude_xyzw;
+        chart.turn * Rotation::new_normalize(nalgebra::Quaternion::new(s, x, y, z))
+    };
+    let pose =
+        |e: &End, later| Isometry::from_parts(chart.place(e.position_m, later).into(), turned(e));
+    let mut path = Path {
+        from: pose(&q.from, 0.),
+        to: pose(&q.to, q.step_s),
+        velocity: [chart.motion(&q.from), chart.motion(&q.to)],
+        spin: turned(&q.from) * q.omega_rad_s,
+    };
+    let start = path;
+    let (mut left, mut turn) = (q.step_s, Vec3::zeros());
+    let (mut hits, mut felled) = (vec![], vec![]);
+    for _ in 0..BLOWS {
+        let Some(t) = strike::first(&parts, &path, &obstacles) else {
+            break;
+        };
+        let thing = things[t.obstacle];
+        let (limit, width_m) = match thing {
+            Thing::Rock(width) => (None, width),
+            Thing::Trunk(i) => {
+                let foot = obstacles[t.obstacle].place.translation.vector;
+                let wide = width(&q.trunks[i], t.point.y - foot.y);
+                (Some(breaks_j(wide)), wide)
+            }
+        };
+        let falls = limit.is_some_and(|e| bulk.closing_j(&path, &t) > e);
+        let blow = bulk.blow(&path, &t, limit.filter(|_| falls), FRICTION);
+        let here = path.at(t.fraction);
+        let body = |v: Vec3| here.rotation.inverse_transform_vector(&v);
+        let trunk = matches!(thing, Thing::Trunk(_));
+        hits.push(Hit {
+            part: t.part,
+            at_m: body(t.point.coords - here.translation.vector),
+            normal: body(t.normal),
+            speed_m_s: t.speed_m_s,
+            energy_j: blow.energy_j * if trunk { SHARE } else { 1. },
+            width_m,
+            kind: if trunk { "trunk" } else { "rock" },
+        });
+        // What is left of the step goes on with the new motion.
+        let rest = left * (1. - t.fraction);
+        let away = if t.depth_m > 0.01 && !falls {
+            t.normal * (0.2 * t.depth_m).min(0.05)
+        } else {
+            Vec3::zeros()
+        };
+        let to = Isometry::from_parts(
+            (path.to.translation.vector + blow.velocity * rest + away).into(),
+            Rotation::from_scaled_axis(blow.spin * rest) * path.to.rotation,
+        );
+        path = Path {
+            from: here,
+            to,
+            velocity: [
+                path.velocity(t.fraction) + blow.velocity,
+                path.velocity[1] + blow.velocity,
+            ],
+            spin: path.spin + blow.spin,
+        };
+        turn += blow.spin;
+        left = rest;
+        if let (true, Thing::Trunk(i)) = (falls, thing) {
+            let way = nalgebra::Vector2::new(-t.normal.x, -t.normal.z);
+            let way = way.try_normalize(1e-9).unwrap_or(nalgebra::Vector2::x());
+            felled.push(Felled {
+                id: q.trunks[i].id,
+                way: way.into(),
+                speed_m_s: t.speed_m_s,
+            });
+            obstacles.swap_remove(t.obstacle);
+            things.swap_remove(t.obstacle);
+        }
+    }
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    // Only the change goes back to the flight axes, so nothing is rounded twice.
+    let back = |v: Vec3| chart.turn.inverse_transform_vector(&v);
+    let moved = path.to.translation.vector - start.to.translation.vector;
+    let changed = path.velocity[1] - start.velocity[1];
+    let attitude = chart.turn.inverse() * path.to.rotation;
+    let c = attitude.coords;
+    let omega = q.omega_rad_s + path.to.rotation.inverse_transform_vector(&turn);
+    let outcome = Outcome {
+        position_m: q.to.position_m + back(moved),
+        velocity_m_s: q.to.velocity_m_s + back(changed),
+        attitude_xyzw: [c.x, c.y, c.z, c.w],
+        omega_rad_s: omega.map(|v| v.clamp(-20., 20.)),
+        hits,
+        felled,
+    };
+    serde_json::to_string(&outcome)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Theme;
+    use super::*;
+    use serde_json::{Value, json};
+
+    const WORLD: WorldKey = WorldKey {
+        theme: Theme::Alpine,
+        seed: 7,
+        port: false,
+        place: None,
+    };
+    /// A place of the chart in flight axes at time zero.
+    fn flight([east, south]: [f64; 2], height: f64) -> Vec3 {
+        const R: f64 = 6_371_000.;
+        Vec3::new(R, east, -south).normalize() * (R + height)
+    }
+    /// A hull of 18 by 3 by 4 m that flies east for a sixtieth of a second.
+    fn fly(at: [f64; 2], height: f64, speed: f64, rocks: &[u64], trunks: &Value) -> Option<Value> {
+        let spin = WORLD.resolve().unwrap().planet.definition().spin_rad_s;
+        // Nose east, roof up, right wing south.
+        let r = flight(at, height);
+        let up = r.normalize();
+        let south = (-Vec3::z() + up * up.z).normalize();
+        let axes = nalgebra::Matrix3::from_columns(&[up.cross(&south), up, south]);
+        let q = Rotation::from_matrix(&axes).coords;
+        let step = 1. / 60.;
+        let v = up.cross(&south) * speed + Vec3::z().cross(&r) * spin;
+        let end = |r: Vec3| json!({"position_m": r, "velocity_m_s": v, "attitude_xyzw": [q.x, q.y, q.z, q.w]});
+        let corners: Vec<_> = (0..8)
+            .map(|k| [0, 1, 2].map(|i| [9., 1.5, 2.][i] * if k >> i & 1 == 0 { -1. } else { 1. }))
+            .collect();
+        let input = json!({
+            "world": WORLD, "time_s": 0., "step_s": step, "from": end(r), "to": end(r + v * step),
+            "omega_rad_s": [0., 0., 0.], "mass_kg": 12_000., "inertia_kg_m2": 216_000.,
+            "lost": [], "rocks": rocks, "trunks": trunks, "parts": [{"points_m": corners}],
+        });
+        let out = bump(&input.to_string()).unwrap()?;
+        Some(serde_json::from_str(&out).unwrap())
+    }
+
+    #[test]
+    fn a_hull_stops_at_the_drawn_rock() {
+        let mut met = 0;
+        for k in 0..40 {
+            let place = [f64::from(k) * 60. - 1200., 900.];
+            for r in super::rocks(WORLD, place, 40.).unwrap().as_chunks::<5>().0 {
+                let &[low, high, x, z, width] = r;
+                if width < 1.5 {
+                    continue;
+                }
+                let key = low as u64 | (high as u64) << 32;
+                let w = WORLD.resolve().unwrap();
+                let rock = stones::lumps(&w, [x, z], 0.1, 1.4).unwrap();
+                let rock = rock.iter().find(|r| r.key() == key).unwrap();
+                let drawn = rock.obstacle().unwrap();
+                let face = drawn.shape.compute_aabb(&drawn.place);
+                let height = rock.centre()[1];
+                let go =
+                    |gap: f64| fly([face.mins.x - 9. - gap, z], height, 6., &[key], &json!([]));
+                // 0.1 m of way in the step.
+                assert!(go(0.2).is_none());
+                let Some(out) = go(-0.3) else { continue };
+                met += 1;
+                let hit = &out["hits"][0];
+                assert_eq!(hit["kind"], "rock");
+                assert!((hit["at_m"][0].as_f64().unwrap() - 9.).abs() < 0.4, "{out}");
+                let energy = hit["energy_j"].as_f64().unwrap();
+                assert!(energy > 0. && energy <= 0.5 * 12_000. * 37., "{out}");
+            }
+        }
+        assert!(met > 5, "{met}");
+    }
+
+    #[test]
+    fn a_trunk_stops_a_slow_hull_and_gives_way_to_a_fast_one() {
+        let at = [100., 900.];
+        super::rocks(WORLD, at, 20.).unwrap();
+        let ground = WORLD.resolve().unwrap().spot(at).unwrap().height;
+        let tree = |x: f64| {
+            json!([{"id": 5, "east_m": at[0] + x, "south_m": at[1],
+                "knots": [0., -0.3, 0., 0.2, 0., 8., 0., 0.15, 0., 16., 0., 0.02]}])
+        };
+        let speed = |out: &Value| {
+            let v = |i: usize| out["velocity_m_s"][i].as_f64().unwrap();
+            v(1) - 7.292_115e-5 * 6_371_000.
+        };
+        let slow = fly(at, ground + 5., 3., &[], &tree(9.2)).unwrap();
+        assert_eq!(slow["felled"], json!([]));
+        // It hits below the middle, so the hull keeps a little and pitches.
+        assert!(speed(&slow).abs() < 0.5, "{slow}");
+        let fast = fly(at, ground + 5., 60., &[], &tree(9.5)).unwrap();
+        assert_eq!(fast["felled"][0]["id"], 5);
+        assert!(
+            fast["felled"][0]["way"][0].as_f64().unwrap() > 0.99,
+            "{fast}"
+        );
+        assert!((57. ..60.).contains(&speed(&fast)), "{fast}");
+        assert!(fly(at, ground + 5., 3., &[], &tree(12.)).is_none());
+    }
+}
