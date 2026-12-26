@@ -455,7 +455,6 @@ vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
   }
   return light;
 }
-uniform vec3 cleared;    // where exhaust strikes the site, and how far it reaches
 ` +
   creepGLSL +
   String.raw`
@@ -601,11 +600,7 @@ void main(){
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
   vec4 low=creepOver(P,N,eye,code<8&&(kind==1||kind==4),mix(1.,b.a,.7));
-  if(low.a<1.){
-    // Exhaust drives off whatever creeps along the ground.
-    low=mix(vec4(0.,0.,0.,1.),low,cleared.z>0.?smoothstep(.55*cleared.z,1.5*cleared.z,distance((toSite*vec4(P,1.)).xz,cleared.xy)):1.);
-    light=light*low.a+low.rgb;seen=pack(light);
-  }
+  if(low.a<1.){light=light*low.a+low.rgb;seen=pack(light);}
   if(airMass.x>0.&&dust.x+fogBank.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),low.a);
 }`

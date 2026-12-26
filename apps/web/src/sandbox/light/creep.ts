@@ -179,6 +179,8 @@ uniform vec2 creepRun;   // place of the picture in the gusts
 uniform vec4 creepWay[2];   // two directions around that of the wind, and their shares
 uniform vec4 creepShift[2]; // place in the threads: along, across, along the fastest, along the slowest
 uniform vec2 creepLifts; // wind that lifts snow and sand
+uniform vec4 creepJet;   // where exhaust strikes, its height over that, speed of its wash there
+uniform vec2 creepBlown; // how far the wash has blown, and out to where it strips the ground
 float creepNoise(vec2 q,float px,vec2 size,int channel){
   return textureLod(creepGrain,q/size,log2(max(1.,px*float(${grainSize})/size.y)))[channel];
 }
@@ -193,6 +195,26 @@ float creepWeave(vec2 q,float px){
   float thread=0.;
   for(int i=0;i<2;i++)if(creepWay[i].z>.01)thread+=creepWay[i].z*creepThreads(q,creepWay[i],creepShift[i],px);
   return thread;
+}
+// Speed of the wash of the exhaust over the ground, as in particles/airflow.ts.
+vec2 creepWash(vec2 q){
+  if(creepJet.w<=0.)return vec2(0.);
+  vec2 s=q-creepJet.xy;float r=max(.01,length(s)),k=r/creepJet.z;
+  return s/r*creepJet.w*pow(max(k,.3),-1.1)*smoothstep(0.,.3,k);
+}
+// There the threads run outwards from the foot of the jet, and part as they go.
+float creepRays(vec2 q,float px){
+  vec2 s=q-creepJet.xy;
+  float r=length(s),a=r-creepBlown.x,c=atan(s.y,s.x)*${(120 / (2 * Math.PI)).toFixed(5)};
+  px*=19./max(r,4.);
+  c+=(creepNoise(vec2(a,c),px,vec2(360.,60.),0)-.5)*4.;
+  return .36*creepNoise(vec2(a,c),px,vec2(180.,10.),0)+.38*creepNoise(vec2(a,c),px,vec2(360.,40.),1)
+    +.26*creepNoise(vec2(a,c),px,vec2(72.,3.),1);
+}
+// How much of the air at a place is wash.
+float creepRule(vec2 wash){float j=dot(wash,wash);return smoothstep(.2,.8,j/(j+creepWind.z*creepWind.z+.01));}
+float creepWeave(vec2 q,float px,float rule){
+  return (rule<1.?creepWeave(q,px)*(1.-rule):0.)+(rule>0.?creepRays(q,px)*rule:0.);
 }
 // Returns light behind the sheet in alpha and that of the sheet itself.
 vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
@@ -221,41 +243,53 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
   float gust=.6*creepNoise(gq,px,vec2(720.),0)+.4*creepNoise(gq,px,vec2(240.),1);
   float blows=creepWind.z*mix(${gusty[0].toFixed(2)},${gusty[1].toFixed(2)},smoothstep(.2,.8,gust))*clamp(1.+.9*dot(slope,w),.6,1.4);
   vec2 k=clamp((blows-creepLifts)/7.,0.,1.5)*step(.001,stock);
+  // Exhaust and wind add up, so where they meet the air stands and nothing flies.
+  vec2 wash=creepWash(q);float rule=creepRule(wash),left=1.;
+  if(creepJet.w>0.){
+    blows=length(w*blows+wash);
+    k=clamp((blows-creepLifts)/7.,0.,1.5)*step(.001,stock);
+    // Close to its foot the ground is soon bare.
+    left=smoothstep(.2*creepBlown.y,.7*creepBlown.y,distance(q,creepJet.xy));
+    if(left<=0.)return vec4(0.,0.,0.,1.);
+  }
   float drive=dot(k,stock)/(stock.x+stock.y),much=k.x*stock.x+k.y*stock.y;
   if(much<.004)return vec4(0.,0.,0.,1.);
   // Snow leaps higher than sand, and both higher in stronger wind.
   float tall=mix(.05,.16,stock.x/(stock.x+stock.y))+.22*drive;
   float path=tall/rise*exp(-over/tall)*(1.-exp(-rise*d/tall));
-  float sum=0.,low=.62-.15*min(1.,drive),veil=.003+.1*max(0.,drive-.9),gain=.7+.8*much;
+  float sum=0.,low=.62-.15*min(1.,drive),veil=.003+.1*max(0.,drive-.9),gain=(.7+.8*much)*left;
   // Higher up only the thick ones are left, and gales close the sheet.
   for(int j=0;j<3;j++){
     float h=j==0?.2:j==1?.8:1.7,part=j==0?.4:j==1?.36:.24;
-    float dense=smoothstep(low,low+.3,creepWeave(q+V.xz*min(h*tall/rise,.8*d),px)-.03*float(j));
+    float dense=smoothstep(low,low+.3,creepWeave(q+V.xz*min(h*tall/rise,.8*d),px,rule)-.03*float(j));
     sum+=part*(dense*dense+veil);
   }
   // From near by each thread is itself a run of fine wisps.
   if(px<.12){
-    float wisps=0.;
+    float wisps=.5*rule;
     for(int i=0;i<2;i++)if(creepWay[i].z>.01){
       float a=dot(q,creepWay[i].xy),c=dot(q,vec2(-creepWay[i].y,creepWay[i].x))+creepShift[i].y;
       c+=.8*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(36.,18.),1);
-      wisps+=creepWay[i].z*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(24.,1.5),0);
+      wisps+=(1.-rule)*creepWay[i].z*creepNoise(vec2(a+creepShift[i].z,c),px,vec2(24.,1.5),0);
     }
     sum*=mix(1.,.25+1.5*wisps,1.-smoothstep(.03,.12,px));
   }
   float lost=1.-exp(-path*sum*gain);
-  // On snow, white on white, the threads show most by the shade they cast.
-  float shade=0.;
-  if(sunward.y>.02){
-    float dense=smoothstep(low,low+.3,creepWeave(q+sunward.xz/max(.12,sunward.y)*.6*tall,px));
-    shade=mix(.2,.32,stock.x/(stock.x+stock.y))*sunny*smoothstep(.02,.2,sunward.y)*(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
-  }
   vec3 ray=-V;float toward=max(0.,dot(ray,sunward));
   // So low the dust is thick enough to throw light back at the sun as well.
   vec3 glow=dustGlow(ray)+dustTone.rgb*sunLight*sunny*.11;
   // Snow is white and throws much of the light ahead.
   vec3 around=min(unpack(adopt(textureLod(sky,vec3(ray.x,.35,-ray.z),max(0.,skyMips-1.)).rgb)),vec3(6.));
   vec3 snow=vec3(.84,.88,.93)*((skyMips>0.?around:unpack(adopt(fogTint)))*1.1+sunLight*sunny*(.17+.1*toward*toward+.4*pow(toward,9.)));
+  // Only the light of the sun itself is cast into shade, so none under cloud.
+  // Grains of snow hand nearly all of it on to the ground, sand less.
+  float shade=0.;
+  if(sunward.y>.02){
+    float dense=smoothstep(low,low+.3,creepWeave(q+sunward.xz/max(.12,sunward.y)*.6*tall,px,rule));
+    vec3 sun=sunLight*sunny*sunward.y*.3183,rest=skyMips>0.?around:unpack(adopt(fogTint));
+    shade=mix(.2,.07,stock.x/(stock.x+stock.y))*sun.g/(sun.g+rest.g+1e-4)*smoothstep(.02,.2,sunward.y)
+      *(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
+  }
   return vec4(mix(glow,snow,k.x*stock.x/max(1e-4,much))*lost,(1.-lost)*(1.-shade));
 }
 `
