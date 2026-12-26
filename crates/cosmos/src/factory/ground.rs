@@ -287,12 +287,10 @@ impl Made {
             0.3
         } else if body.kind == Kind::Ice || cracked(body) {
             0.
+        } else if hot(body) {
+            0.3
         } else {
-            if hot(body) {
-                0.3
-            } else {
-                (0.2 + body.activity).min(0.6)
-            }
+            (0.2 + body.activity).min(0.6)
         };
         let heights = heights(&made)?;
         if let Some(history) = made
