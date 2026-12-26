@@ -532,7 +532,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined)
+  planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+   {from:craft.state.position_m,project:horizon.project})
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
   if(toGlass!==projected){

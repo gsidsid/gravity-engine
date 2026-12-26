@@ -127,7 +127,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  function receive(reply:AloftResult){
   const {ask}=reply
-  if(JSON.stringify(ask.world)!==name)return
+  if(ask.kind==='body'||JSON.stringify(ask.world)!==name)return
   if('fault' in reply){
    // One bad piece leaves the coarser one below it on screen.
    if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)

@@ -1,5 +1,6 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { planetView } from '../aloft/shader'
+import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
@@ -121,6 +122,7 @@ vec3 cosmos(vec3 d,float pixel){
   if(front<1.)c+=(1.-front)*starChart(vec3(-d.x,d.y,-d.z),pixel,milk);
   return c;
 }
+${moonView}
 ${cloudBank}
 ${approach}
 ${planetView}
@@ -152,7 +154,9 @@ void main(){
       color=mix(color,sqrt(max(vec3(0.),near.rgb+color*color*near.a)),low);
     }
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
-    if(visibility>0.)color+=cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
+    vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
+    color+=sqrt(moonlit.rgb)*behind;
+    if(visibility>0.)color+=(1.-moonlit.a)*cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
     // Skip the disc and both glare lobes when the planet hides the sun.
     if(visibility>0.){
       // Project the sun in world space. The subtle streak follows camera roll.
@@ -272,6 +276,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'height',
         'site',
         ...globeUniforms,
+        ...moonUniforms,
         'theme',
         'climate',
         'advection',
@@ -284,7 +289,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudDrawn',
         'cloudHigh',
       ],
-      samplers: [...globeSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
+      samplers: [...globeSamplers, ...moonSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -305,6 +310,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     },
   )
   maps.globe = globe
+  const moon = createMoon(scene, shader)
   scene.onDisposeObservable.addOnce(() => globe.dispose())
   let seed = 19331
   const pixels = Uint8Array.from({ length: 256 * 256 }, () => {
@@ -402,7 +408,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     site: boolean,
     world?: WorldKey,
     weather?: PlanetWeather,
+    /** Place of the eye in open space, and its directions in the picture. */
+    space?: { from: Triple; project: (v: Triple) => Triple },
   ) => {
+    if (space) moon(space.from, elapsed, space.project)
     shader.setFloat('theme', weather ? themes[weather.theme] : 0)
     const radii = Math.max(0, center.length() - 1)
     const height = radii * RADIUS

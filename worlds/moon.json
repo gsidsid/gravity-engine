@@ -1,0 +1,97 @@
+{
+  "definition": {
+    "air": {
+      "layers": []
+    },
+    "climate": {
+      "cell_m": 4500.0,
+      "equator_k": 309.82573998472,
+      "gust_m_s": 0.0,
+      "humidity": 0.0,
+      "lapse_k_per_km": 0.0,
+      "mixing_height_m": 1.0,
+      "pole_k": 194.77694368449778,
+      "seed": 3705668868,
+      "wind_east_m_s": -0.0,
+      "wind_north_m_s": 0.0
+    },
+    "globe": null,
+    "grades": [],
+    "landform": {
+      "drained": true,
+      "dunes": null,
+      "erosion": 0.0,
+      "glaciers": null,
+      "gully_m": 1800.0,
+      "impacts": {
+        "history": {
+          "cap": 1.0,
+          "dark": 1.0,
+          "faults": [
+            {
+              "dark": 0.0,
+              "depth_m": -47.08836917281431,
+              "iron": 0.1,
+              "length_m": 65923.71684194004,
+              "loose": 0.7,
+              "ragged": 0.0,
+              "share": 0.5,
+              "spacing_m": 29822.633809449064,
+              "twin": 0.0,
+              "width_m": 1412.6510751844294,
+              "winding": 0.35
+            },
+            {
+              "dark": 0.0,
+              "depth_m": 28.253021503688586,
+              "iron": 0.1,
+              "length_m": 40809.919949772404,
+              "loose": 1.0,
+              "ragged": 0.0,
+              "share": 0.4,
+              "spacing_m": 40809.919949772404,
+              "twin": 0.0,
+              "width_m": 470.88369172814316,
+              "winding": 1.0
+            },
+            null
+          ],
+          "flood": 0.3701325136746476,
+          "flood_m": 1957.59030006054,
+          "iron": 0.1,
+          "patchy": 0.4,
+          "rays": 0.3,
+          "swell": 0.10419587697185446,
+          "vents": 0.0
+        },
+        "largest_m": 54540.88840056507,
+        "share": 1.0,
+        "simple_m": 2976.434028982879,
+        "smallest_m": 24.0
+      },
+      "ridged": true,
+      "rivers": null,
+      "scarps": null,
+      "shores": null,
+      "strata_m": 0.0,
+      "volcanoes": null,
+      "wear": 0.6
+    },
+    "medium": null,
+    "radius_m": 272704.4420028253,
+    "range_m": 95446.55470098885,
+    "relief_m": 6281.348934599137,
+    "roads": null,
+    "sea_fraction": 0.0,
+    "seed": 1239576837,
+    "spin_rad_s": 0.0000311110509923266,
+    "version": 1,
+    "weather": null
+  },
+  "name": "Moon",
+  "orbit": {
+    "period_s": 201959.9179959978,
+    "radius_m": 21648700.411651377
+  },
+  "radius_m": 272704.4420028253
+}
