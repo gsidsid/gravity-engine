@@ -100,7 +100,7 @@ test('read live instance matrices only for the main draw, restore before probes 
   const camera = new FreeCamera('eye', Vector3.Zero(), scene)
   camera.setTarget(new Vector3(0, 0, -1))
   camera.maxZ = 52000
-  camera.getViewMatrix(true)
+  scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true))
   scene.activeCamera = camera
   const { mesh, matrices, indices } = batch(scene)
   const close = batch(scene)
@@ -125,12 +125,15 @@ test('read live instance matrices only for the main draw, restore before probes 
     // The post-process may be quarter resolution. Area decisions still
     // use the full output, independent of the current render target.
     engine.getRenderWidth = (screen) => (screen ? 1280 : 320)
-    engine.getRenderHeight = (screen) => (screen ? 720 : 180)
+    engine.getRenderHeight = (screen) => (screen ? 720 : 181)
+    const projection = camera.getProjectionMatrix
+    camera.getProjectionMatrix = () => assert.fail('draw phase rebuilt the restored lens')
     Matrix.Translation(0, 0, -95).copyToArray(matrices, 16)
     mesh.thinInstanceBufferUpdated('matrix')
     begin()
     assert.equal(count(), originalCount)
     end()
+    camera.getProjectionMatrix = projection
     mesh.thinInstanceCount = 1
     begin()
     assert.equal(count(), 3)
@@ -174,6 +177,7 @@ test('opaque occluders precede terrain and sky, while the default order is resto
     const groups = [
       'sky',
       'Geological surface',
+      'Ground 1:3:-2',
       'Contact surface',
       'Apron • landing surface',
       'Yard • pavement',
@@ -184,7 +188,15 @@ test('opaque occluders precede terrain and sky, while the default order is resto
     const entries = groups.map((name, uniqueId) => ({
       getMesh: () => ({
         name,
-        material: { name: name === 'Terminal' ? 'Terminal • shell and glazing' : name, uniqueId },
+        material: {
+          name:
+            name === 'Terminal'
+              ? 'Terminal • shell and glazing'
+              : name.startsWith('Ground ')
+                ? 'Mountain ecology'
+                : name,
+          uniqueId,
+        },
       }),
     }))
     assert.deepEqual(
@@ -197,6 +209,7 @@ test('opaque occluders precede terrain and sky, while the default order is resto
         'Apron • landing surface',
         'Contact surface',
         'Geological surface',
+        'Ground 1:3:-2',
         'sky',
       ],
     )
@@ -214,7 +227,7 @@ test('handle post-load meshes and remove temporary draw state if the port unload
   const scene = new Scene(engine)
   const camera = new FreeCamera('eye', Vector3.Zero(), scene)
   camera.setTarget(new Vector3(0, 0, 1))
-  camera.getViewMatrix(true)
+  scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true))
   const renderer = installVisibility(scene, camera)
   const begin = () => scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
   const end = () => scene.onAfterDrawPhaseObservable.notifyObservers(scene)

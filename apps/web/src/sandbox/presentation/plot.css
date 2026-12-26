@@ -1,0 +1,10 @@
+/* Once the map fills the viewport the plate itself is the picture. Keep
+   it below the existing controls, inside the HUD's stacking context. */
+.sandbox.local[data-direct-plot] .hud {
+  isolation: isolate;
+}
+.sandbox.local[data-direct-plot] .radar-socket {
+  z-index: -1;
+  opacity: 1;
+  background: #03070b;
+}

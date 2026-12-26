@@ -70,9 +70,23 @@ function thaws(climate: Float32Array) {
 }
 /** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
  * shared tussocks, to compare pictures and frame times. */
-export function lawned(scene: Scene, climate: Float32Array) {
+export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
   const ask = new URLSearchParams(location.search)
-  return !!pipelineOf(scene) && thaws(climate) && !ask.has('shared') && ask.get('lawn') !== 'old'
+  if (!thaws(climate) || ask.has('shared') || ask.get('lawn') === 'old') return false
+  // Forward lighting has no cover chart for the ground of dry sites.
+  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
+  // At most seven vertex samplers for the lawn, and eight fragment plus
+  // two vertex samplers when the ground has roads, litter and cloud shadows.
+  const engine = scene.getEngine()
+  const caps = engine.getCaps()
+  return (
+    engine.version >= 2 &&
+    caps.textureFloat &&
+    typeof Worker !== 'undefined' &&
+    caps.maxVertexTextureImageUnits >= 7 &&
+    caps.maxTexturesImageUnits >= 8 &&
+    caps.maxCombinedTexturesImageUnits >= 10
+  )
 }
 export function* stands(
   root: TransformNode,
@@ -188,8 +202,8 @@ export function* stands(
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
-    lawned(scene, climate)
-      ? lawn(root, data, climate, common, cover, sheet, terrain, patches)
+    lawned(scene, climate, data.theme)
+      ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
