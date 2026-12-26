@@ -20,6 +20,7 @@ import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
 import { settlements } from '../light/settlements'
 import { finish, type Slices } from '../view/slices'
+import { wallsOf } from '../light/facades'
 
 type Position = [east: number, altitude: number, south: number]
 type Refresh = (time: number, eye: Position) => void
@@ -37,12 +38,18 @@ function* assemble(
   const mobile = stage === 'motion'
   const close = stage === 'services'
   const fine = stage === 'fittings' || close
-  const mesh = yield* shape(family, alt, stage).build(
+  const shell = shape(family, alt, stage)
+  const mesh = yield* shell.build(
     'District ' + family + ' ' + alt + ' ' + stage,
     root,
     root.getScene(),
     material,
   )
+  if (pipelineOf(root.getScene())) {
+    const walls = wallsOf(shell, radius / 10)
+    mesh.setVerticesData('wallSpan', walls.span, false, 3)
+    mesh.setVerticesData('wallAt', walls.at, false, 2)
+  }
   mesh.isPickable = false
   mesh.metadata = { skipRadiance: true }
   const matrices = new Float32Array(lots.length * 16),
@@ -171,7 +178,14 @@ export function* buildDistricts(
       : { vertexSource: vertex, fragmentSource: fragment },
     {
       defines: ['#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
-      attributes: ['position', 'normal', 'color', 'uv2', 'stamp'],
+      attributes: [
+        'position',
+        'normal',
+        'color',
+        'uv2',
+        'stamp',
+        ...(pipelineOf(scene) ? ['wallSpan', 'wallAt'] : []),
+      ],
       uniforms: [
         'world',
         'viewProjection',

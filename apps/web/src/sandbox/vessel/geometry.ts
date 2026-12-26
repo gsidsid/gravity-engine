@@ -67,6 +67,10 @@ export class Shell {
    * and fasteners in metres. Zero for trim. */
   private readonly plate: number[] = []
   private patches = 0
+  /** First vertex and size of every flat face, and the vertices, centre and
+   * radius of every ring, for surfaces that fit windows or plates to a wall. */
+  readonly flats: [first: number, count: number][] = []
+  readonly rounds: { first: number; end: number; at: V; radius: number }[] = []
 
   /** A vertex for an indexed curved patch. Negative UVs select undecaled
    * material. Reusing indices inside a patch keeps the normal field smooth. */
@@ -93,6 +97,7 @@ export class Shell {
     const flip = dot(normal, out) > 0
     const n = unit(flip ? normal : mul(normal, -1))
     const base = this.pos.length / 3
+    this.flats.push([base, p.length])
     const kind = paint[2]
     // Untextured planar service panels carry an inset border UV. Negative
     // coordinates distinguish these surfaces from decal atlas rectangles.
@@ -102,7 +107,9 @@ export class Shell {
       p.length === 4 &&
       kind < 0.45 &&
       Math.min(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0]))) > 0.47
-    const plate = panel ? this.sheet(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0]))) : none
+    const plate = panel
+      ? this.sheet(Math.hypot(...sub(p[1], p[0])), Math.hypot(...sub(p[3], p[0])))
+      : none
     for (let i = 0; i < p.length; i++) {
       this.vertex(
         p[i],
@@ -200,7 +207,8 @@ export class Shell {
       const [x, r] = profile[j - 1],
         [xx, rr] = profile[j]
       const a = rings[j - 1],
-        b = rings[j]
+        b = rings[j],
+        first = this.pos.length / 3
       const normals = around.map((v) => unit(add(mul(axes[0], r - rr), mul(v, xx - x))))
       // For smooth surfaces of revolution reuse each pair of edge
       // vertices. Leave the crease at each change of axial slope intact.
@@ -214,6 +222,8 @@ export class Shell {
           if (rr) this.idx.push(f, f + 1, f + 3)
           if (r) this.idx.push(f, f + 3, f + 2)
         }
+        if (Math.abs(axes[0][1]) > 0.999)
+          this.rounds.push({ first, end: this.pos.length / 3, at, radius: Math.max(r, rr) })
         continue
       }
       for (let i = 0; i < steps; i++) {
