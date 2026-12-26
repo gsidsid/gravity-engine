@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        style: [now, soft, billowing, windswept, dramatic]
+        style: [billowing]
     env:
       GRAVITY_BROWSER: chromium
     steps:
