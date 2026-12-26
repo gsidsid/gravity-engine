@@ -16,7 +16,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { frosted } from '../land/frost'
+import { frost as hold } from '../land/frost'
 import { reading } from '../land/reading'
 import { beach, clearance, elevation, portSite, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
@@ -524,7 +524,8 @@ export function habitat(
 ) {
   const { axis, south: down = axis, biomes, theme } = data
   const n = axis.length,
-    ground = reading(data)
+    ground = reading(data),
+    frosted = hold(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
     [0.13, 0.09, 0.055],

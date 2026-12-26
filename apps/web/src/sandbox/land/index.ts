@@ -34,6 +34,7 @@ import { prepare, reliefSize, wooded } from './groundwork'
 import * as groundSource from './ground'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
+import { homes } from '../simulation/stations'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -275,6 +276,8 @@ export function createLand(
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
   const charted = lawned(scene, geometry.climate, data.theme)
+  const around = homes(data.place, data.at ?? [0, 0])
+  const stations = Array.from({ length: 8 }, (_, i) => around[i] ?? [1e9, 1e9, 1, 0]).flat()
   function geology(name: string, tiled = false) {
     const uniforms = [
       ...common.uniforms,
@@ -282,6 +285,7 @@ export function createLand(
       'aperture',
       'focus',
       'lay',
+      'homes',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -332,6 +336,7 @@ export function createLand(
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
+    slopes.setArray4('homes', stations)
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)

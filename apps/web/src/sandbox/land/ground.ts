@@ -213,10 +213,12 @@ void main(){
   form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
   form.cracked*=1.-.85*packed;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
-  if(form.cracked>.01)form.crack=wedges(p.xz);
+  Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.));
+  if(yearly()<277.)home=homeAt(p.xz);
+  if(form.cracked>.01)form.crack=wedgeAt(home);
   float marshy=form.cracked>.01||yearly()<272.?lowland(p.xz,biome.x,1.-side.y/length(side.xyz)):0.;
   form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
-  form.cracked*=1.-smoothstep(-.8,.8,lake(p.xz,marshy));
+  form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
   float shaded=1.;
   if(form.snow+form.cracked>.01){
     form.full=1.-smoothstep(38.,75.,range);
@@ -445,8 +447,8 @@ void main(){
   if(cold*living>.01){
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
     if(marshy>.5&&most>0.){
-      shore=lake(p.xz,marshy);
-      if(form.cracked>.01)shore=max(shore,pool(p.xz,form.crack,abs(form.crack.off+dot(p.xz-form.at,form.crack.inward)),marshy)-9.*(1.-sat(form.cracked*1.5)));
+      shore=lake(home.p,marshy);
+      if(form.cracked>.01)shore=max(shore,pool(home.p,form.crack,abs(form.crack.off+dot(p.xz-form.at,form.crack.inward)),marshy)-9.*(1.-sat(form.cracked*1.5)));
       shore-=12.*(1.-most);
     }
     float soft=.05+.5*footing;
@@ -454,7 +456,7 @@ void main(){
     vec3 low_=tundra(p.xz,biome.x+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
     // Peat moss along the water, green and wine red.
     low_=mix(low_,mix(vec3(.105,.115,.03),vec3(.15,.045,.03),smoothstep(-.1,.2,fleck.x+.5*(fine.z-.5))),.7*smoothstep(-1.6,-.2,shore));
-    float bare=smoothstep(-.03,.05,boils(p.xz))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
+    float bare=smoothstep(-.03,.05,boils(home.p))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));
     low_=mix(low_,vec3(.215,.19,.15)*(.8+.45*fine.z)*(1.-.25*biome.x),bare);
     ground=mix(ground,1.054*sqrt(low_),cold*max(bare,sat(living*1.3)*.9));
     ground=mix(ground,1.054*sqrt(mix(vec3(.05,.038,.02),vec3(.012,.015,.013),shoal)),pond);

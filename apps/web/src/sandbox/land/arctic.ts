@@ -29,6 +29,24 @@ float sastrugi(vec2 p,float px){
 // Ground that freezes hard in winter shrinks and cracks. Melt water fills the
 // cracks and freezes, and year by year the wedges push up a rim on both sides.
 // Distance to the nearest wedge, a number for each field, and the width of the trough.
+// It is laid out in the metres of the closest station of the planet, so it stays
+// where it is when a flight changes its chart. Where two of them meet runs a crack.
+uniform vec4 homes[8];
+struct Home{vec2 p;vec2 turn;float edge;vec2 inward;};
+vec2 seenFrom(vec2 p,vec4 h){vec2 d=p-h.xy;return vec2(dot(d,h.zw),dot(d,vec2(-h.w,h.z)));}
+Home homeAt(vec2 p){
+  int a=0,b=0;float da=1e9,db=1e9;
+  for(int k=0;k<8;k++){
+    float d=length(p-homes[k].xy);
+    if(d<da){b=a;db=da;a=k;da=d;}else if(d<db){b=k;db=d;}
+  }
+  int first=min(a,b),last=max(a,b);
+  float sum=da+db,gap=.5*(a==first?db-da:da-db);
+  if(abs(gap)<20.&&db<1e8)gap+=16.*swell(vec2(sum/67.,.37)).x+5.*swell(vec2(sum/13.,.71)).x;
+  int own=gap>0.?first:last;
+  vec4 h=homes[own];
+  return Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)));
+}
 struct Wedge{float off;float id;float wide;vec2 inward;};
 Wedge wedges(vec2 p){
   vec4 bend=swell(p/23.+7.1),kink=swell(p/4.7+2.9);
@@ -49,6 +67,12 @@ Wedge wedges(vec2 p){
   // Some cracks are young and narrow, and in old ones the ice has melted out.
   return Wedge(edge*17.,lots(c+home+91).x+.5,max(.25,.75+.8*bend.y+.5*kink.y),inward);
 }
+Wedge wedgeAt(Home h){
+  Wedge w=wedges(h.p);
+  w.inward=w.inward.x*h.turn+w.inward.y*vec2(-h.turn.y,h.turn.x);
+  if(h.edge<w.off){w.off=h.edge;w.inward=h.inward;}
+  return w;
+}
 // Wet flats hold water in the middle of a field, drained ones have domed
 // fields between deep troughs.
 float wedged(float d,float wide,float dry){
@@ -59,7 +83,16 @@ float wedged(float d,float wide,float dry){
 // in lakes that have thawed out many of them. Metres inside the shore, less than 0
 // on land. frost.ts has the same for plants.
 float lowland(vec2 p,float moist,float grade){
-  return moist+.5*swell(p/170.+3.3).x+.3*swell(p/43.+9.1).x-.4*smoothstep(.002,.012,grade);
+  float least=1e9,all=0.,sum=0.;
+  for(int k=0;k<8;k++)least=min(least,length(p-homes[k].xy));
+  for(int k=0;k<8;k++){
+    float share=1.-(length(p-homes[k].xy)-least)/1200.;
+    if(share<=0.)continue;
+    share*=share*(3.-2.*share);
+    vec2 q=seenFrom(p,homes[k]);
+    all+=share;sum+=share*(.5*swell(q/170.+3.3).x+.3*swell(q/43.+9.1).x);
+  }
+  return moist+sum/all-.4*smoothstep(.002,.012,grade);
 }
 float lake(vec2 p,float low){return 45.*(low-.83)+2.4*swell(p/7.3+1.7).x;}
 float pool(vec2 p,Wedge w,float off,float low){
