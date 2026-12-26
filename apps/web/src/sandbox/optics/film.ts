@@ -200,7 +200,20 @@ void main(){
   // rigid frame, such as strobes, steam, jets and the wheels of a vehicle.
   float change=abs(luma(history-now));
   float reactive=smoothstep(.081,.463,change)*(1.-.89*smoothstep(.065,.38,peak(upper-lower)));
-  float carry=.925-.11*motion-.19*hot-.34*reactive;
+  // A closer surface covers more pixels now. Reusing the smaller image
+  // for another ten frames blurs its markings, even at the centre of a
+  // zoom where pixel velocity alone can be zero. Measure the expansion
+  // in the rigid frame selected above (including the moving ship).
+  float growth=smoothstep(.001,.031,(prior.w-z)/max(.02,prior.w));
+  float travel=smoothstep(.08,3.2,velocity);
+  float carry=.925-max(.205*travel+.11*motion,.45*growth)-.19*hot-.34*reactive;
+  // Counter the diffusion of repeated bilinear history reads with the
+  // current frame's local curvature. Bound the correction by nearby
+  // colours and leave static integration and cabin glass alone.
+  if(!panel){
+    vec3 laplace=4.*src.rgb-a.rgb-b.rgb-c.rgb-d.rgb;
+    now=clamp(now+.033*(1.-.55*motion)*laplace,lo,hi);
+  }
   float weight=panel?mix(.79,.20,smoothstep(.086,.34,change)):confidence*clamp(carry,.05,.974);
   gl_FragColor=vec4(mix(now,history,weight),src.a);
 }
