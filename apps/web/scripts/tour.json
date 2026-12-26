@@ -925,42 +925,8 @@
   "wait": 12
  },
  {
-  "name": "plants-jungle-0-eye",
-  "flight": "meadow&globe=1&at=7.1118,119.7130",
-  "on": "land",
-  "eye": [
-   150,
-   1.7,
-   -230
-  ],
-  "at": [
-   150,
-   2.5,
-   -250
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-0-floor",
-  "flight": "meadow&globe=1&at=7.1118,119.7130",
-  "on": "land",
-  "eye": [
-   150,
-   1.9,
-   -230
-  ],
-  "at": [
-   159,
-   0,
-   -225
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-0-first",
-  "flight": "meadow&globe=1&at=7.1118,119.7130",
+  "name": "plants-dry-0-eye",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
   "on": "land",
   "eye": [
    0,
@@ -968,50 +934,50 @@
    0
   ],
   "at": [
-   20,
+   -20,
+   1,
+   -14
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-dry-0-floor",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
+  "on": "land",
+  "eye": [
+   0,
+   1.6,
+   0
+  ],
+  "at": [
    4,
-   5
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-1-eye",
-  "flight": "meadow&globe=1&at=7.0605,118.1677",
-  "on": "land",
-  "eye": [
-   70,
-   1.7,
-   100
-  ],
-  "at": [
-   70,
-   2.5,
-   80
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-1-floor",
-  "flight": "meadow&globe=1&at=7.0605,118.1677",
-  "on": "land",
-  "eye": [
-   70,
-   1.9,
-   100
-  ],
-  "at": [
-   79,
    0,
-   105
+   3
   ],
   "above": true,
   "wait": 5
  },
  {
-  "name": "plants-jungle-1-first",
-  "flight": "meadow&globe=1&at=7.0605,118.1677",
+  "name": "plants-dry-0-high",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
+  "on": "land",
+  "eye": [
+   0,
+   14,
+   0
+  ],
+  "at": [
+   0,
+   0,
+   -60
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-dry-1-eye",
+  "flight": "meadow&globe=1&at=0.9311,79.1615",
   "on": "land",
   "eye": [
    0,
@@ -1019,50 +985,50 @@
    0
   ],
   "at": [
-   20,
+   -20,
+   1,
+   -14
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-dry-1-floor",
+  "flight": "meadow&globe=1&at=0.9311,79.1615",
+  "on": "land",
+  "eye": [
+   0,
+   1.6,
+   0
+  ],
+  "at": [
    4,
-   5
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-2-eye",
-  "flight": "meadow&globe=1&at=-2.0148,147.8829",
-  "on": "land",
-  "eye": [
-   -250,
-   1.7,
-   380
-  ],
-  "at": [
-   -250,
-   2.5,
-   360
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-2-floor",
-  "flight": "meadow&globe=1&at=-2.0148,147.8829",
-  "on": "land",
-  "eye": [
-   -250,
-   1.9,
-   380
-  ],
-  "at": [
-   -241,
    0,
-   385
+   3
   ],
   "above": true,
   "wait": 5
  },
  {
-  "name": "plants-jungle-2-first",
-  "flight": "meadow&globe=1&at=-2.0148,147.8829",
+  "name": "plants-dry-1-high",
+  "flight": "meadow&globe=1&at=0.9311,79.1615",
+  "on": "land",
+  "eye": [
+   0,
+   14,
+   0
+  ],
+  "at": [
+   0,
+   0,
+   -60
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-dry-2-eye",
+  "flight": "meadow&globe=1&at=31.0,-105.0",
   "on": "land",
   "eye": [
    0,
@@ -1070,77 +1036,43 @@
    0
   ],
   "at": [
-   20,
+   -20,
+   1,
+   -14
+  ],
+  "above": true,
+  "wait": 5
+ },
+ {
+  "name": "plants-dry-2-floor",
+  "flight": "meadow&globe=1&at=31.0,-105.0",
+  "on": "land",
+  "eye": [
+   0,
+   1.6,
+   0
+  ],
+  "at": [
    4,
-   5
+   0,
+   3
   ],
   "above": true,
   "wait": 5
  },
  {
-  "name": "plants-jungle-0-high",
-  "flight": "meadow&globe=1&at=7.1118,119.7130",
+  "name": "plants-dry-2-high",
+  "flight": "meadow&globe=1&at=31.0,-105.0",
   "on": "land",
   "eye": [
    0,
-   45,
+   14,
    0
   ],
   "at": [
    0,
-   20,
-   -150
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-1-high",
-  "flight": "meadow&globe=1&at=7.0605,118.1677",
-  "on": "land",
-  "eye": [
    0,
-   45,
-   0
-  ],
-  "at": [
-   0,
-   20,
-   -150
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-jungle-2-high",
-  "flight": "meadow&globe=1&at=-2.0148,147.8829",
-  "on": "land",
-  "eye": [
-   0,
-   45,
-   0
-  ],
-  "at": [
-   0,
-   20,
-   -150
-  ],
-  "above": true,
-  "wait": 5
- },
- {
-  "name": "plants-forest-floor",
-  "flight": "meadow&globe=1&at=42.2926,83.0435",
-  "on": "land",
-  "eye": [
-   0,
-   1.7,
-   0
-  ],
-  "at": [
-   6,
-   0.3,
-   5
+   -60
   ],
   "above": true,
   "wait": 5
