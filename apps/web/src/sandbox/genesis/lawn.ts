@@ -599,7 +599,7 @@ export function habitat(
             sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
-            (1 - 0.6 * dry) *
+            (1 - (data.globe ? 0.85 : 0.6) * dry) *
             (1 - 0.5 * near) *
             (1 - 0.82 * sour) *
             (verge ? 1 - 0.7 * worn : 1),

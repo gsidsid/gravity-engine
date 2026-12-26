@@ -395,6 +395,9 @@ void main(){
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
+  // At the rim of a desert there is water for a part of the ground only. Plants
+  // stand in patches there, with bare soil between them.
+  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),smoothstep(.08,.35,dry.y));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;
@@ -467,7 +470,8 @@ void main(){
   float coarse_=.95,stones=0.;
   float parting=dry.y*(1.-sat(living));
 #ifdef GLOBE
-  float ragged_=.5*fleck.x+.3*(mid.w-.5);
+  // From far off only the largest flecks are left, and would lie there as spots.
+  float ragged_=(.5*fleck.x*(.3+sat(.5+3.*bulk.y))+.4*(mid.w-.5))*(1.-.85*smoothstep(.04,.35,footing));
   float pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
   float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
 #else
