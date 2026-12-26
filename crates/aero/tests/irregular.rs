@@ -300,7 +300,9 @@ fn a_cut_from_before_such_bodies_is_refused_by_its_version() {
     let sim = lobes().start().unwrap();
     let mut cut = sim.cut().unwrap();
     assert!(Simulation::restore(&cut).is_ok());
-    cut[..4].copy_from_slice(&2u32.to_le_bytes());
-    let reason = Simulation::restore(&cut).err().unwrap();
-    assert!(reason.contains("has version 2"), "{reason}");
+    for old in 2..5u32 {
+        cut[..4].copy_from_slice(&old.to_le_bytes());
+        let reason = Simulation::restore(&cut).err().unwrap();
+        assert!(reason.contains(&format!("has version {old}")), "{reason}");
+    }
 }
