@@ -21,6 +21,8 @@ export type PlanetWeather = {
   /** The same for the clouds in the sky, which are laid out from the whole planet. */
   aloft_m?: readonly [number, number, number]
   seconds: number
+  /** Dust in the air, on worlds where the ground decides it. */
+  dust_kg_m3?: number
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
   /** Equirectangular sRGB albedo. North at v=1, prime meridian at u=0.5. */
   map?: BaseTexture
