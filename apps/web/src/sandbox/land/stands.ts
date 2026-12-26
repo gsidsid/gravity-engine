@@ -181,9 +181,12 @@ export function* stands(
   const windy: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent)
+      ? lawn(root, data, climate, common, cover, coverExtent, patches)
       : undefined
-  if (turf) materials.push(...turf.materials)
+  if (turf) {
+    materials.push(...turf.materials)
+    for (const m of turf.materials) m.setTexture('terrain', terrain)
+  }
   const streams = new Set<Buffer>()
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
@@ -430,7 +433,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
+    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9))) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',
@@ -495,7 +498,8 @@ export function* stands(
       brush[0](turf ? [] : [floor.near])
       brush[1](turf ? [] : [floor.far])
       brush[2]([floor.bracken])
-      brush[3]([floor.roots])
+      // Grown trees bring their own roots.
+      brush[3](hire ? [] : [floor.roots])
       brush[4]([floor.debris])
       brush[5]([floor.heath])
       brush[6]([floor.shoots])
