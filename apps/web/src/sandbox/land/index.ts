@@ -152,8 +152,11 @@ export function createLand(
     ],
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
-  let guide: RawTexture | undefined
-  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
+  // The town and the port read this map as well, so the next ground takes it over.
+  let guide = scene.textures.find(
+    (t) => t.name === routeMapName && data.districts && t.metadata?.districts === data.districts,
+  ) as RawTexture | undefined
+  if (!guide && site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
     const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
@@ -166,8 +169,9 @@ export function createLand(
       Constants.TEXTURETYPE_FLOAT,
     )
     guide.name = routeMapName
-    guide.metadata = { districts: data.districts }
+    guide.metadata = { districts: data.districts, grounds: 0 }
   }
+  if (guide) guide.metadata.grounds++
   function substrate() {
     const maps = woodlandSoil(data.seed)
     const load = (name: string, pixels: Uint8Array) => {
@@ -518,7 +522,7 @@ export function createLand(
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()
-      guide?.dispose()
+      if (guide && !--guide.metadata.grounds) guide.dispose()
       tile.dispose()
       duff?.litter.dispose()
       duff?.loam.dispose()
