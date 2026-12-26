@@ -14,6 +14,8 @@ import { relativeFrame } from '../src/sandbox/simulation/neighborhood.ts'
 import { orbitPoint } from '../src/sandbox/avionics/orbit.ts'
 import { telemetry } from '../src/sandbox/avionics/telemetry.ts'
 import { equipment, engines } from '../src/sandbox/avionics/vehicle.ts'
+import { worldFor } from '../src/sandbox/simulation/worlds.ts'
+import { contact } from './landing.mjs'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
 const before = globalThis.self
@@ -41,8 +43,14 @@ const land = (t, p) => pathFrom(t,[{ p,speed:0,land:true }])
 const controls = { assist:true, steering:false, manual:false, throttle:0, rate:1 }
 const close = (a,b,tol=1e-6) => assert.ok(Math.abs(a-b)<tol, a+' vs '+b)
 
-async function hover(mission, height = 50, fuel) {
-  const start = await reset(mission, fuel ? {fuel} : {})
+async function hover(mission, height = 50, fuel, east = 0) {
+  let start = await reset(mission, fuel ? {fuel} : {})
+  if (east) {
+    // Only the ground at the new place is read here.
+    const save = structuredClone(saveFrame(start)),p=save.craft.position_m
+    save.craft.position_m=scale(unit(add(p,scale(unit(cross([0,0,1],p)),east))),mag(p))
+    start=await send({kind:'restore',save})
+  }
   const save = structuredClone(saveFrame(start))
   save.craft.position_m=scale(unit(save.craft.position_m),RADIUS + (start.air.ground_m ?? 0) + height)
   save.craft.velocity_m_s=cross([0,0,spin],save.craft.position_m)
@@ -185,11 +193,14 @@ test('Meridian intercept, two full powered laps, reserve cutout and immediate ma
 
 test('a tall site and a moving sea use measured support through the flare', async () => {
   for(const mission of ['meadow','ocean']){
-    const t=await hover(mission)
+    // The meadow start itself is on a slope, with level ground beside it.
+    const t=await hover(mission,50,undefined,mission==='meadow'?50:0)
     if (mission==='meadow') assert.ok(t.air.ground_m > 100 && t.air.tilt_deg < 15)
     else assert.ok(t.air.environment.water)
     const [x,,z]=relativeFrame(t).position(t)
-    const path=land(t,[x,t.air.ground_m,z+150])
+    // On land the point is some metres under the ground, as on a coarse map.
+    const y=mission==='meadow'?contact(worldFor(t.setup),x,z+150).height-4.4:t.air.ground_m
+    const path=land(t,[x,y,z+150])
     const {maneuver}=await trial(path)
     assert.equal(maneuver.reason,undefined,mission)
     assert.ok(maneuver.evaluation.landed)

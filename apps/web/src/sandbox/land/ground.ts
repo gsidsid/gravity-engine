@@ -3,6 +3,8 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { gravelShader } from './gravel'
+import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
@@ -42,6 +44,7 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  gravelShader +
   `
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -52,6 +55,12 @@ uniform float extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
+#endif
+#ifdef YARD_EDGE
+` +
+  siteNoise +
+  yardOutline +
+  `
 #endif
 vec4 layer(vec2 uv,vec2 dx,vec2 dy){return textureGrad(skin,uv,dx,dy);}
 // The same layer without its repeat. Slow noise k picks between shifted
@@ -136,7 +145,7 @@ vec4 clumps(vec2 q,float rich,vec2 ragged){
     vec2 h=lots(c+o);
     float lives=fract(h.x*61.7+h.y*17.3);
     if(lives>rich)continue;
-    float r=.3+.36*fract(h.x*7.9);
+    float r=fract(h.x*7.9);r=.2+.5*r*r;
     vec2 d=(f-vec2(o)-.5-h*.9)/r+ragged;
     float rise=1.-dot(d,d);
     if(rise<=0.)continue;
@@ -312,6 +321,19 @@ void main(){
   vec3 soil=mix(soilLow,soilHigh,mix(dryness,.62+.3*dryness,sat(1.4*dry.y)));
   vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
+  // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
+  // wins it back in patches.
+  float trodden=0.;
+#ifdef YARD_EDGE
+  vec2 yard=abs(p.xz-apronBounds.xy)-apronBounds.zw;
+  if(max(yard.x,yard.y)<240.){
+    vec4 outline;
+    float away=-yardReach(p.xz,length(px)+length(py),outline);
+    trodden=1.-smoothstep(.3,.7,(away-10.)/100.+.9*(mid.w-.5)+.6*(fine.z-.5)*near+.35*fleck.x);
+    trodden=max(trodden,1.-smoothstep(4.,24.,away+14.*(mid.z-.5)));
+    living*=1.-trodden;
+  }
+#endif
   // Under trees lie drifts of leaves and cushions of moss, and in wet hollows
   // sedge stands in pale beds.
   vec3 floored=mix(vec3(.225,.19,.115),vec3(.15,.195,.09),sat(.5+.9*(mid.z-.5)+.8*(broad.w-.5)+.3*fleck.y+.35*(biome.x-.6)));
@@ -328,7 +350,7 @@ void main(){
   vec4 brush=vec4(0.);
   float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
   if(seen>0.){
-    vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),.9,lush),ragged*.8);
+    vec4 t=clumps(p.xz/1.4,mix(.06+.8*biome.x*smoothstep(.3,.7,mid.w),mix(.35,.95,smoothstep(.36,.6,mid.z+.25*fleck.x)),lush),ragged*.8);
     weave*=mix(1.,(.66+.8*t.x)*(.88+.24*t.w),seen*lush);
     ground=mix(ground,mix(turfLow,turfHigh,.25+.6*t.w)*(.62+.8*t.x),.85*seen*(1.-lush)*smoothstep(0.,.1,t.x));
     ground=mix(ground,ground*vec3(1.12,1.04,.8),seen*smoothstep(.62,.95,t.w)*step(.001,t.x));
@@ -373,7 +395,28 @@ void main(){
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
+  ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+  // Stones too small for triangles, thicker around the large ones.
+  float joint=0.,pebbles=0.;
+  if(range<290.&&pebbledFrame.w>0.){
+    vec4 bed=pebbledAt(p.xz);
+    vec2 chips=strewnAt(p.xz);
+    joint=chips.y;
+    // Wind and water sort it into drifts, with sand or soil between.
+    float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
+    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Turf grows over all but the thick heaps. Bare walls keep none.
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+    if(share>.01){
+      Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
+      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      pebbles=g.cover;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
+      grad*=1.-.7*pebbles;
+      grad.xz+=g.lean*1.2;
+    }
+  }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
   float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
@@ -386,7 +429,7 @@ void main(){
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
   float strength=mix(mix(.5,.95,rock),.2,snow);
 
-#ifdef GRADED_SITE
+#if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
   vec2 apron=abs(p.xz-apronBounds.xy)-apronBounds.zw;
 #ifdef ROUNDED_APRON
@@ -411,6 +454,7 @@ void main(){
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
+  hollow*=1.-.5*joint;
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
   vec2 g=p.xz/extent+.5;

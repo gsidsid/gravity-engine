@@ -1,4 +1,4 @@
-import { child, clamp, fractal, mix, root, type Key } from './exact.ts'
+import { child, clamp, fractal, mix, rise, root, type Key } from './exact.ts'
 import { natives } from './natives.ts'
 import * as litter from './litter.ts'
 import * as sward from './sward.ts'
@@ -110,19 +110,24 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
     read(x, z)
     const sx = east / cell,
       sz = south / cell
+    const slope = Math.sqrt(sx * sx + sz * sz)
+    // The ground turns to rock and scree where `land/ground.ts` draws them.
+    const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
+    const held =
+      (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
     return {
       height: v[0],
-      slope: Math.sqrt(sx * sx + sz * sz),
+      slope,
       sx,
       sz,
       moist: v[1],
       light: v[2],
-      soil: v[3],
+      soil: v[3] * held,
       stone: v[4],
       // Litter ends in tongues and islands, not along the smooth survey.
       shed:
         v[5] > 0
-          ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
+          ? held * clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
           : 0,
       worn: v[6],
       frozen: v[7],

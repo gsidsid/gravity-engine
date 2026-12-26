@@ -163,11 +163,14 @@ export type Turf = {
 }
 type Hold = { g: Genome; fresh: P; old: P }
 export function turf(key: Key, allow: readonly string[] = ['grass', 'herb', 'creeper', 'moss']): Turf {
-  const line = (name: string, g: Genome, genera: number, each: number) =>
-    allow.includes(name) ? flora(child(key, 61), { [name]: g }, [name], genera, each) : []
+  const line = (name: string, g: Genome, genera: number, each: number, kin = 61) =>
+    allow.includes(name) ? flora(child(key, kin), { [name]: g }, [name], genera, each) : []
+  // Grasses of hot plains are a line of their own, where those of cool
+  // meadows wither.
+  const savanna = { ...founders.grass, warm_k: 304, width_k: 13, wet: 0.28, turned: 0.85 }
   return {
     key: child(key, 62),
-    grasses: line('grass', founders.grass, 3, 3),
+    grasses: [...line('grass', founders.grass, 3, 3), ...line('grass', savanna, 1, 3, 63)],
     herbs: [...line('herb', rosette, 2, 3), ...line('creeper', creeper, 1, 3)],
     mosses: line('moss', moss, 2, 2),
     hold: new Map(),

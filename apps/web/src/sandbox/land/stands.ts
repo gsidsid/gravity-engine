@@ -18,7 +18,7 @@ import { gardener, grove, type Near } from '../genesis/grove'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
-import { lawn } from '../genesis/lawn'
+import { frost, lawn } from '../genesis/lawn'
 import { burden, crowns, limbs, type Source } from '../genesis/farview'
 import { woods } from '../genesis/woods'
 import { canopyOf, canopyUniforms } from '../light/canopy'
@@ -61,11 +61,16 @@ function shape(
 let sprayPixels: Uint8Array | undefined
 let crownPixels: Uint8Array | undefined
 let projected: Uint8Array | undefined
+// Somewhere it is warm enough for a blade of grass.
+function thaws(climate: Float32Array) {
+  for (let k = 2; k < climate.length; k += 4) if (frost(climate[k]) < 0.9) return true
+  return false
+}
 /** Whether grass and litter grow blade by blade here. `?lawn=old` keeps the
  * shared tussocks, to compare pictures and frame times. */
-export function lawned(scene: Scene, theme: LandData['theme']) {
+export function lawned(scene: Scene, climate: Float32Array) {
   const ask = new URLSearchParams(location.search)
-  return !!pipelineOf(scene) && theme !== 'ice' && !ask.has('shared') && ask.get('lawn') !== 'old'
+  return !!pipelineOf(scene) && thaws(climate) && !ask.has('shared') && ask.get('lawn') !== 'old'
 }
 export function* stands(
   root: TransformNode,
@@ -180,8 +185,8 @@ export function* stands(
   /** Undergrowth that bends with the shared airflow. */
   const windy: ShaderMaterial[] = []
   const turf =
-    lawned(scene, data.theme)
-      ? lawn(root, data, climate, common, cover, coverExtent, terrain)
+    lawned(scene, climate)
+      ? lawn(root, data, climate, common, cover, coverExtent, terrain, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
@@ -430,7 +435,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches) : undefined
+    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9))) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',
@@ -495,7 +500,8 @@ export function* stands(
       brush[0](turf ? [] : [floor.near])
       brush[1](turf ? [] : [floor.far])
       brush[2]([floor.bracken])
-      brush[3]([floor.roots])
+      // Grown trees bring their own roots.
+      brush[3](hire ? [] : [floor.roots])
       brush[4]([floor.debris])
       brush[5]([floor.heath])
       brush[6]([floor.shoots])
