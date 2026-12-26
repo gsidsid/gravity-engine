@@ -263,12 +263,14 @@ export const skinned = `if(organ.z>0.){leafHue=rind(scale.zw,floor(organ.z*1023.
 export const rind = String.raw`
 flat varying vec4 organRind;
 float barkDepth=0.;
+/** One draw, for where fate() would give four. */
+float lot(uint a,uint b){uint h=a*0x9E3779B1u^b*0x85EBCA77u;h^=h>>15;h*=0x2C1B3C6Du;h^=h>>13;return float(h>>16)/65535.;}
 /** Smooth noise around a stem, and its slope. */
 vec3 fibre(vec2 p,float around,uint key){
   vec2 c=floor(p),e=p-c,s=e*e*(3.-2.*e),d=6.*e*(1.-e);
   uint row=key^uint(int(c.y)*7919),up=key^uint(int(c.y+1.)*7919);
   uint l=uint(int(mod(c.x,around))),r=uint(int(mod(c.x+1.,around)));
-  float a=fate(row,l).x,b=fate(row,r).x,g=fate(up,l).x,h=fate(up,r).x;
+  float a=lot(row,l),b=lot(row,r),g=lot(up,l),h=lot(up,r);
   float low=mix(a,b,s.x),high=mix(g,h,s.x);
   return vec3(mix(low,high,s.y)-.5,mix(b-a,h-g,s.y)*d.x,(high-low)*d.y);
 }
@@ -294,11 +296,9 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       // lets go breaks into plates, and some of those still hang together.
       float loose_=smoothstep(.36,.54,sheds);
       vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),rough=fibre(p*vec2(4.,2.3),around*4.,key+12u);
-      vec3 far_=fibre(p*vec2(1.,.13),around,key+16u)*vec3(1.,1.,.13)+rough*vec3(.24,.96,.55),mid_=fibre(p*vec2(3.,.42),around*3.,key+17u)*vec3(1.,3.,.42)+rough*vec3(.16,.64,.37);
+      vec3 far_=fibre(p*vec2(1.,.13),around,key+16u)*vec3(1.,1.,.13)+rough*vec3(.24,.96,.55);
       vec2 across=far_.yz/max(.25,length(far_.yz));
       float gap=far_.x/max(.25,length(far_.yz)),torn=1.-.1*loose_,half_=.12+(.09+.05*loose_)*deep;
-      float fine2=mid_.x/max(.75,length(mid_.yz));vec2 way2=mid_.yz/max(.75,length(mid_.yz));
-      float in2=smoothstep(.5,1.,abs(gap)/half_)*(1.-.6*loose_)*.12;
       if(gap<0.){gap=-gap;across=-across;}
       across=-across;
       float tall=mix(.42,.62,loose_);
@@ -330,11 +330,12 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       p+=step_*down;gap-=dot(step_*down,across);
       if(gap<0.)who=other;
       vec2 cut=furrow(gap,half_);
-      vec2 cut2=furrow(fine2,.16)*in2;
-      open_=min(1.,cut.x*mix(.5,1.,torn)+.8*cut2.x);plate_=1.-open_;
-      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
-      vec3 f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
+      open_=min(1.,cut.x*mix(.5,1.,torn));plate_=1.-open_;
+      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=vec3(0.),f3=vec3(0.);
+      // Grain is worked out only where it can be seen.
       float near2=1.-smoothstep(.25,.8,13.*foot.x),near3=1.-smoothstep(.25,.8,31.*foot.x);
+      if(near2>0.)f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
+      if(near3>0.)f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
       strand_=.6*f1.x+.7*f2.x*near2+.5*f3.x*near3;
       // The face of a plate is a stack of thin layers that broke off in turn.
       float s=2.6*(f1.x+.6*bend.x+who.x)+1.5*min(abs(gap),.45),e=fract(s);
@@ -342,7 +343,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       fallen=smoothstep(0.,.35,sheds*1.4-who.z);
       float edge=e<.3?6.*(e/.3)*(1.-e/.3)/.3*.33:0.;
       // Height is minus the depth, and the gap shrinks towards the next plate.
-      vec2 rise=cut.y*across*depth-cut2.y*way2*min(organRind.x*(.004+.034*deep),.55*size)*.6;
+      vec2 rise=cut.y*across*depth;
       vec2 grainy=(f1.yz*vec2(5.,1.7)*(.14+2.6*edge*.2)+f2.yz*vec2(13.,3.1)*.1*near2+f3.yz*vec2(31.,9.)*.06*near3)*min(organRind.x*(.004+.034*deep),.55*size)*(.35+.65*plate_);
       vec2 dh=rise+grainy;
       vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
