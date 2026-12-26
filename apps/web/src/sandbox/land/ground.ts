@@ -171,20 +171,24 @@ void main(){
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,stone,rock);
-  // Gravel lies in drifts, thick where rock comes down and around its blocks.
+  // Stones too small for triangles, thicker around the large ones.
   float joint=0.,pebbles=0.;
-  if(range<420.&&rock<1.){
+  if(range<290.&&pebbledFrame.w>0.){
+    vec4 bed=pebbledAt(p.xz);
     vec2 chips=strewnAt(p.xz);
     joint=chips.y;
-    float drift=smoothstep(.3,.75,.5*mid.w+.3*broad.w+.35*(fine.w-.5)+.12);
-    float thick=(1.15*dry.w+.2*sat(1.-1.7*living))*(.25+1.1*drift)+.75*chips.x*(.6+.8*fine.z);
-    thick=sat(thick)*(1.-.75*sat(living-.6*chips.x))*(1.-rock)*(1.-smoothstep(230.,420.,range));
-    if(thick>.01){
-      Gravel g=gravelAt(p.xz+bend*2.,px,py,min(thick,.93));
-      vec3 chip=mix(rockLow,rockHigh,g.tone)*(.8+.3*mid.z);
+    // Wind and water sort it into drifts, with sand or soil between.
+    float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
+    float share=bed.a*bed.a*(.12+.95*drift)+(.2+.55*bed.a)*chips.x*step(.004,bed.a);
+    // Turf grows over all but the thick heaps. Bare walls keep none.
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range));
+    if(share>.01){
+      Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
+      vec3 chip=bed.rgb*(.5+1.*g.tone);
       pebbles=g.cover;
-      ground=mix(ground,mix(chip,soil,.22),pebbles);
-      grad.xz+=g.lean*1.1;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.36*g.shade);
+      grad*=1.-.7*pebbles;
+      grad.xz+=g.lean*1.2;
     }
   }
 

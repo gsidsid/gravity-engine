@@ -69,6 +69,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
    if(reply.kind==='rocks'){land?.receiveRocks(reply.rocks);return}
+   if(reply.kind==='gravel'){land?.receiveGravel(reply.x,reply.z,reply.pixels);return}
    if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
@@ -94,7 +95,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
        axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,seat:world.port?seat:undefined}
-      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}))
+      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}),
+        (x,z)=>send({world,kind:'gravel',x,z}))
       send({world,kind:'rocks'})
       steps.push(()=>land!.plant(seat))
       if(world.port)steps.push(()=>{

@@ -80,6 +80,13 @@ pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, 
     planet::stones(input, level, x, z)
 }
 
+/// Colour and share of the gravel around a place.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::gravel(input, x, z)
+}
+
 /// The rocks that those stones are made of, as names joined by commas.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]

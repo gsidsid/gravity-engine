@@ -15,7 +15,7 @@ import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
-import { bedTexels, gravelBed, litterMetres, litterTexels, strew } from './gravel'
+import { bedTexels, gravelBed, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { TileData, TileKey } from './tile'
@@ -45,6 +45,7 @@ export function createLand(
   data: LandData,
   ask?: (key: TileKey) => void,
   loose?: (key: RubbleKey) => void,
+  small?: (x: number, z: number) => void,
 ) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
@@ -210,10 +211,31 @@ export function createLand(
   strewn.wrapU = strewn.wrapV = Texture.CLAMP_ADDRESSMODE
   /** Centre, width in metres, and one once stones are there. */
   const strewnFrame = new Vector4(1e6, 0, litterMetres, 0)
+  const pebbled = RawTexture.CreateRGBATexture(
+    new Uint8Array(4 * mapTexels ** 2),
+    mapTexels,
+    mapTexels,
+    scene,
+    false,
+    false,
+    Texture.BILINEAR_SAMPLINGMODE,
+  )
+  pebbled.name = 'Basin • share of gravel'
+  pebbled.wrapU = pebbled.wrapV = Texture.CLAMP_ADDRESSMODE
+  /** Centre, width in metres, and one once the map is there. */
+  const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
   const aperture = new Vector4()
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', 'strewnFrame']
+    const uniforms = [
+      ...common.uniforms,
+      'extent',
+      'aperture',
+      'focus',
+      'strewnFrame',
+      'pebbledFrame',
+      'smallest',
+    ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
@@ -236,6 +258,7 @@ export function createLand(
           'shadows',
           'gravel',
           'strewn',
+          'pebbled',
           ...(duff ? ['litter', 'loam'] : []),
           ...(guide ? ['guideways'] : []),
         ],
@@ -256,6 +279,10 @@ export function createLand(
       .setTexture('gravel', gravel)
       .setTexture('strewn', strewn)
       .setVector4('strewnFrame', strewnFrame)
+    slopes
+      .setTexture('pebbled', pebbled)
+      .setVector4('pebbledFrame', pebbledFrame)
+      .setFloat('smallest', 0.015)
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -356,6 +383,27 @@ export function createLand(
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
   }
+  let asked = '',
+    waiting = false
+  /** Ask for the gravel around the camera, again after every 48 m. */
+  function pebble(eye: Vector3) {
+    if (boulders) for (const m of [slopes, contact]) m.setFloat('smallest', boulders.smallest)
+    const step = 16 * mapMetres
+    const x = Math.round(eye.x / step) * 16,
+      z = Math.round(eye.z / step) * 16
+    // From high up the ground's own colour is all there is to see.
+    const high = eye.y - (tiles?.height(eye.x, eye.z) ?? -Infinity) > 300
+    if (!small || waiting || high || asked === x + ' ' + z || Math.max(Math.abs(x), Math.abs(z)) > 6400)
+      return
+    asked = x + ' ' + z
+    waiting = true
+    small(x, z)
+  }
+  function receiveGravel(x: number, z: number, pixels: Uint8Array) {
+    waiting = false
+    pebbled.update(pixels)
+    pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
+  }
   let litterOf = -1
   /** Redraw the litter when the camera has moved on or other stones show. */
   function litter(eye: Vector3) {
@@ -409,10 +457,12 @@ export function createLand(
       tiles?.update(eye)
       boulders?.update(eye, pixel)
       litter(eye)
+      pebble(eye)
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    receiveGravel,
     get rubbleDone() {
       return boulders?.complete
     },
@@ -435,6 +485,7 @@ export function createLand(
       skinMap.dispose()
       gravel.dispose()
       strewn.dispose()
+      pebbled.dispose()
       growth?.dispose()
       open.dispose()
     },

@@ -348,6 +348,10 @@ export function createBoulders(
         drawn,
       }
     },
+    /** Width over distance of the smallest stone that is drawn now. */
+    get smallest() {
+      return smallest(detail)
+    },
     /** Counts up whenever other tiles are drawn. */
     get change() {
       return change
