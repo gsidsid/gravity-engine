@@ -11,7 +11,7 @@
 use super::landform::{Grad, noise};
 use super::{
     Climate, Cold, Cover, Definition, Dunes, Glaciers, Ice, Magma, Nature, Sand, Seasons, Shape,
-    Shores, Systems, VERSION, Volcanoes, fade,
+    Shores, Systems, VERSION, Volcanoes, fade, polar,
 };
 use crate::column::Column;
 use serde::{Deserialize, Serialize};
@@ -325,7 +325,7 @@ impl Globe {
 
     /// How much of a sea is under pack ice where the year has a mean of `kelvin`.
     pub fn packed(kelvin: f64) -> f64 {
-        1. - fade((kelvin - 258.5) / 5.)
+        polar::pack(kelvin).share
     }
 
     /// How much ice sheets own the land where a summer day has a mean of

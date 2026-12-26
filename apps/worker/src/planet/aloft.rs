@@ -292,7 +292,13 @@ pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>
 
 fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
     let (key, planet) = planet(input)?;
-    chart(&planet, key.sea_level_m(), |s| colour(key, s), view, [from, end])
+    chart(
+        &planet,
+        key.sea_level_m(),
+        |s| colour(key, s),
+        view,
+        [from, end],
+    )
 }
 
 /// Rows of a chart of any planet, with the look of its land.

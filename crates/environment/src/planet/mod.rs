@@ -699,9 +699,8 @@ impl Planet {
         let n = direction;
         let kelvin = self.plain_k(n) + self.patchy_k(n);
         let yearly_k = self.yearly_k(n, kelvin, kelvin);
-        let share = Globe::packed(yearly_k);
-        // It grows with the root of the cold, because it keeps the warmth in.
-        [share, share * 0.5 * (271.3 - yearly_k).max(0.).sqrt()]
+        let pack = polar::pack(yearly_k);
+        [pack.share, pack.thick_m]
     }
     /// Warm and cold stretches of a climate.
     fn patchy_k(&self, n: Vec3) -> f64 {
