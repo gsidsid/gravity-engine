@@ -5,7 +5,13 @@ use crate::{
     terrain::{Ground, Patch},
 };
 use gravity_assembly::{Cluster, Form, Part, Port, Pose, Socket};
-use gravity_environment::{column::Column, facets::Facet};
+use gravity_environment::{
+    Air, Atmosphere,
+    column::{Column, Stratified},
+    facets::{Coefficient, Facet},
+    planet::{Definition, Planet as World},
+    wing::Wing,
+};
 use gravity_flight::{Engine, Vehicle};
 use gravity_spatial::{Point, Vec3, rotation};
 use nalgebra::Matrix3;
@@ -38,6 +44,11 @@ pub struct Planet {
     pub radiation_sink_k: f64,
     #[serde(default)]
     pub terrain: Option<Patch>,
+    /// A generated world that supplies wind and weather. Its radius and spin
+    /// must match. `air` may be empty and is then taken from the world. Like
+    /// `terrain`, the world is at its zero rotation at the model epoch.
+    #[serde(default)]
+    pub world: Option<Definition>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +79,9 @@ pub struct Craft {
     pub thrust_offset_m: Vec3,
     #[serde(default)]
     pub jets: Vec<crate::Jet>,
+    /// Lifting and control surfaces. A craft without any still has drag.
+    #[serde(default)]
+    pub wings: Vec<Wing>,
     pub tank_radius_m: f64,
     pub gimbal_limit_rad: f64,
     pub gimbal_rate_rad_s: f64,
@@ -165,6 +179,59 @@ pub(crate) struct Compiled {
     pub hull_radius_m: f64,
     pub links: Vec<(usize, usize, f64)>,
     pub thermal_step_us: i64,
+    pub world: Option<World>,
+    /// Drag of a craft that lists no exposed facet: the sides of its box.
+    pub skin: Vec<Facet>,
+}
+
+/// Air of the authored column, or of the world when there is one.
+pub(crate) enum Sky<'a> {
+    Column(Stratified<'a>),
+    World(&'a World, i64),
+}
+
+impl Atmosphere for Sky<'_> {
+    fn sample(&self, p: Vec3, at_us: i64) -> Result<Air, String> {
+        match self {
+            Sky::Column(c) => c.sample(p, at_us),
+            Sky::World(w, epoch) => {
+                let t = at_us.checked_sub(*epoch).ok_or("weather time overflow")?;
+                let air = w.sample(p, t)?;
+                Ok(Air {
+                    until_us: air.until_us.saturating_add(*epoch),
+                    ..air
+                })
+            }
+        }
+    }
+}
+
+/// One-sided panels on the box around the hull. Coefficients are those of a
+/// blunt body. They carry no heat, which needs an authored facet and cell.
+fn box_panels(hull: &SharedShape, center: Point) -> Vec<Facet> {
+    let b = hull.compute_local_aabb();
+    let (mid, half) = (b.center() - center, b.half_extents());
+    let knot = |mach, drag| Coefficient {
+        mach,
+        drag,
+        lift_slope: -0.6 * drag,
+    };
+    let mut out = vec![];
+    for axis in 0..3 {
+        for sign in [1., -1.] {
+            let normal = Vec3::ith(axis, sign);
+            let area = 4. * half[(axis + 1) % 3] * half[(axis + 2) % 3];
+            out.push(Facet {
+                offset_m: mid + normal * half[axis],
+                normal,
+                area_m2: area.max(1e-8),
+                nose_radius_m: 1.,
+                heat_coefficient: 0.,
+                curve: vec![knot(0., 0.8), knot(0.8, 0.9), knot(1.2, 1.5), knot(5., 1.6)],
+            });
+        }
+    }
+    out
 }
 
 impl Compiled {
@@ -235,6 +302,22 @@ impl Model {
     /// Sort authored IDs before any reduction. Public compilation goes through
     /// the same Cluster and Parry validation used for standalone assemblies.
     pub(crate) fn compile(&mut self) -> Result<Compiled, String> {
+        let p = &mut self.planet;
+        let world = match &p.world {
+            Some(d) => {
+                if d.radius_m != p.radius_m || p.omega_rad_s != Vec3::z() * d.spin_rad_s {
+                    return Err("the world and the planet differ in radius or spin".into());
+                }
+                if p.air.layers.is_empty() {
+                    p.air = d.air.clone();
+                }
+                if p.air != d.air {
+                    return Err("the world and the planet have different air".into());
+                }
+                Some(d.clone().build()?)
+            }
+            None => None,
+        };
         let p = &self.planet;
         let c = &mut self.craft;
         if self.version != VERSION {
@@ -277,6 +360,12 @@ impl Model {
                 return Err(format!("duplicate reaction jet slot {}", j.slot));
             }
             j.validate()?;
+        }
+        if c.wings.len() > crate::WING_SLOTS {
+            return Err("wing count exceeds profile".into());
+        }
+        for (i, w) in c.wings.iter().enumerate() {
+            w.validate().map_err(|e| format!("wing {i}: {e}"))?;
         }
         c.members.sort_by_key(|m| m.id);
         let cluster = Cluster::compile_shaped(
@@ -365,7 +454,14 @@ impl Model {
         if thermal_step_us < 1 {
             return Err("thermal stiffness exceeds the microsecond domain".into());
         }
+        let skin = if c.cells.iter().any(|k| k.facet.is_some()) {
+            vec![]
+        } else {
+            box_panels(&hull, dry.center_m)
+        };
         Ok(Compiled {
+            world,
+            skin,
             ground: Ground::compile(p)?,
             hull,
             dry_kg: dry.mass_kg,
@@ -374,6 +470,17 @@ impl Model {
             hull_radius_m,
             links,
             thermal_step_us,
+        })
+    }
+
+    pub(crate) fn sky<'a>(&'a self, cfg: &'a Compiled) -> Result<Sky<'a>, String> {
+        let p = &self.planet;
+        Ok(match &cfg.world {
+            Some(w) => Sky::World(w, self.epoch_us),
+            None => Sky::Column(
+                p.air
+                    .bind(p.radius_m, p.omega_rad_s, self.epoch_us, i64::MAX)?,
+            ),
         })
     }
 

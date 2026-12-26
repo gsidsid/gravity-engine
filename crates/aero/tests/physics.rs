@@ -204,6 +204,13 @@ fn common_feed_balances_mismatched_outlets_and_rejects_overbooking() {
     assert!((sim.balance().unwrap().flux.external_torque_nms.z - 360.).abs() < 1e-8);
     assert_eq!(sim.vehicle().spent_mg(), 180000);
     let saved = sim.cut().unwrap();
+    // A cut of 0.1.0 starts with the version of its model.
+    let mut old = saved[4..].to_vec();
+    assert_eq!(old[..4], [1, 0, 0, 0]);
+    let refused = |cut: &[u8]| Simulation::restore(cut).err().unwrap();
+    assert!(refused(&old).contains("version 1"));
+    old.truncate(3);
+    assert!(refused(&old).contains("truncated"));
     cmd.throttle_ppm = 925_001;
     assert!(sim.advance(start + 200_000, &cmd).is_err());
     assert_eq!(sim.cut().unwrap(), saved);

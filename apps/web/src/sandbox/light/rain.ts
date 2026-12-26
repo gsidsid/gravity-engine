@@ -185,7 +185,7 @@ void main(){
   vec3 site=(toSite*vec4(P,1.)).xyz;
   mat3 turn=mat3(toSite);
   vec3 n=turn*N;
-  bool ship=code>7;
+  bool ship=code/8==1;
   vec3 albedo=outBase.rgb*outBase.rgb;
   float rough=outBase.a,metal=meta.r;
 
@@ -219,13 +219,11 @@ void main(){
       }
       if(sheet==0){
         ivec2 t=ivec2(floor(site.xz/${sheets.near.texel}));
-        vec2 tag=texelFetch(nearBed,t&${sheets.near.size - 1},0).ba;
-        if(all(lessThan(abs(tag-floor(site.xz/NEARPIECE)),vec2(.25)))){
+        if(abs(texelFetch(nearBed,t&${sheets.near.size - 1},0).b-pieceCode(floor(site.xz/NEARPIECE)))<.5){
           sheet=3;skyline=texelFetch(nearHeights,t&${sheets.near.size - 1},0).r;
         }else{
           t=ivec2(floor(site.xz/${sheets.wide.texel}));
-          tag=texelFetch(wideBed,t&${sheets.wide.size - 1},0).ba;
-          if(all(lessThan(abs(tag-floor(site.xz/WIDEPIECE)),vec2(.25)))){sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;}
+          if(abs(texelFetch(wideBed,t&${sheets.wide.size - 1},0).b-pieceCode(floor(site.xz/WIDEPIECE)))<.5){sheet=4;skyline=texelFetch(wideHeights,t&${sheets.wide.size - 1},0).r;}
         }
       }
     }
@@ -256,6 +254,8 @@ void main(){
   // A wide texel can straddle an edge, so it needs more play.
   if(sheet==4)slack=1.2+.6*length(g.xz)/max(g.y,.3);
   bool below=sheet>2&&!blind&&gap<-slack;
+  // The ground and low plinths have a thickness of their own, also under a roof.
+  bool low=sheet>2&&site.y<1.2&&g.y>.3&&gap<.3;
   // One wide texel cannot tell a pipe from the ground beneath it.
   bool vague=sheet==4&&!blind&&abs(gap)>.3+.6*length(g.xz)/max(g.y,.3);
   if(below&&settled){
@@ -288,9 +288,9 @@ void main(){
     vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
     albedo=mix(albedo,max(soaked,vec3(0.)),damp);
     // Paint and metal carry a film with a sheen, darker for the light it traps.
-    albedo*=1.-.22*damp*(1.-porous)*(1.-metal);
+    albedo*=1.-.36*damp*(1.-porous)*(1.-metal);
     // Rough ground only darkens. It turns to a mirror where water stands.
-    float sheen=mix(min(rough,liquid.a+.05),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+    float sheen=mix(min(rough,liquid.a*.6),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
     rough=mix(rough,min(rough,sheen),damp);
     // Water runs down walls in threads.
     if(level<.5&&fall.y>0.){
@@ -327,7 +327,7 @@ void main(){
   share*=shade;
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
-    if((sheet==0||below||vague)&&!ship){
+    if((sheet==0||(below||vague)&&!low)&&!ship){
       // Too far for a sheet, or not laid out yet: the same rules, without depth.
       float roofed=below||vague?1.:smoothstep(.2,.7,open(site+n*.3));
       float bare=site.y<1.8?lanes(site.xz,yard).x:0.;
@@ -335,12 +335,13 @@ void main(){
       float hold=smoothstep(-.1,.12,limit(at.xz)-length(form.xz)/max(form.y,.2)+.1*(grit.b-.5));
       o.cover=hold*roofed*(1.-.93*bare)*step(.25,g.y)*smoothstep(.0,.25,share-.25*(1.-share)*grit.b);
       o.deep=fall.z*o.cover;o.n=form;
-    }else if(g.y>.3&&(abs(gap)<=slack||blind)){
-      if(sheet==1)layer(shipBed,share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
-      else if(sheet==2)layer(coatBed,1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
-      else if(sheet==3){layer(nearBed,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
+    }else if(g.y>.3&&(abs(gap)<=slack||blind||low)){
+      const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
+      if(sheet==1)layer(shipBed,TOP,share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
+      else if(sheet==2)layer(coatBed,TOP,1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
+      else if(sheet==3){layer(nearBed,pick,share,vec2(0.),NEAR,at,form,v,l,px,most*share,o);if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));}
       else{
-        layer(wideBed,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+        layer(wideBed,pick,share,vec2(0.),WIDE,at,form,v,l,px,most,o);
         if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
       }
     }else if(g.y>.3&&gap>slack){
@@ -356,9 +357,10 @@ void main(){
       // The foot of a wall behind a bank.
       vec2 away=normalize(g.xz+1e-5)*${sheets.near.texel},q=at.xz+away*3.;
       float foot=texelFetch(nearHeights,ivec2(floor(q/${sheets.near.texel}))&${sheets.near.size - 1},0).r;
-      if(foot<-150.)foot=0.;
+      if(foot<-150.||foot>1.2&&at.y<1.2)foot=0.;
+      vec4 pick=at.y<1.2?vec4(0.,0.,0.,1.):vec4(1.,0.,0.,0.);
       // Two texels of the sheet can still lie in the wall itself.
-      float s=(textureLod(nearBed,(q-away*.5)/NEAR,0.).r+textureLod(nearBed,(q+away*.5)/NEAR,0.).r+textureLod(nearBed,(q+away*1.5)/NEAR,0.).r)/3.;
+      float s=dot(textureLod(nearBed,(q-away*.5)/NEAR,0.)+textureLod(nearBed,(q+away*.5)/NEAR,0.)+textureLod(nearBed,(q+away*1.5)/NEAR,0.),pick)/3.;
       vec4 grit=grainAt(vec2(at.x+at.z,at.y),px);
       float over=foot+s-at.y+.03*(grit.b-.5);
       if(foot<at.y+.2&&over>-.2){

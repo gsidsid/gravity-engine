@@ -63,6 +63,19 @@ async function hooks(route) {
     '(window.__sun ? from(window.__sun) : from(morning[world.theme])).normalize()',
     'the sun',
   )
+  if (!body.includes('__scene'))
+    swap(
+      /const scene\s*=\s*new Scene\(engine\)/,
+      (line) => `${line}; window.__scene = scene`,
+      'the scene',
+    )
+  // The ground is placed after the camera and moves with the ship, so the
+  // camera takes its place again once the ground has moved.
+  swap(
+    /\bscene\.render\(\)/,
+    '(window.__lens && camera.seat && camera.seat.eye.copyFrom(from(window.__lens.eye)), scene.render())',
+    'the late camera',
+  )
   if (!body.includes('__lens'))
     swap(
       /const lens\s*=\s*dolly\([^\n]*\n/,
@@ -108,7 +121,7 @@ function install() {
   })
   /** Height of the drawn ground in its own axes, from the finest mesh that covers the point. */
   window.__height = (x, z) => {
-    if (window.__ground) return window.__ground(x, z)
+    if (window.__land) return window.__land(x, z)
     let best
     for (const mesh of window.__scene.meshes) {
       if (!/^(Mountain|Contact) ecology$/.test(mesh.material?.name ?? '') || !mesh.isEnabled()) continue
@@ -137,6 +150,28 @@ function install() {
       }
     }
     return best?.y ?? 0
+  }
+}
+
+/** Runs in the page: exact heights from the engine, where it can make ground tiles. */
+async function survey(flight) {
+  const engine = await import('/src/pkg/gravity.js')
+  if (!engine.ground_tile) return
+  await engine.default()
+  const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
+  const world = worldFor({ mission: flight })
+  if (!world || world.theme === 'ocean') return
+  const key = JSON.stringify(world)
+  window.__land = (x, z) => {
+    const [tx, tz] = [Math.floor(x / 512), Math.floor(z / 512)]
+    const bytes = engine.ground_tile(key, 0, tx, tz)
+    const h = new Float32Array(bytes.slice(12, 12 + 4 * 65 * 65).buffer)
+    const [u, v] = [x / 8 - tx * 64, z / 8 - tz * 64]
+    const [i, j] = [Math.min(63, Math.floor(u)), Math.min(63, Math.floor(v))]
+    const at = (a, b) => h[b * 65 + a]
+    const near = at(i, j) * (1 - u + i) + at(i + 1, j) * (u - i)
+    const far = at(i, j + 1) * (1 - u + i) + at(i + 1, j + 1) * (u - i)
+    return near * (1 - v + j) + far * (v - j)
   }
 }
 
@@ -223,8 +258,13 @@ for (const flight of new Set(views.map((v) => v.flight))) {
     const start = Date.now()
     await page.goto(`http://127.0.0.1:${o.port}/sandbox.html?flight=${flight}&${o.query}`)
     await page.waitForSelector('#space[data-state=ready]', { timeout: 120000 })
+    // Newer versions open before everything is drawn and say when they are done.
+    await page
+      .waitForFunction(() => !(document.querySelector('[data-scenery]')?.dataset.scenery ?? 'whole').replace('whole', ''), null, { timeout: 120000 })
+      .catch(() => say(flight, 'did not finish its scenery'))
     say(flight, 'ready after', ((Date.now() - start) / 1000).toFixed(1), 's')
     await page.evaluate(install)
+    await page.evaluate(survey, flight)
     await page.keyboard.press('h')
     await page
       .waitForFunction(() => !window.__light || window.__light.mapped, null, { timeout: 30000 })

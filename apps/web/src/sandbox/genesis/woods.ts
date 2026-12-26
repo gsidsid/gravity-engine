@@ -59,7 +59,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
 
   // Near, middle and far share one table and differ in how many sprays and
   // bends they can show.
-  const reaches = [80, 118, handover.far[1]]
+  const reaches = [64, 112, handover.far[1]]
   const rings = reaches.map((_, i) => {
     const mesh = new Mesh('Woods ' + i, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
@@ -69,7 +69,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       index: number[] = []
     for (let b = 0; b < branches; b++)
       for (const card of b && b < doubled ? [0, 1] : [0]) {
-        const rows = b === 0 ? 4 : i === 0 ? (card ? 2 : 3) : 1
+        const rows = b === 0 ? 4 : i === 0 ? (card ? 1 : 2) : 1
         for (let r = 0; r <= rows; r++) {
           const v = corner.length / 4
           corner.push(b, card, r / rows, -1, b, card, r / rows, 1)

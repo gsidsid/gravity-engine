@@ -42,15 +42,26 @@ struct Stats {
     active_frames: u64,
 }
 
-async fn run(
+/// What every pilot of one run is asked to do.
+#[derive(Clone, Copy)]
+struct Load {
     port: u16,
-    world: String,
-    actor: u32,
     end: u64,
     churn: u64,
-    count: u32,
+    actors: u32,
     mixed: bool,
-) -> Result<Stats> {
+    foresee: bool,
+}
+
+async fn run(load: Load, world: String, actor: u32) -> Result<Stats> {
+    let Load {
+        port,
+        end,
+        churn,
+        actors,
+        mixed,
+        foresee,
+    } = load;
     let start = Instant::now();
     let mut s = Stats {
         actor,
@@ -60,19 +71,20 @@ async fn run(
     let mut cycle = if churn == 0 {
         end
     } else {
-        (churn * u64::from(actor) / u64::from(count)).max(600)
+        (churn * u64::from(actor) / u64::from(actors)).max(600)
     };
     let mut last_packet = Instant::now();
     loop {
         let began = Instant::now();
         let ticket = tokio::task::spawn_blocking(move || local_grant(port, actor)).await??;
-        let mut c = Client::connect(
-            port,
-            &world,
-            DOMAIN,
-            Combined::new(mixed).hello(ticket, last),
-        )
-        .await?;
+        let join = Combined::new(mixed).hello(ticket, last);
+        let mut c = if foresee {
+            let c =
+                Client::connect_foreseeing(port, &world, DOMAIN, join, &gravity_foresight::Orbit);
+            c.await?
+        } else {
+            Client::connect(port, &world, DOMAIN, join).await?
+        };
         s.sessions += 1;
         let id = format!("pilot-{actor}-{}", s.sessions);
         let lease = claim(&mut c, &id).await?;
@@ -202,18 +214,27 @@ async fn main() -> Result<()> {
     let churn = next()?.parse()?;
     let actors = next()?.parse()?;
     let profile = next()?;
+    // A last word `foresee` lets the clients predict.
+    let foresee = next().is_ok_and(|word| word == "foresee");
     ensure!(
         (1..=128).contains(&actors)
             && (churn == 0 || churn >= 600)
             && matches!(profile.as_str(), "physical" | "mixed"),
         "invalid workload"
     );
+    let load = Load {
+        port,
+        end,
+        churn,
+        actors,
+        mixed: profile == "mixed",
+        foresee,
+    };
     let mut set = JoinSet::new();
     for actor in 1..=actors {
         let name = world.clone();
-        let mixed = profile == "mixed";
         set.spawn(async move {
-            run(port, name, actor, end, churn, actors, mixed)
+            run(load, name, actor)
                 .await
                 .with_context(|| format!("pilot {actor}"))
         });
