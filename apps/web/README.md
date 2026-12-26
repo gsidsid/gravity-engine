@@ -26,7 +26,7 @@ npm run build
 npm run dev
 ```
 
-Build it again after you pull or switch branches. `src/pkg` is not in git, so an older build stays behind and the page or the type check then reports that `../../pkg/gravity.js` has no export such as `skin`. The frame rate is only meaningful with `GRAVITY_WASM_PROFILE=release tools/wasm.sh`.
+Rebuild the flight worker when its Rust sources or dependencies change. Git leaves the generated `src/pkg` in place when you switch branches, so a stale build can report a missing export such as `skin`. Use `GRAVITY_WASM_PROFILE=release tools/wasm.sh` for frame-rate measurements. The multiplayer SDK builds its own worker in `tools/sdk.sh`.
 
 The asset pack, local module tests and compatibility scene work independently of a Rust build. The Playwright scripts use the installed Google Chrome channel. No browser binaries ship with this app.
 
@@ -45,6 +45,12 @@ The asset pack, local module tests and compatibility scene work independently of
 | `npm run online` | With a **fresh, disposable** host running and port 5173 free, test Alpha and Beta as independent Chrome sessions. Exercise contention, interruption, reconnect and refill. This test mutates the relay. |
 
 For the online test, in a separate terminal at the project root run `apps/host/disposable.sh cargo run --locked -p gravity-host -- --seed 17`. Stop that command with Ctrl+C afterward. To test timer conformance, run `node tools/kit.mjs verify -- node apps/web/scripts/worker.mjs timer` at the project root. The same runner accepts `probe`, `orbit` and `flight` when the corresponding bindings are built. Set GRAVITY_PKG to an absolute path to use an alternate worker directory.
+
+### Flight checks
+
+A push confined to the flight UI, its pilot guide and client tests runs the client suite. The production sandbox workflow also runs for web changes. Shared changes and manual engine runs include the native and online suites. Each suite can supersede an older run of the same type on the same branch.
+
+Use `node scripts/kestrel.mjs artifacts/kestrel land` to exercise one cockpit task with the local worker. The other cases are `cockpit`, `alarms`, `orbit`, `layout` and `map`. For a production build, run `node scripts/sandbox.mjs` after `npm run build`. Failure screenshots and console errors are collected by default. Set `GRAVITY_TRACE=1` to include a Playwright trace on failure, or `GRAVITY_STRESS=1` to repeat the live planner race twelve times.
 
 ## Decisions and bounds
 

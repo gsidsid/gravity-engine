@@ -1,23 +1,42 @@
-# Local Maneuvers
+# Kestrel flight computer
 
-Run `./gravity sandbox --open`. Scroll in through the cockpit until the centre display fills the window. Scroll out to fly. At the opposite end, the orbit map plans timed impulses.
+Run `./gravity sandbox --open`. Try **Final descent** for a landing or **Station approach** for a moving target. Scroll in past the cockpit to fill the screen with its projected chart. Scroll out to fly or keep going to the planet map. **V** switches between chart and cockpit. **P** pauses the clock while you plan.
 
-## Plot a path
+## Plot a local flight
 
-- Drag a diamond or ring across the local plane. Drag its upper grip to set height. Drag empty space to orbit the chart. Alt-scroll adjusts its scale.
-- Insert at a `+` on a leg. The bottom `+` extends the path. Select a point and set its speed with the slider or number field in m/s. Arrow keys nudge a focused handle. Delete removes the selected point.
-- A ring asks for zero velocity on all three local axes. The landing control projects the last point onto the surface and requests a stop there. Dragging its height or giving it speed releases contact mode.
-- Compare the requested curve and simulated flight. Check the selected point’s time and speed, the total time and estimated fuel. A miss with a point number identifies a gate the ship cannot reach as drawn. Slow down or move it. The arrow control switches to a single local impulse.
-- Execute starts the controller. Planning leaves the clock running unless you pause it. Stick, main engine or throttle input cancels local guidance. A stopped motor cannot hold a ship aloft.
+1. Drag the chart to rotate it. Alt-scroll changes scale. Front and side views show a vertical section. Fainter lines run farther away or behind relief. The light green tint identifies gentle, dry survey samples. An obstacle, gear state, slope at contact or difficult approach can still prevent touchdown.
+2. Click to aim or drag a point. Drag its upper handle to change altitude. Insert at a **+** on a leg or extend the route at the bottom. Arrow keys nudge the focused handle. Delete removes a point. Expand route details to enter exact speed, time or orientation.
+3. Select an arrival mode and compare the requested and simulated paths. Check estimated time, burn and remaining fuel. If a gate fails, move it, slow down or release an exact timing constraint.
+4. **Execute** engages guidance. Stick or main-engine input, changing throttle or cancelling gives you control. A stopped engine cannot hold a ship aloft.
 
-A slow ship within 600 m of the ground gets a suggested landing on the nearest level, dry and open place in 400 m, or on the pad it is above. A place to the side also gets a point above it, clear of the land and the buildings on the way. If all ground in reach is steep, the suggestion is a climb.
+| Arrival | What the controller does |
+| --- | --- |
+| Stop / Match | Cancels motion in the local surface or station frame at the point. |
+| Pass | Crosses the point at the selected speed. |
+| Land | Targets the surveyed surface, lowers fitted gear and brakes before descending. Near touchdown it follows the altimeter and wave motion. Raising the point or giving it speed releases landing mode. |
+| Orbit | Flies a powered circle about Meridian or a movable local centre. Choose radius (25 m to 10 km), speed, direction and repeat. The forecast covers the intercept and one lap. Repeating requires sufficient main and jet reserves for another lap. |
 
-Try **Station approach** for a moving reference and **Final descent** for a vertical stop. The water target follows measured heave during final approach. A surface stop leaves orbital-frame velocity from planetary rotation.
+A slow ship within 600 m of the ground gets a suggested landing on the pad it is above, or on the nearest level, dry and open place in 400 m. A place to the side also gets a point above it, clear of the land and the buildings on the way. If all ground in reach is steep, the suggestion is a climb. `node --test scripts/suggested-landing-checks.mjs` in `apps/web` flies these on every kind of land.
 
-## Extend the controller
+The local chart accepts 12 points with speeds up to 1,200 m/s. A surface forecast covers up to 240 seconds, a station forecast up to 1,200 seconds. Real turns, thrust, propellant, wind and terrain constrain each route. A circle uses thrusters throughout the flight. The orbital map retains timed impulse handles in space.
 
-The [maneuver directory](../apps/web/src/sandbox/maneuver) separates the curve, controller and editor. Coordinates are east, up and south in metres. `spline.ts` builds timed cubic Hermite legs with analytic velocity and acceleration. `path.ts` converts them to desired thrust and orientation. `forecast.ts` sends the same attitude, throttle and time steps as live guidance through an isolated flight worker. Physical integration, fuel, heat and contact stay with the simulator.
+## Fly by hand
 
-The demo accepts up to 12 points, 0–400 m/s at each point and 240 s of planned flight. Each segment ends on its speed gate. The controller can settle for up to 12 s at a final hold or 4 s on touchdown. A stopped target is exact in the curve. Actual speed depends on thrust, turn rate, weather and contact. Preview timing and live frames can differ. Checkpoints restore the craft, not unfinished instructions.
+On a surface flight, press **M** or scroll out and select a visible spot on the globe. Return to flight for true bearing, surface distance and a nose-relative arrow. The waypoint rotates with the planet and never takes over steering. Clear it from the display. Restarting or restoring a checkpoint clears the mark and unfinished guidance.
 
-Run `cd apps/web && node --test scripts/maneuver-checks.mjs scripts/suggested-landing-checks.mjs` after building the WebAssembly client. [Sandbox checks](sandbox.md) also drag the handles, execute a route and take manual control.
+Use the cockpit systems panel or **G** for gear, **B** for braking, **J** for flight mode, **L** for lights and **N** for reaction jets. **I** and **K** command vertical motion. The gear takes time to travel and locks near the ground. The wheels follow the landing struts. There is no taxi model.
+
+The flight strip shows main fuel against tank capacity and the separate jet reserve. Missions can begin with a partial load. Low and critical warnings start at 15% and 5%. Low altitude, gear, lift and terrain warnings use the current vehicle and measured clearance. Press **Y** or use the bell to silence current alarms or rearm them. New hazards, escalation and hazards that clear and return can sound again. A gentle, gear-down flare keeps the low altitude indication quiet. Sound also follows pause and the instrument menu’s mute switch.
+
+## Fit another cockpit
+
+Start with [the flight deck](../apps/web/src/sandbox/avionics/deck.ts). It composes the display, hardware and sensor policy at the sandbox entry point. A second palette is available at `sandbox.html?hud=amber`.
+
+- Supply a `FlightTheme` to `themed` for both the HUD and the terrain renderer. Replace individual React panels in `panels`. The renderer-independent `sample` and `alerts` fields supply SI readings and paired entry/recovery thresholds.
+- Replace `assembly.cockpit` for the frame, screen factories, hit rectangles and miniature chart optics. Replace `assembly.ship` for hull, sensor geometry, heat, exhaust and undercarriage. A `WheelProfile` changes the bogies while retaining the physical support plane.
+- Register stable vehicle keys in [vehicle.ts](../apps/web/src/sandbox/avionics/vehicle.ts). Choose propulsion, landing supports, air-control envelope and contact limits. A new physical drive or contact geometry also needs corresponding Rust worker support. Only the vehicle key crosses checkpoints and worker messages.
+- Kestrel’s game drive uses 2,150 s main and 1,150 s lift specific impulse. The reference craft retains its chemical engines. Ideal delta-v excludes atmospheric, gravity and steering losses.
+
+[The planner](../apps/web/src/sandbox/maneuver) uses east, up and south in metres. Automatic braking knots preserve the pilot’s gate indices. The forecast and live guidance issue the same actuator commands. The simulator owns contact, heat and propellant.
+
+After `GRAVITY_WASM_PROFILE=release tools/wasm.sh`, run `cd apps/web` and `node --test scripts/kestrel-checks.mjs` for the physical flights. For an interactive regression use `node scripts/kestrel.mjs artifacts/kestrel land`. Substitute `cockpit`, `alarms`, `orbit`, `layout` or `map` for another case.
