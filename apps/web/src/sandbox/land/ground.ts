@@ -224,7 +224,7 @@ void main(){
   // long side, where the picture is steadied over time.
   float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
-  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.)));
+  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
@@ -650,7 +650,11 @@ void main(){
   float rise=p.y-SHORE;
   float sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
   float strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);
+#ifdef GLOBE
+  ground=mix(ground,mix(vec3(.075,.075,.077),vec3(.17,.14,.1),smoothstep(.08,.2,soil.y)),.8*strand);
+#else
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
+#endif
   float soaked=0.;
   if(sandy>.001){
     // Grains sorted by the waves: pale and dry above their reach, coarser and
@@ -678,6 +682,11 @@ void main(){
     grains=mix(grains,mix(vec3(.3,.275,.25),vec3(.56,.53,.47),sat(.5+speck.x)),.6*grit);
     float wrack=exp(-pow((reach-.82)*7.,2.))+.6*exp(-pow((reach-1.35-.3*(mid.w-.5))*6.,2.));
     grains=mix(grains,vec3(.15,.115,.075),.75*sat(wrack)*smoothstep(.55,.68,loose+.35*(mid.z-.5)));
+#ifdef GLOBE
+    // Lava ground by the waves makes black sand, with a few pale shells in it.
+    float black=1.-smoothstep(.08,.2,soil.y+.05*(mid.z-.5));
+    grains*=mix(vec3(1.),vec3(.3,.31,.33)*(.9+.35*speck.y),black);
+#endif
     ground=mix(ground,grains,sandy);living*=1.-sandy;
     scree*=1.-sandy;rock*=1.-.9*sandy;
     // Sand lies smooth where waves pass over it. Wind and feet dent the rest.

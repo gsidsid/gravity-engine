@@ -389,12 +389,8 @@ fn ice_and_sand_end_at_the_sea_and_sand_at_the_woods() {
                 assert!((a - b).abs() < 0.25, "{s:?} {plain:?}");
             }
             assert!(matches!(s.biome, Biome::Ocean | Biome::SeaIce));
-        } else if s.height_m > 0.
-            && s.moisture > 0.33
-            && s.cover.desert > 0.5
-            && s.soil.lava < 0.2
-        {
-            // Too wet for a desert and no cinders, so this is blown sand.
+        } else if s.height_m > 0. && s.moisture > 0.33 && s.cover.desert > 0.5 {
+            // Too wet for a desert, so this is blown sand.
             wet += 1;
             assert_eq!(s.biome, Biome::Dune);
         }

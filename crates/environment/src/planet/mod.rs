@@ -577,7 +577,7 @@ impl Planet {
         kelvin: f64,
         plain_k: f64,
         [ice, sand, pan]: [f64; 3],
-        (crust, raw, dark): (Crust, f64, f64),
+        (crust, raw, dark, beach): (Crust, f64, f64, f64),
         cover: Cover,
         moist: f64,
     ) -> Soil {
@@ -613,9 +613,13 @@ impl Planet {
             .clamp(0., 1.),
             // Sand near volcanoes is ground lava, and black.
             pale: to(
-                to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
-                0.03 + 0.2 * crust.age + 0.1 * crust.heat,
-                raw,
+                to(
+                    to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
+                    0.03 + 0.2 * crust.age + 0.1 * crust.heat,
+                    raw,
+                ),
+                0.05,
+                beach,
             )
             .clamp(0., 1.),
             grain: to(
@@ -966,7 +970,14 @@ impl Planet {
                 / 0.4,
         );
         // A wall holds no soil at any age.
-        let raw = crust.lava * (1. - green * (1. - fade((outcrop - 0.3) / 0.35)));
+        let raw = if d.globe.is_some() {
+            crust.lava * (1. - green * (1. - fade((outcrop - 0.3) / 0.35)))
+        } else {
+            0.
+        };
+        // Waves grind lava to black sand, also where plants hide the rest of it.
+        dark = dark.max(crust.lava * (1. - 0.5 * crust.age));
+        let beach = dark * fade((SEA_M + 15. - height) / 6.);
         let cover = if raw > 0. {
             // Cinders lie loose like sand, lava is rock.
             let loose = raw * crust.ash;
@@ -1025,7 +1036,7 @@ impl Planet {
                 temperature,
                 plain_k,
                 [ice, sand, pan],
-                (crust, raw, dark),
+                (crust, raw, dark, beach),
                 cover,
                 moisture,
             ),
