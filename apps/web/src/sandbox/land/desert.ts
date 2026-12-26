@@ -88,6 +88,9 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float crust=smoothstep(.45,.8,salt+.2*small.x);
   // Where sand blows over the clay it has filled the cracks first.
   float filled=1.-smoothstep(.45,1.,seep+.2*small.y);
+  // Old pans: wind and rain wore the plates to low cushions, and sand lies in
+  // the wide cracks between them.
+  float worn=smoothstep(.02,.24,-slow.x+.35*mid.x)*smoothstep(.3,.7,seep);
   uint key=77u+sown;
   float size=16.,shade=1.;
   float inside=0.,gap=0.;
@@ -110,10 +113,11 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     if(k==0)half_*=smoothstep(-.25,.2,mid.x+.5*bent.y);
     // How far this plate has parted from the others at all.
     float parted=k==2?smoothstep(-.1,.12,own.y-.06-.1*deep+.5*curls):1.;
+    half_*=1.+worn*(k==1?1.1:-.45);
     if(k==2){parted*=smoothstep(-.45,-.2,small.x+.4*own.x);half_*=parted;}
     if(k==3)half_*=smoothstep(.3,.6,own.y+.4*mid.x+1.*small.x);
     if(k==4)half_*=smoothstep(.5,.8,own.y+.6*bent.y+1.2*small.y);
-    float down=min(half_*7.,k==0?.3:k==1?.11:k==2?.035:.01)*(1.-.85*dust)*(1.-.93*filled);
+    float down=min(half_*7.,k==0?.3:k==1?.11:k==2?.035:.01)*(1.-.85*dust)*(1.-.93*filled)*(1.-.6*worn);
     float soft=.5*footing+.0004;
     float within=(1.-smoothstep(-soft,soft,edge-half_))*min(1.,2.*half_/footing)*top*fades;
     if(within>0.&&half_>0.){
@@ -128,8 +132,8 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     float seen=1.-smoothstep(.06,.3,footing/size);
     if(seen>0.&&k>0&&k<4){
       float past=max(0.,edge-half_),open_=smoothstep(0.,.002,half_),flat_=1.-within;
-      float round_=(k==1?.017:.006)*(.4+1.7*own.x);
-      o.lean+=seen*flat_*c.out_*(k==3?.1:.55)*open_*exp(-past/round_);
+      float round_=(k==1?.017+.05*worn:.006)*(.4+1.7*own.x);
+      o.lean+=seen*flat_*c.out_*(k==3?.1:.55+.5*worn)*open_*exp(-past/round_);
       // Every plate settled on its own: some high, some sunk, most askew. Thin
       // ones curl, one side more than the others.
       float reach=k==1?.03*(1.-.4*deep):k==2?.013:.003,uneven=min(1.,size*(k==1?1.6:5.));
@@ -156,8 +160,8 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     }
     top*=1.-within;
     // Each plate breaks up in its own way: slabs that stay whole beside heaps
-    // of small ones, larger where the clay is deep.
-    size=k==0?mix(.36,1.1,sat(.65*kind.x+.35*deep)):size*(k==1?mix(.14,.55,kind.y*kind.y+.1*deep):k==2?mix(.2,.45,kind.x):.33);
+    // of small ones. A size holds for a whole plate, or its cells would shear.
+    size=k==0?mix(.36,1.1,sat(.2+.8*kind.x)):size*(k==1?mix(.14,.55,kind.y*kind.y+.08):k==2?mix(.2,.45,kind.x):.33);
     size=max(size,.012);
   }
   // The skin of a plate weathers: it is lumpy, and thin sheets of it flake off
@@ -185,7 +189,7 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   shade*=1.+.12*rings-.23*dark+.14*slow.y+.15*mid.y+.12*bent.x;
   o.tone=shade*mix(vec3(1.),vec3(1.15,1.19,1.25),salt);
   // Below the pale crust the clay is damp and brown.
-  o.tone*=mix(vec3(1.),mix(vec3(1.,.93,.84),vec3(1.02,.96,.86),filled),inside);
+  o.tone*=mix(vec3(1.),mix(vec3(1.,.93,.84),vec3(1.02,.96,.86),max(filled,.8*worn)),inside);
   o.tone*=1.-.2*gap;o.lean*=1.-.5*gap;
   o.open=sky;o.lit=lit;
   float covered=o.whole;
