@@ -171,7 +171,7 @@ Bed cinderAt(vec2 p,float coarse,float footing,vec3 v,vec3 sun){
   if(footing<.7)mid=(1.-smoothstep(.35,.7,footing))*swell(p/1.7+6.1);
   float many=sat(coarse+.7*mid.x);
   // Bombs that flew as lava and landed as stones.
-  strewPieces(p+3.,Pieces(.62,.02*many,.7,1.,.5,.2),70u+sown,footing,v,sun,o,left_);
+  strewPieces(p+3.,Pieces(.36,.012*many,.7,1.,.5,.2),70u+sown,footing,v,sun,o,left_);
   strewPieces(p,Pieces(.19,.035*many,.6,1.,.5,.2),71u+sown,footing,v,sun,o,left_);
   strewPieces(oblique*p,Pieces(.055,.5*many*many,.6,.9,.6,.25),72u+sown,footing,v,sun,o,left_);
   strewPieces(p+5.,Pieces(.024,.3+.65*many,.6,.9,.6,.25),73u+sown,footing,v,sun,o,left_);
@@ -200,7 +200,7 @@ vec4 bedsAt(vec3 p,float footing,float rust){
     float e=.06+footing/tall,t=smoothstep(1.-e,1.,f);
     vec2 own=mix(a,b,t);
     float red=smoothstep(.62-.4*rust,.8-.4*rust,own.x);
-    vec3 c=mix(mix(vec3(.022,.021,.021),vec3(.11,.098,.082),own.y),mix(vec3(.13,.038,.02),vec3(.19,.115,.05),own.y),red);
+    vec3 c=mix(mix(vec3(.018,.0175,.018),vec3(.078,.068,.056),own.y*own.y),mix(vec3(.085,.024,.013),vec3(.135,.077,.033),own.y),red);
     sum+=seen*vec4(c,(own.y-.5)+.6*smoothstep(0.,.25,f)-.3);all+=seen;
   }
   return all>0.?sum/all:vec4(.06,.052,.045,0.);

@@ -1213,7 +1213,7 @@ impl Volcanoes {
         let (r, way) = around(p);
         // Furrows from the crest down. Some start even while it still grows.
         let worn = (0.3 + self.worn) * (0.35 + 1.3 * age);
-        let env = t.fade(0.12, 0.45).times(edge);
+        let env = t.fade(0.06, 0.26).times(edge);
         let mut pile = h;
         let mut furrow = 0.;
         let mut share = 1.;
@@ -1326,7 +1326,7 @@ impl Volcanoes {
         let rust = fade((hot - 0.15) / 0.4);
         let sector = fade((hue + 0.35 * furrow + 0.35 * hot - 0.12) / 0.3);
         crust.red = rust * (sector * fade((1. - t.v) / 0.5)).max(inside * fade(0.4 + 1.6 * hue));
-        crust.age = (age + (0.12 + 0.3 * age) * (-1.3 * furrow + 0.8 * hue)).clamp(0., 1.);
+        crust.age = (age + (0.15 + 0.4 * age) * (-1.9 * furrow + 0.6 * hue)).clamp(0., 1.);
         crust.ash = 1. - inside * (0.75 * rock).max(0.42 * fade((high - 0.35) / 0.3));
         crust.bowl = inside;
         crust.heat = crust

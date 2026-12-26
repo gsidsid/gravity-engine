@@ -481,7 +481,7 @@ void main(){
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
 #ifdef GLOBE
-  float raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
+  float raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #else
   const float raw=0.;
 #endif
@@ -565,7 +565,7 @@ void main(){
     vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
     // Glass in old cinders turns to yellow and brown clay, more in some places.
-    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.45+1.1*fleck.y+.9*(broad.z-.5)+.8*(mid.y-.5)+.5*(fine.y-.5))),old);
+    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.2+3.*(soil.y-.09)+.3*fleck.y+.5*(broad.z-.5)+.5*(mid.y-.5)+.6*(fine.y-.5))),old);
     Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
     if(ashy<.99){
       Bed a=level(),b=level();
@@ -580,15 +580,17 @@ void main(){
     tone_=o.tone;
     // Where cinders lie thin on a slope, the layers of the pile show.
     float beds_=smoothstep(.02,.12,fired.z)*(1.-smoothstep(.86,.97,fired.z+.14*(mid.w-.5)))*smoothstep(.1,.24,grade);
+    // Fans of loose cinders bury them in places.
+    beds_*=.25+.75*smoothstep(-.12,.16,fleck.y+.5*(mid.w-.5)+1.2*(grade-.3));
     vec4 beds=vec4(0.);
     if(beds_>.01){
       beds=bedsAt(p,footing,rusty);
-      tone_=mix(tone_,beds.rgb*(.55+.9*dot(o.tone,vec3(.33))/max(.02,dot(mix(clinker,cinder,ashy),vec3(.33)))),beds_);
+      tone_=mix(tone_,beds.rgb*(.2+1.1*dot(o.tone,vec3(.33))/max(.02,dot(mix(clinker,cinder,ashy),vec3(.33)))),beds_);
       o.open*=1.+.45*beds_*min(0.,beds.w);
     }
     float bright=dot(tone_,vec3(.33));
     tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy)*(1.-.6*beds_));
-    tone_=mix(tone_,vec3(.27,.24,.19)*(.5+fine.z),.8*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
+    tone_=mix(tone_,vec3(.19,.165,.125)*(.4+1.1*fine.z),.7*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
     if(old>0.){
