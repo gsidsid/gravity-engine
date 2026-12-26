@@ -352,10 +352,10 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
         cost: 1,
         key: l.key,
         draw: (w) =>
-          ribbon(1, shows.seed, 0, 0, 0, (t) => ({
+          ribbon(1, shows.seed, 0, 1, 0, (t) => ({
             p: add(l.at, l.along, l.length * t),
             across: cross(l.along, l.face),
-            half: l.length * 0.22 * w,
+            half: l.length * 0.22 * Math.min(1.4, w),
             n: l.face,
             tone: 0.9,
           })),
