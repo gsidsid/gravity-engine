@@ -84,10 +84,6 @@ pub fn absorb(
         }
     }
 }
-/// Radius of the mark a blow leaves on a part, from half the length of that part.
-pub fn mark_size_m(severity: f64, share: f64, half_m: f64) -> f64 {
-    (severity / share).min(1.).sqrt() * half_m
-}
 
 #[cfg(test)]
 mod tests {

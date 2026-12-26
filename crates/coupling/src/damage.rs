@@ -11,7 +11,7 @@
 use crate::breakup::Wreckage;
 use crate::rig::{Hardware, Rig};
 pub use gravity_assembly::wear::Cause;
-use gravity_assembly::wear::{absorb, fatigue, mark_size_m, order, scorch};
+use gravity_assembly::wear::{absorb, fatigue, order, scorch};
 use gravity_dynamics::irregular::Irregular;
 use gravity_spatial::{Point, Vec3};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -304,7 +304,7 @@ impl Record {
             at_us: blow.at_us,
             point_m: [point.x as f32, point.y as f32, point.z as f32],
             normal: [normal.x as f32, normal.y as f32, normal.z as f32],
-            size_m: mark_size_m(severity, share(struck), half.max()) as f32,
+            size_m: ((severity / share(struck)).min(1.).sqrt() * half.max()) as f32,
         });
     }
     /// The ship hit the ground at orbital speed.
