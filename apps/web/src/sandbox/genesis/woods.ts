@@ -27,7 +27,8 @@ const limbRoom = 1536,
 export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
-export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number) {
+/** `alone`: how little of the ground below each tree is painted as wood, see order.ts. */
+export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, alone?: (trees: Float32Array) => Uint8Array) {
   const engine = scene.getEngine() as Engine
   const picture = (data: Uint8Array, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
@@ -74,7 +75,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   canopy.setEnabled(total > 0)
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
   // Each tree has shrunk to nothing where order.ts leaves it out.
-  sorter.postMessage({ trees: places, far: 3900 } satisfies Ask, [places.buffer])
+  sorter.postMessage({ trees: places, alone: alone?.(places), far: 3900 } satisfies Ask, [places.buffer])
   const seen = { x: Infinity, y: 0, z: 0, gx: 0, gy: 0, gz: 0, cone: 0 }
   let sorting = false
   const margin = 0.35

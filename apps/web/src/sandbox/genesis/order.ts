@@ -5,13 +5,41 @@ const steps = 256
 /** Far off the ground itself is painted with crowns (forest.ts), and full from
  * 1150 m. Until then and beyond, trees leave one by one, the low ones first:
  * tree `i` is gone at this many metres. About as many stay for each part of the
- * picture at any distance. */
+ * picture at any distance. The ground carries only real woods, so a tree that
+ * stands `alone` (0 to 1) stays for longer or for good. */
 export const leaving = { metres: 230, fade: 0.8 } as const
-export const leaves = (i: number, height: number) =>
-  leaving.metres * Math.sqrt(height / (((Math.imul(i, 0x9e3779b1) >>> 8) + 1) / 16777216))
+export const leaves = (i: number, height: number, alone = 0) =>
+  (leaving.metres * Math.sqrt(height / (((Math.imul(i, 0x9e3779b1) >>> 8) + 1) / 16777216))) / (1 - alone)
+/** How little of the ground at each tree is painted as wood, in eighths up to 7.
+ * `climate` has the share of wood fourth at every corner of the survey. Shrubs
+ * are too low to be missed. The list of `order` holds the eighths behind the point. */
+export function lone(trees: Float32Array, axis: ArrayLike<number>, south: ArrayLike<number>, climate: Float32Array) {
+  const below = (line: ArrayLike<number>, v: number) => {
+    let a = 0,
+      b = line.length - 1
+    while (b - a > 1) {
+      const m = (a + b) >> 1
+      if (line[m] <= v) a = m
+      else b = m
+    }
+    return { a, u: Math.max(0, Math.min(1, (v - line[a]) / (line[a + 1] - line[a]))) }
+  }
+  return Uint8Array.from({ length: trees.length >> 2 }, (_, i) => {
+    if (trees[i * 4 + 3] < 3) return 0
+    const x = below(axis, trees[i * 4]),
+      z = below(south, trees[i * 4 + 2])
+    let wood = 0
+    for (let k = 0; k < 4; k++) {
+      const p = x.a + (k & 1),
+        q = z.a + (k >> 1)
+      wood += (k & 1 ? x.u : 1 - x.u) * (k >> 1 ? z.u : 1 - z.u) * climate[4 * (q * axis.length + p) + 3]
+    }
+    return Math.max(0, Math.min(7, Math.round(8 * (1 - 1.3 * wood))))
+  })
+}
 /** `trees` holds x, y, z and height of each. Beyond `far` metres none is drawn,
  * and `ahead` is how far the eye may move before the next list. */
-export function order(trees: Float32Array, eye: Eye, far: number, ahead = 20) {
+export function order(trees: Float32Array, eye: Eye, far: number, alone?: Uint8Array, ahead = 20) {
   const n = trees.length >> 2,
     slot = new Uint16Array(n),
     size = new Uint32Array(steps + 1)
@@ -25,7 +53,7 @@ export function order(trees: Float32Array, eye: Eye, far: number, ahead = 20) {
       z = trees[i * 4 + 2] - eye.z
     const d = Math.sqrt(x * x + y * y + z * z)
     // A tree reaches less than its height in any direction.
-    if (d > far || d > leaves(i, h) + 0.5 * h + ahead || x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h) {
+    if (d > far || d > leaves(i, h, (alone?.[i] ?? 0) / 8) + 0.5 * h + ahead || x * gaze.x + y * gaze.y + z * gaze.z < open * d - wide * h - h) {
       slot[i] = 0
       continue
     }
@@ -36,6 +64,6 @@ export function order(trees: Float32Array, eye: Eye, far: number, ahead = 20) {
   }
   for (let s = 1; s <= steps; s++) size[s] += size[s - 1]
   const out = new Float32Array(size[steps])
-  for (let i = 0; i < n; i++) if (slot[i]) out[size[slot[i]]++] = i
+  for (let i = 0; i < n; i++) if (slot[i]) out[size[slot[i]]++] = i + (alone?.[i] ?? 0) / 8
   return out
 }

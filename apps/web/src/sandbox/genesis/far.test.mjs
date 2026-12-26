@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boughs, habits, levels, most, pack, person, pieces, sides } from './far.ts'
 import { grow } from './grow.ts'
 import { natives } from './natives.ts'
-import { leaves, order } from './order.ts'
+import { leaves, lone, order } from './order.ts'
 import { variety } from './variety.ts'
 
 const world = 4101
@@ -85,4 +85,21 @@ test('trees are drawn nearest first, and only those out of the picture are left 
     const x = trees[i * 4] - eye.x, z = trees[i * 4 + 2] - eye.z
     if ((x * 0.6 + z * 0.8) / Math.hypot(x, z) > Math.cos(0.55)) assert.ok(kept.has(i), `tree ${i} is missing`)
   }
+})
+test('single trees of a plain stay in view, and most of a wood gives way to the ground', () => {
+  const n = 600, trees = new Float32Array(n * n * 4), axis = [-1600, 0, 1600]
+  for (let i = 0; i < n * n; i++) trees.set([(i % n) * 5 - 1500, 0, Math.floor(i / n) * 5 - 1500, 12], i * 4)
+  // Wood on the ground west of the middle, thinning out to none in the east.
+  const climate = new Float32Array(9 * 4)
+  for (let k = 0; k < 9; k++) climate[4 * k + 3] = k % 3 === 2 ? 0 : 1
+  const alone = lone(trees, axis, axis, climate), eye = { x: 0, y: 5, z: 0, gaze: { x: 0, y: 0, z: 1 }, cone: 4 }
+  const seen = Array.from(order(trees, eye, 3900, alone)), kept = new Set(seen.map(Math.floor))
+  const share = (from, to) => {
+    let all = 0, some = 0
+    for (let i = 0; i < n * n; i++) if (trees[i * 4] >= from && trees[i * 4] < to) { all++; if (kept.has(i)) some++ }
+    return some / all
+  }
+  assert.ok(share(-1500, -1000) < 0.4, `wood ${share(-1500, -1000)}`)
+  assert.ok(share(1450, 1500) > 0.97, `plain ${share(1450, 1500)}`)
+  for (const v of seen.slice(0, 2000)) assert.equal((v % 1) * 8, alone[Math.floor(v)])
 })

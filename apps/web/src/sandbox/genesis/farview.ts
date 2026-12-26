@@ -491,9 +491,10 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       // Which tree this is comes in, so that the order can change every few steps.
       ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
-  int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
+  // Behind the point: how far this tree stands from a wood, see order.ts.
+  int pick_=int(pick);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
-  float stay_=1.-smoothstep(${leaving.fade.toFixed(2)},1.,length(cameraPosition.xyz-(world*vec4(origin.xyz,1.)).xyz)/(${leaving.metres.toFixed(1)}*sqrt(origin.w/(float((uint(pick_)*0x9E3779B1u)>>8)+1.)*16777216.)));
+  float stay_=1.-smoothstep(${leaving.fade.toFixed(2)},1.,length(cameraPosition.xyz-(world*vec4(origin.xyz,1.)).xyz)/(${leaving.metres.toFixed(1)}*sqrt(origin.w/(float((uint(pick_)*0x9E3779B1u)>>8)+1.)*16777216.)/(1.-fract(pick))));
   crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
