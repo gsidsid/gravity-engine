@@ -183,6 +183,7 @@ impl World {
             landform: Some(shape),
             weather: None,
             medium: None,
+            globe: None,
         }
         .build()
         .unwrap()

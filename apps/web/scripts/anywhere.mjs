@@ -1,5 +1,5 @@
 // Checks that a landing anywhere on a planet finds every layer of the ground.
-//   node scripts/anywhere.mjs measure [places per theme] [seed]
+//   node scripts/anywhere.mjs measure [places per theme] [seed] [theme]
 // draws places evenly over the whole planet, asks the generator what is there,
 // and prints which layers are missing and on how much of the planet. The rows go
 // to artifacts/anywhere/places.json, with a mark on the places for pictures.
@@ -13,8 +13,11 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 const [task, ...args] = process.argv.slice(2)
 const out = 'artifacts/anywhere/'
-const themes = { alpine: 7, meadow: 26, marsh: 38, dune: 77, badlands: 39, ice: 50 }
-/** Pictures of each theme. Seven of six themes make 42 places. */
+const themes = { alpine: 7, meadow: 26, marsh: 38, dune: 77, badlands: 39, ice: 50, globe: 2026 }
+/** On the globe with every climate the theme is only a look. */
+const look = (theme) => (theme === 'globe' ? 'meadow' : theme)
+const world = (theme) => ({ theme: look(theme), seed: themes[theme], port: false, ...(theme === 'globe' ? { globe: true } : {}) })
+/** Pictures of each theme. Seven of seven themes make 49 places. */
 const shown = 7
 
 if (!['measure', 'pictures', 'green'].includes(task)) throw Error('usage: anywhere.mjs measure|pictures|green')
@@ -22,12 +25,12 @@ mkdirSync(out, { recursive: true })
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
 try {
   await server.listen()
-  await (task === 'measure' ? measure(Number(args[0] ?? 40), Number(args[1] ?? 1)) : pictures(args[0], args[1], args[2], task === 'green'))
+  await (task === 'measure' ? measure(Number(args[0] ?? 40), Number(args[1] ?? 1), args[2]) : pictures(args[0], args[1], args[2], task === 'green'))
 } finally {
   await server.close()
 }
 
-async function measure(count, seed) {
+async function measure(count, seed, only) {
   const load = (path) => server.ssrLoadModule('/src/sandbox/' + path)
   const engine = await server.ssrLoadModule('/src/pkg/gravity.js')
   engine.initSync({ module: readFileSync('src/pkg/gravity_bg.wasm') })
@@ -40,12 +43,13 @@ async function measure(count, seed) {
   const { sow, strew, span, steps, channels } = await load('genesis/pasture.ts')
   const rows = []
   for (const [theme, own] of Object.entries(themes)) {
+    if (only && theme !== only) continue
     const next = random(seed * 1009 + own)
     for (let i = 0; i < count; i++) {
       // Equal areas: the sine of latitude is even, not latitude itself.
       const place = [(Math.asin(2 * next() - 1) * 180) / Math.PI, 360 * next() - 180].map((v) => Math.round(v * 1e6))
-      const key = JSON.stringify({ theme, seed: own, port: false, place })
-      const plan = { theme, seed: own, port: false }
+      const key = JSON.stringify({ ...world(theme), place })
+      const plan = world(theme)
       const n = 65
       const tile = decode(engine.ground_tile(key, 0, 0, 0), { level: 0, x: 0, z: 0 }, woodland(plan))
       // The tile as a small survey, for whoever plants from one.
@@ -87,7 +91,7 @@ async function measure(count, seed) {
         litter += strew({ id: 0, world: own, i: a, j: b, ground }).indices.length / 3
       }
       const whole = unpack(engine.landscape(key, false, 0, 0))
-      const data = { ...plan, axis: whole.east, vertices: whole.vertices, biomes: whole.biomes }
+      const data = { ...plan, axis: whole.east, vertices: whole.vertices, biomes: whole.biomes, soils: whole.soils }
       const { patches } = scatter(data, grid(data).climate)
       let plants = 0,
         trees = 0
@@ -155,7 +159,7 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
     page.on('console', (m) => m.type() === 'error' && console.error(name, m.text().slice(0, 400)))
     const start = Date.now()
     try {
-      await page.goto(`${url}/sandbox.html?flight=${place.theme}&at=${place.at},0.3`, { waitUntil: 'commit' })
+      await page.goto(`${url}/sandbox.html?flight=${look(place.theme)}${place.theme === 'globe' ? '&globe=1' : ''}&at=${place.at},0.3`, { waitUntil: 'commit' })
       await page.waitForSelector('#space[data-state=ready][data-scenery=whole]', { timeout: patience })
       await page.keyboard.press('h')
       for (const view of green ? ['low', 'over'] : ['beside', 'above']) {

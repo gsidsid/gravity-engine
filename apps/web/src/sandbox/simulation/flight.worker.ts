@@ -568,7 +568,7 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...q.save.stand!==undefined?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...shield!==undefined?{shield}:{}}
+   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...q.save.stand!==undefined?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...q.save.globe?{globe:q.save.globe}:{},...shield!==undefined?{shield}:{}}
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(q.save.hardware?.shed??0))
