@@ -18,7 +18,8 @@ import { createBoulders } from './boulders'
 import type { RubbleData, RubbleKey } from './rubble'
 import type { Rocks } from './rockface'
 import type { Cut } from '../berths/foundations'
-import type { TileData, TileKey } from './tile'
+import { footings } from './footings'
+import { cell, quads, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent } from './scatter'
@@ -183,6 +184,7 @@ export function createLand(
     return { litter: load('Windfall', maps.surface), loam: load('Soil relief', maps.slope) }
   }
   const duff = forestFloor ? substrate() : undefined
+  const ledger = ask ? footings(scene) : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   let hidden: AbstractMesh[] = []
@@ -265,6 +267,7 @@ export function createLand(
       },
       ask,
       dug,
+      ledger,
     )
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
@@ -310,10 +313,11 @@ export function createLand(
   function* plant(seat: LandData['seat']) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
-    const grown = yield* stands(root, data, geometry.climate, tile, common)
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture)
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     growth = grown
     if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
+    tiles?.settled(grown.settle)
     growth.materials.forEach(light)
     growth.place(fine)
     if (growth.fastLight)
@@ -376,7 +380,11 @@ export function createLand(
       tiles?.update(eye)
       boulders?.update(eye, pixel)
     },
-    receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
+    receive(key: TileKey, tile: TileData) {
+      const height = tiles?.receive(key, tile)
+      const size = quads * cell
+      if (height) growth?.settle(key.x * size, key.z * size, size, height)
+    },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
     get rubbleDone() {
@@ -400,6 +408,7 @@ export function createLand(
       duff?.loam.dispose()
       skinMap.dispose()
       growth?.dispose()
+      ledger?.texture.dispose()
       open.dispose()
     },
   }

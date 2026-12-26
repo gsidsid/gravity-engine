@@ -29,11 +29,12 @@ const { serviceCircuits, assignedRole } = await import('../src/sandbox/port/traf
 const { circuits } = await import('../src/sandbox/copper/plan.ts')
 const { frost, railStops } = await import('../src/sandbox/port/arcticPlan.ts')
 const { Works } = await import('../src/sandbox/port/kit.ts')
-const { writeDrive } = await import('../src/sandbox/motorpool/traction.ts')
+const { writeDrive, unpackBrake } = await import('../src/sandbox/motorpool/traction.ts')
 const { dutyOf } = await import('../src/sandbox/dispatch/duties.ts')
 const { rangeTrains, frostTrains, lines } = await import('../src/sandbox/dispatch/rail.ts')
 const { pitch } = await import('../src/sandbox/dispatch/platforms.ts')
 const { cut } = await import('../src/sandbox/dispatch/bores.ts')
+const { aprons } = await import('../src/sandbox/berths/reserve.ts')
 const { regionalTimetable } = await import('../src/sandbox/port/feeder.ts')
 const { initSync, landscape, site_plan } = await import('../src/pkg/gravity.js')
 const { unpack } = await import('../src/sandbox/simulation/survey.ts')
@@ -55,6 +56,7 @@ const demand = (track, t) => {
   const phase = new Float32Array(4),
     control = new Float32Array(4)
   writeDrive(track, t, track(t), phase, 0, control)
+  control[3] = unpackBrake(control[3])[0]
   return [...phase, ...control]
 }
 
@@ -450,9 +452,16 @@ test('charted service crews and equipment stay clear of both loaded and returnin
       const world = worldFor({ mission, seed })
       const recipe = JSON.stringify(world)
       const { east: axis, vertices } = unpack(landscape(recipe, false, 0, 0))
-      const { districts } = decodeSite(site_plan(recipe))
-      const data = { theme: world.theme, seed: world.seed, port: true, districts, axis, vertices }
+      const { districts, roads } = decodeSite(site_plan(recipe))
+      const data = { theme: world.theme, seed: world.seed, port: true, districts, roads, axis, vertices }
+      const stands = aprons(data.theme, districts)
       for (const { lane } of regionalTimetable(data, plans[data.theme]().routes)) {
+        const { x, z } = lane.stations.at(-1)
+        assert.ok(
+          stands.some((s) => s.gate === lane.gate && Math.hypot(s.x - x, s.z - z) < 20) ||
+            districts.some((d) => Math.hypot(d.x - x, d.z - z) < 400),
+          'every lane ends at an apron or a district',
+        )
         const close = services[data.theme].filter(([x, z]) =>
           lane.stations.some((s) => Math.abs(s.x - x) < 24 && Math.abs(s.z - z) < 24),
         )

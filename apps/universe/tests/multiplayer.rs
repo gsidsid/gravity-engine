@@ -12,6 +12,15 @@ use std::{
     time::Duration,
 };
 
+/// `damage` is the physical profile with damage by degrees.
+fn options(profile: &str) -> &[&str] {
+    match profile {
+        "damage" => &["--profile", "physical", "--damage"],
+        "mixed" => &["--profile", "mixed"],
+        "physical" => &["--profile", "physical"],
+        _ => &["--profile", "fleet"],
+    }
+}
 struct Host {
     child: Child,
     port: u16,
@@ -28,7 +37,8 @@ impl Host {
     fn start(name: &str, isolated: bool, profile: &'static str) -> Result<Self> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_gravity-universe"));
         command
-            .args(["--world", name, "--port", "0", "--profile", profile])
+            .args(["--world", name, "--port", "0"])
+            .args(options(profile))
             .env("GRAVITY_TEST_STALL_MS", "5000")
             .stdout(Stdio::piped());
         if isolated {
@@ -57,7 +67,11 @@ impl Host {
         if self.profile != "fleet" {
             let port = self.port;
             let token = tokio::task::spawn_blocking(move || local_grant(port, actor)).await??;
-            let join = physical::Combined::new(self.profile == "mixed").hello(token, cursor);
+            let app = physical::Combined::new(self.profile == "mixed");
+            let join = match self.profile {
+                "damage" => physical::Worn::new(app).hello(token, cursor),
+                _ => app.hello(token, cursor),
+            };
             // These clients predict. Those of the fleet profile take the older updates.
             let rules = &gravity_foresight::Orbit;
             let c = gravity_transport::client::Client::connect_foreseeing(
@@ -76,7 +90,8 @@ impl Host {
         let profile = self.profile;
         drop(self);
         let output = Command::new(env!("CARGO_BIN_EXE_gravity-universe"))
-            .args(["--world", name, "--profile", profile, "--verify"])
+            .args(["--world", name, "--verify"])
+            .args(options(profile))
             .output()?;
         ensure!(
             output.status.success(),
@@ -255,6 +270,12 @@ async fn isolated_multiplayer_flight() -> Result<()> {
 #[ignore = "private postgres"]
 async fn physical_shared_restart() -> Result<()> {
     voyage("physical_shared", false, "physical").await
+}
+#[cfg(feature = "physical")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private postgres"]
+async fn damaged_shared_restart() -> Result<()> {
+    voyage("damaged_shared", false, "damage").await
 }
 #[cfg(feature = "physical")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,3 +1,4 @@
+import { serviceLanes } from '../berths/connections.ts'
 import { smooth, type LandData } from '../land/field.ts'
 import type { District, Road } from '../simulation/sites'
 import { courtyard, standApproach } from './courtyard.ts'
@@ -13,7 +14,7 @@ const halfSpan = bins * metres * 0.5
 
 /** Anything paved. Only a planned road has a height of its own: courts and
  * pads lie on level ground. */
-type Strip = Omit<Road, 'deck'> & { deck?: Road['deck'] }
+type Strip = Omit<Road, 'deck'> & { deck?: Road['deck']; service?: number }
 
 // A pad fits in the same guide texture as its approaches. Outside the
 // measured extent or on WebGL 1 the isolated pad mesh remains available.
@@ -39,7 +40,7 @@ function build(data: LandData) {
   for (const d of data.districts ?? [])
     if (chartedPad(d) && d.pad && d.hub)
       pads.push({ a: d.hub, b: standApproach(d) ?? d.hub, half: d.pad, endHalf: -d.pad, offset: 0 })
-  for (const line of [...sections, ...courts, ...pads]) {
+  for (const line of [...sections, ...courts, ...pads, ...serviceLanes(data)]) {
     const { a, b } = line
     const margin = line.endHalf < 0 ? line.half + 12 : 46
     const left = Math.max(0, bin(Math.min(a[0], b[0]) - margin)),
@@ -113,8 +114,8 @@ function build(data: LandData) {
     for (const [key, lines] of cells) {
       pixels[key * 4] = at
       pixels[key * 4 + 1] = lines.length
-      for (const { a, b, half, offset, endHalf } of lines) {
-        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, 0], at * 4)
+      for (const { a, b, half, offset, endHalf, service = 0 } of lines) {
+        pixels.set([a[0], a[1], b[0], b[1], half, offset, endHalf, service], at * 4)
         at += 2
       }
     }

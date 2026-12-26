@@ -47,9 +47,10 @@ pub use mesh::{Mesh, Secret};
 use mesh::{Outlines, Peers};
 mod operator;
 mod pace;
+mod plan;
 mod regions;
 pub use regions::{Control, Orders, control};
-use regions::{Hub, Open, Passed, Passing, Post, Region, Time};
+use regions::{Entry, Hub, Open, Passed, Passing, Post, Region, Time};
 mod stream;
 mod writer;
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -80,6 +81,8 @@ pub struct Settings {
     pub measure: Option<(u64, u64)>,
     /// Optional, server-side per-actor credentials. Empty is local development only.
     pub keys: BTreeMap<Actor, String>,
+    /// Let the world's planner open and close regions. Off with `recover_stalls`.
+    pub regions: bool,
     /// Accept a pilot listener that other machines can reach. Needs keys, and origins
     /// that all use https.
     pub public: bool,
@@ -99,6 +102,7 @@ impl Default for Settings {
             stall_limit: STALL_LIMIT,
             measure: None,
             keys: Default::default(),
+            regions: true,
             public: false,
             operator_public: false,
         }
@@ -269,10 +273,19 @@ struct Counters {
     joins: Count,
     closed: Count,
     rejected: Count,
+    /// Orders to split and merge that were done, and those that could not be.
+    splits: Count,
+    merges: Count,
+    unmoved: Count,
     /// Grants and sockets turned away. Only the operator endpoint reports it.
     refused: Count,
     /// Why connections ended, in the order of [`End::ALL`].
     ends: [Count; End::ALL.len()],
+}
+impl Counters {
+    fn moved(&self, done: &Count, ok: bool) {
+        if ok { done } else { &self.unmoved }.add(1);
+    }
 }
 struct View<M> {
     state: Domain<M>,
@@ -283,6 +296,7 @@ struct View<M> {
     universe_us: i64,
     /// How fast the clock of this region runs, where 1 is as fast as the universe.
     rate: f64,
+    work: pace::Work,
 }
 impl<M: Model> View<M> {
     fn seen(&self, sky: bool) -> Seen<'_, Domain<M>> {
@@ -309,11 +323,14 @@ enum Ingress<M: Model> {
     Action(Request<M::Action>, oneshot::Sender<Receipt>),
     Sample(Sample<M::Control>),
     Lookup(Session, String, oneshot::Sender<Option<Receipt>>),
-    /// Send these entities, or all, to another region. Answers whether there were any.
+    /// Send these entities, or all, to another region. Answers when they left, on the clock
+    /// of this one, or nothing if there were none.
     Depart {
         ids: Option<Vec<u64>>,
         target: String,
-        done: oneshot::Sender<Result<bool>>,
+        /// Nobody has been in the target yet.
+        fresh: bool,
+        done: oneshot::Sender<Result<Option<i64>>>,
     },
     /// Something is on its way here. Answers when all of it has entered.
     Expect(oneshot::Sender<()>),
@@ -339,7 +356,7 @@ struct App<A: Adapter> {
     peers: Option<Arc<Peers<A>>>,
     holding: Option<gravity_store::Holding>,
     time: Arc<Time>,
-    passing: Arc<Passing<A::Simulation>>,
+    passing: Arc<Passing<A::Simulation, A::Outline>>,
     stats: Arc<Counters>,
 }
 impl<A: Adapter> App<A> {
@@ -631,7 +648,7 @@ async fn serve<A: Adapter>(
     };
     let (open, regions) = watch::channel(Arc::new(vec![Arc::new(first)]));
     let (failed, mut failures) = mpsc::unbounded_channel();
-    let mut hub = Hub::new(
+    let hub = Hub::new(
         journal.pool().clone(),
         journal.key().universe.clone(),
         adapter.clone(),
@@ -644,10 +661,12 @@ async fn serve<A: Adapter>(
         failed,
         peers.clone(),
     );
-    // Another machine may run them, or be about to.
-    if mesh.is_none() {
-        hub.reopen().await?;
-    }
+    let orders = orders.unwrap_or_else(|| control().1);
+    // Its orders start and end in the sky.
+    let planner = (settings.regions && !settings.recover_stalls && leads)
+        .then(|| adapter.planner())
+        .flatten();
+    let (plan_regions, plan_stats) = (regions.clone(), stats.clone());
     let (machines, holding) = mesh.map(|m| (m.listener, m.holding)).unzip();
     let app = Arc::new(App {
         adapter,
@@ -692,12 +711,16 @@ async fn serve<A: Adapter>(
         time,
         lag_us,
         passing,
+        first: None,
         entered: entered_tx,
     };
     let join = regions::spawn(journal, settings, stats, rx, publish, exit_rx, post, |r| {
         let _ = done_tx.send(r);
     })?;
     let (hub_exit, hub_exits) = oneshot::channel();
+    let _planning = planner
+        .map(|p| plan::spawn(p, plan_regions, orders.control(), plan_stats))
+        .transpose()?;
     let hub = tokio::spawn(hub.obey(orders, hub_exits));
     let mut done = done_rx;
     let result = tokio::select! {

@@ -1,26 +1,28 @@
-import {clamp,mix,resolveHull,type HullShape} from '../vessel/shape.ts'
+import {flatFin,flatWing,wing} from '../vessel/foils.ts'
+import {clamp,pressureBody,resolveHull,type HullShape} from '../vessel/shape.ts'
 import {cross,dot,rotate} from './frames.ts'
 import type {Pose,Quat,Triple} from './schema.ts'
 
-// Wings and tail of the drawn hull as lifting surfaces for `descent`, in body
-// axes: +X nose, +Y up, +Z right. The outlines repeat wing() and fin() in
-// vessel/outfit.ts, so a hull that is redrawn in the yard also flies differently.
-type Flap={effectiveness:number,limit_rad:number,rate_rad_s:number,mix:Triple}
-export type Wing={
-  offset_m:Triple,normal:Triple,forward:Triple,area_m2:number,aspect_ratio:number,
-  stall_rad:number,drag:number,flap?:Flap
-}
+// Parts of the drawn hull for the air model of the engine, in body axes: +X
+// nose, +Y up, +Z right. The wings and fins come from the functions that draw
+// them, so a hull that is redrawn in the yard also flies differently.
+export type Part={points_m:Triple[],lifting?:boolean,hinge?:{ends_m:[Triple,Triple],travel_rad:[number,number],rate_rad_s:number}}
 export type Patch={offset_m:Triple,normal:Triple,area_m2:number,radius_m:number,rating_pa:number}
 export type Frost={ice_m:number,snow_m:number,wet:number}
 export type Loads={
-  flaps_rad:number[],air_rad_s2:Triple,angle_rad:number[],stall:number[],lift_n:number,/** Absent until the surfaces were steered once. */stick?:Triple
+  /** Left and right elevon, then left and right rudder. */
+  flaps_rad:number[],air_rad_s2:Triple,angle_rad:number[],lift_n:number,drag_n:number,
+  /** Absent until the surfaces were steered once. */stick?:Triple
+  /** Lift and side force per radian and Pa while the surfaces hold the angle. */
+  slope_m2?:[number,number]
 }
 export type Airframe={
-  wings:Wing[]
+  parts:Part[]
   /** Turning force of full stick about each axis, for 1 Pa of dynamic pressure. */
-  reach:Triple
-  /** Stiffness of the weathercock, for 1 Pa. */
-  stiffness:number
+  reach_m3:Triple
+  /** Stiffness of the weathercock in pitch and yaw, for 1 Pa. */
+  stiffness_m3:[number,number]
+  slope_m2:[number,number]
 }
 // Radius of gyration squared. The jets assume equal inertia about all axes.
 const GYRATION=18
@@ -28,71 +30,60 @@ const GYRATION=18
 const RATE=Math.PI/3
 const SETTLE=.35
 // Time in which the surfaces take up a new trim, in seconds.
-const TRIM=.12
-const SLOPE=2.6
-/** Drag of the hull without its wings, nose first and below the speed of sound. */
-export const SLENDER=.14
+const TRIM=.07
+/** Travel and speed of the elevons and rudders. */
+export const elevon={travel:.45,rate:1.2},rudder={travel:.4,rate:1.2}
 export const inertia=(mass:number)=>mass*GYRATION
 
-const planform=(shape:HullShape,v:number)=>{
-  const sweep=shape.wingSweep
-  const z=mix(1.36,shape.span*.5-.047,v)
-  const trailing=-8.56-.68*Math.exp(-(((z-4.211)/1.332)**2))+.33*v+.54*(.56-sweep)*v**2
-  const leading=mix(8.843,-3.631-3.384*sweep,.71*v+.29*(1-(1-v)**1.931))-.764*Math.sin(v*Math.PI)*sweep
-  return {z,leading,chord:leading-trailing}
-}
-const built=new WeakMap<HullShape,Airframe>()
-const standard=build(resolveHull())
-export function airframeOf(hull?:HullShape):Airframe{
-  if(!hull)return standard
-  let found=built.get(hull)
-  if(!found)built.set(hull,found=build(resolveHull(hull)))
-  return found
-}
-function build(shape:HullShape):Airframe{
-  // A slender wing carries its lift a little ahead of the middle of the chord.
-  const strip=(from:number,to:number)=>{
-    const n=64
-    let area=0,x=0,z=0
-    for(let i=0;i<n;i++){
-      const at=planform(shape,mix(from,to,(i+.5)/n))
-      const part=at.chord*(shape.span*.5-1.407)*(to-from)/n
-      area+=part
-      x+=part*(at.leading-.37*at.chord)
-      z+=part*at.z
-    }
-    return {area,x:x/area,z:z/area}
-  }
-  const inner=strip(0,.45),outer=strip(.45,1)
-  const aspect_ratio=shape.span**2/(2*(inner.area+outer.area))
-  const up:Triple=[0,1,0],forward:Triple=[1,0,0]
-  const wings:Wing[]=[]
-  for(const s of [-1,1]){
-    const base={normal:up,forward,aspect_ratio,stall_rad:.42,drag:.008}
-    wings.push({...base,offset_m:[inner.x,0,s*inner.z],area_m2:inner.area})
-    // Elevons move together for pitch and against each other for roll.
-    wings.push({...base,offset_m:[outer.x,0,s*outer.z],area_m2:outer.area,
-      flap:{effectiveness:.6,limit_rad:.45,rate_rad_s:1.2,mix:[-s,0,-1]}})
-    wings.push({offset_m:[-6.9,2.55,s*5.45],normal:[0,0,1],forward,area_m2:12.1,aspect_ratio:1.8,
-      stall_rad:.36,drag:.008,flap:{effectiveness:.55,limit_rad:.4,rate_rad_s:1.2,mix:[0,1,0]}})
-  }
-  // The body itself resists a slip and pulls the nose further into it.
-  // Its side is 78 m² and the hull's own drag holds about 32 of them.
-  wings.push({offset_m:[2,.1,0],normal:[0,0,1],forward,area_m2:46,aspect_ratio:.34,stall_rad:.6,drag:0})
-  const reach:Triple=[0,0,0]
-  let stiffness=0
-  for(const {offset_m:[x,y,z],normal,area_m2,flap} of wings){
-    const arm:Triple=[y*normal[2]-z*normal[1],-x*normal[2],x*normal[1]]
-    if(normal[1])stiffness-=SLOPE*area_m2*x
-    if(flap)for(let i=0;i<3;i++)
-      reach[i]+=SLOPE*area_m2*flap.effectiveness*flap.limit_rad*arm[i]*flap.mix[i]
-  }
-  return {wings,reach,stiffness:Math.max(0,stiffness)}
-}
+const mm=(v:number)=>Math.round(v*1000)/1000
+const point=(x:number,y:number,z:number):Triple=>[mm(x),mm(y),mm(z)]
 
+/** Slices of the pressure hull. Each is convex, and together they follow it. */
+function body(shape:HullShape):Part[]{
+  const at=pressureBody(shape)
+  const ring=(x:number)=>{
+    const {center,width,height,curvature:n}=at(x)
+    return Array.from({length:20},(_,i)=>{
+      const a=(i+.5)*Math.PI/10,c=Math.cos(a),b=Math.sin(a)
+      const r=(Math.abs(c)**n+Math.abs(b)**n)**(-1/n)
+      return point(x,center+height*.5*r*c,width*.5*r*b)
+    })
+  }
+  const cuts=[-9.32,-7.6,-4.5,0,4,7.4,9.3,10.6,11.4,11.883]
+  return cuts.slice(1).map((x,i)=>({points_m:[...ring(cuts[i]),...ring(x)]}))
+}
+function foils(shape:HullShape):Part[]{
+  const fixed:Part[]=[],turned:Part[]=[]
+  const list=[-1,1].map(s=>[flatWing(s,shape),elevon] as const).concat([-1,1].map(s=>[flatFin(s),rudder] as const))
+  for(const [{lead,deep,rear,flap,hinge},{travel,rate}] of list){
+    // Square to the flat side of the foil.
+    const up=[lead[1].y-lead[0].y,lead[1].z-lead[0].z],length=Math.hypot(...up)
+    const n=[up[1]/length,-up[0]/length]
+    const main=Math.max(...n.map(Math.abs))
+    // Both faces of the edge, moved back by `gap`.
+    const faces=(edge:typeof lead,size=1,gap=0)=>edge.flatMap(({x,y,z,half})=>[-1,1].map(k=>
+      point(x-gap,y+k*half*size*main*n[0],z+k*half*size*main*n[1])))
+    const [a,b]=hinge.map(p=>point(...p))
+    fixed.push({points_m:[...faces(lead,.6),...faces(deep),...faces(rear)],lifting:true})
+    turned.push({points_m:[...faces(flap[0],.95,.01),...faces(flap[1],.5)],lifting:true,
+      hinge:{ends_m:[a,b],travel_rad:[-travel,travel],rate_rad_s:rate}})
+  }
+  return [...fixed,...turned]
+}
+const listed=new WeakMap<HullShape,Part[]>()
+const standard=resolveHull()
+/** Air model parts of the hull, or of the standard one. */
+export function partsOf(hull:HullShape=standard):Part[]{
+  let parts=listed.get(hull)
+  if(!parts){
+    const shape=resolveHull(hull)
+    listed.set(hull,parts=[...body(shape),...foils(shape)])
+  }
+  return parts
+}
 /** Longest step that follows the swing of the nose into the wind. */
 export function flightStep(frame:Airframe,pressure:number,mass:number){
-  const rate=Math.sqrt(pressure*frame.stiffness/inertia(mass))
+  const rate=Math.sqrt(pressure*Math.max(0,...frame.stiffness_m3)/inertia(mass))
   return clamp(.12/Math.max(rate,1e-6),.02,.25)
 }
 
@@ -105,20 +96,16 @@ export function surfaces(frame:Airframe,axes:Triple,assist:boolean,pose:Pose,pre
   const along=headway(last)
   if(Math.abs(along)<.3)return [0,0,0]
   // A share for the length of the step, so the frame rate does not matter.
-  // The first step has no stick to go on from and takes the whole trim at once,
-  // so a flight does not begin with a jolt.
-  const share=last&&!last.stick?1:-Math.expm1(-dt/TRIM)
+  // A flight begins with an endless step and takes the whole trim at once, so
+  // it does not begin with a jolt.
+  const share=-Math.expm1(-dt/TRIM)
   return axes.map((axis,i)=>{
-    const power=pressure*frame.reach[i]*along/inertia(mass)
+    const power=pressure*frame.reach_m3[i]*along/inertia(mass)
     if(Math.abs(power)<.02)return axis*Math.sign(along)
     const wanted=(axis*RATE-pose.omega_rad_s[i])/SETTLE
     return clamp((last?.stick?.[i]??0)+share*(wanted-(last?.air_rad_s2[i]??0))/power,-1,1)
   }) as Triple
 }
-
-/** Angles that the control surfaces hold for a stick. */
-export const flapsAt=(frame:Airframe,stick:Triple)=>frame.wings.map(({flap})=>
-  flap?flap.limit_rad*clamp(flap.mix.reduce((sum,m,i)=>sum+m*stick[i],0),-1,1):0)
 
 /** The pose turned the short way until the nose points along `nose`, at rest. */
 export function pointed(pose:Pose,nose:Triple):Pose{
@@ -136,7 +123,7 @@ const headway=(last?:Loads)=>Math.cos(last?.angle_rad[0]??0)
 
 /** Jets hand over to the surfaces in thick air, as long as the nose leads. */
 export function jetShare(frame:Airframe,pressure:number,mass:number,last?:Loads){
-  const authority=pressure*Math.min(...frame.reach)/inertia(mass)
+  const authority=pressure*Math.min(...frame.reach_m3)/inertia(mass)
   return 1-clamp(authority)*clamp((headway(last)-.7)/.2)
 }
 
@@ -144,22 +131,26 @@ export function jetShare(frame:Airframe,pressure:number,mass:number,last?:Loads)
 export const skinNames=['nose','belly','roof','left','right','leftEdge','rightEdge','leftFin','rightFin','tail'] as const
 /** Part of `Hardware` behind each patch. */
 export const skinParts=['nose','cabin','cabin','cabin','cabin','pod','pod','drive','drive','drive'] as const
-const skins=new WeakMap<Airframe,Patch[]>()
-export function skinOf(hull?:HullShape):Patch[]{
-  const frame=airframeOf(hull)
-  let list=skins.get(frame)
+const skins=new WeakMap<HullShape,Patch[]>()
+export function skinOf(hull:HullShape=standard):Patch[]{
+  let list=skins.get(hull)
   if(!list){
-    const [inner,outer]=frame.wings.filter(w=>w.normal[1]&&w.offset_m[2]>0)
-    const half=inner.area_m2+outer.area_m2
     const shape=resolveHull(hull)
-    const root=planform(shape,0),tip=planform(shape,1)
+    const edges=(v:number)=>[0,1].map(u=>wing(1,1,shape)(u,v))
+    const n=64
+    let half=0
+    for(let i=0;i<n;i++){
+      const [rear,front]=edges((i+.5)/n)
+      half+=(front[0]-rear[0])*(shape.span*.5-1.407)/n
+    }
+    const root=edges(0)[1],tip=edges(1)[1]
     // The edge faces forward and out, at right angles to its sweep.
-    const back=root.leading-tip.leading,out=tip.z-root.z,length=Math.hypot(back,out)
-    const edge=(s:number):Patch=>({offset_m:[(root.leading+tip.leading)/2,0,s*(root.z+tip.z)/2],
+    const back=root[0]-tip[0],out=tip[2]-root[2],length=Math.hypot(back,out)
+    const edge=(s:number):Patch=>({offset_m:[(root[0]+tip[0])/2,0,s*(root[2]+tip[2])/2],
       normal:[out/length,0,s*back/length],area_m2:length*.3,radius_m:.12,rating_pa:120000})
     const flat=(offset_m:Triple,normal:Triple,area_m2:number,radius_m:number,rating_pa:number):Patch=>
       ({offset_m,normal,area_m2,radius_m,rating_pa})
-    skins.set(frame,list=[
+    skins.set(hull,list=[
       flat([11.6,0,0],[1,0,0],6,.9,120000),
       flat([0,-1.9,0],[0,-1,0],2*half,2.5,60000),
       flat([0,2.2,0],[0,1,0],2*half,2.5,60000),

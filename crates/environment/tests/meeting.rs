@@ -182,6 +182,7 @@ impl World {
             grades: vec![],
             landform: Some(shape),
             weather: None,
+            medium: None,
         }
         .build()
         .unwrap()
@@ -419,12 +420,16 @@ fn weather_is_the_same_for_a_new_planet_and_for_many_askers() {
 }
 
 #[test]
-fn a_shape_without_a_landform_does_not_name_it() {
+fn a_shape_stored_before_a_landform_existed_still_loads() {
     let shape = Shape::of(EARTH.nature).unwrap();
     let text = serde_json::to_string(&shape).unwrap();
+    let mut old = text.clone();
     for name in ["volcanoes", "glaciers", "dunes"] {
-        assert!(!text.contains(name), "{text}");
+        old = old.replace(&format!(",\"{name}\":null"), "");
+        assert!(!old.contains(name), "{old}");
     }
+    let back: Shape = serde_json::from_str(&old).unwrap();
+    assert_eq!(serde_json::to_string(&back).unwrap(), text);
     let all = serde_json::to_string(&EARTH.shape()).unwrap();
     let back: Shape = serde_json::from_str(&all).unwrap();
     assert!(back.volcanoes.is_some() && back.glaciers.is_some() && back.dunes.is_some());

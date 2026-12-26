@@ -9,6 +9,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
+import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
 import { vertexSource, fragmentSource } from './material'
 import {
@@ -16,6 +17,7 @@ import {
   packWaves,
   swellCount,
   packBands,
+  rippleCurrent,
   bands as scales,
   tileSize,
   type OceanFrame,
@@ -29,6 +31,7 @@ import { createPattern, patternSize } from './pattern'
 import { surveyCoast } from './coast'
 import { likeEarth, seas, type Sea } from './liquids'
 import type { Elevations } from '../simulation/relief'
+import { createSpindrift } from './spindrift'
 
 export type { OceanFrame } from './waves'
 
@@ -220,7 +223,8 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea) {
 function reflection(scene: Scene, root: TransformNode, mesh: Mesh, water: ShaderMaterial) {
   const mirror = new MirrorTexture(
     'Hull mirror',
-    384,
+    // WebGL 1 only generates mipmaps for power-of-two textures.
+    scene.getEngine().version > 1 ? 384 : 256,
     scene,
     true,
     Constants.TEXTURETYPE_UNSIGNED_BYTE,
@@ -300,6 +304,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'cameraPosition',
         'sun',
         'seaState',
+        'washOrigin',
+        'washPhase',
         'swells',
         'drift',
         'airflow',
@@ -316,7 +322,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         ...airUniforms,
       ],
       samplers: [
-        ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
+        ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['washMap', 'early', 'late', 'mirrorMap']),
         'shelf',
         'shallows',
       ],
@@ -325,6 +331,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   mesh.material = water
   water.backFaceCulling = false
   const spray = createSpray(scene, root)
+  const spindrift = createSpindrift(scene, root, water)
   const coast = bathymetry(scene, water)
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
@@ -338,10 +345,11 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   // Stays with the water while the root follows the ship.
   const anchor = new TransformNode('Sea anchor', scene)
   const hull = rays ? undefined : reflection(scene, root, mesh, water)
+  const current = rippleCurrent()
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
     impact = new Vector4()
-  const drift = Array<number>(scales.length * 4).fill(0),
+  const drift = Array<number>(scales.length * 4 + 4).fill(0),
     viewport = new Vector2(),
     flow = new Vector2()
   const wind = new Vector3(),
@@ -370,7 +378,11 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
           waves: state.waves.map(([e, s, a, l, p]) => [e, s, a * (trial.swell ?? 1), l, p] as const),
         }
     }
-    const { time, offset, clearance, power } = state
+    if (!state.tick) {
+      const tick = observedAt(state.wind, state.contact?.time ?? state.time)
+      if (tick) state = { ...state, tick }
+    }
+    const { time, offset, clearance } = state
     const contact = state.contact && time >= state.contact.time ? state.contact : undefined
     const engine = scene.getEngine()
     // Once the descent solver latches contact the rigid body stays at
@@ -384,11 +396,11 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     }
     if (contact) point.set(contactAt.x - offset[0], contactAt.y - offset[1])
     else point.setAll(0)
-    const wash = Math.min(1, Math.max(0, power)) * Math.exp(-Math.max(0, clearance) * 0.041)
+    const wash = spindrift.update(state, packed)
     wind.set(...state.wind)
     const strength = contact ? Math.min(1.68, 0.43 + Math.abs(contact.speed) * 0.084) : 0
     impact.set(age, strength, height, clearance)
-    packBands(drift, state)
+    packBands(drift, state, current(state))
     const speed = Math.hypot(wind.x, wind.z)
     params.set(time, blend, Math.min(1, speed / 16), wash)
     if (winds) {
@@ -432,7 +444,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       .setVector2('viewport', viewport.set(engine.getRenderWidth(), engine.getRenderHeight()))
     airflowOf(scene).bind(water)
     hull?.update(clearance)
-    spray.update(params, impact, point, wind)
+    spray.update(impact, point, wind)
   }
   return {
     root,
@@ -452,6 +464,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       winds?.dispose()
       shore?.dispose()
       spray.dispose()
+      spindrift.dispose()
       water.dispose()
       root.dispose()
     },

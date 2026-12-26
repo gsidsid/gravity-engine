@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file operations.proto.
  */
 export const file_operations: GenFile = /*@__PURE__*/
-  fileDesc("ChBvcGVyYXRpb25zLnByb3RvEhBncmF2aXR5Lm9yYml0LnYxIkAKCFNjaGVkdWxlEgwKBHBsYW4YASABKAkSJgoFYnVybnMYAiADKAsyFy5ncmF2aXR5LmZsaWdodC52MS5CdXJuIkkKCERvbmF0aW9uEhEKCXJlY2lwaWVudBgBIAEoBBIXCg9yZWNpcGllbnRfZXBvY2gYAiABKAQSEQoJYW1vdW50X21nGAMgASgEIqkBCgZBY3Rpb24SKQoDYXJtGAEgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5TY2hlZHVsZUgAEhAKBmNhbmNlbBgCIAEoCUgAEhIKCHRha2VvdmVyGAMgASgISAASEwoJb3Blbl9mZWVkGAQgASgISAASLAoGZG9uYXRlGAUgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5Eb25hdGlvbkgAQgsKCW9wZXJhdGlvbiJkCgZNYW51YWwSGQoMdGhyb3R0bGVfcHBtGAEgASgNSACIAQESLgoNaW5lcnRpYWxfYXhpcxgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzNCDwoNX3Rocm90dGxlX3BwbSLTAwoHT3duU2hpcBIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBINCgVmcmFtZRgEIAEoCRIrCgpwb3NpdGlvbl9tGAUgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxItCgx2ZWxvY2l0eV9tX3MYBiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21hc3Nfa2cYByABKAESDwoHZnVlbF9tZxgIIAEoBBIQCghzcGVudF9tZxgJIAEoBBIRCglmZWVkX29wZW4YCiABKAgSDwoHYnVybmluZxgLIAEoCBIPCgdwbGFubmVkGAwgASgIEg4KBmVuZ2luZRgNIAEoCRIbChN0cmFqZWN0b3J5X3JldmlzaW9uGA4gASgEEhMKC29ic2VydmVkX3VzGA8gASgDEhYKDnZhbGlkX3VudGlsX3VzGBAgASgDEhUKDWNvbnRhY3RfbGltaXQYESABKAgSFQoNcHJlZGljdGlvbl92MRgSIAEoDBIfChJtYW51YWxfZGVhZGxpbmVfdXMYEyABKANIAIgBAUIVChNfbWFudWFsX2RlYWRsaW5lX3VzIt8BCgtNZWFzdXJlbWVudBIOCgZoYW5kbGUYASABKAQSKwoKcG9zaXRpb25fbRgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSLQoMdmVsb2NpdHlfbV9zGAMgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxIRCglmbHV4X3dfbTIYBCABKAESEwoLb2JzZXJ2ZWRfdXMYBSABKAMSFgoOdmFsaWRfdW50aWxfdXMYBiABKAMSDQoFZnJhbWUYByABKAkSFQoNdW5jZXJ0YWludHlfbRgIIAEoASJRCgtTZXJ2aWNlTGluaxIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBIMCgRvcGVuGAQgASgIIoMCCgtFbmdpbmVlcmluZxIYChBvcmllbnRhdGlvbl94eXp3GAEgAygBEisKCnNwaW5fcmFkX3MYAiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21lbWJlcnMYAyABKA0SEwoLY29uc3RyYWluZWQYBCABKAgSDgoGZmFpbGVkGAUgASgIEhMKC3BlYWtfY29yZV9rGAYgASgBEhAKCHNwZW50X21qGAcgASgEEhwKD2xhc3RfY29udGFjdF91cxgIIAEoA0gAiAEBEg4KBnNraW5faxgJIAMoARIOCgZjb3JlX2sYCiADKAFCEgoQX2xhc3RfY29udGFjdF91c2IGcHJvdG8z", [file_flight_v1]);
+  fileDesc("ChBvcGVyYXRpb25zLnByb3RvEhBncmF2aXR5Lm9yYml0LnYxIkAKCFNjaGVkdWxlEgwKBHBsYW4YASABKAkSJgoFYnVybnMYAiADKAsyFy5ncmF2aXR5LmZsaWdodC52MS5CdXJuIkkKCERvbmF0aW9uEhEKCXJlY2lwaWVudBgBIAEoBBIXCg9yZWNpcGllbnRfZXBvY2gYAiABKAQSEQoJYW1vdW50X21nGAMgASgEIqkBCgZBY3Rpb24SKQoDYXJtGAEgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5TY2hlZHVsZUgAEhAKBmNhbmNlbBgCIAEoCUgAEhIKCHRha2VvdmVyGAMgASgISAASEwoJb3Blbl9mZWVkGAQgASgISAASLAoGZG9uYXRlGAUgASgLMhouZ3Jhdml0eS5vcmJpdC52MS5Eb25hdGlvbkgAQgsKCW9wZXJhdGlvbiJkCgZNYW51YWwSGQoMdGhyb3R0bGVfcHBtGAEgASgNSACIAQESLgoNaW5lcnRpYWxfYXhpcxgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzNCDwoNX3Rocm90dGxlX3BwbSLTAwoHT3duU2hpcBIPCgdzdWJqZWN0GAEgASgEEhMKC293bmVyX2Vwb2NoGAIgASgEEg4KBmNvbmZpZxgDIAEoBBINCgVmcmFtZRgEIAEoCRIrCgpwb3NpdGlvbl9tGAUgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxItCgx2ZWxvY2l0eV9tX3MYBiABKAsyFy5ncmF2aXR5LmZsaWdodC52MS5WZWMzEg8KB21hc3Nfa2cYByABKAESDwoHZnVlbF9tZxgIIAEoBBIQCghzcGVudF9tZxgJIAEoBBIRCglmZWVkX29wZW4YCiABKAgSDwoHYnVybmluZxgLIAEoCBIPCgdwbGFubmVkGAwgASgIEg4KBmVuZ2luZRgNIAEoCRIbChN0cmFqZWN0b3J5X3JldmlzaW9uGA4gASgEEhMKC29ic2VydmVkX3VzGA8gASgDEhYKDnZhbGlkX3VudGlsX3VzGBAgASgDEhUKDWNvbnRhY3RfbGltaXQYESABKAgSFQoNcHJlZGljdGlvbl92MRgSIAEoDBIfChJtYW51YWxfZGVhZGxpbmVfdXMYEyABKANIAIgBAUIVChNfbWFudWFsX2RlYWRsaW5lX3VzIpoCCgtNZWFzdXJlbWVudBIOCgZoYW5kbGUYASABKAQSKwoKcG9zaXRpb25fbRgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSLQoMdmVsb2NpdHlfbV9zGAMgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxIRCglmbHV4X3dfbTIYBCABKAESEwoLb2JzZXJ2ZWRfdXMYBSABKAMSFgoOdmFsaWRfdW50aWxfdXMYBiABKAMSDQoFZnJhbWUYByABKAkSFQoNdW5jZXJ0YWludHlfbRgIIAEoARIWCg5vcmllbnRhdGlvbl9lNhgJIAMoERIPCgdzcGluX2U1GAogAygREhAKCHJhZGl1c19tGAsgASgCIlEKC1NlcnZpY2VMaW5rEg8KB3N1YmplY3QYASABKAQSEwoLb3duZXJfZXBvY2gYAiABKAQSDgoGY29uZmlnGAMgASgEEgwKBG9wZW4YBCABKAgigwIKC0VuZ2luZWVyaW5nEhgKEG9yaWVudGF0aW9uX3h5encYASADKAESKwoKc3Bpbl9yYWRfcxgCIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSDwoHbWVtYmVycxgDIAEoDRITCgtjb25zdHJhaW5lZBgEIAEoCBIOCgZmYWlsZWQYBSABKAgSEwoLcGVha19jb3JlX2sYBiABKAESEAoIc3BlbnRfbWoYByABKAQSHAoPbGFzdF9jb250YWN0X3VzGAggASgDSACIAQESDgoGc2tpbl9rGAkgAygBEg4KBmNvcmVfaxgKIAMoAUISChBfbGFzdF9jb250YWN0X3VzImYKB0hpdE1hcmsSDAoEcGFydBgBIAEoDRINCgVjYXVzZRgCIAEoDRINCgVhdF91cxgDIAEoAxIPCgdwb2ludF9tGAQgAygCEg4KBm5vcm1hbBgFIAMoAhIOCgZzaXplX20YBiABKAIigwEKClNoaXBEYW1hZ2USDQoFcGFydHMYASABKA0SDgoGbGV2ZWxzGAIgASgMEigKBW1hcmtzGAMgAygLMhkuZ3Jhdml0eS5vcmJpdC52MS5IaXRNYXJrEgwKBGxvc3QYBCABKAgSDAoEYXdheRgFIAMoDRIQCghjZW50ZXJfbRgGIAMoAiKRAQoFRHJpZnQSKwoKcG9zaXRpb25fbRgBIAEoCzIXLmdyYXZpdHkuZmxpZ2h0LnYxLlZlYzMSLQoMdmVsb2NpdHlfbV9zGAIgASgLMhcuZ3Jhdml0eS5mbGlnaHQudjEuVmVjMxIYChBvcmllbnRhdGlvbl94eXp3GAMgAygCEhIKCnNwaW5fcmFkX3MYBCADKAIiOAoFUGllY2USDgoGZGVzaWduGAEgASgEEg0KBXBhcnRzGAIgAygNEhAKCGNlbnRlcl9tGAMgAygCIkEKBVdyZWNrEiYKBWRyaWZ0GAEgASgLMhcuZ3Jhdml0eS5vcmJpdC52MS5EcmlmdBIQCghyYWRpdXNfbRgCIAEoAiJ+CglXcmVja0h1bGwSJgoFcGllY2UYASABKAsyFy5ncmF2aXR5Lm9yYml0LnYxLlBpZWNlEg4KBmxldmVscxgCIAEoDBIoCgVtYXJrcxgDIAMoCzIZLmdyYXZpdHkub3JiaXQudjEuSGl0TWFyaxIPCgdib3JuX3VzGAQgASgDIrYBCgZEZWJyaXMSJgoFcGllY2UYASABKAsyFy5ncmF2aXR5Lm9yYml0LnYxLlBpZWNlEiYKBWRyaWZ0GAIgASgLMhcuZ3Jhdml0eS5vcmJpdC52MS5EcmlmdBINCgVhdF91cxgDIAEoAxILCgN3aHkYBCABKA0SDwoHbWFzc19rZxgFIAEoARIPCgdmdWVsX21nGAYgASgEEhAKCGNhcmdvX21nGAcgASgEEgwKBHNlZWQYCCABKAZiBnByb3RvMw", [file_flight_v1]);
 
 /**
  * Flight is one replaceable feature. The frozen burn contract is shared with
@@ -287,6 +287,28 @@ export type Measurement = Message<"gravity.orbit.v1.Measurement"> & {
    * @generated from field: double uncertainty_m = 8;
    */
   uncertaintyM: number;
+
+  /**
+   * How the ship is turned, from the frame of its design: x, y, z and w in millionths.
+   * Divide by the length of all four. Empty if this world does not know it.
+   *
+   * @generated from field: repeated sint32 orientation_e6 = 9;
+   */
+  orientationE6: number[];
+
+  /**
+   * Turns about the axes of `frame`, in 1/100000 rad/s. Empty if it does not turn.
+   *
+   * @generated from field: repeated sint32 spin_e5 = 10;
+   */
+  spinE5: number[];
+
+  /**
+   * No part of the ship is farther than this from its position.
+   *
+   * @generated from field: float radius_m = 11;
+   */
+  radiusM: number;
 };
 
 /**
@@ -389,4 +411,296 @@ export type Engineering = Message<"gravity.orbit.v1.Engineering"> & {
  */
 export const EngineeringSchema: GenMessage<Engineering> = /*@__PURE__*/
   messageDesc(file_operations, 7);
+
+/**
+ * @generated from message gravity.orbit.v1.HitMark
+ */
+export type HitMark = Message<"gravity.orbit.v1.HitMark"> & {
+  /**
+   * @generated from field: uint32 part = 1;
+   */
+  part: number;
+
+  /**
+   * 1 impact, 2 heat, 3 air load, 4 overload.
+   *
+   * @generated from field: uint32 cause = 2;
+   */
+  cause: number;
+
+  /**
+   * Zero for a ship in another region, whose clock may run at another rate.
+   *
+   * @generated from field: int64 at_us = 3;
+   */
+  atUs: bigint;
+
+  /**
+   * In the frame of the part, so that a mark moves with it.
+   *
+   * @generated from field: repeated float point_m = 4;
+   */
+  pointM: number[];
+
+  /**
+   * @generated from field: repeated float normal = 5;
+   */
+  normal: number[];
+
+  /**
+   * @generated from field: float size_m = 6;
+   */
+  sizeM: number;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.HitMark.
+ * Use `create(HitMarkSchema)` to create a new message.
+ */
+export const HitMarkSchema: GenMessage<HitMark> = /*@__PURE__*/
+  messageDesc(file_operations, 8);
+
+/**
+ * Lasting damage of one ship. A ship that was never harmed has no such message.
+ *
+ * @generated from message gravity.orbit.v1.ShipDamage
+ */
+export type ShipDamage = Message<"gravity.orbit.v1.ShipDamage"> & {
+  /**
+   * @generated from field: uint32 parts = 1;
+   */
+  parts: number;
+
+  /**
+   * Four bytes for each part, by ascending part number of the design: damage in
+   * 1/65535 (low byte first), cause as in HitMark, and char in 1/255.
+   *
+   * @generated from field: bytes levels = 2;
+   */
+  levels: Uint8Array;
+
+  /**
+   * @generated from field: repeated gravity.orbit.v1.HitMark marks = 3;
+   */
+  marks: HitMark[];
+
+  /**
+   * @generated from field: bool lost = 4;
+   */
+  lost: boolean;
+
+  /**
+   * Parts that broke off, as pairs: how many parts to skip, then how many are gone.
+   *
+   * @generated from field: repeated uint32 away = 5;
+   */
+  away: number[];
+
+  /**
+   * Once parts are gone: the center of mass in the frame of the design, to 1 cm.
+   * The position of a ship is that of its center of mass.
+   *
+   * @generated from field: repeated float center_m = 6;
+   */
+  centerM: number[];
+};
+
+/**
+ * Describes the message gravity.orbit.v1.ShipDamage.
+ * Use `create(ShipDamageSchema)` to create a new message.
+ */
+export const ShipDamageSchema: GenMessage<ShipDamage> = /*@__PURE__*/
+  messageDesc(file_operations, 9);
+
+/**
+ * A body without thrust: it follows its orbit and turns at a constant rate.
+ *
+ * @generated from message gravity.orbit.v1.Drift
+ */
+export type Drift = Message<"gravity.orbit.v1.Drift"> & {
+  /**
+   * Motion of the center of mass.
+   *
+   * @generated from field: gravity.flight.v1.Vec3 position_m = 1;
+   */
+  positionM?: Vec3 | undefined;
+
+  /**
+   * @generated from field: gravity.flight.v1.Vec3 velocity_m_s = 2;
+   */
+  velocityMS?: Vec3 | undefined;
+
+  /**
+   * From the frame of the design.
+   *
+   * @generated from field: repeated float orientation_xyzw = 3;
+   */
+  orientationXyzw: number[];
+
+  /**
+   * @generated from field: repeated float spin_rad_s = 4;
+   */
+  spinRadS: number[];
+};
+
+/**
+ * Describes the message gravity.orbit.v1.Drift.
+ * Use `create(DriftSchema)` to create a new message.
+ */
+export const DriftSchema: GenMessage<Drift> = /*@__PURE__*/
+  messageDesc(file_operations, 10);
+
+/**
+ * Which parts of a design one piece has. They keep their places in the design, seen
+ * from the center of mass.
+ *
+ * @generated from message gravity.orbit.v1.Piece
+ */
+export type Piece = Message<"gravity.orbit.v1.Piece"> & {
+  /**
+   * @generated from field: uint64 design = 1;
+   */
+  design: bigint;
+
+  /**
+   * Pairs: how many parts to skip, then how many belong to the piece.
+   *
+   * @generated from field: repeated uint32 parts = 2;
+   */
+  parts: number[];
+
+  /**
+   * @generated from field: repeated float center_m = 3;
+   */
+  centerM: number[];
+};
+
+/**
+ * Describes the message gravity.orbit.v1.Piece.
+ * Use `create(PieceSchema)` to create a new message.
+ */
+export const PieceSchema: GenMessage<Piece> = /*@__PURE__*/
+  messageDesc(file_operations, 11);
+
+/**
+ * A solid piece of a ship, at the time of the frame. It has the same handle for
+ * everyone. What it is made of has a message of its own, because it rarely changes.
+ *
+ * @generated from message gravity.orbit.v1.Wreck
+ */
+export type Wreck = Message<"gravity.orbit.v1.Wreck"> & {
+  /**
+   * @generated from field: gravity.orbit.v1.Drift drift = 1;
+   */
+  drift?: Drift | undefined;
+
+  /**
+   * No part is farther than this from the center of mass.
+   *
+   * @generated from field: float radius_m = 2;
+   */
+  radiusM: number;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.Wreck.
+ * Use `create(WreckSchema)` to create a new message.
+ */
+export const WreckSchema: GenMessage<Wreck> = /*@__PURE__*/
+  messageDesc(file_operations, 12);
+
+/**
+ * @generated from message gravity.orbit.v1.WreckHull
+ */
+export type WreckHull = Message<"gravity.orbit.v1.WreckHull"> & {
+  /**
+   * @generated from field: gravity.orbit.v1.Piece piece = 1;
+   */
+  piece?: Piece | undefined;
+
+  /**
+   * As in ShipDamage, for the parts of the piece. Empty if none was harmed.
+   *
+   * @generated from field: bytes levels = 2;
+   */
+  levels: Uint8Array;
+
+  /**
+   * @generated from field: repeated gravity.orbit.v1.HitMark marks = 3;
+   */
+  marks: HitMark[];
+
+  /**
+   * Zero for a wreck in another region, whose clock may run at another rate.
+   *
+   * @generated from field: int64 born_us = 4;
+   */
+  bornUs: bigint;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.WreckHull.
+ * Use `create(WreckHullSchema)` to create a new message.
+ */
+export const WreckHullSchema: GenMessage<WreckHull> = /*@__PURE__*/
+  messageDesc(file_operations, 13);
+
+/**
+ * Everything that left one ship or wreck at one instant. It is sent once and only
+ * for show. The same seed gives every viewer the same fragments.
+ *
+ * @generated from message gravity.orbit.v1.Debris
+ */
+export type Debris = Message<"gravity.orbit.v1.Debris"> & {
+  /**
+   * @generated from field: gravity.orbit.v1.Piece piece = 1;
+   */
+  piece?: Piece | undefined;
+
+  /**
+   * At at_us. In another region that is when the viewer first sees it.
+   *
+   * @generated from field: gravity.orbit.v1.Drift drift = 2;
+   */
+  drift?: Drift | undefined;
+
+  /**
+   * @generated from field: int64 at_us = 3;
+   */
+  atUs: bigint;
+
+  /**
+   * 1 broken, 2 an old wreck that made room, 3 fallen onto the planet.
+   *
+   * @generated from field: uint32 why = 4;
+   */
+  why: number;
+
+  /**
+   * @generated from field: double mass_kg = 5;
+   */
+  massKg: number;
+
+  /**
+   * @generated from field: uint64 fuel_mg = 6;
+   */
+  fuelMg: bigint;
+
+  /**
+   * @generated from field: uint64 cargo_mg = 7;
+   */
+  cargoMg: bigint;
+
+  /**
+   * @generated from field: fixed64 seed = 8;
+   */
+  seed: bigint;
+};
+
+/**
+ * Describes the message gravity.orbit.v1.Debris.
+ * Use `create(DebrisSchema)` to create a new message.
+ */
+export const DebrisSchema: GenMessage<Debris> = /*@__PURE__*/
+  messageDesc(file_operations, 14);
 

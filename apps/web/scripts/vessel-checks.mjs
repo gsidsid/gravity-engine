@@ -17,7 +17,7 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !name.endsWith('.ts')) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -25,7 +25,7 @@ const hooks = registerHooks({
 const { Shell, add, sub, mul, dot, cross } = await import('../src/sandbox/vessel/geometry.ts')
 const { chassis } = await import('../src/sandbox/vessel/hull.ts')
 const { moduleShell } = await import('../src/sandbox/vessel/pods.ts')
-const { wing } = await import('../src/sandbox/vessel/outfit.ts')
+const { wing } = await import('../src/sandbox/vessel/foils.ts')
 const { layout, exitPoint } = await import('../src/sandbox/thrusters/index.ts')
 const { entryShield } = await import('../src/sandbox/heat/shield.ts')
 hooks.deregister()

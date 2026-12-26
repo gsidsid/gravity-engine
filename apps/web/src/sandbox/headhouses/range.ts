@@ -15,7 +15,7 @@ const facet=metal.ceramic(0xabaea5)
 // Water drains towards the service trunk rather than onto the road.
 function wing(g:Works,w:number,y:number,z:number,depth:number,lift:number,close:boolean){
   const t=g.g
-  const n=close?22:10
+  const n=close?22:8
   const stations=Array.from({length:n+1},(_,i)=> {
     const a=i/n*2-1, k=Math.abs(a)
     const rise=lift*(.722*k*k+.278*Math.pow(k,5))
@@ -207,18 +207,5 @@ export function range(g:Works,p:Pier,close:boolean){
     t.beam(loom,[x,peak-.83,front-15.16],[x,peak-.83,front-2.4],.93,1.625)
     t.beam(loom,[x,peak-.96,front-13.93],[x*.81,peak-.91,front-5.23],.611,.822)
   }
-  if(height>63){
-    lookout(g,p,-.346*w,z+D*.227,w*.268,D*.374,y+2.61,close)
-  } else {
-    const top=height-4.71
-    core(g,-w*.19,z+D*.352,[
-      [y+2.51,w*.59,D*.51,5.92,dark],
-      [y+4.38,w*.58,D*.48,5.92,white],
-      [top-2.68,w*.58,D*.48,5.92,windows(tile.ribbon)],
-      [top-2.08,w*.606,D*.52,6.18,loom],
-      [top-.42,w*.606,D*.52,6.18,white],
-      [top,w*.571,D*.498,5.73,zinc],
-    ])
-    obstruction(g,-w*.61,z+D*.463,height,4.71,close)
-  }
+  lookout(g,p,-.346*w,z+D*.227,w*.268,D*.374,y+2.61,close)
 }

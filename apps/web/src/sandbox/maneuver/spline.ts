@@ -1,4 +1,5 @@
 import { add, clamp, mag, scale, sub, unit, zero } from '../simulation/frames.ts'
+import type { Circuit } from '../avionics/orbit.ts'
 import type { Attitude } from './attitude.ts'
 import type { Triple } from '../simulation/schema.ts'
 
@@ -8,6 +9,7 @@ export type Waypoint = {
   p: Triple
   speed: number
   land?: boolean
+  orbit?: Circuit
   // When present this signed derivative replaces the chord-derived tangent.
   // The scalar remains the exact magnitude for older consumers.
   velocity?: Triple
@@ -15,7 +17,14 @@ export type Waypoint = {
   pose?: Attitude
 }
 export type Sample = { time: number; p: Triple; v: Triple; a: Triple }
-export type Vertex = Pick<Sample, 'time' | 'p' | 'v'>
+type Knot = Pick<Sample, 'time' | 'p' | 'v'>
+export type Vertex = Knot & { via?: Knot[] }
+
+// Keep the public waypoint indices stable when the computer supplies
+// intermediate knots, e.g. the flare above a landing target.
+export function trajectory(route: Vertex[]): Knot[] {
+  return route.flatMap(({ via, ...end }) => via ? [...via, end] : [end])
+}
 export const maxPoints = 12,
   maxSpeed = 1200
 export const maximumSeconds=1200
@@ -50,6 +59,12 @@ export function validate(points: Waypoint[]) {
           Math.abs(pt.pose.pitch) > 90 ||
           !Number.isFinite(pt.pose.bank) ||
           Math.abs(pt.pose.bank) > 180)) ||
+      (pt.orbit !== undefined && (
+        !pt.orbit || i !== points.length - 1 || pt.land || pt.velocity || pt.pose ||
+        pt.seconds !== undefined || pt.speed < 0.5 ||
+        !Number.isFinite(pt.orbit.radius) || pt.orbit.radius < 25 || pt.orbit.radius > 10000 ||
+        typeof pt.orbit.clockwise !== 'boolean' || typeof pt.orbit.repeat !== 'boolean'
+      )) ||
       (pt.land !== undefined && typeof pt.land !== 'boolean') ||
       (pt.land && (pt.speed !== 0 || i !== points.length - 1))
     )
@@ -103,6 +118,10 @@ export function vertices(start: Vertex, points: Waypoint[], acceleration = 2.4):
 // Cubic Hermite in physical time. Derivatives are evaluated analytically,
 // including at a zero-speed end where a normalized tangent is undefined.
 export function leg(a: Vertex, b: Vertex, time: number): Sample {
+  for (const knot of b.via ?? []) {
+    if (time < knot.time) return leg(a, knot, time)
+    a = knot
+  }
   const dt = b.time - a.time,
     u = clamp((time - a.time) / dt)
   const chord = scale(sub(b.p, a.p), 1 / dt)
@@ -126,7 +145,8 @@ export function sample(route: Vertex[], time: number): Sample {
   return leg(route[n - 1], route[n], time)
 }
 
-export function curve(route: Vertex[], samples = 24) {
+export function curve(nodes: Vertex[], samples = 24) {
+  const route = trajectory(nodes)
   const result: Vertex[] = [route[0]]
   for (let i = 1; i < route.length; i++) {
     const a = route[i - 1],

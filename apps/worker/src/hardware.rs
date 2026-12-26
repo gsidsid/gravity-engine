@@ -26,8 +26,7 @@ const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
 use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
 
-// Keep in sync with descent.rs. The engine's rated force is 200 kN.
-const EXHAUST: f64 = 460. * 9.80665;
+use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -56,6 +55,8 @@ struct Hardware {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    drive: Drive,
     prior: Option<Hardware>,
     step_s: f64,
     nose: [f64; 3],
@@ -254,8 +255,9 @@ impl Input {
             || !(0. ..=500.).contains(&self.coating_kg)
             || !(0. ..=500.000_001 - self.coating_kg).contains(&self.ablated_kg)
             || !(0. ..=self.burned_kg).contains(&self.lift_burned_kg)
-            || self.lift_burned_kg > self.step_s * VENTRAL_N / LIFT_EXHAUST + 1e-6
-            || self.burned_kg - self.lift_burned_kg > self.step_s * 200_000. / EXHAUST + 1e-6
+            || self.lift_burned_kg > self.step_s * VENTRAL_N / self.drive.lift_exhaust() + 1e-6
+            || self.burned_kg - self.lift_burned_kg
+                > self.step_s * 200_000. / self.drive.exhaust() + 1e-6
             || !(0. ..=1e6).contains(&self.impact_m_s)
             || (self.step_s == 0.
                 && (self.burned_kg > 0. || self.ablated_kg > 0. || self.impact_m_s > 0.))
@@ -286,11 +288,12 @@ impl Input {
         // Clamp at zero rather than turning ablation into active cooling.
         let net_w = (self.heat_w - self.ablated_kg * LATENT / self.step_s).max(0.);
         let mut power = face.shares().map(|fraction| fraction * net_w);
-        // Illustrative residual after regenerative cooling, 0.23% of jet
-        // kinetic power. Measured fuel use naturally cuts off at exhaustion.
-        let twice_jet_energy = EXHAUST.powi(2) * (self.burned_kg - self.lift_burned_kg)
+        // Residual waste heat per kg of feed after regenerative cooling.
+        // Both installations deposit the same J/kg (calibrated to 0.23%
+        // of the reference jet energy). Kestrel expels less mass per N·s.
+        let twice_reference_energy = EXHAUST.powi(2) * (self.burned_kg - self.lift_burned_kg)
             + LIFT_EXHAUST.powi(2) * self.lift_burned_kg;
-        power[3] += 0.0023 * 0.5 * twice_jet_energy / self.step_s;
+        power[3] += 0.0023 * 0.5 * twice_reference_energy / self.step_s;
         let loaded = net_w > 0. || self.burned_kg > 0. || self.dynamic_pressure_pa > 0.;
         let transient = state.parts().iter().any(|p| p.temp_k != COLD);
         if loaded || transient {
@@ -377,6 +380,7 @@ mod tests {
 
     fn request(dt: f64) -> Input {
         Input {
+            drive: Drive::Standard,
             prior: None,
             step_s: dt,
             nose: [1., 0., 0.],

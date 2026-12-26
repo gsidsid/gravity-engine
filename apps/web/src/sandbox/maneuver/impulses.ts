@@ -1,6 +1,7 @@
 import { delivered, elapsed } from '../simulation/burn.ts'
-import { add, body, dot, exhaust, mag, scale, unit } from '../simulation/frames.ts'
+import { add, body, dot, mag, scale, unit } from '../simulation/frames.ts'
 import type { relativeFrame } from '../simulation/neighborhood.ts'
+import { mainExhaust, liftExhaust } from '../avionics/propellant.ts'
 import { trimN } from '../flightdeck/regulation.ts'
 import { PODS, type Tick } from '../simulation/schema.ts'
 import type { Firing } from './path.ts'
@@ -22,14 +23,17 @@ export function propulsion(before: Tick, after: Tick, frame: ReturnType<typeof r
   const used = before.craft.state.fuel_kg - after.craft.state.fuel_kg
   const mass =
     PODS[before.setup.pod].dry + before.craft.state.fuel_kg + (before.air?.thermal.coating_kg ?? 0)
-  const lift = 345 * 9.80665 * Math.max(0, -Math.log1p(-used / mass) - main / exhaust)
+  const lift = liftExhaust(before.setup) * Math.max(0, -Math.log1p(-used / mass) - main / mainExhaust(before.setup))
   const [x, y, z] = scale(
     after.actuators.trim,
     (trimN * (elapsed(after) - elapsed(before))) / (mass - used * 0.5),
   )
+  const [along, across] = after.actuators.vanes
+  const roof = axis('roof'), right = axis('right')
+  const liftAxis = unit(add(roof, add(scale(forward, along), scale(right, across))))
   const delta = add(
-    add(scale(forward, main + x), scale(axis('roof'), lift + y)),
-    scale(axis('right'), z),
+    add(scale(forward, main + x), scale(roof, y)),
+    add(scale(right, z), scale(liftAxis, lift)),
   )
   const peak = Math.hypot(force, after.air?.ventral_n ?? 0, mag(after.actuators.trim) * trimN)
   return { delta, peak, lift: lift > main && lift > 1e-6 }

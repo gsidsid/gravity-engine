@@ -73,6 +73,8 @@ export function* stands(
   climate: Float32Array,
   relief: RawTexture,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
+  /** Heights of the drawn tiles, from `footings.ts`. */
+  drawn?: RawTexture,
 ) {
   const scene = root.getScene()
   const { patches, shade, size } = yield* scattering(data, climate)
@@ -172,8 +174,11 @@ export function* stands(
     )
   }
   let elevation = heights(new Float32Array(1), 1)
+  const terrain = drawn ?? heights(new Float32Array(1), 1)
   const bounds = new Vector4()
   const materials: ShaderMaterial[] = []
+  /** Undergrowth that bends with the shared airflow. */
+  const windy: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
       ? lawn(root, data, climate, common, cover, coverExtent)
@@ -203,6 +208,7 @@ export function* stands(
             : ([{ vertexSource, fragmentSource }, growth.cards] as const)
     const plain = pipelineOf(scene) ? lit(drawn) : drawn
     const own = index === 0 && hire
+    const airy = !own && (index >= 9 || !!traits)
     const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
@@ -212,18 +218,19 @@ export function* stands(
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : [])],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : airy ? airUniforms : [])],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
+    if (airy) windy.push(mat)
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
     mat
       .setFloat('layer', index === 7 || index === 8 ? 3 : index)
       .setTexture('atlas', atlas)
       .setTexture('relief', relief)
-    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     mesh.material = mat
     materials.push(mat)
@@ -324,10 +331,10 @@ export function* stands(
       ...common,
       attributes,
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
-      samplers: [...common.samplers, 'heightfield', 'cover', 'roots', ...table],
+      samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
-    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
     laden.push(mat)
@@ -550,6 +557,19 @@ export function* stands(
           .setVector4('bounds', bounds)
           .setFloat('nested', surface?.nested ? 1 : 0)
     },
+    /** True heights for the records on a square of ground, for whatever is
+     * chosen or shaded by distance. The pictures read the drawn tile. */
+    settle(x: number, z: number, size: number, height: (x: number, z: number) => number) {
+      for (const p of patches) {
+        if (p.x + 192 < x || p.x - 192 > x + size || p.z + 192 < z || p.z - 192 > z + size) continue
+        const list = p.trees
+        for (let i = 0; i < list.length; i += 8) {
+          const u = list[i] - x,
+            v = list[i + 2] - z
+          if (u >= 0 && v >= 0 && u < size && v < size) list[i + 1] = height(list[i], list[i + 2])
+        }
+      }
+    },
     shade(x: number, y: number, z: number) {
       finish(this.shading(x, y, z))
     },
@@ -580,6 +600,7 @@ export function* stands(
         const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
         wild.update(x, y, z, lens.getDirection(ahead), cone)
       }
+      for (const mat of windy) airflowOf(scene).bind(mat)
       for (const mat of laden) {
         canopyOf(scene).bind(mat)
         airflowOf(scene).bind(mat)
@@ -616,6 +637,7 @@ export function* stands(
       herb40?.dispose()
       wild?.dispose()
       elevation.dispose()
+      if (!drawn) terrain.dispose()
       atlas.dispose()
       album?.dispose()
       shoots.dispose()

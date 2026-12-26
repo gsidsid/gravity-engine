@@ -4,9 +4,10 @@ use crate::{
     BodyState, Effect, Journal, Phase, Simulation, Touch,
     loads::{Candidate, Forces, MemberLoads, Stresses, member_impulse},
 };
+use gravity_assembly::Pose;
 use gravity_spatial::{Point, Vec3};
 use petgraph::unionfind::UnionFind;
-use rapier3d_f64::parry::query::distance;
+use rapier3d_f64::{parry::query::distance, prelude::SharedShape};
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Hit {
@@ -45,6 +46,26 @@ fn velocity(b: Option<&BodyState>, point: Point) -> Vec3 {
     b.map_or_else(Vec3::zeros, |b| {
         b.velocity_m_s + b.spin_rad_s.cross(&(point - b.center_m))
     })
+}
+
+/// A lower bound on the space between two shapes, from the axes of both. An
+/// overlap, or a shape without support points, gives zero or less.
+fn certain_gap(a: (&Pose, &SharedShape), b: (&Pose, &SharedShape)) -> f64 {
+    let (Some(sa), Some(sb)) = (a.1.as_support_map(), b.1.as_support_map()) else {
+        return 0.;
+    };
+    let toward = b.0.translation.vector - a.0.translation.vector;
+    let mut gap = 0f64;
+    for turn in [a.0.rotation, b.0.rotation] {
+        for axis in [Vec3::x(), Vec3::y(), Vec3::z()] {
+            let axis = turn * axis;
+            let axis = if axis.dot(&toward) < 0. { -axis } else { axis };
+            let near = sa.support_point(a.0, &axis);
+            let far = sb.support_point(b.0, &-axis);
+            gap = gap.max((far - near).dot(&axis));
+        }
+    }
+    gap
 }
 
 impl Simulation {
@@ -332,22 +353,24 @@ impl Simulation {
             let c = self.collider(id)?;
             let bound = c.shape.compute_bounding_sphere(&c.pose);
             let root = self.body_of(id);
-            let (path, speed) = if let Some(body) = root {
+            let (path, speed, turn) = if let Some(body) = root {
                 let o = self.island.observe(body)?;
                 let local = c.pose.inverse_transform_point(&o.motion.position_m);
                 let motion =
                     NonlinearRigidMotion::new(c.pose, local, o.motion.velocity_m_s, o.omega_rad_s);
                 let max_speed =
                     o.motion.velocity_m_s.norm() + o.omega_rad_s.norm() * self.bodies[&body].radius;
-                (motion, max_speed)
+                let reach = (bound.center - o.motion.position_m).norm() + bound.radius;
+                (motion, max_speed, o.omega_rad_s.norm() * reach)
             } else {
-                (NonlinearRigidMotion::constant_position(c.pose), 0.)
+                (NonlinearRigidMotion::constant_position(c.pose), 0., 0.)
             };
-            actors.push((id, root, path, c.shape, bound, speed));
+            actors.push((id, root, path, c.shape, bound, speed, turn));
         }
-        for (i, (a, left, first, ga, ba, va)) in actors.iter().enumerate().take(self.members.len())
+        for (i, (a, left, first, ga, ba, va, ta)) in
+            actors.iter().enumerate().take(self.members.len())
         {
-            for (b, right, second, gb, bb, vb) in &actors[i + 1..] {
+            for (b, right, second, gb, bb, vb, tb) in &actors[i + 1..] {
                 if left == right || va + vb == 0. {
                     continue;
                 }
@@ -358,6 +381,12 @@ impl Simulation {
                 let mut key = [*a, *b];
                 key.sort();
                 if self.contacts.contains_key(&key) {
+                    continue;
+                }
+                // A sweep bisects many poses. Pieces flying side by side cannot
+                // close a gap wider than their whole relative travel.
+                let travel = ((first.linvel - second.linvel).norm() + ta + tb) * duration;
+                if certain_gap((&first.start, ga), (&second.start, gb)) > travel + 1e-3 {
                     continue;
                 }
                 if let Some(hit) = sweep((first, ga), (second, gb), duration)?
@@ -388,5 +417,55 @@ impl Simulation {
             }
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gravity_contact::query::sweep;
+    use gravity_spatial::Rotation;
+    use rapier3d_f64::parry::query::NonlinearRigidMotion;
+
+    #[test]
+    fn a_certain_gap_rules_out_an_impact() {
+        let shapes = [
+            SharedShape::cuboid(0.5, 0.3, 0.1),
+            SharedShape::ball(0.4),
+            SharedShape::cylinder(0.6, 0.2),
+        ];
+        // A plain sequence of unit fractions, the same on every machine.
+        let mut state = 1u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 40) as f64 / (1u64 << 24) as f64 - 0.5
+        };
+        let (mut skipped, mut hits) = (0, 0);
+        for i in 0..2000 {
+            let q = Vec3::new(next(), next(), next());
+            let turn = Rotation::from_scaled_axis(q * 3.);
+            let away = Vec3::new(next(), next(), next()) * 4.;
+            let a = Pose::identity();
+            let b = Pose::from_parts(away.into(), turn);
+            let (sa, sb) = (&shapes[i % 3], &shapes[i / 3 % 3]);
+            let gap = certain_gap((&a, sa), (&b, sb));
+            let still = NonlinearRigidMotion::constant_position(a);
+            let speed = Vec3::new(next(), next(), next()) * 4.;
+            let moving = NonlinearRigidMotion::new(b, Point::origin(), speed, Vec3::zeros());
+            let hit = sweep((&still, sa), (&moving, sb), 1.).unwrap();
+            if gap > speed.norm() + 1e-3 {
+                skipped += 1;
+                assert!(hit.is_none_or(|h| h.time_s >= 1.));
+            } else {
+                hits += usize::from(hit.is_some_and(|h| h.time_s < 1.));
+            }
+        }
+        assert!(skipped > 100 && hits > 100, "{skipped} {hits}");
+        // Touching faces are where a general distance query goes wrong.
+        let touching = Pose::translation(1. + 1e-14, 0., 0.);
+        let gap = certain_gap((&Pose::identity(), &shapes[0]), (&touching, &shapes[0]));
+        assert!(gap.abs() < 1e-12);
     }
 }

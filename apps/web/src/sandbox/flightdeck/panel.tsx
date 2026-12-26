@@ -48,7 +48,7 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     const resize=new ResizeObserver(position)
     resize.observe(box)
     const dismiss=(e:Event)=>{
-      if(!(e.target as Element).closest('.flight-switchboard,.flight-strip'))close()
+      if(!(e.target as Element).closest('.flight-switchboard,.flight-actions'))close()
     }
     const focus=box.querySelector<HTMLElement>('[data-primary=true]')??box.querySelector<HTMLElement>('button')
     focus?.focus({preventScroll:true})
@@ -93,15 +93,26 @@ export function FlightSystems({t,open,setOpen,change,vertical,latched,toggle,sto
     vertical(direction)
   }
   return <>
-    <button type="button" className="flight-strip" data-caution={fault} aria-label="Flight systems"
+    <div className="flight-actions" role="group" aria-label="Quick flight controls">
+    {level&&inAir&&<>
+      <button type="button" aria-label="Toggle landing gear" aria-pressed={s.down} aria-keyshortcuts="G"
+        title={locked?'Gear locked near ground':'Landing gear (G)'} disabled={locked||stopped}
+        data-moving={deploying} onClick={()=>change({down:!s.down})}>
+        Gear <b>{deploying?(s.down?'↓':'↑'):''}{legs}</b>
+      </button>
+      <button type="button" className="quick-brake" aria-label="Toggle velocity brake" aria-pressed={s.brake}
+        aria-keyshortcuts="B" title="Velocity brake (B)" onClick={()=>change({brake:!s.brake})}>
+        Brake <b>{s.brake?'On':'Off'}</b>
+      </button>
+    </>}
+    <button type="button" className="flight-systems-button" title="Flight systems"  data-caution={fault} aria-label="Flight systems"
        aria-expanded={!!open} onClick={()=>setOpen(open?undefined:true)}>
        <SlidersHorizontal size={14}/>
        <span>{prompt}</span>
        {active&&<span className="strip-meter">{pretty(lift*100)}%</span>}
-       {s.brake&&s.rcs&&<span>BRK</span>}
-       {level&&(s.down||deploying)&&<span>{deploying?'GEAR '+legs:'GEAR'}</span>}
        {latched&&<span className="engine-latched">BURN</span>}
     </button>
+    </div>
     {open&&<div className="flight-switchboard" role="group" aria-label="Flight controls" ref={section} data-part={target?.part}>
       <header><strong>{target?partName[target.part]:'Flight systems'}</strong>
         <button aria-label="Close flight systems" onClick={close}><X size={16}/></button></header>

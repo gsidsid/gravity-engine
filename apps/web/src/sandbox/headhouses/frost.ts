@@ -1,6 +1,7 @@
 import { type Works, tile } from '../port/kit'
 import { metal } from '../port/metalwork'
 import { legend,label } from '../port/legends'
+import { refuge,deicing } from './refuge'
 import type { Pier } from './plan'
 import { core, limbs, loom, seam, concrete, zinc, warm, obstruction, skin, web, windows, panel } from './section'
 import { airhouse, railings } from './plant'
@@ -209,5 +210,7 @@ function circulation(g:Works,p:Pier,deck:number,close:boolean){
 export function frost(g:Works,p:Pier,close:boolean){
   const deck=Math.min(42.8,27.4+(p.height-49)*.158)
   apron(g,p,deck,close)
-  circulation(g,p,deck,close)
+  if(p.kind===3)circulation(g,p,deck,close)
+  else if(p.kind===1)refuge(g,p,deck,close)
+  else deicing(g,p,deck,close)
 }

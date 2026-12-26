@@ -1,6 +1,6 @@
 import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
-import { coarsen, gather } from '../light/coarse'
+import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { finish } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
@@ -176,6 +176,7 @@ export class Yard {
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere
       const modelRange = sphere.center.length() + sphere.radius + 1
+      const girth = sphere.radius
       const buffer = new Float32Array(poses.length * 16)
       const drive = tracks?.some(powered) ? new Float32Array(poses.length * 4) : undefined
       const demand = drive ? new Float32Array(drive.length) : undefined
@@ -272,14 +273,8 @@ export class Yard {
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
         // Seen from afar a tractor covers a few pixels, so a few hundred
-        // triangles stand in for its several thousand.
-        const distant = crowd && mesh.getTotalIndices() > 1500 ? standIn(mesh, modelRange) : undefined
-        const away = distant ? new Float32Array(buffer.length) : undefined
-        if (distant && away) distant.thinInstanceSetBuffer('matrix', away, 16, false)
-        const awayDrive = distant && drive ? new Float32Array(drive.length) : undefined
-        const awayDemand = distant && demand ? new Float32Array(demand.length) : undefined
-        if (distant && awayDrive) distant.thinInstanceSetBuffer('motorPhase', awayDrive, 4, false)
-        if (distant && awayDemand) distant.thinInstanceSetBuffer('motorDemand', awayDemand, 4, false)
+        // triangles stand in for its several thousand, and then a few dozen.
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
         let hero: typeof mesh | undefined
         let active = false, compiled = false
         const release = () => {
@@ -298,8 +293,8 @@ export class Yard {
             const p = scene.activeCamera.globalPosition
             const world = root.getWorldMatrix().m
             let near = 0,
-              far = 0,
-              small = 0
+              far = 0
+            for (const step of steps) step.used = 0
             const crop = this.culling ? this.planes : undefined
             instances: for (let i = 0; i < buffer.length; i += 16) {
               const x = buffer[i + 12],
@@ -321,8 +316,7 @@ export class Yard {
                   const xx = dx + p.x,
                     yy = dy + p.y,
                     zz = dz + p.z
-                  const radius =
-                    modelRange *
+                  const stretch =
                     this.unitScale *
                     Math.sqrt(
                       Math.max(
@@ -331,6 +325,7 @@ export class Yard {
                         buffer[i + 8] ** 2 + buffer[i + 9] ** 2 + buffer[i + 10] ** 2,
                       ),
                     )
+                  const radius = modelRange * stretch
                   // Nearby objects can reflect in the hull even when
                   // the observer is following a vehicle elsewhere.
                   const keep = Math.max(160, 24 * radius)
@@ -341,15 +336,19 @@ export class Yard {
                     }
                   }
                   if (this.focal) {
-                    const pixels = (radius * this.focal) / Math.sqrt(distance2)
-                    if (pixels < 0.8) continue instances
-                    if (pixels < 30 && away) {
-                      if (drive && awayDrive && demand && awayDemand)
+                    const lens = this.focal / Math.sqrt(distance2)
+                    if (radius * lens < 0.8) continue instances
+                    const pixels = girth * stretch * lens
+                    const step = steps.find((s) => pixels < s.below)
+                    if (step) {
+                      const at = step.used
+                      if (drive && demand && step.phase && step.demand)
                         for (let j = 0; j < 4; j++) {
-                          awayDrive[small / 4 + j] = drive[i / 4 + j]
-                          awayDemand[small / 4 + j] = demand[i / 4 + j]
+                          step.phase[at / 4 + j] = drive[i / 4 + j]
+                          step.demand[at / 4 + j] = demand[i / 4 + j]
                         }
-                      for (let k = i; k < i + 16; k++) away[small++] = buffer[k]
+                      for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
+                      step.used += 16
                       continue instances
                     }
                   }
@@ -364,14 +363,13 @@ export class Yard {
             }
             mesh.isVisible = far > 0
             mesh.thinInstanceCount = far / 16
-            if (distant) {
-              distant.isVisible = small > 0
-              distant.thinInstanceCount = small / 16
-              if (small) {
-                distant.thinInstanceBufferUpdated('matrix')
-                if (awayDrive) distant.thinInstanceBufferUpdated('motorPhase')
-                if (awayDemand) distant.thinInstanceBufferUpdated('motorDemand')
-              }
+            for (const { mesh: simple, used, phase, demand } of steps) {
+              simple.isVisible = used > 0
+              simple.thinInstanceCount = used / 16
+              if (!used) continue
+              simple.thinInstanceBufferUpdated('matrix')
+              if (phase) simple.thinInstanceBufferUpdated('motorPhase')
+              if (demand) simple.thinInstanceBufferUpdated('motorDemand')
             }
             if (near && !hero && detail && close) {
               const high = new Works()
@@ -440,13 +438,48 @@ export class Yard {
   }
 }
 
-function standIn(mesh: Mesh, range: number) {
+/** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
+ * in pixels under which a copy may stand in: its cells then span about 2.5. */
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
+  let least = mesh.getTotalIndices()
+  const steps = []
+  for (const [below, cells, loose] of [
+    [30, 11, false],
+    [13, 5, true],
+    [5, 2, true],
+  ] as const) {
+    if (least < 120) break
+    yield
+    const simple = standIn(mesh, girth / cells, least * 0.67, loose)
+    if (!simple) continue
+    least = simple.getTotalIndices()
+    const step = {
+      mesh: simple,
+      below,
+      used: 0,
+      matrix: new Float32Array(room),
+      phase: driven ? new Float32Array(room / 4) : undefined,
+      demand: driven ? new Float32Array(room / 4) : undefined,
+    }
+    simple.thinInstanceSetBuffer('matrix', step.matrix, 16, false)
+    if (step.phase) simple.thinInstanceSetBuffer('motorPhase', step.phase, 4, false)
+    if (step.demand) simple.thinInstanceSetBuffer('motorDemand', step.demand, 4, false)
+    steps.unshift(step)
+  }
+  return steps
+}
+
+function standIn(mesh: Mesh, cell: number, most: number, loose: boolean) {
   const position = mesh.getVerticesData('position')!,
     normal = mesh.getVerticesData('normal')!,
     uv = mesh.getVerticesData('uv')
-  const { index, source } = coarsen(position, normal, mesh.getIndices()!, range / 11, (i) =>
-    uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
-  )
+  const lumped = loose ? lump(position, normal, mesh.getIndices()!, cell) : undefined
+  const { index, source } =
+    lumped ??
+    coarsen(position, normal, mesh.getIndices()!, cell, (i) =>
+      uv ? Math.round(uv[i * 2] * 8) * 4096 + Math.round(uv[i * 2 + 1] * 8) : 0,
+    )
+  if (!index.length || index.length > most) return
   const far = new Mesh(mesh.name + ' • far', mesh.getScene())
   for (const [kind, size] of [
     ['position', 3],
@@ -456,7 +489,7 @@ function standIn(mesh: Mesh, range: number) {
     ['color', 4],
   ] as const) {
     const data = mesh.getVerticesData(kind)
-    if (data) far.setVerticesData(kind, gather(data, size, source))
+    if (data) far.setVerticesData(kind, gather(data, size, (kind === 'position' && lumped?.place) || source))
   }
   far.setIndices(index)
   far.parent = mesh.parent

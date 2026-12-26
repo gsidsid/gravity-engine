@@ -4,29 +4,33 @@ import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
-import {add,cross,spin,angle,body,direction,dot,exhaust,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
+import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
+import {driveFor, liftExhaust, mainExhaust} from '../avionics/propellant.ts'
 import {burnTrial,type Step} from './burn.ts'
 import { slewTime } from '../orbital/slew.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood} from './neighborhood.ts'
-import {SLENDER,airframeOf,flapsAt,flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
+import {airframeOf} from './airModel.ts'
+import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
 
 const ready=init()
 let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
- return JSON.parse(sandbox(JSON.stringify({state,step_s,throttle,aim,samples,altitude_m:m.alt,
+ return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
   eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 // Longest piece of flight that the assist answers at once, in seconds.
 const ASSIST=1/60
+/** Airspeed in m/s below which the wings carry the ship. */
+const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion){
- return JSON.parse(descent(JSON.stringify({state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:PODS[setup.pod].dry,
+ return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:PODS[setup.pod].dry,
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
-   inertia_kg_m2:inertia(PODS[setup.pod].dry+craft.fuel_kg),wings:airframeOf(setup.hull).wings,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,slender_drag:SLENDER,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
+   inertia_kg_m2:inertia(PODS[setup.pod].dry+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
+  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 // Use the mass actually expended by the accepted physical interval. A collision,
 // exhausted tank or earlier failure may shorten it. Neither a preview nor a
@@ -36,7 +40,7 @@ function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,no
  const coating_kg=last?.thermal.coating_kg??setup.shield??0
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
- return JSON.parse(hardware(JSON.stringify({prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
+ return JSON.parse(hardware(JSON.stringify({drive:driveFor(setup),prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
    fuel_kg:end.fuel_kg,lift_burned_kg,burned_kg:step_s?Math.max(0,start.fuel_kg-end.fuel_kg):0,
@@ -187,6 +191,7 @@ function predict(t:Tick,spec:NodeSpec,revision:number):Reply {
  const point=f.state,heading=direction(point,dv)
  const coating=t.air?.thermal.coating_kg??setup.shield??0
  const mass=PODS[setup.pod].dry+coating+point.fuel_kg
+ const exhaust=mainExhaust(setup)
  const spent=-mass*Math.expm1(-mag(dv)/exhaust)
  const power=throttle*(t.hardware?.thrust_fraction??1)
  let duration=power>0?spent*exhaust/(200000*power):0
@@ -279,11 +284,18 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
   const pressure=!column?0:air?.dynamic_pressure_pa??0
   const mass=PODS[setup.pod].dry+initial.fuel_kg
   const tail=setup.vehicle==='lander'||!setup.vehicle&&(setup.mission==='landing'||!!setup.stand)
-  const flying=pressure>.5&&left>0&&!tail
-  // Before the first steered step, read the push with the surfaces at rest, so
-  // that the assist can start with the whole trim.
-  const loads=!flying?undefined:air?.airframe??(q.assist&&!trialNose?
-    {...atmosphere(setup,initial,body(previous).nose,0,q.throttle,air,{pose:previous,stick:zero}).airframe!,stick:undefined}:undefined)
+  // Fast entry keeps the drag of the blunt heat shield, and the jets hold the
+  // nose. The parts are not stable nose first at those speeds, and the shield
+  // only covers a ship that flies that way.
+  const flying=pressure>.5&&left>0&&!tail&&mag(surfaceVelocity(initial))<ENTRY
+  // Before the first steered step, read the push with the surfaces at rest and
+  // again with a first guess, so that the assist starts with the whole trim.
+  const begins=flying&&!air?.airframe
+  let loads=flying?air?.airframe:undefined
+  if(begins&&q.assist&&!trialNose)for(let i=0;i<2;i++){
+   const stick:Triple=loads?surfaces(frame,q.axes,true,previous,pressure,mass,Infinity,loads):zero
+   loads={...atmosphere(setup,initial,body(previous).nose,0,q.throttle,air,{pose:previous,stick}).airframe!,stick}
+  }
   const authority=Number(enabled)*(parts?.rcs_fraction??1)*(flying&&q.assist?jetShare(frame,pressure,mass,loads):1)
   let turning=!trialNose&&(flying||mag(q.axes)>0||mag(previous.omega_rad_s)>1e-9)
   const limit=flying&&!trialNose?Math.min(mag(q.axes)>0||mag(previous.omega_rad_s)>.02?.025:.25,flightStep(frame,pressure,mass)):turning?(q.throttle>0||column?.025:.125):column?.25:q.throttle>0&&(parts?.drive.heat??0)>.7?1:q.throttle>0?15:120
@@ -327,11 +339,11 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
   if(column){
    const before=next.state
    // A forecast holds its heading with the surfaces at rest.
-   const stick=!flying?undefined:trialNose?zero:surfaces(frame,q.axes,q.assist,previous,pressure,mass,dt,loads)
+   const stick=!flying?undefined:trialNose?zero:surfaces(frame,q.axes,q.assist,previous,pressure,mass,begins?Infinity:dt,loads)
    // A flight that begins in the air begins with its surfaces already trimmed.
-   const flaps_rad=stick&&loads&&!loads.stick&&!trialNose?flapsAt(frame,stick):loads?.flaps_rad
+   const flaps_rad=begins?undefined:loads?.flaps_rad
    let measured=atmosphere(setup,before,nose,dt,q.throttle,air,stick&&{pose:trialNose?middle:previous,stick,flaps_rad},kit)
-   const flown=stick&&measured.airframe?{...measured.airframe,stick}:undefined
+   const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2}:undefined
    const terminal=measured.failed||measured.landed||measured.crashed
    if(turning){
     if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2)
@@ -367,8 +379,8 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
    const basis=body(middle)
    const localTrim:Triple=[dot(trim,basis.nose)/trimN,dot(trim,basis.roof)/trimN,dot(trim,basis.right)/trimN]
    actuators={main:next.thrust_n/200000,ventral:(air?.ventral_n??0)/260000,trim:localTrim,vanes:kit.vanes}
-   const liftFlow=kit.ventral*260000/(345*9.80665)
-   const flow=q.throttle*200000/exhaust+liftFlow
+   const liftFlow=kit.ventral*260000/liftExhaust(setup)
+   const flow=q.throttle*200000/mainExhaust(setup)+liftFlow
    const used=Math.max(0,initial.fuel_kg-next.state.fuel_kg)
    if(flow>0&&used){
      liftBurn=used*(liftFlow/flow)
@@ -435,7 +447,7 @@ function apply(q:Request):Reply {
    const reading=!air?undefined:restored.altitude_m<=boundary?
      atmosphere(setup,craft,body(pose).nose,0,0,air,undefined,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined):vacuumReading(air,restored,pose)
    if(reading)restored.impact=reading.crashed
-   if(reading?.dynamic_pressure_pa&&air?.airframe)reading.airframe=air.airframe
+   if(reading?.dynamic_pressure_pa&&air?.airframe?.flaps_rad.length===4)reading.airframe=air.airframe
    const parts=condition(setup,q.save.hardware,craft,craft,body(pose).nose,reading,reading)
    now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems

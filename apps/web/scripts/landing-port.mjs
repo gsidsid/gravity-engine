@@ -40,7 +40,7 @@ const apron = Array.from({ length: 150 }, (_, k) => {
     ...contact(world, x, z),
   }
 })
-const parcels = site.districts.flatMap(({ x, z, halfX, halfZ, base }) =>
+const parcels = site.districts.flatMap(({ x, z, halfX, halfZ, base, openGround }) =>
   [
     [-1, -1],
     [1, -1],
@@ -49,7 +49,15 @@ const parcels = site.districts.flatMap(({ x, z, halfX, halfZ, base }) =>
     [1, 1],
   ].map(([u, v]) => {
     const at = [x + u * halfX, z + v * halfZ]
-    return { x: at[0], z: at[1], inside: !u, base, drawn: ground(...at), ...contact(world, ...at) }
+    return {
+      x: at[0],
+      z: at[1],
+      inside: !u,
+      open: !!openGround,
+      base,
+      drawn: ground(...at),
+      ...contact(world, ...at),
+    }
   }),
 )
 const road = [],

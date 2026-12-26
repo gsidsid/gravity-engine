@@ -1,3 +1,4 @@
+import { fuelFraction } from '../avionics/alerts'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import { thermalMap } from './thermalMap'
 import { airAt, pretty, type Tick, type Part } from '../simulation/schema'
@@ -224,19 +225,19 @@ function command(
 
 function systems(f: Display, t: Tick, c: PilotControls) {
   const h = t.hardware
-  const fuel = t.setup.fuel > 0 ? t.craft.state.fuel_kg / t.setup.fuel : 0
+  const fuel = fuelFraction(t)
   f.label('Δv', 0.68, 0.8, 12.2, cyan, 'left', 0.018)
   f.metric(pretty(t.craft.delta_v_m_s), 0.738, 0.798, 16.5, white, 'right', 0.042)
   f.label('m/s', 0.758, 0.8, 9.5, muted, 'right', 0.018)
   f.label('FUEL', 0.771, 0.8, 9.8, muted, 'left', 0.024)
-  f.metric(pct(fuel) + '%', 0.821, 0.799, 12.5, fuel < 0.1 ? amber : mint, 'right', 0.027)
+  f.metric(pct(fuel) + '%', 0.821, 0.799, 12.5, fuel <= 0.15 ? amber : mint, 'right', 0.027)
   f.line(0.679, 0.813, 0.821, 0.813)
   f.line(
     0.77,
     0.813,
     0.77 + 0.051 * Math.min(1, Math.max(0, fuel)),
     0.813,
-    fuel < 0.1 ? amber : mint,
+    fuel <= 0.15 ? amber : mint,
     2,
   )
   const parts = [h?.nose, h?.cabin, h?.pod, h?.drive]

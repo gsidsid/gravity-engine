@@ -1,4 +1,5 @@
 import { turbulentClouds } from '../sky/turbulence'
+import { cloudOrigin } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
@@ -80,6 +81,7 @@ uniform float meridian, phase, mode, grain, height, site;
 uniform vec2 latitude;
 uniform float generated, theme;
 uniform vec3 climate, advection, sunShare;
+uniform vec2 cloudOrigin;
 uniform float skyShare, tick;
 uniform sampler2D terrain, lights, clouds, noiseMap;
 // Single scattering in exponential molecular and aerosol layers (kilometres).
@@ -423,7 +425,7 @@ float carve(vec3 q,float period,float grain_){
   return textureLod(cloudDetail,q/period,max(0.,log2(grain_*64./period))).r;
 }
 #endif
-vec3 approach(vec3 d,float angle){
+vec3 approach(vec3 d,float angle,float pixel){
   bool desert=theme>1.5&&theme<2.5;
   bool ice=theme>2.5&&theme<3.5;
   bool marine=theme>3.5&&theme<4.5;
@@ -476,8 +478,8 @@ vec3 approach(vec3 d,float angle){
   open=reveal(display(open)+sunlight*(.42*sunward+.66*exp(-angle*9.))*disc);
   // Stars, once the sky is dark enough. Haze near the horizon and cloud hide them.
   float night=1.-smoothstep(.0003,.02,skyShare);
-  if(night>0.&&wet<1.)open+=reveal(cosmos(d,max(.000001,length(dFdy(d)))))*(night*(1.-wet)*exp(-(.12+turbidity*1.24)/max(.03,e))*4.)*pow(skyShare,.72*low);
-  vec3 origin=vec3(-6371.*center.x,airborne,-6371.*center.z);
+  if(night>0.&&wet<1.)open+=reveal(cosmos(d,pixel))*(night*(1.-wet)*exp(-(.12+turbidity*1.24)/max(.03,e))*4.)*pow(skyShare,.72*low);
+  vec3 origin=vec3(cloudOrigin.x,airborne,cloudOrigin.y);
   // Thin feathered cloud sheet above the main deck.
   vec2 upper=origin.xz+d.xz*max(0.,9.4-airborne)/max(.049,e)-advection.xz*1.37;
   vec2 iceUV=upper*vec2(.092,.292);
@@ -503,7 +505,7 @@ vec3 approach(vec3 d,float angle){
     float speck=52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)));
     float shift=fract(speck+tick*.75487767),second=fract(speck+.41+tick*.56984029);
     float t=start+stroll*shift;
-    float pixel=max(length(dFdx(d)),length(dFdy(d)));
+    pixel=max(length(dFdx(d)),pixel);
     vec3 from=origin-advection;
     // Direct light once scattered, and two rounds of light that has been
     // scattered more often: it goes deeper and has lost its direction.
@@ -626,7 +628,7 @@ void main(){
   float elevation=dot(d,-normalize(center))+(site>.5?0.:sqrt(c)/(1.+h));
   float weatherMix=(theme>.5&&mode<.5)?1.-smoothstep(3800.,10600.,height):0.;
   if(weatherMix>=1.){
-    color=approach(d,angular);
+    color=approach(d,angular,pixel);
   } else if(mode>1.5){
     color=mix(vec3(.008,.015,.024),vec3(.064,.094,.126),sat(.4+.36*d.y));
     color+=vec3(.042,.061,.085)*pow(max(0.,dot(d,normalize(vec3(.12,.2,-1.)))),3.);
@@ -668,7 +670,7 @@ void main(){
     float discLight=1.-smoothstep(.00465-pixel*.55,.00465+pixel*.55,angular);
     vec3 glow=vec3(1.,.93,.79)*(.058*exp(-angular*4.5)+.246*exp(-angular*25.)+.94*exp(-angular*90.));
     color+=enabled*mix(fire,glow+vec3(5.4*discLight),orbit)*visibility;
-    if(weatherMix>0.)color=mix(color,approach(d,angular),weatherMix);
+    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel),weatherMix);
   }
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
@@ -810,6 +812,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'theme',
         'climate',
         'advection',
+        'cloudOrigin',
         'sunShare',
         'skyShare',
         'tick',
@@ -889,6 +892,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const originalTerrain = maps.terrain
   const climate = new Vector3()
   const advection = new Vector3()
+  const origin = new Vector2()
   const sunShare = new Vector3()
   let tick = 0
   return (
@@ -914,6 +918,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     if (weather) {
       const { wind_m_s: wind, seconds, cloud, precipitation, visibility_m } = weather
       shader.setVector3('climate', climate.set(cloud, precipitation, visibility_m * 0.001))
+      shader.setVector2(
+        'cloudOrigin',
+        origin.set(...cloudOrigin(meridian, latitude, center.x, center.z)),
+      )
       const { sun: beam, sky: open } = daylight(sun.y, cloud, precipitation, visibility_m * 0.001)
       tick = (tick + 1) % 64
       shader.setVector3('sunShare', sunShare.set(...beam)).setFloat('skyShare', open).setFloat('tick', tick)
