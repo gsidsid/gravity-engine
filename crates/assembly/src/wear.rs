@@ -14,6 +14,11 @@ const DARKENS: f64 = 0.6;
 /// reached. That is the finest damage that shared worlds record.
 const FINEST: f64 = u16::MAX as f64;
 
+/// Solid pieces of one craft at a time, with the craft itself.
+pub const PIECES: usize = 8;
+/// Smallest solid piece, as a share of the mass of its design.
+pub const SOLID: f64 = 0.01;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Cause {
@@ -65,6 +70,33 @@ pub fn order(
         ring = outer.into_iter().collect();
     }
     order
+}
+/// Parts that still hold together, as lists in ascending order. `joints` are those that
+/// did not let go, and only parts that `hold` count.
+pub fn groups(
+    count: usize,
+    joints: &[[usize; 2]],
+    holds: impl Fn(usize) -> bool,
+) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; count];
+    let mut out = vec![];
+    for first in (0..count).filter(|&i| holds(i)) {
+        if seen[first] {
+            continue;
+        }
+        let mut group = order(count, joints.iter().copied(), first, &holds);
+        group.iter().for_each(|&i| seen[i] = true);
+        group.sort_unstable();
+        out.push(group);
+    }
+    out
+}
+/// Which of the masses stays the craft: the heaviest, and the first among equals.
+pub fn heaviest(masses: impl IntoIterator<Item = f64>) -> Option<usize> {
+    let masses = masses.into_iter().enumerate();
+    masses
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })
+        .map(|m| m.0)
 }
 /// Gives a blow to the first part of `order`. What a part cannot take goes on to the
 /// next, so a harder blow never does less harm. `severity` is the share of the craft
@@ -118,6 +150,15 @@ mod tests {
             assert!(damage.iter().zip(last).all(|(now, old)| *now >= old));
             last = damage;
         }
+    }
+    #[test]
+    fn a_broken_row_falls_into_groups_and_the_first_heaviest_stays() {
+        let joints = [[0, 1], [1, 2], [2, 3], [3, 4]];
+        let left = groups(5, &joints, |i| i != 2);
+        assert_eq!(left, [vec![0, 1], vec![3, 4]]);
+        assert_eq!(heaviest(left.iter().map(|g| g.len() as f64)), Some(0));
+        assert_eq!(heaviest([1., 3., 2., 3.]), Some(1));
+        assert_eq!(heaviest([]), None);
     }
     #[test]
     fn heat_darkens_before_it_weakens() {

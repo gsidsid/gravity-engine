@@ -1,3 +1,4 @@
+import { mount } from '../vessel/fittings'
 import { registerReveal } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -21,13 +22,13 @@ export { layout, exitPoint } from './layout'
 function hardware(g: Shell, port: Port) {
   const direction = port.direction
   const at = exitPoint(port)
-  const mount = add(at, mul(direction, -0.482))
+  const seat = add(at, mul(direction, -0.482))
   const axis = along([0, 0, 0], direction)
   // Socket is below the ceramic skin. A stepped flange seals the
   // pressure boundary and keeps the bell clear of the curved shoulder.
   g.turn(
     p.graphite,
-    mount,
+    seat,
     [
       [-0.226, 0.313],
       [-0.068, 0.367],
@@ -39,13 +40,13 @@ function hardware(g: Shell, port: Port) {
     16,
     axis,
   )
-  g.band(p.tungsten, mount, 0.177, 0.248, 0.26, 0.181, 0.013, 16, axis)
-  g.band(p.nickel, mount, 0.233, 0.256, 0.243, 0.199, 0.005, 16, axis)
-  g.band(p.carbon, mount, 0.219, 0.336, 0.209, 0, 0.017, 16, axis)
-  g.band(p.bronze, mount, 0.268, 0.288, 0.213, 0.194, 0.004, 16, axis)
+  g.band(p.tungsten, seat, 0.177, 0.248, 0.26, 0.181, 0.013, 16, axis)
+  g.band(p.nickel, seat, 0.233, 0.256, 0.243, 0.199, 0.005, 16, axis)
+  g.band(p.carbon, seat, 0.219, 0.336, 0.209, 0, 0.017, 16, axis)
+  g.band(p.bronze, seat, 0.268, 0.288, 0.213, 0.194, 0.004, 16, axis)
   g.turn(
     p.steel,
-    mount,
+    seat,
     [
       [0.314, 0.157],
       [0.359, 0.147],
@@ -59,7 +60,7 @@ function hardware(g: Shell, port: Port) {
   )
   g.turn(
     p.shadow,
-    mount,
+    seat,
     [
       [0.462, 0.176],
       [0.37, 0.12],
@@ -68,7 +69,7 @@ function hardware(g: Shell, port: Port) {
     20,
     axis,
   )
-  g.band(p.nickel, mount, 0.445, 0.474, 0.221, 0.201, 0.005, 20, axis)
+  g.band(p.nickel, seat, 0.445, 0.474, 0.221, 0.201, 0.005, 20, axis)
   return at
 }
 
@@ -195,6 +196,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
   gas.parent = root
   gas.material = m
   gas.isPickable = false
+  for (const mesh of [ports, gas]) mount(root, mesh)
   const output = new Vector3()
   gas.setEnabled(false)
   const puffs = pipelineOf(scene)
@@ -212,6 +214,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
         { recess: 0.2, small: true },
       )
     : undefined
+  if (puffs) mount(root, puffs.mesh, 'color')
   return {
     update(t: number, jets: readonly number[]) {
       output.set(value(jets[0]), value(jets[1]), value(jets[2]))
