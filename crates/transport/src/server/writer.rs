@@ -158,14 +158,14 @@ impl<M: Model> Crossing<M> {
         }
     }
 }
-pub(super) async fn run<M: Model>(
+pub(super) async fn run<M: Model, O>(
     mut journal: Journal<M>,
     settings: Settings,
     stats: Arc<Counters>,
     mut rx: mpsc::Receiver<Queued<M>>,
     publish: watch::Sender<Arc<View<M>>>,
     mut exit: oneshot::Receiver<()>,
-    post: Post<M>,
+    post: Post<M, O>,
 ) -> Result<()> {
     let mut sessions = BTreeMap::<Actor, String>::new();
     let mut crossing = Crossing::<M>::default();
@@ -410,11 +410,23 @@ pub(super) async fn run<M: Model>(
             universe_us: due_us,
             rate,
         });
+        if let Some(Input::Arrive { passage, .. }) = inputs.last() {
+            post.passing.enters(passage, (universe_us, rate));
+        }
         let (effects, timing) = journal.commit_timed(&inputs).await?;
         due_us = universe_us;
-        if let (Some(view), Some(Input::Depart { passage, ids, .. })) = (before, inputs.last()) {
+        if let (
+            Some(view),
+            Some(Input::Depart {
+                passage,
+                target,
+                ids,
+                ..
+            }),
+        ) = (before, inputs.last())
+        {
             post.passing
-                .left(passage.clone(), ids.clone(), Arc::new(view), post.sky);
+                .left(passage.clone(), target, ids.clone(), Arc::new(view));
         }
         let step = Duration::from_micros(timing.simulation_us);
         committed = true;

@@ -175,6 +175,20 @@ fn booster_and_lifting_body_are_near_their_wind_tunnel_values() {
 }
 
 #[test]
+fn a_wing_with_several_faces_on_each_side_lies_in_its_mirror_plane() {
+    // Deepest ahead of the middle, so no front face has its like behind.
+    let edges = [(3., 0.02), (1., 0.5), (-3., 0.05)];
+    let points = edges.into_iter().flat_map(|(x, half)| {
+        [(half, 4.), (-half, 4.), (half, -4.), (-half, -4.)].map(|(y, z)| Vec3::new(x, y, z))
+    });
+    let hull = Hull::compile(vec![ships::convex(1, points.collect(), true)]).unwrap();
+    let wing = hull.wing(0).unwrap();
+    assert!((wing.normal.y.abs() - 1.).abs() < 1e-9 && (wing.forward.x - 1.).abs() < 1e-9);
+    let force = read(&hull, flow(0.), 0.3)[0];
+    assert!(force.y.abs() < 1e-3 * force.x.abs());
+}
+
+#[test]
 fn symmetric_craft_fly_straight_and_attitude_has_no_favourite_side() {
     for ship in all() {
         let hull = compile(&ship);

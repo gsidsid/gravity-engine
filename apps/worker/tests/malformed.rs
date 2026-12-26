@@ -222,10 +222,19 @@ fn thermal() -> Value {
 fn open_sea() -> Value {
     json!({"theme":"ocean","seed":7,"port":false})
 }
-fn wing(side_m: f64) -> Value {
-    json!({"offset_m":[-0.3,0.,side_m],"normal":[0.,1.,0.],"forward":[1.,0.,0.],"area_m2":20.,
-        "aspect_ratio":4.,"stall_rad":0.28,"drag":0.01,
-        "flap":{"effectiveness":0.5,"limit_rad":0.4,"rate_rad_s":2.}})
+fn craft_parts() -> Value {
+    let slab = |x: [f64; 2], y: f64, z: [f64; 2]| {
+        let mut points = vec![];
+        for (x, y) in [(x[0], y), (x[0], -y), (x[1], y), (x[1], -y)] {
+            points.push([x, y, z[0]]);
+            points.push([x, y, z[1]]);
+        }
+        json!(points)
+    };
+    json!([{"points_m":slab([-6., 6.], 1., [-1., 1.])},
+        {"points_m":slab([-2., 1.], 0.1, [0.95, 6.]),"lifting":true},
+        {"points_m":slab([-3., -2.01], 0.08, [1., 6.]),"lifting":true,
+            "hinge":{"ends_m":[[-2., 0., 1.],[-2., 0., 6.]],"travel_rad":[-0.4,0.4],"rate_rad_s":2.}}])
 }
 fn entries() -> Vec<Entry> {
     let craft = json!({"position_m":[6771000.,0.,0.],"velocity_m_s":[0.,7672.5,0.],"fuel_kg":8000.,"time_s":10.});
@@ -300,13 +309,21 @@ fn entries() -> Vec<Entry> {
         Entry {
             name: "descent",
             call: gravity_worker::descent,
-            limit: 16_384,
+            limit: 49_152,
             cases: 1500,
             sample: json!({"state":low,"dry_kg":2900.,"shield_kg":300.,"thermal":thermal(),
                 "nose":[1.,0.,0.],"throttle":0.5,"step_s":0.1,"pad":[1.,0.,0.],"slender_drag":0.14,
                 "airframe":{"attitude_xyzw":[0.,0.,0.,1.],"omega_rad_s":[0.1,0.,-0.05],
-                    "stick":[0.2,0.,-0.5],"inertia_kg_m2":60000.,"flaps_rad":[0.1,-0.1],
-                    "wings":[wing(-4.),wing(4.)]}}),
+                    "stick":[0.2,0.,-0.5],"inertia_kg_m2":60000.,"flaps_rad":[0.1],
+                    "parts":craft_parts()}}),
+            ..base
+        },
+        Entry {
+            name: "airframe",
+            call: gravity_worker::airframe,
+            limit: 32_768,
+            cases: 300,
+            sample: craft_parts(),
             ..base
         },
         Entry {
