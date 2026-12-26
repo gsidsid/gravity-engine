@@ -14,6 +14,9 @@ const tau = 2 * Math.PI
 export const belts: MotorRole[] = ['tug', 'cargo', 'carrier', 'plow']
 export const beltU = (role: MotorRole) => (belts.indexOf(role) + 1) / 20
 
+/** Vehicles whose body or load is not made with the cab. */
+const hauls: MotorRole[] = ['cargo', 'carrier', 'tanker', 'service']
+
 type Motor = {
   role: MotorRole
   travel: Odometer
@@ -145,7 +148,7 @@ export function writeDrive(
     demand.set(motor.input, offset)
     if (!motor.lot) {
       const [x, , z] = track(0)
-      motor.lot = lotOf(x, z, axles.length + role.length)
+      motor.lot = lotOf(x, z, axles.length + role.length, hauls.includes(role))
     }
     // The brake command needs 0 to 1. Whole steps of two above it are free.
     demand[offset + 3] += 2 * motor.lot
