@@ -44,6 +44,7 @@ fn recipe() -> Definition {
         },
         grades: vec![],
         landform: None,
+        weather: None,
     }
 }
 

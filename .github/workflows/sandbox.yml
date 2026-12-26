@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request and a manual run of the same branch count as one, newest first.
+  # A fork's branch of the same name stays apart.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
 
 jobs:
   sandbox:
@@ -31,17 +33,21 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+      # Compiled dependencies come from the last run on main. Branches only read them.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref_name == 'main' }}
       - name: Prepare tools
         run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install chromium
           cargo install wasm-bindgen-cli --locked --version 0.2.105
       - name: Fly the sandbox
         run: tools/ci.sh sandbox
-      - name: Keep browser evidence
-        if: failure()
+      - name: Keep the pictures
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: browser-sandbox
