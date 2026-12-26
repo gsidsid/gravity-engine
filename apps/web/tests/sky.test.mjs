@@ -69,30 +69,18 @@ test('erosion preserves all published water samples, including after re-creation
   assert.throws(() => turbulentClouds(new Uint8Array(7 ** 3), 7), RangeError)
 })
 
-test('cloud light uses the column at the deck in clear, rain and grazing sunlight', () => {
-  for (const [theme, base] of Object.entries({
-    alpine: 3.24,
-    dune: 3.24,
-    ice: 3.24,
-    ocean: 2.38,
-    meadow: 3.24,
-    badlands: 1.93,
-    marsh: 1.46,
-  })) {
-    const clear = cloudLayer(theme, 0, 0, 43, 0.45)
-    near(clear[0], base + 0.85)
-    near(clear[1], 1.25)
-    const storm = cloudLayer(theme, 1, 1, 3, 0.45)
-    near(storm[0], base - 0.48)
-    near(storm[1], 3.2)
-    assert.ok(storm[0] > 0 && storm[0] < clear[0])
-    const crest = opticalColumn(storm[0] + 0.57 * storm[1], 3, 0.45)
-    near(storm[2], crest[2])
-    near(storm[3], crest[3])
-    assert.ok(storm[3] < opticalColumn(0, 3, 0.45)[3])
-    const tangent = cloudLayer(theme, 1, 1, 3, 0)
-    assert.ok(tangent.every(Number.isFinite) && tangent[3] > storm[3])
-    assert.deepEqual(cloudLayer(theme, 2, 2, 3, -0.273), tangent)
-    assert.deepEqual(cloudLayer(theme, -0.3, -0.1, 43, 0.45), clear)
-  }
+test('light on a cloud layer depends on its height and the haze, not on who looks', () => {
+  const [base, depth, air, mist] = cloudLayer(1.4, 3.6, 3, 0.45)
+  near(base, 1.4)
+  near(depth, 2.2)
+  const crest = opticalColumn(1.4 + 0.57 * 2.2, 3, 0.45)
+  near(air, crest[2])
+  near(mist, crest[3])
+  assert.ok(mist < opticalColumn(0, 3, 0.45)[3])
+  const tangent = cloudLayer(1.4, 3.6, 3, 0)
+  assert.ok(tangent.every(Number.isFinite) && tangent[3] > mist)
+  assert.deepEqual(cloudLayer(1.4, 3.6, 3, -0.273), tangent)
+  // A thunderhead is cut at eight kilometres, and a wisp still has some depth.
+  near(cloudLayer(0.8, 14, 3, 0.45)[1], 8)
+  near(cloudLayer(2, 2.01, 40, 0.45)[1], 0.3)
 })
