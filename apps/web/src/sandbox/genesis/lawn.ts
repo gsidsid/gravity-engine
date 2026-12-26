@@ -269,6 +269,9 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 }
 `
 
+/** `?lawn=old` keeps the shared tussocks, to compare pictures and frame times. */
+export const newCover = () => new URLSearchParams(location.search).get('lawn') !== 'old'
+
 /** What it is like at a place, from the survey of the land. */
 export function habitat(
   data: LandData,

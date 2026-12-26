@@ -7,10 +7,13 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Scene } from '@babylonjs/core/scene'
+import { fall } from './curve'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
 /** Tiles kept on the graphics card, about 45 MB. */
 const keep = 420
+/** The shader lowers far ground. A box must hold it wherever the ship is. */
+const deepest = fall(75_000)
 /** Requests on their way at any moment. */
 const flying = 4
 
@@ -109,7 +112,7 @@ export function createTiles(
     shape.applyToMesh(mesh)
     mesh.setBoundingInfo(
       new BoundingInfo(
-        new Vector3(n.x * n.size, d.low, n.z * n.size),
+        new Vector3(n.x * n.size, d.low - deepest, n.z * n.size),
         new Vector3((n.x + 1) * n.size, d.high, (n.z + 1) * n.size),
       ),
     )

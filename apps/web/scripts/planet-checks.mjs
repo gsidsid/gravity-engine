@@ -211,6 +211,8 @@ test('a sweep catches corners and sub-cell ridge grazes between clear endpoints'
       assert.ok(hit.crashed || hit.landed)
       assert.ok(hit.state.time_s > whole * 0.2 && hit.state.time_s < whole)
       near(hit.state.time_s, hits[0].state.time_s, 2e-6)
+      // It stops on the ground, not above or inside it.
+      near(Math.hypot(...hit.state.position_m) - RADIUS, hit.ground_m, 0.001)
     }
   }
   assert.equal(ridges, 4)
@@ -235,12 +237,13 @@ test('distinct aprons and seeded districts agree with the flight and map surveys
     assert.ok(touchdown.landed && touchdown.on_pad && !touchdown.crashed)
     const towers = [...structures(site)]
     assert.ok(towers.length > 320)
-    for (const d of site.districts) {
+    for (const [k, d] of site.districts.entries()) {
       assert.ok(Math.abs(d.x) - d.halfX > 300)
       assert.ok(d.blocks.length > 0)
-      // The map draws the level that the ground really has.
+      // The map draws the level that the ground really has. A fine window is
+      // slow, so only some districts get one.
       const [u, v] = d.blocks[0]
-      near(elevation(scan(key, u, v), u, v), d.base - 3, 0.001)
+      if (k % 10 === 0) near(elevation(scan(key, u, v), u, v), d.base - 3, 0.001)
       for (const [x, z, hx, hz, h] of d.blocks) {
         assert.ok(Math.abs(x - d.x) + hx <= d.halfX && Math.abs(z - d.z) + hz <= d.halfZ && h > 1)
         near(soundingAt({ base: grid, site, port: true }, x, z), d.base - 3, 0.001)

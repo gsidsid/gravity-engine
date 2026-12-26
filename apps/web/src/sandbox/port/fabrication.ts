@@ -1,6 +1,7 @@
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
+import { finish } from '../view/slices'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { earthContact, type Imprint } from './contact'
@@ -151,7 +152,11 @@ export class Yard {
       yield { name, g, poses, tracks: this.paths.get(name), detail: this.levels.get(name) }
     }
   }
-  build(
+  build(...input: Parameters<Yard['raise']>) {
+    finish(this.raise(...input))
+  }
+  /** The same, with a pause between parts. */
+  *raise(
     root: TransformNode,
     materials: { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial },
   ) {
@@ -161,7 +166,8 @@ export class Yard {
       const road =
         name === 'District streets' || name === 'Quay • stands' || name === 'Surface • service lanes'
       const surface = pavement ? materials.apron : road ? materials.street : materials.material
-      const mesh = g.upload(surface, root, name, pavement || road)
+      yield
+      const mesh = yield* g.build(surface, root, name, pavement || road)
       // The source bound is still local here, before the first array of
       // transforms expands it to cover every placement across the site.
       const sphere = mesh.getBoundingInfo().boundingSphere
@@ -377,6 +383,7 @@ export class Yard {
           if (mesh.isVisible && demand) mesh.thinInstanceBufferUpdated('motorDemand')
         })
       }
+      yield
     }
     earthContact(root, this.imprints)
     this.imprints.length = 0
