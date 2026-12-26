@@ -91,7 +91,7 @@ void main(){
   float squeeze=exp(-dt*clamp(spread,-1.6,2.5));
   amount*=squeeze;
   float speed=length(v);
-  thick=thick*squeeze+dt*(.05*speed+.22+.5*sqrt(max(0.,ruled*(1.-ruled))))*(1.-smoothstep(14.,30.,thick));
+  thick=thick*squeeze+dt*(.075*speed+.25+1.6*ruled*(1.-ruled))*(1.-smoothstep(10.,24.,thick));
 
   // It settles, faster from a thin slow layer, and mixes into the clear air.
   amount*=exp(-dt*(.035+.16/max(1.,thick)*(1.-smoothstep(3.,12.,speed))+.05*smoothstep(8.,26.,thick)));
@@ -117,9 +117,10 @@ void main(){
   }
   if(amount<2e-4){amount=0.;thick=.45;tone=cover.rgb;}
 
-  way+=vec4(v,v)*dt;
+  // The pattern lags the air a little, so that it is stretched less.
+  way+=vec4(v,v)*dt*.8;
   way*=1.-turn.xxyy;
-  outBody=vec4(min(amount,30.),clamp(thick,.3,32.),v);
+  outBody=vec4(min(amount,30.),clamp(thick,.3,24.),v);
   outWay=clamp(way,-400.,400.);
   outBed=vec4(tone,gone);
 }`
@@ -146,12 +147,12 @@ vec2 mapAt(vec2 p){return (p-middle.zw+middle.xy)/SPAN;}
 float billow(vec3 p,vec2 q,float up,vec4 way,bool fine){
   vec2 w=1.-abs(2.*turn.xy-1.);
   vec2 a=q-way.xy+turn.z*37.,b=q-way.zw+turn.w*53.;
-  float rise=up-bounds.w*.012;
+  float rise=up*1.5-bounds.w*.02;
   vec4 A=textureLod(eddies,vec3(a.x,rise,a.y)*.034,0.),B=textureLod(eddies,vec3(b.x,rise,b.y)*.034,0.);
   float n=(A.g*w.x+B.g*w.y);
-  if(!fine)return n;
+  if(!fine)return smoothstep(.2,.8,n);
   vec4 C=textureLod(eddies,vec3(a.x,rise*1.3,a.y)*.121+A.r*.16,0.),D=textureLod(eddies,vec3(b.x,rise*1.3,b.y)*.121+B.r*.16,0.);
-  return n*.62+(C.g*w.x+D.g*w.y)*.26+(C.b*w.x+D.b*w.y)*.12;
+  return smoothstep(.22,.78,n*.62+(C.g*w.x+D.g*w.y)*.26+(C.b*w.x+D.b*w.y)*.12);
 }
 // Share of the layer at a height, and the share above it.
 float profile(float h){return exp(-h*h*1.1)*1.18;}
@@ -163,7 +164,7 @@ void main(){
   float behind=abs(texelFetch(surfaceGuide,ivec2(gl_FragCoord.xy),0).z);
   float t0=.5,t1=behind>0.?behind:1e4;
   // Inside the map, and between the lowest ground and the highest dust.
-  vec3 low=vec3(middle.z-SPAN*.5+4.,bounds.y,middle.w-SPAN*.5+4.),high=vec3(middle.z+SPAN*.5-4.,bounds.z+45.,middle.w+SPAN*.5-4.);
+  vec3 low=vec3(middle.z-SPAN*.5+4.,bounds.y,middle.w-SPAN*.5+4.),high=vec3(middle.z+SPAN*.5-4.,bounds.z+70.,middle.w+SPAN*.5-4.);
   vec3 inv=1./(d+vec3(lessThan(abs(d),vec3(1e-6)))*1e-6),n=min((low-eye)*inv,(high-eye)*inv),m=max((low-eye)*inv,(high-eye)*inv);
   t0=max(t0,max(n.x,max(n.y,n.z)));t1=min(t1,min(m.x,min(m.y,m.z)));
   outColor=vec4(0.);
@@ -180,7 +181,7 @@ void main(){
     vec2 uv=mapAt(p.xz);
     vec4 body=textureLod(bodyMap,uv,0.);
     float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
-    float thick=max(.45,body.y),top=thick*2.3,stride=1.4+.035*t*unit;
+    float thick=max(.45,body.y),top=thick*3.1,stride=1.4+.035*t*unit;
     if(body.x<.0015||up>top){
       // Nothing here. Go on, faster the further the layer is below.
       t+=max(stride,(up-top)*.6)/unit;
@@ -191,10 +192,10 @@ void main(){
     float h=max(0.,up)/thick;
     float puff=billow(p,uv*SPAN,up,way,true);
     // Lumps push the top up and down, and holes open in what is thin.
-    float lump=.55+1.0*puff;
+    float lump=.35+1.45*puff;
     float dense=profile(h/lump);
-    float eaten=smoothstep(.0,.55,dense-(1.-puff)*(.42+.5*min(1.,h)));
-    float rho=body.x/thick*eaten*1.9;
+    float eaten=smoothstep(0.,.5,dense-(1.-puff)*(.3+.6*min(1.,h)));
+    float rho=body.x/thick*eaten*2.6;
     if(rho>1e-4){
       float gap=min(stride/unit,t1-t)*unit;
       float hold=1.-exp(-rho*gap);
@@ -206,7 +207,7 @@ void main(){
       vec3 tone=textureLod(bedMap,uv,0.).rgb;
       vec3 light=sunLight*.3183*direct*forward+skyLight*(.45+.55*exp(-above*.8))*(.75+.4*puff);
       // Snow absorbs next to nothing, so light bounces on inside the cloud.
-      light+=skyLight*.7*tone*tone*tone*tone;
+      light+=skyLight*.35*tone*tone*tone*tone;
       vec3 f=flameAt-p;
       light+=flameLight/(dot(f,f)+4.)*.3183*exp(-rho*2.);
       vec3 seen=mix(airTint,tone*light,exp(-pow(fog*t,2.)));
@@ -257,7 +258,7 @@ export function createLayer(scene: Scene) {
   const landMap = sheet(land), toneMap = sheet(tone), eddies = turbulenceOf(scene)
   const middle: [number, number] = [0, 0], before: [number, number] = [1e9, 1e9]
   let origin: Triple = [0, 0, 0], due = 0, clock = 0, frame = 0, row = 0, low = 0, high = 0
-  const period = 3.2, phase = [0, 0.5], seeds = [0, 1]
+  const period = 2.4, phase = [0, 0.5], seeds = [0, 1]
   let look: (() => void) | undefined
 
   function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void) {
@@ -308,7 +309,8 @@ export function createLayer(scene: Scene) {
         tone[o] = g.tone[0]
         tone[o + 1] = g.tone[1]
         tone[o + 2] = g.tone[2]
-        tone[o + 3] = g.thick
+        // Snow is so light that all of a drift goes up at once.
+        tone[o + 3] = g.thick * (g.stock === undefined ? 3 : 1)
       }
     if (!changed) return
     landMap.update(land)

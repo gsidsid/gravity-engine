@@ -197,49 +197,19 @@
     "start": {
       "east": -640,
       "south": -2440,
-      "height": 42,
-      "velocity": [
-        0,
-        0,
-        0
-      ]
+      "height": 170,
+      "velocity": [0, 0, 0]
     },
     "films": [
       {
         "name": "slope",
         "on": "land",
-        "eye": [
-          -594,
-          9,
-          -2404
-        ],
-        "at": [
-          -640,
-          5,
-          -2440
-        ],
+        "eye": [-594, 9, -2404],
+        "at": [-640, 5, -2440],
         "seconds": 22,
-        "hover": [
-          [
-            0,
-            34
-          ],
-          [
-            1,
-            14
-          ],
-          [
-            8,
-            9
-          ], [14, 70]
-        ],
+        "hover": [[0, 14], [7, 9], [13, 90]],
         "stage": {
-          "times": [
-            0,
-            1,
-            8,
-            16
-          ],
+          "times": [0, 1, 8, 16],
           "env": {
             "precipitation": 0.4,
             "snow_mm_h": 2.5,
@@ -248,11 +218,7 @@
             "visibility_m": 4000,
             "temperature_k": 262,
             "humidity": 0.95,
-            "wind_m_s": [
-              7,
-              0,
-              3
-            ],
+            "wind_m_s": [7, 0, 3],
             "snow_kg_m3": 0.0004
           },
           "ground": {
@@ -265,7 +231,8 @@
             "snow_m": 0.03,
             "wet": 0
           }
-        }
+        },
+        "settle": 190
       }
     ]
   },
@@ -274,7 +241,7 @@
     "start": {
       "east": 0,
       "south": 0,
-      "height": 48,
+      "height": 170,
       "velocity": [0, 0, 0]
     },
     "films": [
@@ -284,7 +251,7 @@
         "eye": [52, 7, 42],
         "at": [0, 8, 0],
         "seconds": 22,
-        "hover": [[0, 40], [1, 14], [7, -3]],
+        "hover": [[0, 14], [9, -3]],
         "stage": {
           "times": [0, 1, 8, 16],
           "env": {
@@ -308,7 +275,8 @@
             "snow_m": 0.03,
             "wet": 0
           }
-        }
+        },
+        "settle": 190
       }
     ]
   },
@@ -340,38 +308,6 @@
             "temperature_k": 301,
             "humidity": 0.1,
             "wind_m_s": [[-3, 0, -1.5], [-5, 0, -2.5], [-18, 0, -9], [-20, 0, -10]]
-          },
-          "ground": {
-            "wet": 0,
-            "water_mm": 0,
-            "snow_m": 0
-          },
-          "coat": {
-            "ice_m": 0,
-            "snow_m": 0,
-            "wet": 0
-          }
-        }
-      },
-      {
-        "name": "landing",
-        "on": "site",
-        "eye": [56, 7, 46],
-        "at": [0, 7, 0],
-        "seconds": 22,
-        "hover": [[0, 60], [1, 13], [7, -3]],
-        "stage": {
-          "times": [0, 1, 2, 14],
-          "env": {
-            "cloud": 0.35,
-            "precipitation": 0,
-            "rain_mm_h": 0,
-            "snow_mm_h": 0,
-            "visibility_m": 60000,
-            "dust_kg_m3": 0,
-            "temperature_k": 301,
-            "humidity": 0.1,
-            "wind_m_s": [-4, 0, -2]
           },
           "ground": {
             "wet": 0,
@@ -540,6 +476,94 @@
             "snow_m": 0
           }
         }
+      }
+    ]
+  },
+  "landing-copper": {
+    "flight": "dustport",
+    "start": {
+      "east": 0,
+      "south": 0,
+      "height": 170,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "landing",
+        "on": "site",
+        "eye": [56, 7, 46],
+        "at": [0, 7, 0],
+        "seconds": 22,
+        "hover": [[0, 13], [9, -3]],
+        "stage": {
+          "times": [0, 1, 2, 14],
+          "env": {
+            "cloud": 0.35,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 301,
+            "humidity": 0.1,
+            "wind_m_s": [-4, 0, -2]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": 0
+          }
+        },
+        "settle": 190
+      }
+    ]
+  },
+  "landing-sand": {
+    "flight": "dune",
+    "start": {
+      "east": 300,
+      "south": -410,
+      "height": 170,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "sand",
+        "on": "land",
+        "eye": [356, 8, -364],
+        "at": [300, 6, -410],
+        "seconds": 22,
+        "hover": [[0, 13], [9, -3]],
+        "stage": {
+          "times": [0, 1, 2, 14],
+          "env": {
+            "cloud": 0.35,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 60000,
+            "dust_kg_m3": 0,
+            "temperature_k": 301,
+            "humidity": 0.1,
+            "wind_m_s": [-4, 0, -2]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": 0
+          }
+        },
+        "settle": 190
       }
     ]
   }
