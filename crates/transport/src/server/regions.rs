@@ -67,44 +67,86 @@ impl Time {
 }
 /// Entities between two regions. Nobody computes them for a moment, and without this they
 /// would vanish from every view until they enter.
-pub(super) struct Passing<M>(RwLock<Vec<Arc<Passed<M>>>>);
-pub(super) struct Passed<M> {
+///
+/// Their own time stands still until they enter. The region that sets their way carries them
+/// to the time of the universe, as before and after. `O` is the outline of that region.
+pub(super) struct Passing<M, O> {
+    all: RwLock<Vec<Arc<Passed<M, O>>>>,
+    /// What is known of the regions that somebody is about to leave for.
+    ahead: RwLock<BTreeMap<String, Ahead<O>>>,
+}
+struct Ahead<O> {
+    guide: Option<Arc<O>>,
+    /// The speed of a region on another machine, which can't tell in time when they enter.
+    elsewhere: Option<f64>,
+}
+/// When entities entered a region, in the time of the universe, and the speed of its clock.
+/// It is known before the first state with them, which can take long to compute.
+pub(super) type Entry = (i64, f64);
+pub(super) struct Passed<M, O> {
     pub passage: String,
     pub ids: Vec<u64>,
     /// The last state with them, in the region they left.
     pub view: Arc<View<M>>,
-    /// They left the sky.
-    pub sky: bool,
+    /// The region they enter, if its orbit carries them. Otherwise it is that of the
+    /// region they left.
+    pub guide: Option<Arc<O>>,
+    pub entry: OnceLock<Entry>,
     entered: OnceLock<Instant>,
 }
-impl<M> Passed<M> {
+impl<M, O> Passed<M, O> {
     fn over(&self) -> bool {
         self.entered.get().is_some_and(|t| t.elapsed() > KEPT)
     }
 }
 /// How long an entity that has entered is kept here, for views that are not that new yet.
 const KEPT: Duration = Duration::from_secs(1);
-impl<M> Default for Passing<M> {
+impl<M, O> Default for Passing<M, O> {
     fn default() -> Self {
-        Self(RwLock::new(vec![]))
+        Self {
+            all: RwLock::default(),
+            ahead: RwLock::default(),
+        }
     }
 }
-impl<M> Passing<M> {
+impl<M, O> Passing<M, O> {
+    /// Call it before anything leaves for `target`.
+    fn toward(&self, target: &str, ahead: Ahead<O>) {
+        self.ahead.write().unwrap().insert(target.into(), ahead);
+    }
+    /// Nothing else leaves for `target` now.
+    fn done(&self, target: &str) {
+        self.ahead.write().unwrap().remove(target);
+    }
     /// Call it before the first state without them is published.
-    pub fn left(&self, passage: String, ids: Vec<u64>, view: Arc<View<M>>, sky: bool) {
-        let mut all = self.0.write().unwrap();
+    pub fn left(&self, passage: String, target: &str, ids: Vec<u64>, view: Arc<View<M>>) {
+        let ahead = self.ahead.read().unwrap();
+        let ahead = ahead.get(target);
+        let guide = ahead.and_then(|a| a.guide.clone());
+        // Two machines take some milliseconds, which is less than it takes to hear of it.
+        let entry = ahead.and_then(|a| a.elsewhere);
+        let entry = entry.map(|rate| (view.universe_us, rate));
+        let mut all = self.all.write().unwrap();
         all.retain(|p| !p.over());
         all.push(Arc::new(Passed {
             passage,
             ids,
             view,
-            sky,
+            guide,
+            entry: entry.map_or_else(OnceLock::new, OnceLock::from),
             entered: OnceLock::new(),
         }));
     }
+    /// They enter with the step that comes now.
+    pub fn enters(&self, passage: &str, entry: Entry) {
+        let all = self.all.read().unwrap();
+        if let Some(p) = all.iter().find(|p| p.passage == passage) {
+            let _ = p.entry.set(entry);
+        }
+    }
     /// Call it after the first state with them is published.
     pub fn entered(&self, passage: &str) {
-        let mut all = self.0.write().unwrap();
+        let mut all = self.all.write().unwrap();
         all.retain(|p| !p.over());
         if let Some(p) = all.iter().find(|p| p.passage == passage) {
             let _ = p.entered.set(Instant::now());
@@ -112,21 +154,21 @@ impl<M> Passing<M> {
     }
     /// Another machine has them now. The hub sends one group after the other.
     fn over_there(&self) {
-        for p in &*self.0.read().unwrap() {
+        for p in &*self.all.read().unwrap() {
             p.entered.get_or_init(Instant::now);
         }
     }
     /// The oldest first. Read the regions before this, or an entity can be in neither.
-    pub fn all(&self) -> Vec<Arc<Passed<M>>> {
-        let all = self.0.read().unwrap();
+    pub fn all(&self) -> Vec<Arc<Passed<M, O>>> {
+        let all = self.all.read().unwrap();
         all.iter().filter(|p| !p.over()).cloned().collect()
     }
 }
 /// What a writer has to know about the region it runs.
-pub(super) struct Post<M> {
+pub(super) struct Post<M, O> {
     pub sky: bool,
     pub time: Arc<Time>,
-    pub passing: Arc<Passing<M>>,
+    pub passing: Arc<Passing<M, O>>,
     /// How far the clock of this region is behind that of the universe.
     pub lag_us: i64,
     /// Counts entities that have entered a region, so that their pilots follow them.
@@ -182,6 +224,7 @@ impl Control {
     }
 }
 const GONE: &str = "the server has stopped";
+const NOWHERE: &str = "no such region";
 const ELSEWHERE: &str = "the first region runs on another machine";
 
 struct Running {
@@ -196,7 +239,7 @@ pub(super) struct Hub<A: Adapter> {
     pub settings: Settings,
     pub stats: Arc<Counters>,
     pub time: Arc<Time>,
-    pub passing: Arc<Passing<A::Simulation>>,
+    pub passing: Arc<Passing<A::Simulation, A::Outline>>,
     pub open: Sender<Open<A::Simulation>>,
     pub entered: Arc<Sender<u64>>,
     /// The end of a writer that nobody asked to end.
@@ -213,7 +256,7 @@ impl<A: Adapter> Hub<A> {
         settings: &Settings,
         stats: Arc<Counters>,
         time: Arc<Time>,
-        passing: Arc<Passing<A::Simulation>>,
+        passing: Arc<Passing<A::Simulation, A::Outline>>,
         open: Sender<Open<A::Simulation>>,
         entered: Arc<Sender<u64>>,
         failed: mpsc::UnboundedSender<anyhow::Error>,
@@ -386,7 +429,7 @@ impl<A: Adapter> Hub<A> {
             .skip(1)
             .find(|r| r.domain == domain)
             .cloned();
-        let region = region.context("no such region")?;
+        let region = region.context(NOWHERE)?;
         self.pass(&region, None, &sky.domain).await?;
         self.close(domain).await
     }
@@ -404,15 +447,35 @@ impl<A: Adapter> Hub<A> {
             .find(|r| r.domain == target)
             .cloned();
         let machine = self.peers.as_ref().and_then(|p| p.runs(target));
-        ensure!(to.is_some() || machine.is_some(), "no such region");
+        ensure!(to.is_some() || machine.is_some(), NOWHERE);
+        let there = match (&to, &self.peers) {
+            (None, Some(peers)) => Some(peers.shown(target).context(NOWHERE)?),
+            _ => None,
+        };
+        // Whoever has the slow clock sets the way. See `Crossing::next`.
+        let guide = match (&to, &there) {
+            _ if ids.is_none() => None,
+            (Some(to), _) => {
+                let view = to.view.borrow().clone();
+                Some(Arc::new(self.adapter.outline(&view.state)?))
+            }
+            (None, there) => there.as_ref().map(|t| t.outline.clone()),
+        };
+        let elsewhere = there.map(|t| t.rate);
+        self.passing.toward(target, Ahead { guide, elsewhere });
         let (left_tx, left) = oneshot::channel();
         let depart = Ingress::Depart {
             ids,
             target: target.into(),
             done: left_tx,
         };
-        from.order(depart).await?;
-        if left.await.context(GONE)?? {
+        let left = async {
+            from.order(depart).await?;
+            left.await.context(GONE)?
+        };
+        let left = left.await;
+        self.passing.done(target);
+        if left? {
             if let Some(to) = to {
                 let (tx, entered) = oneshot::channel();
                 to.order(Ingress::Expect(tx)).await?;
@@ -479,14 +542,14 @@ fn step_back() {
 }
 /// Runs the writer of one region on a thread of its own.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn spawn<M: Model>(
+pub(super) fn spawn<M: Model, O: Send + Sync + 'static>(
     journal: Journal<M>,
     settings: Settings,
     stats: Arc<Counters>,
     rx: mpsc::Receiver<Queued<M>>,
     publish: Sender<Arc<View<M>>>,
     exit: oneshot::Receiver<()>,
-    post: Post<M>,
+    post: Post<M, O>,
     done: impl FnOnce(Result<()>) + Send + 'static,
 ) -> Result<std::thread::JoinHandle<()>> {
     let rt = tokio::runtime::Handle::current();

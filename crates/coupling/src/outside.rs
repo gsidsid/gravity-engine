@@ -77,6 +77,16 @@ impl Outline {
     }
 }
 
+impl Outline {
+    /// The same craft on their way to the region of `guide`, whose orbit carries them.
+    pub fn guided(self, guide: &Self) -> Self {
+        Self {
+            orbit: guide.orbit,
+            ..self
+        }
+    }
+}
+
 /// Where and when one region is.
 #[derive(Clone, Copy)]
 pub struct Region<'a> {
@@ -96,6 +106,9 @@ impl Region<'_> {
     /// of a newer state, one is continued for at most `ahead_us`. Their speeds are those of
     /// the places shown, on the clock of this region. A client that draws or predicts with
     /// them is right until the next state comes.
+    ///
+    /// Craft between two regions have a `rate` of 0. Nobody computes them, so they only
+    /// move with the orbit of their outline.
     pub fn sees(
         &self,
         other: &Outline,
