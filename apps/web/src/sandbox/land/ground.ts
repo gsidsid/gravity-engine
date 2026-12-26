@@ -174,7 +174,11 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   const vec2 s=vec2(.013,.0016);
   vec2 turn=n.xz*n.xz;
   float east=smoothstep(.3,.7,turn.x/max(1e-6,turn.x+turn.y));
-  float a=layer(p.zy*s,dx.zy*s,dy.zy*s).z,b=layer(p.xy*s,dx.xy*s,dy.xy*s).z;
+  // Only bands a stride wide and more. Finer ones would be hairlines eight
+  // times as long as wide, like brush strokes.
+  const vec2 least=vec2(.016,0.),most=vec2(0.,.016);
+  vec2 ax=dx.zy*s+least,ay=dy.zy*s+most,bx=dx.xy*s+least,by=dy.xy*s+most;
+  float a=layer(p.zy*s,ax,ay).z,b=layer(p.xy*s,bx,by).z;
   return mix(b,a,east);
 }
 
@@ -296,7 +300,8 @@ void main(){
 
   // Loose stones run down the slope in bands, coarse beside fine.
   float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
-  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3));
+  // Between the stones that are drawn one by one lies broken rock.
+  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
   float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*mix(.45,1.,smoothstep(.18,.46,biome.x))*fleck.y);
@@ -525,7 +530,7 @@ void main(){
   }
 #endif
   // Gravel covers the ledges under it.
-  grad=grad*strength+face.lean*mix(mix(.2,1.1,rock),.15,snow)*(1.-.7*pebbles);
+  grad=grad*strength+face.lean*mix(mix(mix(.2,.75,scree),1.1,rock),.15,snow)*(1.-.7*pebbles);
   n=normalize(n+grad-dot(n,grad)*n);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
   hollow*=1.-.5*joint;
