@@ -306,7 +306,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
  const frame=airframeOf(setup.hull)
  do{
   const previous=turn,initial=next.state,reading=air
-  setup=reseat(setup,initial,next.altitude_m)
+  setup=reseat(setup,initial,next.altitude_m,air?.ground_m===undefined?undefined:next.altitude_m-air.ground_m)
   q.throttle=command.throttle*(parts?.thrust_fraction??1)
   q.axes=command.axes
   q.assist=command.assist
@@ -471,7 +471,7 @@ function apply(q:Request):Reply {
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {pod,fuel,mission,shield,station,complete,air}=q.save
-   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...selectedStand(q.save)?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...shield!==undefined?{shield}:{}}
+   const setup={pod,fuel,mission,...q.save.vehicle?{vehicle:q.save.vehicle}:{},...q.save.stand!==undefined?{stand:q.save.stand}:{},...q.save.hull?{hull:q.save.hull}:{},...q.save.seed!==undefined?{seed:q.save.seed}:{},...q.save.place?{place:q.save.place}:{},...shield!==undefined?{shield}:{}}
    const pose=q.save.pose??initialPose(q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,air?.thermal.coating_kg)

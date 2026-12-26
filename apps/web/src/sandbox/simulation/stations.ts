@@ -12,6 +12,8 @@ const rows=1000
 /** Metres from a station at which a ship looks for a closer one. The furthest
  * place from every station is 7.1 km away. A port keeps its own for longer. */
 const reach=8000,harbour=14000
+/** A chart ends 20.5 km from its station. */
+const edge=19000
 /** Above this height the ground is only read from afar. */
 const lofty=40000
 
@@ -65,10 +67,13 @@ export function nearestStation(direction:Triple):Place{
 }
 
 type Seated={mission:string,seed?:number,place?:Place}
-/** The same flight on the chart that fits where the ship is now. */
-export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number):S{
+/** The same flight on the chart that fits where the ship is now. The triangles
+ * of two charts differ by a metre or so, so a ship close to the ground keeps
+ * the ones that it stands on or is about to touch. */
+export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,clearance_m=Infinity):S{
  if(!worldFor(setup))return setup
  const away=(place?:Place)=>Math.hypot(...offsetOn(place,state))
+ if(clearance_m<40&&away(setup.place)<edge)return setup
  const port=approaches[setup.mission as keyof typeof approaches].port
  const home=port?harbour:reach
  const near=away(setup.place)<(altitude_m>lofty?300000:setup.place?reach:home)
