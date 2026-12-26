@@ -34,40 +34,6 @@
   "wait": 4
  },
  {
-  "name": "time-dune-low",
-  "flight": "dune",
-  "on": "land",
-  "eye": [
-   -1800,
-   2,
-   160
-  ],
-  "at": [
-   -1792,
-   0,
-   164
-  ],
-  "above": true,
-  "wait": 6
- },
- {
-  "name": "time-dune-over",
-  "flight": "dune",
-  "on": "land",
-  "eye": [
-   -1800,
-   60,
-   160
-  ],
-  "at": [
-   -1680,
-   0,
-   220
-  ],
-  "above": true,
-  "wait": 4
- },
- {
   "name": "time-meadow-low",
   "flight": "meadow",
   "on": "land",
@@ -97,40 +63,6 @@
    -1580,
    0,
    120
-  ],
-  "above": true,
-  "wait": 4
- },
- {
-  "name": "time-badlands-low",
-  "flight": "badlands",
-  "on": "land",
-  "eye": [
-   -1800,
-   2,
-   160
-  ],
-  "at": [
-   -1792,
-   0,
-   164
-  ],
-  "above": true,
-  "wait": 6
- },
- {
-  "name": "time-badlands-over",
-  "flight": "badlands",
-  "on": "land",
-  "eye": [
-   -1800,
-   60,
-   160
-  ],
-  "at": [
-   -1680,
-   0,
-   220
   ],
   "above": true,
   "wait": 4

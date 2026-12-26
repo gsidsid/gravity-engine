@@ -1,4 +1,4 @@
-# Frame time of the ground before and after PR 129, in turns on one machine.
+# Frame time of the ground before and after a change, in turns on one machine.
 # This branch is for measuring only and is not meant for main.
 name: Tour
 on:
@@ -40,15 +40,15 @@ jobs:
       - name: Before and after, in turns
         run: |
           cd apps/web
-          for round in 1 2; do
-            for side in before after now; do
-              commit=2800ecfed9da5bf8bb8f02f3ce2a7bc5712671f7; [ $side = after ] && commit=79136adde2b6a841dd241513a0a81803a47de8a0; [ $side = now ] && commit=097181e25881b3418e0a1778f7735684b3ded7e5
+          for round in 1 2 3; do
+            for side in before now; do
+              commit=5f6be08728aeaeaa265cf310e3ad55ecc79e7dfb; [ $side = now ] && commit=ff09063341b4c2ad4a7a428280992419db580fb5
               git checkout -q $commit -- src/sandbox
               node scripts/tour.mjs artifacts/tour/$side-$round || true
             done
           done
           # Shown with the run, to read without the artifact.
-          for side in before after now; do
+          for side in before now; do
             echo "::notice title=$side::$(grep -h median artifacts/tour/$side-*/tour.log | tr '\n' ';')"
           done
           echo "::notice title=other::$(grep -hv median artifacts/tour/*/tour.log | cut -c1-200 | sort | uniq -c | tr '\n' ';')"
