@@ -217,3 +217,84 @@ test('Fine ripples preserve chart phase at remote sites and through periodic wra
     b = anchored([world[0] - 10, world[1] + 44])
   for (let i = 0; i < a.length; i++) close(a[i], b[i], 1e-8)
 })
+
+test('both water materials consume the spray history after lift cuts, including observed frames', async () => {
+  const { registerHooks } = await import('node:module')
+  const { readFileSync } = await import('node:fs')
+  const { NullEngine } = await import('@babylonjs/core/Engines/nullEngine.js')
+  const { Scene } = await import('@babylonjs/core/scene.js')
+  const { Vector3 } = await import('@babylonjs/core/Maths/math.vector.js')
+  const { observeAirframe } = await import('../src/sandbox/transmission/observation.ts')
+  // A null engine has no deferred render target. Supply just its weather
+  // frame so we can exercise the actual choice and binding of both materials.
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      if (context.parentURL?.includes('/src/sandbox/')) {
+        if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+        if (/^\.\.?\//.test(name) && !/[.](ts|json)$/.test(name)) name += '.ts'
+      }
+      return next(name, context)
+    },
+    load(url, context, next) {
+      if (url.endsWith('/sandbox/light/pipeline.ts'))
+        return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = s => s.metadata?.light' }
+      if (url.endsWith('/sandbox/ocean/index.ts'))
+        return {
+          format: 'module-typescript',
+          shortCircuit: true,
+          source: 'import.meta.env = { DEV: false }\n' + readFileSync(new URL(url), 'utf8'),
+        }
+      return next(url, context)
+    },
+  })
+  const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
+  for (const traced of [true, false]) {
+    const engine = new NullEngine()
+    const scene = new Scene(engine)
+    if (traced) scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
+    const ocean = createOcean(scene)
+    try {
+      const water = scene.getMaterialByName('Swell and whitecaps')
+      const spray = scene.getMeshByName('Entrained water')
+      const [map] = spray.material.getActiveTextures()
+      assert.ok(water.getActiveTextures().includes(map))
+      assert.ok(water.options.samplers.includes('washMap'))
+      assert.match(water.shaderPath.vertexSource, /washHeight\(plane,r\)/)
+      assert.match(water.shaderPath.fragmentSource, /washAt\(p\)/)
+      let pixels
+      const upload = map.update.bind(map)
+      map.update = (bytes) => {
+        pixels = bytes.slice()
+        upload(bytes)
+      }
+      const h = Math.SQRT1_2
+      function advance(time, ventral) {
+        const wind = [4, 0, -1]
+        observeAirframe({
+          setup: { mission: 'ocean' },
+          craft: { state: { time_s: time, position_m: [6371000, 0, 0], fuel_kg: 4300 } },
+          air: { support_m: 3, environment: { water: true, wind_m_s: wind } },
+          pose: { attitude_xyzw: [0, 0, -h, h], jets: [0, 0, 0], rcs_kg: 48 },
+          actuators: { main: 0, ventral, trim: [0, 0, 0], vanes: [0, 0] },
+          systems: { switches: { rcs: true } },
+        })
+        ocean.update({ time, wind, offset: [0, 0], clearance: 6, power: 0, waves: [], sun: Vector3.Up() })
+      }
+      advance(0, 0)
+      advance(0.25, 0.8)
+      assert.ok(spray.isEnabled())
+      const before = { pixels, east: 0, south: 0 }
+      const drops = spray.getVerticesData('launch').slice()
+      advance(0.75, 0)
+      assert.ok(spray.isEnabled())
+      assert.deepEqual(spray.getVerticesData('launch'), drops)
+      const after = { pixels, east: 0, south: 0 }
+      close(measure(after).mass / measure(before).mass, Math.exp(-0.5 / 0.49), 0.008)
+      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / 1.56), 0.008)
+    } finally {
+      ocean.dispose()
+      scene.dispose()
+      engine.dispose()
+    }
+  }
+})

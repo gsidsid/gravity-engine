@@ -3,6 +3,7 @@ import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
 import { bathymetrySource } from './bathymetry'
 import { heightRange, patches, slopeRange } from './cascades'
+import { washSource } from './material'
 import { swellCount } from './waves'
 
 // The sea as the light pipeline sees it. This shader decides shape, colour and
@@ -12,7 +13,8 @@ const shared = `
 precision highp float;
 precision highp int;
 uniform vec4 swells[${swellCount}];
-uniform vec4 seaState;     // seconds, frame number, wind m/s, wash of the engine
+uniform vec4 seaState;     // seconds, frame number, wind m/s, wake texture active
+${washSource}
 uniform vec2 airflow;
 uniform vec4 impact;
 uniform vec2 contactPoint;
@@ -130,7 +132,7 @@ attribute vec3 position;
 uniform mat4 worldViewProjection,world;
 void main(){
   vec2 plane=position.xz;
-  float t=seaState.x,r=length(plane),gap=r*.031+.22;
+  float r=length(plane),gap=r*.031+.22;
   float y=0.;
   vec2 curl=vec2(0.);
   float far=smoothstep(60.,420.,r);
@@ -161,9 +163,7 @@ void main(){
     vec4 b=breaker(plane,s,depth);
     y+=b.x*(1.-smoothstep(2.,9.,gap))+b.w;
   }
-  float wash=seaState.w*exp(-r*.044);
-  float deflect=sin(dot(plane,vec2(.29,.117))-t)+.71*sin(dot(plane,vec2(-.11,.51))+1.15*t);
-  y+=.113*wash*sin(1.64*r+deflect-11.*t)*smoothstep(.0,4.,r);
+  y+=washHeight(plane,r);
   y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   // Sea and shore sink together with the planet.
@@ -188,6 +188,7 @@ export const fragmentSource =
   `
 uniform vec3 cameraPosition,sun;
 uniform vec3 absorbs,scatters,bed;
+uniform vec2 gustOrigin;
 uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
 uniform float rain;
 uniform sampler2D pattern;
@@ -261,7 +262,7 @@ void main(){
   float dist=max(length(toEye),.001);
   vec3 v=toEye/dist;
   vec2 p=location.xz,chart=p+shoreOrigin;
-  float t=seaState.x,wind=seaState.z,radius=length(p);
+  float t=seaState.x,wind=seaState.z;
   vec2 px=dFdx(p),py=dFdy(p);
   float pixel=max(length(px),length(py));
   // Trilinear filtering with four taps along the longer side of the pixel.
@@ -274,7 +275,7 @@ void main(){
   // Gusts darken the water in cat's paws. Films gathered in rows along the
   // wind calm it. Both reach the horizon, where single waves no longer show.
   vec2 down=wind>.2?airflow/wind:vec2(.8,.6);
-  vec2 moving=chart-airflow*t*.7;
+  vec2 moving=p+gustOrigin;
   float gust=value(moving*.0017)*.5+value(moving*.0061+3.)*.32+value(moving*.021+9.)*.18;
   vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
   float bent=value(chart*.0043)*3.+value(chart*.017)*.8;
@@ -314,12 +315,11 @@ void main(){
   }
 
   // Exhaust, the wake of the ship and rain.
-  vec2 radial=p/max(.01,radius);
-  float wash=seaState.w*exp(-radius*.04),age=impact.x,splash=wake(p,age)*impact.y;
+  vec2 churned=washAt(p);
+  float wash=churned.x,age=impact.x,splash=wake(p,age)*impact.y;
   float gale=blow.w*blow.w/(blow.w*blow.w+90.);
   slope+=w2.xy*(1.8*wash+1.6*gale)-blow.xz/max(1.,length(blow.xz))*.07*gale;
-  float swirl=sin(dot(p,vec2(.29,.117))-t)+.71*sin(dot(p,vec2(-.11,.51))+1.15*t);
-  slope+=radial*.171*wash*cos(radius*1.64+swirl-11.*t);
+  slope+=washSlope(p,wash);
   slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
   hidden+=.02*gale+.012*wash;
   if(rain>0.){
@@ -356,7 +356,10 @@ void main(){
   foam=max(foam,wave.z*1.1);
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
-  foam=max(foam,max(1.15*splash+.8*churn,max(1.3*wash*smoothstep(.1,.7,wash),1.1*gale*gale)));
+  // Jet pressure subsides first. Entrained bubbles then drift and break
+  // into the same wind rows as other foam. The immediate gust only ruffles it.
+  float downwash=saturate(.57*wash+1.12*churned.y)*(.405+.31*rows);
+  foam=max(foam,max(1.15*splash+.8*churn,max(downwash,.14*gale*gale)));
   // A line of froth marks the edge of the sheet on the sand.
   foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.07,.015,depth));
   if(surf.w<.1)foam*=.15;

@@ -162,7 +162,9 @@ vec2 cirrus(vec2 uv){
   vec2 ice=vec2(uv.x*8.-uv.y*4.,uv.x*9.+uv.y*18.)+flow*vec2(.027,.054)+.007*shear;
   float band=atlas(clouds,detailMap(ice+vec2(.59,.223))).r;
   float fine=atlas(clouds,detailMap(ice*5.+.007*shear)).r;
-  float moisture=atlas(clouds,uv+vec2(-.002+phase,.0013)+flow*.002).r;
+  // deck() already applied the planet's wind phase. A second shift made
+  // the moisture race through its own ice filaments at orbital time warp.
+  float moisture=atlas(clouds,uv+vec2(-.002,.0013)+flow*.002).r;
   float veil=(.009+.371*moisture)*smoothstep(.13,.84,.81*band+.48*fine);
   return vec2(veil,band)*(1.-smoothstep(.34,.464,abs(uv.y-.5)));
 }
@@ -237,7 +239,7 @@ vec3 ocean(vec3 n,vec3 ray,float angle){
 
   // Warm incandescent cores, colder districts and light diffused through
   // the underside of a passing cloud all follow the same night-light map.
-  vec3 lamp=atlas(lights,uv);
+  vec3 lamp=generated>.5?vec3(0.):atlas(lights,uv);
   float emission=max(0.,lamp.r-.32*lamp.b-.012)*(1.-generated);
   float settlement=smoothstep(.009,.367,emission);
   float street=smoothstep(.483,.701,rough+.19*bank.z);
@@ -369,17 +371,20 @@ void main(){
         visibility=mix(visibility,smoothstep(-.007,.012,elevation),air);
       }
     }
-    // Project the sun in world space. The subtle streak follows camera roll.
-    float enabled=mode<.5?1.:.12;
-    float streak=abs(dot(d-sun,cameraAxis));
-    vec3 fire=vec3(1.,.64,.365)*(.114*exp(-angular*5.9)+.51*exp(-angular*18.));
-    fire+=vec3(1.,.79,.593)*(.99*exp(-angular*54.)+1.6*exp(-angular*100.));
-    fire+=vec3(1.,.965,.893)*(1.-smoothstep(.0075,.0086,angular))*2.2;
-    fire+=vec3(1.,.69,.447)*exp(-streak*550.)*exp(-angular*7.)*.26;
-    // Match the solar disc seen through the air. The wider halo is light.
-    float discLight=1.-smoothstep(.00465-pixel*.55,.00465+pixel*.55,angular);
-    vec3 glow=vec3(1.,.93,.79)*(.058*exp(-angular*4.5)+.246*exp(-angular*25.)+.94*exp(-angular*90.));
-    color+=enabled*mix(fire,glow+vec3(5.4*discLight),orbit)*visibility;
+    // Skip the disc and both glare lobes when the planet hides the sun.
+    if(visibility>0.){
+      // Project the sun in world space. The subtle streak follows camera roll.
+      float enabled=mode<.5?1.:.12;
+      float streak=abs(dot(d-sun,cameraAxis));
+      vec3 fire=vec3(1.,.64,.365)*(.114*exp(-angular*5.9)+.51*exp(-angular*18.));
+      fire+=vec3(1.,.79,.593)*(.99*exp(-angular*54.)+1.6*exp(-angular*100.));
+      fire+=vec3(1.,.965,.893)*(1.-smoothstep(.0075,.0086,angular))*2.2;
+      fire+=vec3(1.,.69,.447)*exp(-streak*550.)*exp(-angular*7.)*.26;
+      // Match the solar disc seen through the air. The wider halo is light.
+      float discLight=1.-smoothstep(.00465-pixel*.55,.00465+pixel*.55,angular);
+      vec3 glow=vec3(1.,.93,.79)*(.058*exp(-angular*4.5)+.246*exp(-angular*25.)+.94*exp(-angular*90.));
+      color+=enabled*mix(fire,glow+vec3(5.4*discLight),orbit)*visibility;
+    }
     if(weatherMix>0.)color=mix(color,approach(d,angular,pixel),weatherMix);
   }
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
