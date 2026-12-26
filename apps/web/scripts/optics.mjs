@@ -1,5 +1,5 @@
 // From apps/web, run node scripts/optics.mjs [--compare /path/to/old/dist]
-// [--gallery] [--check] [--rounds 3] [--floor 40] [spaceport 'snowport&stand=F1'].
+// [--gallery] [--check] [--ridge] [--rounds 3] [--floor 40] [spaceport 'snowport&stand=F1'].
 // Build in scratch space. Reuse the installed worker, never repack it here.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -15,7 +15,7 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const string={type:'string'},bool={type:'boolean'}
 const {values:opt,positionals}=parseArgs({allowPositionals:true,options:{
   width:string,height:string,dpr:string,quality:string,out:string,dist:string,compare:string,
-  rounds:string,warm:string,duration:string,floor:string,gallery:bool,check:bool,land:bool,service:bool,photos:bool,
+  rounds:string,warm:string,duration:string,floor:string,gallery:bool,check:bool,ridge:bool,land:bool,service:bool,photos:bool,
 }})
 const viewport={width:Number(opt.width??1920),height:Number(opt.height??1080)}
 const dpr=Number(opt.dpr??1),quality=opt.quality??'auto'
@@ -164,6 +164,29 @@ async function run(build,flight,round,mode='flight'){
       await page.waitForTimeout(450)
     }
     if(round===1)await capture('')
+    if(mode==='ridge'){
+      // The same camera, inertia, terrain clearance and history as a flight.
+      // Keep readbacks out of the frame timing sample above.
+      const x=.52*viewport.width,y=.52*viewport.height
+      await page.mouse.move(x,y)
+      await page.mouse.down()
+      await page.mouse.move(x-32,y+8,{steps:8})
+      await page.mouse.up()
+      data.zoom=[]
+      for(const sign of [1,-1]){
+        for(let i=0;i<18;i++){
+          await page.mouse.wheel(0,sign*115)
+          if(i%3!==2)continue
+          await page.evaluate(()=>new Promise(requestAnimationFrame))
+          await capture('-'+String(data.zoom.length).padStart(2,'0'))
+          data.zoom.push(await page.evaluate(()=>Number(document.querySelector('main').dataset.navigation)))
+        }
+        await page.waitForTimeout(580)
+        await capture(sign===1?'-summit':'-return')
+      }
+      assert.ok(Math.max(...data.zoom)>2.7,'zoom never reached the mountains')
+      assert.ok(data.zoom.at(-1)<2.3,'camera did not return to the forest')
+    }
     if(mode==='switch'){
       // Travel through the actual optical stops with the pointer over
       // the world. Repeated orbit transitions release and recreate the
@@ -288,6 +311,7 @@ try {
     builds.reverse()
   }
   if(opt.check)for(const m of ['fallback','restore','switch'])await run(current,'snowport&stand=F1',1,m)
+  if(opt.ridge)for(const b of builds)await run(b,'forest',1,'ridge')
   if(opt.gallery)for(const [mission,mode] of [
     ['spaceport&watch=night'],['spaceport&follow=tanker'],['spaceport&camera=cockpit'],
     ['spaceport','sun'],['snowport'],['dustport'],['dune'],['forest'],['station']
