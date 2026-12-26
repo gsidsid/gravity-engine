@@ -16,7 +16,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: early, ref: work/early-land }
+          - { name: smooth, ref: work/smooth-port }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -69,8 +69,8 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive early=$(dirname $(find ../../sites -name sandbox.html))
-          node scripts/profile.mjs artifacts/arrive/spaceport-early*.cpuprofile
+          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive smooth=$(dirname $(find ../../sites -name sandbox.html))
+          node scripts/profile.mjs artifacts/arrive/spaceport-smooth*.cpuprofile
       - if: always()
         uses: actions/upload-artifact@v7
         with:
