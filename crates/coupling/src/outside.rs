@@ -1,6 +1,6 @@
 //! How craft in one region look from another, whose clock may differ.
 use super::*;
-use crate::damage::{Record, Wear};
+use damage::{Record, Wear};
 use gravity_fleet::Outside;
 
 /// All that the other regions of a world need of this one to show its craft. A server
@@ -12,9 +12,10 @@ pub struct Outline {
     orbit: Reference,
     /// Few craft differ in their frame, so each one only has a place in this list.
     frames: Vec<String>,
+    /// By ascending number.
     craft: Vec<Craft>,
-    /// The damage of each craft that was ever harmed.
-    records: BTreeMap<u64, Record>,
+    /// Only of craft that were harmed, and whether each is lost.
+    damage: BTreeMap<u64, (Record, bool)>,
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Craft {
@@ -24,7 +25,6 @@ struct Craft {
     beacon_w: f64,
     frame: u16,
     grounded: bool,
-    failed: bool,
 }
 impl<W: Wear> Space<W> {
     pub fn outline(&self) -> Result<Outline, String> {
@@ -47,35 +47,34 @@ impl<W: Wear> Space<W> {
                 beacon_w: ship.beacon_w,
                 frame: u16::try_from(frame).map_err(|_| "too many frames")?,
                 grounded: self.is_grounded(id),
-                failed: self.rigs.get(&id).is_some_and(|r| r.failed),
             });
         }
-        let records = self.wear.damage().map(|d| d.ships.clone());
         Ok(Outline {
             now: self.now(),
             orbit: self.reference,
             frames,
             craft,
-            records: records.unwrap_or_default(),
+            damage: self.records(),
         })
     }
+    fn records(&self) -> BTreeMap<u64, (Record, bool)> {
+        let Some(damage) = self.wear().damage() else {
+            return BTreeMap::new();
+        };
+        let ships = self.rigs.iter();
+        ships
+            .filter_map(|(&id, rig)| Some((id, (damage.ship(id)?.clone(), rig.failed))))
+            .collect()
+    }
 }
 impl Outline {
-    /// The damage of a craft that was ever harmed, and whether it is lost.
+    pub fn shows(&self, id: u64) -> bool {
+        self.craft.binary_search_by_key(&id, |c| c.id).is_ok()
+    }
+    /// The damage of a craft and whether it is lost. `None` if it was never harmed.
     pub fn damage(&self, id: u64) -> Option<(&Record, bool)> {
-        Some((self.records.get(&id)?, self.find(id)?.failed))
+        self.damage.get(&id).map(|(record, lost)| (record, *lost))
     }
-    pub fn has(&self, id: u64) -> bool {
-        self.find(id).is_some()
-    }
-    fn find(&self, id: u64) -> Option<&Craft> {
-        // They are in the order of their numbers.
-        let place = self.craft.binary_search_by_key(&id, |c| c.id).ok()?;
-        self.craft.get(place)
-    }
-}
-
-impl Outline {
     /// The same craft on their way to the region of `guide`, whose orbit carries them.
     pub fn guided(self, guide: &Self) -> Self {
         Self {

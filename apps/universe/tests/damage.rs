@@ -182,9 +182,6 @@ fn old_damage_in_a_slow_region_is_not_new_again() {
         if tick % 2 == 0 {
             slow = slow.propose(&[]).unwrap().0;
         }
-        // As it comes from another machine.
-        let sent = gravity_store::encode(&app.outline(&slow).unwrap()).unwrap();
-        let outline = gravity_store::decode(&sent).unwrap();
         let own = Seen {
             state: &sky,
             universe_us: sky.now,
@@ -193,8 +190,10 @@ fn old_damage_in_a_slow_region_is_not_new_again() {
             ahead_us: 200_000,
             only: None,
         };
+        // It may come from another machine.
+        let outline = bincode::serialize(&app.outline(&slow).unwrap()).unwrap();
         let other = Seen {
-            state: &outline,
+            state: &bincode::deserialize(&outline).unwrap(),
             universe_us: sky.now,
             rate: 0.5,
             sky: false,

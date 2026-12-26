@@ -227,9 +227,9 @@ fn with_damage<W: Wear>(
             let record = own.model.wear().damage()?.ship(id)?;
             return Some(damage(record, rig.failed, true));
         }
-        let shown = |s: &&Seen<Outline>| s.only.is_none_or(|ids| ids.contains(&id));
-        let mut others = others.iter().rev().filter(shown);
-        let (record, lost) = others.find(|s| s.state.has(id))?.state.damage(id)?;
+        let shown =
+            |o: &&Seen<Outline>| o.only.is_none_or(|ids| ids.contains(&id)) && o.state.shows(id);
+        let (record, lost) = others.iter().rev().find(shown)?.state.damage(id)?;
         Some(damage(record, lost, false))
     };
     let fleet = &own.model.fleet;
@@ -239,8 +239,8 @@ fn with_damage<W: Wear>(
         .map(|(id, handle)| (format!("damage.{}", handle.0), id.0));
     let mine = fleet.subject(actor).map(|id| ("damage".into(), id));
     for (key, id) in mine.into_iter().chain(seen).collect::<Vec<_>>() {
-        if let Some(record) = find(id) {
-            view.insert(key, record);
+        if let Some(shown) = find(id) {
+            view.insert(key, shown);
         }
     }
     view
@@ -326,6 +326,9 @@ impl Adapter for Worn {
     }
     fn outline(&self, world: &Domain<Damaged>) -> Result<Outline> {
         world.model.outline().map_err(anyhow::Error::msg)
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
     }
     fn look(
         &self,
