@@ -402,7 +402,7 @@ function settle(t: Tick, p: Triple, rest: Triple): Waypoint[] {
   // Sink through the gate: a full stop there would ask for more precision.
   // Cross gently, so that a gust on the way is made good before it.
   const over: Triple = [east, haven.gate_m, south]
-  const seconds = Math.max(3, Math.sqrt(4 * mag(sub(over, p))))
+  const seconds = Math.max(3, Math.sqrt(3 * mag(sub(over, p))))
   return [{ p: over, speed: 5, velocity: [0, -5, 0], seconds }, land]
 }
 
