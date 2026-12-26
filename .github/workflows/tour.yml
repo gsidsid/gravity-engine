@@ -1,8 +1,8 @@
-# Why the badlands port takes over 45 s on this machine.
+# How long the page stands still when the pilot sits down for the first time.
 name: Tour
 on:
   push:
-    branches: [work/port-first-time]
+    branches: [work/cockpit-time]
 permissions:
   contents: read
 concurrency:
@@ -16,7 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: watch, ref: work/badlands-watch }
+          - { name: main, ref: main }
+          - { name: ahead, ref: work/cockpit-ahead }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -70,7 +71,7 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
-          for i in 1 2 3; do GRAVITY_BROWSER=chromium GRAVITY_SANDBOX_DIST=$(realpath $(dist watch)) node scripts/badlands-check.mjs || true; done
+          for f in station spaceport; do REST=12000 node scripts/enter.mjs $f 1600x900 3 main=$(dist main) ahead=$(dist ahead); done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
