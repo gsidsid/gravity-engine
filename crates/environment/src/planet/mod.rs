@@ -731,9 +731,9 @@ impl Planet {
             0.
         };
         let stand = if fine > 0. {
-            let own = 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
-                + 0.26 * noise(land, field / 113.5);
-            (0.5 + fine * own).clamp(0., 1.)
+            (0.5 + fine * 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
+                + fine * 0.26 * noise(land, field / 113.5))
+            .clamp(0., 1.)
         } else {
             0.5
         };
