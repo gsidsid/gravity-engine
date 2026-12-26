@@ -98,7 +98,6 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
 }
 async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
  try{
-    goTo(q.world)
     // These two need no engine.
     if(q.kind==='paint'){
       const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
@@ -107,12 +106,15 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>,name?:string){
     }
     if(q.kind==='ground'){
       if(q.world.town)await ready
+      goTo(q.world)
       const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }
     await ready
     await laid
+    // Not before the waits, in which a road plan for another planet may come.
+    goTo(q.world)
     const key=JSON.stringify(q.world)
     if(q.kind==='terrain'){
       const {part,parts}=q
