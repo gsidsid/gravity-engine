@@ -98,24 +98,27 @@ export function boils(x: number, z: number) {
     for (let a = i - 1; a <= i + 1; a++) {
       const [u, v] = lots(a, b)
       const away = Math.hypot(a + 0.5 + 0.7 * u - qx, b + 0.5 + 0.7 * v - qz)
-      inside = Math.max(inside, 0.19 + 0.3 * lots(a + 31, b + 17)[0] - away)
+      inside = Math.max(inside, 0.15 + 0.46 * lots(a + 31, b + 17)[0] - away)
     }
   const zone = swell(x / 61 + 8, z / 61 + 8)[0] + 0.4 * swell(x / 17, z / 17)[0]
-  return inside + 0.2 * swell(x / 0.83, z / 0.83)[0] - 0.6 * (1 - smooth(-0.02, 0.16, zone))
+  return inside + 0.3 * swell(x / 1.1, z / 1.1)[0] - 0.6 * (1 - smooth(-0.02, 0.16, zone))
 }
 
-/** Share of a place that water or bare silt takes from plants. `ground` stands
+/** Share of a place that frost, water or bare silt takes from plants. `ground` stands
  * at the place already, `height` is that of the land in metres. */
 export function frosted(
-  ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist'>,
+  ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
   height: (x: number, z: number) => number,
   x: number,
   z: number,
 ) {
   const cold = 1 - smooth(270, 277, ground.yearly())
   if (cold <= 0.01) return 0
+  // Nothing with roots lives where no summer day comes near to melting.
+  const dead = 1 - smooth(263, 270, ground.kelvin())
+  if (dead >= 1) return 1
   const grade = 1 - 1 / Math.hypot(1, (height(x + 8, z) - height(x - 8, z)) / 16, (height(x, z + 8) - height(x, z - 8)) / 16)
   const water = shore(x, z, ground.moist(), grade) - 12 * smooth(268, 271.5, ground.yearly())
   const bare = smooth(-0.03, 0.05, boils(x, z)) * cold * (1 - smooth(0.02, 0.1, grade)) * (1 - smooth(-2.5, -1, water))
-  return Math.max(smooth(-0.3, 0.1, water), bare)
+  return Math.max(dead, smooth(-0.3, 0.1, water), bare)
 }

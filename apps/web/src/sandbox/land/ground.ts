@@ -400,7 +400,10 @@ void main(){
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
   // Bare ground keeps the stones that wind and rain couldn't carry off.
-  float stony=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y))*(1.-smoothstep(.2,.4,grade));
+  // In dry cold the wind leaves a floor of dark gravel, where no sand has blown in.
+  float polar=(1.-smoothstep(262.,272.,yearly()))*sat(1.5*dry.y)*(1.-sat(2.*lasting.z));
+  float stony=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y)*(1.-polar))*(1.-smoothstep(.2,.4,grade));
+  ground=mix(ground,mix(vec3(.31,.285,.262),vec3(.53,.485,.435),sat(.5+fleck.x+.7*(mid.z-.5)+.6*(broad.w-.5))),polar);
   ground*=1.+.75*crumbs.x*sat(1.-living);
   float lag=smoothstep(.3,.8,.5+1.6*(mid.w-.5)+.5*fleck.y-.8*crest);
   for(int k=0;k<2&&stony>.01;k++){
@@ -414,7 +417,7 @@ void main(){
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
-  float sand=smoothstep(.08,.45,dry.y)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+  float sand=smoothstep(.08,.45,dry.y)*(1.-polar)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
   for(int k=0;k<3&&sand>.01;k++){
     float wave=k==0?.14:k==1?1.3:11.;
     float s=sand*(1.-smoothstep(.12,.45,footing/wave))*(k==0?1.:k==1?smoothstep(.3,.6,mid.w+.3*fleck.x):.8);

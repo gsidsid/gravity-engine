@@ -73,9 +73,9 @@ float boils(vec2 p){
   for(int k=0;k<9;k++){
     ivec2 o=ivec2(k%3-1,k/3-1);
     vec2 r=vec2(o)+.5+.7*lots(c+o)-f;
-    inside=max(inside,.19+.3*lots(c+o+ivec2(31,17)).x-length(r));
+    inside=max(inside,.15+.46*lots(c+o+ivec2(31,17)).x-length(r));
   }
-  return inside+.2*swell(p/.83).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));
+  return inside+.3*swell(p/1.1).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));
 }
 
 // Straight breaks in a slab of ice, a few to each cell of the lattice, that cross
@@ -167,7 +167,7 @@ float yearly(){return 200.+127.5*lasting.w;}
 float glacial(){return smoothstep(.3,.8,lasting.y)*(1.-smoothstep(.3,.7,dry.w));}
 // Share of ground that stays frozen below, and is level and soft enough to crack.
 float frozen(float grade){
-  return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.8*sat(dry.y));
+  return (1.-smoothstep(264.,271.,yearly()))*(1.-smoothstep(.012,.05,grade))*(1.-smoothstep(.25,.7,dry.w))*(1.-.9*sat(lasting.z));
 }
 
 // Relief that is finer than the triangles of the ground, for an eye close to it.
