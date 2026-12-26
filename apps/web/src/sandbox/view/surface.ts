@@ -35,6 +35,8 @@ export const morning:Record<Theme,Triple>={
 }
 /** What fills the seas of a world. Worlds without an entry have salt water. */
 const liquid:Partial<Record<Theme,Sea>>={marsh:seas.estuary}
+/** Development only: `?sea=methane` fills a world with another liquid. */
+const trialSea=():Sea|undefined=>import.meta.env.DEV?seas[new URLSearchParams(location.search).get('sea') as keyof typeof seas]:undefined
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -88,7 +90,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         if(d.flights?.length)flights=airTraffic(scene,port.root,world.theme,d.flights,d.site.base)
       }
    }
-   if(d.waves.length){ocean=createOcean(scene,liquid[world.theme]);ocean.setSeabed(d,d.sea)}
+   if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
    data=d
  }
@@ -142,7 +144,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ended=strike?Math.min(8,ended+dt):0
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({time:time+ended,offset:a.offset_m,
-       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,sun,waves:data.waves,
+       clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,sun,waves:data.waves,
        contact:strike?{time,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,world.theme,sun)

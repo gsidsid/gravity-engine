@@ -312,7 +312,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'shallowsBox',
         'shoreOrigin',
         'hullAxis',
-        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain'] : []),
+        ...(rays ? ['surf', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'ice'] : []),
         ...airUniforms,
       ],
       samplers: [
@@ -332,6 +332,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const shore = rays ? shores(scene, water, sea) : undefined
   const surf = new Vector4()
   const seaNow = new Vector4()
+  const frozen = new Vector2()
   let beat = 0,
     ashore = false
   // Stays with the water while the root follows the ship.
@@ -358,13 +359,14 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
       const trial = (
-        window as { __sea?: { wind?: OceanFrame['wind']; swell?: number; look?: keyof typeof seas } }
+        window as { __sea?: { wind?: OceanFrame['wind']; swell?: number; look?: keyof typeof seas; ice?: [number, number] } }
       ).__sea
       if (trial?.look) tint(seas[trial.look])
       if (trial)
         state = {
           ...state,
           wind: trial.wind ?? state.wind,
+          ice: trial.ice,
           waves: state.waves.map(([e, s, a, l, p]) => [e, s, a * (trial.swell ?? 1), l, p] as const),
         }
     }
@@ -403,6 +405,15 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       surf.set(period, Math.max(0.05, 2 * Math.sqrt(energy)), sea.gravity, sea.foams)
       // Where there is land, the wash keeps its edge wet.
       light!.frame.weather.tide = [root.getAbsolutePosition().y, ashore ? 0.12 + 1.1 * surf.y : 0]
+      // The air at the ship tells how cold it is at the water, as long as the
+      // ship flies low enough for one lapse rate.
+      if (state.ice) frozen.set(...state.ice)
+      else if (state.air_k !== undefined && clearance < 9000) {
+        const cold = sea.freezes - state.air_k - 6.6e-4 * sea.gravity * clearance
+        const cover = Math.min(1, Math.max(0, cold / 14))
+        frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0.15 + 0.05 * Math.max(0, cold))
+      }
+      water.setVector2('ice', frozen)
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
       // The spray keeps reading the shared vector, so the sea gets its own.
       seaNow.set(time, beat++ % 4096, likeEarth(sea, speed), wash)

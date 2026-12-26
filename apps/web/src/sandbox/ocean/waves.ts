@@ -6,6 +6,10 @@ export type OceanFrame = {
   offset: readonly [number, number]
   clearance: number
   power: number
+  /** Temperature of the air at the ship, kelvin. */
+  air_k?: number
+  /** Share of the sea under ice and its thickness, in place of the weather. */
+  ice?: readonly [number, number]
   wind: readonly [number, number, number]
   sun: Vector3
   contact?: { time: number; speed: number }
