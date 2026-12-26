@@ -406,6 +406,15 @@ pub struct Memo {
     valleys: drain::Network,
 }
 impl Memo {
+    /// Tells how far apart the places lie that a view asks for. Fields that no
+    /// such view can show give way to their mean. The engine's own coarse looks at
+    /// the land leave this at zero, or storms and dunes would follow the view.
+    pub(super) fn seen_every(&mut self, metres: f64) {
+        self.valleys.asked_m = metres;
+    }
+    pub(super) fn seen_m(&self) -> f64 {
+        self.valleys.asked_m
+    }
     /// Small enough to keep between queries. A planet keeps a few of them.
     pub(super) fn is_light(&self) -> bool {
         self.all.len() <= LIGHT
@@ -975,8 +984,11 @@ impl Land<'_> {
         if let Some(glaciers) = &s.glaciers {
             // Paths start from the land that water left, seen from afar.
             let mut paths = std::mem::take(&mut memo.paths);
+            // A memo keeps them for views of any kind.
+            let seen = std::mem::take(&mut memo.valleys.asked_m);
             let form = |at: V| self.watered(memo, at, glacier::COARSE * self.range_m).0;
             let work = glaciers.carve(self, &mut paths, field, height, spacing, form);
+            memo.valleys.asked_m = seen;
             memo.paths = paths;
             height = height.plus(work.by);
             crest *= 1. - work.scour;
@@ -1049,8 +1061,10 @@ impl Land<'_> {
         if let Some(rivers) = &s.rivers {
             let mut net = std::mem::take(&mut memo.rivers);
             let wide = river::CELL * self.range_m;
+            let seen = std::mem::take(&mut memo.valleys.asked_m);
             let form = |at: V| self.rough(memo, at, wide).height.v + (self.plain)(at);
             valley = rivers.valley(self, &mut net, field, spacing, form);
+            memo.valleys.asked_m = seen;
             memo.rivers = net;
             if valley.near > 0. {
                 let gap = valley.bed.shift(-plain).plus(height.scale(-1.));

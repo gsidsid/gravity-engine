@@ -54,6 +54,18 @@ const colors = {
  * Without it, the survey mesh itself is drawn. Nothing is drawn inside `dug`,
  * where a port has built below the ground. `loose` asks for loose rock.
  * `made` is what another thread has prepared of it. */
+/** Mean of a value of the ground within 3 km of the middle of a chart. */
+function typical(values: Float32Array, position: Float32Array, wide: number) {
+  const sum = new Array<number>(wide).fill(0)
+  let all = 0
+  for (let k = 0; 3 * k < position.length; k++) {
+    if (Math.hypot(position[3 * k], position[3 * k + 2]) > 3000) continue
+    all++
+    for (let c = 0; c < wide; c++) sum[c] += values[wide * k + c]
+  }
+  return sum.map((v) => v / Math.max(1, all))
+}
+
 export function createLand(
   scene: Scene,
   data: LandData,
@@ -414,8 +426,13 @@ export function createLand(
     )
   const boulders =
     loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
-  for (const material of boulders?.materials ?? [])
+  // Loose rock came off the rock around: what the middle of the chart is made of.
+  const loam = typical(geometry.earth, geometry.position, 4),
+    parched = typical(geometry.mineral, geometry.position, 4)
+  for (const material of boulders?.materials ?? []) {
+    material.setVector4('soil', Vector4.FromArray(loam)).setFloat('arid', parched[1])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
+  }
   function setDetail(input?: LandDetail) {
     if (!input) {
       fine = undefined

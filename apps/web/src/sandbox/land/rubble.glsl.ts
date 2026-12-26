@@ -76,6 +76,10 @@ void main(){
 `,
   fragmentSource: `${air}${palette}
 uniform sampler2D cover,grit;
+#ifdef GLOBE
+uniform vec4 soil;
+uniform float arid;
+#endif
 uniform highp sampler2D rock_tone,rock_form;
 flat varying vec4 sheet,turnOf;
 flat varying vec3 sides;
@@ -91,6 +95,9 @@ flat varying vec3 along,across;
 varying vec4 rest;
 flat varying float lava;
 void main(){
+#ifdef GLOBE
+  settle(soil,arid);
+#endif
   float range=length(seenFrom);
   vec3 v=seenFrom/max(range,.01),round=normalize(facing),n=round;
   vec3 tone;float relief,rough,hollow=0.;
@@ -185,7 +192,8 @@ uniform vec3 sun;
 // little of its light, so its long shades are pale.
 void main(){
   float beam=1.36*max(sun.y,0.);
-  gl_FragColor=vec4(0.,0.,0.,.92*beam/(beam+.25)*depth);
+  // The picture below holds light with a 2.2 power.
+  gl_FragColor=vec4(0.,0.,0.,1.-pow(1.-.92*beam/(beam+.25)*depth,1./2.2));
 }
 `,
 }

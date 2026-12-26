@@ -28,7 +28,7 @@ attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
-// Iron, paleness, grain, depth. Bed clay, glacier ice, blown sand, yearly mean.
+// Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
 varying vec4 soil,lasting;
 // Young lava, how blocky it is, loose cinders, warm ground.
 varying vec4 fired;
@@ -224,7 +224,7 @@ void main(){
   // long side, where the picture is steadied over time.
   float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));
   // Packed snow and frozen ground have forms of their own, lower than a triangle.
-  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown));
+  Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
@@ -328,7 +328,7 @@ void main(){
 #endif
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
-    face=rockAt(p,n,ddx,ddy,range,broad,mid);
+    face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
@@ -349,7 +349,7 @@ void main(){
   rock=max(rock,smoothstep(.55,.95,dry.w+.5*jitter+.3*face.high)*smoothstep(.05,.16,grade));
   float scree=smoothstep(.075,.16,grade+.07*jitter)*smoothstep(.12,.55,dry.w+.5*jitter-.5*crest);
   // Below a face the stones lie as steep as they can, and little grows there.
-  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*smoothstep(.15,-.25,crest+.5*(broad.w-.5)+.3*jitter));
+  scree=max(scree,smoothstep(.12,.17,grade+.05*jitter)*(1.-smoothstep(-.25,.15,crest+.5*(broad.w-.5)+.3*jitter)));
   // Loose edges break up at every scale, so none is a blur.
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
@@ -469,6 +469,8 @@ void main(){
   uint chart_=sown;sown=home.key;
   mat2 facing=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
   vec3 sunHome=vec3(sun.xz*facing,sun.y).xzy,vHome=vec3(v.xz*facing,v.y).xzy;
+  // The clay of two stations doesn't match. Sand has drifted over the seam.
+  pan*=smoothstep(0.,1.,(home.edge-1.5)/(7.+22.*broad.w)+.5*fleck.x+.7*(mid.w-.5));
   if(pan>.02){
     Bed o=driedAt(home.p,pan,footing,vHome,sunHome);
     ground=mix(ground,clayOf(soil)*o.tone,o.whole);
@@ -481,7 +483,7 @@ void main(){
   float floor_=smoothstep(.1,.6,parting)*(1.-raw)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
 #ifdef GLOBE
   // Where the wind heaps up sand, a slope is a dune and buries every stone.
-  floor_*=smoothstep(.1,.6,gritty)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
+  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
 #endif
   if(floor_>.02){
     vec2 left_;
@@ -709,8 +711,10 @@ void main(){
     float share=bed.a*(.3+.7*bed.a)*(.45+1.3*drift)+(.45+.5*bed.a)*chips.x*step(.004,bed.a);
     // Wind takes the sand from between the stones and leaves a thin pavement.
     share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
+    // Level desert has its own stones, sand and clay.
+    float swept=max(heaped,smoothstep(.1,.5,parting)*(1.-smoothstep(.05,.16,grade)));
     // Turf grows over all but the thick heaps. Bare walls keep none.
-    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-.95*max(max(max(pan,dune),floor_),raw));
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden)*(1.-max(max(pan,dune),max(floor_,swept)));
 #ifdef SHORE
     // Waves bury stones in the sand of a beach and leave a few patches of them.
     share*=1.-sandy*(1.-.6*smoothstep(.6,.85,drift));
