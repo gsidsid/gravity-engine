@@ -133,6 +133,11 @@ void main(){
     // coverage across phases instead of rejecting each depth alternation.
     vec4 priorPixel=textureLod(memory,vUV,0.);
     if(any(isnan(priorPixel))||any(isinf(priorPixel)))return;
+    // Even a paused camera sees new surfaces as detail arrives. Keep
+    // both sides of a jittering edge, but never average a vanished
+    // hillside into pixels whose entire neighbourhood is at another depth.
+    float separation=abs(priorPixel.a-clamp(priorPixel.a,minimum.a,maximum.a));
+    if(separation>.0068)return;
     vec3 lo=sqrt(lower*lower+scatter), hi=sqrt(upper*upper+scatter);
     vec3 outside=priorPixel.rgb-clamp(priorPixel.rgb,lo,hi);
     float refresh=smoothstep(.062,.32,peak(abs(outside)));
