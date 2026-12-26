@@ -33,6 +33,8 @@ import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
+import {pipelineOf} from '../light/pipeline'
+import {substances} from '../light/substance'
 import {rehearse} from './rehearse'
 import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
@@ -99,6 +101,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  const nameOf=({place}:WorldKey,{level,x,z}:TileKey)=>`${place}:${level}:${x}:${z}`
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3(),course=new Vector3()
+ // The shader that paints the surfaces of a port takes the graphics card a second
+ // when it is first used. Behind the loading screen nobody waits for that.
+ if(world.port&&pipelineOf(scene))substances(scene)
  let fallout:ReturnType<typeof createFallout>|undefined
  let data:Region|undefined,land:ReturnType<typeof createLand>|undefined,
      port:Built<typeof createPort>|undefined,ocean:ReturnType<typeof createOcean>|undefined
