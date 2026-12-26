@@ -1,4 +1,4 @@
-use super::{Chart, FINE_M, Kind, Planet, Zone, dust, fade, noise, rotate};
+use super::{Chart, FINE_M, Kind, Planet, Zone, dust, fade, noise, rotate, sky::Regime};
 use crate::{Air, Atmosphere, medium::Substance};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -102,6 +102,19 @@ pub struct Weather {
     /// Heights above the reference sphere.
     pub cloud_base_m: f64,
     pub cloud_top_m: f64,
+    /// Water in the cloud: thin haze has 0.03 g, a thunderhead 2.5 g.
+    pub cloud_kg_m3: f64,
+    /// Size of the groups in which clouds stand, or of a sheet.
+    pub cloud_cell_m: f64,
+    /// From a flat sheet at 0 to towers at 1.
+    pub convection: f64,
+    /// Wind at the top of the clouds minus that at their base, east and south.
+    pub cloud_shear_m_s: [f64; 2],
+    /// High thin ice cloud, 0 to 1. It is not part of `cloud`.
+    pub cirrus: f64,
+    /// How thick the fog on low ground is, 0 to 1, and how deep it lies.
+    pub fog: f64,
+    pub fog_top_m: f64,
     /// Distance that the prevailing wind has blown since time zero, east, up
     /// and south. Gusts and storm wind are left out, so it can be sought.
     pub transport_m: [f64; 3],
@@ -161,6 +174,13 @@ impl Planet {
                     cloud_kind: Cloud::Clear,
                     cloud_base_m: 0.,
                     cloud_top_m: 0.,
+                    cloud_kg_m3: 0.,
+                    cloud_cell_m: 0.,
+                    convection: 0.,
+                    cloud_shear_m_s: [0.; 2],
+                    cirrus: 0.,
+                    fog: 0.,
+                    fog_top_m: 0.,
                     transport_m: [0.; 3],
                 },
             ));
@@ -190,6 +210,17 @@ impl Planet {
                 wind_m_s: [c.wind_east_m_s, c.wind_north_m_s],
             },
         };
+        let regime = match d.globe {
+            Some(_) => Some(self.regime(here, &zone, t)?),
+            None => None,
+        };
+        let front_k = if regime.is_some() { 0. } else { front_k };
+        let zone = regime.map_or(zone, |r| Zone {
+            kelvin: r.kelvin,
+            wind_m_s: r.wind_m_s,
+            moist: r.humidity,
+            ..zone
+        });
         let calm_k = zone.kelvin - c.lapse_k_per_km * height * 0.001 + front_k;
         let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
         // Below the triple point nothing is liquid. Above the boiling point no
@@ -209,6 +240,12 @@ impl Planet {
         } else {
             (zone.moist + 0.42 * front + 0.33 * cell).clamp(0., 1.) * condenses
         };
+        if let Some(r) = regime.filter(|_| !dry) {
+            // Small gaps and heaps in the cover of the region.
+            cloud = (r.cloud + 0.22 * cell * fade(4. * r.cloud) * fade(4. * (1. - r.cloud)))
+                .clamp(0., 1.)
+                * condenses;
+        }
         let mut precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
         let dust = (1. - zone.moist) * fade((zone.wind_m_s[0].hypot(zone.wind_m_s[1]) - 3.) / 20.);
         let thin = 1. - fade(height / c.mixing_height_m);
@@ -238,10 +275,12 @@ impl Planet {
         let mut humidity = if dry {
             0.
         } else {
-            (zone.moist + 0.2 * front).clamp(0., 1.) * condenses
+            let own = if regime.is_some() { 0.05 } else { 0.2 };
+            (zone.moist + own * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
+        let (mut fog, mut fog_top_m) = (0., 0.);
         a.until_us = t.saturating_add(250000);
         let mut steady = wind;
         if let Some(systems) = &d.weather {
@@ -281,7 +320,11 @@ impl Planet {
             let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
                 .exp()
                 .min(1.5);
-            let showers = m.showers_mm_h * supply;
+            // Layers of cloud rain steadily between and around the storms.
+            let steady_mm_h = regime
+                .filter(|_| !dry)
+                .map_or(0., |r| r.falls_mm_h * (0.75 + 0.5 * cell) * condenses);
+            let showers = (m.showers_mm_h + thin * steady_mm_h) * supply;
             rain_mm_h = (showers + m.snow_mm_h) * (1. - freezing) * liquid;
             // Cold cloud drops far less water than warm cloud.
             snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
@@ -307,20 +350,47 @@ impl Planet {
             let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
                 + 4e-3 * snow_mm_h.powf(0.9) / medium.snow_m_s
                 + 600. * dust_kg_m3;
-            visible = 1. / (1. / 74000. + thin * cloud / 62000. + blur / 3.912);
+            // Fog fills the lowest air and thins out upward.
+            if let Some(r) = regime.filter(|_| !dry) {
+                fog = r.fog * condenses * (1. - severity).powi(2) * (1. - fade(rain_mm_h / 2.));
+                fog_top_m = 35. + 110. * fog;
+            }
+            let mist = 0.028 * fog * fog * (1. - fade(above / fog_top_m.max(1.)));
+            visible = 1. / (1. / 74000. + thin * cloud / 62000. + (blur + mist) / 3.912);
             a.until_us = t.saturating_add(50000);
         }
-        let cloud_base_m = 150. + 3125. * (1. - humidity);
+        let towers = regime.map_or_else(
+            || fade((zone.kelvin - 278. * rain.scale()) / (24. * rain.scale())),
+            |r| r.convection,
+        );
+        let force = fade(2.5 * severity * f64::from(u8::from(storm_top > 0.)));
+        let regime = regime.unwrap_or(Regime {
+            kelvin: zone.kelvin,
+            wind_m_s: zone.wind_m_s,
+            humidity,
+            low: 0.,
+            cloud,
+            convection: towers,
+            cirrus: fade(0.45 + 0.9 * front),
+            falls_mm_h: 0.,
+            fog: 0.,
+        });
+        let body = regime.body(humidity, cloud, force, storm_top);
+        let cloud_base_m = body.base_m;
         let cloud_kind = if cloud < 0.05 {
             Cloud::Clear
         } else if storm == Some(Kind::Thunder) {
             Cloud::Storm
-        } else if humidity > 0.7 {
+        } else if d.globe.map_or(humidity > 0.7, |_| regime.convection < 0.35) {
             Cloud::Stratus
         } else {
             Cloud::Cumulus
         };
-        let cloud_top_m = storm_top.max(cloud_base_m + 400. + 2600. * cloud);
+        let cloud_top_m = if d.globe.is_some() {
+            body.top_m
+        } else {
+            storm_top.max(cloud_base_m + 400. + 2600. * cloud)
+        };
         // Drops in rain (Marshall and Palmer) and in cloud, and falling snow.
         let inside = fade((height - cloud_base_m) / 200.) * fade((cloud_top_m - height) / 200.);
         let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
@@ -357,6 +427,17 @@ impl Planet {
                 cloud_kind,
                 cloud_base_m,
                 cloud_top_m,
+                cloud_kg_m3: body.water_kg_m3 * heavy,
+                cloud_cell_m: body.cell_m,
+                convection: towers,
+                // Clouds ride the current aloft, over the wind near the ground.
+                cloud_shear_m_s: [
+                    (c.wind_east_m_s - zone.wind_m_s[0]) * polar,
+                    -(c.wind_north_m_s - zone.wind_m_s[1]) * polar,
+                ],
+                cirrus: regime.cirrus * if dry { 0. } else { condenses },
+                fog,
+                fog_top_m,
                 transport_m: [
                     polar * c.wind_east_m_s * epoch,
                     0.,
