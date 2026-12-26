@@ -316,8 +316,9 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       float gap2=.5*(next-near)/max(.05,length(b-a)),held=mix(1.,step(.34,fract((who.z+other.z)*5.3)),loose_);
       float torn2=mix(.3,1.,held)*mix(.45+.4*abs(to2.x),.35+.35*abs(to2.x),loose_),half2=mix(.05,mix(.13,.1+.06*deep,loose_),held);
       if((1.-gap2/half2)*torn2>(1.-gap/half_)*torn){gap=gap2;across=to2*vec2(1.,tall);torn=torn2;half_=half2;}
-      // From here to the skin itself, in metres.
-      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      // From here to the skin itself, in metres. Seen from the eye: a float
+      // cannot tell millimetres apart some kilometres from the origin.
+      vec3 px=-dFdx(organEye),py=-dFdy(organEye),r1=cross(py,n),r2=cross(n,px);
       float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
       float size=1./max(1e-3,length((pdx.x*r1+pdy.x*r2)/det));
       float depth=min(organRind.x*(.004+.034*deep),.55*size)*torn;
@@ -371,7 +372,7 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
       float bare_=smoothstep(0.,.03,over)*torn,lip=(1.-smoothstep(0.,.045,abs(over)))*torn;
       hue=mix(hue,hue*vec3(1.08,.86,.7),bare_*.75);
       tone*=1.-.5*lip*step(0.,over);
-      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      vec3 px=-dFdx(organEye),py=-dFdy(organEye),r1=cross(py,n),r2=cross(n,px);
       float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
       vec2 dh=-sheet_.yz*vec2(.17,.55)*.03*lip+vec2(0.,.004*slot*sign(e.y+.5*(h.x-.5)));
       vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
@@ -435,7 +436,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
   organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
       [
