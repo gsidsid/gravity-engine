@@ -236,11 +236,12 @@ float dunes(vec2 p){
   return min(.55,bed.x*2.2)*crest*crest*broken;
 }
 // Share of roofs around a place under one, so that no drift fills a hall.
+// Containers and vehicles are lower and shelter nothing.
 float housed(ivec2 t,vec2 at){
   float under=0.;
   for(int i=0;i<32;i++){
     float a=2.4*float(i),r=9.*sqrt((float(i)+.5)/32.)/texel;
-    under+=smoothstep(.8,2.4,H(t+ivec2(round(r*vec2(cos(a),sin(a))))));
+    under+=smoothstep(3.5,6.,H(t+ivec2(round(r*vec2(cos(a),sin(a))))));
   }
   // What blows in ends in tongues and not in a line.
   return smoothstep(.56,.86,under/32.+.9*(smoothed(at*.11+3.)-.5)+.45*(smoothed(at*.43)-.5)+.2*(smoothed(at*1.7)-.5));
@@ -313,7 +314,7 @@ void main(){
     ground=s;
     if(h>1.2){
       // Little blows in under a low roof.
-      float under=(1.-shelter)*mix(.35,1.,smoothstep(3.,9.,h));
+      float under=(1.-shelter)*mix(.8,1.,smoothstep(3.,9.,h));
       ground=under>0.?worked(deposit[2].w>0.?drifted(t,at,0.,plain):plain,at,1.,crust)*under:0.;
     }
   }

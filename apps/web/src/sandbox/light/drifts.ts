@@ -104,8 +104,9 @@ void main(){
   float cell_=mix(${sheets.wide.texel.toFixed(3)},${sheets.near.texel.toFixed(4)},step(.5,k));
   float e=max(cell_*.9,px);
   float s=deepAt(q,k);
-  // Each pixel decides where the mesh ends. Its cells would show as steps.
-  if(s<${(sinks - 0.03).toFixed(3)})discard;
+  // Each pixel decides where the mesh ends. Its cells would show as steps. A
+  // narrow pit in a high bank stays closed, or one would look through the bank.
+  if(s<${(sinks - 0.03).toFixed(3)}&&site.y<.08)discard;
   float a=deepAt(q+vec2(e,0.),k),b=deepAt(q-vec2(e,0.),k),c=deepAt(q+vec2(0.,e),k),d=deepAt(q-vec2(0.,e),k);
   vec2 dip=vec2(a-b,c-d)/(2.*e);
   float crust=mix(textureLod(wideBed,q/WIDE,0.).g,textureLod(nearBed,q/NEAR,0.).g,k);
