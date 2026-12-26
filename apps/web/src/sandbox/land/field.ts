@@ -116,7 +116,7 @@ export function barren(data: LandData, x: number, z: number, stony = 0) {
   if (grade < 0.05) return 0
   const crest = 1 - smooth(hollow(data, x, z) / 0.2)
   return Math.max(
-    smooth((grade + 0.05 * crest - 0.17) / 0.16),
+    smooth((grade + 0.05 * crest - 0.14) / 0.19),
     smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
   )
 }
