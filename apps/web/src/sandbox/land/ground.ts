@@ -21,9 +21,11 @@ export const vertexSource =
 attribute vec3 position;
 attribute vec4 normal;
 attribute vec2 uv;
-attribute vec4 climate,pasture,arid;
+attribute vec4 climate,pasture,arid,earth,state;
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
+// Iron, paleness, grain, depth. Dried clay, glacier ice, blown sand, yearly mean.
+varying vec4 soil,lasting;
 void main(){
   illuminate(position,uv);
   // Far ground sinks with the planet. Its texture and light stay in place.
@@ -38,7 +40,7 @@ void main(){
   side=vec4(normal.xyz,0.);
   biome=climate;
 #endif
-  green=pasture;dry=arid;
+  green=pasture;dry=arid;soil=earth;lasting=state;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 }
 `
@@ -56,7 +58,7 @@ export const fragmentSource =
 ${chartGLSL}
 #endif
 varying vec3 landPoint,eye;
-varying vec4 side,biome,green,dry;
+varying vec4 side,biome,green,dry,soil,lasting;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
@@ -535,10 +537,10 @@ void main(){
   if(woods>.015){
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
-    vec3 crowns=wood.hue*(.22+.8*smoothstep(.08,.85,wood.depth));
+    vec3 crowns=wood.hue*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
-    ground=mix(ground,ground*vec3(.62,.66,.6),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,ground*vec3(.6,.7,.52),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,crowns,wood.cover);
     grad=mix(grad,-wood.slope*.8,wood.cover);
     strength=mix(strength,1.,wood.cover);

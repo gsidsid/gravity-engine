@@ -4,16 +4,18 @@ import type {Triple} from './schema.ts'
 // Visual advection speeds in chart coordinates for the cloud families.
 // Use a mean current for long travel. Multiplying the last gust by the
 // entire flight age would move the whole sky when a nearby gust changes.
-const streams:Record<Theme,[number,number]>={
+const streams:Record<Theme|'globe',[number,number]>={
   alpine:[6,-3],ice:[-9,-4],marsh:[4,7],badlands:[-17,-8],
-  dune:[14,4],meadow:[5,-2],ocean:[11,-5]
+  dune:[14,4],meadow:[5,-2],ocean:[11,-5],
+  // Weather crosses the whole globe with one current. Its surface winds differ.
+  globe:[6,-2]
 }
 /** Unit vector, east and south, of the wind that shapes the snow and sand of a place. */
-export function prevailing(theme:Theme):[number,number]{
-  const [x,z]=streams[theme],l=Math.hypot(x,z)
+export function prevailing({theme,wind=streams[theme]}:{theme:Theme,wind?:[number,number]}):[number,number]{
+  const [x,z]=wind,l=Math.hypot(x,z)||1
   return [x/l,z/l]
 }
-export function transport(theme:Theme,seconds:number,wind:readonly number[]):Triple{
+export function transport(theme:Theme|'globe',seconds:number,wind:readonly number[]):Triple{
   if(seconds===0)return [0,0,0]
   const [x,z]=streams[theme]
   const eddy=2.7*(1-Math.exp(-Math.max(0,seconds)/2.7))+.8*Math.sin(seconds*.63)

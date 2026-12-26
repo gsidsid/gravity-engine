@@ -23,6 +23,12 @@ export type LandData = {
   vertices: Float32Array
   /** Optional 8-channel meadow, forest, riparian, steppe, scrub, desert, snow, stone weights. */
   biomes?: Float32Array
+  /** Bytes of `earth` and `state`, as in a tile. */
+  soils?: Uint8Array
+  /** Wind that shapes sand and snow here, east and south, m/s. */
+  wind?: [number, number]
+  /** On the globe the theme is only a look, and says nothing about the land. */
+  globe?: true
   /** Mean level of open water, where some of it lies in this survey. */
   sea?: number
   /** Station of the chart that all of this is measured on. */
@@ -39,7 +45,7 @@ const strandTop = 9
  * sand of a beach above it. A survey with wide cells sees little of a narrow
  * beach, so a small share of desert already counts. */
 export function beach(data: LandData, h: number, desert: number) {
-  if (data.sea === undefined || data.theme === 'marsh') return 0
+  if (data.sea === undefined || (data.theme === 'marsh' && !data.globe)) return 0
   const above = h - data.sea
   return Math.max(
     1 - smooth((above - 0.9) / 0.9),
@@ -84,6 +90,7 @@ export function elevation(data: LandData, x: number, z: number) {
   )
 }
 
+const mix = (a: number, b: number, t: number) => a + (b - a) * t
 export const clamp = (x: number) => Math.min(1, Math.max(0, x))
 /** 0 on a crest to 1 in a hollow, by the ground some steps around. Rain runs
  * there, and wind leaves seed and fine soil. */
@@ -119,6 +126,27 @@ export function barren(data: LandData, x: number, z: number, stony = 0) {
     smooth((grade + 0.05 * crest - 0.14) / 0.19),
     smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
   )
+}
+/** Where rain that falls around a place gathers: 0 on open ground, 1 in the bed
+ * of a dry stream or at the foot of a slope, by the ground 20 and 60 m around. */
+export function wash(data: LandData, x: number, z: number) {
+  const low = (reach: number) =>
+    ((elevation(data, x + reach, z) +
+      elevation(data, x - reach, z) +
+      elevation(data, x, z + reach) +
+      elevation(data, x, z - reach)) /
+      4 -
+      elevation(data, x, z)) /
+    reach
+  return smooth((low(60) - 0.02) / 0.09) * smooth((low(20) - 0.01) / 0.07)
+}
+/** Share of what could grow here that does. A desert is bare, but for a rare
+ * plant that lives on dew, and for places where the little rain runs together. */
+export function sown(data: LandData, x: number, z: number, desert: number, moist: number) {
+  if (desert <= 0) return 1
+  const held = 0.012 + 0.4 * smooth((moist - 0.05) / 0.15) * wash(data, x, z)
+  // Dry steppe already thins out long before it is a desert.
+  return mix(1, held, smooth((desert - 0.15) / 0.6))
 }
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
@@ -251,28 +279,34 @@ export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, 
   return Math.min(perimeter, approach)
 }
 
-/** The share of a place under trees. Clearings follow slow noise, slope,
- * height and the survey, and keep off every graded site. The ground tiles and
+/** How surely a place lies in a wood, 0 to 1. `woods` is the share of the land
+ * there that is wooded, not how thin the wood is: a tenth means that trees close
+ * over one tenth and the rest is open. Woods follow slow noise, and keep off
+ * steep and high ground and every graded site. The ground tiles and
  * the single trees both ask here, so far woods stand where near trees do. */
 export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
   const { band, rim } = groves(data.seed, data.place)
   const site = data as LandData
   return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
     const suitable = smooth((up - 0.7) / 0.18) * (1 - smooth((h - 1090) / 580))
-    if (!suitable || !woods) return 0
+    // Less than this is single trees, which `scatter.ts` sets one by one.
+    if (!suitable || woods < 0.03) return 0
     const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-    const share = suitable * water * woods * smooth((band(x, z) + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
+    // The noise lies around a half and passes `edge` over that share of the land.
+    const f = Math.min(0.97, woods),
+      edge = 0.5 + 0.068 * Math.log((1 - f) / f)
+    const share = suitable * water * smooth((band(x, z) + 0.05 * (wet - 0.5) - 0.06 * rock - edge) / 0.07 + 0.5)
     if (!share) return 0
     return share * smooth(clearance(site, x, z) / rim(x, z))
   }
 }
 
-/** Share of tree cover that the eight covers of a place allow. */
+/** Share of the land under trees that the eight covers of a place allow. */
 export const wooded = (cover: (channel: number) => number) =>
-  clamp(0.186 * cover(0) + 1.23 * cover(1) + 0.72 * cover(2) + 0.067 * cover(4))
+  clamp(cover(1) + 0.12 * cover(2))
 
 export function grid(data: LandData) {
-  const { axis, south = axis, vertices, theme, biomes } = data
+  const { axis, south = axis, vertices, theme, biomes, soils } = data
   const n = axis.length
   if (n < 2 || n > 1024 || vertices.length !== 4 * n * n || (biomes && biomes.length !== 8 * n * n))
     throw new RangeError('Invalid surface grid dimensions')
@@ -287,6 +321,8 @@ export function grid(data: LandData) {
   const indices = new Uint32Array(6 * (n - 1) * (n - 1))
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
+  const earth = new Float32Array(4 * n * n),
+    state = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
   const share = woodland(data)
   let head = 0
@@ -373,6 +409,11 @@ export function grid(data: LandData) {
           mineral[k * 4 + c] = biomes[k * 8 + c + 4]
         }
       }
+      if (soils)
+        for (let c = 0; c < 4; c++) {
+          earth[k * 4 + c] = soils[k * 8 + c] / 255
+          state[k * 4 + c] = soils[k * 8 + c + 4] / 255
+        }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
         const woods = biomes
@@ -391,7 +432,7 @@ export function grid(data: LandData) {
       illumination[4 * k + 2] = 255 * woodland
       illumination[4 * k + 3] = 255
     }
-  return { position, normal, uv, climate, grass, mineral, indices, illumination }
+  return { position, normal, uv, climate, grass, mineral, earth, state, indices, illumination }
 }
 
 // March a height envelope from the sunward edge in O(n²). The minor-axis
