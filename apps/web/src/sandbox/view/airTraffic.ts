@@ -238,9 +238,9 @@ function reduced(mesh:Mesh,cell:number){
  return far
 }
 // Cell size of each model, and the height on screen in pixels that needs it.
-const steps=[[0,190],[.17,52],[.62,0]] as const
+const steps=[[0,190],[.3,80],[.9,25],[1.3,0]] as const
 
-/** Craft for the light stage: a livery and a history each, three levels of
+/** Craft for the light stage: a livery and a history each, four levels of
  * detail, shadows for the rays, and a place of their own in its memory. */
 function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],base:number,pipeline:Pipeline){
  const {grain,finish}=substances(scene),labels=stencils(scene,theme,lanes)
