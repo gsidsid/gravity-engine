@@ -27,6 +27,8 @@ import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {crew} from './crew'
+import {spread} from '../genesis/natives'
+import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
 import {reveal} from './reveal'
 import {fall} from '../land/curve'
@@ -189,11 +191,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(web)yield* web.prepare()
    districts=belt;port=hub
  }
+ const tellTrees=()=>{if(land)keepTrees({world,list:treesOf(land.plants,spread)})}
  /** Plants and the port take longer than the ground they stand on. */
  function furnish(){
    if(!data||!land||seated<seat.heights.length)return
    conceal=reveal(scene,()=>standing,()=>close,build(data,land),function*(){if(wings)yield* rehearse(wings)},()=>{
-     land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
+     land!.unveil();tellTrees();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }
  /** Plant the ground that is coming, then let it take over between two frames. */
@@ -213,7 +216,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
-     land.unveil();old.dispose()
+     land.unveil();tellTrees();old.dispose()
    },e=>onFailure(String(e)),false)
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */

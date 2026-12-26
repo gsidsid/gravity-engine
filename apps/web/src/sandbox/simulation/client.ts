@@ -1,11 +1,13 @@
 import type { Reply, Request } from './schema'
 import { keepRoads } from './roadPlan'
+import { watchTrees } from './trees'
 
 // Single-flight steps make resets and restores atomic at the last displayed
 // boundary. Only the most recent preview matters while dragging a control.
-export function simulator(accept:(reply:Reply)=>void) {
+// `lands` is for the flight itself, which suggests where to land between trees.
+export function simulator(accept:(reply:Reply)=>void, lands=false) {
   const worker=new Worker(new URL('./flight.worker.ts',import.meta.url),{type:'module'})
-  let busy=false, superseded=false
+  let busy=false, superseded=false, started=false
   let pending:Request|undefined, preview:Request|undefined
   function send(q:Request){
     if(busy){
@@ -33,12 +35,21 @@ export function simulator(accept:(reply:Reply)=>void) {
   }
   worker.onmessage=({data}:MessageEvent<Reply>)=>{
     busy=false
-    if(data.kind==='tick'&&data.roads)keepRoads(data.roads)
+    if(data.kind==='tick'){
+      started=true
+      if(data.roads)keepRoads(data.roads)
+    }
     if(!superseded && !(data.kind==='forecast' && preview))accept(data)
     superseded=false
     if(pending){const q=pending;pending=undefined;send(q)}
     else if(preview){const q=preview;preview=undefined;send(q)}
   }
   worker.onerror=(event)=>{busy=false;accept({kind:'error',message:event.message||'Flight worker unavailable'})}
-  return {send,dispose:()=>worker.terminate(),busy:()=>busy}
+  const unwatch=lands?watchTrees(trees=>{
+    worker.postMessage({kind:'trees',...trees} satisfies Request)
+    // A paused flight asks for nothing by itself and would keep the landing
+    // place from before the trees.
+    if(started)send({kind:'systems'})
+  }):undefined
+  return {send,dispose:()=>{unwatch?.();worker.terminate()},busy:()=>busy}
 }

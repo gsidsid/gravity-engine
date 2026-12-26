@@ -391,6 +391,10 @@ export function createLand(
     },
     receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
     receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    /** Records of the plants that stand here, once they are planted. */
+    get plants() {
+      return growth?.patches ?? []
+    },
     get rubbleDone() {
       return boulders?.complete
     },
