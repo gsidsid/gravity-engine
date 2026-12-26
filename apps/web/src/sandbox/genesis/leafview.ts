@@ -13,7 +13,7 @@ const row = (v: number[]) => `vec4(${v.map((x) => x.toFixed(4)).join(',')})`
 /** Needles: length in metres, lean from the stem, needles along a length of
  * one, width per length. */
 const needles = `const vec4 kindNeedle[${natives.length}]=vec4[${natives.length}](${natives
-  .map(({ leaf, genome: g }) => row(leaf === organs.needles ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 6.5, g.tuft > 8 ? 0.02 : 0.055] : [0, 0, 0, 0]))
+  .map(({ leaf, genome: g }) => row(leaf === organs.needles ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? 0.02 : 0.042] : [0, 0, 0, 0]))
   .join(',')});\n`
 /** Leaves like an open hand: how far the lobes part, or 0. */
 const hands = `const float kindHand[${natives.length}]=float[${natives.length}](${natives.map(({ genome: g }) => (g.palm > 0.5 ? Math.max(0.05, g.cut) : 0).toFixed(3)).join(',')});\n`
@@ -105,8 +105,9 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
 }
 `
 
-/** Light through the crown, as its own leaves let it: a mean and a way. */
-export const lighted = 'if(leafForm.x>.5)bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),clamp(leafLight.x+.5*leafLight.z,.04,1.));\n  '
+/** Light through the crown, as its own leaves let it: a mean and a way. Leaves
+ * that grew in the shade are darker and bluer than those at the rim. */
+export const lighted = 'if(leafForm.x>.5){bough=vec2(clamp(leafLight.x+dot(leafLight.yzw,sun),0.,1.),clamp(leafLight.x+.5*leafLight.z,.04,1.));tint*=mix(vec3(.6,.74,.8),vec3(1.16,1.08,.88),smoothstep(.06,.55,leafLight.x));}\n  '
 
 /** For the leaves here and for the branches of `farview.ts`. */
 export const bunches = String.raw`
@@ -119,7 +120,7 @@ vec4 bunch(vec3 n){
   vec2 p=leafUv,dx=dFdx(p),dy=dFdy(p);
   float foot=.5*(length(dx)+length(dy)),edge=leafForm.y-.45,half_=leafForm.z,shoot=leafForm.w;
   vec3 across=normalize(leafAcross),along=normalize(cross(across,n)),eye=normalize(organEye);
-  float open=1.,top=-1.,tone=.5;vec3 lean=n;vec4 r=fate(key,2u);
+  float open=1.,top=-1.,tone=.5,own_=.5;vec3 lean=n;vec4 r=fate(key,2u);
   vec2 cell=floor(p/.72-.5);
   for(int i=0;i<4;i++){
     vec2 c=cell+vec2(float(i&1),float(i>>1));
@@ -153,14 +154,14 @@ vec4 bunch(vec3 n){
     if(shoot>.5)in_*=1.-.8*smoothstep(.3,1.,abs(off)/w+.35*(fate(key^uint(i),uint(int(t*31.)+(off>0.?64:128))).x-.5));
     open*=1.-in_;
     if(in_>.3&&h.w>top){
-      top=h.w;
+      top=h.w;own_=fract(h.w*13.7);
       tone=mix(.5+.16*h.z+.1*(1.-smoothstep(0.,.03+foot,abs(off))),(.33+.24*h.z)*(1.-.35*abs(off)/w)*(1.+.7*comb),shoot);
       lean=n+mix(1.5,.9,shoot)*((h.y-.5)*across+(h.z-.5)*along)+across*off/w*mix(-.25,.9,shoot);
     }
   }
   lean=normalize(lean);
   organN=shoot>.5?normalize(lean+vec3(0.,.25,0.)):dot(lean,eye)<0.?-lean:lean;
-  leafHue=(.84+.32*r.y)*mix(vec3(1.),vec3(1.15,1.05,.8),smoothstep(.7,1.,r.z)*.6*(1.-shoot));
+  leafHue=(.9+.2*r.y)*mix(vec3(.8,.86,.92),vec3(1.2,1.12,.88),mix(own_,.5,.6*shoot))*mix(vec3(1.),vec3(1.15,1.05,.8),smoothstep(.7,1.,r.z)*.6*(1.-shoot));
   return vec4(tone,1.,0.,1.-open);
 }
 `
@@ -260,7 +261,7 @@ vec4 brush(){
   }
   float cover=1.-open;
   // The stem between them.
-  if(abs(v)<max(.045,.5*foot)&&u>0.&&u<L*sa&&front<.35){cover=max(cover,min(1.,.09/foot));tone=.4;leafHue=mix(vec3(1.1,.75,.6),vec3(1.),blur);round_=vec2(v*12.,.8);}
+  if(abs(v)<max(.055,.5*foot)&&u>0.&&u<L*sa&&front<mix(.62,.35,blur)){cover=max(cover,min(1.,.09/foot));tone=.4;leafHue=mix(vec3(2.1,.95,.75),vec3(1.),blur);round_=vec2(v*12.,.8);}
   if(blur>0.){
     // Needles finer than a pixel: how much they cover, with a ragged rim.
     float along=clamp(u,0.,L*sa),off=length(vec2(u-along,v)),k=floor(u*2.2+20.);

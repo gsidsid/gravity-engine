@@ -53,8 +53,9 @@ function shade(at: Float32Array, area: Float32Array, height: number, radius: num
   }
   for (let i = 0; i < area.length; i++) {
     const c = cell(at[i * 3], at[i * 3 + 1], at[i * 3 + 2])
-    // Leaves point every way, so half of their area is in the way of a ray.
-    if (c >= 0) thick[c] += (0.5 * area[i]) / (step * step)
+    // Leaves point every way and overlap a cell unevenly, so more than half of
+    // their area is in the way of a ray.
+    if (c >= 0) thick[c] += (0.7 * area[i]) / (step * step)
   }
   const light = new Float32Array(n * n * n * 4)
   for (let k = 0; k < n; k++)

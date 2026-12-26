@@ -172,7 +172,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     float share_=sqrt(e.z);
     vec3 mid=foot+span*s+bow*4.*s*(1.-s)+(out_*.8+way*.6)*reach_*share_;
     // As large as the bunches of the grown tree when it draws as many.
-    float half_=.41*(broad?4.3:7.5)*width_/sqrt(many_)*clamp(l/((broad?.95:.6)*width_),.35,1.6),one=max(broad?leaf:min(.16,6.5*leaf),.0023*d)/height,wide_=max(.75,half_/one);
+    float half_=.41*(broad?4.3:7.5)*width_/sqrt(many_)*clamp(l/((broad?.95:.6)*width_),.35,1.6),one=max(broad?1.1*leaf:min(.16,6.5*leaf),.0013*d)/height,wide_=max(.75,half_/one);
     half_=wide_*one*open;
     vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
     vec2 uv=vec2(corner.w,corner.z*2.-1.);
