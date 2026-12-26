@@ -10,9 +10,9 @@ import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
-import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
+import { cell, corners, detail, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
-/** Tiles kept on the graphics card, about 85 MB. */
+/** Tiles kept on the graphics card, about 125 MB. */
 const keep = 800
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
 const deepest = () => fall(75_000)
@@ -53,7 +53,6 @@ export function createTiles(
   const nodes = new Map<string, Node>()
   let frame = 0,
     waiting = 0,
-    detail = 1.9,
     shown = new Set<Node>(),
     stale = true
   const last = new Vector3(Infinity, 0, 0)
@@ -104,6 +103,9 @@ export function createTiles(
           arid: four(d.arid),
           earth: four(d.earth),
           state: four(d.state),
+          farPasture: four(d.farPasture),
+          farArid: four(d.farArid),
+          farState: four(d.farState),
         },
         indices: tileIndices(),
       },
@@ -151,6 +153,7 @@ export function createTiles(
     bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
+    for (const kind of ['farPasture', 'farArid', 'farState'] as const) bytes(cut(kind, d[kind]), kind, VertexBuffer.UNSIGNED_BYTE)
     if (hole) shape.setIndices(hole.indices, count)
     else {
       index.references++

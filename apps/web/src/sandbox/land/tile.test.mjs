@@ -59,6 +59,28 @@ test('a tile keeps the contact heights and hangs its skirt below them', () => {
   assert.throws(() => decode(new Uint8Array(12 + 24 * side * side), key, () => 0))
 })
 
+test('a tile takes the covers of the coarser one along the rim they share', () => {
+  const parent = packed(),
+    n = side * side
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++) for (let c = 0; c < 8; c++) parent[12 + 8 * n + 8 * (j * side + i) + c] = i + 2 * j + c
+  // The south east quarter, so its middle is at 32, 32 of the coarser tile.
+  const d = decode(packed(), { level: 2, x: -1, z: 3 }, () => 0, parent)
+  for (const [i, j] of [
+    [0, 0],
+    [64, 64],
+    [10, 64],
+    [6, 8],
+  ]) {
+    const k = 4 * (j * side + i),
+      at = 32 + i / 2 + 2 * (32 + j / 2)
+    assert.deepEqual([...d.farPasture.slice(k, k + 4), ...d.farArid.slice(k, k + 4)], [0, 1, 2, 3, 4, 5, 6, 7].map((c) => at + c))
+    assert.equal(d.farState[k + 3], 2)
+  }
+  const alone = decode(packed(), { level: 6, x: 0, z: 0 }, () => 0)
+  assert.deepEqual(alone.farPasture, alone.pasture)
+})
+
 test('trees keep off steep ground, high ground and graded sites', () => {
   const woods = woodland({ theme: 'alpine', seed: 7, port: true })
   let open = 0

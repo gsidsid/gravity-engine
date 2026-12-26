@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
-import {decode,woodland} from '../land/tile.ts'
+import {decode,top,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
 import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
@@ -39,6 +39,15 @@ const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as Array
 type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
 const towns=new Map<string,LandData['town']>()
+/** Packed tiles this thread made last, since four tiles share a coarser one. */
+const packs=new Map<string,Uint8Array>()
+function tileOf(key:string,level:number,x:number,z:number){
+  const name=level+':'+x+':'+z+key
+  const bytes=packs.get(name)??ground_tile(key,level,x,z)
+  packs.delete(name);packs.set(name,bytes)
+  if(packs.size>40)packs.delete(packs.keys().next().value!)
+  return bytes
+}
 /** The port that this land was levelled for, if it shows from here. */
 function townOf({theme,seed,town}:SurveyRequest['world']){
  if(!town)return
@@ -126,8 +135,9 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer),name)
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
-      const data=decode(ground_tile(key,level,x,z),q.tile,siteOf(key,q.world).wood)
-      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid,data.earth,data.state].map(a=>a.buffer as ArrayBuffer),name)
+      const own=tileOf(key,level,x,z),parent=level<top?tileOf(key,level+1,x>>1,z>>1):undefined
+      const data=decode(own,q.tile,siteOf(key,q.world).wood,parent)
+      await send({kind:q.kind,tile:q.tile,data,to:q.to},[data.position,data.normal,data.crest,data.climate,data.pasture,data.arid,data.earth,data.state,data.farPasture,data.farArid,data.farState].map(a=>a.buffer as ArrayBuffer),name)
     }else{
       const packed=q.kind==='region'?regional_scan(key):landscape(key,true,q.east,q.south)
       await send({kind:q.kind,data:unpack(packed),to:q.to},[packed.buffer],name)
