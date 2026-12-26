@@ -1,3 +1,4 @@
+import { reading } from './reading.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { curve, fall } from './curve.ts'
@@ -76,6 +77,29 @@ test('plants stand on the even grid and on the survey beyond it', () => {
   assert.equal(elevation(data, 0, 0), 12)
   assert.equal(elevation(data, 8, 5), 12.5)
   assert.equal(elevation(data, 60, 0), 50)
+})
+
+test('what grows asks the even grid, not a far vertex of the survey', () => {
+  // The survey knows three vertices to a side, all on bare rock.
+  const axis = Float64Array.of(-100, 0, 100)
+  const vertices = Float32Array.from({ length: 36 }, (_, k) => [50, 0.2, 1, 290][k % 4])
+  const biomes = Float32Array.from({ length: 72 }, (_, k) => Number(k % 8 === 7))
+  const ground = [102, 0, 160, 0, 0, 255, 0, 0, 0, 0, 0, 0]
+  const seat = {
+    step: 16,
+    heights: new Float32Array(25).fill(10),
+    cover: Uint8Array.from({ length: 300 }, (_, k) => ground[k % 12]),
+  }
+  const read = reading({ theme: 'alpine', seed: 1, axis, vertices, biomes, seat })
+  assert.ok(read.go(5, -9))
+  assert.deepEqual([read.moist(), read.rock(), read.kelvin()], [0.4, 0, 280])
+  assert.deepEqual([read.cover(1), read.cover(7)], [1, 0])
+  assert.ok(read.go(60, 0))
+  assert.deepEqual([read.rock(), read.cover(1), read.cover(7)], [1, 0, 1])
+  // Beyond the survey its rim is read, not the place that was asked before.
+  read.go(5, -9)
+  assert.ok(!read.go(120, 0))
+  assert.deepEqual([read.rock(), read.cover(7)], [1, 1])
 })
 
 test('a port world keeps trees off its roads', () => {

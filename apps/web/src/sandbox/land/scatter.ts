@@ -2,7 +2,7 @@ import { finish } from '../view/slices.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
-import { locate } from './detail.ts'
+import { reading } from './reading.ts'
 import {
   barren,
   beach,
@@ -14,7 +14,6 @@ import {
   elevation,
   hollow,
   thirst,
-  triangle,
   type LandData,
 } from './field.ts'
 
@@ -50,31 +49,6 @@ const lot = (seed: number, i: number, j: number, k: number) =>
       Math.imul(k + 1, 0x9e3779b1),
   )
 
-/** Reads a survey between its samples, and the place in its own pictures. */
-function reader(data: LandData) {
-  const { axis, south = axis, vertices, biomes } = data,
-    n = axis.length
-  const at = { k: 0, u: 0, v: 0, s: 0, t: 0 }
-  return {
-    at,
-    /** False outside the survey. */
-    go(x: number, z: number) {
-      if (!(x >= axis[0] && x < axis[n - 1] && z >= south[0] && z < south[n - 1])) return false
-      const i = locate(axis, x),
-        j = locate(south, z)
-      at.k = j * n + i
-      at.u = (x - axis[i]) / (axis[i + 1] - axis[i])
-      at.v = (z - south[j]) / (south[j + 1] - south[j])
-      at.s = (i + at.u + 0.5) / n
-      at.t = (j + at.v + 0.5) / n
-      return true
-    },
-    ground: (channel: number) => triangle(vertices, n, at.k, at.u, at.v, channel),
-    cover: (channel: number) => (biomes ? triangle(biomes, n, at.k, at.u, at.v, channel, 8) : 0),
-    of: (list: Float32Array, channel: number) => triangle(list, n, at.k, at.u, at.v, channel),
-  }
-}
-
 /** The same, with a pause after each row of plots. Distances count from the
  * middle of the survey: farther out fewer of the same plants are kept. */
 export function* scattering(data: LandData, climate: Float32Array) {
@@ -82,7 +56,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
     n = axis.length
   const [midX, midZ] = data.at ?? [0, 0]
   const noise = lattice(seed + 61),
-    read = reader(data)
+    read = reading(data)
   const patches = new Map<number, Patch>()
   const reach = seat ? (seat.step * (Math.sqrt(seat.heights.length) - 1)) / 2 : Infinity
   const size = 2048,
@@ -202,7 +176,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
         const mine = (x: number, z: number) => part === 2 || owner.owns(x, z)
         if (!read.go(within(axis, x), within(south, z))) continue
         // Nothing woody lives where the ground hardly ever thaws.
-        if (read.ground(3) < 252) continue
+        if (read.kelvin() < 252) continue
         const area = plotSide * plotSide
         const [a, b, c, f] = [
           heightAt(x - e, z - e),
@@ -211,11 +185,11 @@ export function* scattering(data: LandData, climate: Float32Array) {
           heightAt(x + e, z + e),
         ]
         const slope = Math.hypot(b + f - a - c, c + f - a - b) / (2 * plotSide)
-        const stand = read.of(climate, 3),
+        const stand = read.trees(climate),
           bare = 1 - read.cover(6)
-        const kelvin = read.ground(3),
-          moist = read.ground(1),
-          rock = read.ground(2)
+        const kelvin = read.kelvin(),
+          moist = read.moist(),
+          rock = read.rock()
         // Wet woods are open enough for a thicket below.
         const damp =
           0.18 * read.cover(4) +
@@ -367,7 +341,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
             const shape = rand()
             const [here, down] = owner.to(childX, childZ)
             if (clearance(data, here, down) < 3 || !read.go(here, down)) continue
-            if (read.of(climate, 3) < 0.14) continue
+            if (read.trees(climate) < 0.14) continue
             emit(childX, childZ, Math.min(age * height, young ? 8.4 : 2.2), specimen, shape)
           }
         }
@@ -392,7 +366,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
   const { theme, seed, sea = -Infinity } = data
   const list: number[] = [],
     noise = lattice(seed + 539),
-    read = reader(data)
+    read = reading(data)
   const dry = theme === 'dune' || theme === 'badlands'
   const floor = theme === 'alpine' || theme === 'meadow'
   if (floor) banks(data, x, z, span, list)
@@ -402,7 +376,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
     for (let i = Math.floor((x - span) / side); i <= (x + span) / side; i++) {
       if (!read.go((i + 0.5) * side, (j + 0.5) * side)) continue
       const rand = lot(seed + 11, i, j, 0)
-      const density = (1 - clamp(read.ground(2))) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
+      const density = (1 - clamp(read.rock())) * (1 - read.cover(6)) * (dry ? 0.021 : 0.098)
       const count = Math.min(100, Math.floor(rand() + side * side * density))
       for (let q = 0; q < count; q++) {
         const x0 = (i + rand()) * side,
@@ -414,7 +388,7 @@ export function understory(data: LandData, x: number, z: number, span: number, d
           0.2 * rand()
         const belt = smooth((patch - 0.362) / 0.32)
         if (rand() > belt) continue
-        const short = thirst(read.ground(1))
+        const short = thirst(read.moist())
         if (short > 0 && rand() > 1 - short * (1 - 0.6 * hollow(data, x0, z0))) continue
         const drySeason = dry || (theme !== 'marsh' && rand() < 0.128)
         const kind = drySeason ? 6 : rand() > 0.76 ? 7 : 5
@@ -508,7 +482,7 @@ export function* castingCrowns(
 // share one instanced draw with the understory. Each world cell owns its
 // seed, separate from the survey grid and the camera's active window.
 function banks(data: LandData, x: number, z: number, span: number, list: number[]) {
-  const read = reader(data)
+  const read = reading(data)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48,
     limit = Math.min(231, span)
@@ -525,7 +499,7 @@ function banks(data: LandData, x: number, z: number, span: number, list: number[
         continue
       const h = elevation(data, east, south)
       if (seed() < beach(data, h, read.cover(5))) continue
-      const rock = read.ground(2)
+      const rock = read.rock()
       const green = data.biomes ? read.cover(0) + read.cover(1) + 0.72 * read.cover(2) : 1
       const bend = field(east * 0.014, south * 0.021) * 6.83
       const streak =
