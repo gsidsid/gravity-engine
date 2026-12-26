@@ -44,6 +44,7 @@ fn recipe(weather: Option<Systems>) -> Definition {
         },
         grades: Vec::<Grade>::new(),
         weather,
+        medium: None,
     }
 }
 fn turn(v: Vec3, t: i64) -> Vec3 {

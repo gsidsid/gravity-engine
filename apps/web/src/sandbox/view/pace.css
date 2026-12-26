@@ -1,0 +1,10 @@
+/* How fast the ship's region runs. It sits in the dock, beside the clock. */
+.pace {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:.8125rem;letter-spacing:.02em;color:var(--warm)}
+.pace svg {width:1.1em;height:1.1em;stroke-width:1.75;flex-shrink:0}
+.pace-news {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (prefers-contrast:more) or (forced-colors:active) {
+  .pace {background:var(--sheet);padding:2px 8px}
+}
+@media (prefers-contrast:more) {
+  .pace {color:#fff}
+}

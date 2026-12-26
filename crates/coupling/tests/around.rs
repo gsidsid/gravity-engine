@@ -1,8 +1,8 @@
 //! A shared world around a body that is not round.
 use gravity_authority::{Domain, Event};
 use gravity_coupling::{
-    Around, Physical, Reference, Region, Space, breakup::FIRST_WRECK, damage::Wear, fixture,
-    rig::beam, traffic::Survey,
+    Around, Physical, Reference, Space, breakup::FIRST_WRECK, damage::Wear, fixture, rig::beam,
+    traffic::Survey,
 };
 use gravity_dynamics::{
     Body,
@@ -282,12 +282,6 @@ fn craft_around_the_body_stay_in_one_region() {
     assert_eq!(world.may_depart(&[2], false).unwrap_err(), why);
     let orbit = world.model.centre(&[2]).unwrap();
     assert_eq!(world.model.along(E, orbit).err().unwrap(), why);
-    let region = Region {
-        world: &world.model,
-        universe_us: E,
-        rate: 1.,
-        sky: true,
-        left: false,
-    };
-    assert_eq!(region.sees(&region).err().unwrap(), why);
+    assert_eq!(world.model.outline().err().unwrap(), why);
+    round.model.outline().unwrap();
 }

@@ -287,11 +287,41 @@ impl Solid {
         let thin = planes
             .iter()
             .min_by(|(n, d), (m, e)| depth(n, *d).total_cmp(&depth(m, *e)))?;
+        // A part with a mirror plane there, as a double wedge, is flat in it. Its
+        // faces, turned to one side, are square to that plane in the mean.
+        let mut mean = Vec3::zeros();
+        for f in &self.faces {
+            for i in 2..f.len() {
+                let area = (f[i - 1] - f[0]).cross(&(f[i] - f[0]));
+                let along = area.dot(&thin.0);
+                if along.abs() > 0.7 * area.norm() {
+                    mean += area * along.signum();
+                }
+            }
+        }
+        if let Some(n) = mean.try_normalize(1e-12)
+            && self.mirrored(n)
+        {
+            return Some(self.pose * n);
+        }
         // Halfway to the side that faces the other way, so that both count alike.
         let back = planes
             .iter()
             .min_by(|(n, _), (m, _)| n.dot(&thin.0).total_cmp(&m.dot(&thin.0)))?;
         Some(self.pose * (thin.0 - back.0).normalize())
+    }
+    /// If a plane with this normal divides the part into two like halves.
+    fn mirrored(&self, n: Vec3) -> bool {
+        let points = || self.faces.iter().flatten();
+        let ends = points().fold((f64::MAX, f64::MIN), |(a, b), p| {
+            (a.min(p.dot(&n)), b.max(p.dot(&n)))
+        });
+        let middle = 0.5 * (ends.0 + ends.1);
+        let near = 0.01 * (self.bounds[1] - self.bounds[0]).norm();
+        points().all(|p| {
+            let other = p - n * (2. * (p.dot(&n) - middle));
+            points().any(|q| (q - other).norm() < near)
+        })
     }
     /// Length of the box around the part along a design direction.
     pub fn width(&self, along: Vec3) -> f64 {

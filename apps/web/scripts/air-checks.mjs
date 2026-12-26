@@ -8,7 +8,8 @@ import { initSync, outlook } from '../src/pkg/gravity.js'
 import { preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
 import { morning, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { resolveHull } from '../src/sandbox/vessel/shape.ts'
-import { airframeOf, skinNames, skinOf } from '../src/sandbox/simulation/airframe.ts'
+import { airframeOf } from '../src/sandbox/simulation/airModel.ts'
+import { skinNames, skinOf } from '../src/sandbox/simulation/airframe.ts'
 import { body, dot, unit } from '../src/sandbox/simulation/frames.ts'
 
 initSync({
@@ -63,12 +64,18 @@ test('the stick banks and a slow nose-high ship stalls', async () => {
   assert.ok(Math.abs(slope(t).bank) > 20)
   assert.ok(t.pose.rcs_kg > 99.5)
   t = await start('snowport')
-  let worst = 0
-  for (let i = 0; i < 200 && !t.air.crashed; i++) {
+  // Lift grows with the angle of attack until the flow leaves the wings.
+  const lift = (t) => t.air.airframe.lift_n / t.air.dynamic_pressure_pa
+  let best = 0,
+    worst = 0
+  for (let i = 0; i < 250 && !t.air.crashed; i++) {
     t = await step(0.1, { axes: [0, 0, slope(t).pitch < 40 ? 0.6 : 0] })
-    worst = Math.max(worst, ...t.air.airframe.stall)
+    const angle = t.air.airframe.angle_rad[0]
+    if (angle < 0.5) best = Math.max(best, lift(t) / Math.max(angle, 0.1))
+    if (angle > worst) worst = angle
+    if (angle > 0.9) assert.ok(lift(t) / angle < 0.6 * best, `${angle}`)
   }
-  assert.ok(worst > 0.5, `${worst}`)
+  assert.ok(worst > 0.9, `${worst}`)
 })
 
 test('let go without assist, the nose finds the wind', async () => {
@@ -100,18 +107,45 @@ test('a slow display flies the same path as a fast one', async () => {
 
 test('the shape of the hull decides its wings', () => {
   const [narrow, wide] = [15, 22].map((span) => airframeOf(resolveHull({ span })))
-  assert.ok(wide.wings[0].area_m2 > narrow.wings[0].area_m2)
-  assert.ok(wide.reach[0] > 1.4 * narrow.reach[0], 'a wide wing rolls harder')
+  assert.ok(wide.slope_m2[0] > 1.4 * narrow.slope_m2[0], 'a wide wing lifts more')
+  assert.ok(wide.reach_m3[0] > 1.4 * narrow.reach_m3[0], 'and rolls harder')
   const delta = airframeOf(resolveHull({ wingSweep: 1 }))
   const straight = airframeOf(resolveHull({ wingSweep: 0 }))
-  assert.ok(delta.wings[0].area_m2 < straight.wings[0].area_m2)
+  assert.ok(delta.slope_m2[0] < straight.slope_m2[0])
   for (const span of [15, 22])
     for (const wingSweep of [0, 0.5, 1]) {
       const hull = resolveHull({ span, wingSweep })
-      assert.ok(airframeOf(hull).stiffness > 0, 'stable in pitch')
+      const { reach_m3, stiffness_m3 } = airframeOf(hull)
+      assert.ok(Math.min(...stiffness_m3) > 0, 'stable in pitch and yaw')
+      assert.ok(Math.min(...reach_m3) > 0, 'steers about each axis')
       assert.equal(skinOf(hull).length, skinNames.length)
       for (const p of skinOf(hull)) assert.ok(Math.abs(Math.hypot(...p.normal) - 1) < 1e-9)
     }
+})
+
+test('the stick moves the drawn surfaces, each its own way', async () => {
+  const turned = async (axes) => {
+    await start('snowport')
+    return (await fly({}, 0.5, { assist: false, axes })).air.airframe.flaps_rad
+  }
+  // Hinge lines run outward, so a positive angle lowers the right elevon and
+  // raises the left one.
+  const [pull, roll, yaw] = [await turned([0, 0, 1]), await turned([1, 0, 0]), await turned([0, 1, 0])]
+  assert.ok(pull[0] > 0.4 && pull[1] < -0.4, 'both elevons rise')
+  assert.ok(Math.abs(roll[0] - roll[1]) < 0.05 && Math.abs(roll[0]) > 0.4, 'one up, one down')
+  assert.ok(Math.abs(yaw[2]) > 0.35 && Math.abs(yaw[2] - yaw[3]) < 0.02, 'both rudders the same way')
+})
+
+test('a flight saved with the old surfaces goes on and trims itself', async () => {
+  const t = await fly(await start('alpine'), 1)
+  const save = saveFrame(t)
+  save.air.airframe = { ...save.air.airframe, flaps_rad: [0, -0.1, 0.05, 0, -0.1, 0.05, 0] }
+  delete save.air.airframe.slope_m2
+  assert.ok(validSave(save))
+  await ask({ kind: 'restore', save })
+  const next = await step(0.1)
+  assert.equal(next.air.airframe.flaps_rad.length, 4)
+  assert.ok(Math.hypot(...next.air.airframe.air_rad_s2) < 0.1)
 })
 
 // Look for the first time that this world has such a storm over the site.
@@ -164,6 +198,9 @@ test('a flight begins trimmed, and a gale shakes the ship', async () => {
   console.log(`shake: calm ${calm.mean.toFixed(3)}, gale ${gale.mean.toFixed(3)} rad/s2`)
   assert.ok(gale.mean > 1.5 * calm.mean)
   // No jolt while the surfaces find their angles.
+  await start('meadow')
+  const begun = await step(0.001, { throttle: 0.3 })
+  assert.ok(Math.hypot(...begun.air.airframe.air_rad_s2) < 0.01)
   await start('meadow')
   const first = await step(0.1, { throttle: 0.3 })
   assert.ok(Math.hypot(...first.air.airframe.air_rad_s2) < 0.1)

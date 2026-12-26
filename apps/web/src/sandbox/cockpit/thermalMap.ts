@@ -1,6 +1,6 @@
 import type { Part, Pod } from '../simulation/schema'
 import { defaultHull, pressureBody } from '../vessel/shape'
-import { wing, fin } from '../vessel/outfit'
+import { wing, fin } from '../vessel/foils'
 import { drives } from '../vessel/drives'
 import { bay } from '../vessel/hull'
 import { pressure, type Skin } from '../vessel/skin'
