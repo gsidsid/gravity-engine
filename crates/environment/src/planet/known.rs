@@ -7,9 +7,9 @@ pub(super) struct Known<K, V>(Mutex<HashMap<K, V>>);
 /// Answers to keep before starting afresh.
 const MOST: usize = 4096;
 
-impl<K: Eq + Hash, V: Copy> Known<K, V> {
+impl<K: Eq + Hash, V: Clone> Known<K, V> {
     pub fn at(&self, key: K, look: impl FnOnce() -> V) -> V {
-        let known = self.0.lock().ok().and_then(|all| all.get(&key).copied());
+        let known = self.0.lock().ok().and_then(|all| all.get(&key).cloned());
         // Nobody works under the lock, so threads don't wait for each other.
         known.unwrap_or_else(|| {
             let found = look();
@@ -17,7 +17,7 @@ impl<K: Eq + Hash, V: Copy> Known<K, V> {
                 if all.len() >= MOST {
                     all.clear();
                 }
-                all.insert(key, found);
+                all.insert(key, found.clone());
             }
             found
         })

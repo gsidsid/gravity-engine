@@ -16,7 +16,7 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { frost as hold } from '../land/frost'
+import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
@@ -618,6 +618,8 @@ type Held = {
   asked: number
   strewn: boolean
   slot?: Float32Array
+  /** How far the ground between hummocks lies below the drawn land. */
+  sunk?: Float32Array
   near: number
   ranks?: Uint32Array
   low: number
@@ -645,6 +647,8 @@ export function lawn(
     engine = scene.getEngine()
   // The ground that is drawn, once the caller has given it.
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
+  const soil = reading(data),
+    mounded = mounds(data)
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods), crowns(woods))
   const trees = shedders(woods)
@@ -803,12 +807,18 @@ export function lawn(
   function settle(p: Held) {
     const slot = p.slot ?? new Float32Array(each * each * 4)
     let moved = !p.slot
+    p.sunk ??= Float32Array.from({ length: each * each }, (_, k) => {
+      const x = (p.i + (k % each) / steps) * span,
+        z = (p.j + Math.floor(k / each) / steps) * span
+      soil.go(x, z)
+      return mounded(soil, level, x, z)
+    })
     let low = Infinity,
       high = -Infinity
     for (let k = 0; k < each * each; k++) {
       const x = (p.i + (k % each) / steps) * span,
         z = (p.j + Math.floor(k / each) / steps) * span,
-        y = level(x, z)
+        y = level(x, z) - p.sunk[k]
       low = Math.min(low, y)
       high = Math.max(high, y)
       if (Math.abs(slot[4 * k] - y) > 0.001) moved = true

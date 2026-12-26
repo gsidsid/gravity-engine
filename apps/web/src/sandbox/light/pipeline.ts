@@ -1,3 +1,4 @@
+import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
@@ -264,7 +265,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
@@ -649,7 +650,7 @@ export class Pipeline {
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
     effect.setFloat4('fall', wet, rain, snowDepth, time % 3600)
-    effect.setFloat2('tide', ...tide)
+    effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', this.roof!.texture!)
   }
   private rain() {
@@ -973,6 +974,7 @@ export class Pipeline {
     if (cover) {
       effect.setVector4('cloudBody', cover.body)
       effect.setVector4('cloudStyle', cover.style)
+      effect.setVector4('cloudKind', cover.kind)
       effect.setVector3('cloudLens', cover.lens)
     } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)

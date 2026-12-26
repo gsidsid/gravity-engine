@@ -26,6 +26,7 @@ import { routeMapName } from './streets'
 import { chartedPad } from './routes'
 import { vertex, fragment } from './cladding'
 import { pipelineOf } from '../light/pipeline'
+import { bend } from '../land/curve'
 import { settlements } from '../light/settlements'
 import { finish, type Slices } from '../view/slices'
 import { wallsOf } from '../light/facades'
@@ -344,7 +345,7 @@ export function* buildDistricts(
       ? settlements({ vertexSource: vertex, fragmentSource: fragment })
       : { vertexSource: vertex, fragmentSource: fragment },
     {
-      defines: ['#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
+      defines: [bend(), '#define PROTOTYPE_RADIUS ' + radius.toFixed(4), ...(guide ? ['#define STREETS'] : [])],
       attributes: [
         'position',
         'normal',

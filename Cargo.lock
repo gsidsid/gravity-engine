@@ -1216,6 +1216,7 @@ dependencies = [
  "anyhow",
  "bincode",
  "gravity-dynamics",
+ "gravity-environment",
  "gravity-regions",
  "gravity-runtime",
  "gravity-spatial",

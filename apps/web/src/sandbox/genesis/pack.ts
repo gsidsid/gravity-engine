@@ -89,8 +89,13 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     if (x.order === 0) limb(x, o.fine ? 11 : 5, o.fine ? 1 : 3, 0.8)
     else if (x.order === 1) limb(x, o.fine ? (needles ? 4 : 6) : 3, o.fine ? 2 : 4, needles ? 1 : 0.7)
   }
-  // Needles bring the twigs that they stand on.
-  if (o.fine) for (const x of plant.axes) if (x.order === 2) limb(x, 3, needles ? 6 : 3, 0.62)
+  // Needles bring the twigs that they stand on. Where a crown has more twigs than
+  // there is room for, the thinnest are left to the leaves around them.
+  if (o.fine) {
+    const twigs = plant.axes.filter((x) => x.order === 2).sort((x, y) => y.radii[0] - x.radii[0]),
+      every = needles ? 6 : twigs.length > 420 ? 3 : 2
+    for (const x of twigs) limb(x, 3, every, 0.62)
+  }
   const leaves = leafage(plant, o.height, o.leaves ?? 4096, needles)
   return { id: o.id, slot: o.slot, quads: out.quads(), data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35), leaves }
 }

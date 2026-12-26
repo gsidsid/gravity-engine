@@ -292,7 +292,7 @@ impl Planet {
             (zone.moist + own * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
-        let mut tower = 0.;
+        let (mut tower, mut shroud) = (0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
         let (mut fog, mut fog_top_m) = (0., 0.);
         a.until_us = t.saturating_add(250000);
@@ -368,7 +368,7 @@ impl Planet {
             severity = m.severity;
             tower = m.tower;
             storm = m.kind.filter(|_| severity > 0.01);
-            storm_top = d.globe.map_or(m.cloud_top_m, |_| m.smooth_top_m);
+            (shroud, storm_top) = (m.shroud, d.globe.map_or(m.cloud_top_m, |_| m.shroud_top_m));
             // Extinction per metre over 3.912 gives the inverse of visibility.
             // What falls slowly stays in the air for longer and hides more.
             let blur = 0.365e-3 * rain_mm_h.powf(0.63) * (6. / medium.rain_m_s)
@@ -387,11 +387,14 @@ impl Planet {
             || fade((zone.kelvin - 278. * rain.scale()) / (24. * rain.scale())),
             |r| r.convection,
         );
-        let layers = match regime.filter(|_| !dry) {
+        let mut layers = match regime.filter(|_| !dry) {
             Some(r) => self.layers(here, &zone, &r, tower, t)?.thinned(condenses),
             None => Layers::default(),
         };
-        let force = fade(2.5 * severity * f64::from(u8::from(storm_top > 0.)));
+        let force = match d.globe {
+            Some(_) => shroud,
+            None => fade(2.5 * severity * f64::from(u8::from(storm_top > 0.))),
+        };
         let regime = regime.unwrap_or(Regime {
             kelvin: zone.kelvin,
             wind_m_s: zone.wind_m_s,
@@ -406,10 +409,14 @@ impl Planet {
             warm: 0.,
         });
         let body = regime.body(humidity, cloud, force, storm_top);
-        let cloud_base_m = body.base_m;
+        // Every layer of cloud rises with the land under it.
+        let land_m = d.globe.map_or(0., |_| self.broad_land_m(here));
+        layers.middle.base_m += land_m;
+        layers.middle.top_m += land_m;
+        let cloud_base_m = land_m + body.base_m;
         let cloud_kind = if cloud < 0.05 {
             Cloud::Clear
-        } else if storm == Some(Kind::Thunder) {
+        } else if storm.is_some_and(|k| d.weather.as_ref().is_some_and(|w| w.flashes(k))) {
             Cloud::Storm
         } else if d.globe.map_or(humidity > 0.7, |_| regime.convection < 0.35) {
             Cloud::Stratus
@@ -417,7 +424,7 @@ impl Planet {
             Cloud::Cumulus
         };
         let cloud_top_m = if d.globe.is_some() {
-            body.top_m
+            land_m + body.top_m
         } else {
             storm_top.max(cloud_base_m + 400. + 2600. * cloud)
         };

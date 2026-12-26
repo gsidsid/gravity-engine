@@ -139,7 +139,7 @@ uniform vec4 earthFrame;
 uniform float studio;
 uniform mat4 world;
 #ifdef EARTH_TEXTURES
- uniform sampler2D land,weather,cities;
+ uniform sampler2D land,weather;
 #endif
 #ifdef HARDWARE_PCF
  uniform highp sampler2DShadow hardwareDepth;
@@ -188,12 +188,10 @@ vec3 reflection(vec3 r,float rough){
   vec3 q=vec3(normal.x,normal.y*earthFrame.y-normal.z*earthFrame.x,normal.y*earthFrame.x+normal.z*earthFrame.y);
   vec2 uv=vec2(atan(q.x,q.z)*.15915494+earthFrame.z,asin(clamp(q.y,-1.,1.))*.31830989+.5);
   vec3 terrain=texture2D(land,uv,rough*5.).rgb;
-  vec2 wind=vec2(.126+earthFrame.w,.03*(1.-smoothstep(.126,.421,abs(uv.y-.5))));
-  float clouds=texture2D(weather,uv+wind,rough*4.).r;
-  float lights=texture2D(cities,uv,rough*3.).r;
+  float clouds=texture2D(weather,uv,rough*4.).r;
   vec3 sea=mix(terrain*terrain+.015,vec3(.013,.079,.235),smoothstep(.006,.12,terrain.b-terrain.r));
   earth=mix(sea,vec3(.89,.896,.93),smoothstep(.07,.9,clouds));
-  earth=mix(vec3(.016,.052,.123)+vec3(1.,.42,.138)*lights*(1.-clouds),earth,day);
+  earth=mix(vec3(.016,.052,.123),earth,day);
 #endif
   float limb=exp(-abs(horizon)/(.017+spread))*(1.-air);
   earth=mix(earth,vec3(.28,.19,.126),air);
