@@ -9,6 +9,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { surface } from '../light/splice'
@@ -65,7 +66,10 @@ vec3 groundAt(vec2 xz,vec2 tile){
   ivec2 c=first+ivec2(i);
   vec3 g=mix(mix(texelFetch(table,c,0).xyz,texelFetch(table,c+ivec2(1,0),0).xyz,q.x),
     mix(texelFetch(table,c+ivec2(0,1),0).xyz,texelFetch(table,c+1,0).xyz,q.x),q.y);
-  g.x=landPoint(vec3(xz.x,g.x,xz.y)).y;
+  // A plot's mesh is moved to its place, so its own matrix would move this
+  // point twice and sink the grass, the more the further from the centre.
+  vec4 stood=vec4(landPoint(vec3(xz.x,g.x,xz.y)),1.);
+  g.x=stood.y+fall((world*stood).xyz)-fall((world*(stood-vec4(tile.x,0.,tile.y,0.))).xyz);
   return g;
 }
 vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
@@ -349,6 +353,8 @@ export function lawn(
   cover: RawTexture,
   /** Middle of the map of shade, east and south, and its width. */
   sheet: Vector3,
+  /** Heights of the drawn tiles, from `land/footings.ts`. */
+  terrain: BaseTexture,
 ) {
   const scene = root.getScene(),
     engine = scene.getEngine()
@@ -396,11 +402,11 @@ export function lawn(
           'site',
           ...(air ? ['sown', ...airUniforms] : []),
         ],
-        samplers: [...common.samplers, 'heightfield', 'cover', 'table'],
+        samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
     m.backFaceCulling = false
-    m.setTexture('cover', cover).setTexture('table', table).setVector3('extent', sheet)
+    m.setTexture('cover', cover).setTexture('table', table).setTexture('terrain', terrain).setVector3('extent', sheet)
     return m
   }
   const bladed = levels.map((l, k) =>

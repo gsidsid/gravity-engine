@@ -74,7 +74,7 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
      const ready=!part.show||stands&&scene.isReady()&&substancesReady(scene)
      if(!built){
        const drawing=performance.now()-rested
-       built=advance(work,!stands?early:seen?Math.min(most,Math.max(spare,drawing)):most)
+       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
        rested=performance.now()
        if(!built||part.show)return
      }

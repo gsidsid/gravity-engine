@@ -325,6 +325,7 @@ const ALPINE: Shape = Shape {
     erosion: 0.85,
     gully_m: 2400.,
     strata_m: 0.,
+    ridged: true,
     impacts: None,
     scarps: None,
     glaciers: None,

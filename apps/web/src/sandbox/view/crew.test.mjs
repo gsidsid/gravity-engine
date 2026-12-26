@@ -79,6 +79,15 @@ for (const world of [
     team.ask({ world, kind: 'tile', tile })
     while (of('tile').length < 4) await pause(5)
 
+    // A second survey lies around another place, on the same ground.
+    const at = [1024, -512]
+    team.move(at)
+    assert.throws(() => team.move(at), /under way/)
+    while (of('seat').length < 2 || of('terrain').length < 2) await pause(5)
+    same(of('seat')[1].heights, ground_seat(key, 2, seating.half, 0, seating.rows, ...at))
+    const middle = data.east.length >> 1
+    assert.deepEqual([of('terrain')[1].data.east[middle], of('terrain')[1].data.south[middle]], at)
+
     // Every worker of a port gets the road plan before any other work.
     for (const { asked } of Hand.all) {
       assert.equal(asked[0].plan, world.port ? plan : undefined)

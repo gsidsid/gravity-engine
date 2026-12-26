@@ -337,7 +337,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    // Focal height correction is also a function of travel, never a mode switch.
    const targetY=following?0:approach?.048+.066*smooth(28,116,clearance):site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
    const shift=targetY*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
-   camera.targetScreenOffset.set(0,2*lens.range*factor*Math.tan(camera.fov*.5)*shift)
+   camera.targetScreenOffset.set(0,fixed?0:2*lens.range*factor*Math.tan(camera.fov*.5)*shift)
   }else{
    camera.seat=undefined
    const measure=2*camera.radius*Math.tan(camera.fov/2)/h

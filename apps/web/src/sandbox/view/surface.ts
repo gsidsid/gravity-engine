@@ -13,6 +13,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
 import type {Rocks} from '../land/rockface'
+import type {TileData,TileKey} from '../land/tile'
 import {buildDistricts} from '../districts'
 import {airTraffic} from './airTraffic'
 import {createCopper} from '../copper'
@@ -77,6 +78,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // same plants wherever the two overlap, and takes the place of the first.
  let middle:Spot=[0,0],grounds=0
  let coming:{at:Spot,id:number,data?:Region,land?:ReturnType<typeof createLand>,heights?:Float32Array,stop?:()=>void}|undefined
+ /** Tiles made lately. A new ground asks for the same ones as the last. */
+ const made=new Map<string,TileData>(),keep=360
+ const nameOf=({level,x,z}:TileKey)=>`${level}:${x}:${z}`
  let current=0,rocks:Rocks|undefined,closeup:Region|undefined
  const observer=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
@@ -102,7 +106,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
-   if(reply.kind==='tile'){groundOf(reply.to)?.receive(reply.tile,reply.data);return}
+   if(reply.kind==='tile'){
+     const name=nameOf(reply.tile)
+     // The oldest goes first, so the map holds about what one ground keeps.
+     made.delete(name);made.set(name,reply.data)
+     if(made.size>keep)made.delete(made.keys().next().value!)
+     groundOf(reply.to)?.receive(reply.tile,reply.data);return
+   }
    if(reply.kind==='rocks'){rocks=reply.rocks;land?.receiveRocks(rocks);coming?.land?.receiveRocks(rocks);return}
    if(reply.kind==='rubble'){groundOf(reply.to)?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
@@ -136,7 +146,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const theme=world.theme as Exclude<Theme,'ocean'>
    const data={theme,seed:world.seed,port:world.port,at,
      axis:d.east,south:d.south,vertices:d.vertices,biomes:d.biomes,sea:d.waves.length?d.sea:undefined,districts:d.site?.districts,roads:d.site?.roads}
-   return createLand(scene,data,tile=>send({world,kind:'tile',tile,to}),tile=>send({world,kind:'rubble',tile,to}),
+   const ask=(tile:TileKey)=>{
+     const known=made.get(nameOf(tile))
+     // Asked from inside a frame, so answer after it, as a worker would.
+     if(known)queueMicrotask(()=>groundOf(to)?.receive(tile,known))
+     else send({world,kind:'tile',tile,to})
+   }
+   return createLand(scene,data,ask,tile=>send({world,kind:'rubble',tile,to}),
      digs(d)?foundations(portTheme(theme)):undefined)
  }
  function raise(d:Region){

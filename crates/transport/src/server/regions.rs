@@ -521,9 +521,11 @@ impl<A: Adapter> Hub<A> {
         let machine = self.peers.as_ref().and_then(|p| p.runs(target));
         ensure!(to.is_some() || machine.is_some(), NOWHERE);
         if let Some(to) = to {
-            let count = |ids: &Vec<u64>| ids.len();
-            let all = || from.view.borrow().state.model.members().len();
-            let count = ids.as_ref().map_or_else(all, count);
+            let model = &from.view.borrow().clone().state.model;
+            let count = match &ids {
+                Some(ids) => model.size(ids),
+                None => model.size(&model.members()),
+            };
             let view = to.view.borrow().clone();
             // A full region lets nobody in for as long as it stays that slow.
             let full = view.work.full && target != self.sky_name();

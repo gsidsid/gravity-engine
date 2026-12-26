@@ -5,6 +5,7 @@
 // to artifacts/anywhere/places.json, with a mark on the places for pictures.
 //   node scripts/anywhere.mjs pictures [WIDTHxHEIGHT] [first] [last]
 // takes two pictures of each marked place, beside the ship and from 300 m.
+// `green` takes 12 green places instead, from 2 m and from 60 m.
 import { createServer } from 'vite'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -16,12 +17,12 @@ const themes = { alpine: 7, meadow: 26, marsh: 38, dune: 77, badlands: 39, ice: 
 /** Pictures of each theme. Seven of six themes make 42 places. */
 const shown = 7
 
-if (!['measure', 'pictures'].includes(task)) throw Error('usage: anywhere.mjs measure|pictures')
+if (!['measure', 'pictures', 'green'].includes(task)) throw Error('usage: anywhere.mjs measure|pictures|green')
 mkdirSync(out, { recursive: true })
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' })
 try {
   await server.listen()
-  await (task === 'measure' ? measure(Number(args[0] ?? 40), Number(args[1] ?? 1)) : pictures(...args))
+  await (task === 'measure' ? measure(Number(args[0] ?? 40), Number(args[1] ?? 1)) : pictures(args[0], args[1], args[2], task === 'green'))
 } finally {
   await server.close()
 }
@@ -127,9 +128,15 @@ function mark(rows, count) {
     }
     for (const r of taken) r.picture = true
   }
+  // Green places over all planets, as different from each other as possible.
+  const lush = rows.filter((r) => !r.water && r.slope < 30 && r.cover[0] + r.cover[1] + r.cover[2] + r.cover[3] / 2 > 0.45)
+  const taken = lush.slice(0, 1)
+  const least = (r) => Math.min(...taken.map((t) => far(r, t) + (r.theme === t.theme ? 0 : 1)))
+  while (taken.length < Math.min(12, lush.length)) taken.push(lush.reduce((a, b) => (least(b) > least(a) ? b : a)))
+  for (const r of taken) r.green = true
 }
 
-async function pictures(size = '960x540', first = 0, last = Infinity) {
+async function pictures(size = '960x540', first = 0, last = Infinity, green = false) {
   const { chromium } = await import('playwright')
   const [width, height] = size.split('x').map(Number)
   const url = 'http://127.0.0.1:' + server.httpServer.address().port
@@ -138,7 +145,7 @@ async function pictures(size = '960x540', first = 0, last = Infinity) {
   const own = process.env.GRAVITY_CHROME
   const browser = await chromium.launch(own ? { executablePath: own, args: soft } : { channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
   const patience = own ? 400000 : 90000
-  const places = JSON.parse(readFileSync(out + 'places.json', 'utf8')).filter((p) => p.picture)
+  const places = JSON.parse(readFileSync(out + 'places.json', 'utf8')).filter((p) => (green ? p.green : p.picture))
   for (const [i, place] of places.entries()) {
     if (i < first || i > last) continue
     const name = `${String(i).padStart(2, '0')}-${place.theme}`
@@ -150,7 +157,7 @@ async function pictures(size = '960x540', first = 0, last = Infinity) {
       await page.goto(`${url}/sandbox.html?flight=${place.theme}&at=${place.at},0.3`, { waitUntil: 'commit' })
       await page.waitForSelector('#space[data-state=ready][data-scenery=whole]', { timeout: patience })
       await page.keyboard.press('h')
-      for (const view of ['beside', 'above']) {
+      for (const view of green ? ['low', 'over'] : ['beside', 'above']) {
         // Small frames while the ground comes in, then one of full size.
         if (own) await page.setViewportSize({ width: 160, height: 90 })
         await page.evaluate((view) => {
@@ -160,10 +167,14 @@ async function pictures(size = '960x540', first = 0, last = Infinity) {
           Object.defineProperty(window, '__lens', {
             configurable: true,
             get: () =>
-              view === 'above'
+              // The camera sits 2.4 m under the point it is given.
+              view === 'low'
+                ? { eye: from(-30, floor(-30, 24) + 4.4, 24), at: from(-90, floor(-90, -40) + 1.5, -40), fov: 0.95 }
+                : view === 'over'
+                ? { eye: from(-30, floor(-30, 24) + 62.4, 24), at: from(-190, floor(-190, -140), -140), fov: 0.95 }
+                : view === 'above'
                 ? { eye: from(-190, floor(-190, 150) + 300, 150), at: from(330, floor(0, 0), -260), fov: 0.9 }
-                : // The camera sits 2.4 m under the point it is given.
-                  { eye: from(-15, floor(-15, 13) + 4.2, 13), at: from(40, floor(-15, 13) + 1.5, -36), fov: 0.95 },
+                : { eye: from(-15, floor(-15, 13) + 4.2, 13), at: from(40, floor(-15, 13) + 1.5, -36), fov: 0.95 },
           })
           window.__light?.cut()
         }, view)
