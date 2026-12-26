@@ -76,7 +76,9 @@ export function rivals(at: Site, room: Room): Rival[] {
     // Waterside plants of the open are overgrown too. Rain alone makes no marsh.
     const waterside = tree ? 0 : rise(genome.wet, 0.8, 0.85) * (1 - rise(genome.shade, 0.55, 0.75))
     const drowned = 1 - waterside * 0.97 * (1 - rise(at.marsh ?? 1, 0.15, 0.6))
-    const well = ((1 - burnt) * wades * drowned * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
+    // Large soft leaves wilt in the dry months of land that is only half wet.
+    const wilted = tree ? 0 : rise(genome.wet, 0.8, 0.95) * (1 - rise(place.moist, 0.56, 0.72))
+    const well = ((1 - burnt) * (1 - 0.98 * wilted) * wades * drowned * does * (1 - 0.98 * slow * drift)) / (1 + spare * spare * spare)
     if (well <= least) continue
     best = Math.max(best, well)
     out.push({ species, well, lead: 0 })

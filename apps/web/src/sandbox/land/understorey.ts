@@ -85,8 +85,8 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         continue
       }
       grass.push(x, h, z, height, u0, v0, rnd(), gold)
-      // Ferns live in shade. In the open they need ground that never dries.
-      if (rnd() < (0.024 * smooth(woods / 0.15) + 0.183 * woods + 0.063 * smooth((wet - 0.62) / 0.25)) * dense) {
+      // Ferns live in shade, and a few trees in grass make none. In the open they need ground that never dries.
+      if (rnd() < (0.024 * smooth((woods - 0.1) / 0.3) + 0.183 * woods * woods + 0.063 * smooth((wet - 0.62) / 0.25)) * dense) {
         const tall = (0.4 + 0.91 * rnd()) * (0.56 + 0.66 * spread),
           own = rnd()
         // The richer the wood, the more kinds stand between each other.
