@@ -87,6 +87,9 @@ const list: Row[] = [
   own('banana'),
   own('heliconia'),
   tree('shadewood'),
+  tree('cypress'),
+  tree('alder'),
+  tree('mangrove'),
 ]
 /** Rows from here on are grown and coloured from their genes alone. */
 export const grown = 8

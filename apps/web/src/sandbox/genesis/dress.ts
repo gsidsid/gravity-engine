@@ -205,6 +205,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
           own: Math.floor(draw(x.key, 80) * 65535),
           tone: 0.8,
           fine,
+          tall: H,
           around: ribs,
           rows: marks / long,
         })
@@ -376,7 +377,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : Math.round(4 + 5 * Math.min(1, l.length / 1.6))) : 2) : fine && !mat ? 2 : 1
+      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : Math.round(4 + 5 * Math.min(1, l.length / 1.6))) : g.slim > 0.22 && !divided ? 4 : 2) : fine && !mat ? 2 : 1
       const folds = !divided && fine && g.fold > 0.2 && large > 0.2
       parts.push({
         cost: rows * (folds ? 2 : 1) + ((divided && g.stalk > 0.3) || nods ? 1 : 0),

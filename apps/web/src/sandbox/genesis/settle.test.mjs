@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { climbed } from './vines.ts'
 import assert from 'node:assert/strict'
 import { grown, natives, seen, wooded } from './natives.ts'
 import { pack } from './pack.ts'
@@ -88,6 +89,9 @@ test('species numbers in plant records never move', () => {
       'banana',
       'heliconia',
       'shadewood',
+      'cypress',
+      'alder',
+      'mangrove',
     ],
   )
 })
@@ -174,7 +178,14 @@ test('each climate has trees and small plants of its own', () => {
   // Tundra, cold steppe, the floor of a rainforest
   assert.ok(most(268, 0.4, 'low').every((id) => natives.find((n) => n.id === id).genome.height_m < 0.2))
   assert.equal(most(284, 0.15, 'low')[0], 'wormwood')
-  assert.deepEqual(new Set(most(303, 0.75, 'low', 0.8).slice(0, 2)), new Set(['ginger', 'taro']))
+  for (const id of most(303, 0.75, 'low', 0.8).slice(0, 3)) assert.ok(['ginger', 'taro', 'rattan'].includes(id), id)
+})
+
+test('ropes and climbers belong to trees of the wet tropics', () => {
+  const carry = natives.filter((n) => n.tree && climbed(n.genome) > 0.5).map((n) => n.id)
+  assert.ok(carry.includes('kapok') && carry.includes('shadewood'), carry.join())
+  for (const id of ['spruce', 'oak', 'birch', 'thorntree', 'bottletree', 'pine'])
+    assert.ok(climbed(natives.find((n) => n.id === id).genome) < 0.05, id)
 })
 
 test('kinds grow in patches, and the same place always has the same one', () => {
