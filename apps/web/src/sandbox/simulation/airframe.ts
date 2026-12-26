@@ -33,7 +33,7 @@ const GYRATION=18
 const RATE=Math.PI/3
 const SETTLE=.35
 // Time in which the surfaces take up a new trim, in seconds.
-const TRIM=.07
+const TRIM=.055
 /** Travel and speed of the elevons and rudders. */
 export const elevon={travel:.45,rate:1.2},rudder={travel:.4,rate:1.2}
 export const inertia=(mass:number)=>mass*GYRATION
