@@ -99,14 +99,16 @@ function growth(world) {
     seat: { step: seating.step, heights },
   }
   const list = treesOf(scatter(data, grid(data).climate).patches, spread)
+  const tiles = new Map()
   /** Free ground from a place to the next rock at least `least` metres wide. */
   const rocks = (x, z, least) => {
     let gap = Infinity
     for (const dx of [-16, 0, 16])
       for (const dz of [-16, 0, 16]) {
-        const { origin, stones } = unpackRubble(
-          ground_stones(key, 1, Math.floor((x + dx) / 16), Math.floor((z + dz) / 16)),
-        )
+        const [i, j] = [Math.floor((x + dx) / 16), Math.floor((z + dz) / 16)]
+        const name = `${i}:${j}`
+        if (!tiles.has(name)) tiles.set(name, unpackRubble(ground_stones(key, 1, i, j)))
+        const { origin, stones } = tiles.get(name)
         for (let k = 0; k < stones.length; k += row)
           if (stones[k + 11] >= least)
             gap = Math.min(
@@ -126,12 +128,26 @@ for (const mission of ['forest', 'meadow', 'badlands'])
     const from = await reset(setup)
     const [x0, z0] = from.air.environment.offset_m
     const time = worst()
-    let [landed, wooded, moved] = [0, 0, 0]
+    const airy = (x, z) => {
+      const near = treesNear(list, x, z, 60)
+      for (let i = 0; i < near.length; i += 4)
+        if (Math.hypot(near[i] - x, near[i + 1] - z) - near[i + 2] < 11.9) return false
+      return true
+    }
+    const bare = (x, z) => rocks(x, z, 1.5) >= 11.9 && rocks(x, z, 0.5) >= 3.9
+    const level = (x, z) =>
+      [0, 1.5, 4].every((r) =>
+        [0, 1, 2, 3].every((q) => {
+          const c = contact(world, x + r * Math.cos((q * Math.PI) / 2), z + r * Math.sin((q * Math.PI) / 2))
+          return !c.water && !c.obstruction && c.tilt <= 11
+        }),
+      )
+    let [landed, covered, moved] = [0, 0, 0]
     for (let k = 0; k < 10; k++) {
       const [east, south] = [x0 + 260 * k * Math.cos(2.4 * k), z0 + 260 * k * Math.sin(2.4 * k)]
       const at = `${mission} at ${Math.round(east)} ${Math.round(south)}`
       await port.onmessage({ data: { kind: 'trees', world, list: new Float32Array() } })
-      const bare = (await hover(from, east, south, 60)).haven
+      const before = (await hover(from, east, south, 60)).haven
       await port.onmessage({ data: { kind: 'trees', world, list } })
       const start = performance.now()
       const ship = await hover(from, east, south, 60)
@@ -141,16 +157,23 @@ for (const mission of ['forest', 'meadow', 'badlands'])
       assert.equal(maneuver.enough, true, `${at}: ${maneuver.reason}`)
       landed++
       const [x, , z] = last.p
-      if (bare && Math.hypot(bare.offset_m[0] - x, bare.offset_m[1] - z) > 1) moved++
-      const near = treesNear(list, x, z, 60)
-      let gap = Infinity
-      for (let i = 0; i < near.length; i += 4)
-        gap = Math.min(gap, Math.hypot(near[i] - x, near[i + 1] - z) - near[i + 2])
-      if (gap < 11.9 || rocks(x, z, 1.5) < 11.9 || rocks(x, z, 0.5) < 3.9) wooded++
+      if (before && Math.hypot(before.offset_m[0] - x, before.offset_m[1] - z) > 1) moved++
+      if (airy(x, z) && bare(x, z)) continue
+      // Then there is none in reach, but for spots too small for this grid.
+      covered++
+      let open = 0
+      for (let dx = -400; dx <= 400; dx += 10)
+        for (let dz = -400; dz <= 400; dz += 10)
+          if (Math.hypot(dx, dz) <= 400) {
+            const spot = [east + dx, south + dz]
+            // The slowest question comes last.
+            if (level(...spot) && airy(...spot) && bare(...spot)) open++
+          }
+      assert.ok(open <= 2, `${at}: ${open} open places were passed over`)
     }
-    t.diagnostic(`${list.length / 4} trees; ${landed} landings, ${moved} moved for trees, ${wooded} not clear`)
+    t.diagnostic(`${list.length / 4} trees; ${landed} landings, ${moved} moved for trees, ${covered} without a clearing`)
     t.diagnostic(`longest answer in ms: ${time}`)
-    assert.ok(landed >= 5 && !wooded, `${wooded} of ${landed}`)
+    assert.ok(landed >= 5, `${landed}`)
   })
 
 test('the forest flight lands on level ground from where it starts', async () => {

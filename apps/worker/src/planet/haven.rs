@@ -54,17 +54,27 @@ impl Trees {
     fn plot(x: f64, z: f64) -> [i32; 2] {
         [x, z].map(|v| (v / PLOT_M).floor() as i32)
     }
-    /// Top of the highest tree whose crown is within `gap` of a place.
-    fn top(&self, [x, z]: [f64; 2], gap: f64) -> f64 {
+    /// The trees whose crowns are within `gap` of a place, each with its own gap.
+    fn near(&self, [x, z]: [f64; 2], gap: f64) -> impl Iterator<Item = (f64, &[f64; 4])> {
         let far = self.widest + gap;
         let [a, b] = Self::plot(x - far, z - far);
         let [c, d] = Self::plot(x + far, z + far);
         (b..=d)
-            .flat_map(|j| (a..=c).map(move |i| [i, j]))
+            .flat_map(move |j| (a..=c).map(move |i| [i, j]))
             .filter_map(|plot| self.plots.get(&plot))
             .flatten()
-            .filter(|t| (t[0] - x).hypot(t[1] - z) < t[2] + gap)
-            .fold(f64::NEG_INFINITY, |top, t| top.max(t[3]))
+            .map(move |t| ((t[0] - x).hypot(t[1] - z) - t[2], t))
+            .filter(move |(away, _)| *away < gap)
+    }
+    /// Top of the highest tree whose crown is within `gap` of a place.
+    fn top(&self, at: [f64; 2], gap: f64) -> f64 {
+        let tops = self.near(at, gap).map(|(_, t)| t[3]);
+        tops.fold(f64::NEG_INFINITY, f64::max)
+    }
+    /// Free ground around a place, up to the room that a ship wants.
+    fn room(&self, at: [f64; 2]) -> f64 {
+        let gaps = self.near(at, ROOM_M).map(|(away, _)| away);
+        gaps.fold(ROOM_M, f64::min).max(0.)
     }
 }
 
@@ -125,14 +135,17 @@ impl World {
             .then_some(spot)
     }
 
-    /// Whether the feet and the hull stand clear of loose rock.
-    fn open(&self, at: [f64; 2]) -> bool {
-        let gap = |[x, z, r]: [f64; 3]| (x - at[0]).hypot(z - at[1]) - r;
-        let clear = |reach, least| {
-            super::stones::boulders(self, at, reach, least)
-                .is_ok_and(|list| list.into_iter().all(|rock| gap(rock) >= reach))
+    /// Free ground between loose rocks, up to the room that a ship wants. Feet
+    /// need less of it than the hull, and small rocks only bother the feet.
+    fn between(&self, at: [f64; 2]) -> f64 {
+        let free = |reach, least| {
+            let rocks = super::stones::boulders(self, at, reach, least).unwrap_or_default();
+            let gaps = rocks
+                .iter()
+                .map(|r| (r[0] - at[0]).hypot(r[1] - at[1]) - r[2]);
+            ROOM_M / reach * gaps.fold(reach, f64::min).max(0.)
         };
-        clear(FOOTING_M[1], STONE_M) && clear(ROOM_M, BLOCK_M)
+        free(FOOTING_M[1], STONE_M).min(free(ROOM_M, BLOCK_M))
     }
 
     /// Lowest gate over `to` that a straight flight from `from` reaches clear
@@ -177,8 +190,8 @@ impl World {
     }
 
     /// The nearest place to land for a ship at `from`, or `None` if all ground
-    /// in reach is too steep. Level ground under trees or among rocks is second
-    /// to any open place, and water to any dry one.
+    /// in reach is too steep. Without an open place, the one with the most room
+    /// between trees and rocks has to do. Water is second to any dry place.
     pub(super) fn haven(
         &self,
         from: [f64; 2],
@@ -187,7 +200,7 @@ impl World {
         trees: &Trees,
     ) -> Option<Haven> {
         let below = self.spot(from)?;
-        let mut second = None;
+        let mut second: Option<(f64, Haven)> = None;
         for spread in [SPREAD, FINE] {
             // The finer search only looks for a clearing, where there is level
             // ground at all.
@@ -201,17 +214,20 @@ impl World {
                 for k in 0..count as u32 {
                     let a = std::f64::consts::TAU * f64::from(k) / count;
                     let offset_m = [from[0] + r * a.cos(), from[1] + r * a.sin()];
-                    let wooded = trees.top(offset_m, ROOM_M).is_finite();
-                    if wooded && second.is_some() {
+                    // The least costly question first.
+                    let least = second.as_ref().map_or(-1., |s| s.0);
+                    let room = trees.room(offset_m);
+                    if room <= least {
                         continue;
                     }
                     let Some(spot) = self.footing(offset_m) else {
                         continue;
                     };
-                    let clear = !wooded && self.open(offset_m);
-                    if !clear && second.is_some() {
+                    let room = room.min(self.between(offset_m));
+                    if room <= least {
                         continue;
                     }
+                    let clear = room >= ROOM_M;
                     let none = Trees::default();
                     let above = if clear { trees } else { &none };
                     let gate_m = self.gate(from, altitude, offset_m, spot.height, above);
@@ -227,13 +243,13 @@ impl World {
                     if clear {
                         return Some(found);
                     }
-                    second = Some(found);
+                    second = Some((room, found));
                 }
                 r += step;
             }
         }
-        if second.is_some() {
-            return second;
+        if let Some((_, found)) = second {
+            return Some(found);
         }
         // The waves move on before the ship arrives, so aim at their mean.
         below.water.then_some(Haven {
@@ -319,7 +335,7 @@ mod tests {
             let Some(first) = world.haven(from, start, 400., &bare) else {
                 continue;
             };
-            open += u32::from(world.open(first.offset_m));
+            open += u32::from(world.between(first.offset_m) >= ROOM_M);
             // One tree at that place, and a high one on the way to it.
             let [x, z] = first.offset_m;
             let top = first.ground_m + 15.;
