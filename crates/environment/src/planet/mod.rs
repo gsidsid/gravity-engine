@@ -632,7 +632,7 @@ impl Planet {
         kelvin: f64,
         plain_k: f64,
         [ice, sand, pan]: [f64; 3],
-        (crust, raw, dark, beach): (Crust, f64, f64, f64),
+        (crust, raw, dark, beach, stained): (Crust, f64, f64, f64, f64),
         cover: Cover,
         moist: f64,
     ) -> Soil {
@@ -671,7 +671,7 @@ impl Planet {
             pale: to(
                 to(
                     to(to(pale, 0.72, pan), 0.62 - 0.56 * dark, sand),
-                    0.03 + 0.2 * crust.age + 0.1 * crust.heat,
+                    0.03 + 0.2 * crust.age + 0.1 * crust.heat + 0.4 * stained,
                     raw,
                 ),
                 0.05,
@@ -1041,7 +1041,9 @@ impl Planet {
         };
         // Waves grind lava to black sand, also where plants hide the rest of it.
         dark = dark.max(crust.lava * (1. - 0.5 * crust.age));
-        let beach = dark * fade((SEA_M + 15. - height) / 6.);
+        let beach = dark * fade((SEA_M + 15. - height) / 6.) * (1. - crust.bowl);
+        // The water of a crater lake rises and falls and leaves its salts.
+        let stained = crust.bowl * fade((SEA_M + 9. + 14. * (stand - 0.5) - height) / 5.);
         let cover = if raw > 0. {
             // Cinders lie loose like sand, lava is rock.
             let loose = raw * crust.ash;
@@ -1102,7 +1104,7 @@ impl Planet {
                     temperature,
                     plain_k,
                     [ice, sand, pan],
-                    (crust, raw, dark, beach),
+                    (crust, raw, dark, beach, stained),
                     cover,
                     moisture,
                 );

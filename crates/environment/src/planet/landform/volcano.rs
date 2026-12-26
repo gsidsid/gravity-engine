@@ -173,6 +173,7 @@ fn cinders(m: &Mount, t: f64) -> Crust {
         ash: 1.,
         red: fade((0.25 + 0.5 * hot - t) / 0.3) * fade((hot - 0.2) / 0.3),
         heat: fade((0.12 - age) / 0.1) * fade((0.3 - t) / 0.12),
+        bowl: 0.,
     }
 }
 
@@ -390,6 +391,8 @@ pub struct Crust {
     pub red: f64,
     /// Steam comes out of the ground and leaves sulfur.
     pub heat: f64,
+    /// Inside a crater, where no waves of the sea reach.
+    pub bowl: f64,
 }
 
 impl Crust {
@@ -414,6 +417,7 @@ impl Crust {
             ash: to(|c| c.ash),
             red: to(|c| c.red),
             heat: to(|c| c.heat),
+            bowl: to(|c| c.bowl),
         }
     }
 }
@@ -1223,7 +1227,7 @@ impl Volcanoes {
             pile = pile.plus(
                 rib.times(env)
                     .times(r)
-                    .scale(0.3 / turns * worn.min(1.5) * shown),
+                    .scale(0.44 / turns * worn.min(1.5) * shown),
             );
             furrow += share * rib.v * env.v * shown;
             share *= 0.7;
@@ -1324,6 +1328,7 @@ impl Volcanoes {
         crust.red = rust * (sector * fade((1. - t.v) / 0.5)).max(inside * fade(0.4 + 1.6 * hue));
         crust.age = (age + (0.12 + 0.3 * age) * (-1.3 * furrow + 0.8 * hue)).clamp(0., 1.);
         crust.ash = 1. - inside * (0.75 * rock).max(0.42 * fade((high - 0.35) / 0.3));
+        crust.bowl = inside;
         crust.heat = crust
             .heat
             .max(inside * 0.55 * fade((0.75 - age) / 0.4) * fade((0.4 - high) / 0.4));

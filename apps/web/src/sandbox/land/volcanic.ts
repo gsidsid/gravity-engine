@@ -170,6 +170,8 @@ Bed cinderAt(vec2 p,float coarse,float footing,vec3 v,vec3 sun){
   vec4 mid=vec4(0.);
   if(footing<.7)mid=(1.-smoothstep(.35,.7,footing))*swell(p/1.7+6.1);
   float many=sat(coarse+.7*mid.x);
+  // Bombs that flew as lava and landed as stones.
+  strewPieces(p+3.,Pieces(.62,.02*many,.7,1.,.5,.2),70u+sown,footing,v,sun,o,left_);
   strewPieces(p,Pieces(.19,.035*many,.6,1.,.5,.2),71u+sown,footing,v,sun,o,left_);
   strewPieces(oblique*p,Pieces(.055,.5*many*many,.6,.9,.6,.25),72u+sown,footing,v,sun,o,left_);
   strewPieces(p+5.,Pieces(.024,.3+.65*many,.6,.9,.6,.25),73u+sown,footing,v,sun,o,left_);
@@ -182,6 +184,26 @@ Bed cinderAt(vec2 p,float coarse,float footing,vec3 v,vec3 sun){
   o=laid(under,o);
   o.lean-=.05*mid.zw;o.tone*=1.+.12*mid.y;o.rough=.95;o.whole=1.;
   return o;
+}
+/** Layers in the wall of a crater, one for each time it threw out cinders: black,
+ * rust, ochre and grey, thick and thin. rgb: linear colour, w: how far a layer
+ * stands out over the one below it. */
+vec4 bedsAt(vec3 p,float footing,float rust){
+  vec4 slow=swell(p.xz/57.+2.5),mid=swell(p.xz/9.+4.5);
+  float y=p.y+3.4*slow.x+.5*mid.x;
+  vec4 sum=vec4(0.);float all=0.;
+  for(int k=0;k<3;k++){
+    float tall=k==0?6.3:k==1?1.7:.43,seen=(k==0?1.:k==1?.7:.5)*(1.-smoothstep(.25,.7,footing/tall));
+    if(seen<=0.)break;
+    float at=y/tall+float(k)*.37,i=floor(at),f=at-i;
+    vec2 a=pairOf(mixed(uint(int(i)+8192)*2654435761u+uint(k)+sown)),b=pairOf(mixed(uint(int(i)+8193)*2654435761u+uint(k)+sown));
+    float e=.06+footing/tall,t=smoothstep(1.-e,1.,f);
+    vec2 own=mix(a,b,t);
+    float red=smoothstep(.62-.4*rust,.8-.4*rust,own.x);
+    vec3 c=mix(mix(vec3(.022,.021,.021),vec3(.11,.098,.082),own.y),mix(vec3(.13,.038,.02),vec3(.19,.115,.05),own.y),red);
+    sum+=seen*vec4(c,(own.y-.5)+.6*smoothstep(0.,.25,f)-.3);all+=seen;
+  }
+  return all>0.?sum/all:vec4(.06,.052,.045,0.);
 }
 /** The wall of a flow. Below stand columns, above them the rock is crooked and
  * broken, and between two flows lies rubble. lean: added to the normal. */

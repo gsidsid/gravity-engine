@@ -564,7 +564,8 @@ void main(){
     float ashy=smoothstep(.3,.7,fired.z+.5*(mid.w-.5)*step(.01,fired.z)),block=smoothstep(.38,.6,fired.y+.25*(broad.w-.5)+.2*fleck.x);
     vec3 skin_=mix(vec3(.026,.0265,.029),vec3(.058,.054,.049),old);
     vec3 clinker=mix(vec3(.037,.031,.028),vec3(.082,.066,.053),old);
-    vec3 cinder=mix(vec3(.034,.033,.034),vec3(.075,.064,.055),old);
+    // Glass in old cinders turns to yellow and brown clay, more in some places.
+    vec3 cinder=mix(vec3(.025,.0245,.026),mix(vec3(.082,.07,.058),vec3(.15,.1,.052),sat(.45+1.1*fleck.y+.9*(broad.z-.5)+.8*(mid.y-.5)+.5*(fine.y-.5))),old);
     Bed o=level();o.whole=1.;vec3 tone_=vec3(0.);
     if(ashy<.99){
       Bed a=level(),b=level();
@@ -577,8 +578,17 @@ void main(){
       c.tone*=cinder;c.whole=ashy;o=laid(o,c);
     }
     tone_=o.tone;
+    // Where cinders lie thin on a slope, the layers of the pile show.
+    float beds_=smoothstep(.02,.12,fired.z)*(1.-smoothstep(.86,.97,fired.z+.14*(mid.w-.5)))*smoothstep(.1,.24,grade);
+    vec4 beds=vec4(0.);
+    if(beds_>.01){
+      beds=bedsAt(p,footing,rusty);
+      tone_=mix(tone_,beds.rgb*(.55+.9*dot(o.tone,vec3(.33))/max(.02,dot(mix(clinker,cinder,ashy),vec3(.33)))),beds_);
+      o.open*=1.+.45*beds_*min(0.,beds.w);
+    }
     float bright=dot(tone_,vec3(.33));
-    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy));
+    tone_=mix(tone_,bright*vec3(3.4,1.12,.62)*1.25,rusty*(.55+.45*ashy)*(1.-.6*beds_));
+    tone_=mix(tone_,vec3(.27,.24,.19)*(.5+fine.z),.8*smoothstep(.26,.5,soil.y+.2*(mid.z-.5)));
     // Lichen takes the first hold, in pale crusts on the high parts.
     float crust_=0.;
     if(old>0.){
@@ -604,13 +614,15 @@ void main(){
     coarse_=mix(coarse_,o.rough,raw);
     // It is the rock itself, so nothing else lies on it but at the foot of walls.
     scree*=1.-raw;
-    float steep_=smoothstep(.16,.3,grade)*(1.-ashy);
+    // Rock that cinders welded into has layers and no columns.
+    float steep_=smoothstep(.16,.3,grade)*(1.-ashy),welded=smoothstep(.02,.12,fired.z);
     rock*=1.-raw*(1.-steep_);
     if(raw*steep_>.01){
       Wall w=columnsAt(p,max(length(ddx),length(ddy)),v);
-      float on=raw*steep_*w.whole;
+      float on=raw*steep_*w.whole*(1.-welded);
       face.lean*=1.-.85*on;face.lean.xz+=w.lean*on;
-      stone=mix(stone,1.054*sqrt(mix(vec3(.05,.047,.045),vec3(.1,.09,.078),old))*(.75+.5*tone)*w.tone,raw);
+      stone=mix(stone,1.054*sqrt(mix(vec3(.05,.047,.045),vec3(.1,.09,.078),old))*(.75+.5*tone)*mix(w.tone,1.,welded),raw);
+      stone=mix(stone,1.054*sqrt(max(vec3(0.),beds.rgb))*(.7+.6*tone),raw*welded*beds_);
       dryLight.y*=mix(1.,w.open,on);
     }
   }
