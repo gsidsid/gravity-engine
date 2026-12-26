@@ -9,6 +9,7 @@ use gravity_assembly::{Port, Socket};
 use gravity_dynamics::PointMass;
 use gravity_environment::{
     Air, RotatingAir,
+    medium::{Gas, Medium, Substance},
     planet::{Climate, Definition, Kind, Placed, Systems},
     wing::{Flap, Wing},
 };
@@ -321,6 +322,7 @@ fn stormy(mut sc: Scenario, severity: f64) -> Scenario {
             }],
             ..Systems::temperate(30_000.)
         }),
+        medium: None,
     });
     sc.initial.position_m = Vec3::x() * (p.radius_m + 800.);
     // Fly north, so the nose is along inertial +Z and up is +X.
@@ -356,6 +358,22 @@ fn a_world_supplies_the_air_and_must_match_the_planet() {
     assert!(sim.sample().unwrap().density_kg_m3 > 0.1);
     let copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
     assert_eq!(copy.sample().unwrap(), sim.sample().unwrap());
+
+    // The same with a gas and a liquid of its own.
+    let mut strange = sc.clone();
+    strange.model.planet.world.as_mut().unwrap().medium = Some(Medium {
+        gas: Gas::NITROGEN,
+        condensate: Some(Substance::METHANE),
+        ..Medium::EARTH
+    });
+    let mut sim = strange.start().unwrap();
+    let mut copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
+    let medium = |s: &Simulation| s.model().planet.world.as_ref().unwrap().medium;
+    assert!(medium(&sim).is_some() && medium(&copy) == medium(&sim));
+    for s in [&mut sim, &mut copy] {
+        s.advance(s.now() + 200_000, &Control::default()).unwrap();
+    }
+    assert!(copy.cut().unwrap() == sim.cut().unwrap());
 
     let mut bad = sc.clone();
     bad.model.planet.omega_rad_s *= 2.;

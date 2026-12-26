@@ -8,6 +8,7 @@
 //! severe. It grows from nothing and fades to nothing, so no value jumps when
 //! one storm replaces another.
 use super::{Biome, Chart, Planet, fade, noise, rotate, weather::rotate_x};
+use crate::medium::Substance;
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, f64::consts::TAU};
@@ -596,6 +597,11 @@ impl Planet {
         let Some(w) = &self.spec.weather else {
             return Ok(left);
         };
+        let Some(rain) = self.spec.medium().condensate else {
+            return Ok(left);
+        };
+        let ease = Substance::WATER.fusion_j_kg / rain.fusion_j_kg;
+        let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
         let ground = self.classify(chart.up).0;
         let position = chart.up * (self.spec.radius_m + ground.height_m + 2.);
         // The newest sample covers seconds and the oldest many minutes.
@@ -615,17 +621,18 @@ impl Planet {
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }
-            let warm = (now.temperature_k - 273.15).max(0.);
+            let warm = (now.temperature_k - rain.melt_k).max(0.);
             snow_mm += now.snow_mm_h * weight;
-            let thaw = (0.3 * warm * hours).min(snow_mm);
+            let thaw = (0.3 * ease / heavy * warm * hours).min(snow_mm);
             snow_mm -= thaw;
             left.water_mm += now.rain_mm_h * weight + thaw;
             // More than a millimetre runs off or sinks in within minutes.
             left.water_mm =
                 left.water_mm.min(1.) + (left.water_mm - 1.).max(0.) * (-hours / 0.2).exp();
             let speed = now.wind_m_s[0].hypot(now.wind_m_s[2]);
-            let light = 0.7 * sun_w_m2 * (1. - 0.75 * now.cloud) * 3600. / 2.5e6;
-            left.water_mm -= ((drying(&now, speed) + light) * hours).min(left.water_mm);
+            let light = 0.7 * sun_w_m2 * (1. - 0.75 * now.cloud) * 3600. / rain.evaporation_j_kg;
+            left.water_mm -=
+                ((drying(&now, &rain, speed) + light) / heavy * hours).min(left.water_mm);
         }
         left.wet = (left.water_mm / 0.5).min(1.);
         // Fresh snow is ten times as deep as its water.
@@ -644,11 +651,15 @@ pub struct Ground {
     pub snow_m: f64,
 }
 
-/// Water that moving air takes from a wet surface at air temperature, mm/h.
-fn drying(now: &super::Weather, speed: f64) -> f64 {
-    let c = (now.temperature_k - 273.15).clamp(-60., 60.);
-    let full = 611.2 * (17.62 * c / (243.12 + c)).exp() / (461.5 * now.temperature_k);
+/// Liquid that moving air takes from a wet surface at air temperature, in
+/// kg/m² each hour.
+fn drying(now: &super::Weather, rain: &Substance, speed: f64) -> f64 {
+    let [a, b] = rain.over_liquid;
+    let most = 60. * rain.scale();
+    let c = (now.temperature_k - rain.melt_k).clamp(-most, most);
+    let full = rain.triple_pa * (a * c / (b + c)).exp() / (rain.gas_constant * now.temperature_k);
     // Film of 5 + 4 v W/(m² K), over the heat capacity of a cubic metre of air.
+    // Their quotient, a speed, is taken as equal in other gases.
     (1. - now.humidity) * full * (5. + 4. * speed) / 1200. * 3600.
 }
 
