@@ -48,6 +48,8 @@ const mist:Record<Theme,Triple>={
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
  // Ground stands as soon as its survey is here. Plants and the port follow.
  let whole=world.theme==='ocean',standing=false,conceal=()=>{}
+ // A port's deck is solid from the start. A ship close above it must see it.
+ let close=false
  let wings:TransformNode|undefined
  // The survey and the ground under plants arrive in any order.
  let survey:Region|undefined,seated=0
@@ -117,7 +119,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  /** Plants and the port take longer than the ground they stand on. */
  function furnish(){
    if(!data||!land||seated<seat.heights.length)return
-   conceal=reveal(scene,()=>standing,build(data,land),()=>{
+   conceal=reveal(scene,()=>standing,()=>close,build(data,land),()=>{
      land!.unveil();wings?.setEnabled(true);whole=true
    },e=>onFailure(String(e)))
  }
@@ -159,6 +161,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
       land.follow(observer)
       land.update(time,weather,sun)
+      if(!standing)close=world.port&&clearance<60
       standing=!!land.tiles?.shown
       if(port&&data?.site){
         // Far ground sinks with the planet. The port sinks as a whole, never
@@ -195,7 +198,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root??wings:undefined,
-     ready:standing,whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(whole||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined

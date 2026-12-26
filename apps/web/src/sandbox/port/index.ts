@@ -68,7 +68,6 @@ function* planningPort() {
   const works = new Works()
   yield* campus(works)
   yield
-  yield
   const yard = new Yard(works)
   // The same cab and payload in multiple parking bays share one upload.
   // Use a low roof kit under the 3.6 m authored obstruction envelopes.
