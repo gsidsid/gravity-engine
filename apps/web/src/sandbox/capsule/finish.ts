@@ -40,13 +40,12 @@ const fragmentSource = `
 #ifdef LUMEN
   // The skin below stays near the point where ablator comes off, but whatever
   // meets the air runs as hot as it takes to radiate the flux that arrives.
-  // The light stage already adds the glow of the skin.
   vec3 scorching(vec3 n,bool ship,float lag){
     float flux=heat*heat*1.27e6*portion(dot(n,ship?stream.xyz:vec3(1.,0.,0.)));
     float hot=pow(flux/5.1e-8+4e9,.25);
     // An eye narrows before the brightest parts lose their shape.
     hot=(hot-.45*max(0.,hot-1150.))*(1.+lag);
-    return max(vec3(0.),embers(hot)-embers(skin));
+    return embers(hot);
   }
 #endif
   uniform sampler2D stencil;
@@ -90,7 +89,7 @@ const fragmentSource = `
     // Only what the skin is made of. The light stage adds sun, sky, weather,
     // the glow of hot parts and the hot air itself.
     vec3 body=normalize(N*mat3(world)),paint_=pow(max(base,vec3(0.)),vec3(2.2)),bump=vec3(0.);
-    vec3 glow=vec3(0.);
+    vec3 glow=vec3(0.),scorch=vec3(0.);
     float px=.5*(length(dFdx(local))+length(dFdy(local)));
     float alloy=min(.95,kind),ao=paint.a,solid=1.;
     // The same finish serves the ship's nose and the small return article.
@@ -103,7 +102,7 @@ const fragmentSource = `
       vec3 form=ship?vec3(10.98,1.62,.232):vec3(.72,.86,.118);
       Ablator a=ablatorAt(local,body,form.x,form.y,form.z,shield,px);
       paint_=a.albedo;rough=a.rough;alloy=0.;ao*=a.ao;bump=a.bump;
-      glow=scorching(normalize(body+bump*.35),ship,a.lag)*(1.-.5*(1.-ao));
+      scorch=scorching(normalize(body+bump*.35),ship,a.lag)*(1.-.5*(1.-ao));
     }else if(kind>3.5){
       glow=paint_*(1.-failed)*6.;paint_=vec3(.1);rough=.3;alloy=0.;
     }else if(kind>2.5){
@@ -128,14 +127,18 @@ const fragmentSource = `
       alloy*=1.-.8*soot;
       // Straps and rims stand proud of the blocks but carry their heat inward.
       float proud=ship?smoothstep(10.2,11.4,local.x):smoothstep(.2,1.05,local.x);
-      if(heat*proud>.01)glow=proud*scorching(body,ship,-.05+.12*(broad-.5));
+      if(heat*proud>.01)scorch=proud*scorching(body,ship,-.05+.12*(broad-.5));
     }
     paint_=mix(paint_,vec3(.02),failed*.6);
     N=normalize(N+mat3(world)*bump);
     vec3 nx=dFdx(N),ny=dFdy(N);
     rough=sqrt(sqrt(clamp(pow(rough,4.)+min(.18,.25*(dot(nx,nx)+dot(ny,ny))),0.,1.)));
-    gl_FragColor=vec4(pack(glow),0.);
-    lumenSurface(N,clamp(paint_,0.,.92),rough,alloy,1.,mix(.5,1.,ao),solid,1.);
+    ao=mix(.5,1.,ao);
+    // The light stage adds the glow of the skin below, so only the rest is ours.
+    if(max(max(skinK.x,skinK.y),max(skinK.z,skinK.w))>620.)
+      scorch-=embers(skinHeat(local,normalize(N*mat3(world)),.5)*(1.+.05*(1.-ao)))*(1.-.3*alloy);
+    gl_FragColor=vec4(pack(glow+max(vec3(0.),scorch)),0.);
+    lumenSurface(N,clamp(paint_,0.,.92),rough,alloy,1.,ao,solid,1.);
     return;
 #endif
     float face=clamp(dot(N,V),0.,1.);
@@ -222,6 +225,7 @@ export function finish(scene: Scene) {
         'fill',
         'hullReveal',
         'stream',
+        'skinK',
       ],
       samplers: ['stencil'],
       defines: pipelineOf(scene) ? ['LUMEN'] : [],
@@ -230,7 +234,8 @@ export function finish(scene: Scene) {
   m.setTexture('stencil', decal).setFloat('hullReveal', 1)
   const key = new Vector3(),
     rim = new Vector3()
-  const ahead = new Vector4(1, 0, 0, 0)
+  const ahead = new Vector4(1, 0, 0, 0),
+    parts = new Vector4()
   const warm = new Color3(),
     cool = new Color3()
   function update(heat: number, k: number, shield: number, failed: boolean) {
@@ -252,10 +257,14 @@ export function finish(scene: Scene) {
       rim.set(-0.84, 0.06, 0.43)
       cool.set(0.35, 0.49, 0.68)
     }
-    const flow = pipelineOf(scene)?.frame.flow
-    if (flow) ahead.set(...flow.ahead, 0)
+    const frame = pipelineOf(scene)?.frame
+    if (frame) {
+      ahead.set(...frame.flow.ahead, 0)
+      parts.set(...frame.skin)
+    }
     m.setVector3('lightA', key)
       .setVector4('stream', ahead)
+      .setVector4('skinK', parts)
       .setVector3('lightB', rim)
       .setColor3('tintA', warm)
       .setColor3('tintB', cool)
