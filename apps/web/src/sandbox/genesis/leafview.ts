@@ -260,7 +260,7 @@ vec4 brush(){
   }
   float cover=1.-open;
   // The stem between them.
-  if(abs(v)<max(.045,.5*foot)&&u>0.&&u<L*sa&&front<.35){cover=max(cover,min(1.,.09/foot));tone=.4;leafHue=vec3(1.1,.75,.6);round_=vec2(v*12.,.8);}
+  if(abs(v)<max(.045,.5*foot)&&u>0.&&u<L*sa&&front<.35){cover=max(cover,min(1.,.09/foot));tone=.4;leafHue=mix(vec3(1.1,.75,.6),vec3(1.),blur);round_=vec2(v*12.,.8);}
   if(blur>0.){
     // Needles finer than a pixel: how much they cover, with a ragged rim.
     float along=clamp(u,0.,L*sa),off=length(vec2(u-along,v)),k=floor(u*2.2+20.);
