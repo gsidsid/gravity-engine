@@ -806,7 +806,9 @@ impl Glaciers {
         if main.share > 0. {
             out.troughs.push(main);
         }
-        self.small(land, memo, n, field, form, &mut out);
+        if seen > 0. {
+            self.small(land, memo, n, field, form, &mut out);
+        }
         // Small glaciers sink the ground towards their beds. Their work
         // blends into the slopes and leaves no edge.
         let free = if main.share > 0. {
