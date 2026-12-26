@@ -75,41 +75,7 @@ void main(){
   float range=length(eye);
   vec3 v=eye/max(.01,range);
   float rotation=6.28318*seed;
-  if(layer<-.5) {
-    // A rounded fracture envelope with irregular strata, eroded edges,
-    // flat joints, and independent principal dimensions for each stone.
-    vec3 q=position;
-    float a=fract(seed*47.238);
-    vec3 f=vec3(1.32-.59*a,.54+.63*fract(seed*82.793),.63+.53*seed);
-    if(kind< -2.5)f*=vec3(1.62,.89,.927);
-    vec2 r=vec2(cos(rotation),sin(rotation));
-    mat2 turn=mat2(r.x,r.y,-r.y,r.x);
-    vec3 box=q*q;
-    float corner=inversesqrt(sqrt(dot(box,box)));
-    vec3 stone=q*mix(1.,corner,kind< -2.5?.836:.375+.467*a);
-    vec2 place=q.xz+q.y*vec2(.394,.782)+vec2(3.88,9.83)*seed;
-#ifdef WEBGL2
-    vec4 ridges=textureLod(relief,place*.29,1.);
-    vec4 wear=textureLod(relief,place*.89+seed,1.);
-#else
-    vec4 ridges=texture2D(relief,place*.29);
-    vec4 wear=texture2D(relief,place*.89+seed);
-#endif
-    float cut=dot(stone,normalize(vec3(.63,-.77,a-.39)));
-    stone*=.924+.214*ridges.g+.091*(wear.r-.49)-.39*max(.0,cut-.81);
-    stone.y*=1.-.21*stone.x;
-    stone.x+=stone.y*(a-.5)*.44;
-    stone.z+=.11*stone.x*stone.y;
-    stone*=f;
-    stone.xz=turn*stone.xz;
-    vec3 norm=(mix(q,q*q*q,.51)+.105*(ridges.rgb-.5))/f;
-    norm.xz=turn*norm.xz;
-    float fade=abs(kind+2.)<.1?1.-smoothstep(33.,62.,range):1.-smoothstep(1750.,3440.,range);
-    p+=height*fade*(stone-vec3(0.,.224,0.));
-    coordinates=p;
-    hue=vec3(.717+.378*seed,.61+.41*a,seed);
-    light=norm;
-  }else {
+  {
     // The distant crown resolves into a set of crossed, independently lit
     // boughs near the observer. The central silhouette remains at every LOD.
     float vertical=position.y;
@@ -187,7 +153,7 @@ void main(){
   }
   illuminate(p,detail.xy);
 #ifdef WOODLAND
-  if(layer<0. || layer>1.5 || kind>3.5){
+  if(layer>1.5 || kind>3.5){
     vec2 shade=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
     illumination.r*=1.-.86*sat(shade.r+.37*shade.g);
     illumination.g*=1.-.42*shade.g;
@@ -205,37 +171,7 @@ varying vec3 coordinates,hue,light,wood;
 varying vec3 clump;
 void main(){
   vec3 color;
-  if(layer<-.5){
-    vec3 dx=dFdx(coordinates),dy=dFdy(coordinates);
-    vec3 facet=normalize(cross(dx,dy));
-    vec3 radial=normalize(light);
-    vec3 n=normalize(mix(radial,facet*sign(dot(facet,radial)),.24));
-    vec2 p=vec2(coordinates.x+.87*coordinates.y,coordinates.z+.36*coordinates.y)+hue.yz*17.31;
-    vec4 slab=texture2D(relief,p*.23);
-    vec4 grit=texture2D(relief,p*1.36);
-    vec4 quartz=texture2D(relief,p*3.1);
-    float r=.329*slab.g+.278*slab.r+.232*grit.r+.161*grit.b;
-    float seam=smoothstep(.5,.88,slab.g+.31*grit.r-.076);
-    float surface=.067*slab.r+.037*slab.g+.012*grit.r+.003*quartz.b+.024*seam;
-    vec3 a=cross(dy,n),b=cross(n,dx);
-    float det=dot(dx,a);
-    vec3 perturb=normalize(max(.0000001,abs(det))*n-sign(det)*(a*dFdx(surface)+b*dFdy(surface)));
-    n=normalize(mix(n,perturb,.65));
-    vec3 stone=mix(vec3(.176,.155,.131),vec3(.398,.374,.342),r);
-    float bed=texture2D(relief,vec2(p.x*.016,coordinates.y*.14+.037*p.y)+.031*grit.gb).r;
-    stone*=.826+.132*seam+.111*grit.r+.226*(quartz.b-.49)+.184*bed;
-    stone+=vec3(.061,.057,.054)*smoothstep(.711,.916,quartz.g+.152*grit.g);
-#ifdef DESERT
-    stone*=vec3(1.22,.851,.637);
-#elif defined(GLACIAL)
-    stone*=vec3(.692,.871,1.07);
-    stone=mix(stone,vec3(.695,.813,.896),smoothstep(.07,.79,n.y+.28*(r-.47)));
-#endif
-    vec3 ambient=vec3(.41,.464,.536)*illumination.g*(.49+.51*max(0.,radial.y));
-    vec3 direct=beamTint()*illumination.r*max(.0,dot(n,sun));
-    color=stone*(.361+.743*hue.x)*(ambient+direct);
-    color*=1.-.16*climateAir.y;
-  }else{
+  {
     vec4 branch=texture2D(atlas,coordinates.xy);
     float threshold=mix(.492,.143,smoothstep(120.,1690.,coordinates.z));
     if(layer<1.5)threshold=mix(1.28,threshold,smoothstep(24.,41.,coordinates.z));

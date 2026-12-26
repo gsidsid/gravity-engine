@@ -2,6 +2,7 @@ import type {AirLane} from './aviation.ts'
 import type {SitePlan} from './sites.ts'
 import type {WorldKey} from './worlds.ts'
 import type {TileData,TileKey} from '../land/tile.ts'
+import type {RubbleData,RubbleKey} from '../land/rubble.ts'
 
 type Wave=[number,number,number,number,number]
 export type Region={
@@ -15,9 +16,9 @@ export const seating={step:16,half:288,rows:577}
  * keep off the roads, so every thread must lay them on the same heights. */
 export type RoadBed={axis:Float64Array,vertices:Float32Array,seat:{step:number,heights:Float32Array}}
 export type SurveyRequest={world:WorldKey}&(
- {kind:'terrain'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'roads',bed:RoadBed}
+ {kind:'terrain'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'roads',bed:RoadBed}|{kind:'rubble',tile:RubbleKey}
 )
-export type SurveyResult={kind:'terrain'|'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain'|'detail',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rubble',tile:RubbleKey,data:RubbleData}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.

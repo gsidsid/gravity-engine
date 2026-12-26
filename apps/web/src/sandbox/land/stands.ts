@@ -16,11 +16,10 @@ import { plantShape, plantVertex, plantFragment } from './botany'
 import type { refine } from './detail'
 import { elevation as heightOf, smooth, type LandData } from './field'
 import { treeShape, treeVertex, treeFragment } from './tree'
-import { stoneShape } from './stone'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
 
-// Negative ids select rock resolutions. The three crown passes use 0–2,
+// The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
 // and the continuous woodland floor uses 9–15.
 function shape(
@@ -32,7 +31,6 @@ function shape(
   if (layer >= 3) return plantShape(layer)
   const positions: number[] = [],
     indices: number[] = []
-  if (layer < 0) return stoneShape(-layer)
   const faces = layer === 0 ? 1 : layer === 1 ? 3 : 2
   for (let j = 0; j < faces; j++) {
     const a = j * 4
@@ -212,30 +210,6 @@ export function stands(
       mesh.forcedInstanceCount = count / 8
     }
   }
-  const rocks = [
-    layer('Talus', -1),
-    layer('Tumbled stone', -2),
-    layer('Bedrock', -3),
-    layer('Eroded outcrop', -4),
-  ]
-  function stoneLevels(x: number, y: number, z: number, debris: Float32Array[]) {
-    const levels: number[][] = [[], [], [], []]
-    const collect = (list: Float32Array) => {
-      for (let i = 0; i < list.length; i += 8) {
-        const dx = list[i] - x,
-          dy = list[i + 1] - y,
-          dz = list[i + 2] - z
-        const d = dx * dx + dy * dy + dz * dz
-        const area = (list[i + 3] * list[i + 3]) / Math.max(1, d)
-        if (d > 12500000 || area < 0.00000013) continue
-        const bucket = levels[area > 0.0081 ? 3 : area > 0.00059 ? 2 : area > 0.000023 ? 1 : 0]
-        for (let j = 0; j < 8; j++) bucket.push(list[i + j])
-      }
-    }
-    for (const p of patches) collect(p.stones)
-    for (const list of debris) collect(list)
-    for (let level = 0; level < 4; level++) rocks[level]([levels[level]])
-  }
   const forest = data.theme !== 'ice'
   if (forest) layer('Canopy', 0)(patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
@@ -317,7 +291,6 @@ export function stands(
   let close = '',
     previous = '',
     below = false,
-    far = '',
     lightDirty = false
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
@@ -332,11 +305,6 @@ export function stands(
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
-      }
-      const key = [Math.round(x / 137), Math.round(y / 137), Math.round(z / 137)].join(' ')
-      if (key !== far) {
-        stoneLevels(x, y, z, [])
-        far = key
       }
       return
     }
@@ -398,9 +366,7 @@ export function stands(
     mantle?.([fine])
     flowers?.([visible(plants.flowers, 39)])
     reeds?.([visible(plants.reeds, 60)])
-    stoneLevels(x, y, z, plants.stones)
     groves(a, c, b, angle)
-    far = ''
     close = key
   }
   return {

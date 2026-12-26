@@ -1,0 +1,270 @@
+import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
+import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Geometry } from '@babylonjs/core/Meshes/geometry'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { row, side, smallest, split, stride, top, type RubbleData, type RubbleKey } from './rubble'
+import { rubbleShader, shadeShader } from './rubble.glsl'
+
+/** Tiles kept on the graphics card. */
+const keep = 260
+/** Triangles kept around the camera. About a quarter are in view. */
+const budget = 800_000
+
+type Node = RubbleKey & {
+  name: string
+  size: number
+  low: number
+  high: number
+  meshes: Mesh[]
+  rows?: RawTexture
+  triangles: number
+  asked: boolean
+  ready: boolean
+  used: number
+}
+
+/** Loose rock around the camera, from tiles that are fixed to the ground. */
+export function createBoulders(
+  root: TransformNode,
+  common: { defines: string[]; uniforms: string[]; samplers: string[] },
+  aperture: Vector4,
+  coordinate: (v: number) => number,
+  ask: (key: RubbleKey) => void,
+) {
+  const scene = root.getScene(),
+    engine = scene.getEngine()
+  const attributes = ['position', 'stone', 'normal', 'chart', 'paint'],
+    options = {
+      ...common,
+      attributes,
+      uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent'],
+      samplers: [...common.samplers, 'stones', 'cover', 'grit'],
+    }
+  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
+    ...options,
+    needAlphaBlending: true,
+  })
+  // Triangles turn counter-clockwise seen from outside.
+  rock.sideOrientation = shade.sideOrientation = Constants.MATERIAL_CounterClockWiseSideOrientation
+  shade.zOffsetUnits = -4
+  shade.disableDepthWrite = true
+  const materials = [rock, shade]
+  const nodes = new Map<string, Node>()
+  let frame = 0,
+    waiting = 0,
+    shown = new Set<Node>(),
+    stale = true,
+    detail: number = split[0]
+  const last = new Vector3(Infinity, 0, 0)
+
+  for (const material of materials)
+    material.onBindObservable.add((mesh) => {
+      const n = mesh.metadata as { rows: RawTexture; origin: Vector3 }
+      const effect = material.getEffect()
+      effect.setTexture('stones', n.rows)
+      effect.setVector3('origin', n.origin)
+    })
+
+  function node(level: number, x: number, z: number, parent?: Node) {
+    const name = `${level}:${x}:${z}`
+    let n = nodes.get(name)
+    if (!n) {
+      n = {
+        level,
+        x,
+        z,
+        name,
+        size: side * 2 ** level,
+        low: parent?.low ?? 0,
+        high: parent?.high ?? 4000,
+        meshes: [],
+        triangles: 0,
+        asked: false,
+        ready: false,
+        used: frame,
+      }
+      nodes.set(name, n)
+    }
+    n.used = frame
+    return n
+  }
+  function distance(n: Node, eye: Vector3) {
+    const gap = (v: number, a: number, b: number) => Math.max(a - v, v - b, 0)
+    return Math.hypot(
+      gap(eye.x, n.x * n.size, (n.x + 1) * n.size),
+      gap(eye.y, n.low, n.high),
+      gap(eye.z, n.z * n.size, (n.z + 1) * n.size),
+    )
+  }
+
+  function receive(key: RubbleKey, d: RubbleData) {
+    waiting--
+    stale = true
+    const n = nodes.get(`${key.level}:${key.x}:${key.z}`)
+    if (!n) return
+    n.ready = true
+    if (!d.stones.length) return
+    n.low = d.low
+    n.high = d.high
+    n.triangles = d.indices.length / 3
+    if (!d.indices.length) return
+    const count = d.stones.length / row
+    for (let k = 0; k < count; k++) {
+      d.stones[k * row + 18] = coordinate(d.origin[0] + d.stones[k * row])
+      d.stones[k * row + 19] = coordinate(d.origin[2] + d.stones[k * row + 2])
+    }
+    n.rows = RawTexture.CreateRGBATexture(
+      d.stones,
+      row / 4,
+      count,
+      scene,
+      false,
+      false,
+      Constants.TEXTURE_NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_FLOAT,
+    )
+    const shape = new Geometry('Stones ' + n.name, scene)
+    const buffer = new Buffer(engine, d.vertices, false, stride, false, false, true)
+    const part = (kind: string, offset: number, size: number, type: number, normalized: boolean) =>
+      shape.setVerticesBuffer(
+        new VertexBuffer(engine, buffer, kind, {
+          size,
+          type,
+          normalized,
+          offset,
+          useBytes: true,
+          stride,
+        } as never),
+        d.vertices.length / stride,
+      )
+    part('position', 0, 3, VertexBuffer.SHORT, true)
+    part('stone', 6, 1, VertexBuffer.UNSIGNED_SHORT, false)
+    part('normal', 8, 3, VertexBuffer.BYTE, true)
+    part('chart', 11, 1, VertexBuffer.UNSIGNED_BYTE, false)
+    part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+    shape.setIndices(d.vertices.length / stride < 65536 ? new Uint16Array(d.indices) : d.indices)
+    const bounds = new BoundingInfo(
+      new Vector3((n.x - 0.02) * n.size - 3, d.low, (n.z - 0.02) * n.size - 3),
+      new Vector3((n.x + 1.02) * n.size + 3, d.high, (n.z + 1.02) * n.size + 3),
+    )
+    n.meshes = materials.map((material) => {
+      const mesh = new Mesh(material.name + ' ' + n.name, scene)
+      mesh.parent = root
+      mesh.isPickable = false
+      mesh.material = material
+      mesh.metadata = { skipRadiance: true, rows: n.rows, origin: Vector3.FromArray(d.origin) }
+      shape.applyToMesh(mesh)
+      if (material === shade) {
+        mesh.releaseSubMeshes()
+        if (d.casting)
+          new SubMesh(0, 0, d.vertices.length / stride, 0, d.casting, mesh, undefined, false)
+      }
+      mesh.setBoundingInfo(new BoundingInfo(bounds.minimum, bounds.maximum))
+      mesh.setEnabled(false)
+      return mesh
+    })
+  }
+  function drop(n: Node) {
+    for (const mesh of n.meshes) mesh.dispose()
+    n.rows?.dispose()
+    nodes.delete(n.name)
+  }
+
+  const wanted: { n: Node; rank: number }[] = []
+  /** Collect what to draw below a node. False if part of it is missing. */
+  function visit(n: Node, eye: Vector3, out: Node[]): boolean {
+    const d = distance(n, eye)
+    if (d > 9 / smallest(detail)) return true
+    if (!n.ready && !n.asked) wanted.push({ n, rank: d / n.size })
+    if (n.level > 0 && d < detail * n.size) {
+      const at = out.length
+      let whole = true
+      for (let k = 0; k < 4; k++)
+        whole = visit(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, out) && whole
+      if (whole) return true
+      // Until all four quarters are here the coarse tile stays.
+      out.length = at
+    }
+    if (!n.ready) return false
+    out.push(n)
+    return true
+  }
+
+  /** `eye` in site metres. */
+  function update(eye: Vector3) {
+    if (!stale && Vector3.DistanceSquared(eye, last) < 1) return
+    last.copyFrom(eye)
+    frame++
+    wanted.length = 0
+    const out: Node[] = [],
+      size = side * 2 ** top,
+      reach = 9 / smallest(detail)
+    const from = (v: number) => Math.floor((v - reach) / size),
+      to = (v: number) => Math.floor((v + reach) / size)
+    for (let z = from(eye.z); z <= to(eye.z); z++)
+      for (let x = from(eye.x); x <= to(eye.x); x++) visit(node(top, x, z), eye, out)
+    const next = new Set(out)
+    for (const n of shown) if (!next.has(n)) for (const mesh of n.meshes) mesh.setEnabled(false)
+    for (const n of next) for (const mesh of n.meshes) mesh.setEnabled(true)
+    shown = next
+    // Where stones lie thick, all of them are drawn a little coarser.
+    if (!wanted.length && !waiting) {
+      let sum = 0
+      for (const n of shown) sum += n.triangles
+      const before = detail
+      if (sum > budget) detail = Math.max(split[1], detail * Math.max(0.8, Math.sqrt(budget / sum)))
+      else if (sum < 0.6 * budget) detail = Math.min(split[0], detail * 1.08)
+      if (detail !== before) {
+        stale = true
+        for (const material of materials) material.setFloat('smallest', smallest(detail))
+        return
+      }
+    }
+    // Coarse tiles first, then the nearest.
+    wanted.sort((a, b) => b.n.level - a.n.level || a.rank - b.rank)
+    for (const { n } of wanted) {
+      if (waiting >= 3) break
+      n.asked = true
+      waiting++
+      ask({ level: n.level, x: n.x, z: n.z })
+    }
+    stale = wanted.length > 0
+    if (nodes.size > keep) {
+      const old = [...nodes.values()].filter((n) => n.used < frame && n.ready)
+      old.sort((a, b) => a.used - b.used)
+      for (const n of old.slice(0, nodes.size - keep)) drop(n)
+    }
+  }
+  for (const material of materials)
+    material.setFloat('smallest', smallest(detail)).setVector4('aperture', aperture)
+  return {
+    materials,
+    update,
+    receive,
+    get stats() {
+      let triangles = 0,
+        draws = 0
+      for (const n of shown)
+        if (n.meshes.length) {
+          draws++
+          triangles += n.triangles
+        }
+      return { tiles: draws, triangles, kept: nodes.size, waiting, wanted: wanted.length, detail }
+    },
+    get complete() {
+      return !stale && !waiting
+    },
+    dispose() {
+      for (const n of [...nodes.values()]) drop(n)
+      for (const material of materials) material.dispose()
+    },
+  }
+}

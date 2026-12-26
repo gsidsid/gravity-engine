@@ -13,6 +13,8 @@ import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { createBoulders } from './boulders'
+import type { RubbleData, RubbleKey } from './rubble'
 import type { TileData, TileKey } from './tile'
 import { stands } from './stands'
 import { coverExtent } from './scatter'
@@ -34,7 +36,12 @@ const colors = {
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
  * Without it, the survey mesh itself is drawn. */
-export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) => void) {
+export function createLand(
+  scene: Scene,
+  data: LandData,
+  ask?: (key: TileKey) => void,
+  loose?: (key: RubbleKey) => void,
+) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
   const surface = new Mesh('Geological surface', scene)
@@ -237,6 +244,12 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
       },
       ask,
     )
+  const boulders = loose && createBoulders(root, common, aperture, coordinate, loose)
+  for (const material of boulders?.materials ?? [])
+    material
+      .setTexture('cover', growth.cover)
+      .setTexture('grit', skinMap)
+      .setFloat('extent', coverExtent)
   function setDetail(input?: LandDetail) {
     if (!input) {
       growth.place()
@@ -262,7 +275,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     air = new Vector3(),
     wind = new Vector4(),
     direction = new Vector2()
-  const materials = [slopes, contact, ...growth.materials]
+  const materials = [slopes, contact, ...growth.materials, ...(boulders?.materials ?? [])]
   for (const material of materials) {
     material.setTexture('exposure', exp).setVector3('mist', sky)
     if (volume) material.setTexture('bank', volume)
@@ -304,13 +317,22 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     /** Choose tiles for a camera in site metres. */
     follow(eye: Vector3) {
       tiles?.update(eye)
+      boulders?.update(eye)
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
+    receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
+    get rubbleDone() {
+      return boulders?.complete
+    },
+    get rubble() {
+      return boulders?.stats
+    },
     get tiles() {
       return tiles?.stats
     },
     dispose() {
       tiles?.dispose()
+      boulders?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()

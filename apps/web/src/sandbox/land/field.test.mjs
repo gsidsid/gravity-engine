@@ -95,7 +95,7 @@ test('moving sun casts the ridge into opposite valleys', () => {
   assert.equal(illumination[4 * 12], 0)
 })
 
-test('port footprint excludes flora and debris while wilderness remains usable', () => {
+test('port footprint excludes flora while wilderness remains usable', () => {
   const wild = terrain([-1800, -1400, -1100, -100, 0, 100, 1300, 1720, 1900])
   const port = { ...wild, port: true }
   assert.ok(clearance(wild, 0, 0) > 0)
@@ -105,11 +105,9 @@ test('port footprint excludes flora and debris while wilderness remains usable',
   const { patches } = scatter(port, grid(port).climate)
   let count = 0
   for (const p of patches)
-    for (const records of [p.trees, p.stones]) {
-      for (let i = 0; i < records.length; i += 8) {
-        assert.ok(clearance(port, records[i], records[i + 2]) > 0)
-        count++
-      }
+    for (let i = 0; i < p.trees.length; i += 8) {
+      assert.ok(clearance(port, p.trees[i], p.trees[i + 2]) > 0)
+      count++
     }
   assert.ok(count > 0)
   const clipped = nursery(port)(0, 0)
@@ -206,29 +204,6 @@ test('tuft detail preserves every rooted blade and attaches seed heads to the sa
   }
 })
 
-test('subpixel scree no longer stamps metre-wide dark splotches on snow', () => {
-  const data = terrain(Array.from({ length: 21 }, (_, i) => (i - 10) * 88))
-  data.theme = 'ice'
-  for (let i = 2; i < data.vertices.length; i += 4) data.vertices[i] = 0
-  const { patches, shade, size } = scatter(data, grid(data).climate)
-  const points = []
-  for (const { stones } of patches)
-    for (let i = 0; i < stones.length; i += 8)
-      points.push({ x: stones[i], z: stones[i + 2], height: stones[i + 3] })
-  let checked = 0
-  for (const p of points) {
-    if (p.height >= 0.8) continue
-    // Exclude a nearby larger boulder sharing the same texel.
-    if (points.some((q) => q !== p && Math.hypot(p.x - q.x, p.z - q.z) < 12)) continue
-    const i = Math.floor((p.x / coverExtent + 0.5) * size)
-    const j = Math.floor((p.z / coverExtent + 0.5) * size)
-    const darkness = shade[2 * (j * size + i) + 1]
-    assert.ok(darkness < 60)
-    if (darkness > 0) checked++
-  }
-  assert.ok(checked > 20)
-})
-
 test('shoreline reeds span the waterline while woody stems occupy the dry bank', () => {
   const data = terrain(
     Array.from({ length: 26 }, (_, i) => (i - 13) * 18),
@@ -299,7 +274,7 @@ test('each terminal reserves its actual grade, crown setback and unobstructed ru
   assert.deepEqual(portHalfExtents('ocean'), [0, 0])
 })
 
-test('surveyed parcels clear vegetation, stones and crowns across bin boundaries', () => {
+test('surveyed parcels clear vegetation and crowns across bin boundaries', () => {
   const axis = Array.from({ length: 32 }, (_, i) => 2400 + 32 * i)
   const data = terrain(axis)
   const d = { x: 3072, z: 2870, halfX: 168, halfZ: 190 }
@@ -310,12 +285,11 @@ test('surveyed parcels clear vegetation, stones and crowns across bin boundaries
   assert.ok(clearance({ ...city, districts: [] }, d.x, d.z) > 0)
   let count = 0
   for (const p of scatter(city, grid(city).climate).patches)
-    for (const records of [p.trees, p.stones])
-      for (let i = 0; i < records.length; i += 8) {
-        const x = records[i],
-          z = records[i + 2]
-        assert.ok(Math.abs(x - d.x) > d.halfX + 17 || Math.abs(z - d.z) > d.halfZ + 17)
-        count++
-      }
+    for (let i = 0; i < p.trees.length; i += 8) {
+      const x = p.trees[i],
+        z = p.trees[i + 2]
+      assert.ok(Math.abs(x - d.x) > d.halfX + 17 || Math.abs(z - d.z) > d.halfZ + 17)
+      count++
+    }
   assert.ok(count > 0)
 })

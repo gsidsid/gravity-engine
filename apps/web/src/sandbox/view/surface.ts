@@ -46,6 +46,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // waits behind them.
  const diggers:Worker[]=[]
  let turn=0
+ // Loose rock takes a worker of its own: near stones may come late, ground may not.
+ let mason:Worker|undefined
  // The survey and the ground under plants arrive in any order.
  let survey:Region|undefined,seated=0
  const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
@@ -69,6 +71,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
+   if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
      if(survey&&seated===seat.heights.length)raise(survey)
@@ -91,8 +94,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
        axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,seat}
-      if(world.port)for(const digger of diggers)digger.postMessage({world,kind:'roads',bed:{axis:d.east,vertices:d.vertices,seat}} satisfies SurveyRequest)
-      land=createLand(scene,data,tile=>diggers[turn++%diggers.length].postMessage({world,kind:'tile',tile} satisfies SurveyRequest))
+      if(world.port)for(const digger of [...diggers,mason!])digger.postMessage({world,kind:'roads',bed:{axis:d.east,vertices:d.vertices,seat}} satisfies SurveyRequest)
+      land=createLand(scene,data,tile=>diggers[turn++%diggers.length].postMessage({world,kind:'tile',tile} satisfies SurveyRequest),
+        tile=>mason!.postMessage({world,kind:'rubble',tile} satisfies SurveyRequest))
       if(world.port){
         if(!d.site)throw Error('Settlement survey missing')
         districts=createDistricts(scene,world,d.site.districts,data)
@@ -120,6 +124,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    listen(digger);diggers.push(digger)
    const from=i?seating.half:0,to=i?seating.rows:seating.half
    digger.postMessage({world,kind:'seat',from,to} satisfies SurveyRequest)
+ }
+ if(world.theme!=='ocean'){
+   mason=new Worker(new URL('./landscape.worker.ts',import.meta.url),{type:'module'})
+   listen(mason)
  }
  send({world,kind:'terrain'})
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
@@ -191,7 +199,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  return {world,update,get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
-    disposed=true;job.terminate();for(const digger of diggers)digger.terminate()
+    disposed=true;job.terminate();for(const digger of diggers)digger.terminate();mason?.terminate()
     airlight?.dispose();fallout?.dispose();flights?.dispose();port?.dispose();districts?.dispose();land?.dispose();ocean?.dispose();atlas?.dispose()
  }}
 }
