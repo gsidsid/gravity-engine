@@ -1,7 +1,6 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import type { Mark, Scars } from '../simulation/scars'
-import type { Triple } from '../simulation/schema'
+import type { Mark, Triple } from '../simulation/schema'
 import type { createEffects } from './index'
 
 // What a blow throws off the ship: sparks and splinters at once, then smoke
@@ -22,8 +21,7 @@ export function createWreckage(effects: ReturnType<typeof createEffects>, ship: 
   }
   return {
     /** `dt` runs on when the flight has ended. `speed_m_s` is that of the blow. */
-    update(dt: number, scars: Scars | undefined, speed_m_s: number) {
-      const marks = scars?.marks ?? []
+    update(dt: number, marks: readonly Mark[] = [], speed_m_s: number) {
       if (!marks.length) {
         struck = false
         return

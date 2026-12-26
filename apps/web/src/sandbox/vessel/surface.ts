@@ -2,7 +2,7 @@ import { pipelineOf } from '../light/pipeline'
 import { response, surfaceOutputs } from '../light/glsl'
 import { plating } from '../light/plating'
 import { wear } from '../light/wear'
-import { scarFragment, scarUniforms, scarVertex } from './scars'
+import { scarFragment, scarUniforms } from './scars'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
 import { inkGLSL } from '../light/ink'
@@ -65,12 +65,10 @@ varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 #ifndef STATION
 varying vec3 sheet;
-${scarVertex}
 #endif
 void main(){
 #ifndef STATION
   sheet=plate;
-  vScar=scarNear(position,normal);
 #endif
   gl_Position=worldViewProjection*vec4(position,1.);
   local=position;
@@ -102,6 +100,9 @@ varying vec3 sheet;
 ${wear}
 #endif
 ${scarFragment}
+#ifdef LUMEN
+Harm harmAt(vec3 at,vec3 face){Scar s=scarOf(at,face);return Harm(s.damage,s.hit,s.soot);}
+#endif
 ${coverageGLSL}
 uniform highp sampler2D inkMap;
 uniform sampler2D inkFar;
@@ -266,7 +267,9 @@ void main(){
   if(detail.x>=0.){
     // Outlines of the label, scuffed along the way the air runs.
     d*=inkWear(scuffed,scuffWidth);
-    if(d.a<.42)discard;
+    // Paint goes with the skin that carried it.
+    Scar lost=scarOf(local,normalize(n*mat3(world)));
+    if(d.a<.42||max(lost.damage,lost.hit)+.5*(wearNoise(local*2.3)*.7+wearNoise(local*17.)*.3)>.78)discard;
     base=pow(d.rgb/d.a,vec3(1./2.2));
     metal=.08;rough=.56;
   }
@@ -282,10 +285,10 @@ void main(){
   }
   base=pow(base,vec3(2.2));
   float scale=1.;
-  Scar harmed=scarOf(local);
 #ifdef LUMEN
   {
     vec3 body=normalize(N*mat3(world)),bump=vec3(0.),glow=vec3(0.);
+    Scar harmed=scarOf(local,body);
     vec3 dpx=dFdx(local),dpy=dFdy(local);
     float px=max(1e-5,.5*(length(dpx)+length(dpy))),solid=1.;
     vec2 q=vec2(-detail.x-(detail.x< -4.?5.:2.),detail.y),qx=dFdx(q),qy=dFdy(q);
@@ -311,14 +314,14 @@ void main(){
       float jet=0.;
       for(int i=0;i<5;i++)jet=max(jet,lamp(side,mouths[i]+vec3(-.22,0.,0.),.62));
       jet=max(jet,lamp(side,vec3(9.2,2.3,1.04),.55));
-      Harm harm=Harm(harmed.dent,harmed.soot,harmed.bare);
-      Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,px);
+      Harm harm=Harm(harmed.damage,harmed.hit,harmed.soot);
+      Plate s=platingAt(local,body,q,along,down,size,tile,base,rough,metal,ao,fire,jet,harm,normalize(V*mat3(world)),px);
       base=s.albedo;rough=s.rough;metal=s.metal;ao=s.ao;bump=s.bump;
+      glow+=scarGlow(scarHot*harmed.hit*(.2+.8*s.torn));
     }
     if(kind<2.5){
       bump+=harmed.bump;
-      if(harmed.open>.5){base=scarFrame(local,body,normalize(V*mat3(world)));rough=.8;metal=.2;ao*=.35;bump=vec3(0.);}
-      glow+=scarGlow(harmed);
+      if(kind>1.5)base*=1.-.85*harmed.soot;
     }
     N=normalize(N+mat3(world)*bump);
     // Working lamps on the hull and the drives' own light on their cowls.
@@ -445,12 +448,14 @@ void main(){
   }
 #endif
 #ifndef STATION
-  if(kind<2.5&&scarOn>.5){
-    base=mix(base,vec3(.34,.33,.32),harmed.bare*.8);
-    base=mix(base,vec3(.022,.02,.018),harmed.soot*.9);
+  // The plain look has no sheets to tear. It shows bare metal, dents and soot.
+  Scar harmed=scarOf(local,normalize(N*mat3(world)));
+  if(kind<2.5&&scarCount>.5){
+    float worn=max(harmed.damage,harmed.hit),grain=wearNoise(local*3.1)*.6+wearNoise(local*11.)*.4;
+    base=mix(base,vec3(.34,.33,.32),.8*smoothstep(1.02-worn*.8,1.1-worn*.8,grain+.12*worn)*step(.02,worn));
+    base=mix(base,vec3(.022,.02,.018),harmed.soot*(.5+.5*grain));
     rough=mix(rough,.85,harmed.soot);
-    bump+=harmed.bump+harmed.dent*.5*(vec3(wearNoise(local*2.7),wearNoise(local*2.7+9.),wearNoise(local*2.7+23.))-.5);
-    if(harmed.open>.5){base=scarFrame(local,normalize(N*mat3(world)),normalize(V*mat3(world)));rough=.8;metal=.2;ao*=.35;bump=vec3(0.);}
+    bump+=harmed.bump+worn*.5*(vec3(wearNoise(local*2.7),wearNoise(local*2.7+9.),wearNoise(local*2.7+23.))-.5);
   }
 #endif
   if(kind<2.5)N=normalize(N+mat3(world)*bump);
@@ -515,7 +520,7 @@ void main(){
   float microShadow=sat(dot(N,normalize(key))+.18+ao);
   vec3 c=indirect*ao+bounce+direct*(.51+.32*ao)*(.69+.31*microShadow)+specular*mix(.217,1.,ao);
 #ifndef STATION
-  if(kind<2.5)c+=scarGlow(harmed);
+  if(kind<2.5)c+=scarGlow(scarHot*harmed.hit);
 #endif
 #ifdef LUMEN
   // The light stage supplies sun, sky and reflections. Keep the lamps.

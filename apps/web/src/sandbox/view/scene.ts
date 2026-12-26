@@ -390,7 +390,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
-  wreckage?.update(dt,wounds?.scars,air?.environment?.speed_m_s??0)
+  if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
   if(lab){

@@ -175,19 +175,18 @@ async function survey(flight) {
   }
 }
 
-/** Runs in the page: a ship in a set condition. `worn` and `soot` run from 0 to 1. */
+/** Runs in the page: a ship in a set condition. `parts` holds [damage, soot, side] by the
+ * place of the part in `partsOf`, 0 to 1. `rest` is the same for all others. */
 function stage() {
-  window.staged = ({ worn = 0, soot = 0, marks = [] }) => {
-    const part = { temp_k: 295, limit_k: 1000, heat: 0, integrity: 1 - worn }
-    return {
-      hardware: { nose: part, cabin: part, pod: part, drive: part },
-      scars: {
-        time_s: 0,
-        soot: Array(10).fill(soot),
-        marks: marks.map(([x, y, z, size_m]) => ({ at_m: [x, y, z], way: [0, 1, 0], size_m, time_s: 0 })),
-      },
-    }
-  }
+  window.staged = ({ rest = [0, 0], parts = {}, marks = [] }) => ({
+    hardware: {
+      parts: Array.from({ length: 17 }, (_, i) => {
+        const [damage, soot, from = [0, -1, 0]] = parts[i] ?? rest
+        return { damage, soot, from }
+      }),
+      marks: marks.map(([x, y, z, size_m]) => ({ part: 0, at_m: [x, y, z], way: [0, 1, 0], size_m })),
+    },
+  })
 }
 
 /** Runs in the page: fly down to a height and stay there on a steady burn. */

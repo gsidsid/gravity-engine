@@ -13,8 +13,8 @@ import { slewTime } from '../orbital/slew.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
-import {scarred,type Scars} from './scars.ts'
-import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
+import type {HullShape} from '../vessel/shape.ts'
+import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 
 const ready=init()
 let now:Tick|undefined
@@ -34,19 +34,30 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
    inertia_kg_m2:inertia(PODS[setup.pod].dry+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
+const texts=new WeakMap<Airframe,string>()
+function partsText(hull?:HullShape){
+ const frame=airframeOf(hull)
+ let text=texts.get(frame)
+ if(!text)texts.set(frame,text=JSON.stringify(frame.parts))
+ return text
+}
 // Use the mass actually expended by the accepted physical interval. A collision,
 // exhausted tank or earlier failure may shorten it. Neither a preview nor a
 // checkpoint refresh is allowed to spend the same propellant a second time.
-function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,nose:Triple,first?:Air,last?:Air,lift_burned_kg=0):Hardware{
+function condition(setup:Setup,prior:Hardware|undefined,start:State,end:State,pose:Pose,first?:Air,last?:Air,lift_burned_kg=0):Hardware{
  const step_s=Math.min(120,Math.max(0,end.time_s-start.time_s))
  const coating_kg=last?.thermal.coating_kg??setup.shield??0
  const velocity_m_s=last?.environment?.relative_air_m_s??surfaceVelocity(end)
  const mean=(key:'heat_w'|'dynamic_pressure_pa')=>((first?.[key]??0)+(last?.[key]??0))*.5
- return JSON.parse(hardware(JSON.stringify({drive:driveFor(setup),prior,step_s,nose,velocity_m_s,up:unit(end.position_m),
+ const {nose,roof}=body(pose)
+ const request=JSON.stringify({drive:driveFor(setup),prior,step_s,nose,roof,velocity_m_s,
+   support_m:last?.support_m,up:unit(end.position_m),
    heat_w:mean('heat_w'),dynamic_pressure_pa:mean('dynamic_pressure_pa'),coating_kg,
    ablated_kg:step_s?Math.max(0,(first?.thermal.coating_kg??setup.shield??0)-coating_kg):0,
    fuel_kg:end.fuel_kg,lift_burned_kg,burned_kg:step_s?Math.max(0,start.fuel_kg-end.fuel_kg):0,
-   impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0}))) as Hardware
+   impact_m_s:step_s&&last?.crashed&&!first?.crashed?last.environment?.speed_m_s??mag(velocity_m_s):0})
+ // The parts are long and never change, so their text is made once.
+ return JSON.parse(hardware(`${request.slice(0,-1)},"parts":${partsText(setup.hull)}}`)) as Hardware
 }
 // A save names its world by kind and seed, so a new version of the generator
 // can raise or lower the land under it. Such a save shows another height for
@@ -131,7 +142,7 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(setup,craft,station,false,pose,air),...systems?{systems}:{}}
 }
-function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,scars?:Scars,preview=false):Tick{
+function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
  const objectives:Partial<Record<Setup['mission'],boolean>>={
@@ -140,13 +151,8 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
   entry:craft.altitude_m<30000&&!air?.failed,landing:!!air?.landed
  }
  const met=objectives[setup.mission]??!!air?.landed
- const hardware=parts??condition(setup,undefined,a,a,body(pose).nose,air,air)
- const skin=preview?undefined:outside(setup,a,pose,hardware,prior)
- const basis=body(pose),up=unit(a.position_m)
- const marked=preview?scars:scarred(scars,{time_s:a.time_s,hull:setup.hull,temp_k:skinParts.map((k,i)=>skin?.skin[i].temp_k??hardware[k].temp_k),
-  strike:air?.crashed?{speed_m_s:air.environment?.speed_m_s??mag(surfaceVelocity(a)),
-   up:[dot(up,basis.nose),dot(up,basis.roof),dot(up,basis.right)],support_m:air.support_m}:undefined})
- return {setup,craft,station,pose,air,hardware,skin,...marked?{scars:marked}:{},ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ const hardware=parts??condition(setup,undefined,a,a,pose,air,air)
+ return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 const boundary=120000
 const radial=(s:State)=>dot(s.velocity_m_s,unit(s.position_m))
@@ -400,13 +406,13 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Tick {
    }
    if(air?.landed||air?.crashed||air?.failed||next.state.fuel_kg<=0)systems={...systems,lift:0}
   }
-  parts=condition(setup,parts,initial,next.state,nose,reading,air,liftBurn)
+  parts=condition(setup,parts,initial,next.state,middle,reading,air,liftBurn)
   if(parts.failed||next.impact||air?.failed||air?.landed||air?.crashed)break
   left=last?0:left-dt
  }while(left>0)
  const port=coast(setup,station,next.state.time_s-craft.state.time_s).flight
  const synced={...port,state:{...port.state,time_s:next.state.time_s}}
- const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,t.scars,preview)
+ const result=assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview)
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
 // An avionics command is not a simulation step. In particular it cannot
@@ -460,8 +466,8 @@ function apply(q:Request):Reply {
      atmosphere(setup,craft,body(pose).nose,0,0,air,undefined,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined):vacuumReading(air,restored,pose)
    if(reading)restored.impact=reading.crashed
    if(reading?.dynamic_pressure_pa&&air?.airframe?.flaps_rad.length===4)reading.airframe=air.airframe
-   const parts=condition(setup,q.save.hardware,craft,craft,body(pose).nose,reading,reading)
-   now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin,q.save.scars)
+   const parts=condition(setup,q.save.hardware,craft,craft,pose,reading,reading)
+   now=assemble(setup,restored,solve(setup,station),complete,pose,reading,parts,q.save.skin)
    if(q.save.systems)now.systems=q.save.systems
  }else{
    if(!now)throw Error('Start a flight first')
@@ -476,7 +482,7 @@ function apply(q:Request):Reply {
      const dt=Math.min(q.dt,Math.max(0,next.state.time_s-craft.state.time_s))
      const port=solve(setup,station.state,dt,0,'prograde',0)
      port.state.time_s=next.state.time_s
-     const future=assemble(setup,next,port,complete,pose,undefined,undefined,now.skin,now.scars)
+     const future=assemble(setup,next,port,complete,pose,undefined,undefined,now.skin)
      if(q.kind==='preview')return {kind:'forecast',craft:next,range:future.range}
      now=future
    }

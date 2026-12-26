@@ -60,6 +60,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const web = webOf(scene)
     if (!web) return
     const color = mesh.getVerticesData('color')!,
+      places = mesh.getVerticesData('uv')!,
       finishes = mesh.getVerticesData('uv2')!
     const pose = new Float32Array(16)
     const drop = web.follow(
@@ -73,6 +74,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
         out.g = color[a * 4 + 1]
         out.b = color[a * 4 + 2]
         out.rough = finishes[a * 2]
+        out.clear = places[a * 2] >= 0
         out.metal = kind > 1 && kind < 1.5 ? 0 : kind > 1.5 && kind < 2.5 ? 1 : Math.min(1, kind)
         if (kind > 3.5) out.glow = 5
         else if (kind > 2.5) out.metal = 0

@@ -17,7 +17,16 @@ const LIVE_ROWS = (MOVERS * 8) / WIDTH
 
 /** What a ray sees of one triangle. Colour in display values, light as a
  * multiple of the colour it passes through. */
-export type Paint = { r: number; g: number; b: number; rough: number; metal: number; glow: number }
+/** `clear` leaves the triangle out, such as the carrier of a label that is mostly air. */
+export type Paint = {
+  r: number
+  g: number
+  b: number
+  rough: number
+  metal: number
+  glow: number
+  clear?: boolean
+}
 export type Painter = (triangle: number, index: ArrayLike<number>, out: Paint) => void
 type Shape = {
   tree: Tree
@@ -97,11 +106,12 @@ export class Web {
           c = index[t * 3 + 2] * 3
         p.glow = p.metal = 0
         p.rough = 0.6
+        p.clear = false
         paint(t, index, p)
         for (let j = 0; j < 3; j++) {
           triangles[k + j] = position[a + j]
-          triangles[k + 4 + j] = position[b + j] - position[a + j]
-          triangles[k + 8 + j] = position[c + j] - position[a + j]
+          triangles[k + 4 + j] = p.clear ? 0 : position[b + j] - position[a + j]
+          triangles[k + 8 + j] = p.clear ? 0 : position[c + j] - position[a + j]
           low[j] = Math.min(low[j], boxes[t * 6 + j])
           high[j] = Math.max(high[j], boxes[t * 6 + 3 + j])
         }
