@@ -270,7 +270,7 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
  let current:ReturnType<typeof region>|undefined
  const set=(t:Tick)=>{
    const world=worldFor(t.setup)
-   if(world?.seed!==current?.world.seed||world?.port!==current?.world.port||world?.theme!==current?.world.theme){
+   if(JSON.stringify(world)!==JSON.stringify(current?.world)){
      current?.dispose();current=world?region(scene,camera,world,report):undefined
    }
    return current
