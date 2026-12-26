@@ -1,5 +1,5 @@
 //! Hits and heat wear parts down by degrees, and a plain world does not change.
-use gravity_authority::{Domain, Effects};
+use gravity_authority::{Domain, Effects, Input, Model};
 use gravity_coupling::damage::{Cause, Record};
 use gravity_coupling::{Damaged, Physical, fixture, rig::beam};
 use gravity_fleet::Access;
@@ -190,4 +190,51 @@ fn a_saved_world_goes_on_with_damage() {
     for (id, ship) in &old.model.fleet.ships {
         assert_eq!(ship.vehicle, new.model.fleet.ships[id].vehicle);
     }
+}
+
+#[test]
+fn damage_goes_with_a_ship_into_another_region() {
+    // Off centre, so that they turn away from each other.
+    let (mut sky, _) = collide(8, 8., 3.);
+    // The fixture keeps them ready for contact. A ship leaves only after two calm seconds.
+    sky.model.rigs.values_mut().for_each(|r| r.hold = false);
+    for _ in 0..1200 {
+        if sky.may_depart(&[1]).is_ok() {
+            break;
+        }
+        step(&mut sky);
+    }
+    let before = sky.model.damage().ship(1).unwrap().clone();
+    assert!(!before.marks.is_empty());
+
+    // The clock of the other region is ten seconds behind.
+    let behind = sky.now - 10_000_000;
+    let model = sky.model.region(behind, &[1]).unwrap();
+    let slow = Domain::new(behind, 60, model).unwrap();
+    let pass = |from: &World, to: &World| {
+        let leave = Input::Depart {
+            passage: "p".into(),
+            target: "t".into(),
+            ids: vec![1],
+            guide: false,
+        };
+        let left = from.compute(&[leave]).unwrap();
+        let cargo = left.cargo[0].clone();
+        to.may_arrive(&cargo).unwrap();
+        let passage = "p".into();
+        let to = to.compute(&[Input::Arrive { passage, cargo }]).unwrap();
+        (left.next, to.next)
+    };
+    let (sky, slow) = pass(&sky, &slow);
+    assert!(sky.model.damage().ship(1).is_none());
+    assert!(sky.model.damage().ship(2).is_some(), "the other one stays");
+    let there = slow.model.damage().ship(1).unwrap();
+    assert_eq!(there.parts, before.parts);
+    assert_eq!(there.marks[0].at_us, before.marks[0].at_us - 10_000_000);
+
+    let (_, sky) = pass(&slow, &sky);
+    let back = sky.model.damage().ship(1).unwrap();
+    assert_eq!(back.parts, before.parts);
+    let late = back.marks[0].at_us - before.marks[0].at_us;
+    assert!(late.abs() <= 1, "{late}");
 }

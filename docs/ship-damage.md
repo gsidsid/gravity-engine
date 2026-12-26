@@ -26,6 +26,8 @@ A client must offer the feature `damage.v1`, or a world with damage refuses it. 
 
 The cause is 0 for none, 1 for impact, 2 for heat, 3 for air load and 4 for overload. Nothing raises the last two yet.
 
+When a ship changes to [another region](design/regions.md), its damage goes with it, and pilots in other regions see it too.
+
 ## Use it in your own world
 
 `Physical::with_damage()` turns a world into a `Damaged` one, and `damage().ship(id)` returns the record of a harmed ship. The events are the same as before, with one more: `ENGINE_LOST` when the last of the thrust is gone.
