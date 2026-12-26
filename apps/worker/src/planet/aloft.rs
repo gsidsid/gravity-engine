@@ -165,14 +165,14 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     // Display values as in land/palette.ts, squared to light.
     let iron = iron.clamp(0., 1.).powf(0.6);
     let light = |v: Rgb| v.map(|x| (x * x).min(0.85));
-    let hue = mix([1.02, 1., 0.95], [1.4, 0.92, 0.6], iron);
+    let hue = mix([1.02, 1., 0.95], [1.34, 0.93, 0.63], iron);
     let rock = light(hue.map(|h| h * (0.09 + 0.75 * pale) * 0.78));
-    let dust = mix([1.07, 1., 0.84], [1.46, 0.88, 0.46], iron);
+    let dust = mix([1.07, 1., 0.84], [1.38, 0.9, 0.51], iron);
     let soil = light(dust.map(|h| h * (0.03 + 1.08 * pale) * 0.8));
     // Stones that lie bare in a desert for ages get a dark coat, and hide most
     // of the soil between them.
     let arid = if key.globe { 1. - ease(m, 0.1, 0.4) } else { 0. };
-    let coat = mix([1.; 3], [0.61, 0.5, 0.42], arid);
+    let coat = mix([1.; 3], [0.75, 0.67, 0.61], arid);
     let rock = times(rock, coat);
     let stony = times(soil, mix([1.; 3], coat, 0.75));
     let sand = light(mix([0.7, 0.61, 0.46], [0.72, 0.56, 0.37], iron));
@@ -181,11 +181,11 @@ fn colour(key: WorldKey, s: &Surface) -> Rgb {
     let warm = ease(k, 284., 299.);
     let wood = mix([0.034, 0.045, 0.022], [0.034, 0.058, 0.015], warm);
     let lush = ease(m, 0.35, 0.75);
-    let grass = mix([0.21, 0.175, 0.075], [0.065, 0.098, 0.03], lush);
+    let grass = mix([0.19, 0.17, 0.065], [0.052, 0.09, 0.025], lush);
     let grass = mix([0.14, 0.12, 0.06], grass, ease(k, 275., 284.));
     let reed = [0.045, 0.062, 0.026];
-    let shrub = mix(soil, [0.082, 0.082, 0.035], 0.55);
-    let dry = mix(soil, [0.22, 0.18, 0.085], 0.6);
+    let shrub = mix(soil, [0.07, 0.08, 0.03], 0.65);
+    let dry = mix(soil, [0.165, 0.15, 0.055], 0.7);
     let snow = [0.8, 0.84, 0.88];
     let ice = [0.52, 0.66, 0.76];
     let bare = mix(
