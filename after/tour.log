@@ -1,0 +1,18 @@
+snowport ready after 53.8 s
+show-snow-hall median 89.3 ms, best 86.2 ms, load 20
+alpine ready after 15.2 s
+alpine has no light map
+mountain-near median 61.2 ms, best 58.6 ms, load 15
+dune ready after 10.7 s
+dune has no light map
+shade-dune median 52.8 ms, best 48.5 ms, load 19
+shade-dune-near median 46.2 ms, best 42.4 ms, load 17
+badlands ready after 14.5 s
+badlands has no light map
+shade-badlands median 52.7 ms, best 47.0 ms, load 22
+ice ready after 12.1 s
+ice has no light map
+shade-ice median 63.8 ms, best 58.9 ms, load 24
+meadow ready after 12.9 s
+meadow has no light map
+shade-meadow median 63.8 ms, best 57.8 ms, load 23
