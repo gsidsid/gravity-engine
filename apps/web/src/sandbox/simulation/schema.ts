@@ -49,6 +49,9 @@ export type Skin={
 }
 /** Water and snow on open ground: 1 is a closed film, over 1 mm stands in puddles. */
 export type Ground={wet:number,water_mm:number,snow_m:number}
+/** The nearest ground that holds a ship, in east and south of the landing
+ * chart, and the altitude to cross to it. */
+export type Haven={offset_m:[number,number],ground_m:number,water:boolean,gate_m?:number}
 export type Part={temp_k:number,limit_k:number,heat:number,integrity:number}
 /** Lasting harm of one part of the airframe, 0 to 1, and the side it came from in body axes. */
 export type Level={damage:number,soot:number,from:Triple}
@@ -73,7 +76,8 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
-export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground}
+// haven is null if no ground in reach is level. It is absent in fast or high flight.
+export type Tick={systems?:FlightState,actuators?:Nozzles,mainImpulse?:number,setup:Setup,craft:Flight,station:Flight,range:number,relativeSpeed:number,complete:boolean,pose:Pose,air?:Air,hardware?:Hardware,skin?:Skin,ground?:Ground,haven?:Haven|null}
 export type Forecast={craft:Flight,range:number,maneuver?:Maneuver,revision?:number,track?:Track}
 export type Reply={kind:'tick',tick:Tick,roads?:RoadPlan}|({kind:'forecast'}&Forecast)|{kind:'error',message:string}
 // The thermal reserve persists after a skip back out of the atmosphere.

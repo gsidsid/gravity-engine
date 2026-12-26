@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 const WEAKENS: f64 = 0.8;
 /// The same share where the skin begins to darken.
 const DARKENS: f64 = 0.6;
-/// A blow is used up once less than this is left of it for the part it reached.
-const LEAST: f64 = 1. / u16::MAX as f64;
+/// A blow is used up once less than one part in this many is left of it for the part it
+/// reached. That is the finest damage that shared worlds record.
+const FINEST: f64 = u16::MAX as f64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -79,7 +80,7 @@ pub fn absorb(
     for &part in order {
         let share = share(part);
         left -= wear(part, left / share) * share;
-        if left < share * LEAST {
+        if left * FINEST < share {
             break;
         }
     }

@@ -49,7 +49,7 @@ mod descent;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 mod planet;
 #[cfg(all(feature = "trajectory", feature = "surface"))]
-pub use planet::outlook;
+pub use planet::{haven, outlook};
 
 /// Versioned little-endian contact mesh, material layers and common wave phases.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
