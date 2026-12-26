@@ -40,8 +40,9 @@ const LOW: f64 = 0.06;
 const CUT: f64 = 0.75;
 /// Blocks to remember before starting afresh.
 const REMEMBER: usize = 1 << 14;
-/// Pieces to remember before starting afresh, some 60 MB.
-const HEAVY: usize = 1 << 18;
+/// Valleys to remember, about 60 MB. A map of the whole planet meets new ones at
+/// every place, and would fill the memory long before it has that many blocks.
+const HELD: usize = 1 << 18;
 /// Mean height of land over the floors of the largest valleys, by the rise of its
 /// flanks over the size of such a valley.
 const MEAN: f64 = 0.138;
@@ -471,7 +472,7 @@ pub(super) fn high(
     [round, worn]: [f64; 2],
     spacing: f64,
 ) -> High {
-    if net.blocks.len() >= REMEMBER || net.held >= HEAVY {
+    if net.blocks.len() >= REMEMBER || net.held >= HELD {
         *net = Network::default();
     }
     let mut lie = lie(land, at);

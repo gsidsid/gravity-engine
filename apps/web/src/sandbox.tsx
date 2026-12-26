@@ -21,6 +21,7 @@ import {display,type Camera,type Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
 import {worldFor} from './sandbox/simulation/worlds'
+import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
@@ -40,6 +41,7 @@ const deck=themed(kestrelDeck,themeFor(new URLSearchParams(window.location.searc
 const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor,OrbitGrips}=deck.panels
 const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
 const destination=worldFor(initial)
+goTo(initial)
 if(destination)foresee(destination)
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
@@ -257,7 +259,7 @@ function App(){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed
+   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||String(setup.place)!==String(s.place)
    if(reload){loaded.current=false;show(false)}
    // The flight worker plans for seconds before it names the new world.
    const land=worldFor(s)
@@ -494,6 +496,7 @@ function App(){
      const c=control.current,s=reply.tick
      const prior=restarting.current?undefined:latest.current
      restarting.current=false
+     goTo(s.setup)
      latest.current=s;ui.current?.observe(s)
      const previous=monitor.current(),nextAlerts=monitor.sample(s)
      if(previous!==nextAlerts)announce(nextAlerts)

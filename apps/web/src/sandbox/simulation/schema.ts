@@ -4,12 +4,13 @@ import {hasStand} from '../berths/reserve.ts'
 import type { Path, Course, Evaluation } from '../maneuver/path.ts'
 import {resolveHull,type HullShape} from '../vessel/shape.ts'
 import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
-import {approaches,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
+import {approaches,siteFor,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
 import type {Trees} from './trees.ts'
+import {bodyOf} from './body.ts'
 export type Triple=[number,number,number]
 export type Quat=[number,number,number,number]
-export const RADIUS=6_371_000
+export {RADIUS} from './body.ts'
 // The first six values are for repeatable headless scenarios. Pilot thrust
 // always uses the actual inertial nose returned by the attitude integrator.
 export type Aim='prograde'|'retrograde'|'radial-out'|'radial-in'|'normal'|'anti-normal'
@@ -106,7 +107,7 @@ export const airAt=(t?:Tick)=>t&&t.craft.altitude_m<=120001?t.air:undefined
 export function preset(mission:Mission):Setup{
  const pod=MISSIONS[mission].pod
  const world=worldFor({mission})
- if(world)return {mission,pod,seed:world.seed,fuel:world.theme==='ocean'?1450:3100,shield:0}
+ if(world)return {mission,pod,seed:world.seed,...siteFor(mission),fuel:world.theme==='ocean'?1450:3100,shield:0}
  return {mission,pod,fuel:mission==='entry'?2500:mission==='landing'?1350:PODS[pod].fuel,shield:mission==='entry'?500:0}
 }
 export function saveFrame(t:Tick):Save{
@@ -131,10 +132,11 @@ export function validHull(h?:HullShape){
 export function validSave(data:unknown):data is Save{
  if(!data||typeof data!=='object')return false
  const s=data as Save
+ const {radius_m}=bodyOf(s)
  const vector=(v:unknown,n=3)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite)
  const row=(t:State)=>!!t&&vector(t.position_m)&&vector(t.velocity_m_s)&&Object.keys(t).length===4&&
  Number.isFinite(t.time_s)&&Number.isFinite(t.fuel_kg)&&t.time_s>=0&&t.time_s<1e12&&t.fuel_kg>=0&&
- Math.hypot(...t.position_m)>=RADIUS-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
+ Math.hypot(...t.position_m)>=radius_m-.001&&Math.hypot(...t.position_m)<=1e14&&Math.hypot(...t.velocity_m_s)<=1e6
  if(s.vehicle!==undefined&&!knownVehicle(s.vehicle))return false
  if(s.vehicle&&(!s.systems||!s.pose||!validFlight(s.systems,s.vehicle))||!s.vehicle&&s.systems!==undefined)return false
  const p=s.pose,a=s.air,h=s.hardware

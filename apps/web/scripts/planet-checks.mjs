@@ -2,13 +2,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { initSync, site_plan, landscape, atlas, descent } from '../src/pkg/gravity.js'
+import { initSync, site_plan, landscape, regional_scan, atlas, descent } from '../src/pkg/gravity.js'
 import { worldFor, validWorld } from '../src/sandbox/simulation/worlds.ts'
 import { decodeSite, obstacleAt, structures } from '../src/sandbox/simulation/sites.ts'
 import { coordinateIndex, elevation, soundingAt } from '../src/sandbox/simulation/relief.ts'
 import { lowFlight } from '../src/sandbox/simulation/lowFlight.ts'
 import { unpack } from '../src/sandbox/simulation/survey.ts'
 import { RADIUS } from '../src/sandbox/simulation/schema.ts'
+import { globe } from '../src/sandbox/simulation/body.ts'
 import { spin, scale, add, cross, unit } from '../src/sandbox/simulation/frames.ts'
 import { packWaves } from '../src/sandbox/ocean/waves.ts'
 
@@ -30,6 +31,21 @@ function readAt(world, x, z, alt, vertical = 0, step_s = 0, east = 0, south = 0)
     descent(JSON.stringify({ world, state, dry_kg: 8900, shield_kg: 0, throttle: 0, nose, step_s })),
   )
 }
+test('the page and the engine have the same globe', () => {
+  const source = readFileSync(new URL('../../../crates/environment/src/planet/globe.rs', import.meta.url), 'utf8')
+  const read = (name) => Number(source.match(new RegExp(`${name}: f64 = (?:std::f64::consts::TAU / )?([\\d_.]+);`))[1].replaceAll('_', ''))
+  assert.equal(globe.radius_m, read('RADIUS_M'))
+  assert.equal(globe.mu, read('GRAVITY_M_S2') * globe.radius_m ** 2)
+  assert.equal(globe.spin_rad_s, (2 * Math.PI) / read('SPIN_RAD_S'))
+})
+test('maps of the whole planet and of its surroundings fit into memory', () => {
+  // A coast, whose wide map once filled the memory.
+  const key = JSON.stringify({ theme: 'meadow', seed: 2026, port: false, place: [7776000, 138207300], globe: true })
+  const { memory } = initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
+  regional_scan(key)
+  assert.equal(atlas(key, 128).length, 4 * 128 * 64)
+  assert.ok(memory.buffer.byteLength < 700e6, `${memory.buffer.byteLength >> 20} MB`)
+})
 test('the terrain grid and its finer windows agree with physical contact across a recenter', () => {
   const key = world('alpine'),
     base = scan(key)

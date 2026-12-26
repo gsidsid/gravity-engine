@@ -3,6 +3,7 @@ import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,suppor
 import {selectedStand,standApproach} from '../berths/operations.ts'
 import init,{sandbox,steer,descent,hardware,skin,outlook,seek_haven,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import {goTo} from './body.ts'
 import {attitudeOn,directionOn,felledOn,reseat,vectorOn} from './stations.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,local,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
@@ -37,7 +38,7 @@ let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
  const m=MISSIONS[setup.mission]
  return JSON.parse(sandbox(JSON.stringify({drive:driveFor(setup),state,step_s,throttle,aim,samples,altitude_m:m.alt,
-  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel}))) as Flight
+  eccentricity:m.e,dry_kg:PODS[setup.pod].dry+coating,fuel_kg:setup.fuel,globe:!!setup.globe}))) as Flight
 }
 type Rig={pose:Pose,stick:Triple,flaps_rad?:number[]}
 /** Parts that broke off, by their place in the airframe. */
@@ -559,6 +560,7 @@ function newRoads(setup:Setup){
  return world&&key?{world,numbers:planned_roads(key)}:undefined
 }
 function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
+ goTo(q.kind==='restore'?q.save:q.kind==='reset'||q.kind==='setup'?q.setup:q.kind==='plan'&&q.snapshot?q.snapshot.setup:now?.setup)
  if(q.kind==='plan'&&q.snapshot)return predict(q.snapshot,q.spec,q.revision)
  if(q.kind==='setup'){
    const {craft,range}=make(q.setup)

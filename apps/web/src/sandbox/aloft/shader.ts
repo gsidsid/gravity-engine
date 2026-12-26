@@ -13,7 +13,10 @@ uniform vec4 charts[${layers}];
 uniform highp sampler2DArray tileColour,tileRelief,tileShare;
 uniform highp sampler2D baseColour,baseRelief,skyMap;
 
-vec3 film(vec3 light){return pow(1.-exp(-6.4*light),vec3(1./2.2));}
+vec3 film(vec3 light){
+  vec3 v=pow(1.-exp(-6.4*light),vec3(1./2.2));
+  return mix(v,v*v*(3.-2.*v),.4);
+}
 
 // The highest land, in radii. Nothing but cloud stands above it.
 #define TALL (4.2/radiusKm)
@@ -78,7 +81,10 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
   return colour;
 }
 // Smooth noise around a planet, with waves of \`km\`.
-float around(vec3 g,float km){return textureLod(cloudVolume,g*(radiusKm/(9.*km)),0.).g;}
+// \`seen\` is the width of a pixel there, for the mean of what is smaller.
+float around(vec3 g,float km,float seen){
+  return textureLod(cloudVolume,g*(radiusKm/(9.*km)),log2(max(1.,seen*10.7/km))).g;
+}
 
 // Air above a place at height \`h\` in its own scale heights, along a ray that
 // climbs with the cosine c, in units of the air straight above the sea
@@ -90,7 +96,8 @@ float column(float x,float h,float c){
   float low=sqrt(max(0.,1.-c*c))*(x+h);
   return 2.*sqrt(1.5707963*low)*exp(min(x-low,18.))-up;
 }
-const vec3 blueing=rayleigh*8.;
+// Clear dry air, a little thinner than over an Earth.
+const vec3 airy=rayleigh*.8,blueing=airy*8.;
 const float hazing=.035;
 // Sunlight that reaches a height in km, with the sun at the cosine c.
 vec3 sunAt(float km,float c){
@@ -115,7 +122,7 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
     float t=turn+sign(v)*v*v*all,part=2.*abs(v)*all*step*radiusKm;
     vec3 p=t*d-center;
     float r=length(p),km=max(0.,(r-1.)*radiusKm),up=dot(p,sun)/r;
-    vec3 thin=rayleigh*exp(-km*.125)*part;
+    vec3 thin=airy*exp(-km*.125)*part;
     float mist=hazing*.7*exp(-km*.7)*part;
     vec3 stops=thin+mist+vec3(.0005,.0012,.00006)*exp(-abs(km-22.)*.12)*part,loss=exp(-stops);
     vec3 beam=sunAt(km,up);
@@ -131,12 +138,13 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
 // Cover, heaps and high ice over a place, broken up at the sizes of real clouds.
 vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   vec3 g=onGlobe(n);
-  // Fronts are bent, and never as smooth as a map with 25 km to a sample.
-  vec3 bend=vec3(around(g,150.),around(g.yzx,150.),around(g.zxy,150.))-.49;
-  vec3 at=g+bend*(55./radiusKm);
-  sky=textureLod(skyMap,vec2(atan(at.y,at.x)*.159154943+.5,asin(clamp(at.z,-1.,1.))*.318309886+.5),0.);
   float seen=wide*radiusKm;
-  float broad=around(at,46.),mid=around(at+.31*bend,13.),small=around(at,4.1),tiny=around(at.zxy,1.3);
+  // Fronts are bent, and never as smooth as a map with 25 km to a sample.
+  float loose=max(seen,16.);
+  vec3 bend=vec3(around(g,150.,loose),around(g.yzx,150.,loose),around(g.zxy,150.,loose))-.49;
+  vec3 at=g+bend*(40./radiusKm);
+  sky=textureLod(skyMap,vec2(atan(at.y,at.x)*.159154943+.5,asin(clamp(at.z,-1.,1.))*.318309886+.5),0.);
+  float broad=around(at,46.,seen),mid=around(at+bend*(12./radiusKm),13.,seen),small=around(at,4.1,seen),tiny=around(at.zxy,1.3,seen);
   float fine=1.-smoothstep(1.2,4.,seen),finer=1.-smoothstep(.35,1.3,seen);
   // A sheet is broad and soft, heaps are small and have edges.
   float sheet=.62*broad+.38*mid,heap=.24*broad+.4*mid+.36*mix(.49,small,fine);
@@ -144,9 +152,10 @@ vec3 cloudsAt(vec3 n,float wide,out vec4 sky){
   float edge=mix(.2,.1,sky.g);
   // Heaps leave gaps even under a full sky.
   float gate=mix(.93,mix(.2,.35,sky.g),sky.r);
-  float body=smoothstep(gate-edge,gate+edge+.12,own)*smoothstep(.02,.16,sky.r);
-  vec3 wisp=vec3(g.xy*.35,g.z*1.7)+.9*bend;
-  float veil=sky.b*smoothstep(.4,.95,.5*around(wisp,90.)+.3*around(wisp+bend,23.)+.2*small+.22*sky.b);
+  // A thin sheet lets the land shine through.
+  float body=smoothstep(gate-edge,gate+edge+.12,own)*smoothstep(.02,.16,sky.r)*mix(.55,1.,sat(sky.r*sky.r+sky.g*.4));
+  vec3 wisp=vec3(g.xy*.5,g.z*1.5)+bend*(70./radiusKm);
+  float veil=sky.b*smoothstep(.4,.95,.5*around(wisp,90.,seen)+.3*around(wisp.yzx,23.,seen)+.2*small+.22*sky.b);
   return vec3(body,own,veil*.5);
 }
 
@@ -158,7 +167,7 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   vec3 light=(beam*up+sky)*(body*(1.-through)+bed*through*.55)*.318;
   vec3 view=-ray,h=normalize(view+sun);
   // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
-  float gust=around(onGlobe(n),60.),rough=.022+.03*gust;
+  float gust=around(onGlobe(n),60.,wide*radiusKm),rough=.022+.03*gust;
   float c=max(.02,dot(n,h)),c2=c*c;
   float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
   float slant=sat(dot(n,view)),bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
@@ -179,11 +188,17 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Between the samples of the finest map the shore and the soil go on.
   float close=1.-smoothstep(.35,1.4,wide/grain);
   float km=grain*radiusKm;
-  float crumb=close>0.?around(g,2.2*km)*.6+around(g.yzx,.8*km)*.4-.49:0.;
+  float crumb=close>0.?around(g,2.2*km,wide*radiusKm)*.6+around(g.yzx,.8*km,wide*radiusKm)*.4-.49:0.;
   float h=lie.x+crumb*close*(length(lean)*km*1.6+.004*smoothstep(.06,.0,abs(lie.x)));
   float rim=max(.0012,length(lean)*wide*radiusKm*.6);
   float dry=smoothstep(-rim,rim,h);
-  float ice=(1.-dry)*look.a;
+  // Sea ice breaks into floes, with open leads between them and a ragged edge.
+  float ice=0.;
+  if(dry<1.&&look.a>.02){
+    float seen=wide*radiusKm,sheet=around(g,34.,seen)-.49,floe=around(g.zxy,7.,seen)-.49;
+    float lead=smoothstep(.0,.035+.004*seen,abs(sheet+.35*floe));
+    ice=(1.-dry)*smoothstep(.3,.7,look.a+.9*sheet+.5*floe)*mix(1.,lead,.75*smoothstep(1.,.75,look.a)+.18);
+  }
   vec3 albedo=look.rgb*(1.+.5*crumb*close);
   // Small slopes vanish between far samples. The land keeps its look.
   lean*=1.15+.32*max(0.,log2(km/.12));
@@ -211,8 +226,8 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
-  vec3 water=seaLight(n,d,max(0.,-h),vec3(.42,.37,.25),beam*lit,sky,wide);
-  vec3 floe=vec3(.62,.7,.76)*(1.+.35*crumb*close)*(beam*max(0.,up)*lit+sky)*.318;
+  vec3 water=seaLight(n,d,max(0.,-h)+.02*wide*radiusKm,vec3(.42,.37,.25),beam*lit,sky,wide);
+  vec3 floe=vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*radiusKm))*(beam*max(0.,up)*lit+sky)*.318;
   return mix(mix(water,floe,ice),land,dry);
 }
 
@@ -280,7 +295,9 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
       vec3 beam=sunAt(3.5,up);
       float day=smoothstep(-.2,.3,up),lit=sat(up*.86+.14)*smoothstep(-.06,.06,up);
       float thick=1.-pow(1.-sat(cloud.x),1./max(.25,slant));
-      vec3 white=(beam*lit*(.68+.3*cloud.x*cloud.y+.55*clamp(shade,-.55,.5))+vec3(.045,.066,.1)*day+vec3(.0005,.0008,.0014))*.29;
+      // Past the edge of the land the sheet thins out with the height of the ray.
+      if(!met)thick*=sat(1.4-1.4*max(0.,(sqrt(max(0.,1.+c-b*b))-1.)/deck));
+      vec3 white=(beam*lit*(.68+.3*cloud.x*cloud.y+.55*clamp(shade,-.55,.5)*(1.-smoothstep(1.5,5.,wide*radiusKm)))+vec3(.045,.066,.1)*day+vec3(.0005,.0008,.0014))*.29;
       // On the ground below, the shadow lies on the side away from the sun.
       if(met){
         vec3 q=normalize(t*d-center);

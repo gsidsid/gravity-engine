@@ -68,7 +68,8 @@ fn main() {
     let seed = args.get(3).map_or(2026, |a| a.parse().unwrap());
     let planet = terra(seed, air()).unwrap().build().unwrap();
     if args.get(4).is_some_and(|a| a == "find") {
-        return find(&planet, wide);
+        let shown = args.get(5).map_or(4, |a| a.parse().unwrap());
+        return find(&planet, wide, shown);
     }
     let high = wide / 2;
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -130,8 +131,8 @@ fn main() {
     println!("{:.1?}", cover.map(|c| 100. * c / land));
 }
 
-/// Regions at full detail, and places where the ground around belongs to one.
-fn find(planet: &Planet, tries: usize) {
+/// Regions at full detail, and `shown` places of each where the ground around belongs to one.
+fn find(planet: &Planet, tries: usize, shown: usize) {
     let work = std::thread::available_parallelism().map_or(1, |n| n.get());
     let one = |i: usize| {
         let z = 1. - (2. * i as f64 + 1.) / tries as f64;
@@ -205,7 +206,7 @@ fn find(planet: &Planet, tries: usize) {
     }
     for (r, (_, _, list)) in &found {
         println!("{r:?}");
-        for (same, line) in list.iter().take(4) {
+        for (same, line) in list.iter().take(shown) {
             println!("  {same}/49 {line}");
         }
     }

@@ -18,6 +18,7 @@ import { castShadows, clamp, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { bend } from './curve'
 import { createBoulders } from './boulders'
 import { bedTexels, litterMetres, litterTexels, mapMetres, mapTexels, strew } from './gravel'
 import type { RubbleData, RubbleKey } from './rubble'
@@ -172,7 +173,7 @@ export function createLand(
     .getMaterialByName('Horizon')
     ?.getActiveTextures()
     .find((t) => t.is3D)
-  const defines: string[] = []
+  const defines: string[] = [bend()]
   if (volume) defines.push('#define CLOUDS')
   if (data.globe) defines.push('#define GLOBE')
   if (data.theme === 'ice') defines.push('#define GLACIAL')
