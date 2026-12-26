@@ -16,7 +16,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: watch, ref: work/port-watch }
+          - { name: before, ref: 80dbda48 }
+          - { name: after, ref: work/port-watch-2 }
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
@@ -71,7 +72,7 @@ jobs:
           cd apps/web
           dist() { d=../../sites/site-$1; [ -d $d ] || d=../../sites; dirname $(find $d -name sandbox.html); }
           export GRAVITY_BROWSER=chromium
-          for i in 1 2; do node scripts/parts.mjs $(dist watch) flight=spaceport 2 || true; done
+          for i in 1 2 3; do for s in before after; do echo "SITE $s"; node scripts/parts.mjs $(dist $s) flight=spaceport 2 || true; done; done
       - if: always()
         uses: actions/upload-artifact@v7
         with:

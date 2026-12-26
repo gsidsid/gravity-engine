@@ -15,7 +15,7 @@ for (let v = 0; v < Number(visits); v++) {
   await page.waitForSelector('#space[data-state=ready]'); const ground = await now()
   await page.waitForSelector('#space[data-scenery=whole]')
   console.log(`VISIT ${v} ground ${ground} whole ${await now()}`)
-  for (const p of await page.evaluate(() => window.__parts)) console.log('PART', p.join(' '))
+  for (const p of await page.evaluate(() => window.__parts ?? [])) console.log('PART', p.join(' '))
   await page.waitForTimeout(3000); await page.close()
 }
 await browser.close(); await server.close()
