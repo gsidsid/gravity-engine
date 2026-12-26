@@ -710,11 +710,10 @@ export class Works {
       Y,
     )
   }
-  upload(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
-    return finish(this.build(m, root, name, pavement))
-  }
-  *build(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
-    const scene = root.getScene()
+  private fitted?: { divisor: number; center: V }
+  /** Fit this batch to the visibility baker. Nothing may be added afterwards. */
+  private fit() {
+    if (this.fitted) return this.fitted
     const p = this.g.pos
     const lo: V = [Infinity, Infinity, Infinity],
       hi: V = [-Infinity, -Infinity, -Infinity]
@@ -725,9 +724,23 @@ export class Works {
     }
     const divisor = Math.max(this.relief ? 0.04 : 1, Math.hypot(...sub(hi, lo)) / 29.1)
     const center: V = mul([hi[0] + lo[0], hi[1] + lo[1], hi[2] + lo[2]], 0.5)
-    // Fit this batch to the visibility baker, then restore metric positions
-    // before instancing. Broad towers and fine equipment retain their own AO.
+    // Metric positions return before instancing. Broad towers and fine
+    // equipment retain their own AO.
     for (let i = 0; i < p.length; i++) p[i] = (p[i] - center[i % 3]) / divisor
+    return (this.fitted = { divisor, center })
+  }
+  /** Bake ahead on another thread, while others are built. */
+  bake() {
+    this.fit()
+    this.g.bake()
+  }
+  upload(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
+    return finish(this.build(m, root, name, pavement))
+  }
+  *build(m: StandardMaterial, root: TransformNode, name: string, pavement = false) {
+    const scene = root.getScene()
+    const { divisor, center } = this.fit()
+    const p = this.g.pos
     const mesh = yield* this.g.build(
       name + (pavement ? ' • pavement' : ' • launch facilities'),
       root,
@@ -809,6 +822,7 @@ export class Works {
     // Mesh buffers now own the coordinates, indices and finish data. Keep
     // the lamp list for the optical pass without pinning authoring arrays.
     this.geometry = new Fabric(true)
+    this.fitted = undefined
     return mesh
   }
 }
