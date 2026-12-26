@@ -48,7 +48,7 @@ export function approachFor(mission:string,height?:number){
  if(height!==undefined)return {east:0,south:0,height,velocity:[0,-Math.min(9,height*.1),0]} as const
  switch(mission){
    case 'ocean':return {east:0,south:0,height:135,velocity:[0,-10,0]} as const
-   case 'forest':return {east:-1516,south:1286,height:19,velocity:[3,-.6,0]} as const
+   case 'forest':return {east:-640,south:-2440,height:19,velocity:[3,-.6,0]} as const
    case 'marsh':return {east:916,south:1477,height:89.5,velocity:[56,-3.5,-4]} as const
    case 'dustport':return {east:0,south:0,height:105,velocity:[0,-9,0]} as const
    case 'snowport':return {east:-2800,south:-2750,height:1150,velocity:[105,-10,103]} as const
