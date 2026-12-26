@@ -176,8 +176,9 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   float east=smoothstep(.3,.7,turn.x/max(1e-6,turn.x+turn.y));
   // Only bands a stride wide and more. Finer ones would be hairlines eight
   // times as long as wide, like brush strokes.
-  const vec2 least=vec2(.016,0.),most=vec2(0.,.016);
-  vec2 ax=dx.zy*s+least,ay=dy.zy*s+most,bx=dx.xy*s+least,by=dy.xy*s+most;
+  vec2 ax=dx.zy*s,ay=dy.zy*s,bx=dx.xy*s,by=dy.xy*s;
+  ax.x+=ax.x<0.?-.016:.016;ay.y+=ay.y<0.?-.016:.016;
+  bx.x+=bx.x<0.?-.016:.016;by.y+=by.y<0.?-.016:.016;
   float a=layer(p.zy*s,ax,ay).z,b=layer(p.xy*s,bx,by).z;
   return mix(b,a,east);
 }
