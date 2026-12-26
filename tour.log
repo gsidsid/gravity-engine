@@ -1,0 +1,11 @@
+spaceport ready after 66.9 s
+show-survey ground {"shown":211,"kept":437,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":136}
+show-survey median 91.9 ms, best 81.9 ms, load 24
+spaceport ERROR webglcontextlost after 99.5 s
+spaceport ERROR webglcontextrestored after 100.5 s
+show-edge ground {"shown":316,"kept":521,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":118}
+show-edge median 81.3 ms, best 75.6 ms, load 22
+show-apron-rain ground {"shown":262,"kept":425,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":82}
+show-apron-rain median 71.4 ms, best 64.3 ms, load 23
+port-survey ground {"shown":211,"kept":420,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":126}
+port-survey median 70.4 ms, best 54.0 ms, load 22
