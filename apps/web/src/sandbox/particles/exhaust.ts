@@ -284,6 +284,8 @@ export function createExhaust(
   mesh.parent = parent
   mesh.material = material
   mesh.isPickable = false
+  // After every shadow, halo and pane that lies in it.
+  mesh.alphaIndex = Infinity
   // The vertices are placed by the shader.
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)

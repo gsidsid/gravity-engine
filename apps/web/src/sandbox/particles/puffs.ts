@@ -53,7 +53,10 @@ void main(){
   vec2 way=m.xy/max(.01,length(m.xy));
   if(way.x<0.)way=-way;
   way=normalize(mix(vec2(1.,0.),way,swift)+vec2(1e-4,0.));
-  float pull=1.+(1.1*smoothstep(3.,30.,speed)+1.3*smoothstep(15.,70.,speed))*length(m.xy)/max(.01,speed);
+  // Even in slack air a cloud is longer one way, each in its own measure.
+  float slack=.65*fract(state.y*17.31)*(1.-swift);
+  way=normalize(way+vec2(0.,slack*(fract(state.y*41.7)-.5)*1.6));
+  float pull=1.+slack+(1.1*smoothstep(3.,30.,speed)+1.3*smoothstep(15.,70.,speed))*length(m.xy)/max(.01,speed);
   vec2 across=vec2(-way.y,way.x);
   vAt=position*1.08;
   // A parcel in front of the lens would hide everything and cost most.
@@ -95,7 +98,8 @@ float bodyAt(vec2 q,float seed,float age,bool fine){
   vec3 at=vec3(m*q*.17,age*.03)+vec3(seed*7.13,seed*3.71,seed*5.37);
   vec4 big=textureLod(eddies,at,0.);
   // Push the outline about, so that no body is round.
-  q+=(big.ra-.5)*.95;
+  q+=(big.ra-.5)*1.15;
+  if(fine){vec4 lobes=textureLod(eddies,at*2.3+vec3(.31,.73,age*.04),0.);q+=(lobes.ra-.5)*.62;}
   float r2=dot(q,q);
   if(r2>=1.)return 0.;
   float n=big.g*.62;
@@ -110,7 +114,7 @@ float bodyAt(vec2 q,float seed,float age,bool fine){
     n+=(grain-.5)*mix(.3,.17,close);
   }
   float ball=1.-r2;
-  return max(0.,ball*(1.+.5*ball)-1.9*(1.-n)*(1.15-.55*ball))*ball*rim*1.25;
+  return max(0.,ball*(1.+.5*ball)-2.35*(1.-n)*(1.15-.55*ball))*ball*rim*1.75;
 }
 void main(){
   float seed=vState.y,age=vState.x;
@@ -161,6 +165,8 @@ export function createPuffs(scene: Scene) {
   mesh.setVerticesBuffer(buffer.createVertexBuffer('motion', 12, 4))
   mesh.material = material
   mesh.isPickable = false
+  // After every shadow, halo and pane that lies in it.
+  mesh.alphaIndex = Infinity
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)
   const live: Puff[] = []
