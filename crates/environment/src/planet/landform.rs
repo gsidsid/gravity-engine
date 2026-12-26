@@ -22,6 +22,7 @@ mod fault;
 mod glacier;
 mod impact;
 mod nature;
+mod recent;
 mod river;
 mod scarp;
 mod shore;
@@ -432,7 +433,6 @@ impl Memo {
         self.all.len() <= LIGHT
             && self.paths.is_light()
             && self.rivers.is_light()
-            && self.valleys.is_light()
             && self.scars.is_light()
             && self.lines.is_light()
     }
@@ -1113,14 +1113,15 @@ impl Land<'_> {
             (marks.old, marks.new) = (marks.old.scale(bare), marks.new.scale(bare));
         }
         height = height.scale(history.swell);
-        let mut lane = 0.;
+        let (mut lane, mut stripes) = (0., 0.);
         if let Some(lanes) = &history.lanes {
             // Ice that rose there has swallowed the older craters.
-            let (ridges, share) = lanes.at(self.seed ^ mix(0x7e4), field, n, spacing);
+            let laned = lanes.at(self.seed ^ mix(0x7e4), self.radius_m, field, n, spacing);
+            let share = laned.share;
             let whole = 1. - cap.full;
-            height = height.plus(ridges.scale(whole));
+            height = height.plus(laned.ridges.scale(whole));
             marks.old = marks.old.times(share.scale(-0.9).shift(1.));
-            lane = share.v;
+            (lane, stripes) = (share.v, laned.tone);
         }
         height.v += marks.old.v;
         height.g = add(height.g, tangent(n, marks.old.g));
@@ -1198,6 +1199,7 @@ impl Land<'_> {
         }
         let mut iron = history.iron;
         let mut tone = 0.;
+        let mut cracked = 0f64;
         // Ice flows and closes over old cracks.
         let under = 1. - cap.full.max(cap.ice);
         for (salt, faults) in (0x5a1_u32..).zip(history.faults.iter().flatten()) {
@@ -1212,6 +1214,7 @@ impl Land<'_> {
             height.v += by.v;
             height.g = add(height.g, tangent(n, by.g));
             tone += (faults.dark - tone) * floor;
+            cracked = cracked.max(floor);
             iron += (faults.iron - iron) * floor;
         }
         height.v += marks.new.v;
@@ -1236,10 +1239,13 @@ impl Land<'_> {
         let mut ground = ground.clamp(0., 1.);
         if let Some(lanes) = &history.lanes {
             ground += (lanes.pale + 0.4 * (ground - history.pale) - ground) * lane;
+            ground += 0.15 * stripes;
             iron *= 1. - 0.6 * lane;
         }
         for (salt, stain) in (0x5c1_u32..).zip(history.stains.iter().flatten()) {
             let on = stain.at(self.seed ^ mix(salt), self.radius_m, field, n, spacing);
+            // What wells up through cracks is younger.
+            let on = on * (1. - cracked);
             ground += (stain.pale + 0.3 * (ground - history.pale) - ground) * on;
             iron += (stain.iron - iron) * on;
         }
@@ -1262,12 +1268,13 @@ impl Land<'_> {
             // Yellow, white and orange, by what sulfur has cooled how fast.
             let warm = ramp(own(0x2f3a, 0.45 * self.radius_m), 0., 0.4);
             let frost = ramp(own(0x2f3b, 0.3 * self.radius_m), 0.08, 0.4);
-            iron += 0.4 * warm * sulfur * (1. - iron);
-            ground += 0.2 * sulfur - 0.14 * warm;
-            sulfur *= 1. - 0.6 * frost;
-            iron += (0.95 - iron) * of.red;
-            ground += (0.35 - ground) * of.red;
-            ground += (0.95 - ground) * 0.8 * of.frost;
+            iron += 0.4 * warm * sulfur * history.sulfur * (1. - iron);
+            ground += (0.2 * sulfur - 0.14 * warm) * history.sulfur;
+            sulfur *= (1. - 0.6 * frost) * history.sulfur;
+            // Without sulfur the fallout is dark ash.
+            iron += (0.95 - iron) * of.red * history.sulfur;
+            ground += (0.1 + 0.25 * history.sulfur - ground) * of.red;
+            ground += (0.95 - ground) * 0.8 * of.frost * history.sulfur;
             ground += (0.02 - ground) * of.lake;
         }
         ground += (0.95 - ground) * marks.ray;

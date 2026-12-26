@@ -1,6 +1,6 @@
 //! What lies on a world without weather: stains that came from outside or
 //! froze out of thin gas, and bright lanes where ice split and rose.
-use super::{Grad, V, dot, mix, mul, noise, ramp, shown, tangent, turn};
+use super::{Grad, V, dot, mix, mul, noise, ramp, shown, spread, tangent, turn};
 use serde::{Deserialize, Serialize};
 
 /// Dust or tar on one side, at one pole or in a belt.
@@ -76,9 +76,19 @@ pub struct Lanes {
     pub pale: f64,
 }
 
-/// Distance of the lanes of one family against their width.
-const APART: f64 = 6.;
-const FAMILIES: u32 = 3;
+/// Most lanes on a body.
+const MOST: usize = 48;
+/// Lanes for each width that the radius holds.
+const DENSE: f64 = 3.;
+
+/// What lanes do to a place.
+pub(super) struct Laned {
+    pub ridges: Grad,
+    /// Share of lane.
+    pub share: Grad,
+    /// How much brighter than other lanes, -1 to 1.
+    pub tone: f64,
+}
 
 impl Lanes {
     pub(super) fn validate(&self) -> bool {
@@ -88,52 +98,83 @@ impl Lanes {
             && (0. ..=1.).contains(&self.pale)
     }
 
-    /// Ridges, and the share of lane at a place with its slope.
-    pub(super) fn at(&self, seed: u32, field: V, n: V, spacing: f64) -> (Grad, Grad) {
+    /// Straight bands of all widths at all angles. An older one ends where a
+    /// younger one crosses it, so the land between them is cut into blocks.
+    pub(super) fn at(&self, seed: u32, radius_m: f64, field: V, n: V, spacing: f64) -> Laned {
         let mut ridges = Grad::default();
         let mut free = Grad::default().shift(1.);
-        let long = APART * self.width_m;
-        // Half a lane in units of the noise, whose slope is near one.
-        let half = 0.5 / APART;
-        let seen = shown(0.5 * self.width_m / self.ridges, spacing);
-        for family in 0..FAMILIES {
-            let part = |salt: u32, k: f64, high: f64| {
-                let w = noise(seed ^ mix(salt + family), mul(field, k / long));
-                Grad {
-                    v: high * w.v,
-                    g: tangent(n, mul(w.g, high * k / long)),
-                }
-            };
-            let line = part(0x1a4e, 1., 1.)
-                .plus(part(0x1a5e, 3.1, 0.07))
-                .plus(part(0x1a6e, 11., 0.012));
-            // They swell, thin out and end.
-            let ends = part(0x1a7e, 0.3, 1.8).shift(0.35);
-            let off = line.scale(line.v.signum() / half).plus(ends);
-            if off.v >= 1.3 {
+        let mut tone = 0.;
+        let part = |salt: u32, long: f64, high: f64| {
+            let w = noise(seed ^ mix(salt), mul(field, 1. / long));
+            Grad {
+                v: high * w.v,
+                g: tangent(n, mul(w.g, high / long)),
+            }
+        };
+        // No edge is quite straight.
+        let sway = part(0x1a4e, 0.6 * radius_m, 0.07 * radius_m).plus(part(
+            0x1a5e,
+            0.6 * self.width_m,
+            0.05 * self.width_m,
+        ));
+        let count = ((DENSE * radius_m / self.width_m) as usize).clamp(3, MOST);
+        let mut off = [Grad::default(); MOST];
+        for i in 0..count {
+            let h = mix(seed ^ mix(0x1a6e + i as u32));
+            let [shift, wide, bright] = spread(mix(h ^ 0x51));
+            let axis = spread(h);
+            let axis = mul(axis, 1. / dot(axis, axis).sqrt().max(1e-3));
+            off[i] = Grad {
+                v: radius_m * (dot(n, axis) - 0.4 * shift),
+                g: tangent(n, axis),
+            }
+            .plus(sway);
+            // Few are wide.
+            let half = 0.5 * self.width_m * (0.35 + 1.3 * wide * wide);
+            let far = off[i].scale(off[i].v.signum() / half);
+            if far.v >= 1.05 || free.v <= 0. {
                 continue;
             }
-            let inside = off.fade(0.9, 1.3).scale(-1.).shift(1.);
-            if seen > 0. {
-                let k = 0.5 * self.ridges / half;
-                let [cos, sin] = turn(k * line.v);
-                let high = 0.5 * self.groove_m * seen;
-                let wave = Grad {
-                    v: 2. * high * cos,
-                    g: mul(line.g, -2. * high * std::f64::consts::TAU * k * sin),
-                };
-                // The younger family breaks off where the older one runs.
-                ridges = ridges.plus(wave.times(inside).times(free));
+            let mut inside = far.fade(0.9, 1.05).scale(-1.).shift(1.);
+            for (k, back) in [(h >> 7) as usize % 4, 4 + (h >> 13) as usize % 5]
+                .into_iter()
+                .enumerate()
+            {
+                if back < i {
+                    let side = if (h >> (17 + k)) & 1 == 0 { 1. } else { -1. };
+                    let past = off[i - 1 - back].scale(side / half);
+                    inside = inside.times(past.fade(0., 0.15));
+                }
             }
+            if inside.v <= 0. {
+                continue;
+            }
+            let on = inside.times(free);
+            let long = self.width_m / self.ridges;
+            let seen = shown(0.5 * long, spacing);
+            let [cos, sin] = turn(off[i].v / long);
+            if seen > 0. {
+                let high = self.groove_m * seen;
+                let wave = Grad {
+                    v: high * cos,
+                    g: mul(off[i].g, -high * std::f64::consts::TAU / long * sin),
+                };
+                ridges = ridges.plus(wave.times(on));
+            }
+            tone += on.v * (0.5 * bright + 1.6 * seen * cos);
             free = free.times(inside.scale(-1.).shift(1.));
         }
-        (ridges, free.scale(-1.).shift(1.))
+        Laned {
+            ridges,
+            share: free.scale(-1.).shift(1.),
+            tone,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{super::add, *};
+    use super::*;
 
     /// Rare patches lie far from the edge. A cut that is too near would end
     /// them at a straight line.
@@ -173,12 +214,18 @@ mod tests {
         let mut inside = 0;
         for i in 0..5000 {
             let a = f64::from(i) * 1e-3;
-            let r = 3e5;
-            let up = [a.cos(), a.sin(), 0.];
-            let at = |s: f64| lanes.at(7, add(mul(up, r), [0., 0., s]), up, 1.);
-            let ((a, _), (m, share), (b, _)) = (at(-0.5), at(0.), at(0.5));
-            inside += usize::from(share.v > 0.5);
-            assert!((b.v - a.v - m.g[2]).abs() < 0.05, "{i}");
+            let r = 1e6;
+            let at = |s: f64| {
+                let p = [r * a.cos(), r * a.sin(), s];
+                let n = mul(p, 1. / dot(p, p).sqrt());
+                lanes.at(7, r, mul(n, r), n, 1.)
+            };
+            let (a, m, b) = (at(-0.5), at(0.), at(0.5));
+            inside += usize::from(m.share.v > 0.5);
+            assert!(
+                (b.ridges.v - a.ridges.v - m.ridges.g[2]).abs() < 0.05,
+                "{i}"
+            );
         }
         assert!((400..4000).contains(&inside), "{inside}");
     }

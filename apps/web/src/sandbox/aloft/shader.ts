@@ -94,8 +94,7 @@ void smoothly(vec2 on,out vec4 at,out vec2 part){
   part=w2+w3;
   at=vec4(i-1.+w1/(w0+w1),i+1.+w3/part);
 }
-vec4 smoothTile(highp sampler2DArray map,vec2 on,float layer){
-  vec4 at;vec2 part;smoothly(on,at,part);at/=${span*128}.;
+vec4 smoothTile(highp sampler2DArray map,vec4 at,vec2 part,float layer){
   return mix(mix(textureLod(map,vec3(at.xy,layer),0.),textureLod(map,vec3(at.zy,layer),0.),part.x),
     mix(textureLod(map,vec3(at.xw,layer),0.),textureLod(map,vec3(at.zw,layer),0.),part.x),part.y);
 }
@@ -118,7 +117,10 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
   for(int i=0;i<${layers};i++){
     float w=open*shareOf(q,charts[i],wide);
     if(w<=0.)continue;
-    vec4 c=smoothTile(tileColour,q/charts[i].x,charts[i].w),r=smoothTile(tileRelief,q/charts[i].x,charts[i].w);
+    vec4 at;vec2 part;smoothly(q/charts[i].x,at,part);at/=${span*128}.;
+    vec4 r=smoothTile(tileRelief,at,part,charts[i].w);
+    // The open sea has no colour of its own, only ice.
+    vec4 c=r.w>.001?smoothTile(tileColour,at,part,charts[i].w):textureLod(tileColour,vec3(at.xy,charts[i].w),0.);
     c.rgb/=max(.02,r.w);
     colour+=w*vec4(c.rgb*c.rgb,c.a);
     lie+=w*r.xw;lean+=w*(r.y*east+r.z*south);grain+=w*charts[i].x;
@@ -147,8 +149,10 @@ ${sunlight}
 // Light that the air between two places on a ray adds, and how much passes.
 // \`turn\` is where the ray comes closest to the ground: the air is thickest there.
 // Few steps do for a ray that ends on the ground, not for one along the horizon.
+// The same for the part in front of a cloud at \`split\` is left in \`nearer\`.
 float airSteps=10.;
-vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
+vec3 nearer=vec3(0.),nearPasses=vec3(1.);
+vec3 airlight(vec3 d,float start,float end,float turn,float split,out vec3 passes){
   float count=airSteps;
   turn=clamp(turn,start,end);
   float before=turn-start,after=end-turn,all=before+after;
@@ -158,7 +162,7 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
   float c=dot(d,sun);
   float even=.0596831*(1.+c*c),ahead=.0795775*(1.-.5776)*pow(1.5776-1.52*c,-1.5);
   vec3 light=vec3(0.);
-  float v=a+.5*step;
+  float v=a+.5*step,from=start;
   for(int i=0;i<10&&float(i)<airSteps;i++){
     float t=turn+sign(v)*v*v*all,part=2.*abs(v)*all*step*planetKm;
     vec3 p=t*d-center;
@@ -171,7 +175,14 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
     // Light that has been scattered before comes from all sides, most of it
     // through thick air.
     vec3 glow=vec3(.007,.0118,.0142)*(1.+2.4*(1.-passes))*smoothstep(-.16,.35,up);
-    light+=passes*(1.-loss)/(stops+1e-9)*(thin*(even*beam+glow)+mist*((ahead+.04)*beam+glow));
+    vec3 more=(thin*(even*beam+glow)+mist*((ahead+.04)*beam+glow))/(stops+1e-9);
+    if(split>from){
+      float rim=v+.5*step,to=turn+sign(rim)*rim*rim*all;
+      vec3 part_=exp(-stops*sat((split-from)/max(1e-9,to-from)));
+      nearer=light+passes*(1.-part_)*more;nearPasses=passes*part_;
+      from=to;
+    }
+    light+=passes*(1.-loss)*more;
     passes*=loss;
     v+=step;
   }
@@ -195,9 +206,11 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   float seen=wide*planetKm;
   // The plain of the recipe sinks fast under the sea. Rivers and reefs fill its
   // edge to a shelf, broad along some coasts and narrow along others.
-  float broad=around(g.zxy,190.,seen)+.5*around(g.yzx,37.,seen)+.25*around(g,8.,seen)-.86;
-  broad=smoothstep(-.26,.2,broad);
-  deepKm*=mix(mix(.16,.022,broad),1.,smoothstep(.6,1.5,deepKm));
+  if(deepKm<1.5){
+    float broad=around(g.zxy,190.,seen)+.5*around(g.yzx,37.,seen)+.25*around(g,8.,seen)-.86;
+    broad=smoothstep(-.26,.2,broad);
+    deepKm*=mix(mix(.16,.022,broad),1.,smoothstep(.6,1.5,deepKm));
+  }
   // Water keeps the red first. Two ways through it to the bed and back.
   vec3 through=exp(-deepKm*vec3(420.,95.,62.));
   // Currents carry water of other colours around in wide eddies, and near the
@@ -259,7 +272,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   vec3 sky=(vec3(.05,.082,.135)*day+vec3(.0006,.0009,.0016))*(1.-.25*sat(dot(lean,lean)));
   // Ridges stand between the sun and the ground behind them.
   float lit=smoothstep(-.02,.05,up);
-  if(up>-.03&&up<.75&&wide<.0016&&dry>0.){
+  if(up>-.03&&up<.75&&wide<.0016&&dry>0.&&bankSeat.z>.02){
     float away=max(1.5*wide,1.2*grain),open=1.;
     // The same map as for the ridges. The smoother one lies lower on a crest.
     float start=max(max(0.,h),landAt(n,wide));
@@ -278,19 +291,21 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
-  vec3 water=seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
-  vec3 floe=vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky)*.318;
-  return mix(mix(water,floe,ice),land,dry);
+  if(dry>=1.)return land;
+  vec3 water=ice>=1.?vec3(0.):seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
+  if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky)*.318,ice);
+  return mix(water,land,dry);
 }
 
 // Ray from the eye to the land. Steps are as long as no slope could reach the
-// ray, so ridges stand up against the sky and hide what is behind them.
-float toLand(vec3 d,float b,float c,float pixel,float sea,out bool met){
+// ray, so ridges stand up against the sky and hide what is behind them. What lies
+// beyond \`limit\` doesn't matter.
+float toLand(vec3 d,float b,float c,float pixel,float sea,float limit,out bool met){
   // Roots for spheres of the sea and of the highest land share the first terms.
   float k=TALL*(2.+TALL),disc=b*b-(c-k);
   met=sea>0.;
   if(disc<=0.||b<=0.&&c>k)return sea;
-  float root=sqrt(disc),t=max(0.,c>k?(c-k)/(b+root):0.),end=met?sea:b+root;
+  float root=sqrt(disc),t=max(0.,c>k?(c-k)/(b+root):0.),end=min(limit,met?sea:b+root);
   vec4 there=wayView*vec4(d,0.);
   vec2 seat=there.xy/there.w*.5+.5;
   if(wayDrawn>.5&&there.w>0.&&max(abs(seat.x-.5),abs(seat.y-.5))<.5)
@@ -319,8 +334,14 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.;
   bool met=sea>0.;
   float t=sea;
+  // Closed cloud hides the ground, the air below it and all but a peak before it.
+  lookUpBanks(d);
+  float thick=c>0.?1.-bankHere.a:0.,at=bankSeat.x/max(1e-4,thick);
+  bool closed=thick>.99;
   // From far away the mountains are flatter than a pixel.
-  if(h<.55)t=toLand(d,b,c,pixel,sea,met);
+  if(h<.55)t=toLand(d,b,c,pixel,sea,closed?at:1e9,met);
+  // A peak may stand in front of the clouds.
+  if(thick<=.004||h>=.55&&!met||met&&t<at-.0006){thick=0.;closed=false;}
   ground=met;
   // Seen from far away the edges of land and cloud share their pixel with the sky.
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
@@ -331,25 +352,18 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   if(wideAir<=0.||b<0.&&c>k)return vec3(0.);
   float far=b+sqrt(wideAir),near=c>k?(c-k)/far:0.;
   vec3 light=vec3(0.),passes;
-  float end=met?t:far;
+  float end=closed?at:met?t:far;
   if(met&&disc>.02)airSteps=6.;
-  vec3 haze=airlight(d,near,end,b,passes);
+  vec3 haze=airlight(d,near,end,b,thick>0.?at:-1.,passes);
   behind=met?passes*(1.-cover):passes;
-  lookUpBanks(d);
-  if(met){
+  if(met&&!closed){
     vec3 n;
     light=groundLight(d,t*d-center,t,pixel,n)*cover;
   }
   if(c>0.){
-    vec4 banks=bankHere;
-    float thick=1.-banks.a,at=bankSeat.x/max(1e-4,thick);
-    // A peak may stand in front of them.
-    if(h>=.55&&!met||met&&t<at-.0006)thick*=0.;
-    if(thick>.004){
+    if(thick>0.){
       // Only the air in front of a cloud lies over it.
-      vec3 clear_;
-      vec3 before=airlight(d,near,at,b,clear_);
-      light=(light*passes+haze)*(1.-thick)+banks.rgb/(1.-banks.a)*thick*clear_+before*thick;
+      light=(light*passes+haze)*(1.-thick)+bankHere.rgb*nearPasses+nearer*thick;
       passes=vec3(1.);haze=vec3(0.);
       behind*=1.-thick;
     }

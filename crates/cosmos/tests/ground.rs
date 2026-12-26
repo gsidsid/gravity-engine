@@ -1,5 +1,5 @@
 //! From a body of the factory to ground that a ship can stand on.
-use gravity_cosmos::factory::{AirSettings, Climate, Gas, Made, Settings, Wish};
+use gravity_cosmos::factory::{AirSettings, Climate, Gas, Kind, Made, Settings, Wish};
 use gravity_environment::planet::{Biome, Memo, Planet, Surface};
 use gravity_spatial::Vec3;
 
@@ -367,6 +367,85 @@ fn what_lies_on_a_moon_follows_from_where_it_is() {
     }
     // Pluto has plains of bright ice, the Moon has dark ones.
     assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
+}
+
+/// None of this is written in the file of the system.
+#[test]
+fn moons_are_warm_where_tides_knead_them_and_bright_where_snow_falls() {
+    let made = sol();
+    let body = |name: &str| made.bodies.iter().find(|b| b.name == name).unwrap();
+    let ice = |b: &&gravity_cosmos::factory::Body| b.kind == Kind::Ice;
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("../../../examples/systems/sol.json")).unwrap();
+    fn set(value: &serde_json::Value, name: &str) -> bool {
+        match value {
+            serde_json::Value::Array(all) => all.iter().any(|v| set(v, name)),
+            serde_json::Value::Object(all) => {
+                (all.get("name").is_some_and(|n| n == name)
+                    && ["albedo", "activity"]
+                        .iter()
+                        .any(|k| all.get(*k).is_some_and(|v| !v.is_null())))
+                    || all.values().any(|v| set(v, name))
+            }
+            _ => false,
+        }
+    }
+    for b in made.bodies.iter().filter(ice) {
+        assert!(!set(&file, &b.name), "{} is set by hand", b.name);
+    }
+    let warm = |name: &str| body(name).activity;
+    assert!(warm("Io") > 0.6 && warm("Europa") > 0.4 && warm("Enceladus") > 0.4);
+    assert!(warm("Callisto") < 0.2 && warm("Oberon") < 0.2 && warm("Mimas") < 0.2);
+    let bright = |name: &str| body(name).albedo;
+    assert!(bright("Enceladus") > bright("Rhea"));
+    assert!(bright("Rhea") > bright("Callisto"));
+    assert!(bright("Europa") > bright("Ganymede"));
+}
+
+#[test]
+fn worlds_of_other_stars_are_made_of_different_things() {
+    let (mut molten, mut salt, mut plain, mut giant) = (0, 0, 0, 0);
+    for seed in 1..12 {
+        let made = Settings::generate("Test", seed, Wish::default())
+            .and_then(|s| s.make())
+            .unwrap();
+        for body in &made.bodies {
+            if body.climate != Climate::Airless {
+                continue;
+            }
+            let ground = made.ground(body).unwrap();
+            let history = ground.landform.unwrap().impacts.unwrap().history.unwrap();
+            let glows = history.faults.iter().flatten().any(|f| f.dark == -1.);
+            if body.kind == Kind::Rock && body.mean_k > 950. && body.ice < 0.5 {
+                // Lava shines through the cracks of a black crust.
+                assert!(glows && history.pale < 0.3, "{seed} {}", body.name);
+                molten += 1;
+            } else {
+                assert!(!glows, "{seed} {}", body.name);
+            }
+            // White basins on rusty land are those of dried seas. No sea lasts
+            // on small or cold bodies.
+            if body.kind == Kind::Rock && history.dark < 0. {
+                assert!(
+                    body.gravity_m_s2 > 3. && body.mean_k > 280.,
+                    "{seed} {}",
+                    body.name
+                );
+                salt += 1;
+            }
+            plain += usize::from(history.pale == 0.5);
+            if history.giant_m > 0. {
+                assert!(
+                    body.kind == Kind::Ice && body.radius_m < 9e5,
+                    "{seed} {}",
+                    body.name
+                );
+                giant += 1;
+            }
+        }
+    }
+    println!("{molten} molten, {salt} salt, {plain} plain, {giant} giant");
+    assert!(molten > 0 && salt > 0 && plain > 0 && giant > 0);
 }
 
 #[test]

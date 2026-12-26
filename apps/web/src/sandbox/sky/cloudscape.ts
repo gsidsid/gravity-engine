@@ -457,8 +457,60 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
 }
 `
 
+/** Where the lens is among its clouds: `axes` are those of the clouds as directions
+ * of the picture, `lens` a place along them in the unit of the distances. */
+export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly number[] }
+
+/** Points of each block of four, one a frame, then again a little beside them. */
+const turns = [[0, 0], [1, 1], [1, 0], [0, 1]] as const
+
+// Only a quarter of the points is new in a frame. The others are found again where
+// they were in the frame before, and kept if the new ones around them agree.
+const keepShader = `
+precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 beside;
+varying vec2 vUV;
+uniform highp sampler2D newLight,newBeside,oldLight,oldBeside;
+uniform mat4 fromScreen,before;
+uniform mat3 turned;
+uniform vec3 went;
+uniform ivec2 turn;
+uniform float known;
+void main(){
+  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/2,ivec2(0),size-1);
+  bool fresh=p-2*s==turn;
+  vec2 at=(.5*vec2(p-turn)+.5)/vec2(size);
+  light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
+  beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
+  if(known<.5)return;
+  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  // Clear sky is infinitely far away, and only turns.
+  float body=1.-light.a,closer=body>.002?body/max(1e-6,beside.r):0.;
+  vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
+  vec2 seat=was.xy/max(1e-6,was.w);
+  if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
+  seat=seat*.5+.5;
+  vec4 low=light,high=light;
+  ivec2 middle=ivec2(floor(at*vec2(size)));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
+    low=min(low,v);high=max(high,v);
+  }
+  vec4 room=.12*(high-low)+.002,old=textureLod(oldLight,seat,0.),kept=clamp(old,low-room,high+room);
+  float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:1.;
+  vec4 there=textureLod(oldBeside,seat,0.);
+  // Distances are told apart from the cover before they are mixed.
+  float gone=1.-old.a,far_=body>.002?beside.r/body:gone>.002?there.r/gone:0.;
+  if(body>.002&&gone>.002)far_=mix(far_,there.r/gone,share*agree);
+  light=mix(light,kept,share);
+  beside=mix(beside,there,share*agree);
+  beside.r=far_*(1.-light.a);
+}`
+
 /** Draws the clouds of one view at half size, for the sky to look up. `second`
- * is the format of what the shader says beside their light. */
+ * is the format of what the shader says beside their light, first the distance
+ * times the share that they cover. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
@@ -476,7 +528,18 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
-  let target: RenderTargetWrapper | undefined
+  const keeper = new EffectWrapper({
+    engine,
+    name: 'cloud picture, kept',
+    fragmentShader: keepShader,
+    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known'],
+    samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
+    useShaderStore: false,
+  })
+  let part: RenderTargetWrapper | undefined,
+    whole: RenderTargetWrapper[] = [],
+    count = 0,
+    seen: { camera: Camera; frame: number; place: CloudPlace } | undefined
   const [texture, away] = ['Clouds', 'Distance of the clouds'].map((name) => {
     const map = new BaseTexture(scene)
     map.name = name
@@ -484,66 +547,103 @@ export function createCloudPicture(
     return map
   })
   const toScreen = new Matrix(),
-    fromScreen = new Matrix()
+    fromScreen = new Matrix(),
+    before = new Matrix(),
+    aside = new Matrix(),
+    turned = new Float32Array(9)
+  const target = (width: number, height: number) =>
+    engine.createMultipleRenderTarget(
+      { width, height },
+      {
+        generateDepthBuffer: false,
+        generateMipMaps: false,
+        textureCount: 2,
+        types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
+        formats: [Constants.TEXTUREFORMAT_RGBA, second],
+        samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
+        label: 'cloud picture',
+      },
+      false,
+    )
+  const release = () => [part, ...whole].forEach((t) => t?.dispose())
+  const axis = (place: CloudPlace, i: number, k: number) => place.axes?.[i][k] ?? (i === k ? 1 : 0)
   return {
     texture,
     away,
     /** World directions to the picture, as it was drawn. */ toScreen,
-    draw(camera: Camera, nudge: readonly [number, number], set: (effect: Effect) => void) {
-      if (!wrapper.effect.isReady()) return false
-      const w = Math.max(8, Math.ceil(engine.getRenderWidth(true) / 2)),
-        h = Math.max(8, Math.ceil(engine.getRenderHeight(true) / 2))
-      if (target?.width !== w || target.height !== h) {
-        target?.dispose()
-        target = engine.createMultipleRenderTarget(
-          { width: w, height: h },
-          {
-            generateDepthBuffer: false,
-            generateMipMaps: false,
-            textureCount: 2,
-            types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
-            formats: [Constants.TEXTUREFORMAT_RGBA, second],
-            samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
-            label: 'cloud picture',
-          },
-          false,
-        )
-        texture._texture = target.textures![0]
-        away._texture = target.textures![1]
+    draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
+      if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
+      const [w, h] = [engine.getRenderWidth(true), engine.getRenderHeight(true)].map((v) => Math.max(4, Math.ceil(v / 4)))
+      if (part?.width !== w || part.height !== h) {
+        release()
+        part = target(w, h)
+        whole = [target(2 * w, 2 * h), target(2 * w, 2 * h)]
+        seen = undefined
       }
+      const frame = scene.getFrameId()
+      const old = seen?.camera === camera && frame - seen.frame <= 2 ? seen.place : undefined
+      before.copyFrom(toScreen)
       camera.getViewMatrix().getRotationMatrixToRef(toScreen)
       toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
-      // Another part of each pixel every frame, which the film adds up again.
+      const turn = turns[count & 3],
+        beside = count & 4 ? 0.5 : -0.5
       const m = toScreen.asArray()
+      const nudge = turn.map((v, i) => 1 - 2 * v + (i ? -beside : beside))
       for (let i = 0; i < 16; i += 4)
-        toScreen.setRowFromFloats(
+        aside.setRowFromFloats(
           i / 4,
-          m[i] + (nudge[0] * m[i + 3]) / w,
-          m[i + 1] + (nudge[1] * m[i + 3]) / h,
+          m[i] + (nudge[0] * m[i + 3]) / (2 * w),
+          m[i + 1] + (nudge[1] * m[i + 3]) / (2 * h),
           m[i + 2],
           m[i + 3],
         )
-      toScreen.invertToRef(fromScreen)
-      const before = engine._currentRenderTarget
-      engine.bindFramebuffer(target)
+      aside.invertToRef(fromScreen)
+      const [last, next] = count++ & 1 ? whole : [whole[1], whole[0]]
+      const bound = engine._currentRenderTarget
       const gl = (engine as Engine)._gl as WebGL2RenderingContext
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+      const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
+        engine.bindFramebuffer(to)
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+        quad.setViewport()
+        quad.applyEffectWrapper(by)
+        return by.effect
+      }
       quad.saveStates()
-      quad.setViewport()
-      quad.applyEffectWrapper(wrapper)
-      set(wrapper.effect)
-      wrapper.effect.setMatrix('fromScreen', fromScreen)
+      let effect = into(part, wrapper)
+      set(effect)
+      effect.setMatrix('fromScreen', fromScreen)
+      quad.draw()
+      effect = into(next, keeper)
+      toScreen.invertToRef(fromScreen)
+      effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
+      const went = [0, 0, 0]
+      if (old)
+        for (let i = 0; i < 3; i++) {
+          for (let j = 0; j < 3; j++)
+            turned[3 * j + i] = [0, 1, 2].reduce((sum, k) => sum + axis(old, k, i) * axis(place, k, j), 0)
+          for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
+        }
+      effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
+      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', old ? 1 : 0)
+      effect._bindTexture('newLight', part.textures![0])
+      effect._bindTexture('newBeside', part.textures![1])
+      effect._bindTexture('oldLight', last.textures![0])
+      effect._bindTexture('oldBeside', last.textures![1])
       quad.draw()
       quad.restoreStates()
-      if (before) engine.bindFramebuffer(before)
+      texture._texture = next.textures![0]
+      away._texture = next.textures![1]
+      seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens] } }
+      if (bound) engine.bindFramebuffer(bound)
       else engine.restoreDefaultFramebuffer()
       engine.setViewport(camera.viewport)
       scene.resetCachedMaterial()
       return true
     },
     dispose() {
-      target?.dispose()
+      release()
       wrapper.dispose()
+      keeper.dispose()
       quad.dispose()
     },
   }
