@@ -1,19 +1,21 @@
 /// <reference lib="webworker" />
-import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile} from '../../pkg/gravity.js'
+import init,{landscape,landscape_share,atlas,site_plan,ground_seat,ground_tile,ground_rocks,ground_stones} from '../../pkg/gravity.js'
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
+import {offSite,unpackRubble} from '../land/rubble.ts'
 import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
 const send=(message:SurveyResult,transfer:Transferable[]=[])=>self.postMessage(message,{transfer})
 // Where trees grow depends on the parcels and roads of the site plan.
 let wood:ReturnType<typeof woodland>|undefined
-function woods(key:string,world:SurveyRequest['world']){
- if(wood)return wood
+let clear:ReturnType<typeof offSite>
+function plan(key:string,world:SurveyRequest['world']){
  const site=world.port?decodeSite(site_plan(key)):undefined
- return wood=woodland({theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
-   districts:site?.districts,roads:site?.roads})
+ return {theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,
+   districts:site?.districts,roads:site?.roads}
 }
+const woods=(key:string,world:SurveyRequest['world'])=>wood??=woodland(plan(key,world))
 self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
  try{
     await ready
@@ -30,6 +32,13 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
     }else if(q.kind==='seat'){
       const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.to)
       send({kind:q.kind,from:q.from,heights},[heights.buffer])
+    }else if(q.kind==='rocks'){
+      send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))})
+    }else if(q.kind==='rubble'){
+      const {level,x,z}=q.tile
+      if(q.world.port)clear??=offSite(plan(key,q.world))
+      const data=unpackRubble(ground_stones(key,level,x,z),clear)
+      send({kind:q.kind,tile:q.tile,data},[data.stones,data.indices,data.ranges].map(a=>a.buffer as ArrayBuffer))
     }else if(q.kind==='tile'){
       const {level,x,z}=q.tile
       const data=decode(ground_tile(key,level,x,z),q.tile,woods(key,q.world))

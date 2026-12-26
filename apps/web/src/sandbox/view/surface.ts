@@ -79,6 +79,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  function receive(reply:SurveyResult){
    if(reply.kind==='failure'){onFailure(reply.message);return}
    if(reply.kind==='tile'){land?.receive(reply.tile,reply.data);return}
+   if(reply.kind==='rocks'){land?.receiveRocks(reply.rocks);return}
+   if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
      furnish()
@@ -100,7 +102,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(world.theme!=='ocean'){
       const data={theme:world.theme,seed:world.seed,port:world.port,
        axis:d.east,vertices:d.vertices,biomes:d.biomes,districts:d.site?.districts,roads:d.site?.roads}
-      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}))
+      land=createLand(scene,data,tile=>send({world,kind:'tile',tile}),tile=>send({world,kind:'rubble',tile}))
+      send({world,kind:'rocks'})
    }
    if(d.waves.length){ocean=createOcean(scene,trialSea()??liquid[world.theme]);ocean.setSeabed(d,d.sea)}
    sounding={base:d,site:d.site,sea:d.waves.length?d.sea:undefined,port:world.port}
@@ -165,7 +168,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(land&&active){
       land.root.position.set(-east,-craft.altitude_m-foot,-south)
       observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
-      land.follow(observer)
+      land.follow(observer,2*Math.tan(camera.fov*.5)/scene.getEngine().getRenderHeight())
       land.update(time,weather,sun)
       if(!standing)close=world.port&&clearance<60
       standing=!!land.tiles?.shown

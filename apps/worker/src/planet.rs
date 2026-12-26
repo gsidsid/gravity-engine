@@ -3,6 +3,7 @@
 //! switches LOD or requests another forecast from the same seed.
 mod roads;
 mod settlement;
+mod stones;
 mod sweep;
 use gravity_environment::planet::{
     Climate, Definition, Memo, Patch, Planet, Shape, Storm, Systems, VERSION,
@@ -40,6 +41,8 @@ pub(crate) struct World {
     facilities: settlement::Site,
     /// What earlier tiles worked out. It saves time and never changes a height.
     memo: RefCell<Memo>,
+    /// Loose rock near recent tiles. It saves time and never changes a stone.
+    nest: RefCell<Option<stones::Field>>,
 }
 
 thread_local! {
@@ -193,6 +196,7 @@ impl WorldKey {
             };
             let result = Rc::new(World {
                 memo: RefCell::default(),
+                nest: RefCell::default(),
                 facilities,
                 key: self,
                 planet,
@@ -244,6 +248,8 @@ pub(crate) struct Sensors {
     pub speed_m_s: f64,
     pub relative_air_m_s: [f64; 3],
 }
+
+pub use stones::{rocks, stones};
 
 pub(crate) struct Ground {
     pub height: f64,

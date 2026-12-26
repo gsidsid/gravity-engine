@@ -5,10 +5,14 @@
 //! function of the same epoch used by the flight model. No renderer, clock,
 //! mutable random stream, global tile cache or graphics detail setting enters
 //! an authoritative query.
+pub mod bedrock;
 mod ecology;
 mod landform;
+pub mod mesh;
 mod patch;
 mod road;
+pub mod rubble;
+pub mod skin;
 mod storm;
 pub mod water;
 mod weather;
@@ -70,14 +74,14 @@ pub struct Definition {
     pub grades: Vec<Grade>,
     /// Eroded land. A definition without it keeps the first generator, bit
     /// for bit, so a stored world never moves.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub landform: Option<Shape>,
     /// Built after the grades. A definition without roads never notices them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub roads: Option<Network>,
     /// Storms by biome. Without this the air has only the climate's own wind,
     /// clouds and showers.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub weather: Option<Systems>,
 }
 

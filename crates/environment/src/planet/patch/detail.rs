@@ -155,6 +155,18 @@ impl Relief<'_> {
         ))
     }
 
+    /// Everything that lies on the ground stands here: the contact height at a
+    /// place of the chart, with the attributes of the nearest lattice vertex.
+    pub fn stand(self, x: f64, z: f64) -> Result<Surface, String> {
+        let d = self.spacing;
+        let near = self.vertex((x / d).round() * d, (z / d).round() * d)?;
+        let hit = self.contact(self.patch.direction(x, z)?)?;
+        Ok(Surface {
+            height_m: hit.height_m,
+            ..near
+        })
+    }
+
     /// A bounded window of the canonical lattice. Its centre is rounded to
     /// the nearest vertex before choosing either edge. No mesh is cached.
     pub fn window(self, center_m: [f64; 2], segments: u32) -> Result<Detail, String> {

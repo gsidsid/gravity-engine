@@ -14,6 +14,9 @@ import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
+import { createBoulders } from './boulders'
+import type { RubbleData, RubbleKey } from './rubble'
+import type { Rocks } from './rockface'
 import type { TileData, TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
@@ -39,7 +42,12 @@ const colors = {
 
 /** With `ask`, the ground is drawn from fine tiles that follow the camera.
  * Without it, the survey mesh itself is drawn. */
-export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) => void) {
+export function createLand(
+  scene: Scene,
+  data: LandData,
+  ask?: (key: TileKey) => void,
+  loose?: (key: RubbleKey) => void,
+) {
   const geometry = grid(data)
   const root = new TransformNode('Basin • ' + data.theme, scene)
   const surface = new Mesh('Geological surface', scene)
@@ -254,6 +262,10 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
       },
       ask,
     )
+  const boulders =
+    loose && createBoulders(root, common, aperture, coordinate, (x, z) => !!tiles?.fine(x, z), loose)
+  for (const material of boulders?.materials ?? [])
+    material.setTexture('cover', open).setTexture('grit', skinMap).setFloat('extent', coverExtent)
   function setDetail(input?: LandDetail) {
     if (!input) {
       fine = undefined
@@ -289,6 +301,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   }
   light(slopes)
   light(contact)
+  boulders?.materials.forEach(light)
   /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
   function* plant(seat: LandData['seat']) {
     data.seat = seat
@@ -310,9 +323,12 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     for (const mesh of hidden) mesh.isVisible = true
     hidden = []
     for (const material of [slopes, contact]) {
-      material.setTexture('cover', growth.cover).setTexture('shadows', growth.shadows)
+      material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
       if (growth.turf) material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
+    }
+    for (const material of [slopes, contact, ...(boulders?.materials ?? [])]) {
+      material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
@@ -351,16 +367,26 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     setDetail,
     plant,
     unveil,
-    /** Choose tiles for a camera in site metres. */
-    follow(eye: Vector3) {
+    /** Choose tiles for a camera in site metres. `pixel` is the angle of one. */
+    follow(eye: Vector3, pixel = 0.001) {
       tiles?.update(eye)
+      boulders?.update(eye, pixel)
     },
     receive: (key: TileKey, tile: TileData) => tiles?.receive(key, tile),
+    receiveRubble: (key: RubbleKey, d: RubbleData) => boulders?.receive(key, d),
+    receiveRocks: (rocks: Rocks) => boulders?.setRocks(rocks, data.seed),
+    get rubbleDone() {
+      return boulders?.complete
+    },
+    get rubble() {
+      return boulders?.stats
+    },
     get tiles() {
       return tiles?.stats
     },
     dispose() {
       tiles?.dispose()
+      boulders?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()

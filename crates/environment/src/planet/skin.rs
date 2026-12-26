@@ -353,7 +353,8 @@ pub struct Place {
     pub fine: f64,
 }
 
-/// Where a loose stone lies inside its rock: metres to add to a point in the
+/// Where a loose stone lies inside its rock. `key` is the low 32 bits of the
+/// stone's `Key`, here and in `bare`: metres to add to a point in the
 /// stone's own frame, and the bed there. A stone takes the key of its rock, so
 /// that one set of constants serves all stones of a rock. Whole metres, which
 /// a shader keeps as integers.
@@ -408,10 +409,14 @@ pub fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     // Beds bend. Everything that is layered follows the bent bed.
     let bend = noise(sub(k, 1), times(p, 2.));
     let fold = noise(sub(k, 6), times(p, 0.7));
-    let bed =
-        at.bed + m.folded * (0.34 * fold + 0.1 * bend + 0.012 * noise(sub(k, 2), times(p, 7.)));
+    let bed = at.bed
+        + m.folded
+            * (0.34 * fold
+                + 0.1 * bend
+                + 0.012 * noise(sub(k, 2), times(p, 7.)) * seen(0.14, fine));
 
     // Flakes that broke off: a hollow with a sharp rim, and a younger face.
+    // This one stays at any size: it shapes outlines, which would jump if it faded.
     let ragged = noise(sub(k, 3), times(p, 33.));
     let q = add(p, [1., 0.6, -0.8], 0.012 * ragged);
     let share = w.air.flakes * mix(0.35, 1., at.edge);
@@ -453,6 +458,7 @@ pub fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
     // Rock parts along small planes. Each piece keeps its own tilt.
     let mut facet = 0.;
     for (n, size) in [(0, 0.125), (1, 0.04), (2, 0.0125)] {
+        // `seen` is 0 up to 1.2 pixels, so nothing pops where a size drops out.
         if size > at.coarse * 2.5 || size < fine * 1.2 {
             continue;
         }
@@ -571,8 +577,9 @@ pub fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
             0.75 * w.lime * clamp(0.6 + 1.6 * bend),
             0.15,
         );
-        h -= 0.012 * b.r * rise(b.deep, 0., 0.8) * old;
-        pit = pit.max(0.7 * rise(b.deep, 0.1, 0.6) * old);
+        let s = seen(0.03, fine);
+        h -= 0.012 * b.r * rise(b.deep, 0., 0.8) * old * s;
+        pit = pit.max(0.7 * rise(b.deep, 0.1, 0.6) * old * s);
         // Runnels where rain runs down a bare face.
         let run = noise(sub(k, 45), [p[0] * 24., p[1] * 1.6, p[2] * 24.]);
         h -= 0.012
@@ -609,6 +616,7 @@ pub fn form(k: u32, m: &Make, w: &Weather, at: &Place) -> Form {
                 )
             }
         }
+        vein *= seen(0.06, fine);
         h += 0.0022 * vein * old * w.rind;
     }
     // Hairline cracks, few and never closed into cells.

@@ -80,7 +80,7 @@ impl Scene {
         }
         if let Some(c) = &self.cliff {
             let f = c.solid(p, COARSE * 1.5);
-            return (f.distance, f.kind == 1);
+            return (f.field, f.kind == 1);
         }
         let ground = p[1] - 0.03 * noise(77, times(p, 1.3)) - 0.012 * noise(78, times(p, 5.));
         let mut d = 1e9f64;
@@ -304,7 +304,7 @@ impl Scene {
                         *column = times(add(f.inside, hit.inside, -1.), 1. / e)
                     }
                 }
-                let own = sub(hit.key as u32, (hit.key >> 32) as u32);
+                let own = hit.key as u32;
                 let (from, bed) = piece(own);
                 key = sub(self.key, hit.rock as u32);
                 (make, weather) = (&s.makes[hit.rock].0, &s.makes[hit.rock].1);

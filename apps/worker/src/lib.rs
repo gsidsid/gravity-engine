@@ -73,6 +73,20 @@ pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, St
     planet::tile(input, level, x, z)
 }
 
+/// Triangles of the loose rock on one square of ground.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::stones(input, level, x, z)
+}
+
+/// The rocks that those stones are made of, as names joined by commas.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_rocks(input: &str) -> Result<String, String> {
+    planet::rocks(input)
+}
+
 /// A body-fixed equirectangular map generated from the surface recipe.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]
