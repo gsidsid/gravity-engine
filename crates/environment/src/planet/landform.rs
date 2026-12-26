@@ -894,6 +894,12 @@ impl Land<'_> {
         };
         if s.strata_m > 0. {
             let high = ramp(height.v / self.relief_m, 0.05, 0.2);
+            // Lava covers the beds and has none.
+            let high = if s.ridged {
+                high * (1. - ramp(lava, 0., 0.05 * self.relief_m))
+            } else {
+                high
+            };
             height = self.beds(field, height, s.strata_m, 1.9, high);
         }
         if let Some(scarps) = s.scarps.filter(|_| base.face > 0.) {
