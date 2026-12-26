@@ -103,10 +103,10 @@ function clock() {
 
 /** Runs in the page: cameras, exact ground heights, and a pilot that holds a height. */
 async function crew(flight) {
-  const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
+  const { siteFor, worldFor } = await import('/src/sandbox/simulation/worlds.ts')
   const engine = await import('/src/pkg/gravity.js')
   await engine.default()
-  const world = JSON.stringify(worldFor({ mission: flight }))
+  const world = JSON.stringify(worldFor({ mission: flight, ...siteFor(flight) }))
   const ground = (x, z) => {
     const [tx, tz] = [Math.floor(x / 512), Math.floor(z / 512)]
     const bytes = engine.ground_tile(world, 0, tx, tz)
