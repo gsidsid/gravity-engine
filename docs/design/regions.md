@@ -204,6 +204,13 @@ What is missing:
 
 ## Known limits
 
+- An outsider sees ships step once when they enter a region, and once when they return. The
+  view carries them on at full speed during the passage, but their clocks stand still until
+  the new region runs. The step is the length of the passage times the speed of a ship
+  relative to the orbit of its region. In one run with ships at 5.2 m/s it was 0.46 m on the
+  way in, for 87 ms, and 0.19 m on the way back, for 36 ms. At 100 m/s, 87 ms are 9 m.
+  Between crossings no step was above 0.12 m, which is the half pixel that a client may be
+  off at that distance.
 - One very long tick is a visible freeze at any speed. Damage work has to keep single ticks
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
