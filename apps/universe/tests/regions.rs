@@ -315,6 +315,12 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     WAIT.store(false, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
+    // The sky doesn't wait for the region. A pilot who comes before it opens looks on from
+    // the sky, and then follows their ship there.
+    while pilot::own(&inside).is_err() {
+        inside.update().await?;
+    }
+    let moves = inside.moves;
     WAIT.store(true, Relaxed);
     let mut outside = enter(server.port, NAME, 4, true).await?;
     ensure!(inside.replica.at_us >= held.1 && outside.replica.at_us >= held.0);
@@ -327,7 +333,7 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
 
     // Everything returns, at the time of the universe.
     server.control.merge(&region, None).await?;
-    while inside.moves == 0 {
+    while inside.moves == moves {
         inside.update().await?;
     }
     outside.update().await?;

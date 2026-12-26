@@ -227,23 +227,38 @@ impl<A: Adapter> Hub<A> {
         self.open.borrow()[0].clone()
     }
     /// Opens the regions that were open when the last server ended, each at its own time.
-    pub async fn reopen(&mut self) -> Result<()> {
-        let sky_us = self.sky().view.borrow().state.now;
+    /// They compute their last steps again side by side, and the sky doesn't wait for them.
+    async fn reopen(&mut self) -> Result<()> {
+        let mut resumed = tokio::task::JoinSet::new();
         for domain in gravity_store::regions(&self.pool, &self.universe).await? {
-            let key = Key::new(&self.universe, &domain)?;
-            let mut journal =
-                Journal::<A::Simulation>::resume(self.pool.clone(), key, self.adapter.rules())
-                    .await?;
-            if journal.state().model.members().is_empty() && journal.waiting().await?.is_empty() {
-                // The last server ended just before it could close this one.
-                gravity_store::close_region(&self.pool, &self.universe, &domain).await?;
-                continue;
+            let (pool, universe) = (self.pool.clone(), self.universe.clone());
+            let rules = self.adapter.rules().to_owned();
+            let rt = tokio::runtime::Handle::current();
+            let resume = async move {
+                let key = Key::new(&universe, &domain)?;
+                let mut journal =
+                    Journal::<A::Simulation>::resume(pool.clone(), key, &rules).await?;
+                if journal.state().model.members().is_empty() && journal.waiting().await?.is_empty()
+                {
+                    // The last server ended just before it could close this one.
+                    gravity_store::close_region(&pool, &universe, &domain).await?;
+                    return Ok(None);
+                }
+                if journal.state().tick > 0 {
+                    journal.commit(&[Input::Resume]).await?;
+                }
+                anyhow::Ok(Some(journal))
+            };
+            // The steps would hold up a thread that serves the sockets and the database.
+            resumed.spawn_blocking(move || rt.block_on(resume));
+        }
+        while let Some(journal) = resumed.join_next().await {
+            if let Some(journal) = journal?? {
+                let lag = self.sky().view.borrow().state.now - journal.state().now;
+                self.start(journal, lag.max(0), None).await?;
+                // Its pilots look on from the sky until now.
+                self.entered.send_modify(|n| *n += 1);
             }
-            if journal.state().tick > 0 {
-                journal.commit(&[Input::Resume]).await?;
-            }
-            let lag = sky_us - journal.state().now;
-            self.start(journal, lag.max(0), None).await?;
         }
         Ok(())
     }
@@ -289,33 +304,42 @@ impl<A: Adapter> Hub<A> {
         });
         Ok(())
     }
-    pub async fn obey(mut self, orders: Orders, mut exit: oneshot::Receiver<()>) {
-        let Orders(mut orders, _open) = orders;
-        // What the last server left on its way takes room too.
+    /// Works until `exit`. That may come in the middle of an order, because the database has
+    /// every passage and the next server finishes it.
+    pub async fn obey(mut self, orders: Orders, exit: oneshot::Receiver<()>) {
         tokio::select! {
-            _ = &mut exit => return self.stop().await,
-            _ = self.settled() => {}
+            _ = exit => {}
+            _ = self.work(orders) => {}
         }
-        loop {
-            let order = tokio::select! {
-                _ = &mut exit => break,
-                order = orders.recv() => order,
-            };
+        for (_, region) in self.running {
+            let _ = region.exit.send(());
+            let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
+        }
+    }
+    async fn work(&mut self, orders: Orders) {
+        if let Err(error) = self.reopen().await {
+            let _ = self
+                .failed
+                .send(error.context("a region could not be opened again"));
+            return;
+        }
+        // What the last server left on its way takes room too.
+        self.settled().await;
+        let Orders(mut orders, _open) = orders;
+        while let Some(order) = orders.recv().await {
             match order {
-                Some(Order::Split(ids, into, done)) => {
+                Order::Split(ids, into, done) => {
                     let split = self.split(ids, into).await;
                     self.stats.moved(&self.stats.splits, split.is_ok());
                     let _ = done.send(split);
                 }
-                Some(Order::Merge(domain, ids, done)) => {
+                Order::Merge(domain, ids, done) => {
                     let merged = self.merge(&domain, ids).await;
                     self.stats.moved(&self.stats.merges, merged.is_ok());
                     let _ = done.send(merged);
                 }
-                None => break,
             }
         }
-        self.stop().await
     }
     /// Returns when nothing is on its way.
     async fn settled(&self) {
@@ -325,12 +349,6 @@ impl<A: Adapter> Hub<A> {
             if region.order(Ingress::Expect(tx)).await.is_ok() {
                 let _ = entered.await;
             }
-        }
-    }
-    async fn stop(self) {
-        for (_, region) in self.running {
-            let _ = region.exit.send(());
-            let _ = tokio::task::spawn_blocking(|| region.thread.join()).await;
         }
     }
     fn region(&self, domain: &str) -> Result<Arc<Region<A::Simulation>>> {
@@ -348,8 +366,11 @@ impl<A: Adapter> Hub<A> {
             return Ok(domain);
         }
         let mut view = sky.view.clone();
-        let may_depart = view.borrow().state.may_depart(&ids, false);
-        may_depart.map_err(anyhow::Error::msg)?;
+        // The sky can't publish while its view is borrowed, and this takes a while.
+        let now = view.borrow().clone();
+        now.state
+            .may_depart(&ids, false)
+            .map_err(anyhow::Error::msg)?;
         // Its ticks end at the same microseconds as those of the sky only if it begins at
         // one that is not rounded.
         let whole = |s: &Domain<A::Simulation>| (s.tick * 1_000_000).is_multiple_of(s.hz.into());

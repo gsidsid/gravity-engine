@@ -172,7 +172,13 @@ async fn metrics(port: u16) -> Result<String> {
 }
 async fn members(pool: &Pool, universe: &str, domain: &str) -> Result<BTreeSet<u64>> {
     let key = Key::new(universe, domain)?;
-    let (world, _) = gravity_store::inspect::<Physical>(pool, &key, PHYSICAL_RULES, false).await?;
+    // It computes a fight again, which would hold up a thread of the server under test.
+    let (pool, rt) = (pool.clone(), tokio::runtime::Handle::current());
+    let read = move || {
+        let world = gravity_store::inspect::<Physical>(&pool, &key, PHYSICAL_RULES, false);
+        rt.block_on(world)
+    };
+    let (world, _) = tokio::task::spawn_blocking(read).await??;
     Ok(world.model.rigs.keys().copied().collect())
 }
 #[derive(Debug, Default)]
@@ -199,7 +205,7 @@ async fn follow(
     let mut since = (
         Instant::now(),
         gravity_store::position(pool, &sky).await?,
-        0,
+        gravity_store::regions(pool, universe).await?.len(),
     );
     loop {
         ensure!(Instant::now() < limit, "too late: {seen:?}");
@@ -331,7 +337,16 @@ async fn a_restart_in_the_fight_changes_nothing() -> Result<()> {
     stop(server).await;
     let open_then = gravity_store::regions(&pool, NAME).await?;
     ensure!(!open_then.is_empty(), "the fight was over");
+    let sky = Key::new(NAME, DOMAIN)?;
+    let ended = gravity_store::position(&pool, &sky).await?;
     let server = open(&pool, NAME, world(6.)?).await?;
+    // Every second counts from the first new tick of the sky, also while the new server
+    // computes the fight again.
+    let limit = Instant::now() + Duration::from_secs(20);
+    while gravity_store::position(&pool, &sky).await? == ended {
+        ensure!(Instant::now() < limit, "the sky did not go on");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     follow(&pool, NAME, &mut seen, |_, open| open == 0).await?;
     tokio::time::sleep(Duration::from_secs(3)).await;
     stop(server).await;

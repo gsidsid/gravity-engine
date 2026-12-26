@@ -531,7 +531,7 @@ async fn serve<A: Adapter>(
     };
     let (open, regions) = watch::channel(Arc::new(vec![Arc::new(sky)]));
     let (failed, mut failures) = mpsc::unbounded_channel();
-    let mut hub = Hub::new(
+    let hub = Hub::new(
         journal.pool().clone(),
         journal.key().universe.clone(),
         adapter.clone(),
@@ -543,7 +543,6 @@ async fn serve<A: Adapter>(
         entered_tx.clone(),
         failed,
     );
-    hub.reopen().await?;
     let orders = orders.unwrap_or_else(|| control().1);
     let planner = (settings.regions && !settings.recover_stalls)
         .then(|| adapter.planner())
