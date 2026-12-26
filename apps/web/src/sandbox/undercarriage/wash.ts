@@ -4,6 +4,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
+import { pipelineOf } from '../light/pipeline'
 import { landingGLSL, landingUniforms } from '../optics/landing'
 import { registerReveal, visibility } from '../vessel/reveal'
 import { floods } from './fittings'
@@ -31,6 +32,10 @@ const fragmentSource = `
   void main(){
     gl_FragColor=landingWash(at,vehicle[1].xyz,offset);
   }`
+
+/** The pools are drawn over the finished picture. Beside a clear sun they add a
+ * few percent to the ground, at night they are all there is. */
+const poolLight = (kindled = Infinity) => Math.min(1, 0.06 * kindled ** (1 / 0.6))
 
 /** A local deck sample like the existing aft-bell contact shadow. No
  * scene lights, depth reads or texture captures to maintain while aloft. */
@@ -112,7 +117,7 @@ export function deckWash(scene: Scene, root: TransformNode, profile = wheels) {
       deflection.copyFromFloats(...vanes)
       power = lift
       feet = Math.max(0, (gear - 0.86) / 0.14)
-      lit = lights ? 1 : 0
+      lit = lights ? poolLight(pipelineOf(scene)?.frame.kindled) : 0
       if (terrain) return project
       // An unlit touchdown only needs the area directly beneath the ship.
       const span = lights ? 1 : 0.27

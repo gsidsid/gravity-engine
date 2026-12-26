@@ -10,6 +10,8 @@ const float kin=.25;
 const vec3 rockLow=vec3(.34,.21,.135),rockHigh=vec3(.7,.545,.385),screeTint=vec3(.61,.45,.29);
 const vec3 soilLow=vec3(.66,.44,.25),soilHigh=vec3(.87,.685,.44),turfLow=vec3(.33,.3,.16),turfHigh=vec3(.55,.48,.28);
 const float kin=.25;
+// Stones that lie bare in a desert for ages get a dark coat of varnish.
+#define COAT vec3(.78,.71,.65)
 #elif defined(GLACIAL)
 const vec3 rockLow=vec3(.085,.094,.105),rockHigh=vec3(.27,.285,.3),screeTint=vec3(.25,.265,.28);
 const vec3 soilLow=vec3(.27,.29,.3),soilHigh=vec3(.47,.49,.49),turfLow=vec3(.2,.235,.17),turfHigh=vec3(.4,.4,.29);
@@ -18,6 +20,9 @@ const float kin=.65;
 const vec3 rockLow=vec3(.095,.091,.086),rockHigh=vec3(.3,.288,.268),screeTint=vec3(.27,.258,.238);
 const vec3 soilLow=vec3(.25,.2,.14),soilHigh=vec3(.44,.375,.26),turfLow=vec3(.105,.165,.07),turfHigh=vec3(.36,.36,.17);
 const float kin=.65;
+#endif
+#ifndef COAT
+#define COAT vec3(1.)
 #endif
 // Loose rock came off the rock of the place. It keeps its light and dark and
 // a part of its own hue, or it looks strewn over a land that isn't its own.
@@ -30,6 +35,6 @@ vec3 belong(vec3 tone){
   // local palette is still linear, just as on the adjacent rock wall.
   here=sqrt(here);
 #endif
-  return mix(tone,here,kin);
+  return mix(tone,here,kin)*COAT;
 }
 `

@@ -25,16 +25,25 @@ vec4 outcropAt(vec2 uv,vec2 dx,vec2 dy){return textureGrad(crags,vec3(uv,0.),dx,
 vec4 rockJoint(vec4 a,vec4 b,float t){
   return mix(a,b,smoothstep(.18,.82,t-.17*(a.z-b.z)));
 }
+// Every size is turned its own way. Alike, the joints of all three would run
+// down a slope side by side, like bark.
+mat2 turnOf(float e){float a=1.1*e;return mat2(cos(a),sin(a),-sin(a),cos(a));}
+vec4 upright(vec4 c,mat2 turn){return vec4((c.xy-.5)*turn+.5,c.zw);}
+
 void face(vec2 f,vec2 fx,vec2 fy,vec3 scale,float size,vec2 a,vec2 b,float band,float t,
-          out vec4 low,out vec4 mid,out vec4 high){
-  high=outcropAt(f*scale.x+size*.37+a,fx*scale.x,fy*scale.x);
-  mid=outcropAt(f*scale.y+(size+1.)*.37+(band<.5?b:a),fx*scale.y,fy*scale.y);
-  low=outcropAt(f*scale.z+(size+2.)*.37+(band<1.5?b:a),fx*scale.z,fy*scale.z);
+          mat2 t0,mat2 t1,mat2 t2,out vec4 low,out vec4 mid,out vec4 high){
+  high=outcropAt(t0*f*scale.x+size*.37+a,t0*fx*scale.x,t0*fy*scale.x);
+  mid=outcropAt(t1*f*scale.y+(size+1.)*.37+(band<.5?b:a),t1*fx*scale.y,t1*fy*scale.y);
+  low=outcropAt(t2*f*scale.z+(size+2.)*.37+(band<1.5?b:a),t2*fx*scale.z,t2*fy*scale.z);
   float s=band<.5?scale.x:band<1.5?scale.y:scale.z;
-  vec4 other=outcropAt(f*s+(size+band)*.37+b,fx*s,fy*s);
+  mat2 turn=band<.5?t0:band<1.5?t1:t2;
+  vec4 other=outcropAt(turn*f*s+(size+band)*.37+b,turn*fx*s,turn*fy*s);
   if(band<.5)high=rockJoint(high,other,t);
   else if(band<1.5)mid=rockJoint(mid,other,t);
   else low=rockJoint(low,other,t);
+  high=upright(high,t0);
+  mid=upright(mid,t1);
+  low=upright(low,t2);
 }
 
 Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
@@ -42,6 +51,7 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
   float level=clamp(log(max(range,1.)*.33)*.62133,0.,4.2);
   float size=floor(level),part=smoothstep(0.,1.,level-size);
   vec3 scale=pow(vec3(.2),size+vec3(0.,1.,2.));
+  mat2 t0=turnOf(size),t1=turnOf(size+1.),t2=turnOf(size+2.);
   // An octave keeps its own scale, offset and copy as the camera moves
   // it from low to mid to high. Count the three blends from low to high.
   float phase=21.*(broad.w+.6*(.5+folds.y))+1.;
@@ -63,19 +73,19 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
   Rock o;
   o.lean=vec3(0.);
   if(way.x>0.){
-    face(p.zy,px.zy,py.zy,scale,size,first,next,band,t,l,m,h);
+    face(p.zy,px.zy,py.zy,scale,size,first,next,band,t,t0,t1,t2,l,m,h);
     low+=l*way.x;mid+=m*way.x;high+=h*way.x;
     o.lean.zy+=(m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.x;
   }
   if(way.y>0.){
-    face(p.xy+vec2(371.,0.),px.xy,py.xy,scale,size,first,next,band,t,l,m,h);
+    face(p.xy+vec2(371.,0.),px.xy,py.xy,scale,size,first,next,band,t,t0,t1,t2,l,m,h);
     low+=l*way.y;mid+=m*way.y;high+=h*way.y;
     o.lean.xy+=(m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.y;
   }
   if(way.z>0.){
     // Turned, so that joints do not run with the grid of the map.
     const mat2 across=mat2(.83,.56,-.56,.83);
-    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,scale,size,first,next,band,t,l,m,h);
+    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,scale,size,first,next,band,t,t0,t1,t2,l,m,h);
     low+=l*way.z;mid+=m*way.z;high+=h*way.z;
     o.lean.xz+=((m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.z)*across;
   }

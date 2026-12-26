@@ -130,6 +130,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        theme==='marsh'?.73+.27*state.precipitation:state.precipitation,state.cloud)
    }
  }
+ const traced=!!light
  const disposeVeil=light?installAtmosphere(light,camera,volume,field,!!region.site && (theme==='badlands'||theme==='ice')):undefined
  let state:PlanetWeather
  return {
@@ -149,7 +150,8 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        dust?.update(tick,power,weather.seconds)
      }
      field.followsJets=!!(tick && dust)
-     field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))
+     // Traced light has clouds of dust of its own, which follow the wind.
+     field.dust=!!(tick && !traced && dust?.active && (active || basin?.isEnabled()))
      // During service the table lifts the ship after the flight clock
      // stops. The port walls and the survey keep moving under the camera.
      const level=basin?.isEnabled()?-basin.position.y:altitude

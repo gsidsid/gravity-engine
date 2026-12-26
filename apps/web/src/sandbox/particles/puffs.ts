@@ -138,7 +138,10 @@ void main(){
   float facing=.86+.14*dot(normalize(vec3(vAt,1.2)),vSun);
   // Fine dust sends most light onward, so it glows against the sun.
   float forward=.75+1.3*pow(max(0.,-vSun.z*.98),5.)*exp(-1.5*vState.z*d);
-  vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.35+.65*deepIn)*(.55+.45*exp(-toward*3.2*min(1.5,vState.z)));
+  vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.55+.45*deepIn)*(.7+.3*exp(-toward*3.2*min(1.5,vState.z)));
+  // Snow absorbs next to nothing: light bounces on inside the cloud until it is
+  // as pale as the snow below.
+  light+=skyLight*.7*pow(vTone.rgb,vec3(4.));
   vec3 gap=flameAt-vCentre;
   light+=flameLight/(dot(gap,gap)+vSize*vSize*.6)*.3183*(.35+.65*exp(-d*vState.z));
   vec3 seen=vTone.rgb*light*(.72+.56*grain);
@@ -241,6 +244,21 @@ export function createPuffs(scene: Scene) {
     return w * w * (3 - 2 * w)
   }
 
+  /** How much of the way from the eye to the ship a body covers, 0 to 1. The ship
+   * and its jets must stay readable in the cloud they raise. */
+  function covers(x: number, y: number, z: number, size: number, eye: Vector3, ship: Vector3) {
+    sight.set(ship.x - eye.x, ship.y - eye.y, ship.z - eye.z)
+    const far = sight.length()
+    if (far < 0.01) return 0
+    sight.scaleInPlace(1 / far)
+    const wx = x - eye.x, wy = y - eye.y, wz = z - eye.z
+    const along = Math.max(0, wx * sight.x + wy * sight.y + wz * sight.z)
+    const off = Math.hypot(wx - along * sight.x, wy - along * sight.y, wz - along * sight.z)
+    // The outline of the ship as wide as it looks from there, about 9 m around.
+    const w = Math.min(1, Math.max(0, 1.6 - off / (size + (9 * along) / far)))
+    return w * w * (3 - 2 * w)
+  }
+
   const order: { p: Puff; deep: number; thick: number }[] = []
   function draw(air: Airflow, flame?: Flame) {
     const camera = scene.activeCamera
@@ -271,9 +289,10 @@ export function createPuffs(scene: Scene) {
       if (share < 1 && (p.seed * 97.31) % 1 > share) continue
       const x = p.x - ox, y = p.y - oy, z = p.z - oz
       const ahead = flame ? before(x, y, z, p.size, eye, flame) : 0
+      const seen = flame ? thick * (1 - 0.8 * ahead * covers(x, y, z, p.size, eye, flame.at)) : thick
       for (const l of layers) {
         const part = l === front ? ahead : 1 - ahead
-        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, thick / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
+        if (part > 0.01) l.data.set([x, y, z, p.size, p.age, p.seed, seen / share, p.y - p.floor, ...p.tone, part, p.vx, p.vy, p.vz, 0], l.n++ * stride)
       }
     }
     for (const { mesh, buffer, data, n } of layers) {
@@ -289,7 +308,12 @@ export function createPuffs(scene: Scene) {
     if (f) material.setVector3('sunward', f.sunward).setColor3('sunLight', f.sun)
     const lin = (v: number) => (v ** 2.2 * 0.6) / Math.max(0.12, 1.05 - v ** 2.2)
     tint.set(lin(c.r), lin(c.g), lin(c.b))
-    tint.scaleToRef(0.62, sky)
+    // Light reaches a cloud from all of the sky, so it is paler than the haze at
+    // the horizon, most of all when that is blue with depth.
+    const even = 0.3 * tint.x + 0.59 * tint.y + 0.11 * tint.z
+    sky.set(even, even, even)
+    Vector3.LerpToRef(tint, sky, 0.6, sky)
+    sky.scaleInPlace(0.8)
     material.setVector3('skyLight', sky).setVector3('airTint', tint)
     material.setVector4('fog', { x: scene.fogMode ? scene.fogDensity : 0, y: 0, z: 0, w: 0 } as never)
     material.setVector3('flameAt', flame?.at ?? Vector3.ZeroReadOnly)

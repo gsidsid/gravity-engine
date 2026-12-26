@@ -48,7 +48,13 @@ vec3 natural(vec3 c){
   // Living greens are duller than paint: chlorophyll still returns some red
   // and blue, and dry stalks grey the yellow.
   float g=dot(c,vec3(.25,.6,.15));
-  return mix(vec3(g)*vec3(1.06,1.,.82),c,.76);
+  c=mix(vec3(g)*vec3(1.06,1.,.82),c,.76);
+  // Nothing returns more light than it gets. Pale tones level off together, or
+  // red is cut short and shaded sand turns the colour of the sky. Snow is the
+  // whitest; what has a hue has it because it keeps light back.
+  float m=max(c.r,max(c.g,c.b)),low=min(c.r,min(c.g,c.b));
+  float most=mix(.95,.56,smoothstep(.12,.55,1.-low/max(m,1e-3))),knee=.5*most;
+  return m>knee?c*(most-(most-knee)*exp((knee-m)/(most-knee)))/m:c;
 }
 // The palette of the rocks was mixed for a sky that lit them by itself, and in
 // linear light its greys are as dark as coal. Bare rock returns a tenth to a

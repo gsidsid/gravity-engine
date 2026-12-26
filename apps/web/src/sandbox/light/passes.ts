@@ -154,6 +154,9 @@ void main(){
   light=sample_(from,d,40.,skyMips*.62,skyGain,true,far);
   // What stands close by hides the sky and gives back a little of its own.
   if(grounded>.5&&!aboard(code)&&nearby(P+N*lift,d,clamp(.09*depth,1.5,14.),clamp(.05*depth,.4,7.),8,stratum(gl_FragCoord.xy,6.).x))light*=.12;
+  // Light that enters foam and water in the open spreads below the surface and
+  // comes out again in the shade of a ship.
+  if(kind>4)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
   light*=min(1.,6./max(.001,luminance(light)));
   bounce=vec4(light,far);
   }
