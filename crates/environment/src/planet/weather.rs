@@ -1,4 +1,4 @@
-use super::{Chart, Planet, fade, noise, rotate};
+use super::{Chart, Kind, Planet, fade, noise, rotate};
 use crate::{Air, Atmosphere};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -36,18 +36,82 @@ impl Climate {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cloud {
+    Clear,
+    Cumulus,
+    Stratus,
+    Storm,
+}
+
+/// Severity in words, for a display or a rule such as closing a port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Inclemency {
+    Calm,
+    Light,
+    Moderate,
+    Severe,
+    Extreme,
+}
+
+impl Inclemency {
+    pub fn of(severity: f64) -> Self {
+        match severity {
+            s if s < 0.05 => Self::Calm,
+            s if s < 0.25 => Self::Light,
+            s if s < 0.5 => Self::Moderate,
+            s if s < 0.8 => Self::Severe,
+            _ => Self::Extreme,
+        }
+    }
+}
+
 /// Additional wind in east/up/south coordinates. The column still owns
 /// co-rotation, prevailing inertial wind, and the transition to vacuum.
+/// Every value is a function of place and time alone.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Weather {
+    /// Wind with its gusts.
     pub wind_m_s: [f64; 3],
+    /// The same wind without gusts, for drawings that add gusts of their own.
+    pub steady_m_s: [f64; 3],
     pub cloud: f64,
+    /// Strength of rain and snow together, 0 to 1, for display.
     pub precipitation: f64,
     pub visibility_m: f64,
     pub temperature_k: f64,
+    pub rain_mm_h: f64,
+    /// As water. Fresh snow is about ten times as deep.
+    pub snow_mm_h: f64,
+    pub dust_kg_m3: f64,
+    /// Rain and cloud drops in the air here. They wet or ice a ship.
+    pub water_kg_m3: f64,
+    pub snow_kg_m3: f64,
+    /// Root mean square speed of the gusts that shake a ship. They are already
+    /// part of the wind.
+    pub turbulence_m_s: f64,
+    /// Inclemency from 0 (fair) to 1 (extreme).
+    pub severity: f64,
+    pub inclemency: Inclemency,
+    /// The strongest storm at this point.
+    pub storm: Option<Kind>,
+    pub humidity: f64,
+    pub cloud_kind: Cloud,
+    /// Heights above the reference sphere.
+    pub cloud_base_m: f64,
+    pub cloud_top_m: f64,
+    /// Distance that the prevailing wind has blown since time zero, east, up
+    /// and south. Gusts and storm wind are left out, so it can be sought.
+    pub transport_m: [f64; 3],
 }
 
-fn rotate_x(v: Vec3, theta: f64) -> Vec3 {
+/// Depth of the layer that the ground slows, and the length of its roughness.
+const LAYER_M: f64 = 400.;
+const ROUGH_M: f64 = 0.5;
+
+pub(super) fn rotate_x(v: Vec3, theta: f64) -> Vec3 {
     let (s, c) = theta.sin_cos();
     Vec3::new(c * v.x + s * v.z, v.y, c * v.z - s * v.x)
 }
@@ -74,10 +138,25 @@ impl Planet {
                 a,
                 Weather {
                     wind_m_s: [0.; 3],
+                    steady_m_s: [0.; 3],
                     cloud: 0.,
                     precipitation: 0.,
                     visibility_m: 1e7,
                     temperature_k: a.temperature_k,
+                    rain_mm_h: 0.,
+                    snow_mm_h: 0.,
+                    dust_kg_m3: 0.,
+                    water_kg_m3: 0.,
+                    snow_kg_m3: 0.,
+                    turbulence_m_s: 0.,
+                    severity: 0.,
+                    inclemency: Inclemency::Calm,
+                    storm: None,
+                    humidity: 0.,
+                    cloud_kind: Cloud::Clear,
+                    cloud_base_m: 0.,
+                    cloud_top_m: 0.,
+                    transport_m: [0.; 3],
                 },
             ));
         }
@@ -92,11 +171,11 @@ impl Planet {
         let field = &self.weather;
         let front = noise(field, p * 0.32 + Vec3::new(-3.2, 1.6, 3.7));
         let cell = noise(field, p + Vec3::new(4., -0.43, 7.697));
-        let cloud = (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.);
-        let precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
+        let mut cloud = (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.);
+        let mut precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
         let dust = (1. - c.humidity) * fade((c.wind_east_m_s.hypot(c.wind_north_m_s) - 3.) / 20.);
         let thin = 1. - fade(height / c.mixing_height_m);
-        let visible =
+        let mut visible =
             1. / (1. / 74000. + thin * (precipitation / 3800. + dust / 5400. + cloud / 62000.));
         // Limit weather to the mixing layer. The time-varying gusts remain
         // deterministic during rejected solver trials and a resumed approach.
@@ -107,29 +186,118 @@ impl Planet {
         let gust_e = noise(field, q);
         let gust_n = noise(field, q + Vec3::new(4.93, 3.6, -8.02));
         let gust_u = noise(field, q * 1.6 + Vec3::repeat(5.1));
-        let wind = [
+        let mut wind = [
             thin * polar * (c.wind_east_m_s + g * gust_e),
             thin * 0.14 * g * gust_u,
             -thin * polar * (c.wind_north_m_s + g * gust_n),
         ];
+        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
+            - c.lapse_k_per_km * height * 0.001
+            + 2. * front;
+        let freezing = 1. - fade((calm_k - 271.) / 4.);
+        let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
+        let mut snow_mm_h = 4. * precipitation * thin * freezing;
+        let mut chill = 4. * precipitation;
+        let mut humidity = (c.humidity + 0.2 * front).clamp(0., 1.);
+        let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
+        let (mut storm, mut storm_top) = (None, 0.);
+        a.until_us = t.saturating_add(250000);
+        let mut steady = wind;
+        if let Some(systems) = &d.weather {
+            let body = rotate(at.up, -epoch * d.spin_rad_s);
+            // Friction slows the wind within 400 m of the actual ground.
+            let above = if height < d.relief_m + LAYER_M {
+                (radial - d.radius_m - self.classify(body).0.height_m).max(0.)
+            } else {
+                height
+            };
+            let slow = ((above / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p()).min(1.);
+            let lift = fade(above / 150.);
+            let m = self.storm_mix(Chart::new(body, d.radius_m)?, above, height, t);
+            turbulence_m_s = m.turbulence.hypot(0.35 * g) * thin;
+            let shake = if turbulence_m_s > 0. {
+                self.eddies(v, height, t, systems.turbulence_m)
+            } else {
+                [0.; 3]
+            };
+            for (i, w) in wind.iter_mut().enumerate() {
+                let hold = if i == 1 { lift } else { slow };
+                steady[i] = (*w + m.wind[i]) * hold + m.burst[i];
+                *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
+            }
+            // Warm air holds more water. Below the triple point none is liquid.
+            let supply = (0.065 * (calm_k - 288.)).exp().min(1.5);
+            let pressure = a.density_kg_m3 * a.sound_m_s * a.sound_m_s / 1.4;
+            let showers = m.showers_mm_h * supply;
+            rain_mm_h = (showers + m.snow_mm_h) * (1. - freezing) * fade((pressure - 611.) / 300.);
+            // Cold cloud drops far less water than warm cloud.
+            snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
+            // Thin air cannot lift dust.
+            dust_kg_m3 = m.dust_kg_m3 * fade(a.density_kg_m3 / 0.008);
+            precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
+            chill = 8. * precipitation;
+            humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
+            cloud = cloud.max(m.cloud);
+            severity = m.severity;
+            storm = m.kind.filter(|_| severity > 0.01);
+            storm_top = m.cloud_top_m;
+            // Extinction per metre over 3.912 gives the inverse of visibility.
+            let blur =
+                0.365e-3 * rain_mm_h.powf(0.63) + 4e-3 * snow_mm_h.powf(0.9) + 600. * dust_kg_m3;
+            visible = 1. / (1. / 74000. + thin * cloud / 62000. + blur / 3.912);
+            a.until_us = t.saturating_add(50000);
+        }
+        let cloud_base_m = 150. + 3125. * (1. - humidity);
+        let cloud_kind = if cloud < 0.05 {
+            Cloud::Clear
+        } else if storm == Some(Kind::Thunder) {
+            Cloud::Storm
+        } else if humidity > 0.7 {
+            Cloud::Stratus
+        } else {
+            Cloud::Cumulus
+        };
+        let cloud_top_m = storm_top.max(cloud_base_m + 400. + 2600. * cloud);
+        // Drops in rain (Marshall and Palmer) and in cloud, and falling snow.
+        let inside = fade((height - cloud_base_m) / 200.) * fade((cloud_top_m - height) / 200.);
+        let water_kg_m3 = 7.2e-5 * rain_mm_h.powf(0.88) + 3e-4 * cloud * inside * thin;
+        let snow_kg_m3 = snow_mm_h / 3600.;
         a.velocity_m_s += at.east * wind[0] + at.up * wind[1] + at.south * wind[2];
         let base = a.temperature_k;
         let temp = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
             - c.lapse_k_per_km * height * 0.001
-            - 4. * precipitation
+            - chill
             + 2. * front;
         a.temperature_k = base + (temp.clamp(base * 0.6, base * 1.6) - base) * thin;
         a.sound_m_s *= (a.temperature_k / base).sqrt();
         a.density_kg_m3 = (a.density_kg_m3 * (base / a.temperature_k)).min(100.);
-        a.until_us = t.saturating_add(250000);
         Ok((
             a,
             Weather {
                 wind_m_s: wind,
+                steady_m_s: steady,
                 cloud,
                 precipitation,
                 visibility_m: visible,
                 temperature_k: a.temperature_k,
+                rain_mm_h,
+                snow_mm_h,
+                dust_kg_m3,
+                water_kg_m3,
+                snow_kg_m3,
+                turbulence_m_s,
+                severity,
+                inclemency: Inclemency::of(severity),
+                storm,
+                humidity,
+                cloud_kind,
+                cloud_base_m,
+                cloud_top_m,
+                transport_m: [
+                    polar * c.wind_east_m_s * epoch,
+                    0.,
+                    -polar * c.wind_north_m_s * epoch,
+                ],
             },
         ))
     }
