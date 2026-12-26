@@ -64,6 +64,7 @@ fn world(seed: u32, radius_m: f64, shape: Shape) -> Planet {
         grades: vec![],
         weather: None,
         medium: None,
+        globe: None,
         landform: Some(shape),
     }
     .build()

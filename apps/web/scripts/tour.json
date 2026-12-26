@@ -13,6 +13,7 @@
   { "name": "show-sea", "flight": "ocean", "wait": 5 },
   { "name": "range-tower", "flight": "spaceport", "on": "site", "eye": [-60, 40, -60], "at": [-160, 45, -200] },
   { "name": "range-street", "flight": "spaceport", "on": "site", "eye": [40, 3, 160], "at": [0, 8, 0] },
+  { "name": "range-lamps", "flight": "spaceport", "on": "site", "eye": [24, 11, 270], "at": [-20, 9, -200], "fov": 0.75, "wait": 3 },
   { "name": "range-wide", "flight": "spaceport", "on": "site", "eye": [620, 210, 760], "at": [-80, 0, -120], "fov": 0.7 },
   { "name": "night-rain-near", "flight": "spaceport", "on": "site", "eye": [40, 3, 160], "at": [0, 8, 0], "sun": [0.35, -0.3, 0.9], "weather": { "rain": 20, "wet": 1, "wind": [4, 0, 2] }, "wait": 5 },
   { "name": "night-rain-far", "flight": "spaceport", "on": "site", "eye": [2300, 420, 1900], "at": [0, 0, 0], "fov": 0.45, "sun": [0.35, -0.3, 0.9], "weather": { "rain": 14, "wet": 1, "wind": [4, 0, 2] }, "wait": 4 },

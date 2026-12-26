@@ -102,6 +102,8 @@ export function createTiles(
           climate: four(d.climate),
           pasture: four(d.pasture),
           arid: four(d.arid),
+          earth: four(d.earth),
+          state: four(d.state),
         },
         indices: tileIndices(),
       },
@@ -147,6 +149,8 @@ export function createTiles(
     bytes(cut('climate', d.climate), 'climate', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('pasture', d.pasture), 'pasture', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('arid', d.arid), 'arid', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
     if (hole) shape.setIndices(hole.indices, count)
     else {
       index.references++

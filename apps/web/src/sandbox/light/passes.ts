@@ -5,6 +5,7 @@ import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
 import { COARSE } from './haze'
+import { whirlCount } from './dust'
 import { lampsGLSL } from './lamps'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
@@ -369,7 +370,73 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   return light*left+glow*(1.-left);
 }
 uniform mat4 toSite;
+uniform vec4 dust;       // fine dust: loss per km at the ground, one over its depth in m, how far the wind has blown it
+uniform vec4 dustTone;   // colour, and the height of the ground near the ship
+uniform vec4 whirls[WHIRLS];   // dust devils: foot, height
+uniform vec4 whirlTurn[WHIRLS];// lean, strength, turn
+// Light that dust sends to the lens. Its grains are larger than the waves of
+// light: they throw most of it ahead, so the air blazes around the sun and is
+// dull with the sun behind the lens.
+vec3 dustGlow(vec3 ray){
+  float toward=max(0.,dot(ray,sunward));
+  vec3 around=min(unpack(adopt(textureLod(sky,vec3(ray.x,-.6,-ray.z),skyMips-1.).rgb)),vec3(4.));
+  return dustTone.rgb*((skyMips>0.?around:unpack(adopt(fogTint)))*1.15+sunLight*(.1+.1*toward*toward+.32*pow(toward,9.)));
+}
+vec3 throughDust(vec3 light,vec3 P,vec3 eye,bool open){
+  if(dust.x<=0.)return light;
+  vec3 ray=P-eye;float km=length(ray)*.001;ray/=max(1e-4,km*1000.);
+  float top=max(0.,eye.y-dustTone.w)*dust.y,path;
+  if(open)path=.001/dust.y*exp(-top)/max(.035,ray.y);
+  else{
+    float foot=max(0.,P.y-dustTone.w)*dust.y,dh=foot-top;
+    path=km*(abs(dh)<.01?exp(-.5*(top+foot)):(exp(-top)-exp(-foot))/dh);
+  }
+  // Wind lifts it in patches, a few hundred metres to kilometres wide.
+  vec2 at=(eye+ray*min(km*1000.,2600.)*.6).xz-dust.zw;
+  float patchy=.62+.76*(.6*smoothed(at*.0007)+.4*smoothed(at*.0023+7.));
+  vec3 left=exp(-dust.x*path*patchy*vec3(.92,1.,1.12));
+  return light*left+dustGlow(ray)*(1.-left);
+}
+// A whirl of hot air over bare ground, drawn as a leaning column of dust. The
+// ray crosses it once, so its middle stands for the whole crossing.
+vec3 throughWhirls(vec3 light,vec3 P,vec3 eye){
+  vec3 d=P-eye;
+  float far=length(d);d/=max(.01,far);
+  for(int i=0;i<WHIRLS;i++){
+    vec4 t=whirlTurn[i];
+    if(t.z<=.003)continue;
+    // Heights count from the foot, and the radius goes with the height.
+    vec3 e=eye-vec3(0.,whirls[i].y,0.);
+    vec4 w=vec4(whirls[i].xz,.05*whirls[i].w,whirls[i].w);
+    vec3 to=vec3(w.x,0.,w.y)-e;
+    float flat_=max(1e-3,dot(d.xz,d.xz)),k=dot(to.xz,d.xz)/flat_;
+    // Its axis leans with the wind, so find the height first and then the axis there.
+    vec3 q=e+d*k;
+    float up=clamp(q.y/w.w,0.,1.);
+    vec2 axis=w.xy+t.xy*q.y+w.z*.55*up*vec2(sin(up*7.+t.w*.31),cos(up*6.+t.w*.27));
+    k=dot(axis-e.xz,d.xz)/flat_;
+    float wide=w.z*(.45+.35*up+1.9*up*up+1.9*exp(-up*13.));
+    if(k<0.||k-wide>far)continue;
+    q=e+d*k;up=q.y/w.w;
+    if(up<-.02||up>1.)continue;
+    float side=(q.x-axis.x)*d.z-(q.z-axis.y)*d.x;side/=sqrt(flat_)*wide;
+    if(abs(side)>=1.)continue;
+    float around=asin(side);
+    // Threads wind upward and the near wall runs across the far one.
+    float near_=smoothed(vec2(around*2.2+t.w*2.1,q.y/w.z*.5-around*1.1-t.w*.7)+float(i)*17.);
+    float back=smoothed(vec2(-around*2.6+t.w*2.1,q.y/w.z*.7+around*1.3-t.w*.7)+float(i)*29.);
+    float rim=1.-side*side,hollow=mix(1.,.62,smoothstep(.0,1.,rim)*(1.-up));
+    float thick=(.25+1.1*near_*near_+.6*back)*rim*sqrt(rim)*hollow*(1.-smoothstep(.45,1.,up))*(1.+.9*exp(-up*7.))*smoothstep(-.02,.05,up+.05*near_);
+    float lost=(1.-exp(-3.2*t.z*thick))*clamp((far-k+wide)/(2.*wide),0.,1.);
+    // The sun lights one side of the column, and dust in front of dust is brighter.
+    vec2 ahead=d.xz/sqrt(flat_),wall=vec2(ahead.y,-ahead.x)*side-ahead*sqrt(max(0.,rim));
+    float lit=.5+.5*dot(wall,sunward.xz);
+    light=mix(light,dustGlow(d)*(.62+.35*near_)+dustTone.rgb*sunLight*.34*lit*lit*(.6+.8*near_),lost);
+  }
+  return light;
+}
 uniform vec4 sweep;      // how far the wind has blown, x and z, strength, wind speed
+uniform vec3 cleared;    // where exhaust strikes the site, and how far it reaches
 uniform vec4 sweepWay;   // its direction, x and z
 uniform vec3 sweepTint;
 // Sand and snow that the wind drives over the ground: a thin sheet in streamers,
@@ -390,9 +457,13 @@ vec3 throughSweep(vec3 light,vec3 P,vec3 eye){
   float thread=mix(.5,fine,1.-smoothstep(.1,.5,px))*.28+wide*.42+smoothed(vec2(a*.03,c*.21)+13.)*.3;
   // Each streamer fades out to both sides, and the sheet never quite ends.
   float dense=smoothstep(.22,.86,thread);dense=dense*dense*(.35+1.3*smoothstep(.25,.75,gust))+.06;
-  float lost=1.-exp(-path*sweep.z*.5*dense);
+  // Exhaust drives off whatever creeps along the ground.
+  float gone=1.-smoothstep(.55*cleared.z,1.5*cleared.z,distance(s.xz,cleared.xy));
+  float lost=1.-exp(-path*sweep.z*.5*dense*(1.-gone));
   float toward=max(0.,dot(normalize(P-eye),sunward));
   vec3 glow=sweepTint*(unpack(adopt(fogTint))*.95+sunLight*(.10+.22*pow(toward,6.)));
+  // With fine dust in the air as well, both take the same light.
+  if(dust.x>0.)glow=mix(glow,dustGlow(normalize(P-eye)),.9*smoothstep(.1,2.5,dust.x));
   return mix(light,glow,lost);
 }
 vec3 lobe(vec3 f0,float rough,float nv){
@@ -424,6 +495,7 @@ void main(){
       float lost=thick*(open?1.35*exp(-max(0.,(eye.y-airMass.w)*.00074))/max(.03,-V.y):airPath(P,eye));
       light=pack(mix(fogLight(P-eye)+sunLight*.012,unpack(light),exp(-lost)));
     }
+    if(airMass.x>0.&&dust.x>0.)light=pack(throughWhirls(throughDust(unpack(light),P,eye,open),P,eye));
     outColor=vec4(light,1.);return;
   }
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -450,11 +522,24 @@ void main(){
   // The paths are few and shared between neighbours, which wears the relief of
   // the ground away. What the sky and the land send to this very slope, against
   // the plain one below it, brings part of it back. Far away the steps of the
-  // depth are larger than a pixel, and the plain slope is no longer known.
-  if(kind==1&&!aboard(code)&&skyMips>0.&&depth<2500.){
+  // depth are larger than a pixel, so there the plain slope is the mean of the
+  // slopes around.
+  if(kind==1&&!aboard(code)&&skyMips>0.){
     if(dot(plain,V)<0.)plain=-plain;
+    if(depth>600.){
+      vec3 mean=N;
+      for(int j=0;j<10;j++){
+        // Two rings of five, 6 and 15 pixels wide at 900 lines.
+        float turn=float(j)*1.2566+(j<5?0.:.628),reach=(j<5?6.:15.)*full.y/900.;
+        ivec2 t=clamp(q+ivec2(round(reach*vec2(cos(turn),sin(turn)))),ivec2(0),ivec2(full)-1);
+        int c=int(texelFetch(surfaceMeta,t,0).a*255.+.5);
+        if((c&7)==1&&!aboard(c)&&abs(metres(texelFetch(depthMap,t,0).r)-depth)<.1*depth)
+          mean+=normalOf(texelFetch(surfaceNormal,t,0));
+      }
+      plain=normalize(mix(plain,normalize(mean),smoothstep(600.,1200.,depth)));
+    }
     float gain=(brightness(N)+.02)/(brightness(plain)+.02);
-    if(dot(plain,N)>.3)b.rgb*=mix(clamp(pow(gain,.9),.42,1.9),1.,smoothstep(1000.,2500.,depth));
+    if(dot(plain,N)>.3)b.rgb*=clamp(pow(gain,.9),.42,1.9);
   }
   // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
@@ -520,8 +605,9 @@ void main(){
     outColor=vec4(view>1.5&&view<2.5||view>4.5&&view<6.5?v:pack(v),1.);return;
   }
   if(sweep.z>0.){light=throughSweep(light,P,eye);seen=pack(light);}
+  if(airMass.x>0.&&dust.x>0.)light=throughWhirls(throughDust(light,P,eye,false),P,eye);
   outColor=vec4(airMass.x>0.?pack(throughAir(light,P,eye)):mix(adopt(fogTint),seen,exp(-pow(fogDensity*distance(eye,P),2.))),1.);
-}`.replaceAll('COARSE', String(COARSE))
+}`.replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
 /** Temporal supersampling from the render size to the canvas size. */
 export const resolveShader =

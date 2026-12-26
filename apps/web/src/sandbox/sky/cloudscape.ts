@@ -3,7 +3,9 @@ import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 
@@ -114,37 +116,13 @@ export function createCloudscape(scene: Scene): Cloudscape {
   return made
 }
 
-/** How a cloud looks. How much of the sky it takes is up to the weather. */
-export type CloudStyle = {
-  /** How far fine shapes eat into the edges. */ bite: number
-  /** Water in the cloud: low lets light through, high is solid. */ water: number
-  /** Edges: 0 melts into the sky, 1 is cut out. */ firm: number
-  /** How far the wind draws it out, 0 to 3. */ shear: number
-  /** Strength of the sun in it and at its rims. */ glow: number
-  /** How dark it is where the sun does not reach, 0 to 1. */ shade: number
-}
-const styles = {
-  soft: { bite: 0.9, water: 6, firm: 0, shear: 0.35, glow: 0.8, shade: 0.5 },
-  billowing: { bite: 0.5, water: 30, firm: 0.75, shear: 0, glow: 1.9, shade: 0.35 },
-  windswept: { bite: 1.7, water: 9, firm: 0.15, shear: 3, glow: 1.05, shade: 0.6 },
-  dramatic: { bite: 0.55, water: 34, firm: 0.6, shear: 0.2, glow: 2.7, shade: 1 },
-} satisfies Record<string, CloudStyle>
-/** Height of the tallest as a share of the layer, and width of a group, 1 is
- * about eight kilometres. */
-export const cloudSize = { tall: 1.1, span: 0.85 }
-export function readClouds(query: string): CloudStyle {
-  const name = new URLSearchParams(query).get('clouds')
-  return styles[name && Object.hasOwn(styles, name) ? (name as keyof typeof styles) : 'billowing']
-}
-export const cloudStyle: CloudStyle = { ...readClouds(globalThis.location?.search ?? '') }
-
-export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudSteps', 'tick']
+export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudLean', 'cloudSteps', 'tick']
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
 /** What the drawn sky tells the light below it. */
 export type CloudCover = {
   map: BaseTexture
-  /** Base and top in km, share of the sky, storm. */ body: Vector4
+  /** Base and top in km, share of the sky, evenness. */ body: Vector4
   /** Tall, span, bite, water. */ style: Vector4
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
 }
@@ -158,6 +136,7 @@ export const clouds = `${cloudGround}
 uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
 uniform vec4 cloudLook;    // firm, shear, glow, shade
+uniform vec2 cloudLean;    // how far the wind has pushed the tops, km
 const float bend=1./12742.;
 // High on the round of a head, low in the folds between them.
 float crease=.5;
@@ -180,7 +159,7 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   float heavy=smoothstep(.35,.7,cloudStyle.y),low=max(0.,.3-k);
   q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
   q=drawn(q,h,1.3);
-  vec4 n=textureLod(cloudBase,q*vec3(.15,.19,.15)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2)),lod);
+  vec4 n=textureLod(cloudBase,q*vec3(.137,.173,.137),lod);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
@@ -196,7 +175,7 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
   if(d<=0.)return 0.;
   if(d<.75){
     float f=max(0.,lod-1.);
-    q=drawn(q,h,4.)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2));
+    q=drawn(q,h,4.)*.913;
     vec4 n=textureLod(cloudFine,q*1.55+vec3(.13,.4,.7),f);
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
@@ -251,6 +230,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     float h=(height-bottom)/deep;
     float walk=.036+.0135*t;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
+    q.xz-=cloudLean*h;
     vec2 g=ground(q.xz);
     q.y=height;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
@@ -273,6 +253,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       vec3 s=q+toSun*(before+far)*.5;
       float hs=(s.y-bottom)/deep,edge;
       if(hs>1.)break;
+      s.xz-=cloudLean*(hs-h);
       // The first steps stay under the same part of the cloud.
       float w=bodyAt(s,hs,j<2?g:ground(s.xz),lod+.5+.4*float(j),edge);
       wet+=clamp(w*2.6,0.,1.)*(far-before);
@@ -304,3 +285,84 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   return vec4(sum,1.-(1.-trans)*exp(-away*fade));
 }
 `
+
+/** Draws the clouds of one view at half size, for the sky to look up. */
+export function createCloudPicture(
+  scene: Scene,
+  fragmentShader: string,
+  uniforms: string[],
+  samplers: string[],
+) {
+  const engine = scene.getEngine()
+  const quad = new EffectRenderer(engine)
+  const wrapper = new EffectWrapper({
+    engine,
+    name: 'cloud picture',
+    fragmentShader,
+    uniformNames: [...uniforms, 'fromScreen'],
+    samplerNames: samplers,
+    useShaderStore: false,
+  })
+  let target: RenderTargetWrapper | undefined
+  const texture = new BaseTexture(scene)
+  texture.name = 'Clouds'
+  texture.wrapU = texture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+  const toScreen = new Matrix(),
+    fromScreen = new Matrix()
+  return {
+    texture,
+    /** World directions to the picture, as it was drawn. */ toScreen,
+    draw(camera: Camera, nudge: readonly [number, number], set: (effect: Effect) => void) {
+      if (!wrapper.effect.isReady()) return false
+      const w = Math.max(8, Math.ceil(engine.getRenderWidth(true) / 2)),
+        h = Math.max(8, Math.ceil(engine.getRenderHeight(true) / 2))
+      if (target?.width !== w || target.height !== h) {
+        target?.dispose()
+        target = engine.createRenderTargetTexture(
+          { width: w, height: h },
+          {
+            generateDepthBuffer: false,
+            generateMipMaps: false,
+            type: Constants.TEXTURETYPE_HALF_FLOAT,
+            format: Constants.TEXTUREFORMAT_RGBA,
+            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
+            label: 'cloud picture',
+          },
+        )
+        texture._texture = target.texture
+      }
+      camera.getViewMatrix().getRotationMatrixToRef(toScreen)
+      toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
+      // Another part of each pixel every frame, which the film adds up again.
+      const m = toScreen.asArray()
+      for (let i = 0; i < 16; i += 4)
+        toScreen.setRowFromFloats(
+          i / 4,
+          m[i] + (nudge[0] * m[i + 3]) / w,
+          m[i + 1] + (nudge[1] * m[i + 3]) / h,
+          m[i + 2],
+          m[i + 3],
+        )
+      toScreen.invertToRef(fromScreen)
+      const before = engine._currentRenderTarget
+      engine.bindFramebuffer(target)
+      quad.saveStates()
+      quad.setViewport()
+      quad.applyEffectWrapper(wrapper)
+      set(wrapper.effect)
+      wrapper.effect.setMatrix('fromScreen', fromScreen)
+      quad.draw()
+      quad.restoreStates()
+      if (before) engine.bindFramebuffer(before)
+      else engine.restoreDefaultFramebuffer()
+      engine.setViewport(camera.viewport)
+      scene.resetCachedMaterial()
+      return true
+    },
+    dispose() {
+      target?.dispose()
+      wrapper.dispose()
+      quad.dispose()
+    },
+  }
+}

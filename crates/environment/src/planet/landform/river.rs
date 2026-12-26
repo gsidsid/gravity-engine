@@ -818,6 +818,7 @@ mod tests {
             }),
         };
         Land {
+            globe: None,
             seed,
             range_m,
             relief_m,
