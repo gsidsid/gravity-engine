@@ -463,3 +463,21 @@ fn the_moon_of_the_game_is_the_one_of_the_factory() {
     let ground = serde_json::to_value(made.ground(body).unwrap()).unwrap();
     assert_eq!(file["definition"]["landform"], ground["landform"]);
 }
+
+#[test]
+fn the_planets_in_the_sky_are_those_of_the_factory() {
+    let made = sol();
+    let file: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../worlds/sky.json")).unwrap();
+    // If this fails, write the file anew: examples/sky.rs says how.
+    let near = |a: &serde_json::Value, b: f64| (a.as_f64().unwrap() / b - 1.).abs() < 1e-3;
+    let planets = file["planets"].as_array().unwrap();
+    assert_eq!(planets.len(), 8);
+    for planet in planets.iter().chain([&file["home"]]) {
+        let body = made.bodies.iter().find(|b| planet["name"] == b.name);
+        let at = made.placed(body.unwrap());
+        assert!(near(&planet["radius_m"], at.radius_m));
+        assert!(near(&planet["orbit"]["radius_m"], at.distance_m));
+        assert!(near(&planet["orbit"]["period_s"], at.orbit_s));
+    }
+}
