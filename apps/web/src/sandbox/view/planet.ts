@@ -1,5 +1,6 @@
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { planetView } from '../aloft/shader'
+import { createMoon, moonSamplers, moonUniforms, moonView } from '../aloft/moon'
 import type { Triple } from '../simulation/schema'
 import type { WorldKey } from '../simulation/worlds'
 import { turbulentClouds } from '../sky/turbulence'
@@ -9,6 +10,7 @@ import {
   cloudSamplers,
   cloudUniforms,
   createCloudPicture,
+  type CloudCover,
   createCloudscape,
   setCloudCover,
 } from '../sky/cloudscape'
@@ -121,6 +123,7 @@ vec3 cosmos(vec3 d,float pixel){
   if(front<1.)c+=(1.-front)*starChart(vec3(-d.x,d.y,-d.z),pixel,milk);
   return c;
 }
+${moonView}
 ${cloudBank}
 ${approach}
 ${planetView}
@@ -152,7 +155,9 @@ void main(){
       color=mix(color,sqrt(max(vec3(0.),near.rgb+color*color*near.a)),low);
     }
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
-    if(visibility>0.)color+=cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
+    vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
+    color+=sqrt(moonlit.rgb)*behind;
+    if(visibility>0.)color+=(1.-moonlit.a)*cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
     // Skip the disc and both glare lobes when the planet hides the sun.
     if(visibility>0.){
       // Project the sun in world space. The subtle streak follows camera roll.
@@ -175,6 +180,8 @@ void main(){
 // The same clouds alone, over the whole view.
 const cloudOnly = `
 precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 far;
 varying vec2 vUV;
 uniform mat4 fromScreen;
 uniform vec3 sun,climate,advection;
@@ -185,7 +192,8 @@ ${clouds}
 ${cloudBank}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
-  gl_FragColor=bankAt(normalize(p.xyz/p.w),cloudShift());
+  light=bankAt(normalize(p.xyz/p.w),cloudShift());
+  far=vec4(bankAway*(1.-light.a));
 }`
 const bankUniforms = ['sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
@@ -272,6 +280,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'height',
         'site',
         ...globeUniforms,
+        ...moonUniforms,
         'theme',
         'climate',
         'advection',
@@ -284,7 +293,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         'cloudDrawn',
         'cloudHigh',
       ],
-      samplers: [...globeSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
+      samplers: [...globeSamplers, ...moonSamplers, 'noiseMap', 'cloudVolume', 'cloudPicture', ...cloudSamplers],
     },
   )
   shader.backFaceCulling = false
@@ -305,6 +314,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     },
   )
   maps.globe = globe
+  const moon = createMoon(scene, shader, () => globe.settled)
   scene.onDisposeObservable.addOnce(() => globe.dispose())
   let seed = 19331
   const pixels = Uint8Array.from({ length: 256 * 256 }, () => {
@@ -341,14 +351,15 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
-    setCloudCover(scene, { map: scape.map, body, style, kind, lens })
+    const cover: CloudCover = { map: scape.map, body, style, kind, lens }
+    setCloudCover(scene, cover)
     const picture = createCloudPicture(scene, cloudOnly, [...bankUniforms, ...cloudUniforms], cloudSamplers)
     scene.onDisposeObservable.addOnce(() => picture.dispose())
     let drawn: Camera | undefined
     shader.setTexture('cloudPicture', noise)
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
-      drawn = undefined
+      drawn = cover.view = undefined
       if (!(Math.max(body.z, middle.z, kind.w) > 0.01 && low && scape.ready && sky.isEnabled())) return
       const ready = picture.draw(camera, nudges[count & 3], (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
@@ -362,7 +373,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setTexture('cloudFine', scape.fine)
         effect.setTexture('cloudMap', scape.map)
       })
-      if (ready) drawn = camera
+      if (!ready) return
+      drawn = camera
+      cover.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
@@ -402,7 +415,10 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     site: boolean,
     world?: WorldKey,
     weather?: PlanetWeather,
+    /** Place of the eye in open space, and its directions in the picture. */
+    space?: { from: Triple; project: (v: Triple) => Triple },
   ) => {
+    if (space) moon(space.from, elapsed, space.project)
     shader.setFloat('theme', weather ? themes[weather.theme] : 0)
     const radii = Math.max(0, center.length() - 1)
     const height = radii * RADIUS

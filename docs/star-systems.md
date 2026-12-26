@@ -87,9 +87,14 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Lava plains | `activity`, on rock. In some regions lava filled the low land, and only later craters mark it |
 | Bright rays | Young craters without wind or frost |
 | Volcanoes | `activity` over 0.2. Io has many and no craters, Mars a few great shields with lava flows, the Moon none |
-| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa. Each is a line of its own with two ends |
+| Faults | Kind and `activity`: canyons with ledges and side canyons on Mars, wrinkles and winding lava channels on the Moon, scarps on Mercury, long cracks between double ridges on Europa, the same under frost on Triton, bright cliffs on Dione. Each is a line of its own with two ends |
+| Dimples | A net of ridges around hollows, where the body is colder than 65 K and still warm inside. Large moons that run backwards were caught, which melted them not long ago: Triton |
+| Brightness | `albedo`, on ice. Dark ice near the Sun is brown. Young craters show bright on dark ground: Callisto |
+| Bright lanes | Ice with an `activity` of 0.25 to 0.4: it was warm for a while and split. Lanes of ridges side by side cut the old dark land into pieces: Ganymede, Ariel, Miranda |
+| Plains of ice | Colder than 65 K with a trace of air, and quiet inside: nitrogen ice fills the low land: Pluto |
+| Stains | Red tar in a belt on such a planet, and at the poles of its moon: Pluto, Charon. Dark dust on the side that flies ahead, on an outer moon of a giant: Iapetus. Sulfur salts on the side that trails, close to one: Europa. Dark red poles on Io |
 | Lava lakes | `activity` over 0.6: dark lakes with rings of red and white fallout on ground covered in sulfur: Io |
-| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 194 K. Narrow troughs wind around the pole, one canyon cuts in, and loose frost and dark sand lie around the ice |
+| Polar caps | Thin air on a body that could keep water, where the mean of the year stays under 191.5 K. Wind that carries dust cuts troughs into it: at one pole they wind around it and a canyon cuts in, at the other a smaller cap has a few wide ones side by side. Loose frost and dark sand lie around the ice. Air too thin for that, as on Triton, leaves pinkish frost with a ragged edge and dark streaks |
 | Colours | Rust under thin air, sulfur on Io, salt in the cracks of Europa, and regions of different rock |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
 | Old gullies | Thin air on a rocky body that could keep water |
@@ -127,10 +132,24 @@ Each entry has a score, the height, the slope and what is in reach: water, ice, 
 cargo run --release -p gravity-cosmos --example interests -- examples/systems/sol.json Mars
 ```
 
+## Ice
+
+`planet/polar.rs` in `gravity-environment` turns warmth into ice: `pack` on the sea and `sheet` on land. The factory, the maps and the sea all ask these two, and none of them knows a latitude. The warmth comes from `Body::equator_k`, `pole_k` and `Seasons::warmth`, and those from star, distance, tilt and air. Closer to its star the Earth has less ice. A planet on its side has it around the equator.
+
+## The Moon in the game
+
+`worlds/moon.json` holds the size, the orbit and the ground of the Moon, as the factory makes them. The page draws it in the sky from that file: `aloft/orbit.ts` says where it is, `aloft/moon.ts` maps and lights it. After a change to the factory, write the file again:
+
+```sh
+cargo run --release -p gravity-cosmos --example planet -- examples/systems/sol.json Moon > worlds/moon.json
+```
+
+A ship cannot fly there yet, and the Moon does not pull on it.
+
 ## Limits of this version
 
 - `Made::definition` puts the bodies on circles, because [`System`](cosmos.md) has no ellipses yet. Eccentricity only drives tides.
 - `System` ends at 1e12 m from the star. With `Scale::TRUE` that is 6.7 au, so only the inner planets export at true size.
-- One star. No pairs of stars, no moons of moons, no drawing yet.
+- One star. No pairs of stars, no moons of moons. Only the Moon is drawn in the game.
 - Dead stars get a border where gravity is 10,000 g instead of their real surface.
 - Tests: `cargo test --release -p gravity-cosmos --test factory --test ground`.

@@ -4,6 +4,7 @@ import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import type { Effect } from '@babylonjs/core/Materials/effect'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -20,6 +21,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import {
+  cloudsOverShader,
   filmShader,
   gatherShader,
   growShader,
@@ -32,7 +34,7 @@ import {
 import { calmWeather, roofShader, soakShader, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
-import { deposits } from './matter'
+import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
 import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
 import { cloudCoverOf } from '../sky/cloudscape'
@@ -87,6 +89,7 @@ export type LightFrame = {
   haze: [number, number, number, number]
   /** Fine dust in the same air. */
   dust: DustyAir
+  creep: Creeping
   /** The same air as the lamps see it. */
   air: Air
   /** Brightness of things painted for daylight, 1 on a clear morning. */
@@ -141,7 +144,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'film',
     EffectWrapper
   >
   private quality = qualities.balanced
@@ -159,6 +162,9 @@ export class Pipeline {
   private drifts?: Drifts
   private flakes?: Flakes
   private readonly wash = new Wash()
+  private creepGrain?: RawTexture
+  private creepMap?: RawTexture
+  private creepLaid = -1
   private readonly toCoat = Matrix.Identity()
   private hull?: ReturnType<typeof shapeOf>
   private readonly toShip = Matrix.Identity()
@@ -201,6 +207,7 @@ export class Pipeline {
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
       dust: clearAir(),
+      creep: stillGround(),
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
       shown: 1,
       kindled: 1,
@@ -230,6 +237,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
+      cloudsOver: stage('clouds over the ground', cloudsOverShader, [...eye, 'cloudView'], ['depthMap', 'cloudLight', 'cloudAway']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
       roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
@@ -265,8 +273,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
         'supersampling',
@@ -736,6 +744,34 @@ export class Pipeline {
     this.draw()
     this.soaked = true
   }
+  /** Snow and sand that run low over the ground (see creep.ts). */
+  private creeping(effect: Effect) {
+    const { creep: c } = this.frame,
+      eye = this.scene.activeCamera!.globalPosition,
+      { creep: map, at, lift, run, wind } = c,
+      on = stirs(c) && eye.y - lift - map.base < highest_m
+    effect.setFloat4('creepAt', 0, 0, 0, 0)
+    if (!this.creepGrain) {
+      this.creepGrain = new RawTexture(grainTile(), grainSize, grainSize, Constants.TEXTUREFORMAT_RGBA, this.scene, true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
+      this.creepGrain.wrapU = this.creepGrain.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+    }
+    this.creepMap ??= new RawTexture(map.map, cells, cells, Constants.TEXTUREFORMAT_RGBA, this.scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
+    effect.setTexture('creepGrain', this.creepGrain)
+    effect.setTexture('creepMap', this.creepMap)
+    if (!on) return
+    if (this.creepLaid !== map.version) {
+      this.creepMap.update(map.map)
+      this.creepLaid = map.version
+    }
+    const speed = Math.hypot(...wind)
+    effect.setFloat4('creepAt', map.corner[0] * cell_m - at[0], map.corner[1] * cell_m - at[1], lift + map.base, c.dry)
+    effect.setFloat4('creepWind', wind[0] / speed, wind[1] / speed, speed, 0)
+    effect.setFloat2('creepRun', wrap(at[0] - run[0]), wrap(at[1] - run[1]))
+    const threads = lay(c)
+    effect.setArray4('creepWay', threads.way)
+    effect.setArray4('creepShift', threads.shift)
+    effect.setFloat2('creepLifts', c.snow_m_s, c.sand_m_s)
+  }
   /** Share of the snow at a place on the site that exhaust has blown away. */
   bared(x: number, z: number) {
     return this.wash.gone(x, z)
@@ -952,16 +988,8 @@ export class Pipeline {
     effect._bindTexture('sky', frame.sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
     effect.setFloat4('airMass', ...frame.haze)
-    const { airborne: loft } = frame,
-      [wx, , wz] = frame.weather.wind,
-      gale = Math.hypot(wx, wz),
-      // Snow drifts only where some lies. Sand comes from far away.
-      stock = loft.loose !== deposits.snow || frame.weather.snowDepth > 0.005
     effect.setMatrix('toSite', this.toSite)
-    effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 && stock ? loft.drift * loft.amount : 0, gale)
-    effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
-    const blown = loft.loose === deposits.sand ? frame.dust.tone : loft.loose.fresh
-    effect.setFloat3('sweepTint', blown[0], blown[1], blown[2])
+    this.creeping(effect)
     effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
     effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
     effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
@@ -981,6 +1009,17 @@ export class Pipeline {
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
     this.draw()
+    if (cover?.view?.camera === this.scene.activeCamera && !this.view) {
+      effect = this.bind('cloudsOver', t.lit)
+      this.see(effect)
+      effect._bindTexture('depthMap', t.depth)
+      effect.setTexture('cloudLight', cover!.view!.light)
+      effect.setTexture('cloudAway', cover!.view!.away)
+      effect.setMatrix('cloudView', cover!.view!.toScreen)
+      engine.setAlphaMode(Constants.ALPHA_COMBINE)
+      this.draw()
+      engine.setAlphaMode(Constants.ALPHA_DISABLE)
+    }
 
     // Blended meshes continue on the shaded frame, against the same depth.
     this.depthTest(true)
@@ -1164,6 +1203,8 @@ export class Pipeline {
   }
 
   dispose() {
+    this.creepGrain?.dispose()
+    this.creepMap?.dispose()
     this.haze.dispose()
     for (const undo of this.release) undo()
     this.free()

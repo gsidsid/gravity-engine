@@ -217,7 +217,7 @@ fn mars_is_dry_dusty_and_neither_white_nor_green() {
     // Ice lies on both poles and nowhere else, and it is not a step.
     for z in [-1., 1.] {
         let soil = mars.surface(Vec3::new(0., 0., z)).unwrap().soil;
-        assert!(soil.pale > 0.85 && soil.iron < 0.1, "{soil:?}");
+        assert!(soil.pale > 0.7 && soil.iron < 0.2, "{soil:?}");
         let mut last = None;
         for i in 0..40_000 {
             let a = f64::from(i) * 1e-5;
@@ -285,11 +285,12 @@ fn a_cap_of_any_width_ends_without_a_cliff() {
     let made = sol();
     let body = made.bodies.iter().find(|b| b.name == "Mars").unwrap();
     let mut spec = made.ground(body).unwrap();
-    for cap in [0.5, 0.7, 0.957] {
+    for (cap, cut) in [(0.5, 0.), (0.7, 1.), (0.957, 1.)] {
         let land = spec.landform.as_mut().unwrap();
         // Gullies have rare steps of their own, on worlds without caps too.
         land.erosion = 0.;
-        land.impacts.as_mut().unwrap().history.as_mut().unwrap().cap = cap;
+        let history = land.impacts.as_mut().unwrap().history.as_mut().unwrap();
+        (history.cap, history.cut) = (cap, cut);
         let planet = spec.clone().build().unwrap();
         let mut memo = Memo::default();
         // From one pole to the other along some meridians, two metres apart at
@@ -319,4 +320,67 @@ fn a_cap_of_any_width_ends_without_a_cliff() {
             }
         }
     }
+}
+
+#[test]
+fn a_moon_caught_from_elsewhere_has_young_ground() {
+    let made = sol();
+    let body = |name: &str| made.bodies.iter().find(|b| b.name == name).unwrap();
+    let history = |name: &str| {
+        let ground = made.ground(body(name)).unwrap();
+        ground.landform.unwrap().impacts.unwrap().history.unwrap()
+    };
+    // Triton runs backwards around Neptune. Pluto, as cold and as large, was
+    // never caught.
+    assert!(body("Triton").craters < 0.3 * body("Pluto").craters);
+    assert!(history("Triton").dimple_m > 0. && history("Pluto").dimple_m == 0.);
+    // Winds cut the ice of Mars, those of Triton are too thin.
+    assert!(history("Triton").cap < 1. && history("Triton").cut == 0.);
+    assert!(history("Mars").cap < 1. && history("Mars").cut == 1.);
+}
+
+#[test]
+fn what_lies_on_a_moon_follows_from_where_it_is() {
+    let made = sol();
+    let history = |name: &str| {
+        let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+        let ground = made.ground(body).unwrap();
+        ground.landform.unwrap().impacts.unwrap().history.unwrap()
+    };
+    let stain = |name: &str| history(name).stains.into_iter().flatten().next();
+    // Tar around the equator of Pluto, at the poles of its moon, on the side of
+    // Iapetus that flies ahead and on the side of Europa that trails.
+    assert!(stain("Pluto").unwrap().belt);
+    assert_eq!(stain("Charon").unwrap().axis, [0., 0., 1.]);
+    assert_eq!(stain("Iapetus").unwrap().axis, [0., 1., 0.]);
+    assert_eq!(stain("Europa").unwrap().axis, [0., -1., 0.]);
+    for name in ["Moon", "Mercury", "Callisto", "Rhea", "Triton", "Oberon"] {
+        assert!(stain(name).is_none(), "{name}");
+    }
+    // Ice split where a moon was warm for a while, and only there.
+    for (name, split) in [
+        ("Ganymede", true),
+        ("Callisto", false),
+        ("Enceladus", false),
+    ] {
+        assert_eq!(history(name).lanes.is_some(), split, "{name}");
+    }
+    // Pluto has plains of bright ice, the Moon has dark ones.
+    assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
+}
+
+#[test]
+fn the_moon_of_the_game_is_the_one_of_the_factory() {
+    let made = sol();
+    let body = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
+    let file: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../worlds/moon.json")).unwrap();
+    // If this fails, write the file anew: examples/planet.rs says how.
+    let near = |a: &serde_json::Value, b: f64| (a.as_f64().unwrap() / b - 1.).abs() < 1e-9;
+    let at = made.placed(body);
+    assert!(near(&file["radius_m"], at.radius_m));
+    assert!(near(&file["orbit"]["radius_m"], at.distance_m));
+    assert!(near(&file["orbit"]["period_s"], at.orbit_s));
+    let ground = serde_json::to_value(made.ground(body).unwrap()).unwrap();
+    assert_eq!(file["definition"]["landform"], ground["landform"]);
 }

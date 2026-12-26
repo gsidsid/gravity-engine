@@ -5,6 +5,7 @@ use super::{
     AU_KM, Air, BodySettings, EARTH_KG, EARTH_M, G, GY_S, Gas, Liquid, RingSettings, SUN_KG,
     Seasons, Star, chance, season,
 };
+use gravity_environment::planet::polar;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -430,8 +431,15 @@ impl Body {
             * set.orbit.eccentricity.powi(2)
             / (2. * turn * radius_m * radius_m);
         let left = 0.09 * set.mass_earth.powf(0.46) * (0.17 * (4.57 - star.age_gy)).exp();
+        // A large moon that runs backwards was caught, and the tides that made its
+        // orbit round melted it not long ago: Triton. That heat has left the ground
+        // but still moves it.
+        let caught = parent.is_some() && set.orbit.inclination_deg > 90. && radius_m > 5e5;
+        let caught = if caught { 0.1 } else { 0. };
         let heat_w_m2 = if kind.has_ground() { left + tide } else { 0. };
-        let activity = set.activity.unwrap_or(heat_w_m2 / (heat_w_m2 + 0.06));
+        let activity = set
+            .activity
+            .unwrap_or((heat_w_m2 + caught) / (heat_w_m2 + caught + 0.06));
 
         // Air, water and warmth.
         let water = set.water.unwrap_or(match kind {
@@ -599,7 +607,8 @@ impl Body {
             slow
         };
         let swing_k = (noon_k - night_k.min(0.8 * noon_k)) * (day / (day + even));
-        let spread = mean_k * 0.24 * seasons.contrast() * 8. / (8. + (even / 13.).powi(2));
+        // The Earth comes out at 300 K and 257 K, as in the balance of North.
+        let spread = mean_k * 0.24 * seasons.contrast() / (1. + 0.0036 * even * even);
         let (equator_k, pole_k) = (mean_k + 0.35 * spread, mean_k - 0.65 * spread);
 
         let liquid = if !kind.has_ground() {
@@ -623,14 +632,18 @@ impl Body {
         // Seas freeze from the poles.
         // On a world that lies on its side, from the equator.
         let cold_k = pole_k.min(equator_k);
-        let frozen = ((271. - cold_k) / (equator_k - pole_k).abs().max(1.)).clamp(0., 1.);
+        let on = |ice: &dyn Fn(f64, f64) -> f64| seasons.over([equator_k, pole_k], ice);
+        let (floes, sheets) = (
+            on(&|k, _| polar::pack(k).share),
+            on(&|k, warmest| polar::sheet(k, warmest)),
+        );
         let (sea, ice) = match liquid {
-            Some(Liquid::Water) => (cover, 0.3 * frozen),
+            Some(Liquid::Water) => (cover, cover * floes + (1. - cover) * sheets),
             Some(Liquid::Rock) => (0.6, 0.),
             // Little of it lies in the open on Titan.
             Some(_) => (0.02 * thick, 1.),
             None if kind == Kind::Ice => (0., 1.),
-            None if limits.water && cold_k < 271. => (0., cover * frozen),
+            None if limits.water && cold_k < 271. => (0., cover * floes),
             None => (0., 0.),
         };
         let climate = match liquid {

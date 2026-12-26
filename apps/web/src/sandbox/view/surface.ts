@@ -26,6 +26,7 @@ import {shoreline} from '../ocean/inView'
 import type {Felled,Tick,Triple} from '../simulation/schema'
 import {elevation,type Sounding} from '../simulation/relief'
 import {pipelineOf} from '../light/pipeline'
+import {highest_m,liftsSand,liftsSnow} from '../light/creep'
 import {stir,toneOf,type Soils} from '../light/dust'
 import {reading} from '../land/reading'
 import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
@@ -476,12 +477,32 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
      fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
-   const dusty=pipelineOf(scene)?.frame.dust
+   const lumen=pipelineOf(scene),dusty=lumen?.frame.dust
    if(dusty){
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,
        thrust:power>.05?25+4*Math.max(0,40-clearance):0,soils:world.globe?soilsOf(data):undefined})
      else dusty.loss_per_km=dusty.fog_per_km=0
+     const {creep,airborne,weather:lies}=lumen!.frame
+     creep.dry=0
+     const [ex,ez]=[eye.x+east,eye.z+south]
+     if(active&&a&&data&&sheltered<1&&eye.y+craft.altitude_m+foot-elevation(data,ex,ez)<highest_m){
+       const high=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
+       const fresh=clamp(lies.snowDepth/.03),sandy=world.theme==='dune'||world.theme==='badlands'?1:0
+       creep.at=[east,south];creep.lift=lift;creep.wind=[...a.ground_wind_m_s??[high[0],high[2]] as const]
+       creep.run=[airborne.run[0],airborne.run[2]]
+       creep.snow_m_s=liftsSnow(a.temperature_k);creep.sand_m_s=liftsSand
+       // Rain and wet ground hold everything down.
+       creep.dry=(1-clamp(1.6*(sample.ground?.wet??0)))*(1-clamp((a.rain_mm_h??0)/1.5))*(1-sheltered)
+       if(Math.hypot(...creep.wind)>4)creep.creep.update(ex,ez,{
+         height:(x,z)=>elevation(ground,x,z)+lift,
+         loose(x,z,into){
+           if(ocean&&elevation(ground,x,z)<ground.sea+.1)return void(into.snow=into.sand=0)
+           soil?.go(x,z)
+           into.snow=Math.max(fresh,soil?soil.cover(6):world.theme==='ice'?1:0)
+           into.sand=soil?clamp(soil.sand()+soil.pan()+.35*soil.cover(5))*(1-into.snow):sandy
+         }},ground,lift)
+     }
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    if(docked)scrub?.update(sample,power)
@@ -517,6 +538,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     const [east,south]=offsetOn(chart.place,t.craft.state)
     return whole&&Math.hypot(east,south)<gone
   },
+  /** Warm ground that steams, 0 to 1, on the axes of the chart. */
+  heatAt(east:number,south:number){if(!data||!world?.globe)return 0;const soil=soilsOf(data);soil.go(east,south);return soil.heat()},
   get sounding(){return sounding},get displayedHeight(){return land?.displayedHeight},get fleet(){
     return port&&chart.port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined
  },dispose(){
