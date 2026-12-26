@@ -52,6 +52,10 @@ jobs:
           for flight in ice dune forest ocean; do
             node pictures/take.mjs 5410 $flight artifacts/tour 1600x900 pictures/weather.json 2>&1 | tee -a artifacts/tour/tour.log || true
           done
+          for flight in spaceport meadow dune ocean; do
+            node pictures/take.mjs 5410 $flight artifacts/tour/traced 1600x900 pictures/light.json 2>&1 | tee -a artifacts/tour/tour.log || true
+            node pictures/take.mjs 5410 $flight artifacts/tour/classic 1600x900 pictures/light.json 'quality=high&light=classic' 2>&1 | tee -a artifacts/tour/tour.log || true
+          done
       - name: Publish the pictures on their own branch
         if: always()
         env:
