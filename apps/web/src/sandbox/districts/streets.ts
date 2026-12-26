@@ -118,13 +118,13 @@ ${settlementGLSL}
 // channel. Retain the winning span's flag and distance to the stop bar.
 float serviceJunction;
 // What the winning span is for, as districts/guides.ts writes it, with the
-// metres to its start and to its end.
+// metres to its start, to its end and to the side of it.
 int guideCode;
-vec2 guideEnds;
+vec3 guideEnds;
 vec4 roadAt(vec2 p){
   serviceJunction=-1.;
   guideCode=0;
-  guideEnds=vec2(9999.);
+  guideEnds=vec3(9999.);
   ivec2 cell=ivec2(floor(p/80.+128.));
   vec4 result=vec4(99999.,0.,0.,0.);
   ivec2 head=ivec2(0);
@@ -160,7 +160,7 @@ vec4 roadAt(vec2 p){
      if(dist-width<result.x){
        result=vec4(dist-width,travel+attr.y,width,dist*sign(dot(eye,vec2(-axis.y,axis.x))));
        guideCode=int(attr.w);
-       guideEnds=vec2(dot(axis,eye),len-dot(axis,eye));
+       guideEnds=vec3(dot(axis,eye),len-dot(axis,eye),dot(eye,vec2(-axis.y,axis.x)));
        int forks=guideCode>0?guideCode-1:0;
        float start=(forks&1)!=0?travel:9999.;
        float end=(forks&2)!=0?len-travel:9999.;
@@ -189,7 +189,7 @@ float zebra(float d,float u,float width,float from,float to,float aa){
   return strips*smoothstep(from-aa,from+aa,d)*(1.-smoothstep(to-aa,to+aa,d))*(1.-smoothstep(width-aa,width+aa,abs(u)));
 }
 vec2 guidePaint(vec4 road,float aa){
-  float u=road.w,half_m=road.z-.6;
+  float u=guideEnds.z,half_m=road.z-.6;
   vec2 paint=vec2(0.);
   if(guideCode>0){
     int code=guideCode-1,door=(code>>2)&3;
@@ -201,7 +201,8 @@ vec2 guidePaint(vec4 road,float aa){
     else if(door==3)paint=vec2(max(bar(d,1.5,.3,u,half_m,aa),bar(d,2.7,.3,u,half_m,aa)),0.);
     // A lane gives way where it joins the county road.
     if((code&16)!=0)paint.x=max(paint.x,bar(guideEnds.y,2.,.3,u,half_m,aa)*marking(fract(u*.8)-.5,.3,.8*aa));
-  }else if(guideCode<=-16){
+  // A last piece shorter than its marks points anywhere, so it gets none.
+  }else if(guideCode<=-16&&guideEnds.x+guideEnds.y>6.){
     int ends=-16-guideCode;
     for(int k=0;k<2;k++){
       int stop=(ends>>(2*k))&3;
@@ -210,13 +211,14 @@ vec2 guidePaint(vec4 road,float aa){
       else if(stop==2)paint=max(paint,hatch(d,u,half_m,5.,aa));
       else if(stop==3)paint.x=max(paint.x,max(bar(d,2.,.3,u,half_m,aa),bar(d,3.4,.15,u,half_m,aa)));
     }
-  }else if(guideCode<0){
+  }else if(guideCode<0&&guideCode>-16){
+    // The boxes keep to the bay at the end, clear of the street beside it.
     float edge=marking(road.x+.25,.06,aa);
     if(guideCode==-1)paint.x=max(edge,marking(u,.06,aa)*marking(fract(road.y*.125)-.5,.25,.125*aa));
     else if(guideCode==-2)paint.x=edge;
-    else if(guideCode==-3){paint=hatch(guideEnds.y,u,half_m,4.5,aa);paint.x=edge;}
+    else if(guideCode==-3){paint=hatch(guideEnds.y+2.,u,half_m,2.7,aa);paint.x=edge;}
     else if(guideCode==-4)paint.x=max(edge,zebra(guideEnds.y,u,half_m,.5,3.,aa));
-    else paint=hatch(guideEnds.y,u,half_m,2.4,aa);
+    else paint=hatch(guideEnds.y+2.,u,half_m,2.4,aa);
   }
   return paint;
 }
