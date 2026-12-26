@@ -95,6 +95,7 @@ const rangeSite = {
   apron: [175, 10, 1485, 1170],
   corner: 146,
   rounded: false,
+  yard: true,
 } as const
 const frostSite = {
   center: [0, 0],
@@ -102,6 +103,7 @@ const frostSite = {
   apron: [0, 0, 2150, 1810],
   corner: 350,
   rounded: true,
+  yard: false,
 } as const
 const copperSite = {
   center: [0, 0],
@@ -109,6 +111,7 @@ const copperSite = {
   apron: [0, 0, 1655, 1555],
   corner: 146,
   rounded: false,
+  yard: false,
 } as const
 
 export function portSite(theme: LandData['theme']) {
@@ -146,20 +149,28 @@ function parcels(plan: Parcels, x: number, z: number) {
 
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
-export function clearance(data: LandData, x: number, z: number) {
+// The graded ground reaches past the pavement, and most of a settlement's plot
+// is open. Low growth asks for the distance to pavement, roads and buildings
+// alone and so covers the rest.
+export function clearance(data: LandData, x: number, z: number, low = false) {
   if (!data.port) return Infinity
   const site = portSite(data.theme)
-  let perimeter =
-    Math.max(Math.abs(x - site.center[0]) - site.half[0], Math.abs(z - site.center[1]) - site.half[1]) -
-    17
+  const [east, south, width, depth] =
+    low && site === rangeSite ? site.apron : [...site.center, ...site.half]
+  let perimeter = Math.max(Math.abs(x - east) - width, Math.abs(z - south) - depth) - 17
   const nearby = data.districts && parcels(data.districts, x, z)
   if (nearby)
     for (const d of nearby) {
+      if (low && d.openGround) {
+        for (const [u, v, w, h] of d.blocks)
+          perimeter = Math.min(perimeter, Math.max(Math.abs(x - u) - w, Math.abs(z - v) - h) - 1.5)
+        continue
+      }
       const distance = Math.max(Math.abs(x - d.x) - d.halfX, Math.abs(z - d.z) - d.halfZ)
       perimeter = Math.min(perimeter, distance - 17)
     }
   if ((data.roads ?? data.districts)?.length && perimeter > -18) {
-    perimeter = Math.min(perimeter, routes(data).clearance(x, z))
+    perimeter = Math.min(perimeter, routes(data).clearance(x, z, low))
   }
   if (site !== rangeSite) return perimeter
   const approach = Math.max(Math.abs(x) - 104, Math.abs(z - 20) - 1518)

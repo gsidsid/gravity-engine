@@ -147,6 +147,15 @@ const units = Object.entries(bays).reduceRight(
   'vec2(2.4,3.6)',
 )
 /** Ends the fragment. `kind` is the finish the port's plugin was made for. */
+// The same gravel as the ground beyond the pavement (land/palette.ts).
+const gravelled = String.raw`
+      #if PORT_STYLE==0
+      if(siteMargin>0.){
+        vec3 grit=pow(vec3(.27,.258,.238)*1.36*(.72+.34*siteNoise(at*.09)+.24*siteBand(at*1.7,1.7*px)),vec3(2.2));
+        albedo=mix(albedo,mix(vec3(dot(grit,vec3(.25,.6,.15)))*vec3(1.06,1.,.82),grit,.76),siteMargin);
+        rough=mix(rough,.95,siteMargin);ao=mix(ao,1.,siteMargin);
+      }
+      #endif`
 export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
 {
   vec3 N=normalize(vNormalW);
@@ -368,6 +377,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       #endif
       albedo=aged.albedo;rough=clamp(aged.rough,.2,.96);ao=aged.ao;
       bump+=vec3(aged.slope.x,0.,aged.slope.y);
+      ${gravelled}
     }`
     }
   }
