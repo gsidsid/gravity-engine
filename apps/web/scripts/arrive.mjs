@@ -1,0 +1,95 @@
+// Times how a place appears, from the start of the page, in finished builds.
+//   node scripts/arrive.mjs FLIGHT,... WxH VISITS OUT NAME=DIST...
+// Builds take turns, so that all of them see the same machine. The second visit
+// keeps what the browser stored on the first.
+import { createRequire } from 'node:module'
+import { createServer } from 'node:http'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { extname, join, resolve } from 'node:path'
+const { chromium } = createRequire(new URL('../package.json', import.meta.url))('playwright')
+const [flights, size, visits, out, ...builds] = process.argv.slice(2)
+const [width, height] = size.split('x').map(Number)
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary' }
+mkdirSync(out, { recursive: true })
+const serve = async (dist) => {
+  const root = resolve(dist)
+  const server = createServer((q, r) => {
+    const path = join(root, decodeURIComponent(q.url.split('?')[0]))
+    if (!existsSync(path) || !statSync(path).isFile()) return r.writeHead(404).end()
+    r.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'cache-control': 'max-age=3600' }).end(readFileSync(path))
+  }).listen(0, '127.0.0.1')
+  await new Promise((done) => server.once('listening', done))
+  return { server, url: `http://127.0.0.1:${server.address().port}` }
+}
+const watch = () => {
+  const log = (window.__log = { fades: [], frames: [], tiles: [], errors: [] })
+  const now = () => Math.round(performance.now())
+  const animate = Element.prototype.animate
+  Element.prototype.animate = function (...a) {
+    if (this.tagName === 'CANVAS') log.fades.push(now())
+    return animate.apply(this, a)
+  }
+  const Native = Worker
+  window.Worker = class extends Native {
+    constructor(url, o) {
+      super(url, o)
+      if (String(url).includes('landscape')) this.addEventListener('message', (e) => e.data.kind === 'tile' && log.tiles.push(now()))
+    }
+  }
+  let last = 0
+  const tick = (t) => {
+    const c = document.querySelector('#space')
+    if (c?.dataset.state === 'ready') {
+      log.ground ??= now()
+      if (last) log.frames.push([Math.round(t), Math.round(t - last)])
+      last = t
+      if (c.dataset.scenery === undefined || c.dataset.scenery === 'whole') log.whole ??= now()
+    }
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+const browser = await chromium.launch(process.platform === 'darwin' ? { channel: 'chromium', args: ['--use-angle=metal', '--ignore-gpu-blocklist'] } : { executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const served = await Promise.all(builds.map(async (b) => ({ name: b.split('=')[0], ...(await serve(b.split('=')[1])) })))
+const rows = []
+for (const flight of flights.split(','))
+  for (let turn = 0; turn < Number(visits); turn++)
+    for (const { name, url } of turn % 2 ? [...served].reverse() : served) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 })
+      for (const visit of [1, 2]) {
+        const page = await context.newPage(), errors = []
+        page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)))
+        await page.addInitScript(watch)
+        await page.goto(`${url}/sandbox.html?flight=${flight}`)
+        const row = { flight, name, turn, visit }
+        try {
+          await page.waitForFunction(() => window.__log.whole, null, { timeout: 150000 })
+          // The last tiles are here when none came for two seconds.
+          await page.waitForFunction(() => performance.now() - Math.max(window.__log.whole, window.__log.tiles.at(-1) ?? 0) > 2000, null, { timeout: 60000 })
+        } catch (e) { errors.push(e.message.split('\n')[0]) }
+        const log = await page.evaluate(() => window.__log)
+        const long = log.frames.filter(([t]) => t < (log.whole ?? Infinity) + 1000).map((f) => f[1]).sort((a, b) => b - a)
+        Object.assign(row, { ground: log.ground, port: log.fades[0], whole: log.whole, tiles: log.tiles.at(-1), count: log.tiles.length, fades: log.fades, longest: long.slice(0, 5), over50: long.filter((d) => d > 50).length, errors })
+        if (!rows.length) console.log(await page.evaluate(() => {
+          const g = document.createElement('canvas').getContext('webgl2'), x = g?.getExtension('WEBGL_debug_renderer_info')
+          return `drawn by ${x && g.getParameter(x.UNMASKED_RENDERER_WEBGL)}, ${navigator.hardwareConcurrency} cores`
+        }))
+        rows.push(row)
+        console.log(JSON.stringify(row))
+        if (!turn && visit === 1) await page.screenshot({ path: join(out, `${flight}-${name}.png`) })
+        await page.close()
+      }
+      await context.close()
+    }
+const middle = (a) => a.filter((x) => x !== undefined).sort((x, y) => x - y)[Math.floor(a.length / 2)]
+console.log('\nmedian seconds from page start')
+for (const flight of flights.split(','))
+  for (const visit of [1, 2])
+    for (const { name } of served) {
+      const mine = rows.filter((r) => r.flight === flight && r.name === name && r.visit === visit)
+      const s = (k) => ((middle(mine.map((r) => r[k])) ?? NaN) / 1000).toFixed(1)
+      console.log(`${flight} visit ${visit} ${name}: ground ${s('ground')}, port ${s('port')}, whole ${s('whole')}, last tile ${s('tiles')}, longest frame ${middle(mine.map((r) => r.longest[0]))} ms, over 50 ms ${middle(mine.map((r) => r.over50))}`)
+    }
+writeFileSync(join(out, 'times.json'), JSON.stringify(rows, null, 1))
+await browser.close()
+for (const { server } of served) server.close()
