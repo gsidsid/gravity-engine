@@ -1,6 +1,6 @@
 // Browser smoke and interaction checks. Run with Node 24 after tools/wasm.sh.
 // Optional GRAVITY_URL points at an existing local Vite server.
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
@@ -9,13 +9,16 @@ import { checkWaypoints } from './waypoint-checks.mjs'
 
 const out=resolve(process.argv[2]??'artifacts/kestrel')
 const selection=process.argv.slice(3)
+const cases=['cockpit','alarms','land','orbit','layout','map']
+for (const name of selection) assert.ok(cases.includes(name),'Unknown check: '+name)
 const enabled=name=>!selection.length||selection.includes(name)
 await mkdir(out,{recursive:true})
-let server,browser
+let server,browser,cacheDir
 try{
   if (!process.env.GRAVITY_URL) {
+    cacheDir=await mkdtemp(resolve(out,'.vite-'))
     server=await createServer({
-      root:resolve(import.meta.dirname,'..'), cacheDir:resolve(out,'vite'),
+      root:resolve(import.meta.dirname,'..'), cacheDir,
       server:{host:'127.0.0.1',port:0,watch:null,hmr:false},logLevel:'error',
     })
     await server.listen()
@@ -264,6 +267,9 @@ try{
     throw error
   }
 } finally {
-  await browser?.close()
-  await server?.close()
+  try {
+    await Promise.all([browser?.close(),server?.close()])
+  } finally {
+    if(cacheDir) await rm(cacheDir,{recursive:true,force:true})
+  }
 }

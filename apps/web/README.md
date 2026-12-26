@@ -46,6 +46,12 @@ The asset pack, local module tests and compatibility scene work independently of
 
 For the online test, in a separate terminal at the project root run `apps/host/disposable.sh cargo run --locked -p gravity-host -- --seed 17`. Stop that command with Ctrl+C afterward. To test timer conformance, run `node tools/kit.mjs verify -- node apps/web/scripts/worker.mjs timer` at the project root. The same runner accepts `probe`, `orbit` and `flight` when the corresponding bindings are built. Set GRAVITY_PKG to an absolute path to use an alternate worker directory.
 
+### Flight checks
+
+A push confined to the flight UI, its pilot guide and client tests runs the client suite. The production sandbox workflow also runs for web changes. Shared changes and manual engine runs include the native and online suites. Each suite can supersede an older run of the same type on the same branch.
+
+Use `node scripts/kestrel.mjs artifacts/kestrel land` to exercise one cockpit task with the local worker. The other cases are `cockpit`, `alarms`, `orbit`, `layout` and `map`. For a production build, run `node scripts/sandbox.mjs` after `npm run build`. Failure screenshots and console errors are collected by default. Set `GRAVITY_TRACE=1` to include a Playwright trace on failure, or `GRAVITY_STRESS=1` to repeat the live planner race twelve times.
+
 ## Decisions and bounds
 
 - Babylon.js 9.40.0 owns WebGL 2, the right-handed scene, picking, camera and glTF loading. React renders controls. A module worker receives typed requests tagged by generation, request and plan revision. It invokes the generated wasm-bindgen adapter and returns an owned Float64Array for the path. A seek keeps one active and one replaceable pending request. A new orbit terminates prior work. A separate host client receives only relay projections.
