@@ -1,4 +1,4 @@
-use super::{Chart, FINE_M, Kind, Planet, fade, noise, rotate};
+use super::{Chart, FINE_M, Kind, Planet, Zone, dust, fade, noise, rotate};
 use crate::{Air, Atmosphere, medium::Substance};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
@@ -178,9 +178,19 @@ impl Planet {
         let cell = noise(field, p + Vec3::new(4., -0.43, 7.697));
         // Fronts and rain change the temperature by less on a colder world.
         let front_k = 2. * front * rain.scale();
-        let calm_k = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
-            - c.lapse_k_per_km * height * 0.001
-            + front_k;
+        // On a globe the wind and the rain are those of the place. The fronts
+        // still drift with one wind, or they would tear.
+        let here = rotate(at.up, -epoch * d.spin_rad_s);
+        let zone = match d.globe {
+            Some(_) => self.climate_at(here)?,
+            None => Zone {
+                kelvin: c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z,
+                yearly_k: 0.,
+                moist: c.humidity,
+                wind_m_s: [c.wind_east_m_s, c.wind_north_m_s],
+            },
+        };
+        let calm_k = zone.kelvin - c.lapse_k_per_km * height * 0.001 + front_k;
         let freezing = 1. - fade((calm_k - 271. * rain.scale()) / (4. * rain.scale()));
         // Below the triple point nothing is liquid. Above the boiling point no
         // vapour condenses, so there is no cloud either. A world without a
@@ -197,10 +207,10 @@ impl Planet {
         let mut cloud = if dry {
             0.
         } else {
-            (c.humidity + 0.42 * front + 0.33 * cell).clamp(0., 1.) * condenses
+            (zone.moist + 0.42 * front + 0.33 * cell).clamp(0., 1.) * condenses
         };
         let mut precipitation = fade((cloud - 0.62) / 0.34) * (0.64 + 0.36 * cell);
-        let dust = (1. - c.humidity) * fade((c.wind_east_m_s.hypot(c.wind_north_m_s) - 3.) / 20.);
+        let dust = (1. - zone.moist) * fade((zone.wind_m_s[0].hypot(zone.wind_m_s[1]) - 3.) / 20.);
         let thin = 1. - fade(height / c.mixing_height_m);
         let mut rain_mm_h = 12. * precipitation * thin * (1. - freezing);
         let mut snow_mm_h = 4. * precipitation * thin * freezing;
@@ -220,15 +230,15 @@ impl Planet {
         let gust_n = noise(field, q + Vec3::new(4.93, 3.6, -8.02));
         let gust_u = noise(field, q * 1.6 + Vec3::repeat(5.1));
         let mut wind = [
-            thin * polar * (c.wind_east_m_s + g * gust_e),
+            thin * polar * (zone.wind_m_s[0] + g * gust_e),
             thin * 0.14 * g * gust_u,
-            -thin * polar * (c.wind_north_m_s + g * gust_n),
+            -thin * polar * (zone.wind_m_s[1] + g * gust_n),
         ];
         let mut chill = 4. * precipitation;
         let mut humidity = if dry {
             0.
         } else {
-            (c.humidity + 0.2 * front).clamp(0., 1.) * condenses
+            (zone.moist + 0.2 * front).clamp(0., 1.) * condenses
         };
         let (mut dust_kg_m3, mut turbulence_m_s, mut severity) = (0., 0., 0.);
         let (mut storm, mut storm_top) = (None, 0.);
@@ -258,11 +268,15 @@ impl Planet {
             } else {
                 [0.; 3]
             };
+            let fair = [wind[0], wind[2]];
             for (i, w) in wind.iter_mut().enumerate() {
                 let hold = if i == 1 { lift } else { slow };
                 steady[i] = (*w + m.wind[i]) * hold + m.burst[i];
                 *w = (*w + m.wind[i] + turbulence_m_s * shake[i]) * hold + m.burst[i];
             }
+            // The wind at ten metres sets sand in motion, wherever it is asked.
+            let ten = (10. / ROUGH_M).ln_1p() / (LAYER_M / ROUGH_M).ln_1p();
+            let blows = ten * (fair[0] + m.wind[0]).hypot(fair[1] + m.wind[2]);
             // Warm air holds more water.
             let supply = (0.065 * rain.steepness() * (calm_k - 288. * rain.scale()))
                 .exp()
@@ -272,7 +286,15 @@ impl Planet {
             // Cold cloud drops far less water than warm cloud.
             snow_mm_h = (0.2 * showers + m.snow_mm_h) * freezing;
             // Thin air cannot lift dust.
-            dust_kg_m3 = m.dust_kg_m3 * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
+            // Rain washes the air clean and binds the ground.
+            let mut hangs = 0.;
+            if d.globe.is_some() && above < 8. * dust::depth_m(c.mixing_height_m) {
+                let [sand, clay] = self.loose_at(here)?;
+                hangs = dust::fair_kg_m3(sand, clay, 0., blows)
+                    * dust::left(above, c.mixing_height_m)
+                    * (1. - fade((rain_mm_h + snow_mm_h) / 2.));
+            }
+            dust_kg_m3 = (m.dust_kg_m3 + hangs) * fade(a.density_kg_m3 / medium.dust_air_kg_m3);
             precipitation = 1. - (-rain_mm_h / 12. - snow_mm_h / 2.).exp();
             chill = 8. * precipitation;
             humidity = 1. - (1. - humidity) * (1. - 0.9 * precipitation);
@@ -309,10 +331,7 @@ impl Planet {
         let [water_kg_m3, snow_kg_m3] = [water_kg_m3, snow_kg_m3].map(|v| v.min(1.));
         a.velocity_m_s += at.east * wind[0] + at.up * wind[1] + at.south * wind[2];
         let base = a.temperature_k;
-        let temp = c.equator_k + (c.pole_k - c.equator_k) * u.z * u.z
-            - c.lapse_k_per_km * height * 0.001
-            - chill * rain.scale()
-            + front_k;
+        let temp = zone.kelvin - c.lapse_k_per_km * height * 0.001 - chill * rain.scale() + front_k;
         a.temperature_k = base + (temp.clamp(base * 0.6, base * 1.6) - base) * thin;
         a.sound_m_s *= (a.temperature_k / base).sqrt();
         a.density_kg_m3 = (a.density_kg_m3 * (base / a.temperature_k)).min(100.);

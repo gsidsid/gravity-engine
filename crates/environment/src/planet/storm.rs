@@ -11,7 +11,11 @@ use super::{Biome, Chart, FINE_M, Planet, fade, noise, rotate, weather::rotate_x
 use crate::medium::Substance;
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, f64::consts::TAU};
+use std::{
+    collections::{BTreeMap, HashMap},
+    f64::consts::TAU,
+    sync::Mutex,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -356,6 +360,14 @@ impl Planet {
         // half a cube, so the neighbouring cubes hold every storm overhead.
         let span = 1 + (reach / size).ceil() as i64;
         let home = here.map(|v| (v / size).floor() as i64);
+        // Where valleys make the mountains, the largest ones say enough, and
+        // each smaller size costs several times more at a new place.
+        let ridged = d.landform.is_some_and(|l| l.ridged);
+        let rough = if ridged {
+            (0.25 * d.range_m).max(500.)
+        } else {
+            500.
+        };
         for x in home.x - span..=home.x + span {
             for y in home.y - span..=home.y + span {
                 for z in home.z - span..=home.z + span {
@@ -387,7 +399,9 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.kept.lend(|memo| self.classify(origin, 500., memo)).1;
+                    let biome = self.births.at(origin, || {
+                        self.kept.lend(|memo| self.classify(origin, rough, memo)).1
+                    });
                     let list = w.biomes.get(&biome);
                     let chosen = list.into_iter().flatten().find(|c| {
                         pick -= c.odds;
@@ -640,6 +654,40 @@ impl Planet {
         // Fresh snow is ten times as deep as its water.
         left.snow_m = snow_mm * 0.01;
         Ok(left)
+    }
+}
+
+/// The biomes where storms were born. A storm lives for many samples of the
+/// weather, and its birthplace never changes, so the land there is worked out
+/// once. This saves time and never changes an answer.
+#[derive(Default)]
+pub(super) struct Births(Mutex<HashMap<[u64; 3], Biome>>);
+
+impl Births {
+    /// Places to remember before starting afresh.
+    const MOST: usize = 4096;
+
+    fn at(&self, origin: Vec3, look: impl FnOnce() -> Biome) -> Biome {
+        let key = [origin.x, origin.y, origin.z].map(f64::to_bits);
+        let known = self.0.lock().ok().and_then(|all| all.get(&key).copied());
+        // Nobody works under the lock, so threads don't wait for each other.
+        known.unwrap_or_else(|| {
+            let biome = look();
+            if let Ok(mut all) = self.0.lock() {
+                if all.len() >= Self::MOST {
+                    all.clear();
+                }
+                all.insert(key, biome);
+            }
+            biome
+        })
+    }
+}
+
+/// A copy starts without any.
+impl Clone for Births {
+    fn clone(&self) -> Self {
+        Self::default()
     }
 }
 

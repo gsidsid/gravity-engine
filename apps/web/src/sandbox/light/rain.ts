@@ -75,32 +75,36 @@ void main(){
 export const shelter = String.raw`
 uniform sampler2D roof;
 uniform vec4 plan;
+// Weights of three neighbours. The cells of the map are wider than a pipe, and
+// plain steps from one to the next would draw stairs along every edge.
+vec3 spread(float f){f-=.5;return vec3(.5*(.5-f)*(.5-f),.75-f*f,.5*(.5+f)*(.5+f));}
 float open(vec3 site){
-  vec2 uv=(site.xz-plan.xy)/plan.zw,t=1./vec2(textureSize(roof,0));
-  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 1.;
+  ivec2 size=textureSize(roof,0);
+  vec2 q=(site.xz-plan.xy)/plan.zw*vec2(size),i=floor(q);
+  if(any(lessThan(i,vec2(1.)))||any(greaterThan(i,vec2(size)-2.)))return 1.;
+  vec3 a=spread(q.x-i.x),b=spread(q.y-i.y);
   float s=0.;
-  for(int i=0;i<4;i++){
-    float h=textureLod(roof,uv+(vec2(i&1,i>>1)-.5)*t*1.2,0.).r;
-    s+=1.-smoothstep(.25,.9,h-site.y);
-  }
-  return s*.25;
+  for(int y=0;y<3;y++)for(int x=0;x<3;x++)
+    s+=a[x]*b[y]*(1.-smoothstep(.25,.9,texelFetch(roof,ivec2(i)+ivec2(x-1,y-1),0).r-site.y));
+  return s;
 }
 // The same for rain on a face with normal n. A hull that climbs away from here is
 // no roof, and water clings to it for a while where it turns under.
 float rained(vec3 site,vec3 n){
-  vec2 cell=plan.zw/vec2(textureSize(roof,0));
+  ivec2 size=textureSize(roof,0);
+  vec2 cell=plan.zw/vec2(size);
   float side=length(n.xz);
   if(side>.05)site.xz+=n.xz/side*(min(1.,side*1.5)*(.35+.6*max(cell.x,cell.y))+1.6*max(0.,-n.y));
-  vec2 climb=-n.xz/max(n.y,.3);
-  float s=0.;
-  for(int i=0;i<4;i++){
-    vec2 d=(vec2(i&1,i>>1)-.5)*cell*1.2,uv=(site.xz+d-plan.xy)/plan.zw;
-    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)))){s+=1.;continue;}
-    float over=textureLod(roof,uv,0.).r-site.y-max(0.,dot(climb,d));
-    float loose=.35*length(climb)*max(cell.x,cell.y);
-    s+=1.-smoothstep(.25+loose,.9+2.*loose,over);
+  vec2 climb=-n.xz/max(n.y,.3),q=(site.xz-plan.xy)/cell,i=floor(q);
+  if(any(lessThan(i,vec2(1.)))||any(greaterThan(i,vec2(size)-2.)))return 1.;
+  vec3 a=spread(q.x-i.x),b=spread(q.y-i.y);
+  float s=0.,loose=.35*length(climb)*max(cell.x,cell.y);
+  for(int y=0;y<3;y++)for(int x=0;x<3;x++){
+    vec2 d=(i+vec2(x,y)-.5-q)*cell;
+    float over=texelFetch(roof,ivec2(i)+ivec2(x-1,y-1),0).r-site.y-max(0.,dot(climb,d));
+    s+=a[x]*b[y]*(1.-smoothstep(.25+loose,.9+2.*loose,over));
   }
-  return s*.25;
+  return s;
 }
 `
 /** Rewrites normal, colour, roughness, and the share of light of every surface

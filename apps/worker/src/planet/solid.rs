@@ -423,6 +423,7 @@ mod tests {
         port: false,
         town: false,
         place: None,
+        globe: false,
     };
     /// A place of the chart in flight axes at time zero.
     fn flight([east, south]: [f64; 2], height: f64) -> Vec3 {
@@ -488,7 +489,9 @@ mod tests {
 
     #[test]
     fn a_trunk_stops_a_slow_hull_and_gives_way_to_a_fast_one() {
-        let at = [100., 900.];
+        // Level from west to east, so the foot of the tree is at the height of
+        // the ground under the hull.
+        let at = [100., 1200.];
         super::rocks(WORLD, at, 20.).unwrap();
         let ground = WORLD.resolve().unwrap().spot(at).unwrap().height;
         let tree = |x: f64| {

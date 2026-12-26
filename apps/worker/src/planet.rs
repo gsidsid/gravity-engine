@@ -8,8 +8,8 @@ mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
-    Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, Sand,
-    Shape, Shores, Storm, Systems, VERSION, Volcanoes,
+    Climate, Cold, Definition, Dunes, Glaciers, Ice, Magma, Memo, Nature, Patch, Planet, SEA_M,
+    Sand, Shape, Shores, Soil, Storm, Systems, VERSION, Volcanoes, terra,
     water::{Sea, Wave},
 };
 use gravity_spatial::Vec3;
@@ -44,6 +44,10 @@ pub(crate) struct WorldKey {
     /// Without it the station is where the prime meridian crosses the equator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<[i32; 2]>,
+    /// One planet with every climate, see `terra`. The theme then says nothing
+    /// about the land.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub globe: bool,
 }
 
 /// Turns the axes of a chart, up, east and north at its station, into those of
@@ -198,12 +202,16 @@ impl WorldKey {
     /// Mean level of open water, for the worlds that have some.
     fn sea_level_m(self) -> Option<f64> {
         match self.theme {
+            _ if self.globe => Some(SEA_M),
             Theme::Marsh => Some(120.),
             Theme::Ocean | Theme::Alpine | Theme::Meadow => Some(12.),
             _ => None,
         }
     }
     fn recipe(self) -> Result<Definition, String> {
+        if self.globe {
+            return terra(self.seed, crate::descent::atmosphere());
+        }
         let (equator_k, pole_k, humidity, east, north, gust_m_s, relief_m, range_m) =
             match self.theme {
                 Theme::Alpine => (286., 244., 0.6, 6., 3., 5.3, 3100., 7100.),
@@ -251,6 +259,7 @@ impl WorldKey {
             roads: None,
             weather: Some(Systems::temperate(40_000.)),
             medium: None,
+            globe: None,
         })
     }
 
@@ -264,6 +273,9 @@ impl WorldKey {
             }
             if self.port && self.theme == Theme::Ocean {
                 return Err("open sea has no graded spaceport".into());
+            }
+            if self.globe && (self.port || self.town || self.theme == Theme::Ocean) {
+                return Err("the globe has only wild land".into());
             }
             if self.port && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
@@ -329,7 +341,7 @@ impl WorldKey {
                             amplitude_m: amplitude_m
                                 * match self.theme {
                                     Theme::Ocean => 1.,
-                                    Theme::Marsh => 0.14,
+                                    Theme::Marsh if !self.globe => 0.14,
                                     // Sheltered by the land around it.
                                     _ => 0.3,
                                 },
@@ -570,17 +582,21 @@ impl World {
 }
 
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
-    // LE header: revision, rows, wave count, cover channels and mean water
-    // level. The aligned double arrays precede the two packed float textures.
+    // LE header: revision, rows, wave count, cover channels, mean water level
+    // and the wind, east and south. The aligned double arrays precede the two
+    // packed float textures, and eight bytes of soil for each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(24 + 40 * count + 16 * east.len() + 48 * surface.len());
+    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 56 * surface.len());
     out.extend(
-        [1, east.len() as u32, count as u32, 8]
+        [2, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
     out.extend(sea.map_or(0., |s| s.mean_m).to_le_bytes());
+    let up = w.seat.map_or(Vec3::x(), |s| s.up);
+    let [e, n] = w.planet.climate_at(up).map_or([1., 0.], |z| z.wind_m_s);
+    out.extend([e, -n].into_iter().flat_map(f64::to_le_bytes));
     if let Some(sea) = sea {
         for v in &sea.waves {
             out.extend(
@@ -606,6 +622,7 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
     for s in surface {
         out.extend(s.cover.layers().into_iter().flat_map(narrow));
     }
+    out.extend(surface.iter().flat_map(|s| earth(&s.soil)));
     out
 }
 /// Static plan in the same chart as the landscape. One upload per site.
@@ -705,21 +722,32 @@ fn unit(v: f64) -> u8 {
     (v * 255.).round().clamp(0., 255.) as u8
 }
 
+/// What the ground is made of: rust red iron, paleness, grain and depth of soil,
+/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K.
+fn earth(s: &Soil) -> [u8; 8] {
+    let yearly = (s.yearly_k - 200.) / 127.5;
+    [
+        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly,
+    ]
+    .map(unit)
+}
+
 /// What plants ask of the ground.
-fn growth(s: &Surface) -> [u8; 12] {
-    let mut out = [0; 12];
+fn growth(s: &Surface) -> [u8; 20] {
+    let mut out = [0; 20];
     out[0] = unit(s.moisture);
     out[1] = unit(s.rock);
     out[2] = unit((s.temperature_k - 200.) / 127.5);
-    out[4..].copy_from_slice(&s.cover.layers().map(unit));
+    out[4..12].copy_from_slice(&s.cover.layers().map(unit));
+    out[12..].copy_from_slice(&earth(&s.soil));
     out
 }
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come twelve bytes for each vertex:
-/// moisture, bare rock, temperature above 200 K, zero and eight covers, as in a
-/// tile. The coarse survey is too wide away from the site to say what grows.
+/// rocks stand on it. Behind the heights (f32) come twenty bytes for each vertex:
+/// moisture, bare rock, temperature above 200 K, zero, eight covers and eight of
+/// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
     stride: u32,
@@ -738,8 +766,8 @@ pub fn seat(
     let (half, step) = (half as i32, stride as i32);
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
-    let mut out = Vec::with_capacity(16 * count);
-    let mut ground = Vec::with_capacity(12 * count);
+    let mut out = Vec::with_capacity(24 * count);
+    let mut ground = Vec::with_capacity(20 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
@@ -774,8 +802,9 @@ const TOP: u8 = 6;
 /// from the same vertices and one ring around them. Little endian: vertex
 /// count, lowest and highest ground, then per channel for all vertices height
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
-/// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), and
-/// share of the range's height, scarp face, fallen rock, zero (4 x u8).
+/// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
+/// of the range's height, scarp face, fallen rock, zero (4 x u8), and `earth`
+/// (8 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
         return Err("invalid ground tile".into());
@@ -801,7 +830,7 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
         }
     }
     let count = ((TILE + 1) * (TILE + 1)) as usize;
-    let mut out = Vec::with_capacity(12 + count * 24);
+    let mut out = Vec::with_capacity(12 + count * 32);
     let inner =
         || (1..=TILE as usize + 1).flat_map(|j| (1..=TILE as usize + 1).map(move |i| j * row + i));
     let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
@@ -844,6 +873,9 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     for k in inner() {
         let s = &samples[k];
         out.extend([unit(s.uplift), unit(s.face), unit(s.loose), 0]);
+    }
+    for k in inner() {
+        out.extend(earth(&samples[k].soil));
     }
     Ok(out)
 }
@@ -1181,8 +1213,8 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 12 * a, 4 * row * row + 12 * b);
-                    assert_eq!(here[a..a + 12], moved[b..b + 12]);
+                    let (a, b) = (4 * row * row + 20 * a, 4 * row * row + 20 * b);
+                    assert_eq!(here[a..a + 20], moved[b..b + 20]);
                 }
             }
             assert!(seat(&key, 16, half, 0, 1, [3., 0.]).is_err());
@@ -1200,6 +1232,7 @@ mod tests {
             port,
             town,
             place,
+            globe: false,
         };
         let away = Some([0, 90_000]);
         let port = world(true, false, None).resolve().unwrap();
@@ -1230,6 +1263,7 @@ mod tests {
             port: false,
             town: false,
             place,
+            globe: false,
         };
         let [a, b] = [None, Some([90_000, 0])].map(|p| world(p).resolve().unwrap());
         let r = 6_371_000.;
@@ -1282,6 +1316,24 @@ mod tests {
     }
 
     #[test]
+    fn a_globe_has_every_climate_on_one_planet() {
+        let key = |theme: &str, place: [i32; 2]| {
+            json!({"theme":theme,"seed":2026,"port":false,"globe":true,"place":place}).to_string()
+        };
+        // The theme is only a look. The land is the same.
+        let place = [21_000_000, 12_000_000];
+        assert!(tile(&key("dune", place), 2, 0, 0) == tile(&key("ice", place), 2, 0, 0));
+        assert!(read(&key("ocean", place)).is_err());
+        assert!(read(&key("dune", place).replace("false", "true")).is_err());
+        // A chart at the pole is cold, one at the equator is not.
+        let warmth = |lat| {
+            let all = seat(&key("dune", [lat, 0]), 16, 2, 0, 5, [0.; 2]).unwrap();
+            200. + f64::from(all[4 * 25 + 2]) / 2.
+        };
+        assert!(warmth(88_000_000) < 262. && warmth(0) > 285.);
+    }
+
+    #[test]
     fn an_outlook_agrees_with_the_air_that_a_flight_meets() {
         let key = json!({"theme":"meadow","seed":7,"port":false});
         let world = WorldKey {
@@ -1290,6 +1342,7 @@ mod tests {
             port: false,
             town: false,
             place: None,
+            globe: false,
         };
         let w = world.resolve().unwrap();
         let r = Vec3::x() * 6_373_000.;

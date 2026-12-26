@@ -7,7 +7,11 @@ export type Theme=keyof typeof seeds
 export type Place=[number,number]
 /** `town` is wild land from which a port can be seen: the ground there is levelled
  * for it, but its buildings are solid only on its own chart. */
-export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Place}
+export type WorldKey={theme:Theme,seed:number,port:boolean,town?:true,place?:Place,
+ /** One planet with every climate. The theme is only a look there. */
+ globe?:true}
+/** The seed of the globe that new flights land on. */
+export const globeSeed=2026
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
@@ -48,7 +52,7 @@ export function approachFor(mission:string,height?:number){
  if(height!==undefined)return {east:0,south:0,height,velocity:[0,-Math.min(9,height*.1),0]} as const
  switch(mission){
    case 'ocean':return {east:0,south:0,height:135,velocity:[0,-10,0]} as const
-   case 'forest':return {east:-1722,south:120,height:19,velocity:[3,-.6,0]} as const
+   case 'forest':return {east:-640,south:-2440,height:19,velocity:[3,-.6,0]} as const
    case 'marsh':return {east:916,south:1477,height:89.5,velocity:[56,-3.5,-4]} as const
    case 'dustport':return {east:0,south:0,height:105,velocity:[0,-9,0]} as const
    case 'snowport':return {east:-2800,south:-2750,height:1150,velocity:[105,-10,103]} as const
@@ -58,16 +62,23 @@ export function approachFor(mission:string,height?:number){
 
 /** How far a port shows, about 60 km in millionths of a degree. */
 const sight=540000
-type Site={mission:string,seed?:number,place?:Place}
-export function worldFor({mission,seed,place}:Site):WorldKey|undefined{
+type Site={mission:string,seed?:number,place?:Place,globe?:true}
+export function worldFor({mission,seed,place,globe}:Site):WorldKey|undefined{
   if(!Object.hasOwn(approaches,mission))return
   const {theme,port}=approaches[mission as keyof typeof approaches]
+  if(globe)return {theme,seed:seed??globeSeed,port:false,...place?{place}:{},globe}
   // A spaceport stands at one site. Anywhere else the land is wild.
   const town=port&&place&&Math.hypot(...place)<sight
   return {theme,seed:seed??seeds[theme],port:port&&!place,...town?{town}:{},...place?{place}:{}}
 }
-export function validWorld({mission,seed,place}:Site){
+const hasGlobe=(mission:string)=>{
+ const {theme,port}=approaches[mission as keyof typeof approaches]
+ return !port&&theme!=='ocean'
+}
+export function validWorld({mission,seed,place,globe}:Site){
  const known=Object.hasOwn(approaches,mission)
+ // The globe has no ports yet, and the old open sea stays a world of its own.
+ if(globe!==undefined&&!(globe===true&&known&&hasGlobe(mission)))return false
  if(place!==undefined&&!(known&&Array.isArray(place)&&place.length===2&&
    place.every((v,i)=>Number.isInteger(v)&&Math.abs(v)<=[90e6,180e6][i])))return false
  return seed===undefined||known&&(seed>>>0)===seed

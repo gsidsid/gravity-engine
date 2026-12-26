@@ -10,16 +10,21 @@ import { coatings } from './materials'
 
 // Right-handed eye coordinates. The pilot looks along -Z with a 1.08 radian
 // vertical field of view. The host controls visibility and owns the camera.
-export function createCockpit(scene: Scene, camera: Camera) {
+// Pauses between pieces, so that it can be built during a flight.
+export function* createCockpit(scene: Scene, camera: Camera) {
   const root = new TransformNode('Flight deck', scene)
   root.parent = camera
+  root.setEnabled(false)
   const materials = coatings(scene, camera, root)
+  yield
   // Build once. The render callback retains only uploaded meshes and
   // material handles, leaving the triangulation buffers free for collection.
   const bed = new Bed()
   pressureFrame(bed)
+  yield
   consoleDeck(bed)
-  const meshes = bed.upload(scene, root, materials)
+  yield
+  const meshes = yield* bed.upload(scene, root, materials)
   let disposed = false
 
   // Keep a constant 16:9 virtual eyepoint and the visible footprints
