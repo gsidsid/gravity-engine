@@ -163,7 +163,7 @@ async function survey(flight) {
   if (!engine.ground_tile) return
   await engine.default()
   const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
-  const world = worldFor({ mission: flight })
+  const world = worldFor({ mission: flight.split('&')[0], ...(flight.includes('at=') ? { place: flight.split('at=')[1].split(',').map((v) => Math.round(v * 1e6)) } : {}) })
   if (!world || world.theme === 'ocean') return
   const key = JSON.stringify(world)
   window.__land = (x, z) => {
