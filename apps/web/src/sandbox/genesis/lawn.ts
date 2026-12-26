@@ -16,8 +16,9 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
+import { frosted } from '../land/frost'
 import { reading } from '../land/reading'
-import { beach, clearance, elevation, lush, portSite, sowing, type LandData } from '../land/field'
+import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -574,7 +575,9 @@ export function habitat(
           ? 0
           : 0.7 *
             settled *
+            (1 - frosted(ground, height, x, z)) *
             living *
+            sown(data, x, z, share(5), wet, ground.laid()) *
             (1 - buried) *
             (1 - 0.85 * rock) *
             (1 - 0.6 * dry) *
