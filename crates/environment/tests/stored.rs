@@ -74,6 +74,7 @@ fn world(seed: u32) -> Definition {
         medium: None,
         globe: None,
         places: vec![],
+        seasons: None,
     }
 }
 
