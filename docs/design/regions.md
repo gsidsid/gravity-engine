@@ -60,6 +60,20 @@ finds the open rows and goes on. `audit` checks the rows against both histories.
 `Control::{split, merge}` is the way to give such orders. The table `regions` holds the open
 ones, and a restart opens them again at their own times.
 
+`server/plan.rs` gives them without anybody's help. Four times per second it hands the latest
+state of every region and its measured load to `Adapter::planner`, on a thread of its own. In
+a physical world that calls `touch` and `decide`. The planner looks ahead for the time
+between two plans, two of the slowest ticks and one second. An order can come too late, for
+example because a contact began. Then nothing changes and the next plan tries again.
+
+Before a group leaves, the server checks that the target has room for it. Only the server
+moves ships between regions, one group at a time, so the room is still there when they come.
+A region that is so slow that pilots would soon be dropped takes nobody in.
+
+`--one-clock` turns the planner off. When several machines run one world,
+only the machine with the sky plans, and it sees only the regions that it runs itself. The metrics count splits, merges and orders that could
+not be done, and give the speed of each open region. Pilots don't learn how many there are.
+
 A pilot follows their own ship. A client that names the feature `regions.1` gets a second
 `Welcome` on the same connection and starts again from the next frames. Any other client is
 closed with `moved` and joins again.
@@ -71,7 +85,8 @@ to the time of the universe along its orbit, and from there to the time of the v
 Ships between two regions are drawn from the last state before they left. Their own time
 stands still until the step that lets them in begins, and then goes on, also while that step
 is still computed. The orbit of the region that sets their way carries them all the time. So
-beside the group they stop for a tick or two and never step back. Two limits remain:
+beside the group they stop for a tick or two and never step back. A new region begins at
+the moment they left, so on the way into one they don't stop at all. Two limits remain:
 
 - Another machine can't tell in time when it lets them in. Their time goes on at once then,
   and the ships step back by the few milliseconds that it took.
@@ -142,8 +157,11 @@ certain only when it is too late to leave, so a group has to leave while it appr
 - Split a group off when the measured load of its region, plus the estimated cost of the
   contact, no longer fits in a tick. Scale the estimate by measured over estimated cost so
   far. A docking that fits stays in the sky.
-- Merge a region back when nothing in it is in contact or about to be.
-- Wait between the two, so that a group on the edge does not go back and forth.
+- Merge a group back when it has not been in contact for a while and, even if all of it
+  touched, would fit in half of the time that the sky has left. So a fleet that flies on
+  in formation does not keep its slow clock. A ship that nobody can reach always returns.
+- Leaving at a full tick and returning at half, after a wait, keeps a group on the edge
+  from going back and forth.
 - A group that is already in contact leaves by copy. The cargo holds the solver without
   everybody else. The new region has its own orbit through the centre of the group, and the
   solver is shifted to it.
@@ -154,10 +172,11 @@ divides the tick. In tests of ten seconds beside other contacts the two were up 
 Neither is more right: a change of 1e-12 m/s grew to 0.2 m in one of these fights. What holds
 is that nothing jumps, momentum and stocks balance, and replay and restart are exact.
 
-For this the contact has to enter a new region at the tick it left. The region must stand
-still until its cargo comes and then run its empty ticks up to that moment. The server doesn't
-wait yet. An arrival is never refused because of a contact: at another tick, or in a region
-that has held craft before, the solver of the group begins anew from the same motion.
+For this the contact has to enter a new region at the tick it left. So a new region stands
+still until its first cargo comes, and then runs its empty ticks up to that moment. An arrival
+is never refused because of a contact: at another tick, or in a region that has held craft
+before, the solver of the group begins anew from the same motion. That happens only if a server
+ends while a contact is on its way.
 
 ## Several machines
 
@@ -186,7 +205,7 @@ that takes part.
 
 - Each machine asks every other one for the outlines of its regions, 20 times a second. An
   `Outline` holds what another region may know of a craft: place, speed, how it is turned
-  and turns, size, beacon, frame and whether it stands on the ground, in 127 bytes. It
+  and turns, size, design, beacon, frame and whether it stands on the ground, in 135 bytes. It
   also has the damage of each craft that was ever harmed, all wrecks and the debris of the
   last second. `Adapter::look` alone reads it, and no pilot ever gets one, because it also
   holds what they can't see.
@@ -217,6 +236,10 @@ What is missing:
 
 ## Known limits
 
+- A large fleet that flies on in very tight formation keeps its region and its old lag if a
+  contact of all its ships would not fit into half of what the sky has left.
+- Two fights that approach each other while both are in contact stay in their own regions
+  until one of them parts. Their ships pass through each other for so long.
 - An outsider sees ships step once when they enter a region, and once when they return. The
   view carries them on at full speed during the passage, but their clocks stand still until
   the new region runs. The step is the length of the passage times the speed of a ship
@@ -228,4 +251,11 @@ What is missing:
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
   the middle of the region, the error in orbital energy equals about 65 mm/s.
+- A restart computes the steps since the last checkpoint again before it opens a region. A
+  checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
+  the speed can take minutes. The sky doesn't wait for that. Until then nobody sees the
+  ships of the region, and their pilots look on from the sky.
+- In a world with `--damage` nothing splits by itself yet, because the planner does not know
+  wrecks and flying pieces. A `Control` can still do it.
+- One task does all orders, so a crossing into a slow region holds up the next one.
 - Reinforcements arrive sooner, as a slow fight sees it.

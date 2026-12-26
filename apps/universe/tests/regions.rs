@@ -148,10 +148,10 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     let mut outside = enter(server.port, NAME, 4, true).await?;
     let lease = pilot::claim(&mut inside, "claim-1").await?;
     ensure!(
-        server.control.split(vec![99]).await.is_err(),
+        server.control.split(vec![99], None).await.is_err(),
         "an unknown craft"
     );
-    let region = server.control.split(vec![1, 2, 3]).await?;
+    let region = server.control.split(vec![1, 2, 3], None).await?;
 
     // The first pilot goes along on the same connection and with the same lease.
     while inside.moves == 0 {
@@ -198,6 +198,12 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     WAIT_MS.store(0, Relaxed);
     let server = open(NAME).await?;
     let mut inside = enter(server.port, NAME, 1, true).await?;
+    // The sky doesn't wait for the region. A pilot who comes before it opens looks on from
+    // the sky, and then follows their ship there.
+    while pilot::own(&inside).is_err() {
+        inside.update().await?;
+    }
+    let moves = inside.moves;
     WAIT_MS.store(WORK_MS, Relaxed);
     let mut outside = enter(server.port, NAME, 4, true).await?;
     ensure!(inside.replica.at_us >= held.1 && outside.replica.at_us >= held.0);
@@ -209,13 +215,13 @@ async fn a_slow_region_holds_nobody_up_and_comes_back_whole() -> Result<()> {
     );
 
     // Everything returns, at the time of the universe.
-    server.control.merge(&region).await?;
-    while inside.moves == 0 {
+    server.control.merge(&region, None).await?;
+    while inside.moves == moves {
         inside.update().await?;
     }
     outside.update().await?;
     ensure!(lag(&inside, &outside).abs() < 500_000, "still behind");
-    ensure!(server.control.merge(&region).await.is_err());
+    ensure!(server.control.merge(&region, None).await.is_err());
     for _ in 0..20 {
         inside.update().await?;
     }
@@ -269,8 +275,8 @@ async fn ships_make_no_step_on_their_way() -> Result<()> {
         let order = async {
             tokio::time::sleep(Duration::from_millis(200)).await;
             match region.take() {
-                None => region = Some(server.control.split(vec![1, 2, 3]).await?),
-                Some(region) => server.control.merge(&region).await?,
+                None => region = Some(server.control.split(vec![1, 2, 3], None).await?),
+                Some(region) => server.control.merge(&region, None).await?,
             }
             anyhow::Ok(())
         };
@@ -408,7 +414,7 @@ async fn a_restart_finishes_every_crossing() -> Result<()> {
         leases(&pool, &region).await? == 0,
         "a lease without a pilot"
     );
-    server.control.merge("region.out").await?;
+    server.control.merge("region.out", None).await?;
     drop(server.control);
     server.run.abort();
     let _ = server.run.await;

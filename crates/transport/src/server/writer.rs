@@ -64,7 +64,13 @@ impl Interval {
         *self = Self::default();
     }
 }
-type Leaving = (Option<Vec<u64>>, String, oneshot::Sender<Result<bool>>);
+struct Leaving {
+    ids: Option<Vec<u64>>,
+    target: String,
+    /// Nobody has been in the target yet.
+    fresh: bool,
+    done: oneshot::Sender<Result<Option<i64>>>,
+}
 /// Entities on their way out of this region and into it. Each step takes one group,
 /// checked against the state it starts from. One that can't go now must not stop a world.
 struct Crossing<M: Model> {
@@ -99,10 +105,11 @@ impl<M: Model> Crossing<M> {
     /// leaves with this step, returns who waits to hear of it.
     async fn next(
         &mut self,
+        sky: bool,
         journal: &Journal<M>,
         inputs: &mut Vec<gravity_authority::Sealed<M>>,
         full: bool,
-    ) -> Result<Option<oneshot::Sender<Result<bool>>>> {
+    ) -> Result<Option<oneshot::Sender<Result<Option<i64>>>>> {
         if std::mem::take(&mut self.look) {
             self.waiting = journal.waiting().await?.into();
             if self.waiting.is_empty() {
@@ -121,32 +128,32 @@ impl<M: Model> Crossing<M> {
                 Err(_) => self.waiting.push_back((passage, cargo)),
             }
         }
-        let Some((ids, target, done)) = self.leaving.pop_front() else {
+        let Some(next) = self.leaving.pop_front() else {
             return Ok(None);
         };
         // Whoever holds the slow clock sets the way. The first region goes to a region
         // by that region's orbit, and a region goes anywhere by its own.
-        let (ids, guide) = match ids {
-            Some(ids) => (ids, false),
-            None => (state.model.members(), true),
-        };
+        let guide = !sky;
+        let ids = next.ids.clone();
+        let ids = ids.unwrap_or_else(|| state.model.members());
+        // Only a new region goes on with the solver of a contact, so nothing else gets one.
+        let alone = guide || !next.fresh;
         let asked = |i: &gravity_authority::Sealed<M>| matches!(i, Input::Command(c) if ids.contains(&c.order.slot.entity));
         if inputs.iter().any(asked) {
             // Its pilot has just asked for something. Do that here first.
-            let ids = (!guide).then_some(ids);
-            self.leaving.push_front((ids, target, done));
+            self.leaving.push_front(next);
         } else if ids.is_empty() {
-            let _ = done.send(Ok(false));
-        } else if let Err(error) = state.may_depart(&ids, guide) {
-            let _ = done.send(Err(anyhow::Error::msg(error)));
+            let _ = next.done.send(Ok(None));
+        } else if let Err(error) = state.may_depart(&ids, alone) {
+            let _ = next.done.send(Err(anyhow::Error::msg(error)));
         } else {
             inputs.push(Input::Depart {
                 passage: token(),
-                target,
+                target: next.target,
                 ids,
                 guide,
             });
-            return Ok(Some(done));
+            return Ok(Some(next.done));
         }
         Ok(None)
     }
@@ -170,8 +177,20 @@ pub(super) async fn run<M: Model, O>(
     let mut sessions = BTreeMap::<Actor, String>::new();
     let mut crossing = Crossing::<M>::default();
     let mut history = publish.borrow().history.clone();
+    if let Some(first) = post.first {
+        // Nothing happens in a new region until its first cargo has left. A contact goes on
+        // in it only from the same moment.
+        let left_us = tokio::select! {
+            _=&mut exit=>return Ok(()),
+            left=first=>left,
+        };
+        let Ok(left_us) = left_us else { return Ok(()) };
+        while journal.state().now < left_us {
+            journal.commit(&[]).await?;
+        }
+    }
     let origin = journal.state().now;
-    // A new region was made for a moment that has just passed. It catches that up.
+    // That moment has just passed. A new region catches it up.
     let mut start = if post.sky {
         Instant::now()
     } else {
@@ -336,9 +355,17 @@ pub(super) async fn run<M: Model, O>(
                     let leave = |id| Input::Leave(Session { actor, id });
                     inputs.extend(old.into_iter().map(leave));
                 }
-                Ingress::Depart { ids, target, done } => {
-                    crossing.leaving.push_back((ids, target, done));
-                }
+                Ingress::Depart {
+                    ids,
+                    target,
+                    fresh,
+                    done,
+                } => crossing.leaving.push_back(Leaving {
+                    ids,
+                    target,
+                    fresh,
+                    done,
+                }),
                 Ingress::Expect(done) => {
                     crossing.look = true;
                     crossing.expected.push(done);
@@ -399,9 +426,10 @@ pub(super) async fn run<M: Model, O>(
         let mut left = None;
         if !stalled {
             let full = !post.sky && pace.is_full();
-            left = crossing.next(&journal, &mut inputs, full).await?;
+            left = crossing.next(post.sky, &journal, &mut inputs, full).await?;
         }
         let departing = matches!(inputs.last(), Some(Input::Depart { .. }));
+        let left_us = departing.then(|| journal.state().now);
         let before = departing.then(|| View {
             state: journal.state().clone(),
             history: Default::default(),
@@ -409,6 +437,7 @@ pub(super) async fn run<M: Model, O>(
             fence: journal.fence() as u64,
             universe_us: due_us,
             rate,
+            work: Default::default(),
         });
         if let Some(Input::Arrive { passage, .. }) = inputs.last() {
             post.passing.enters(passage, (universe_us, rate));
@@ -485,11 +514,12 @@ pub(super) async fn run<M: Model, O>(
                 fence: journal.fence() as u64,
                 universe_us,
                 rate,
+                work: pace.work(),
             }));
             dirty = false;
         }
         if let Some(done) = left {
-            let _ = done.send(Ok(true));
+            let _ = done.send(Ok(left_us));
         }
         if let Some(Input::Depart { ids, .. }) = inputs.last() {
             crossing.gone.extend(ids);

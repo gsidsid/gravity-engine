@@ -343,7 +343,7 @@ function pilot(t:Tick,command:Pilot,trialNose?:Triple):Tick {
    // A flight that begins in the air begins with its surfaces already trimmed.
    const flaps_rad=begins?undefined:loads?.flaps_rad
    let measured=atmosphere(setup,before,nose,dt,q.throttle,air,stick&&{pose:trialNose?middle:previous,stick,flaps_rad},kit)
-   const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2}:undefined
+   const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2,rest_m2:frame.rest_m2}:undefined
    const terminal=measured.failed||measured.landed||measured.crashed
    if(turning){
     if(terminal||flown)turn=rotate(previous,q,terminal?Math.min(dt,Math.max(0,measured.state.time_s-before.time_s)):dt,authority,flown?.air_rad_s2)
