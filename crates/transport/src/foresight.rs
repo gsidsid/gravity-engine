@@ -74,6 +74,13 @@ pub struct Forward {
     held: Held,
 }
 impl Forward {
+    /// Another machine sent the frames up to this one.
+    pub fn resume(serial: u64) -> Self {
+        Self {
+            serial,
+            ..Self::default()
+        }
+    }
     /// The next frame begins a new chain, which holds nothing of the last one.
     pub fn restart(&mut self) {
         self.first = 0;

@@ -546,6 +546,7 @@ mod commands {
     struct App;
     impl Adapter for App {
         type Simulation = Toy;
+        type Outline = ();
         fn features(&self) -> &[&str] {
             &["fleet.v1"]
         }
