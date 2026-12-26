@@ -8,10 +8,11 @@ import { smooth, triangle, type LandData } from './field.ts'
 
 export type Part = 'bloom' | 'fern' | 'low' | 'wet'
 const fits: Record<Part, (species: number) => boolean> = {
-  bloom: (s) => natives[s].genome.bloom > 0.4 && natives[s].genome.height_m < 0.8,
+  // A cactus flowers too, but does not stand in drifts of flowers.
+  bloom: (s) => natives[s].genome.bloom > 0.4 && natives[s].genome.height_m < 0.8 && !natives[s].genome.swell,
   fern: (s) => natives[s].genome.bloom < 0.1 && natives[s].leaf === organs.frond,
   // Taller ones are shrubs, which stand in the records of `scatter.ts`.
-  low: (s) => natives[s].genome.height_m < 0.6 && (natives[s].genome.bloom <= 0.4 || natives[s].genome.mat > 0.15),
+  low: (s) => natives[s].genome.height_m < 0.6 && (!fits.bloom(s) || natives[s].genome.mat > 0.15),
   wet: () => true,
 }
 /** Ground that a reed can stand in: its roots need water all year. */

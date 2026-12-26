@@ -178,3 +178,14 @@ test('a plant is drawn for as far as it can be seen', () => {
     assert.ok(seen(s, h) >= 16 && seen(s, h) <= 47)
   }
 })
+
+test('drifting sand, soaked ground and frost each have their own small plants', () => {
+  const sand = names(rivals(site(308, 0.13, { rock: 0 }), 'low')),
+    stony = names(rivals(site(308, 0.13, { rock: 0.6 }), 'low')),
+    bog = names(rivals(site(282, 0.75, { rock: 0 }), 'low')),
+    frost = names(rivals(site(265, 0.5, { rock: 0.2 }), 'low'))
+  assert.ok(sand.has('needlegrass') && sand.has('saltbush') && !sand.has('agave') && !sand.has('barrel'))
+  assert.ok(stony.has('agave') && stony.has('barrel'))
+  assert.ok(bog.has('bogmyrtle') && bog.has('cottongrass') && !bog.has('saltbush'))
+  assert.ok(frost.has('moss') && frost.has('cushion') && !frost.has('bogmyrtle'))
+})

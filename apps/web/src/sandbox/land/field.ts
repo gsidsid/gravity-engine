@@ -74,6 +74,30 @@ export function hollow(data: LandData, x: number, z: number, reach = 11) {
     elevation(data, x, z - reach)
   return smooth((around / 4 - elevation(data, x, z)) / (0.09 * reach) + 0.3)
 }
+/** Whether anything can live here: somewhere the ground is free of ice for a while. */
+export function alive({ vertices, biomes, theme }: LandData) {
+  if (!biomes) return theme !== 'ice'
+  for (let k = 0; 4 * k < vertices.length; k++) if (vertices[4 * k + 3] > 252 && biomes[8 * k + 6] < 0.95) return true
+  return false
+}
+/** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
+ * and crests a little sooner. `stony` is the survey's own share of rock. */
+export function barren(data: LandData, x: number, z: number, stony = 0) {
+  const reach = 2.5
+  const slope =
+    Math.hypot(
+      elevation(data, x + reach, z) - elevation(data, x - reach, z),
+      elevation(data, x, z + reach) - elevation(data, x, z - reach),
+    ) /
+    (2 * reach)
+  const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
+  if (grade < 0.05) return 0
+  const crest = 1 - smooth(hollow(data, x, z) / 0.2)
+  return Math.max(
+    smooth((grade + 0.05 * crest - 0.14) / 0.1),
+    smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
+  )
+}
 /** How far short of water a place is: 0 where rain is plenty, 1 in a desert. */
 export const thirst = (moist: number) => 1 - smooth((moist - 0.1) / 0.24)
 

@@ -1,7 +1,7 @@
 import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearance, castShadows, grid, triangle, portHalfExtents, portSite } from './field.ts'
+import { alive, barren, clearance, castShadows, grid, hollow, triangle, portHalfExtents, portSite } from './field.ts'
 import { refine } from './detail.ts'
 import { nursery, contacts, maskSize } from './groundcover.ts'
 import { coverExtent, scatter } from './scatter.ts'
@@ -214,8 +214,10 @@ test('steep ground holds no trees', () => {
   }
   const level = count(0.1)
   assert.ok(level > 100)
-  assert.ok(count(1) < 0.8 * level)
-  assert.equal(count(1.8), 0)
+  // Where the ground is drawn as rock, from about 35 degrees on.
+  const some = count(0.68)
+  assert.ok(some > 0 && some < 0.95 * level)
+  assert.equal(count(1), 0)
 })
 
 const wading = new Set(['reed', 'cattail', 'lotus'])
@@ -240,7 +242,8 @@ test('shoreline reeds span the waterline while woody stems occupy the dry bank',
         assert.ok(119.4 < y && y <= 122.1)
         if (y < 120) emergent = true
       } else {
-        assert.ok(y >= (kind === 3 || kind === 4 ? 120.25 : 120.84))
+        const thirsty = kind >= 8 && natives[kind].genome.wet > 0.4
+        assert.ok(y >= (thirsty ? 120.1 : kind === 3 || kind === 4 ? 120.25 : 120.84))
         if (y < 124) dry = true
       }
     }
@@ -339,4 +342,30 @@ test('a survey around another place finds the same plants', () => {
     shared++
   }
   assert.ok(shared > 500)
+})
+
+const line = Array.from({ length: 26 }, (_, i) => (i - 13) * 18)
+test('hollows hold more water than crests, and steep crests are bare', () => {
+  const waves = terrain(line, (x) => 120 + 6 * Math.cos(x / 23))
+  assert.ok(hollow(waves, 72, 0) > 0.5 && hollow(waves, 0, 0) < 0.1)
+  assert.equal(barren(terrain(line, (x) => x * 0.2), 5, 5), 0)
+  assert.equal(barren(terrain(line, (x) => x * 1.2), 5, 5), 1)
+})
+test('nothing grows under lasting ice, and shrubs stand in groups', () => {
+  const data = terrain(line)
+  assert.ok(alive(data))
+  for (let k = 0; k < data.biomes.length; k += 8) data.biomes.set([0, 0.2, 0.8, 0, 0, 0, 0, 0], k)
+  const climate = grid(data).climate
+  for (let k = 3; k < climate.length; k += 4) climate[k] = 0
+  const at = scatter(data, climate).patches.flatMap(({ trees }) =>
+    Array.from({ length: trees.length / 8 }, (_, i) => [trees[8 * i], trees[8 * i + 2]]),
+  )
+  assert.ok(at.length > 60)
+  // Of points thrown at random, the nearest is half of 1/sqrt(density) away.
+  const near = at.map(([x, z], i) => Math.min(...at.map(([a, b], j) => (i === j ? Infinity : Math.hypot(a - x, b - z)))))
+  const mean = near.reduce((a, b) => a + b) / near.length
+  assert.ok(mean < 0.75 * 0.5 * Math.sqrt(450 ** 2 / at.length), `${mean} m for ${at.length}`)
+  for (let k = 0; k < data.biomes.length; k += 8) data.biomes.set([0, 0, 0, 0, 0, 0, 1, 0], k)
+  assert.ok(!alive(data))
+  assert.equal(scatter(data, climate).patches.length, 0)
 })
