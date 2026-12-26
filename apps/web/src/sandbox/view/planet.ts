@@ -160,7 +160,7 @@ void main(){
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
     vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);
     color+=sqrt(moonlit.rgb)*behind;
-    if(visibility>0.)color+=(1.-moonlit.a)*(cosmos(d,pixel)+wandererGlow(d,pixel))*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
+    if(visibility>0.&&km>24.)color+=(1.-moonlit.a)*(cosmos(d,pixel)+wandererGlow(d,pixel))*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
     // Skip the disc and both glare lobes when the planet hides the sun.
     if(visibility>0.){
       // Project the sun in world space. The subtle streak follows camera roll.
