@@ -31,6 +31,8 @@ import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
 import {offsetOn,sameChart} from '../simulation/stations'
 import {crew} from './crew'
+import {spread} from '../genesis/natives'
+import {keepTrees,treesOf} from '../simulation/trees'
 import {rehearse} from './rehearse'
 import {reveal,type Part} from './reveal'
 import {fall} from '../land/curve'
@@ -218,6 +220,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)
  }
+ const tellTrees=()=>{if(land)keepTrees({world,list:treesOf(land.plants,spread)})}
  let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
  const ahead=new Vector3()
  function seesWater(d:Region,east:number,south:number,altitude:number,eye:Vector3,visibility:number){
@@ -235,7 +238,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const plants:Part={
      when:()=>!!land&&seated>=seat.heights.length,
      work:()=>land!.plant(seat),
-     show:()=>land!.unveil(),
+     show(){land!.unveil();tellTrees()},
    }
    if(!world.port)return [plants]
    const web=webOf(scene),theme=portTheme(world.theme)
@@ -306,7 +309,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(land.heights)ocean?.setGround(land.heights)
      airlight?.dispose();airlight=undefined
      land.root.position.copyFrom(old.root.position);land.root.setEnabled(old.root.isEnabled())
-     land.unveil();old.dispose()
+     land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))
  }
  /** Ask for the ground ahead once the ship is far from the middle of this one. */

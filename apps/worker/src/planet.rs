@@ -911,21 +911,28 @@ pub fn outlook(input: &str) -> Result<String, String> {
 }
 
 /// The nearest level, dry and open ground around a place of the landing chart,
-/// with the altitude to cross to it. `null` if there is none in reach.
+/// with the altitude to cross to it. `null` if there is none in reach. `trees`
+/// holds east, south, crown radius and height of the top for each tree near it.
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn haven(input: &str) -> Result<String, String> {
+pub fn haven(input: &str, trees: &[f32]) -> Result<String, String> {
     if input.len() > 512 {
         return Err("oversize landing request".into());
     }
     let q: haven::Search = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let numbers = [q.offset_m[0], q.offset_m[1], q.altitude_m];
-    if !numbers.iter().all(|v| v.is_finite()) || !(0. ..=2000.).contains(&q.reach_m) {
+    if !numbers.iter().all(|v| v.is_finite())
+        || !(0. ..=2000.).contains(&q.reach_m)
+        || !trees.len().is_multiple_of(4)
+        || !trees.iter().all(|v| v.is_finite())
+    {
         return Err("landing request outside limits".into());
     }
-    let found = q
-        .world
-        .resolve()?
-        .haven(q.offset_m, q.altitude_m, q.reach_m);
+    let found = q.world.resolve()?.haven(
+        q.offset_m,
+        q.altitude_m,
+        q.reach_m,
+        &haven::Trees::new(trees),
+    );
     serde_json::to_string(&found).map_err(|e| e.to_string())
 }
 

@@ -37,7 +37,13 @@ struct Land<'a> {
     /// Hot, dry and windy land is under sand, wet land under soil.
     buried: f64,
 }
-impl Land<'_> {
+impl<'a> Land<'a> {
+    fn new(w: &World, patch: &'a Patch) -> Self {
+        Self {
+            patch,
+            buried: (w.planet.definition().climate.humidity / 0.3).clamp(0.25, 1.),
+        }
+    }
     /// Height of the drawn 8 m triangles and the way they face.
     fn broad(&self, x: f64, z: f64) -> (f64, P) {
         let h = |x: f64, z: f64| {
@@ -471,11 +477,7 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     }
     let w = read(input)?;
     let patch = w.land.as_ref().ok_or("no ground mesh at sea")?;
-    let d = w.planet.definition();
-    let land = Land {
-        patch,
-        buried: (d.climate.humidity / 0.3).clamp(0.25, 1.),
-    };
+    let land = Land::new(&w, patch);
     let mut nest = w.nest.borrow_mut();
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
@@ -594,6 +596,39 @@ pub fn stones(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String>
     out.extend(vertices);
     out.extend(indices.iter().flat_map(|v| v.to_le_bytes()));
     Ok(out)
+}
+
+/// East, south and radius of the loose rocks at least `least` metres wide
+/// within `reach` of a place. None at sea.
+pub(super) fn boulders(
+    w: &World,
+    [east, south]: [f64; 2],
+    reach: f64,
+    least: f64,
+) -> Result<Vec<[f64; 3]>, String> {
+    let Some(patch) = w.land.as_ref() else {
+        return Ok(vec![]);
+    };
+    let land = Land::new(w, patch);
+    let mut nest = w.nest.borrow_mut();
+    if nest.is_none() {
+        *nest = Some(field(w, patch)?);
+    }
+    let Some(Field { rubble, nest, .. }) = nest.as_mut() else {
+        return Ok(vec![]);
+    };
+    // The middle of a rock may lie outside, with its side within reach.
+    let far = reach + LARGEST_M / 2.;
+    let found = rubble.lying(
+        nest,
+        &land,
+        [east - far, south - far],
+        [east + far, south + far],
+        least,
+    );
+    let near = |c: &[f64; 3]| (c[0] - east).hypot(c[1] - south) < reach + c[2];
+    let round = |s: &Stone| [s.centre[0], s.centre[2], s.half];
+    Ok(found.iter().map(round).filter(near).collect())
 }
 
 #[cfg(test)]

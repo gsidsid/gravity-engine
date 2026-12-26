@@ -218,7 +218,7 @@ varying vec3 normalAt,tone;
 varying vec4 state;
 void main(){
   float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*floor(mod(prevailing.z*61.,64.)),vec2(.06711056,.00583715))));
-  if(grain<smoothstep(${f(litterReach - 1)},${f(litterReach)},state.w))discard;
+  if(grain<smoothstep(${f(litterReach * 0.45)},${f(litterReach)},state.w))discard;
   gN=normalize(normalAt);
   gTone=tone;gRough=mix(.92,.62,state.z);gKind=state.z>.5?3.:1.;gSun=state.x;gAo=state.y;
   grow();gl_FragColor=vec4(0.);
@@ -266,7 +266,36 @@ float tufts(vec2 p,float footprint){
   sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
   sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
   sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
+  // Crumbs of soil and scraps, for an eye at walking height.
+  sum+=.75*tuftNoise(q/.019+13.)*(1.-smoothstep(.006,.018,footprint));
+  sum+=.6*tuftNoise(p/.0075+17.)*(1.-smoothstep(.0025,.0075,footprint));
   return max(.25,1.+sum);
+}
+// Grass past the drawn blades still stands up. The line of sight enters it at
+// the tips and goes down through a few layers until it meets a leaf.
+float upright(vec2 p,vec3 v,float tall,float footprint){
+  float small=1.-smoothstep(.02,.055,footprint),large=1.-smoothstep(.06,.16,footprint);
+  if(tall<.01||large<=0.)return 1.;
+  vec2 lean=v.xz/max(v.y,.07)*tall;
+  float seen=.5;
+  for(int k=0;k<5;k++){
+    float h=.95-.2*float(k);
+    vec2 q=p+lean*h;
+    float leaf=1.5*tuftNoise(q/.034)*small+1.1*tuftNoise(mat2(.8,.6,-.6,.8)*q/.12+3.)+.9*tuftNoise(q/.7+7.);
+    if(leaf>1.15*h-.5){seen=.55+.95*h;break;}
+  }
+  return mix(1.,seen,large*sat(tall/.06));
+}
+// Fallen leaves past the reach of the drawn ones: single ones while a pixel
+// can show them, their mean beyond.
+vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
+  vec2 q=mat2(.8,.6,-.6,.8)*p;
+  float cover=sat(shed*(.62+.9*tuftNoise(p/.6)+.5*tuftNoise(q/2.3)));
+  float seen=1.-smoothstep(.02,.07,footprint);
+  float leaf=tuftNoise(p/.047+5.)+.7*tuftNoise(q/.031);
+  float on=mix(cover,smoothstep(-.06,.06,leaf+1.1*(cover-.5)),seen);
+  vec3 dye=mix(vec3(.06,.036,.022),vec3(.27,.165,.1),sat(.5+seen*(1.3*tuftNoise(q/.06+11.)+.5*tuftNoise(p/.02))));
+  return mix(below,dye*mix(1.,.5,smoothstep(.3,.85,moist)),on);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
@@ -277,7 +306,6 @@ ${texels.map((v, l) => `  if(sum.a<.999)sum+=(1.-sum.a)*chartLevel(p,${l},${f(v)
 `
 
 
-/** What it is like at a place, from the survey of the land. */
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
 export function feet(woods: readonly { trees: Float32Array }[]) {
@@ -311,6 +339,14 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
   }
 }
 
+const eased = (v: number) => {
+  const t = Math.min(1, Math.max(0, v))
+  return t * t * (3 - 2 * t)
+}
+/** Share of the year's growth that cold ground takes, by its mean kelvin. */
+export const frost = (kelvin: number) => eased((271 - kelvin) / 10)
+
+/** What it is like at a place, from the survey of the land. */
 export function habitat(
   data: LandData,
   climate: Float32Array,
@@ -341,6 +377,12 @@ export function habitat(
       wood = c(read(3))
     const snow = share(6),
       dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
+    // Where the survey sees no cover, the ground is drawn bare.
+    const living = biomes
+      ? c((share(0) + share(1) + share(2) + 0.6 * share(3) + 0.35 * share(4) - 0.05) / 0.4)
+      : 1
+    // Snow lies where `land/ground.ts` draws it.
+    const buried = 0.95 * eased((snow - 0.1) / 0.25)
     const room = clearance(data, x, z, true)
     // The survey calls all graded ground paved. Beside the pavement it is soil,
     // where grass comes back little by little.
@@ -356,11 +398,11 @@ export function habitat(
         (1 - 0.55 * wood) * (1 - 0.45 * near),
         room <= 0
           ? 0
-          : 0.7 * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
+          : 0.7 * living * (1 - buried) * (1 - 0.85 * rock) * (1 - 0.6 * dry) * (1 - 0.5 * near) * (verge ? 1 - 0.7 * worn : 1),
         c(0.03 + 0.55 * rock + 0.5 * share(7)),
         room <= 0 ? 0 : Math.max(0.85 * wood, 0.95 * near),
         worn,
-        c(theme === 'ice' ? 1 : snow * 1.4),
+        c(Math.max(snow * 1.4, frost(read(2)))),
         read(2),
         c(0.2 + 0.7 * dry),
         0.35,
