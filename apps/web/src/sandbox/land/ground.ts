@@ -245,7 +245,8 @@ void main(){
       vec3 w=furrows(oblique*at/11.,oblique*across);
       cut+=s*.4*vec3(w.x,w.yz*oblique);
     }
-    cut*=tilt*deep;
+    // Soil keeps the lines that water cuts. Loose blocks let it sink away.
+    cut*=tilt*deep*(1.-.85*smoothstep(.09,.2,1.-n.y));
     lie+=.12*cut.yz;
   }
   float wall=smoothstep(.2,.55,1.-n.y);
@@ -272,8 +273,9 @@ void main(){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
-    float facing=smoothstep(.04,.42,dot(n,v)),clear_=bare*mix(.22,1.,facing);
-    face.lean*=clear_;face.high*=clear_;face.tone*=clear_;
+    float clear_=mix(.22,1.,smoothstep(.04,.42,dot(n,v)));
+    face.lean*=bare*clear_;face.high*=bare*clear_;face.tone*=bare*clear_;
+    level*=mix(1.,clear_,bare);
   }
   grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;
 
