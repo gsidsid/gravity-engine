@@ -2,6 +2,7 @@
 //! Each Worker retains one physical neighborhood, even when the renderer
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
+mod body;
 mod haven;
 mod home;
 mod roads;
@@ -1147,6 +1148,11 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn planet_rows(world: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
     aloft::whole(world, width, from, end)
+}
+/// Rows of the chart of another body in the sky, from its file in `worlds`.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn body_rows(name: &str, width: u32, from: u32, end: u32) -> Result<Vec<u8>, String> {
+    body::rows(name, width, [from, end])
 }
 /// One tile of the planet from above, `aloft::TILE` samples to a side.
 #[wasm_bindgen::prelude::wasm_bindgen]
