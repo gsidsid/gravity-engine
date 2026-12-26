@@ -378,8 +378,8 @@ void main(){
   float supply=dry.z;
   // Bare stone takes its share of a steep place. What counts for the snow is how
   // much of the rest is white.
-  supply=max(supply,smoothstep(.01,.08,dry.z)*dry.z/max(.04,1.-dry.w));
-  float snow=0.,lip=0.;
+  supply/=1.-.65*dry.w;
+  float snow=0.,lip=0.;vec3 drift=vec3(0.);
   if(supply>.02){
     float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
     float chute=.5;
@@ -396,15 +396,28 @@ void main(){
     // A ledge is where the grain of a wall tilts to the sky.
     float ledge=sat(grad.y*.6)*wall+(chip.z-.5)*.22*wall+(beds-.5)*.8*wall;
     float kept=gully*.9+(.5-chute)*1.7+.22*lee+.17*cold-.75*rib+.35*ledge;
-    float broken=.22*(mid.z-.5)+.05*(fine.z-.5)*near+.12*(broad.w-.5);
+    // The land knows its snow only every few metres. This breaks up the straight
+    // lines between those places.
+    float broken=.55*(mid.z-.5)+.05*(fine.z-.5)*near+.2*(broad.w-.5)+.3*fleck.x;
     float limit=.31+.2*sat(kept)-.17*sat(-kept)+.05*lee;
-    float sheds=smoothstep(limit+.035,limit-.035,grade+broken*.5);
+    float sheds=smoothstep(limit+.035,limit-.035,grade+broken*.25);
     float edge=supply*1.25+.34*kept+broken-.42;
     // Sharp nearby. Far away a pixel holds snow and rock side by side.
-    float soft=.025+.05*smoothstep(500.,9000.,range);
-    snow=sheds*smoothstep(-soft,soft,edge);
-    // At its rim the snow is thin, and rock and grit show through.
-    lip=snow*(1.-smoothstep(0.,.22,edge));
+    float soft=.025+.12*smoothstep(400.,6000.,range);
+    // It fills the low parts of the rock first. So a field ends in a dusting
+    // between stones, and near its rim the high ones still stand out.
+    float relief=mix(.5+.6*(fine.z-.5)*near+.7*(mid.z-.5),tone,wall);
+    float over=edge+(.5-relief)*mix(.22,.5,wall);
+    snow=sheds*smoothstep(-soft,soft,over);
+    lip=snow*(1.-smoothstep(0.,.3,over));
+    // Rock beside it is wet and dark.
+    ground*=1.-.4*sheds*(1.-snow)*smoothstep(-.16,0.,over);
+    // Deep snow hides the rock and has a form of its own: swells, and on them
+    // long ridges that the wind has cut.
+    vec2 along_=lay*dot(p.xz,lay)*.35+(p.xz-lay*dot(p.xz,lay));
+    vec2 cutx=lay*dot(px,lay)*.35+(px-lay*dot(px,lay)),cuty=lay*dot(py,lay)*.35+(py-lay*dot(py,lay));
+    vec4 ridge=varied(along_*.041+bend*.3,cutx*.041,cuty*.041,broad.w);
+    drift.xz=-lie*1.2+(ridge.xy*2.-1.)*.4;
   }
   // Melt water freezes where it seeps from a cold wall, in long sheets.
   float seep=smoothstep(276.,268.,biome.z)*(1.-snow)*smoothstep(.02,.4,dry.z);
@@ -413,7 +426,8 @@ void main(){
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
-  float strength=mix(mix(.5,.95,rock),.2,snow);
+  float strength=mix(mix(.5,.95,rock),.75,snow);
+  grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
 
 #if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
