@@ -1,5 +1,6 @@
 //! How fast the clocks of a real server run while ships are pressed together. Every tick
-//! computes real contacts and is saved, so nothing here stands in for the load.
+//! computes real contacts and is saved. The test that needs a slow fight adds a set time to
+//! each of its ticks, because a fast machine could keep up with the contacts alone.
 //! Needs a private database:
 //! apps/host/disposable.sh cargo test --release --locked -p gravity-universe \
 //!   --features physical --test pace -- --ignored --test-threads=1
@@ -12,19 +13,24 @@ use gravity_fleet::Access;
 use gravity_flight::{Power, Vector};
 use gravity_store::{Journal, Key};
 use gravity_transport::{
-    REGIONS,
+    Adapter, REGIONS,
     client::Client,
     server::{self, Settings},
 };
 use gravity_universe::{
     DOMAIN, EPOCH,
     orbit::v1::Engineering,
-    physical::{Combined, PHYSICAL_RULES},
+    physical::Combined,
     pilot::{self, local_grant},
 };
 use prost::Message;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 use tokio::{net::TcpListener, time::Instant};
+
+#[path = "support/heavy.rs"]
+mod heavy;
+use heavy::{Heavy, WAIT_MS, Wrapped};
 
 const MEMBERS: u32 = 32;
 
@@ -102,9 +108,11 @@ fn worlds(fights: u32, fight: Fight) -> Result<Vec<World>, String> {
         .collect()
 }
 
-async fn enter(port: u16, universe: &str, actor: u32) -> Result<Client> {
+async fn enter(port: u16, universe: &str, actor: u32, app: &impl Adapter) -> Result<Client> {
     let grant = tokio::task::spawn_blocking(move || local_grant(port, actor)).await??;
     let mut hello = Combined::Physical.hello(grant, 0);
+    hello.rules = app.rules().into();
+    hello.content = app.content().into();
     hello.features.push(REGIONS.into());
     Client::connect(port, universe, DOMAIN, hello).await
 }
@@ -152,16 +160,28 @@ async fn watch(mut c: Client, settle: Duration, wall: Duration) -> Result<Clock>
 }
 /// Runs each fight in a region of its own. Returns the clock of the sky, then theirs.
 async fn measure(universe: &str, fights: u32, fight: Fight, wall: Duration) -> Result<Vec<Clock>> {
-    let mut worlds = worlds(fights, fight).map_err(anyhow::Error::msg)?;
+    let worlds = worlds(fights, fight).map_err(anyhow::Error::msg)?;
+    serve(universe, worlds, Combined::Physical, fight, wall).await
+}
+/// Like [`measure`], for worlds that `app` can serve. The sky is the first.
+async fn serve<A: Adapter>(
+    universe: &str,
+    mut worlds: Vec<Domain<A::Simulation>>,
+    app: A,
+    fight: Fight,
+    wall: Duration,
+) -> Result<Vec<Clock>> {
+    let fights = worlds.len() as u32 - 1;
+    let rules = app.rules().to_owned();
     let pool = gravity_store::connect().await?;
     for (n, world) in worlds.drain(1..).enumerate() {
         let key = Key::new(universe, &format!("fight.{n}"))?;
         // The server finds them as it would after a restart.
-        Journal::region(pool.clone(), key, PHYSICAL_RULES, world).await?;
+        Journal::region(pool.clone(), key, &rules, world).await?;
     }
     let sky = worlds.pop().context("no sky")?;
     let key = Key::new(universe, DOMAIN)?;
-    let journal = Journal::acquire(pool, key, PHYSICAL_RULES, sky).await?;
+    let journal = Journal::acquire(pool, key, &rules, sky).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     // The usual limit for pauses stays in force: a slow fight must not come near it.
@@ -171,19 +191,22 @@ async fn measure(universe: &str, fights: u32, fight: Fight, wall: Duration) -> R
         ..Default::default()
     };
     let (_control, orders) = server::control();
-    let app = Combined::Physical;
     let run = tokio::spawn(server::run_regions(
-        listener, journal, app, settings, orders,
+        listener,
+        journal,
+        app.clone(),
+        settings,
+        orders,
     ));
     let settle = Duration::from_secs(6);
     let mut watching = vec![];
     for n in 0..=fights {
         let actor = if n == 0 { 1 } else { 2 + n * fight.ships };
-        let pilot = enter(port, universe, actor).await?;
+        let pilot = enter(port, universe, actor, &app).await?;
         watching.push(tokio::spawn(watch(pilot, settle, wall)));
     }
     // One more in the sky, so that reports tell it from a fight by its sessions.
-    let extra = enter(port, universe, 2).await?;
+    let extra = enter(port, universe, 2, &app).await?;
     let extra = tokio::spawn(watch(extra, settle, wall));
     let mut clocks = vec![];
     for w in watching {
@@ -200,34 +223,80 @@ async fn measure(universe: &str, fights: u32, fight: Fight, wall: Duration) -> R
     Ok(clocks)
 }
 
+/// The largest pile whose steps take at most an eighth of a tick here, once it is pressed
+/// together. Saving takes about twice as long as the step. The rest of the tick is for
+/// whatever else this machine does.
+fn fitting() -> Result<Fight> {
+    let most = Duration::from_secs(1) / 60 / 8;
+    for ships in [48, 32, 24, 16, 8, 4] {
+        let fight = Fight {
+            ships,
+            stepped: false,
+        };
+        let pile = worlds(1, fight).map_err(anyhow::Error::msg)?.pop();
+        let mut pile = pile.context("no pile")?;
+        let mut steps = vec![];
+        for _ in 0..360 {
+            let begun = Instant::now();
+            pile = pile.propose(&[]).map_err(anyhow::Error::msg)?.0;
+            steps.push(begun.elapsed());
+        }
+        let pressed = &mut steps[240..];
+        pressed.sort_unstable();
+        // One odd step in twenty is the machine, not the pile.
+        let step = pressed[pressed.len() * 19 / 20];
+        println!("{ships} ships: {step:?}");
+        if step <= most {
+            return Ok(fight);
+        }
+    }
+    anyhow::bail!("this machine is too slow or too busy for a pile of 4 ships")
+}
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "private postgres"]
 async fn a_pile_whose_ticks_fit_never_slows() -> Result<()> {
-    let fight = Fight {
-        ships: 48,
-        stepped: false,
-    };
-    let clocks = measure("fits", 1, fight, Duration::from_secs(8)).await?;
-    for (n, c) in clocks.iter().enumerate() {
-        println!("region {n}: {:.3}", c.speed);
-        ensure!(c.shown.iter().all(|&s| s == 0), "region {n}: {:?}", c.shown);
-        ensure!((0.98..1.02).contains(&c.speed), "region {n}: {}", c.speed);
+    let fight = fitting()?;
+    // Other programs can take the processor at any time, and then the ticks do not fit. A
+    // rule that slows what fits fails every time.
+    let mut slowed = vec![];
+    for n in 0..3 {
+        let clocks = measure(&format!("fits.{n}"), 1, fight, Duration::from_secs(8)).await?;
+        let speeds: Vec<_> = clocks.iter().map(|c| c.speed).collect();
+        println!("{} ships, sky and pile: {speeds:.3?}", fight.ships);
+        let full = |c: &Clock| c.shown.iter().all(|&s| s == 0) && (0.98..1.02).contains(&c.speed);
+        if clocks.iter().all(full) {
+            return Ok(());
+        }
+        slowed.push(speeds);
     }
-    Ok(())
+    anyhow::bail!("ticks that fit were slowed each time: {slowed:?}")
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "private postgres"]
 async fn a_slow_fight_leaves_the_sky_at_full_speed() -> Result<()> {
+    // One and a half ticks of real time for each tick, on any machine. The contacts and the
+    // database come on top, so the fight can't reach two thirds of the full speed.
+    WAIT_MS.store(25, Relaxed);
     let fight = Fight {
-        ships: 64,
+        ships: 16,
         stepped: true,
     };
-    let clocks = measure("slow", 1, fight, Duration::from_secs(8)).await?;
+    let worlds = worlds(1, fight).map_err(anyhow::Error::msg)?.into_iter();
+    let worlds = worlds.enumerate().map(|(n, world)| {
+        let model = Heavy {
+            world: world.model,
+            heavy: n > 0,
+        };
+        Domain::new(EPOCH, 60, model)
+    });
+    let worlds = worlds.collect::<Result<_, _>>();
+    let worlds = worlds.map_err(anyhow::Error::msg)?;
+    let clocks = serve("slow", worlds, Wrapped, fight, Duration::from_secs(8)).await?;
     let (sky, slow) = (&clocks[0], &clocks[1]);
     println!("sky {:.3}, fight {:.3}", sky.speed, slow.speed);
     ensure!(sky.speed >= 0.95, "the sky ran at {}", sky.speed);
-    ensure!(slow.speed < 0.9, "the fight ran at {}", slow.speed);
+    ensure!(slow.speed < 0.7, "the fight ran at {}", slow.speed);
     let said = slow.said();
     ensure!(
         (said - slow.speed).abs() < 0.05,

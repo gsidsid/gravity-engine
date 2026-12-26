@@ -128,6 +128,15 @@ pub struct Event {
     pub effect: Effect,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct WingState {
+    pub flap_rad: f64,
+    /// Angle of attack.
+    pub angle_rad: f64,
+    /// Separated fraction of the flow, 0 to 1.
+    pub stall: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Telemetry {
     #[serde(with = "gravity_runtime::instant")]
@@ -145,6 +154,9 @@ pub struct Telemetry {
     pub inertia_kg_m2: Matrix3<f64>,
     pub battery_mj: f64,
     pub gimbal_rad: [f64; 2],
+    /// One entry for each wing, in authored order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wings: Vec<WingState>,
     pub mass_kg: f64,
     pub fuel_mg: u64,
     /// Physical propellant after the fractional ledger debit.
