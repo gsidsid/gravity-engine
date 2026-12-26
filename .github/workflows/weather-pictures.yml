@@ -6,6 +6,7 @@ on:
     branches: ['work/**']
     paths:
       - apps/web/src/sandbox/light/snow.ts
+      - apps/web/src/sandbox/light/drifts.ts
       - apps/web/src/sandbox/light/rain.ts
       - apps/web/src/sandbox/light/flakes.ts
       - apps/web/src/sandbox/light/matter.ts
@@ -57,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [ship, street, rain, wash, dust, dry]
+        group: [snow, ship, street, rain, wash, dust, dry]
     env:
       GRAVITY_BROWSER: chromium
     steps:
