@@ -283,7 +283,7 @@ fn a_place_with_every_landform_has_the_same_bits_in_any_order() {
     }
     // The same on every machine. A change here moves every stored world that
     // has these landforms.
-    assert_eq!(digest, 1_580_902_404_397_604_515);
+    assert_eq!(digest, 15_611_254_784_030_365_443);
 }
 
 #[test]

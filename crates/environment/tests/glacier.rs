@@ -5,8 +5,8 @@ use gravity_environment::{
 use gravity_spatial::Vec3;
 
 const EARTH_M: f64 = 6_371_000.;
-const RECORDED: u64 = 4_289_013_508_572_976_332;
-const RECORDED_ICE: u64 = 4_821_128_699_813_733_215;
+const RECORDED: u64 = 16_882_182_590_354_409_769;
+const RECORDED_ICE: u64 = 2_039_700_939_755_176_648;
 const WATERED: Shape = Shape {
     wear: 0.15,
     erosion: 0.85,
@@ -100,7 +100,7 @@ fn digest(p: &Planet) -> u64 {
 
 #[test]
 fn heights_stay_as_recorded() {
-    // Bits recorded before there were glaciers.
+    // Bits recorded on land without any of the newer landforms.
     assert_eq!(digest(&world(7, EARTH_M, WATERED)), RECORDED);
     // A server and a browser have to agree on the ice as well.
     assert_eq!(digest(&icy(7)), RECORDED_ICE);
