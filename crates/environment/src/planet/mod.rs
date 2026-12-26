@@ -32,8 +32,8 @@ use fire::Fire;
 pub use globe::{Globe, Region, SEA_M, Soil, Zone, terra};
 use known::Known;
 pub use landform::{
-    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Magma, Memo, Nature, Rivers, Sand,
-    Scarps, Shape, Shores, Volcanoes,
+    Cold, Crust, Dunes, Faults, Glaciers, History, Ice, Impacts, Lanes, Magma, Memo, Nature,
+    Rivers, Sand, Scarps, Shape, Shores, Stain, Volcanoes,
 };
 use landform::{HIGH_M, Land};
 pub use layers::{Layers, Middle};
