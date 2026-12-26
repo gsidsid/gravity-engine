@@ -165,7 +165,9 @@ vec3 drawn(vec3 q,float h,float much){
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float k=h/max(.05,g.y);
-  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h)*(1.-smoothstep(.6,1.,g.z));
+  // Heaps narrow towards their tops, a flat sheet stays full up to its lid.
+  float even=smoothstep(.4,1.,cloudBody.w*(1.-cloudKind.y));
+  float profile=1.28*smoothstep(0.,.8,g.x)-mix(k*sqrt(k),k*k*k*k*k,even)-1.3*smoothstep(mix(.62,.84,even),1.,h)*(1.-smoothstep(.6,1.,g.z));
   edge=0.;
   float ice=0.;
   // Where a storm meets the lid of the weather it runs out flat to all sides,

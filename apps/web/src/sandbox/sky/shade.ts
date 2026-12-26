@@ -45,7 +45,9 @@ vec3 ground(vec2 q){
     spread=smoothstep(.36,.72,storm)*cloudKind.y;
   }
   // The layer ends softly, however tall they would like to be.
-  return vec3(c,1.-exp(-1.15*mix(tall,1.,cloudBody.w*(1.-cloudKind.y))*cloudStyle.x),spread);
+  float even=cloudBody.w*(1.-cloudKind.y),high=1.-exp(-1.15*mix(tall,1.,even)*cloudStyle.x);
+  // A flat sheet fills its layer, so whoever climbs through leaves it at its top.
+  return vec3(c,mix(high,.9,smoothstep(.4,1.,even)),spread);
 }
 // Share of the sun that a place in this chart keeps, y in km above the sea.
 float cloudShade(vec3 p,vec3 toSun){
