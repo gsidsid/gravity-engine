@@ -94,8 +94,7 @@ export const kindsGLSL =
   ) +
   // How the leaves are cut: width of a leaflet per gap, how often divided,
   // depth of the lobes, 1 where the stalk joins inside the blade
-  // and -1 for thick flesh that lets no light through. Between them, how much
-  // smoother than others a glossy leaf is.
+  // and -1 for thick flesh that lets no light through.
   array(
     'vec4',
     'kindCut',
@@ -105,13 +104,14 @@ export const kindsGLSL =
         : Math.min(0.92, Math.max(0.3, g.slim * leafletOf(g) * Math.max(3, g.leaflets))),
       g.leaflets < 2 ? g.slim : g.again,
       g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
-      g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0.3 * g.gloss,
+      g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
     ]),
   ) +
+  // Outline of a broad blade, and how much smoother than others a glossy leaf is.
   array(
-    'vec2',
+    'vec3',
     'kindEdge',
-    natives.map((s) => edgeOf(s.genome)),
+    natives.map((s) => [...edgeOf(s.genome), 0.3 * s.genome.gloss]),
   ) +
   bladesGLSL +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
