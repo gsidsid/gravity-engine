@@ -61,9 +61,10 @@ void leaflets(vec2 p,float size,float many,float autumn,float footing,vec3 sun,u
   o.lit*=veil;
 }
 // Shoots of moss from above: stars of thin leaves around a bright tip, crowded
-// over each other. Returns how high the surface stands, 0 deep between them.
-float shoots(vec2 p,float size,float footing,vec3 sun,uint key,inout Dried o){
-  float seen=1.-smoothstep(.1,.34,footing/size);
+// over each other. Lichen has thin arms with dark holes between (thin: 1).
+// Returns how high the surface stands, 0 deep between them.
+float shoots(vec2 p,float size,float thin,float footing,vec3 sun,uint key,inout Dried o){
+  float seen=1.-smoothstep(.17,.42,footing/size);
   if(seen<=0.)return .5;
   float top=0.;vec2 lean=vec2(0.);float tint=.5;
   for(int l=0;l<2;l++){
@@ -78,10 +79,10 @@ float shoots(vec2 p,float size,float footing,vec3 sun,uint key,inout Dried o){
       r+=tilt*dot(r,r);
       float far=length(r),reach=.55+.45*b.x;
       if(far>reach)continue;
-      float turn=atan(r.y,r.x)+6.2831853*b.y+far*2.2*(b.x-.5),n=5.+floor(3.*b.x);
+      float turn=atan(r.y,r.x)+6.2831853*b.y+far*2.2*(b.x-.5),n=5.-thin+floor(3.*b.x);
       float leaf=abs(fract(turn*n/6.2831853)-.5)*2.; // 1 on a leaf, 0 between
-      float t=far/reach,wide=mix(.15,.85,smoothstep(.1,1.,t)),on=smoothstep(wide-.25,wide+.2,leaf+.18*(1.-t));
-      float high=(1.-t*t)*(.55+.45*b.x)*mix(.35,1.,on)+.12*(1.-t);
+      float t=far/reach,wide=mix(.15+.35*thin,.85,smoothstep(.1,1.,t)),on=smoothstep(wide-.25,wide+.2,leaf+.18*(1.-t));
+      float high=(1.-t*t)*(.55+.45*b.x)*mix(.35-.3*thin,1.,on)+.12*(1.-t)*(1.-thin);
       if(high>top){
         top=high;tint=b.y;
         float side=fract(turn*n/6.2831853)-.5;
@@ -116,10 +117,10 @@ float billow(vec2 q,mat2 turned,float size,float tall,float keep,float footing,v
 // twigs that fork and fork again.
 void coral(vec2 p,float footing,vec3 sun,inout Dried o){
   vec2 q=p+.012*swell(p/.041).xy;
-  Dome a=domes(q,mat2(1.),.058,.012,.7,51u,footing,sun,o);
-  Dome b=domes(oblique*q,oblique,.019,.0032,.5,a.key,footing,sun,o);
-  o.tone*=(.72+.4*a.high)*(.86+.2*b.high);
-  shoots(oblique*p,.0082,footing,sun,57u,o);
+  Dome a=domes(q,mat2(1.),.058,.007,.55,51u,footing,sun,o);
+  o.tone*=.8+.34*a.high;
+  shoots(oblique*p,.0105,1.,footing,sun,57u,o);
+  shoots(p+.003,.0058,1.,footing,sun,61u,o);
 }
 /** What grows on frozen ground. wet: 0 dry rims to 1 the shore of a pool. */
 Dried heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
@@ -137,13 +138,23 @@ Dried heathAt(vec2 p,float wet,float autumn,float footing,vec3 sun){
   float red=smoothstep(.02,.2,mid.x-.5*slow.y+.5*small.y+.3*bent.y-.2);
   vec3 moss=mix(mix(vec3(.72,.95,.5),vec3(1.35,1.3,.55),sat(.5+1.3*small.y+.7*bent.x)),vec3(1.35,.62,.46),.85*red);
   Dried m=o;
-  if(pale<1.){m.tone*=moss;shoots(p+.006*bent.xy,.0165,footing,sun,9u,m);}
+  if(pale<1.){m.tone*=moss;shoots(p+.006*bent.xy,.0165,0.,footing,sun,9u,m);}
   if(pale>0.){
     Dried l=o;l.tone*=mix(vec3(2.25,2.25,1.8),vec3(1.95,2.,1.35),sat(.5+small.y));
     coral(p,footing,sun,l);
     m.tone=mix(m.tone,l.tone,pale);m.lean=mix(m.lean,l.lean,pale);m.open=mix(m.open,l.open,pale);m.lit=mix(m.lit,l.lit,pale);
   }
   o=m;
+  // Tufts of shoots, for an eye that stands too high to see single ones.
+  float size=.034;vec2 r=p;mat2 turned=mat2(1.);
+  for(int k=0;k<3;k++){
+    float s=1.-smoothstep(.2,.55,footing/size);
+    if(s>0.){
+      vec4 t=swell(r/size+float(k)*4.3);
+      o.tone*=1.+s*(.62*t.x+.3*abs(t.y)-.07);o.lean-=.13*s*(t.zw*turned);o.open*=1.-.5*s*sat(-1.6*t.x);
+    }
+    r=oblique*r;turned=oblique*turned;size*=2.6;
+  }
   // Old growth in the seams is brown.
   o.tone=mix(o.tone,vec3(.6,.47,.36),.7*smoothstep(.45,1.,1.-b)*(1.-.6*pale));
   float woody=smoothstep(.02,.26,slow.y*.9+.7*mid.y-.25*wet+.3*small.x+.02);

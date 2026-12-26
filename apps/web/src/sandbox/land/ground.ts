@@ -669,6 +669,14 @@ void main(){
     if(footing<.12&&snow>0.){
       Dried o=crustAt(p.xz,footing,sun);
       drift.xz+=1.33*o.lean;
+      // What is left of a field ends in a rounded rim, a few fingers high.
+      vec2 step_=vec2(dFdx(over),dFdy(over));
+      float area=px.x*py.y-px.y*py.x;
+      if(abs(area)>1e-9){
+        vec2 up=vec2(py.y*step_.x-px.y*step_.y,px.x*step_.y-py.x*step_.x)/area;
+        up/=max(1.,length(up)*.12);
+        drift.xz-=up*.16*(1.-smoothstep(0.,.3,over))*(1.-smoothstep(.02,.1,footing));
+      }
       dryLight=mix(dryLight,vec2(o.lit,o.open),snow);
     }
   }

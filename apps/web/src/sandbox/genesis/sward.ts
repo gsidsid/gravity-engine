@@ -353,9 +353,9 @@ const tallest = (s: Spot) => mix(0.12, 1.4, pow(summer(s), 2))
 const broadest = (s: Spot) => mix(0.003, 0.008, summer(s))
 /** Plants of short summers are olive, and turn ochre and red as they wither. */
 const wan = (c: P, season: number, turn: number): P => [
-  c[0] * mix(1.5 + 1.1 * turn, 1, season),
+  c[0] * mix(1.9 + 1.3 * turn, 1, season),
   c[1] * mix(0.95 - 0.12 * turn, 1, season),
-  c[2] * mix(0.62, 1, season),
+  c[2] * mix(0.5, 1, season),
 ]
 const turning = (t: Turf, x: number, z: number) =>
   rise(fractal(child(t.key, 13), x / 7.1, 0, z / 7.1, 4), -0.12, 0.3)
