@@ -481,9 +481,7 @@
         "eye": [-11, 3.5, 10],
         "at": [0, 0.5, 0],
         "seconds": 16,
-        "hover": [
-          [0, 26]
-        ],
+        "hover": [[0, 26]],
         "stage": {
           "times": [0, 2, 8, 9.5, 16],
           "env": {
@@ -515,9 +513,7 @@
         "eye": [-4.5, 2.6, 5],
         "at": [0, 0.8, 0],
         "seconds": 16,
-        "hover": [
-          [0, 26]
-        ],
+        "hover": [[0, 26]],
         "stage": {
           "times": [0, 2, 8, 9.5, 16],
           "env": {
@@ -560,9 +556,7 @@
         "eye": [-600, 4, -2524],
         "at": [-570, 7, -2610],
         "seconds": 14,
-        "hover": [
-          [0, 60]
-        ],
+        "hover": [[0, 60]],
         "stage": {
           "times": [0, 2, 12, 14],
           "env": {
@@ -605,9 +599,7 @@
         "eye": [40, 3, 160],
         "at": [0, 8, 0],
         "seconds": 14,
-        "hover": [
-          [0, 90]
-        ],
+        "hover": [[0, 90]],
         "stage": {
           "times": [0, 2, 12, 14],
           "env": {
@@ -630,6 +622,140 @@
             "ice_m": 0,
             "snow_m": [0.03, 0.03, 0, 0],
             "wet": [0, 0.2, 0.4, 0]
+          }
+        }
+      }
+    ]
+  },
+  "streamers-snow": {
+    "flight": "ice",
+    "start": {
+      "east": -1240,
+      "south": -150,
+      "height": 120,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "low",
+        "on": "land",
+        "eye": [-1280, 2.2, 140],
+        "at": [-1240, 1.2, 110],
+        "seconds": 14,
+        "hover": [[0, 120]],
+        "stage": {
+          "times": [0, 3, 8, 14],
+          "env": {
+            "cloud": 0.15,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 50000,
+            "fog": 0,
+            "dust_kg_m3": 0,
+            "temperature_k": 258,
+            "humidity": 0.5,
+            "wind_m_s": [[4, 0, 1.5], [8, 0, 3], [11, 0, 4], [13, 0, 4.6]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0.05
+          }
+        }
+      },
+      {
+        "name": "across",
+        "on": "land",
+        "eye": [-1280, 3, 140],
+        "at": [-1250, 1, 180],
+        "seconds": 14,
+        "hover": [[0, 120]],
+        "stage": {
+          "times": [0, 3, 8, 14],
+          "env": {
+            "cloud": 0.15,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 50000,
+            "fog": 0,
+            "dust_kg_m3": 0,
+            "temperature_k": 258,
+            "humidity": 0.5,
+            "wind_m_s": [[4, 0, 1.5], [8, 0, 3], [11, 0, 4], [13, 0, 4.6]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0.05
+          }
+        }
+      }
+    ]
+  },
+  "streamers-dust": {
+    "flight": "dune",
+    "start": {
+      "east": -1240,
+      "south": -150,
+      "height": 120,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "low",
+        "on": "land",
+        "eye": [-1280, 2.2, 140],
+        "at": [-1240, 1.2, 110],
+        "seconds": 14,
+        "hover": [[0, 120]],
+        "stage": {
+          "times": [0, 3, 8, 14],
+          "env": {
+            "cloud": 0.15,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 50000,
+            "fog": 0,
+            "dust_kg_m3": 2e-06,
+            "temperature_k": 300,
+            "humidity": 0.5,
+            "wind_m_s": [[4, 0, 1.5], [8, 0, 3], [11, 0, 4], [13, 0, 4.6]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
+          }
+        }
+      },
+      {
+        "name": "across",
+        "on": "land",
+        "eye": [-1280, 3, 140],
+        "at": [-1250, 1, 180],
+        "seconds": 14,
+        "hover": [[0, 120]],
+        "stage": {
+          "times": [0, 3, 8, 14],
+          "env": {
+            "cloud": 0.15,
+            "precipitation": 0,
+            "rain_mm_h": 0,
+            "snow_mm_h": 0,
+            "visibility_m": 50000,
+            "fog": 0,
+            "dust_kg_m3": 2e-06,
+            "temperature_k": 300,
+            "humidity": 0.5,
+            "wind_m_s": [[4, 0, 1.5], [8, 0, 3], [11, 0, 4], [13, 0, 4.6]]
+          },
+          "ground": {
+            "wet": 0,
+            "water_mm": 0,
+            "snow_m": 0
           }
         }
       }
