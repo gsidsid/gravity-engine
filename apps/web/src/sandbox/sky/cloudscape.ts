@@ -446,7 +446,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   if(finish<0.)finish=start+20.;
   finish=min(min(finish,start+20.),limit);
   if(finish<=start)return none;
-  const float count=12.;
+  const float count=18.;
   // Close to the lens the steps are short, and each is longer than the last.
   float whole=finish-start,grow=pow((finish+.25)/(start+.25),1./count);
   float thick=mix(5.5,2.6,heapy)*1.9/deep,cosine=dot(d,toSun),wide=1.-heapy;
@@ -455,7 +455,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   Middle place=placeAt(middle.xz);
   float trans=1.,mean=0.,from=start;
   vec3 sum=vec3(0.);
-  if(place.c>.002)for(int i=0;i<12;i++){
+  if(place.c>.002)for(int i=0;i<18;i++){
     float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
     from=to;
     vec3 q=origin+d*t;
@@ -468,7 +468,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
     // Billows of all sizes stand on a sheet, and hang from it more softly.
     float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
-    float crown=mix(.45+.5*lumps,.25+.55*w+.25*lumps,heapy),foot=mix(.22-.2*lumps*w,.24-.16*w,heapy);
+    float crown=mix(.45+.5*lumps,.2+.45*w+.42*lumps,heapy),foot=mix(.22-.2*lumps*w,.42-.18*w-.42*lumps*w,heapy);
     float room=h>.35?(h-.35)/max(.05,crown-.35):(.35-h)/max(.05,.35-foot);
     // Shreds are torn from the rim, not from the middle.
     if(walk<.7){
@@ -476,7 +476,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
       vec4 f=textureLod(cloudFine,q*1.5/small,clamp(log2(walk*5.),0.,3.));
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
-    float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5,1.05,heapy)*(1.-.5*w)+.2*heapy;
+    float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
     float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
     if(rho<=.003)continue;
     float over=max(0.,crown-h)*deep/max(.3,toSun.y);
@@ -484,9 +484,9 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     float wet=1.5*thick*rho*(.5*over*w+.35*side*max(0.,crown-h)*deep);
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*(.55+.6*clamp(h,0.,1.))+.35*floorC*(1.3-clamp(h,0.,1.));
     // Folds between the heads lie in shade.
-    light*=mix(1.,.5+.7*smoothstep(.25,.75,n.b),.85*heapy*near)*mix(1.,.72+.28*clamp(h*1.6,0.,1.),heapy);
+    light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
     float share=trans*(1.-exp(-rho*thick*walk));
-    sum+=share*exp(-t*fade)*settled(light,skyC);
+    sum+=share*exp(-t*fade)*light;
     mean+=share*t;trans-=share;
     if(trans<.02)break;
   }

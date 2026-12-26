@@ -269,6 +269,9 @@ function cumulus(scene: Scene) {
   return volume
 }
 const steps = 72
+/** Each point of the cloud pictures is new in every fourth frame. This spreads
+ * its golden steps evenly then, and those of its neighbours between them. */
+const paced = (count: number) => (count >> 2) + 0.4045085 * (count & 3)
 // Quarters of a pixel of the small picture, in the units of the screen.
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
@@ -429,7 +432,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         const ready = banks.draw(camera, { axes: rows, lens: rows.map((a) => -(a[0] * middleOf.x + a[1] * middleOf.y + a[2] * middleOf.z)) }, (effect) => {
           effect.setVector3('center', middleOf).setVector3('sun', toSun).setVector3('advection', advection)
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
-          effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', count)
+          effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
           // A little finer than its own pixels, which the film adds up.
           effect.setFloat('finest', (2.8 * Math.tan(camera.fov / 2)) / scene.getEngine().getRenderHeight(true))
           effect.setFloat('closeBy', low && themed ? 1 - k * k * (3 - 2 * k) : 0)
@@ -448,7 +451,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)
         effect.setFloat('cloudCell', cell).setFloat('cloudBend', 500 / RADIUS)
-        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', count)
+        effect.setFloat('planetKm', RADIUS / 1000).setFloat('cloudSteps', steps).setFloat('tick', paced(count))
         effect.setFloat('cloudHigh', icy).setTexture('noiseMap', noise)
         effect.setTexture('cloudBase', scape.base)
         effect.setTexture('cloudFine', scape.fine)
