@@ -61,7 +61,7 @@ impl WorldKey {
     /// How age, water and rock have shaped each kind of land.
     fn shape(self) -> Option<Shape> {
         let (wear, erosion, gully_m, strata_m) = match self.theme {
-            Theme::Alpine => (0.15, 0.85, 2400., 0.),
+            Theme::Alpine => (0.15, 0.85, 1200., 0.),
             Theme::Dune => (0.9, 0.35, 900., 0.),
             Theme::Ice => (0.45, 0.7, 2200., 0.),
             Theme::Meadow => (0.8, 0.55, 1500., 0.),
@@ -74,6 +74,7 @@ impl WorldKey {
             erosion,
             gully_m,
             strata_m,
+            ridged: true,
             impacts: None,
             scarps: None,
             glaciers: None,

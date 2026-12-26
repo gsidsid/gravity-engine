@@ -222,7 +222,9 @@ void main(){
 #endif
   float verge=1.-smoothstep(-34.,46.+68.*mid.z,rim+30.*jitter);
   verge*=.24+.76*smoothstep(-181.,-28.,rim);
-  ground=mix(ground,gravel*.86,.7*verge);
+  // It lies in patches among the soil, or it would draw an even ring.
+  verge*=smoothstep(.25,.75,broad.w+.7*(mid.w-.5)+.4*(mid.z-.5));
+  ground=mix(ground,mix(soil,gravel*.86,.5),.6*verge);
 #endif
 
   // Everything above is the surface. Below is its light.

@@ -62,6 +62,7 @@ impl Shape {
             erosion: 0.9 * flow,
             gully_m: 2200.,
             strata_m: 0.,
+            ridged: false,
             impacts,
             scarps: None,
             glaciers: None,
