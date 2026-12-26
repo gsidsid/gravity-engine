@@ -824,8 +824,8 @@ impl Glaciers {
             let mut w = t.sunk.times(free);
             if land.shape.ridged {
                 // A bowl eats into the crest above it but does not plane it off.
-                let tall = less(cut, t.floor).fade(0.2 * deep, 1.3 * deep);
-                let beside = t.off.fade(0.6 * t.half, 1.6 * t.half);
+                let tall = less(cut, t.floor).fade(-0.3 * deep, 1.6 * deep);
+                let beside = t.off.fade(0.3 * t.half, 1.4 * t.half);
                 w = w.times(less(ONE, tall.times(beside)));
             }
             rest = rest.times(less(ONE, w));
