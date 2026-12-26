@@ -359,20 +359,24 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
   vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
   vec3 far=mix(below,mix(low,high,.35),cover);
   if(seen<=0.||cover<=0.)return far;
-  vec3 near=mix(below,low,.6*cover);
+  // From the top down, until something hides what lies below.
+  vec3 near=vec3(0.);
+  float open=1.;
   // One kind of tree stands over a patch, with a few strays from others.
   int own=int(3.99*sat(.5+1.5*tuftNoise(q/9.)));
   if(moist>.6+.4*tuftNoise(p/13.))own=4;
-  for(int l=0;l<3;l++){
+  for(int l=2;l>=0&&open>.02;l--){
     float size=l==0?.075:l==1?.1:.085;
     vec2 u=(l==1?q:p)/size+31.*float(l),base=floor(u-.5);
-    for(int k=0;k<4;k++){
+    for(int k=3;k>=0&&open>.02;k--){
       vec2 cell=base+vec2(k&1,k>>1);
       ivec2 c=ivec2(cell)*4;
       if(tuftHash(c+ivec2(0,1))>1.15*cover)continue;
-      vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),tuftHash(c+ivec2(2,0)),tuftHash(c+ivec2(3,0)));
-      vec2 t=vec2(tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)));
+      vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),0.,0.);
       vec2 d=u-cell-r.xy;
+      if(dot(d,d)>.27)continue;
+      r.zw=vec2(tuftHash(c+ivec2(2,0)),tuftHash(c+ivec2(3,0)));
+      vec2 t=vec2(tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)));
       float turn=6.2832*r.z,len=.72+.28*r.w;
       vec2 way=vec2(cos(turn),sin(turn));
       float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
@@ -386,10 +390,11 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint){
       float shows=1.-smoothstep(.03,.14,fine);
       vec3 dye=mix(low,high,t.y*t.y+.12)*(.7+.15*float(l));
       dye*=1.+shows*(.35*(1.-smoothstep(.008,.03,w))+.12*cos((b-w*.75)*44.)-.25*smoothstep(.6,1.,w/half_));
-      near=mix(near,dye,on);
+      near+=open*on*dye;
+      open*=1.-on;
     }
   }
-  return mix(far,near,seen);
+  return mix(far,near+open*mix(below,low,.6*cover),seen);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
