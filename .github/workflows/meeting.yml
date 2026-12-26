@@ -1,0 +1,70 @@
+# Extra checks of the ground where landforms meet. Only for this branch, which is never merged.
+name: Meeting checks
+on:
+  push:
+    branches: ["work/T177-meeting-checks"]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  BASE: 1cd187e7f6e2de5d7eeae710727bacb30a624530
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: rustup toolchain install 1.90.0 --profile minimal --component clippy
+      - run: |
+          mkdir out
+          cargo build --locked --release -p gravity-environment --example bits --example meet
+          cp target/release/examples/{bits,meet} out/
+          sed -i 's/let clear = 1. - ramp(lava, 0., 0.2 \* glaciers.deep(self));/let clear = 1.;/' crates/environment/src/planet/landform.rs
+          git diff --stat | grep landform.rs
+          cargo build --locked --release -p gravity-environment --example meet
+          cp target/release/examples/meet out/meet-oldfloor
+          git checkout crates
+          git worktree add ../base "$BASE"
+          mkdir -p ../base/crates/environment/examples
+          cp crates/environment/examples/bits.rs ../base/crates/environment/examples/
+          (cd ../base && CARGO_TARGET_DIR=$PWD/t cargo build --locked --release -p gravity-environment --example bits)
+          cp ../base/t/release/examples/bits out/bits-base
+          out/bits > head.txt; out/bits-base > base.txt; wc -l head.txt; cmp head.txt base.txt && echo "BITS SAME"
+      - run: cargo clippy --locked -p gravity-environment --lib --tests
+      - uses: actions/upload-artifact@v4
+        with: { name: out, path: out }
+  look:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        world: [coast, titan, tiny, airless, pluto, moon]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: out, path: out }
+      - run: |
+          chmod +x out/*; M=out/meet; W=${{ matrix.world }}
+          (timeout 2400 $M stats $W 6000 > stats.txt 2>&1; echo "exit $?" >> stats.txt) &
+          (for x in "3 6 60 10" "4 4 60 10 V"; do timeout 1500 $M walk $W vgdi $x; echo "exit $?"; done > walk.txt 2>&1) &
+          (timeout 1500 $M flank $W 6; echo "before the fix"; timeout 1500 out/meet-oldfloor flank $W 6) > flank.txt 2>&1 &
+          wait; cat stats.txt walk.txt flank.txt
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        names:
+          - "'none' 'ice at sea' 'airless first' 'sand under plants'"
+          - "'no dune biome' 'valley floor on lava' 'blocks from the slope of lava'"
+          - "'moraines from the slope of the rock' 'dunes in glacier valleys' 'dunes on fine land'"
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.90.0 --profile minimal
+      - run: python3 tools/meeting/faults.py ${{ matrix.names }}
