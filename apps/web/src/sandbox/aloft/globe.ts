@@ -6,6 +6,7 @@ import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {Scene} from '@babylonjs/core/scene'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
+import {RADIUS} from '../simulation/body.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {globeSeed,type WorldKey} from '../simulation/worlds.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
@@ -17,8 +18,9 @@ const swath=32
 const weatherWidth=512
 /** Seconds of the flight after which the weather is looked up again. */
 const spell=1500
-/** Below this height, in radii, the ground itself fills the picture. */
-const under=.0036
+/** Below this height in metres the low sky and the ground fill the picture. It is
+ * the same on a planet of any size. */
+const under=3600
 
 export const globeUniforms=['globeAxes','faceAxes','charts']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
@@ -196,7 +198,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     below:Triple,height:number,pixel:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    // Close to the ground nothing of this shows, and its workers need the time.
-   const idle=resting=height<under
+   const idle=resting=height*RADIUS<under
    if(!idle){
     if(!hands.length)hire()
     if(key!==name)start(next,key)
