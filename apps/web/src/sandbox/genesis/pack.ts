@@ -41,7 +41,10 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     let a = beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
     const own = Math.floor(draw(x.key, 80) * 65535),
-      [around, rows] = plates(g, x.radii[0], long)
+      [around, plated] = plates(g, x.radii[0], long)
+    // A trunk counts its plates from the ground, so that they run on over the foot.
+    let foot = 0,
+      rows = plated
     pick.forEach((i, m) => {
       const along = unit(add(x.points[Math.min(x.points.length - 1, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, along, -dot(a, along)))
@@ -55,14 +58,17 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       }
       if (last)
         for (let k = 0; k < sides && room(); k++) {
-          const t0 = (m - 1) / pick.length,
-            t1 = m / pick.length
+          const t0 = (foot + (plated * (m - 1)) / pick.length) / rows,
+            t1 = (foot + (plated * m) / pick.length) / rows
           put(last[k].p, last[k].n, 0, tone, k / sides, t0, own, around, rows / 32)
           put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, own, around, rows / 32)
           put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, own, around, rows / 32)
           put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
         }
-      else if (x.order === 0) feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, around, rows: rows / long })
+      else if (x.order === 0) {
+        foot = feet(out, { key: x.key, genome: g, at: x.points[0], radius: x.radii[0], ring: now, own, tone, fine: o.fine, around, rows: plated / long, above: plated })
+        rows = foot + plated
+      }
       last = now
     })
   }

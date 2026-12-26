@@ -23,6 +23,8 @@ type Foot = {
   /** Bark plates around the trunk, and along it for each metre. */
   around: number
   rows: number
+  /** Plates along the rest of the trunk, which go on from these. */
+  above?: number
 }
 
 /** Heights of the rings below the trunk, in radii of it. */
@@ -31,6 +33,7 @@ const rings = { fine: [3.4, 2, 1.15, 0.6, 0.22, -0.4], coarse: [1.2, 0.3, -0.5] 
 /** Fallen leaves lie this deep between roots, which stand out of them. */
 const litter = 0.035
 
+/** Returns how many plates lie along the foot. */
 export function feet(out: Sheet, f: Foot) {
   const { key, radius: R, at, ring, own, tone, fine } = f
   const { put } = out
@@ -38,7 +41,7 @@ export function feet(out: Sheet, f: Foot) {
     sides = many * 2
   const middle = ring.slice(0, many).reduce((s, v) => add(s, v.p, 1 / many), [0, 0, 0] as P)
   const top = middle[1] - at[1]
-  if (top <= 0.2 * R) return
+  if (top <= 0.2 * R) return 0
   // Twice as many corners as the trunk has: every second one halves a side.
   const above: P[] = [],
     ways: P[] = []
@@ -91,13 +94,15 @@ export function feet(out: Sheet, f: Foot) {
   }
   const normals = grid.map((row, m) => row.map((_, k) => normal(m, k)))
   const long = top + 0.5 * R,
-    marks = Math.max(1, f.rows * long)
+    marks = Math.max(1, f.rows * long),
+    all = marks + (f.above ?? 0),
+    foot = marks / all
   for (let m = 1; m < grid.length; m++)
     for (let k = 0; k < sides && out.left() > 0; k++) {
       const e = (k + 1) % sides
-      const v = (q: number) => clamp((grid[q][k][1] - at[1] + 0.5 * R) / long)
-      put(grid[m][k], normals[m][k], shows.bark, tone, k / sides, v(m), own, f.around, marks / 32)
-      put(grid[m][e], normals[m][e], shows.bark, tone, (k + 1) / sides, v(m), own, f.around, marks / 32)
+      const v = (q: number) => (q ? clamp((grid[q][k][1] - at[1] + 0.5 * R) / long) : 1) * foot
+      put(grid[m][k], normals[m][k], shows.bark, tone, k / sides, v(m), own, f.around, all / 32)
+      put(grid[m][e], normals[m][e], shows.bark, tone, (k + 1) / sides, v(m), own, f.around, all / 32)
       put(
         grid[m - 1][e],
         normals[m - 1][e],
@@ -107,7 +112,7 @@ export function feet(out: Sheet, f: Foot) {
         v(m - 1),
         own,
         f.around,
-        marks / 32,
+        all / 32,
       )
       put(
         grid[m - 1][k],
@@ -118,7 +123,7 @@ export function feet(out: Sheet, f: Foot) {
         v(m - 1),
         own,
         f.around,
-        marks / 32,
+        all / 32,
       )
     }
   roots.forEach((r, j) => {
@@ -213,4 +218,5 @@ export function feet(out: Sheet, f: Foot) {
       heading += 0.26 * bell(key, 80 + i) + 0.25 * (outward - heading)
     }
   }
+  return marks
 }

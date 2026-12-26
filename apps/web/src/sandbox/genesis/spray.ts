@@ -263,42 +263,83 @@ export const skinned = `if(organ.z>0.){leafHue=rind(scale.zw,floor(organ.z*1023.
 export const rind = String.raw`
 flat varying vec4 organRind;
 float barkDepth=0.;
+/** Smooth noise around a stem, and its slope. */
+vec3 fibre(vec2 p,float around,uint key){
+  vec2 c=floor(p),e=p-c,s=e*e*(3.-2.*e),d=6.*e*(1.-e);
+  uint row=key^uint(int(c.y)*7919),up=key^uint(int(c.y+1.)*7919);
+  uint l=uint(int(mod(c.x,around))),r=uint(int(mod(c.x+1.,around)));
+  float a=fate(row,l).x,b=fate(row,r).x,g=fate(up,l).x,h=fate(up,r).x;
+  float low=mix(a,b,s.x),high=mix(g,h,s.x);
+  return vec3(mix(low,high,s.y)-.5,mix(b-a,h-g,s.y)*d.x,(high-low)*d.y);
+}
+/** Depth below the face of a plate this far from the crack, and its slope. */
+vec2 furrow(float gap,float half_){
+  float t=clamp(abs(gap)/half_,0.,1.),u=1.-t;
+  return vec2(u*u,-2.*u/half_*(gap<0.?-1.:1.)*step(t,.999));
+}
 /** Grain is noise in long fibres from coarse to fine, each around a half. */
 vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
-  vec2 p=vec2(uv.x*around,uv.y*rows);
-  vec2 foot=fwidth(p);
+  vec2 p=vec2(uv.x*around,uv.y*rows),pdx=dFdx(p),pdy=dFdy(p);
+  // The seam around the stem jumps by a whole turn.
+  pdx.x-=around*floor(pdx.x/around+.5);pdy.x-=around*floor(pdy.x/around+.5);
+  vec2 foot=abs(pdx)+abs(pdy);
   float fine_=1.-smoothstep(.3,.9,max(foot.x,foot.y));
   vec3 g=grain-.5,hue=vec3(1.);
   float tone=1.;
   if(organRind.x>.02){
-    // Cracks wander, and rows of plates do not line up.
-    p.y+=.8*g.x+.5*fract(floor(p.x)*.618);p.x+=.55*g.x+.12*sin(p.y*2.3+organ.x*40.);
-    vec2 c=floor(p),a=vec2(9.),b=vec2(9.);
-    float near=99.,next=99.;vec4 who=vec4(.5);
-    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-      vec2 e=c+vec2(float(i),float(j));
-      vec4 h=fate(key,uint(int(mod(e.x,around))*521+int(e.y)+1300));
-      vec2 d=e+vec2(.15+.7*h.x,.1+.8*h.y)-p;
-      float l=dot(d,d);
-      if(l<near){next=near;b=a;near=l;a=d;who=h;}else if(l<next){next=l;b=d;}
+    float deep=organRind.y,sheds=organRind.z,plate_=1.,open_=0.,layer=.4,fallen=0.,strand_=g.z;vec4 who=vec4(.5);
+    if(fine_>.01){
+      vec3 bend=fibre(p*vec2(1.,.7),around,key+11u),wide_=fibre(p*vec2(2.,.31)+vec2(0.,5.),around*2.,key+12u);
+      p.x+=.8*bend.x+.45*wide_.x;p.y+=.9*wide_.x;
+      vec2 c=floor(p),a=vec2(9.),b=vec2(9.);
+      float near=99.,next=99.;vec4 other=vec4(.5);
+      for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+        vec2 e=c+vec2(float(i),float(j));
+        vec4 h=fate(key,uint(int(mod(e.x,around))*521+int(e.y)+1300));
+        vec2 d=e+vec2(.1+.8*h.x,.05+.9*h.y)-p;
+        float l=dot(d,d);
+        if(l<near){next=near;b=a;other=who;near=l;a=d;who=h;}else if(l<next){next=l;b=d;other=h;}
+      }
+      vec2 across=(b-a)/max(.05,length(b-a));
+      float gap=.5*(next-near)/max(.05,length(b-a));
+      // From here to the skin itself, in metres.
+      vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
+      float det=dot(px,r1);det=(det<0.?-1.:1.)*max(abs(det),1e-9);
+      float size=1./max(1e-3,length((pdx.x*r1+pdy.x*r2)/det));
+      // Growth tears the skin around the stem, so cracks along it gape and
+      // those across it are fine. Plates that fall are cracked all round.
+      float torn=mix(abs(across.x),1.,.25+.6*sheds);
+      float depth=min(organRind.x*(.004+.03*deep),.42*size)*torn*torn,half_=(.17+.24*deep)*(.5+.5*torn);
+      // Look down into the crack until the eye meets its wall.
+      vec3 to=normalize(organEye);float facing=max(.25,dot(to,n));
+      vec3 slide=-(to-n*dot(to,n))/facing;
+      vec2 step_=(dot(slide,r1)*pdx+dot(slide,r2)*pdy)/det*depth;
+      float down=0.;
+      for(int i=0;i<7;i++){if(furrow(gap-dot(step_*down,across),half_).x<=down)break;down+=.143*fine_;}
+      p+=step_*down;gap-=dot(step_*down,across);
+      if(gap<0.)who=other;
+      vec2 cut=furrow(gap,half_);
+      open_=cut.x;plate_=1.-open_;
+      vec3 f1=fibre(p*vec2(5.,1.7),around*5.,key+13u),f2=fibre(p*vec2(13.,3.1),around*13.,key+14u);
+      vec3 f3=fibre(p*vec2(31.,9.),around*31.,key+15u);
+      float near2=1.-smoothstep(.25,.8,13.*foot.x),near3=1.-smoothstep(.25,.8,31.*foot.x);
+      strand_=.6*f1.x+.7*f2.x*near2+.5*f3.x*near3;
+      // The face of a plate is a stack of thin layers that broke off in turn.
+      float s=2.6*(f1.x+.6*bend.x+who.x)+1.5*min(abs(gap),.45),e=fract(s);
+      layer=(floor(s)+smoothstep(0.,.3,e))*.33;
+      fallen=smoothstep(0.,.35,sheds*1.4-who.z);
+      float edge=e<.3?6.*(e/.3)*(1.-e/.3)/.3*.33:0.;
+      // Height is minus the depth, and the gap shrinks towards the next plate.
+      vec2 rise=cut.y*across*depth;
+      vec2 grainy=(f1.yz*vec2(5.,1.7)*(.22+2.6*edge*.2)+f2.yz*vec2(13.,3.1)*.15*near2+f3.yz*vec2(31.,9.)*.06*near3)*depth*(.35+.65*plate_)/max(.2,torn*torn);
+      vec2 dh=rise+grainy;
+      vec3 slope=(dot(dh,pdx)*r1+dot(dh,pdy)*r2)/det;
+      slope*=min(1.,2.2/max(1e-6,length(slope)));
+      n=normalize(n-slope*fine_);
     }
-    // Distance to the crack. Its edge is torn along the fibres.
-    float gap=.5*(next-near)/max(.05,length(b-a))+.24*g.y+.12*g.z,deep=organRind.y;
-    float plate_=smoothstep(-.03,.1+.14*deep,gap);
-    // The face of a plate is a stack of thin layers that broke off in turn.
-    float s=2.4*(grain.y*.6+grain.x*.4+.5*who.x)+1.3*min(gap,.4),layer=(floor(s)+smoothstep(.0,.22,fract(s)))*.33;
-    float fallen=smoothstep(0.,.35,organRind.z*1.4-who.z);
-    float lift=(plate_*(1.+.5*(who.w-.5))+.34*layer-.4*fallen)*organRind.x*(.004+.018*deep);
-    vec3 px=dFdx(pLocal),py=dFdy(pLocal),r1=cross(py,n),r2=cross(n,px);
-    float det=dot(px,r1);
-    vec3 slope=(det<0.?-1.:1.)*(dFdx(lift)*r1+dFdy(lift)*r2);
-    // A step narrower than a pixel must not turn the surface right over.
-    slope*=min(1.,.95*abs(det)/max(1e-9,length(slope)));
-    n=normalize(abs(det)*n-slope*fine_);
     // Weather turns old plates grey. Where one has fallen it is still red.
-    float open_=1.-plate_;
-    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.8+.3*who.w+.2*(layer-.4))*(1.+.3*g.z);
-    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.35+.3*deep),fine_);
+    hue=mix(vec3(1.),mix(mix(vec3(1.),vec3(dot(tint,vec3(.4,.4,.2)))/max(vec3(.004),tint),.6),vec3(1.14,.97,.84),fallen),deep*plate_)*(.86+.22*who.w+.2*(layer-.4))*(1.+.55*strand_);
+    tone=mix(1.-.3*organRind.x*deep,1.-open_*organRind.x*(.5+.35*deep),fine_);
     barkDepth=open_*organRind.x*fine_;
   }
   if(organRind.w>.02){
