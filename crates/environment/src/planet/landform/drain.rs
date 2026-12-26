@@ -117,17 +117,26 @@ impl Valley {
 
 #[derive(Debug, Default)]
 pub(super) struct Network {
-    blocks: Vec<Box<[Valley]>>,
+    // Overlapping blocks refer to the same valleys. Keep one copy per cell,
+    // with indices stable until the whole network is cleared.
+    valleys: Vec<Valley>,
+    blocks: Vec<Box<[u32]>>,
     known: Map<[u64; 2], u32>,
     /// The block of the last place, by size. Samples come in rows.
     last: [Option<(Cell, u32)>; LEVELS],
     /// Heads of the largest valleys, and all smaller valleys.
     heads: Map<Cell, Option<(V, f64)>>,
-    side: [Map<Cell, Option<Valley>>; LEVELS],
+    side: [Map<Cell, Option<u32>>; LEVELS],
     held: usize,
     views: Vec<View>,
 }
 impl Network {
+    fn block(&self, id: u32) -> impl Iterator<Item = &Valley> {
+        self.blocks[id as usize]
+            .iter()
+            .map(|&i| &self.valleys[i as usize])
+    }
+
     pub(super) fn is_light(&self) -> bool {
         self.held <= LIGHT
     }
@@ -281,7 +290,7 @@ fn head(land: &Land, net: &mut Network, c: Cell) -> Option<(V, f64)> {
     out
 }
 
-fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valley> {
+fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<u32> {
     if let Some(known) = net.side[level].get(&c) {
         return *known;
     }
@@ -289,7 +298,12 @@ fn valley(land: &Land, net: &mut Network, level: usize, c: Cell) -> Option<Valle
         main(land, net, c)
     } else {
         branch(land, net, level, c)
-    };
+    }
+    .map(|v| {
+        let id = net.valleys.len() as u32;
+        net.valleys.push(v);
+        id
+    });
     net.held += 1;
     net.side[level].insert(c, out);
     out
@@ -365,7 +379,7 @@ fn lowest(
     let mut best: Option<(View, Valley)> = None;
     for l in 0..level {
         let id = block(land, net, l, at);
-        for v in &net.blocks[id as usize] {
+        for v in net.block(id) {
             if let Some(view) = v.view(at, lie.steep.v)
                 && best.is_none_or(|b| view.cost < b.0.cost)
             {
@@ -394,13 +408,14 @@ fn block(land: &Land, net: &mut Network, level: usize, at: V) -> u32 {
         let mid = c.map(|x| (x as f64 + 0.5) * size);
         let mut all = Vec::new();
         for o in near {
-            if let Some(v) = valley(land, net, level, o) {
+            if let Some(id) = valley(land, net, level, o) {
+                let v = &net.valleys[id as usize];
                 let from = add(mid, mul(v.mouth, -1.));
                 let part = (dot(from, v.along) * v.inverse).clamp(0., 1.);
                 let off = add(from, mul(v.along, -part));
                 // The corners of a block lie 0.87 sizes from its middle.
                 if dot(off, off).sqrt() < (HOLD[1] + 0.87) * size {
-                    all.push(v);
+                    all.push(id);
                 }
             }
         }
@@ -494,7 +509,7 @@ pub(super) fn high(
     let mut low = cap.v;
     let wide = round.max(worn);
     for id in &ids[..levels] {
-        for v in &net.blocks[*id as usize] {
+        for v in net.block(*id) {
             if let Some(view) = v.view(at, lie.steep.v)
                 && view.cost < low + wide
             {
