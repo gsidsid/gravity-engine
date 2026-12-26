@@ -101,16 +101,16 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   }
   const touched = new Set<number>()
 
-  // Near, middle and far share one table and differ in how many sprays and
-  // bends they can show.
-  const reaches = [58, 84, handover.open[1]]
+  // All distances share one table and differ in how many sprays and bends
+  // they can show, because quads that show nothing still cost time.
+  const reaches = [52, 64, 80, 100, handover.open[1]]
   const rings = reaches.map((_, i) => {
     const mesh = new Mesh('Woods ' + i, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
     const corner: number[] = [],
       index: number[] = [],
       // Plants told in pieces use four quads for each near by and one far off.
-      per = [4, 2, 1][i]
+      per = [4, 4, 2, 1, 1][i]
     for (let q = 0; q < Math.max(quadsFrom(from - 7), 120 * per + 4); q++) {
       const v = q * 4
       corner.push(q, per, 0, -1, q, per, 0, 1, q, per, 1, 1, q, per, 1, -1)
@@ -279,7 +279,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const along = dx * gaze.x + dy * gaze.y + dz * gaze.z
       // Outside the picture, allowing for the height of the tree.
       if (along < d * Math.cos(Math.min(3.1, cone + Math.atan2(0.7 * r[k + 3], d)))) continue
-      const ring = rings[d < reaches[0] + 7 ? 0 : d < reaches[1] + 7 ? 1 : 2]
+      const ring = rings.find((_, i) => d < reaches[i] + 7) ?? rings[rings.length - 1]
       ring.list[ring.shown++] = slot + (alone ? standIn : 0)
     }
     stats.branches = stats.triangles = 0

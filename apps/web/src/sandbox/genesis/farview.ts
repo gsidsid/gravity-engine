@@ -26,7 +26,7 @@ export const bodyRoom = tile.across * tile.down
 
 /** Bunches of leaves on a tree made of branches: how many up to `from` metres,
  * and how fast they get fewer and larger after that. */
-const kept = { most: 480, from: 50, power: 1.5 } as const
+const kept = { most: 340, from: 44, power: 1.6 } as const
 export const bunchesAt = (d: number) => kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power)
 /** Quads for the trunk, and for a tree from `d` metres on. */
 export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
