@@ -49,21 +49,40 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
   float band=2.-(tick-3.*cycle),t=fract(phase);
   vec2 first=sin(vec2(3.,7.)*cycle),next=sin(vec2(3.,7.)*(cycle+1.));
 
-  // Each face is seen from the side it looks to.
+  // Each face is seen from the side it looks to, and slabs that lie flatter
+  // than halfway from above. So no slope draws the pattern out into streaks.
   vec2 turn=n.xz*n.xz;
-  float east=smoothstep(.377,.623,turn.x/max(1e-6,turn.x+turn.y)+.25*folds.x);
-  vec4 al=vec4(.5),am=al,ah=al,bl=al,bm=al,bh=al;
-  if(east>0.)face(p.zy,px.zy,py.zy,scale,size,first,next,band,t,al,am,ah);
-  if(east<1.)face(p.xy+vec2(371.,0.),px.xy,py.xy,scale,size,first,next,band,t,bl,bm,bh);
-  vec2 u=(am.xy+mix(ah.xy,al.xy,part)-1.)*2.*east;
-  vec2 w=(bm.xy+mix(bh.xy,bl.xy,part)-1.)*2.*(1.-east);
-  vec4 low=mix(bl,al,east),mid=mix(bm,am,east),high=mix(bh,ah,east);
+  float flat_=smoothstep(.4,.6,n.y*n.y+.25*(folds.y));
+  float east=smoothstep(.36,.64,turn.x/max(1e-6,turn.x+turn.y)+.25*(folds.x));
+  vec3 way=vec3(east*(1.-flat_),(1.-east)*(1.-flat_),flat_);
+  vec4 low=vec4(0.),mid=low,high=low,l,m,h;
+  // Fade a projection to zero before skipping its samples so camera
+  // motion cannot cause a one-percent jump on polished cliff edges.
+  way=max(way-.01,vec3(0.));
+  way/=way.x+way.y+way.z;
+  Rock o;
+  o.lean=vec3(0.);
+  if(way.x>0.){
+    face(p.zy,px.zy,py.zy,scale,size,first,next,band,t,l,m,h);
+    low+=l*way.x;mid+=m*way.x;high+=h*way.x;
+    o.lean.zy+=(m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.x;
+  }
+  if(way.y>0.){
+    face(p.xy+vec2(371.,0.),px.xy,py.xy,scale,size,first,next,band,t,l,m,h);
+    low+=l*way.y;mid+=m*way.y;high+=h*way.y;
+    o.lean.xy+=(m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.y;
+  }
+  if(way.z>0.){
+    // Turned, so that joints do not run with the grid of the map.
+    const mat2 across=mat2(.83,.56,-.56,.83);
+    face(across*p.xz+vec2(0.,173.),across*px.xz,across*py.xz,scale,size,first,next,band,t,l,m,h);
+    low+=l*way.z;mid+=m*way.z;high+=h*way.z;
+    o.lean.xz+=((m.xy+mix(h.xy,l.xy,part)-1.)*2.*way.z)*across;
+  }
 
   // Blend two complete pairs. At the handoff the next pair is identical,
   // including the finer layer's reduced contrast and the bed underneath it.
   vec2 coarse=mix(mid.zw,low.zw,part)-.5,fine=mix(high.zw,mid.zw,part)-.5;
-  Rock o;
-  o.lean=vec3(w.x,u.y+w.y,u.x);
   o.high=.8*coarse.x+.7*fine.x;
   o.tone=.6*coarse.y+.5*fine.y;
 
@@ -77,6 +96,9 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec2 folds){
   vec4 b=textureGrad(crags,vec3(bed*s.y+.03*mid.z,.5,1.),vec2(dx*s.y,0.),vec2(dy*s.y,0.));
   vec4 a=textureGrad(crags,vec3(bed*s.z+.03*low.z,.5,1.),vec2(dx*s.z,0.),vec2(dy*s.z,0.));
   float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*folds.y));
+  // On a slab that lies nearly along the beds their edges run out into wide
+  // stripes, so there the joints decide.
+  layered*=1.-.85*smoothstep(.5,.75,n.y);
   // The finest beds are faint, or a slab would look like planed wood.
   vec4 thick=mix(b,a,part),thin=mix(c,b,part);
   o.lean.y+=((thick.x*2.-1.)+.45*(thin.x*2.-1.))*.8*layered;

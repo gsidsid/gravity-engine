@@ -108,16 +108,23 @@ void main(){
   }
 
   tone=belong(tone);
+  // Wet land bleaches the rust out of a stone and lets moss grow on its top.
+  float damp=smoothstep(.45,.85,rest.w);
+  tone=mix(tone,dot(tone,vec3(.3,.59,.11))*vec3(.98,1.,.86),.7*damp);
+  tone=mix(tone,vec3(.13,.17,.07)*(.6+.7*relief),.75*damp*smoothstep(.35,.9,n.y+.5*(relief-.5)));
 
   // Earth of the place: washed against the foot, dry dust on top and in pits.
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.68+.24*relief);
-  float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
-  float dust=.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry;
+  // In snow the foot is drifted in, higher around a wide stone.
+  float drift=smoothstep(.15,.5,rest.y);
+  earth=mix(earth,vec3(.86,.89,.92),drift);
+  float high=min(.16+.3*drift,.02+(.2+.14*drift)*rest.z)*(.35+1.1*relief);
+  float dust=(1.-drift)*(.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry);
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
-  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
+  float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*drift*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
   vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);

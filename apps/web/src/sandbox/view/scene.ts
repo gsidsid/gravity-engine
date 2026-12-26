@@ -52,6 +52,7 @@ import {reference} from '../simulation/neighborhood'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
+import {prevailing} from '../simulation/weather'
 import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
@@ -96,6 +97,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ // Pictures are unpacked on another thread. The map of the planet held the page
+ // for over a second otherwise.
+ engine._features.forceBitmapOverHTMLImageElement=true
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
  scene.clearColor=new Color4(.002,.006,.014,1)
@@ -242,6 +246,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
  const restored=()=>{ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
+ let touched=NaN,rested=0
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(document.hidden||engine._gl.isContextLost())return
@@ -264,6 +269,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
+  // The flight ends at touchdown, but wind, snow, sea and traffic go on.
+  if(t!==touched){touched=t;rested=0}else if(air?.landed||air?.crashed)rested+=dt
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -459,7 +466,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const eye=V.TransformCoordinates(V.Zero(),camera.getWorldMatrix())
   const center=inFlight?lens.center:new V(0,-1-altitude/RADIUS,0).subtract(eye.scale(1/RADIUS))
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
-  const time=lab?entry?.time??0:t
+  const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
   const sunDir=night?new V(.591,-.273,-.779).normalize():world&&!lab&&!hangar?from(morning[world.theme]).normalize():
@@ -564,8 +571,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // The frozen port keeps its snow. Everything else follows the air.
     const frozen=world?.theme==='ice'
     const coats=sample.skin?.frost
-    climate(frame.weather,t,frozen?.09:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
+    climate(frame.weather,time,frozen?.22:0,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance)
     frame.weather.yard=frozen?1:0
+    if(world)frame.weather.blow=prevailing(world.theme)
     if(trial){
       Object.assign(frame.weather,trial)
       const {rain,snowfall}=frame.weather,sky=frame.airborne
