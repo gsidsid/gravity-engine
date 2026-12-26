@@ -19,7 +19,8 @@ export type Environment={
   rain_mm_h:number,snow_mm_h:number,dust_kg_m3:number,water_kg_m3:number,snow_kg_m3:number,
   turbulence_m_s:number,severity:number,inclemency:'calm'|'light'|'moderate'|'severe'|'extreme',
   storm:Storm|null,cloud_kind:'clear'|'cumulus'|'stratus'|'storm',cloud_base_m:number,cloud_top_m:number,
-  cloud_kg_m3:number,cloud_cell_m:number,convection:number,cloud_shear_m_s:[number,number],cirrus:number,
+  /** From the climate of the place. Worlds without a climate map leave them out. */
+  cloud_kg_m3?:number,cloud_cell_m?:number,convection?:number,cloud_shear_m_s?:[number,number],cirrus?:number,
   fog:number,fog_top_m:number,
   transport_m:[number,number,number]
 }
