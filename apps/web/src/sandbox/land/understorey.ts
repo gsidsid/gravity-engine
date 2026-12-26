@@ -1,6 +1,6 @@
-import { beach, clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
+import { beach, clearance, clamp, lattice, random, smooth, elevation, type LandData } from './field.ts'
 import type { Company } from './company.ts'
-import { locate } from './detail.ts'
+import { reading } from './reading.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 
 // World-anchored turf is the short growth between the existing flowering
@@ -8,8 +8,9 @@ import { maskSize, maskExtent } from './groundcover.ts'
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
 export function thickets(data: LandData, groves: Woodland, rooted = (kind: number) => kind < 4, company?: Company) {
-  const { axis, south: down = axis, vertices, biomes } = data
+  const { axis, south: down = axis, biomes } = data
   const n = axis.length,
+    ground = reading(data),
     noise = lattice(data.seed ^ 0xab921)
   function tile(i: number, j: number, heath: boolean) {
     const grass: number[] = [],
@@ -31,24 +32,18 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         clearance(data, x, z) < (heath ? 1.5 : 0.9)
       )
         continue
-      const a = locate(axis, x),
-        b = locate(down, z),
-        c = a + n * b
-      const dx = axis[a + 1] - axis[a],
-        dz = down[b + 1] - down[b]
-      const u = (x - axis[a]) / dx,
-        v = (z - down[b]) / dz
+      ground.go(x, z)
       const h = elevation(data, x, z)
-      if (biomes && rnd() < beach(data, h, triangle(biomes, n, c, u, v, 5, 8))) continue
+      if (biomes && rnd() < beach(data, h, ground.cover(5))) continue
       const slope = Math.max(
-        Math.abs(vertices[c * 4 + 4] - vertices[c * 4]) / dx,
-        Math.abs(vertices[(c + n) * 4] - vertices[c * 4]) / dz,
+        Math.abs(elevation(data, x + 8, z) - h) / 8,
+        Math.abs(elevation(data, x, z + 8) - h) / 8,
       )
-      const wet = triangle(vertices, n, c, u, v, 1)
-      const stone = triangle(vertices, n, c, u, v, 2)
-      const woods = biomes ? triangle(biomes, n, c, u, v, 1, 8) : 0.5
+      const wet = ground.moist()
+      const stone = ground.rock()
+      const woods = biomes ? ground.cover(1) : 0.5
       const green = biomes
-        ? triangle(biomes, n, c, u, v, 0, 8) + woods + 0.58 * triangle(biomes, n, c, u, v, 3, 8)
+        ? ground.cover(0) + woods + 0.58 * ground.cover(3)
         : 1
       const vigor =
         smooth(green * 2.3) *
@@ -62,8 +57,7 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         0.23 * noise(z * 0.89, x * 0.54)
       const spread = smooth((pocket - 0.21) / 0.573)
       if (rnd() > clamp(vigor * (0.77 + 0.84 * spread))) continue
-      const u0 = (a + u + 0.5) / n,
-        v0 = (b + v + 0.5) / n
+      const { s: u0, t: v0 } = ground.at
       const gold = clamp(0.67 * noise(z * 0.086, x * 0.146) + 0.35 * rnd() + 0.2 * (0.44 - wet))
       const height = (0.49 + 0.94 * spread) * (0.76 + 0.44 * rnd())
       const dense = smooth(
