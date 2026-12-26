@@ -27,7 +27,8 @@ pub struct Seen<'a, T> {
     pub state: &'a T,
     /// The time of the universe when this state was due.
     pub universe_us: i64,
-    /// How fast the clock of the region runs, where 1 is as fast as the universe.
+    /// How fast the clock of the region runs, where 1 is as fast as the universe. It is 0
+    /// for entities between two regions, which nobody computes.
     pub rate: f64,
     /// The region whose clock is that of the universe.
     pub sky: bool,
@@ -68,6 +69,11 @@ pub trait Adapter: Clone + Send + Sync + 'static {
     /// what they can't see.
     fn outline(&self, _world: &Domain<Self::Simulation>) -> Result<Self::Outline> {
         anyhow::bail!("this world has only one region")
+    }
+    /// The outline of entities on their way to the region `guide`, whose motion carries
+    /// them from their own time to that of the universe.
+    fn guided(&self, outline: Self::Outline, _guide: &Self::Outline) -> Self::Outline {
+        outline
     }
     /// The view of a pilot in `own` who can also see into the other regions. If an entity
     /// is in more than one of `others`, the last one counts. `ahead` is

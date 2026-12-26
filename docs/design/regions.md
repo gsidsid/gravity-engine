@@ -68,6 +68,17 @@ closed with `moved` and joins again.
 others. Each of those is continued to the present by its speed, for at most 200 ms, carried
 to the time of the universe along its orbit, and from there to the time of the viewer.
 
+Ships between two regions are drawn from the last state before they left. Their own time
+stands still until the step that lets them in begins, and then goes on, also while that step
+is still computed. The orbit of the region that sets their way carries them all the time. So
+beside the group they stop for a tick or two and never step back. Two limits remain:
+
+- Another machine can't tell in time when it lets them in. Their time goes on at once then,
+  and the ships step back by the few milliseconds that it took.
+- A slow region is drawn up to 200 ms ahead of its last state. When its ships leave, they
+  step back by what it had not computed: 1.3 m for ships that part at 20 m/s, at a third of
+  the normal speed.
+
 ## Speed
 
 `Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight,

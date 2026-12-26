@@ -151,6 +151,9 @@ impl Adapter for Combined {
     fn outline(&self, world: &Domain<Physical>) -> Result<Outline> {
         world.model.outline().map_err(anyhow::Error::msg)
     }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
+    }
     fn look(
         &self,
         own: Seen<Domain<Physical>>,
