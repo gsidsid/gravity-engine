@@ -188,6 +188,10 @@ void main(){
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
   vec2 q=p.xz;
+  // How patchy the cover is, and how wide its patches are, belongs to the land:
+  // even swards on gentle dry ground, wide drifts in moist hollows, a fine
+  // broken mix on spurs and steep ground.
+  float uneven=0.,wide=.5;
   mat2 turned=mat2(1.);
   float cell=540.,share=1.;
   for(int k=0;k<12;k++){
@@ -195,10 +199,16 @@ void main(){
     if(seen<=0.)break;
     vec4 s=swell(q/cell+float(k)*17.31);
     // Turn the slope back from the turned lattice.
-    vec2 back=s.zw;
-    back=back*turned;
+    vec2 back=s.zw*turned;
     if(k<2)bulk+=s.xy*(k==0?.75:.6);
-    else{grain+=seen*share*s.xy;share*=.8;if(k>4&&k<9)ragged+=seen*s.xy;if(k>3){fleck+=seen*s.xy;tufted+=seen*(k==4?.35:k==5?.7:k<9?1.25:.6)*(5.2*abs(s.x)-.8);}}
+    else{
+      if(k==2){
+        float relief=smoothstep(.01,.12,1.-n.y);
+        uneven=smoothstep(-.12,.42,bulk.x+.25*relief-.5*side.w+.3*(biome.x-.5));
+        wide=smoothstep(-.3,.3,bulk.y*1.2-.4*side.w-.3*relief+.4*(biome.x-.5));
+      }
+      float part=k<4?mix(.25,1.7,wide):k<6?mix(1.05,.22,wide):1.;
+      grain+=seen*share*part*s.xy;share*=.8;if(k>4&&k<9)ragged+=seen*s.xy;if(k>3){fleck+=seen*s.xy;tufted+=seen*(k==4?.35:k==5?.7:k<9?1.25:.6)*(5.2*abs(s.x)-.8);}}
     lie+=seen*back*(k<2?.1:.2);
     q=oblique*q;turned=oblique*turned;cell*=.36;
   }
@@ -280,7 +290,7 @@ void main(){
   vec3 gravel=screeTint*(.72+.34*mid.z+.24*fine.z);
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
-  float parched=.5+.9*(broad.w-.5)+1.5*(mid.w-.5)+.7*(.5-biome.x)+.5*crest-.22*cut.x+.35*fleck.y;
+  float parched=.5+.9*(broad.w-.5)+.7*(.5-biome.x)+.8*crest+mix(.22,1.2,uneven)*(1.5*(mid.w-.5)-.55*cut.x+mix(.45,.15,wide)*fleck.y);
   parched=mix(sat(parched),smoothstep(.3,.7,parched),.3);
   vec3 soil=mix(soilLow,soilHigh,sat(parched+.5*(fine.z-.5)));
   vec3 turf=mix(turfLow,turfHigh*vec3(.9,.88,.86),parched);
@@ -291,7 +301,7 @@ void main(){
   // Tussocks and low shrubs, too many to stand as plants of their own. Where
   // real ones are drawn, theirs make way. The cover's chart takes the same.
   float rich=sat(living*1.2)*(1.-smoothstep(.2,.4,grade));
-  float weave=1.+.3*(fine.z-.5)+rich*.3*tufted;
+  float weave=1.+.3*(fine.z-.5)+rich*mix(.14,.32,uneven)*tufted;
   vec4 brush=vec4(0.);
   float seen=(1.-smoothstep(.12,.4,footing/1.4))*rich*smoothstep(12.,50.,range);
   if(seen>0.){
@@ -302,7 +312,7 @@ void main(){
   }
   seen=(1.-smoothstep(.12,.4,footing/7.3))*rich*smoothstep(50.,150.,range);
   if(seen>0.){
-    vec4 t=clumps(oblique*p.xz/7.3,.08+.5*smoothstep(.45,.7,mid.z+.3*(.5-parched)),ragged*1.1);
+    vec4 t=clumps(oblique*p.xz/7.3,.5*uneven*smoothstep(.45,.7,mid.z+.4*(.5-parched)-.5*crest),ragged*1.1);
     float on=seen*smoothstep(.0,.16,t.x);
     brush=vec4(mix(vec3(.075,.105,.055),vec3(.16,.17,.08),t.w)*(.75+.8*t.x+.7*fleck.x),on*.85);
     grad.xz-=(t.yz*oblique)*.4*on;
