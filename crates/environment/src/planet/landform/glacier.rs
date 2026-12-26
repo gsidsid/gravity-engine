@@ -157,6 +157,8 @@ pub(super) struct Carved {
     field: V,
     /// How much of the ice shows between samples.
     seen: f64,
+    /// The same for the great valleys and their ice.
+    wide: f64,
     snow: f64,
     past: f64,
 }
@@ -775,8 +777,15 @@ impl Glaciers {
         let n = mul(field, 1. / dot(field, field).sqrt());
         let deep = self.deep(land);
         let seen = shown(2. * deep, spacing);
+        // The great valleys rework the land far beyond their floors. Drawn from
+        // afar without them, whole mountains would stand in their place.
+        let wide = if land.shape.ridged {
+            shown(0.4 * land.range_m, spacing)
+        } else {
+            seen
+        };
         let past = Self::snow_line(self.past_m, n);
-        if seen == 0. || Self::reach(land, past) > land.relief_m {
+        if wide == 0. || Self::reach(land, past) > land.relief_m {
             return Carved::default();
         }
         let up = Grad {
@@ -788,12 +797,13 @@ impl Glaciers {
             past,
             field,
             seen,
+            wide,
             ..Carved::default()
         };
         let (main, cut) = self.main(land, n, field, past, up);
-        let mut now = up;
+        let cut = if main.share > 0. { cut } else { up };
+        let mut now = cut;
         if main.share > 0. {
-            now = cut;
             out.troughs.push(main);
         }
         self.small(land, memo, n, field, form, &mut out);
@@ -819,9 +829,15 @@ impl Glaciers {
         }
         for t in &out.troughs {
             let near = 1. - ramp(t.off.v, 0.9 * t.half, 1.7 * t.half);
-            out.scour = out.scour.max(t.share * near * seen);
+            out.scour = out
+                .scour
+                .max(t.share * near * if t.main { wide } else { seen });
         }
-        out.by = less(now, up).scale(seen);
+        out.by = if land.shape.ridged {
+            less(cut, up).scale(wide).plus(less(now, cut).scale(seen))
+        } else {
+            less(now, up).scale(seen)
+        };
         out
     }
 
@@ -1053,7 +1069,7 @@ impl Glaciers {
             } else {
                 over
             };
-            let seen = c.seen;
+            let seen = c.wide;
             out.by = out.by.plus(laid.scale(seen));
             out.depth = laid.v * seen;
             // Along its edge and at its end the ice is dirty.
