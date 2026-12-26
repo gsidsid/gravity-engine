@@ -1,0 +1,40 @@
+spaceport ready after 66.2 s
+show-survey ground {"shown":211,"kept":492,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":136}
+show-survey median 84.8 ms, best 77.8 ms, load 24
+show-edge ground {"shown":316,"kept":656,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":118}
+show-edge median 100.6 ms, best 83.4 ms, load 25
+show-apron-rain ground {"shown":262,"kept":664,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":82}
+show-apron-rain median 94.9 ms, best 80.1 ms, load 24
+port-survey ground {"shown":211,"kept":676,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":126}
+port-survey median 109.3 ms, best 89.9 ms, load 23
+meadow ready after 17.9 s
+meadow has no light map
+show-meadow ground {"shown":286,"kept":520,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":143}
+show-meadow median 127.5 ms, best 101.2 ms, load 35
+show-meadow-air ground {"shown":277,"kept":520,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":119}
+show-meadow-air median 67.7 ms, best 61.8 ms, load 30
+alpine ready after 14.9 s
+alpine has no light map
+show-scree ground {"shown":316,"kept":688,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":101}
+show-scree median 85.5 ms, best 67.9 ms, load 37
+mountain-far ground {"shown":319,"kept":800,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":99}
+mountain-far median 78.1 ms, best 64.2 ms, load 36
+mountain-near ground {"shown":310,"kept":800,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":197}
+mountain-near median 66.0 ms, best 59.7 ms, load 35
+forest ready after 14.4 s
+forest has no light map
+show-forest ground {"shown":292,"kept":532,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":251}
+show-forest median 74.9 ms, best 70.8 ms, load 31
+show-forest-floor ground {"shown":313,"kept":536,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":277}
+show-forest-floor median 108.0 ms, best 90.6 ms, load 29
+show-scree-foot ground {"shown":319,"kept":764,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":231}
+show-scree-foot median 62.7 ms, best 58.3 ms, load 27
+snowport ready after 51.8 s
+show-blizzard ground {"shown":289,"kept":632,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":71}
+show-blizzard median 86.0 ms, best 80.7 ms, load 29
+show-snow-hall ground {"shown":286,"kept":636,"waiting":0,"wanted":0,"stale":false,"scenery":"whole","textures":71}
+show-snow-hall median 92.4 ms, best 84.3 ms, load 29
+ocean ready after 8.0 s
+ocean has no light map
+show-sea ground {"scenery":"whole","textures":31}
+show-sea median 80.0 ms, best 51.0 ms, load 22
