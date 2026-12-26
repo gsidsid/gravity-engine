@@ -47,7 +47,7 @@ Dried driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   float sky=1.,lit=1.,top=1.; // top: not inside an older crack
   for(int k=0;k<4;k++){
     // Cracks fade before they are too fine to see.
-    float fades=1.-smoothstep(.14,.28,footing/size);
+    float fades=1.-smoothstep(.1,.2,footing/size);
     if(fades<=0.)break;
     Cell c=cellAt((k==0?p+4.5*slow.xy+1.9*mid.xy+.5*bent.xy:q)/size,key,k==0?.8:.86);
     key=c.key;
@@ -124,7 +124,7 @@ Dried pavedAt(vec2 p,float close_,float footing){
   float size=.13;
   for(int k=0;k<4;k++){
     float share=k==0?.10:k==1?.3:k==2?.62:.75;
-    float seen=1.-smoothstep(.12,.45,footing/size);
+    float seen=1.-smoothstep(.1,.28,footing/size);
     float part=sat(many*share*1.25);
     // What is too small to see one by one still covers its share.
     o.tone=mix(o.tone,mix(o.tone,vec3(.86),1.-o.whole),part*(1.-seen));
