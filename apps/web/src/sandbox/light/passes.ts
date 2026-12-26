@@ -333,7 +333,8 @@ vec3 throughAir(vec3 light,vec3 P,vec3 eye){
   vec3 ray=P-eye;
   float km=length(ray)*.001;
   float depth=(km*.022+(.05+murk()+.09*airMass.y)*airPath(P,eye))*airMass.x;
-  vec3 left=exp(-depth*vec3(.72,.96,1.38));
+  // Drops and flakes are far larger than a wavelength and take all colours alike.
+  vec3 left=exp(-depth*mix(vec3(1.),vec3(.72,.96,1.38),smoothstep(4.,20.,airMass.z)));
   float toward=max(0.,dot(ray/max(.001,km*1000.),sunward));
   // Clouds that rain or snow hide the sun and with it the bright air around it.
   vec3 glow=fogLight(ray)+sunLight*(.012+(1.-.95*min(1.,2.*airMass.y))*(.05*pow(toward,6.)+.07*pow(toward,40.)));

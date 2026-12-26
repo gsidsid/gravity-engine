@@ -299,7 +299,13 @@ export class Haze {
   private tick = 0
   private threshold = 0.008
   private readonly sums: RawTexture
-  constructor(private readonly scene: Scene, private readonly engine: Engine, private readonly web: Web) {
+  private readonly scene: Scene
+  private readonly engine: Engine
+  private readonly web: Web
+  constructor(scene: Scene, engine: Engine, web: Web) {
+    this.scene = scene
+    this.engine = engine
+    this.web = web
     const make = (vertexSource: string, fragmentSource: string, uniformsNames: string[]) =>
       engine.createEffect(
         { vertexSource, fragmentSource },

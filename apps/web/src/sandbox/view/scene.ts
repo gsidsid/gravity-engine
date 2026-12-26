@@ -358,6 +358,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel)
   sounding=planetScene?.sounding
+  // Rain or snow of a picture test falls from a sky that fits it.
+  const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+  if(staged&&planetScene?.weather){
+    const falls=Math.min(1,Math.max((staged.rain??0)/22,(staged.snowfall??0)/7)),seen=planetScene.weather
+    seen.precipitation=Math.max(seen.precipitation,falls);seen.cloud=Math.max(seen.cloud,Math.min(1,3*falls))
+  }
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.detail=String(planetScene?.detail)
@@ -398,7 +404,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       screen.update(smooth(.34,.965,lens.panel),lens.seat,sunDir,dirty)
     }else screen?.update(0,0,sunDir,false)
   }
-  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':''),
+  radiance?.update(time,near&&lens.reveal>0&&lens.range<600&&!stationView,mode()+ (following?'Follow':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):undefined)
   captureHorizon(scene,center,sunDir,meridian,time,sky,latitude)
