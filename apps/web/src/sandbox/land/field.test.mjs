@@ -255,6 +255,19 @@ test('tuft detail preserves every rooted blade and attaches seed heads to the sa
   }
 })
 
+test('steep ground holds no trees', () => {
+  const count = (slope) => {
+    const data = terrain(Array.from({ length: 26 }, (_, i) => (i - 13) * 18), (x) => 700 + x * slope)
+    const climate = grid(data).climate
+    for (let k = 3; k < climate.length; k += 4) climate[k] = 1
+    return scatter(data, climate).patches.reduce((n, p) => n + p.trees.filter((x, i) => i % 8 === 0 && Math.abs(x) < 200).length, 0)
+  }
+  const level = count(0.1)
+  assert.ok(level > 100)
+  assert.ok(count(1) < 0.8 * level)
+  assert.equal(count(1.8), 0)
+})
+
 const wading = new Set(['reed', 'cattail', 'lotus'])
 test('shoreline reeds span the waterline while woody stems occupy the dry bank', () => {
   const data = terrain(

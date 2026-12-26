@@ -1,4 +1,5 @@
 import { finish } from '../view/slices.ts'
+import { child, draw, root } from '../genesis/exact.ts'
 import { grown, natives, spread } from '../genesis/natives.ts'
 import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { locate } from './detail.ts'
@@ -53,6 +54,12 @@ export function* scattering(data: LandData, climate: Float32Array) {
         shade[k] = Math.max(shade[k], density * opacity * 255)
       }
   }
+  /** Rise over run, across a metre and a half to each side. */
+  const steepness = (x: number, z: number) =>
+    Math.hypot(
+      elevation(data, x + 1.5, z) - elevation(data, x - 1.5, z),
+      elevation(data, x, z + 1.5) - elevation(data, x, z - 1.5),
+    ) / 3
   function emit(
     k: number,
     i: number,
@@ -78,6 +85,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
       if (h < (lowBank ? 120.25 : 120.84)) return
     }
     if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
+    // Soil slides off steep ground. Low wood holds on where trees no longer do.
+    const low = species >= grown ? !natives[species].tree : species > 3
+    if (seeded(data.seed ^ 0x51ab, x, z) < smooth((steepness(x, z) - (low ? 0.85 : 0.7)) / 0.65)) return
     const a = Math.floor(x / 384),
       b = Math.floor(z / 384)
     const key = a + b * 1000
@@ -185,6 +195,26 @@ export function* scattering(data: LandData, climate: Float32Array) {
           const size = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
           const height = kind < 4 ? size * (kind === 3 ? 0.789 : 1) : heightOf(kind, size / 20, data.seed, east, south)
           emit(k, i, j, u, v, height, kind)
+          if (height > 5 && d < 2600) {
+            // Seeds lodge between roots, where nothing grazes or washes them
+            // away. These draws belong to the place, so no other plant moves.
+            const own = (c: number) => draw(child(child(child(root(data.seed), 101), Math.round(east * 8)), Math.round(south * 8)), c)
+            const around = Math.floor(own(0) * own(0) * 4.4 * (1 - 0.55 * stand))
+            for (let q = 0; q < around; q++) {
+              const way = 6.283185 * own(4 * q + 1),
+                off = 0.35 + 0.035 * height * (0.6 + 1.1 * own(4 * q + 2))
+              const a = east + Math.cos(way) * off,
+                b = south + Math.sin(way) * off
+              if (a <= axis[0] || b <= axis[0] || a >= axis[n - 1] || b >= axis[n - 1]) continue
+              const col = locate(axis, a),
+                row = locate(axis, b)
+              low ??= rivals(site(k, stand), 'low')
+              const kind = settle(low.filter((r) => !natives[r.species].tree), data.seed, a, b)
+              if (kind < 0) continue
+              const size = heightOf(kind, 0.25 + 0.6 * own(4 * q + 3), data.seed, a, b)
+              emit(row * n + col, col, row, (a - axis[col]) / (axis[col + 1] - axis[col]), (b - axis[row]) / (axis[row + 1] - axis[row]), size, kind, own(4 * q + 4))
+            }
+          }
           if ((theme === 'alpine' || theme === 'meadow') && height > 9 && stand > 0.22 && d < 4200) {
             // Seed a small cohort in the lee of established trees. Draw
             // from a separate stream to preserve every existing trunk.

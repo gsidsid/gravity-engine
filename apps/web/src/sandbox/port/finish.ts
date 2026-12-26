@@ -18,7 +18,7 @@ import { serviceFloor } from './workFloor'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
-import { deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
+import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
@@ -52,17 +52,7 @@ const functions = String.raw`
     return (.163+.837*max(0.,dot(delta,n)*inversesqrt(max(.03,r2))))/
       (1.+r2/(radius*radius));
   }
-  float siteHash(vec2 p) {
-    vec3 a=fract(p.xyx*.1031);
-    a+=dot(a,a.yzx+33.33);
-    return fract((a.x+a.y)*a.z);
-  }
-  float siteNoise(vec2 p) {
-    vec2 i=floor(p), u=fract(p);
-    u=u*u*(3.-2.*u);
-    return mix(mix(siteHash(i),siteHash(i+vec2(1.,0.)),u.x),
-              mix(siteHash(i+vec2(0.,1.)),siteHash(i+vec2(1.)),u.x),u.y);
-  }
+  ${siteNoise}
   float edgeFade(float v,float width) {
     return 1.-smoothstep(width*.74,width,v);
   }`

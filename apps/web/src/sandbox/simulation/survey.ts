@@ -15,9 +15,9 @@ export type Region={
 export const seating={step:16,half:288,rows:577}
 export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan:Float64Array}|
- {kind:'terrain',part:number,parts:number}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'rocks'}|{kind:'rubble',tile:RubbleKey}
+ {kind:'terrain',part:number,parts:number}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'rocks'}|{kind:'gravel',x:number,z:number}|{kind:'rubble',tile:RubbleKey}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'rubble',tile:RubbleKey,data:RubbleData}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array}|{kind:'rubble',tile:RubbleKey,data:RubbleData}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.
