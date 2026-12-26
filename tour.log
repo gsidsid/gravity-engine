@@ -1,0 +1,29 @@
+meadow ready after 29.3 s
+meadow has no light map
+plants-meadow-0-eye median 87.7 ms, best 78.2 ms, load 40
+plants-meadow-0-high median 97.7 ms, best 85.0 ms, load 38
+meadow&at=-27.40,-104.20 ready after 14.2 s
+meadow&at=-27.40,-104.20 has no light map
+plants-meadow-1-high median 130.8 ms, best 80.9 ms, load 34
+meadow&at=29.82,11.78 ready after 15.8 s
+meadow&at=29.82,11.78 has no light map
+plants-meadow-2-high median 132.0 ms, best 81.5 ms, load 37
+meadow&at=-15.74,17.62 ready after 15.4 s
+meadow&at=-15.74,17.62 has no light map
+plants-meadow-3-high median 109.7 ms, best 97.1 ms, load 44
+dune&at=13.28,106.48 ready after 17.4 s
+dune&at=13.28,106.48 has no light map
+plants-dune-0-eye median 79.2 ms, best 62.9 ms, load 32
+plants-dune-0-high median 87.8 ms, best 68.9 ms, load 27
+badlands&at=25.75,-160.60 ready after 18.2 s
+badlands&at=25.75,-160.60 has no light map
+plants-badlands-0-eye median 85.1 ms, best 69.8 ms, load 31
+plants-badlands-0-high median 77.3 ms, best 71.4 ms, load 30
+marsh ready after 19.2 s
+marsh has no light map
+plants-marsh-0-eye median 65.0 ms, best 57.4 ms, load 38
+plants-marsh-0-high median 103.3 ms, best 94.9 ms, load 33
+marsh&at=16.10,-0.74 ready after 13.7 s
+marsh&at=16.10,-0.74 has no light map
+plants-marsh-1-eye median 84.5 ms, best 75.5 ms, load 43
+plants-marsh-1-high median 80.0 ms, best 74.6 ms, load 40
