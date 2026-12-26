@@ -261,7 +261,7 @@ function parcels(plan: Parcels, x: number, z: number) {
 }
 
 /** From the chart in use to the one of the port. */
-let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
+let toPort: { town: object; place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
 // The graded ground reaches past the pavement, and most of a settlement's plot
@@ -274,8 +274,8 @@ export function clearance(
   low = false,
 ) {
   if (data.town) {
-    if (!toPort || !sameChart(toPort.place, data.place))
-      toPort = { place: data.place, at: between(data.place, undefined) }
+    if (!toPort || toPort.town !== data.town || !sameChart(toPort.place, data.place))
+      toPort = { town: data.town, place: data.place, at: between(data.place, data.town.place) }
     return clearance(data.town, ...toPort.at(x, z), low)
   }
   if (!data.port) return Infinity

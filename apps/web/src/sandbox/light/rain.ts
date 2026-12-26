@@ -26,7 +26,7 @@ export type Weather = {
   shipWet: number
   /** Where the wind blows to that lays the snow, a unit vector east and south. */
   blow: [number, number]
-  /** Lanes are ploughed as in the frozen port (1) or the others (0). */
+  /** Lanes are ploughed as in the frozen port (1) or the others (0). -1 is wild land. */
   yard: number
   /** What settles and what rains on this world. */
   deposit: Deposit
@@ -304,7 +304,8 @@ void main(){
           }
         }
       }
-      if(sheet==0){
+      // A level snow sheet cannot follow wild, sloping ground.
+      if(sheet==0&&yard>-.5){
         // A layer reaches 2.4 m along the view and another 1.6 towards
         // the sun. Include distortion (up to 3.3 texels), filtering and
         // its .6-pixel slope samples before accepting an entire footprint.

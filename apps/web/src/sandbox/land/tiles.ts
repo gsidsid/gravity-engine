@@ -12,6 +12,7 @@ import { approach, priority } from './prediction'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import {
+  besideCoarser,
   cell,
   coarsened,
   corners,
@@ -35,6 +36,8 @@ const deepest = () => fall(75_000)
 /** Jobs on their way at any moment, and starts across one render interval. */
 const flying = 8,
   batch = 16
+/** Seconds in which new ground goes over from the coarser tile that it replaces. */
+const settle = 0.7
 
 type Node = TileKey & {
   name: string
@@ -85,6 +88,48 @@ export function createTiles(
   const forward = Vector3.Forward(scene.useRightHandedSystem)
   const direction = new Vector3(),
     lastGaze = new Vector3()
+  // How much of the coarser tile each corner in view still shows, and where that
+  // is to end. Tiles that share a corner share its value, so no border shows.
+  const eases = new Map<string, { now: number; aim: number }>()
+  let easing = false,
+    clock = 0
+  function ease() {
+    const t = performance.now(),
+      step = Math.min(0.1, (t - clock) / 1000) / settle
+    clock = t
+    if (!easing) return
+    easing = false
+    for (const c of eases.values()) {
+      if (c.now === c.aim) continue
+      c.now = c.now < c.aim ? Math.min(c.aim, c.now + step) : Math.max(c.aim, c.now - step)
+      easing ||= c.now !== c.aim
+    }
+  }
+  function border(before: Set<Node>) {
+    const corners_ = besideCoarser(shown),
+      were = besideCoarser(shown, before)
+    for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
+    for (const [name, coarse] of corners_) {
+      const aim = coarse ? 1 : 0,
+        c = eases.get(name)
+      if (c) c.aim = aim
+      else eases.set(name, { now: were.get(name) ? 1 : 0, aim })
+    }
+    easing = true
+  }
+  const byMesh = new Map<unknown, Node>()
+  const bound = material.onBindObservable.add((mesh) => {
+    const effect = material.getEffect(),
+      n = byMesh.get(mesh)
+    if (!effect) return
+    if (!n) return void effect.setFloat4('eased', 0, 0, 0, 0)
+    const at = (x: number, z: number) => {
+      const u = eases.get(nameOf(n.level, n.x + x, n.z + z))?.now ?? 0
+      return u * u * (3 - 2 * u)
+    }
+    effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
+    effect.setFloat4('eased', at(0, 0), at(1, 0), at(0, 1), at(1, 1))
+  })
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
   function node(level: number, x: number, z: number, parent?: Node) {
@@ -247,6 +292,7 @@ export function createTiles(
     )
     mesh.setEnabled(false)
     n.mesh = mesh
+    byMesh.set(mesh, n)
     n.bytes = mesh.geometry ? count * vertexBytes + (hole?.indices.byteLength ?? 0) : 0
     gpuBytes += n.bytes
     dispatch()
@@ -259,6 +305,7 @@ export function createTiles(
 
   function drop(n: Node) {
     gpuBytes -= n.bytes ?? 0
+    byMesh.delete(n.mesh)
     n.mesh?.dispose()
     ledger?.release(n)
     nodes.delete(n.name)
@@ -344,6 +391,7 @@ export function createTiles(
   /** `eye` in site metres, `velocity` in site metres per second. */
   function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
     if (disposed) return
+    ease()
     if (!gaze) {
       scene.activeCamera?.getDirectionToRef(forward, direction)
       gaze = direction
@@ -378,8 +426,11 @@ export function createTiles(
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
-    if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
+    const same = next.size === shown.size && out.every((n) => shown.has(n))
+    if (!same) ledger?.show(out as Drawn[])
+    const before = shown
     shown = next
+    if (!same) border(before)
 
     wanted.sort(order)
     plan.sort(order)
@@ -506,11 +557,13 @@ export function createTiles(
       restored.remove()
       for (const n of [...nodes.values()]) drop(n)
       shown.clear()
+      eases.clear()
       wanted.length = plan.length = later.length = 0
       covered = focused = false
       waiting = prefetch = 0
       engine._releaseBuffer(index)
       gpuBytes = 0
+      material.onBindObservable.remove(bound)
     },
   }
 }

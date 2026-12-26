@@ -1,4 +1,5 @@
 import { arcticGLSL } from './arctic'
+import { crevasseGLSL } from './crevasse'
 import { streets } from '../districts/streets'
 import { chartGLSL } from '../genesis/lawn'
 import { traceDuff } from './duff'
@@ -29,6 +30,7 @@ attribute vec2 uv;
 attribute vec4 climate,pasture,arid,earth,state;
 #ifdef TILED
 attribute vec4 farNormal,farPasture,farArid,farState;
+uniform vec3 tileAt;uniform vec4 eased;
 #endif
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
@@ -54,6 +56,9 @@ void main(){
   // Coarse ground knows no small hollows, so it is drier and holds less snow.
   // A tile takes on the covers and slopes of the coarser one before they meet.
   float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(position,1.)).xyz));
+  // It does the same for a moment when it is new, and beside one that still loads.
+  vec2 across=clamp((position.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
+  far_=max(far_,mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y));
   side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
   biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
 #endif
@@ -213,6 +218,7 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
 
 ` +
   arcticGLSL +
+  crevasseGLSL +
   heathGLSL +
   `
 void main(){
@@ -262,6 +268,9 @@ void main(){
     }
   }
   form.full=1.;
+  Rift rift=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
+  vec2 downhill=vec2(dot(n.xz,home.turn),dot(n.xz,vec2(-home.turn.y,home.turn.x)))/n.y;
+  if(oldIce>.02&&footing<4.)rift=riftAt(home,downhill,v,n,oldIce*strained(home.p,length(downhill),side.w),footing);
   vec2 lie=vec2(0.),bulk=vec2(0.),grain=vec2(0.),fleck=vec2(0.),ragged=vec2(0.);
   // Lumps with sharp dark seams, as grass that grows in tufts has.
   float tufted=0.;
@@ -396,6 +405,9 @@ void main(){
   vec3 turfDark=mix(turfLow,vec3(.105,.165,.07),watered),turfPale=mix(turfHigh,vec3(.36,.36,.17),watered);
   vec3 turf=mix(turfDark,turfPale*vec3(.9,.88,.86),parched);
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
+  // At the rim of a desert there is water for a part of the ground only. Plants
+  // stand in patches there, with bare soil between them.
+  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),smoothstep(.08,.35,dry.y));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;
@@ -468,7 +480,8 @@ void main(){
   float coarse_=.95,stones=0.;
   float parting=dry.y*(1.-sat(living));
 #ifdef GLOBE
-  float ragged_=.5*fleck.x+.3*(mid.w-.5);
+  // From far off only the largest flecks are left, and would lie there as spots.
+  float ragged_=(.5*fleck.x*(.3+sat(.5+3.*bulk.y))+.4*(mid.w-.5))*(1.-.85*smoothstep(.04,.35,footing));
   float pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
   float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
 #else
@@ -754,13 +767,24 @@ void main(){
   if(clear>-.12){
     float tongue=sastrugi(p.xz,footing)-.3;
     blue=smoothstep(-.012-.1*footing,.012+.1*footing,clear-.35*tongue+.04*(fine.z-.5)*near)*(1.-smoothstep(.25,.6,grade));
-    if(blue>0.)iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
+    if(blue>0.){
+      iceTone=blueIce(p.xz,v,footing,iceRough,iceLean);
+      float dusty=smoothstep(.03,.34,grime(home.p,flowing(home.p,downhill),footing)+.9*smoothstep(.02,.4,dry.w))*(.6+.4*smoothstep(262.,272.,biome.z));
+      iceTone=mix(iceTone,mix(vec3(.17,.15,.125),vec3(.075,.064,.052),dusty),.85*dusty);
+      iceRough=mix(iceRough,.8,dusty);
+      // The sun has turned the rims to a crust of white grains.
+      iceTone=mix(iceTone,vec3(.66,.74,.78),.8*rift.rim);iceRough=mix(iceRough,.7,rift.rim);
+    }
     ground=mix(ground,1.3*sqrt(iceTone),blue);
     snow*=1.-blue;rock*=1.-blue;living*=1.-blue;
   }
+  ground=mix(ground,1.3*sqrt(rift.tone),rift.share);
+  snow*=1.-rift.share;rock*=1.-rift.share;living*=1.-rift.share;
+  dryLight=mix(dryLight,vec2(rift.lit,rift.open),rift.share);
   float strength=mix(.5,.75,snow);
   grad=mix(grad,drift+grad*.2*(1.+2.*lip),snow);
   grad=mix(grad,vec3(iceLean.x,0.,iceLean.y),blue);
+  grad=mix(grad,vec3(0.),rift.share)+vec3(rift.lean.x,0.,rift.lean.y);strength=mix(strength,1.,rift.share);
 
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.

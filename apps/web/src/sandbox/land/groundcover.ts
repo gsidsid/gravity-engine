@@ -99,8 +99,8 @@ export function nursery(data: LandData, company?: Company) {
           if (company) {
             const east = a + (rand() - 0.5) * 2.26,
               south = b + (rand() - 0.5) * 1.79
-            const { moist, marsh } = company.read(east, south)
-            const flooded = shore > 0.1 || rand() < soaked(moist, marsh)
+            const { moist, marsh: share } = company.read(east, south)
+            const flooded = shore > 0.1 || rand() < soaked(moist, share)
             // Few low bushes, and reeds only where the ground is soaked.
             if (!flooded && (marsh || rand() > 0.12)) continue
             const kind = company.kind(flooded ? 'wet' : 'low', east, south)

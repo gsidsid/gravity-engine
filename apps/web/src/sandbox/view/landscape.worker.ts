@@ -7,7 +7,7 @@ import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
-import type {Theme} from '../simulation/worlds.ts'
+import {portSeen,type Theme} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
 import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
@@ -39,13 +39,14 @@ type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
 const towns=new Map<string,LandData['town']>()
 /** The port that this land was levelled for, if it shows from here. */
-function townOf({theme,seed,town}:SurveyRequest['world']){
- if(!town)return
- const key=JSON.stringify({theme,seed,port:true})
+function townOf(world:SurveyRequest['world']){
+ const port=portSeen(world)
+ if(!port)return
+ const key=JSON.stringify(port),{theme,seed,place}=port
  let data=towns.get(key)
  if(!data){
   const {districts,roads}=decodeSite(site_plan(key))
-  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,districts,roads})
+  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,place,districts,roads})
  }
  return data
 }

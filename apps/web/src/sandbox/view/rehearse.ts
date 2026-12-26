@@ -59,13 +59,15 @@ function bringOut(mesh: Mesh, node: TransformNode) {
 /** A graphics driver finishes a shader when something is first drawn with it.
  * Showing a whole port at once makes it do all of them in one frame. This draws
  * one hidden mesh for each shader as a speck, one in each frame, so that nothing
- * is new once the node is shown. Every `yield` must last until the next frame. */
-export function* rehearse(node: TransformNode): Slices<void> {
+ * is new once the node is shown. What is still built under `except` is left out.
+ * Every `yield` must last until the next frame. */
+export function* rehearse(node: TransformNode, except?: TransformNode): Slices<void> {
   const scene = node.getScene()
   const known = new Set<Effect>()
   const stars: Mesh[] = [],
     cast: Mesh[] = []
   for (const mesh of node.getChildMeshes<Mesh>()) {
+    if (except && mesh.isDescendantOf(except)) continue
     if (!mesh.material || !mesh.getTotalVertices()) continue
     if (mesh.isVisible) cast.push(mesh)
     // Some only cast shadows, and no camera ever sees them. One that can't be made

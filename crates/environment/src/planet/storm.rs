@@ -58,7 +58,7 @@ pub struct Systems {
     #[serde(default)]
     pub placed: Vec<Placed>,
     /// Every kind of storm that this planet knows.
-    #[serde(default = "kinds::usual", skip_serializing_if = "kinds::are_usual")]
+    #[serde(default = "kinds::usual", with = "kinds::stored")]
     pub kinds: Vec<StormKind>,
 }
 

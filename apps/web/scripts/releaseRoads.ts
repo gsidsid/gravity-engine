@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
-import { approaches, worldFor } from '../src/sandbox/simulation/worlds.ts'
+import { approaches, siteFor, worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { packRoads } from '../src/sandbox/simulation/roadEncoding.ts'
 
 /** Bake the three landing sites with the WASM that ships in this release.
@@ -36,7 +36,7 @@ export function releaseRoads(): Plugin {
       api.initSync({ module })
       const plans: string[] = []
       for (const mission of Object.keys(approaches)) {
-        const world = worldFor({ mission })
+        const world = worldFor({ mission, ...siteFor(mission) })
         if (!world?.port) continue
         const key = JSON.stringify(world)
         const data = api.planned_roads(key)

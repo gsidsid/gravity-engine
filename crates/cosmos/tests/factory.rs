@@ -1,7 +1,11 @@
 use gravity_cosmos::{
     System,
-    factory::{Climate, Kind, Liquid, Made, Scale, Settings, Spin, Stage, StarClass, Wish, Zone},
+    factory::{
+        BodySettings, Climate, Kind, Liquid, Made, Scale, Settings, Spin, Stage, StarClass, Wish,
+        Zone,
+    },
 };
+use gravity_environment::planet::polar;
 
 const SOL: &[u8] = include_bytes!("../../../examples/systems/sol.json");
 const YEAR_US: i64 = 31_557_600_000_000;
@@ -301,4 +305,40 @@ fn tilt_and_orbit_make_the_seasons() {
     assert!(uranus.pole_k > uranus.equator_k);
     let moon = body(&made, "Moon");
     assert!(moon.pole_k < 0.75 * moon.equator_k);
+}
+
+#[test]
+fn ice_at_the_poles_follows_from_star_distance_and_tilt() {
+    let made = |change: &dyn Fn(&mut BodySettings)| {
+        let mut settings = sol();
+        let earth = settings.planets.iter_mut().find(|p| p.name == "Earth");
+        change(earth.unwrap());
+        body(&settings.make().unwrap(), "Earth").clone()
+    };
+    let earth = made(&|_| {});
+    assert!(
+        (298. ..302.).contains(&earth.equator_k),
+        "{}",
+        earth.equator_k
+    );
+    assert!((254. ..260.).contains(&earth.pole_k), "{}", earth.pole_k);
+    // About a tenth of the Earth is under ice, and the sea is open to 65 degrees.
+    assert!((0.03..0.15).contains(&earth.ice), "{}", earth.ice);
+    let ends = [earth.equator_k, earth.pole_k];
+    let pack = |degrees: f64| {
+        let [yearly_k, _] = earth.seasons.warmth(ends, degrees.to_radians().sin());
+        polar::pack(yearly_k).share
+    };
+    assert!(pack(60.) == 0. && pack(74.) > 0.2 && pack(86.) > 0.9);
+
+    // Further from the star the ice comes down, nearer it goes.
+    let far = made(&|b| b.orbit.distance_km *= 1.04);
+    let near = made(&|b| b.orbit.distance_km *= 0.97);
+    assert!(far.ice > 1.5 * earth.ice, "{} {}", far.ice, earth.ice);
+    assert!(near.ice < 0.7 * earth.ice, "{} {}", near.ice, earth.ice);
+    // An upright planet has colder poles, one on its side the warmer ones.
+    let upright = made(&|b| b.tilt_deg = Some(0.));
+    assert!(upright.pole_k < earth.pole_k - 3. && upright.ice > earth.ice);
+    let lying = made(&|b| b.tilt_deg = Some(85.));
+    assert!(lying.pole_k > lying.equator_k + 5.);
 }

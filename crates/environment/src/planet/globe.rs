@@ -486,5 +486,6 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
         }),
         medium: None,
         globe: Some(Globe::default()),
+        places: vec![],
     })
 }
