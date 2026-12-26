@@ -81,7 +81,7 @@ void main(){
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.9+.2*relief);
   float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
-  float dust=.42*dry*smoothstep(.25,.95,round.y)*(1.15-.7*relief)+.16*dry;
+  float dust=.3*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.14*dry;
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
