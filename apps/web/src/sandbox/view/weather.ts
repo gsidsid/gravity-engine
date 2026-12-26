@@ -33,24 +33,29 @@ const phases:Record<Theme,[number,number,number,number,number]>={
 // A compact secondary field for the optical integral only. Preserve the
 // origin of the non-uniform physical mesh and take its actual triangle split.
 const fieldSpan=12288
+const middleOf=(axis:ArrayLike<number>)=>axis[axis.length>>1]??0
 function poolMap(scene:Scene,region:Region,sun:Vector3){
  const n=512,d=fieldSpan/n
  const pixels=new Uint8Array(n*n*4),floor=new Float32Array(n*n)
- const {east,vertices,sea}=region
- const indices=new Uint16Array(n),weights=new Float32Array(n)
+ const {east,south,vertices,sea}=region
+ // The survey moves with the ship, and this map lies around its middle.
+ const along=(axis:ArrayLike<number>)=>{
+   const indices=new Uint16Array(n),weights=new Float32Array(n),middle=middleOf(axis)
+   for(let i=0,j=0;i<n;i++){
+     const x=middle+(i+.5-n/2)*d
+     while(j<axis.length-2&&axis[j+1]<x)j++
+     indices[i]=j
+     weights[i]=clamp((x-axis[j])/(axis[j+1]-axis[j]))
+   }
+   return {indices,weights}
+ }
  const w=east.length
  if(w>1){
-   let j=0
-   for(let i=0;i<n;i++){
-     const x=(i+.5-n/2)*d
-     while(j<w-2&&east[j+1]<x)j++
-     indices[i]=j
-     weights[i]=clamp((x-east[j])/(east[j+1]-east[j]))
-   }
+   const across=along(east),down=along(south)
    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-      const k=4*(indices[y]*w+indices[x])
+      const k=4*(down.indices[y]*w+across.indices[x])
       const b=vertices[k+4],c=vertices[k+w*4]
-      let a=vertices[k],u=weights[x],v=weights[y]
+      let a=vertices[k],u=across.weights[x],v=down.weights[y]
       if(u+v>1){a=vertices[k+4*(w+1)];[u,v]=[1-v,1-u]}
       floor[y*n+x]=Math.max(sea,a+u*(b-a)+v*(c-a))
    }
@@ -133,6 +138,7 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
        effect.setFloat4('dustSite',0,0,0,0)
      }
      effect.setTexture('bottom',floor)
+     effect.setFloat2('surveyed',middleOf(region.east),middleOf(region.south))
      effect.setTexture('bank',volume)
      if(!light)effect.setTexture('portFlux',port||volume)
      effect.setVector3('sun',field.sun)

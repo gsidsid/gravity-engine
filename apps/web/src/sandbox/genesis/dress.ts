@@ -90,7 +90,9 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     .filter((x) => x.long > 1e-5 && !(boughs && x.x.order > (fine ? 1 : 0)))
     .sort((a, b) => b.long * b.r - a.long * a.r)
   const thickest = stems[0]?.r ?? 1
-  const share = o.quads * (juicy ? 0.8 : boughs ? 0.5 : g.leaves > 0.12 ? 0.42 : 0.85)
+  // The stems of a mat hide below its leaves.
+  const mat = g.mat > 0.15 && g.leaves > 0.12
+  const share = o.quads * (juicy ? 0.8 : mat ? 0.06 : boughs ? 0.5 : g.leaves > 0.12 ? 0.42 : 0.85)
   const wish = ({ x, r }: (typeof stems)[number], ease: number) => {
     const most = (juicy ? 18 : 10) * (fine ? 1 : 0.5)
     const sides = Math.max(
@@ -309,8 +311,8 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
       ? 0
       : plant.leaves.reduce((n, l) => n + Number(l.kind === 'leaf'), 0)
   const left = 0.7 * (o.quads - out.quads()),
-    tufted = blades > 3 * left,
-    tuft = Math.min(3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
+    tufted = blades > 3 * left && g.leaf_m < 0.5 * H,
+    tuft = Math.min(mat ? 5 : 3, Math.max(1.2, Math.sqrt((blades * g.slim) / (0.45 * left))))
   for (const l of boughs ? [] : plant.leaves) {
     if (l.kind === 'petal' || l.kind === 'disc') continue
     if (l.kind === 'seed') {
@@ -330,14 +332,14 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     }
     if (l.kind !== 'leaf') continue
     const large = l.length / H
-    const bends = Math.abs(g.curl) > 0.25 && large > 0.12
+    const bends = !mat && Math.abs(g.curl) > 0.25 && large > 0.12
     if (tufted) {
       // As many cards as fit, all alike, so none has to grow wider.
       if (draw(l.key, 98) < left / blades) parts.push({ cost: 1, key: l.key, draw: () => bunch(l) })
     } else if (s.leaf === organs.fan)
       parts.push({ cost: 1 + (g.stalk > 0.15 ? 1 : 0), key: l.key, draw: (w) => fan(l, w) })
     else {
-      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine ? 2 : 1
+      const rows = l.open !== undefined ? 2 : bends ? (fine ? (divided ? 5 : 4) : 2) : fine && !mat ? 2 : 1
       const folds = !divided && fine && g.fold > 0.2 && large > 0.2
       parts.push({
         cost: rows * (folds ? 2 : 1) + (divided && g.stalk > 0.3 ? 1 : 0),
@@ -451,7 +453,19 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
 
   // Flowers: one card each, turned to where the flower looks
   const heads = boughs ? [] : (plant.heads ?? [])
-  const bloom: Part[] = heads.map((h) => ({ cost: 1, key: h.key, draw: (w) => flower(h, w) }))
+  // Many petals around no middle make a ball, which three cards show.
+  const ball = g.petals > 18 && g.disc < 0.25
+  const bloom: Part[] = heads.map((h) => ({
+    cost: ball ? 3 : 1,
+    key: h.key,
+    draw: (w) => {
+      flower(h, w)
+      if (!ball) return
+      const a = beside(h.up)
+      flower({ ...h, up: a }, w)
+      flower({ ...h, up: cross(h.up, a) }, w)
+    },
+  }))
   function flower(h: Head, wider: number) {
     const a = beside(h.up),
       b = cross(h.up, a),

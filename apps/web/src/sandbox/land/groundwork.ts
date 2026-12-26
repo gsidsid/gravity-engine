@@ -28,12 +28,13 @@ export function mix(theme: LandData['theme'], seed: number) {
     climates: climates(),
   }
 }
-export function groundOf(world: WorldKey, d: Region, at?: Spot): LandData {
+export function groundOf(world: WorldKey, d: Region, at?: Spot, town?: LandData['town']): LandData {
   return {
     theme: world.theme as LandData['theme'],
     seed: world.seed,
     port: world.port,
     place: world.place,
+    town,
     at,
     axis: d.east,
     south: d.south,

@@ -29,6 +29,8 @@ export function rivals(at: Site, room: Room): Rival[] {
     pool: 0,
     frozen: 0,
   }
+  /** Sand that neither stones nor water hold in place. */
+  const drift = Math.max(0, 1 - at.rock / 0.2) * Math.max(0, Math.min(1, (0.34 - place.moist) / 0.14))
   const out: Rival[] = []
   natives.forEach((n, species) => {
     if (elsewhere.has(n.id) || (room === 'wet') !== swims.has(n.id)) return
@@ -39,7 +41,9 @@ export function rivals(at: Site, room: Room): Rival[] {
     const well = thrives(n.genome, place) * (room === 'low' && n.tree ? 0.13 : 1)
     // What saves water grows slowly, and is overgrown where water is plenty.
     const spare = Math.max(0, place.moist - 0.1 - 1.3 * n.genome.wet) / 0.11
-    out.push({ species, well: well / (1 + spare ** 3) })
+    // A thick body full of water is slow as well, and drifting sand buries it.
+    const slow = Math.min(1, Math.max(n.genome.swell, 2.5 * n.genome.thick))
+    out.push({ species, well: (well * (1 - 0.98 * slow * drift)) / (1 + spare ** 3) })
   })
   const best = Math.max(...out.map((r) => r.well))
   return out.filter((r) => r.well > Math.max(0.012, 0.05 * best)).sort((a, b) => b.well - a.well)
