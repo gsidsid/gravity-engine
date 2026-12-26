@@ -79,7 +79,7 @@ The second command needs NumPy and SciPy. It recomputes the reference and compar
 
 ## Limits
 
-- J2 is the only harmonic, and it is not valid below the reference radius.
+- J2 is the only harmonic, and it is not valid below the reference radius. For asteroids and comets use a [mesh](irregular-bodies.md).
 - Bodies are spheres in shadow calculations. There is no atmosphere, refraction, reflected light or light travel time.
 - When two bodies overlap in front of the sun, the overlap is counted twice and the result is too dark.
 - `Circle` is not a real ephemeris. Supply a closure for one.
