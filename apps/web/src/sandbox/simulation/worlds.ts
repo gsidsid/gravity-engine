@@ -21,6 +21,8 @@ export type Environment={
   storm:Storm|null,cloud_kind:'clear'|'cumulus'|'stratus'|'storm',cloud_base_m:number,cloud_top_m:number,
   /** From the climate of the place. Worlds without a climate map leave them out. */
   cloud_kg_m3?:number,cloud_cell_m?:number,convection?:number,cloud_shear_m_s?:[number,number],cirrus?:number,
+  rolls?:number,anvil?:number,veil?:number,wave?:number,
+  middle?:{cover:number,base_m:number,top_m:number,cell_m:number,convection:number},
   transport_m:[number,number,number]
 }
 export type Storm='rain'|'thunder'|'snow'|'dust'|'gale'
