@@ -9,6 +9,7 @@ import type {Motion} from '../port/fabrication'
 import {airborne,type AirLane} from '../simulation/aviation'
 import type {Theme} from '../simulation/worlds'
 import {supportCraft} from './supportCraft'
+import {liftCraft} from './liftCraft'
 import {pipelineOf,type Pipeline} from '../light/pipeline'
 import {coarsen,gather} from '../light/coarse'
 import {substances} from '../light/substance'
@@ -238,7 +239,8 @@ function reduced(mesh:Mesh,cell:number){
  return far
 }
 // Cell size of each model, and the height on screen in pixels that needs it.
-const steps=[[0,190],[.3,80],[.9,25],[1.3,0]] as const
+// The first two are built, the others are reduced from the second.
+const steps=[[0,250],[0,75],[.45,24],[1.1,0]] as const
 
 /** Craft for the light stage: a livery and a history each, four levels of
  * detail, shadows for the rays, and a place of their own in its memory. */
@@ -251,11 +253,14 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  paint.setFloat('rows',Math.max(1,lanes.length))
  const models=new Map<string,Mesh[]>()
  const model=(lane:AirLane,issue:number)=>{
+   // Only the heavy lifter carries different loads.
+   if(lane.fleet!=='lighter')issue=0
    const key=lane.fleet+issue
    let set=models.get(key)
    if(!set){
-     const full=supportCraft(lane.fleet,theme,issue).upload('Port • '+key,root,scene,paint,true)
-     set=steps.map(([cell])=>cell?reduced(full,cell):full)
+     const [full,light]=[true,false].map(fine=>
+       liftCraft(lane.fleet,issue,fine).upload('Port • '+key+(fine?'':' light'),root,scene,paint,true))
+     set=[full,light,...steps.slice(2).map(([cell])=>reduced(light,cell))]
      for(const mesh of set)mesh.setEnabled(false)
      models.set(key,set)
    }
@@ -275,7 +280,7 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
      return mesh
    })
    const pose=new Float32Array(16)
-   const drop=pipeline.web.follow(levels[1],pose,()=>1,craftPaint(levels[1],look))
+   const drop=pipeline.web.follow(levels[2],pose,()=>1,craftPaint(levels[2],look))
    return {node,lane,levels,look,body,scale,pose,drop,track:routeOf(lane,scale,base)}
  }
  const craft:ReturnType<typeof build>[]=[]
@@ -283,7 +288,7 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  paint.onBindObservable.add(mesh=>{
    const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,scale,body}=craft[i]
    effect?.setFloat('serial',i).setFloat('size',scale).setFloat('body',body)
-     .setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans).setFloat('nose',look.nose)
+     .setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans)
  })
  return {
    routes:craft.map(c=>c.track),

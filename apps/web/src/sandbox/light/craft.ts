@@ -66,11 +66,7 @@ const fans: Record<AirLane['fleet'], [RGB, RGB]> = {
   ],
 }
 
-/** Where the radome joins the nose, on the craft's own x axis. */
-const noses: Record<AirLane['fleet'], number> = { lighter: 9.8, ferry: 10.2, tender: 9.3 }
-
 export type Dress = {
-  nose: number
   /** Linear hull, second, stripe and equipment colours, 12 numbers. */
   coats: Float32Array
   /** Worn paint, dirt, soot and the age of the paint, each 0 to 1. */
@@ -104,7 +100,6 @@ export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place
     coats,
     wear: [0.15 + 0.85 * age * next(), 0.25 + 0.75 * next(), 0.3 + 0.7 * next(), age],
     fans: Float32Array.from(fans[fleet].flat()),
-    nose: noses[fleet] + 0.2 * (next() - 0.5),
   }
 }
 
@@ -155,7 +150,6 @@ export const craftUniforms = [
   'wear',
   'coats',
   'fans',
-  'nose',
 ]
 export const craftSamplers = ['badges', 'grainMap', 'finishMap']
 
@@ -182,7 +176,7 @@ void main(){
 precision highp float;
 varying vec3 vPositionW,vNormalW;
 varying vec4 finish,base;
-uniform float seconds,serial,size,body,rows,nose;
+uniform float seconds,serial,size,body,rows;
 uniform vec4 wear;
 uniform vec3 coats[4],fans[2];
 uniform sampler2D badges;
@@ -266,9 +260,10 @@ void main(){
   // Sheets with butt joints and flush fasteners. Now and then one is new.
   float rivets=0.,seam=0.,sheet=0.,hatch=0.;
   if(painted){
-    Sheet part=sheets(st+vec2(.37,.21),vec2(4.3,2.7),serial*7.3+float(major)*3.,px);
+    Sheet part=sheets(st+vec2(.37,.21),vec2(5.4,3.6),serial*7.3+float(major)*3.,px);
     vec2 cell=vec2(part.id*211.,part.id*97.);
-    seam=part.seam;rivets=part.rivets;sheet=lumenHash(cell+11.)-.5;
+    // The real joints are in the model. These are lighter laps within a skin.
+    seam=.5*part.seam;rivets=.7*part.rivets;sheet=lumenHash(cell+11.)-.5;
     // Thin sheet bows between its frames, so a flat face never shines evenly.
     vec2 bow=clamp(part.at/max(part.half_,vec2(.1)),-1.,1.);
     bow*=(1.-bow*bow)*(.05+.06*lumenHash(cell+41.));
@@ -322,35 +317,6 @@ void main(){
     rough=clamp(mix(rough,skin.rough,.5)+.22*(cloudy(st*1.3+serial)-.5)+.1*sheet,.12,1.);
     albedo*=.82+.4*cloudy(st*.9+serial*3.)+.25*sheet;
   }
-  // The nose: a radome of bare composite behind its own joint, and flush
-  // windows, static ports and probes ahead of the cabin.
-  float glassy=0.,radome=0.;
-  if(coat!=2&&lumenP.x>4.6){
-    float tip=nose-.16*lumenP.y,ring=(lumenP.x-tip)*size;
-    radome=smoothstep(-.004-px,.004+px,ring)*(1.-step(1.25,lumenP.y));
-    float joint=(1.-step(1.25,lumenP.y))*(1.-smoothstep(.007,.012+px,abs(ring)))*min(1.,.016/(.004+px)+.2);
-    // Conductors that lead lightning back to the hull.
-    float strip=1.-smoothstep(.008,.012+px,abs(abs(at.z)-.34*size));
-    albedo=mix(albedo,vec3(.235,.225,.19)*(.8+.3*cloudy(st*1.9+serial)),radome*(.3+.5*smoothstep(.42,.66,cloudy(st*5.3+serial))*smoothstep(0.,1.1,ring)));
-    albedo=mix(albedo,vec3(.33,.32,.3),radome*strip*.7*close);
-    rough=mix(rough,.58,radome);metal*=1.-radome;
-    seam=max(seam*(1.-radome),joint);rivets*=1.-radome;hatch*=1.-radome;
-    if(major!=1||n.y<0.){
-      vec2 q=vec2(lumenP.x-7.45-.5*lumenHash(vec2(serial,83.)),(major==1?abs(lumenP.z)-.45:lumenP.y+.42))*size;
-      vec2 d=abs(q-vec2(q.y*.3,0.))-vec2(.33,.12)+.05;
-      float rim=length(max(d,0.))+min(max(d.x,d.y),0.)-.05;
-      float frame=1.-smoothstep(0.,.006+px,rim-.045);
-      glassy=1.-smoothstep(0.,.006+px,rim);
-      albedo=mix(albedo,vec3(.07,.072,.07),frame*.85);rough=mix(rough,.45,frame);seam*=1.-frame;
-      hatch=max(hatch*(1.-frame),(1.-smoothstep(.003,.007+px,abs(rim-.05)))*close);
-      // Air data ports in a bare ring that must stay unpainted.
-      vec2 k=vec2(q.x+1.05,q.y-.1);k.x=abs(k.x)-.11;
-      float hole=length(k),bare=1.-smoothstep(.052,.056+px,hole);
-      albedo=mix(albedo,vec3(.42,.42,.41),bare*close);metal=mix(metal,.9,bare*close);rough=mix(rough,.35,bare);
-      albedo*=1.-.9*(1.-smoothstep(.012,.016+px,hole))*fine;
-      albedo=mix(albedo,vec3(.34,.03,.02),(1.-smoothstep(.004,.007+px,abs(hole-.085)))*.8*fine);
-    }
-  }
   albedo*=mix(vec3(1.),skin.tint,painted?.55:.8);
   bump+=skin.bump*(painted?.45:.8)*close;
   ao*=1.-.25*seam-.2*hatch;
@@ -393,9 +359,6 @@ void main(){
   soot*=wear.z;
   albedo=mix(albedo,vec3(.02,.019,.018),soot*.78);
   rough=mix(rough,.8,soot*.7);metal*=1.-.7*soot;
-
-  albedo=mix(albedo,vec3(.006,.008,.01),glassy);rough=mix(rough,.05+.08*film,glassy);
-  metal*=1.-glassy;bump*=1.-glassy;
 
   // Tilt the world normal by the slope found in the craft's own axes.
   if(dot(bump,bump)>1e-7){
