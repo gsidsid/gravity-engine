@@ -106,7 +106,9 @@ impl Made {
         let landform = Shape {
             erosion: if ran { 0.3 } else { 0. },
             gully_m: 1800.,
-            strata_m: if ran { 60. } else { 0. },
+            // Beds show in cliffs. On these gentle slopes, cut by small
+            // gullies, they would draw a maze.
+            strata_m: 0.,
             ridged: true,
             impacts,
             volcanoes,

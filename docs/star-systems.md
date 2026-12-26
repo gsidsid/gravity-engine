@@ -85,13 +85,13 @@ Everything is worked out at true size and shrunk last, so light, warmth, air and
 | Craters | `craters` of the body. The largest are a fifth of its radius. Air burns up the small ones |
 | Volcanoes | `activity` over 0.2. Io has them and no craters, the Moon the other way round |
 | Dunes and dust storms | Air dense enough for its strongest wind to lift sand: Mars, not Pluto |
-| Old gullies and beds of rock | Thin air on a rocky body that could keep water |
+| Old gullies | Thin air on a rocky body that could keep water |
 | Mountain chains | None. The land swells and sinks over a third of the radius |
 
 - Heights shrink by the square root of `bodies` and craters by `bodies`. They keep the shapes that they have at true size.
 - Pressure and temperature hold at the mean height of the ground, since a dry world has no sea level.
 - A definition with humidity 0 has no water in its air: no snow, plants, rain or cloud, only rock and dust.
-- Not there yet: polar caps, colours, canyons, thick air and seas.
+- Not there yet: dark plains and bright rays, terraces and peaks in the largest craters, beds of rock, polar caps, colours, canyons, thick air and seas.
 
 ```sh
 cargo run --release -p gravity-cosmos --example ground -- examples/systems/sol.json Mars mars.ppm
