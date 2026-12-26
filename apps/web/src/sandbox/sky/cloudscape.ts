@@ -114,27 +114,31 @@ export function createCloudscape(scene: Scene): Cloudscape {
   return made
 }
 
-/** How the weather is drawn. The defaults are the ones that ship. */
+/** How a cloud looks. How much of the sky it takes is up to the weather. */
 export type CloudStyle = {
-  /** Height of the tallest, as a share of the layer. */ tall: number
-  /** Width of a group of clouds, 1 is about eight kilometres. */ span: number
   /** How far fine shapes eat into the edges. */ bite: number
-  /** Water in the cloud: low is soft and light, high is firm and dark below. */ water: number
-  /** How much of the sky they take, times what the weather says. */ cover: number
+  /** Water in the cloud: low lets light through, high is solid. */ water: number
+  /** Edges: 0 melts into the sky, 1 is cut out. */ firm: number
+  /** How far the wind draws it out, 0 to 3. */ shear: number
+  /** Strength of the sun in it and at its rims. */ glow: number
+  /** How dark it is where the sun does not reach, 0 to 1. */ shade: number
 }
 const styles = {
-  calm: { tall: 0.34, span: 0.24, bite: 1.0, water: 24, cover: 0.58 },
-  fair: { tall: 0.62, span: 0.34, bite: 0.85, water: 26, cover: 0.7 },
-  bold: { tall: 1.25, span: 0.68, bite: 0.55, water: 26, cover: 0.95 },
-  towering: { tall: 3, span: 0.9, bite: 0.45, water: 34, cover: 1.02 },
+  soft: { bite: 0.9, water: 6, firm: 0, shear: 0.35, glow: 0.8, shade: 0.5 },
+  billowing: { bite: 0.5, water: 30, firm: 0.75, shear: 0, glow: 2.6, shade: 0.25 },
+  windswept: { bite: 1.7, water: 9, firm: 0.15, shear: 3, glow: 1.05, shade: 0.6 },
+  dramatic: { bite: 0.55, water: 34, firm: 0.6, shear: 0.2, glow: 3.4, shade: 1 },
 } satisfies Record<string, CloudStyle>
+/** Height of the tallest as a share of the layer, and width of a group, 1 is
+ * about eight kilometres. */
+export const cloudSize = { tall: 1.1, span: 0.85 }
 export function readClouds(query: string): CloudStyle {
   const name = new URLSearchParams(query).get('clouds')
-  return styles[name && Object.hasOwn(styles, name) ? (name as keyof typeof styles) : 'fair']
+  return styles[name && Object.hasOwn(styles, name) ? (name as keyof typeof styles) : 'billowing']
 }
 export const cloudStyle: CloudStyle = { ...readClouds(globalThis.location?.search ?? '') }
 
-export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudSteps', 'tick']
+export const cloudUniforms = ['cloudBody', 'cloudStyle', 'cloudLook', 'cloudSteps', 'tick']
 export const cloudSamplers = ['cloudBase', 'cloudFine', 'cloudMap']
 
 /** What the drawn sky tells the light below it. */
@@ -153,9 +157,17 @@ export const setCloudCover = (scene: Scene, cover: CloudCover) => covers.set(sce
 export const clouds = `${cloudGround}
 uniform highp sampler3D cloudBase,cloudFine;
 uniform float cloudSteps,tick;
+uniform vec4 cloudLook;    // firm, shear, glow, shade
 const float bend=1./12742.;
 // High on the round of a head, low in the folds between them.
 float crease=.5;
+// Wind that is faster higher up leans a cloud over and draws its shapes out.
+const vec2 lee=vec2(.83,.5578);
+vec3 drawn(vec3 q,float h,float much){
+  float along=dot(q.xz,lee),s=cloudLook.y;
+  q.xz+=lee*(along/(1.+much*s)-along-.55*s*h*(cloudBody.y-cloudBody.x));
+  return q;
+}
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   float k=h/max(.05,g.y);
@@ -167,7 +179,8 @@ float bodyAt(vec3 q,float h,vec2 g,float lod,out float edge){
   // Large clouds sag and billow below.
   float heavy=smoothstep(.35,.7,cloudStyle.y),low=max(0.,.3-k);
   q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
-  vec4 n=textureLod(cloudBase,q*vec3(.23,.27,.23)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2)),lod);
+  q=drawn(q,h,1.3);
+  vec4 n=textureLod(cloudBase,q*vec3(.15,.19,.15)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2)),lod);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
@@ -183,7 +196,7 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
   if(d<=0.)return 0.;
   if(d<.75){
     float f=max(0.,lod-1.);
-    q*=inversesqrt(clamp(cloudStyle.y/.7,.25,1.2));
+    q=drawn(q,h,4.)*inversesqrt(clamp(cloudStyle.y/.7,.25,1.2));
     vec4 n=textureLod(cloudFine,q*1.55+vec3(.13,.4,.7),f);
     // Heads above, shreds below.
     float carve=mix(n.g,1.-n.r,smoothstep(.04,.24,h));
@@ -191,7 +204,7 @@ float densityAt(vec3 q,float h,vec2 g,float lod,float t){
     crease-=.5*(carve-.5)*smoothstep(24.,6.,t);
     d-=cloudStyle.z*(1.-smoothstep(.0,.75,d))*carve*mix(.9,2.1,smoothstep(24.,5.,t));
   }
-  return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t)),0.,1.);
+  return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t))*mix(.2,1.5,cloudLook.x),0.,1.);
 }
 float lobeOf(float c,float g){return (1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);}
 // Where the ray crosses a height, on a round world.
@@ -253,7 +266,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       if(i>0){t=max(start,t-walk*1.5);continue;}
     }
     slow=4;
-    float folds=mix(.38,1.4,smoothstep(.22,.66,crease));
+    float folds=mix(mix(.8,.38,cloudLook.x),mix(1.15,1.4,cloudLook.x),smoothstep(.22,.66,crease));
     // Water between here and the sun, in steps that double.
     float wet=0.,far=.07,before=0.;
     for(int j=0;j<5;j++){
@@ -265,13 +278,13 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       wet+=clamp(w*2.6,0.,1.)*(far-before);
       before=far;far*=2.3;
     }
-    wet*=cloudStyle.w;
+    wet*=cloudStyle.w*mix(.3,1.1,cloudLook.w);
     float sigma=rho*cloudStyle.w*mix(.55,1.,rho);
-    vec3 deepness=vec3(exp(-wet),exp(-wet*.36),1./(1.+.62*wet));
+    vec3 deepness=vec3(exp(-wet),exp(-wet*.22),1./(1.+.3*wet));
     // The thinnest edge has too little water to send much light aside.
     float direct=dot(lobes,deepness);
     float over=clamp(1.-h/max(.1,g.y),0.,1.)*g.x;
-    vec3 light=3.1*folds*sunC*direct*(1.-.7*rain)+1.2*folds*skyC*(.42+.58*h)/(1.+1.1*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
+    vec3 light=3.1*cloudLook.z*folds*sunC*direct*(1.-.7*rain)+mix(2.6,.8,cloudLook.w)*folds*skyC*(.42+.58*h)/(1.+1.5*cloudLook.w*over*mix(1.,1.8,rain))+1.5*folds*floorC*(1.-.8*h);
     // The brightest heads keep their shapes instead of going plain white.
     light/=1.+.26*dot(light,vec3(.3333));
     float pass=exp(-sigma*walk);

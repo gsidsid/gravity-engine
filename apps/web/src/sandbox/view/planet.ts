@@ -2,6 +2,7 @@ import { approach } from '../sky/approach'
 import {
   clouds,
   cloudSamplers,
+  cloudSize,
   cloudStyle,
   cloudUniforms,
   createCloudscape,
@@ -484,6 +485,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   shader.setTexture('noiseMap', noise)
   const body = new Vector4()
   const style = new Vector4()
+  const look = new Vector4()
   const lens = new Vector3()
   const scape = engine.version > 1 ? createCloudscape(scene) : undefined
   if (scape) {
@@ -548,12 +550,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         deck.set(...cloudLayer(weather.theme, cloud, precipitation, visibility_m * 0.001, sun.y)),
       )
       const storm = weather.kind === 'storm' ? 1 : Math.min(1, Math.max(0, (precipitation - 0.25) * 2))
-      const base = (weather.base_m ?? 1500) * 0.001
-      const top = Math.min(base + 8, (weather.top_m ?? 3500) * 0.001)
+      // High enough to show their lit sides, and clear of most peaks.
+      const base = deck.x, top = base + 1.25 * deck.y
       // A sheet of cloud closes more of its gaps than single heaps do.
-      const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.15 : 1) * cloudStyle.cover)
-      shader.setVector4('cloudBody', body.set(base, Math.max(base + 0.3, top), cloud > 0.01 ? cover : 0, storm))
-      shader.setVector4('cloudStyle', style.set(cloudStyle.tall, cloudStyle.span, cloudStyle.bite, cloudStyle.water))
+      const cover = Math.min(1, cloud * (weather.kind === 'stratus' ? 1.15 : 1))
+      shader.setVector4('cloudBody', body.set(base, top, cloud > 0.01 ? cover : 0, storm))
+      shader.setVector4('cloudStyle', style.set(cloudSize.tall, cloudSize.span, cloudStyle.bite, cloudStyle.water))
+      shader.setVector4('cloudLook', look.set(cloudStyle.firm, cloudStyle.shear, cloudStyle.glow, cloudStyle.shade))
       shader.setFloat('cloudSteps', scape?.ready ? 72 : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.transport_m
