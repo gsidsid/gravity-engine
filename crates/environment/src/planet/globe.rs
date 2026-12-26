@@ -156,15 +156,19 @@ impl Globe {
             .plus(wave(seed, 2, field, 0.1 * radius_m).scale(0.3))
             .soft_abs(0.02)
             .fade(0.12 + 0.3 * self.ranges, 0.02);
-        // A belt has high groups and low gaps.
-        let group = wave(seed, 3, field, 95_000.).fade(-0.45, 0.25);
         let hills = wave(seed, 4, field, 260_000.)
             .plus(wave(seed, 5, field, 38_000.).scale(0.35))
-            .fade(0.05, 0.6);
+            .fade(0.05, 0.6)
+            .scale(0.14)
+            .plus(level(0.03));
+        if belt.v == 0. {
+            return hills;
+        }
+        // A belt has high groups and low gaps.
+        let group = wave(seed, 3, field, 95_000.).fade(-0.45, 0.25);
         belt.times(group.scale(0.65).plus(level(0.35)))
             .scale(0.93)
-            .plus(hills.scale(0.14))
-            .plus(level(0.03))
+            .plus(hills)
     }
 
     /// From the warmest to the coldest plain, 0 to 1.
