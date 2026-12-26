@@ -352,7 +352,7 @@ void main(){
     // Litter and shrubs under the trees.
     ground=mix(ground,ground*vec3(.62,.66,.6),sat(1.3*woods)*(1.-snow));
     ground=mix(ground,crowns,wood.cover);
-    grad=mix(grad,-wood.slope*.55,wood.cover);
+    grad=mix(grad,-wood.slope*.8,wood.cover);
     strength=mix(strength,1.,wood.cover);
     float bare=1.-wood.cover;
     rock*=bare;snow*=bare;living*=bare;

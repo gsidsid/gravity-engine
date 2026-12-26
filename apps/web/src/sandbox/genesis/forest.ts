@@ -170,6 +170,8 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
     o.cover=hit;
     o.slope=vec3(seen.g-.5,0.,seen.b-.5)*6.*top/${tall}.;
     o.depth=mix(z,.55,smoothstep(.1,.5,blur));
+    // Light falls to the foot of a tree that stands alone.
+    o.depth=mix(o.depth,max(o.depth,.3+.6*sat(z/max(.05,seen.r))),1.-smoothstep(.2,.8,cover));
     float own=fract(seen.a*37.3),shift=fract(seen.a*11.9);
     vec3 a=most.rgb,b=rest.rgb;
     float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
