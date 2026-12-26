@@ -124,3 +124,18 @@ export function strata(seed: number, size: number) {
   }
   return out
 }
+
+/** Both as layers of one texture. A layer is `size` texels wide, so pairs of
+ * texels of the beds are joined, and every row holds the same beds. */
+export function crag(seed: number, size: number) {
+  const layer = size * size * 4
+  const out = new Uint8Array(2 * layer)
+  out.set(outcrop(seed, size))
+  const beds = strata(seed, 2 * size)
+  for (let k = 0; k < 4 * size; k++) {
+    const i = 2 * k - (k % 4)
+    out[layer + k] = (beds[i] + beds[i + 4] + 1) >> 1
+  }
+  for (let j = 1; j < size; j++) out.copyWithin(layer + 4 * size * j, layer, layer + 4 * size)
+  return out
+}

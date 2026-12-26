@@ -3,7 +3,8 @@
  * So a face shows blocks, joints and ledges from any distance, and a closer
  * look adds smaller ones instead of enlarging the large ones. */
 export const crag = `
-uniform sampler2D outcrop,strata;
+// The first layer is broken rock, the second its beds, alike in every row.
+uniform mediump sampler2DArray crags;
 #if defined(BADLANDS)
 const float bedded=1.;
 #elif defined(DESERT)
@@ -17,7 +18,7 @@ const float bedded=.55;
 // stands out. tone: a shade for every block. edge: how far a ledge juts out.
 struct Rock{vec3 lean;float high;float tone;float hard;};
 
-vec4 outcropAt(vec2 uv,vec2 dx,vec2 dy){return textureGrad(outcrop,uv,dx,dy);}
+vec4 outcropAt(vec2 uv,vec2 dx,vec2 dy){return textureGrad(crags,vec3(uv,0.),dx,dy);}
 // The finest size would show its repeat. Copies shifted by a slow noise meet
 // along the edges of the blocks.
 vec4 outcropVaried(vec2 uv,vec2 dx,vec2 dy,float k){
@@ -65,9 +66,9 @@ Rock rockAt(vec3 p,vec3 n,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
   float bed=dot(p,tilt)+45.*(broad.w-.5);
   float dx=dot(px,tilt),dy=dot(py,tilt);
   float s=.5*pow(5.,-size);
-  vec4 c=textureGrad(strata,vec2(bed*s+.03*high.z,.5),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
-  vec4 b=textureGrad(strata,vec2(bed*s+.03*mid.z,.5),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
-  vec4 a=textureGrad(strata,vec2(bed*s+.03*low.z,.5),vec2(dx*s,0.),vec2(dy*s,0.));
+  vec4 c=textureGrad(crags,vec3(bed*s+.03*high.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
+  vec4 b=textureGrad(crags,vec3(bed*s+.03*mid.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));s*=.2;
+  vec4 a=textureGrad(crags,vec3(bed*s+.03*low.z,.5,1.),vec2(dx*s,0.),vec2(dy*s,0.));
   float layered=mix(bedded*.35,min(1.,bedded*1.5),smoothstep(.3,.7,broad.z+.5*(patchy.w-.5)));
   // The finest beds are faint, or a slab would look like planed wood.
   o.lean.y+=dot(vec3(a.x,b.x,c.x)*2.-1.,share*vec3(1.,1.,.45))*.8*layered;
