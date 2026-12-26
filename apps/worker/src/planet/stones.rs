@@ -538,8 +538,8 @@ mod tests {
     #[test]
     fn loose_rock_stays_cheap() {
         let (mut count, mut triangles) = (0, 0);
-        for k in 0..16 {
-            let out = stones(WORLD, 3, k % 4 - 2, k / 4 - 2).unwrap();
+        for k in 0..64 {
+            let out = stones(WORLD, 3, k % 8 - 4, k / 8 - 4).unwrap();
             let n = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap());
             triangles += n(4) / 3;
             count += n(8);
