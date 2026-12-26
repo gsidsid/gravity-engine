@@ -125,6 +125,8 @@ function install() {
   })
   /** Height of the drawn ground in its own axes, from the finest mesh that covers the point. */
   window.__height = (x, z) => {
+    const drawn = window.__ground?.(x, z)
+    if (drawn !== undefined) return drawn
     if (window.__land) return window.__land(x, z)
     let best
     for (const mesh of window.__scene.meshes) {
