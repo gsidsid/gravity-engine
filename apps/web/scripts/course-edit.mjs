@@ -51,7 +51,9 @@ try{
  }
  const zoom=async(n)=>{
    await page.mouse.move(622,390)
+   await page.keyboard.down('Alt')
    for(let i=0;i<n;i++)await page.mouse.wheel(0,238)
+   await page.keyboard.up('Alt')
    await frame()
    assert.equal(await main.getAttribute('data-view'),'local')
  }

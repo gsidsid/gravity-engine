@@ -6,6 +6,7 @@ use crate::{
 use gravity_assembly::{Cluster, Part, Pose};
 use gravity_contact::{Island, Placed};
 use gravity_spatial::{Motion, Point, Vec3};
+use petgraph::unionfind::UnionFind;
 use rapier3d_f64::geometry::BoundingVolume;
 use rapier3d_f64::{parry::query::contact, prelude::SharedShape};
 use std::collections::BTreeMap;
@@ -236,9 +237,13 @@ impl Simulation {
     }
 
     pub(crate) fn update_revision(&mut self) -> Result<(), String> {
+        self.advance_revision(1)
+    }
+
+    fn advance_revision(&mut self, edits: u64) -> Result<(), String> {
         self.revision = self
             .revision
-            .checked_add(1)
+            .checked_add(edits)
             .filter(|&n| n < 1 << 53)
             .ok_or("revision overflow")?;
         self.refresh_routes();
@@ -246,6 +251,11 @@ impl Simulation {
     }
 
     pub(crate) fn finish_edit(&mut self, before: Totals, work: f64) -> Result<(), String> {
+        self.check_edit(before, work)?;
+        self.update_revision()
+    }
+
+    fn check_edit(&mut self, before: Totals, work: f64) -> Result<(), String> {
         let after = self.totals()?;
         let mass = (after.mass_kg - before.mass_kg).abs();
         let p = (after.momentum_ns - before.momentum_ns).norm();
@@ -267,7 +277,93 @@ impl Simulation {
                 "topology conservation failure dM={mass}, dP={p}, dL={h}, dK={w}"
             ));
         }
-        self.update_revision()
+        Ok(())
+    }
+
+    /// Apply forced breaks which were all selected against one configuration.
+    /// Events keep the order of the joints. A body losing one joint is split
+    /// as in an order. A body losing several is rebuilt once.
+    pub(crate) fn sever(
+        &mut self,
+        breaks: BTreeMap<u64, (Cause, u64)>,
+        journal: &mut Journal,
+    ) -> Result<Option<u64>, String> {
+        let mut groups = BTreeMap::<u64, Vec<u64>>::new();
+        for id in breaks.keys() {
+            let root = self.roots[&self.spec.joints[id].owner()];
+            groups.entry(root).or_default().push(*id);
+        }
+        groups.retain(|_, joints| joints.len() > 1);
+        let mut parted = BTreeMap::new();
+        if !groups.is_empty() {
+            let before = self.totals()?;
+            for (root, joints) in &groups {
+                self.shatter(*root, joints, &mut parted)?;
+            }
+            self.check_edit(before, 0.)?;
+            self.advance_revision(parted.len() as u64)?;
+        }
+        let mut last = None;
+        for (id, (cause, parent)) in breaks {
+            last = Some(match parted.remove(&id) {
+                None => self.split(id, cause, false, Some(parent), journal)?,
+                Some(Parting { children, point }) => self.event(
+                    journal,
+                    Phase::Consequences,
+                    Some(parent),
+                    Effect::Split {
+                        joint: id,
+                        cause,
+                        children,
+                        point_m: point,
+                        impulse_on_second_ns: Vec3::zeros(),
+                        work_j: 0.,
+                        heat_j: 0.,
+                    },
+                )?,
+            });
+        }
+        Ok(last)
+    }
+
+    /// Break several joints of one body. Every piece is placed directly from
+    /// the pose of the whole. A chain of single splits would convert the poses
+    /// again for each joint, and that rounding error triples every time.
+    fn shatter(
+        &mut self,
+        root: u64,
+        joints: &[u64],
+        parted: &mut BTreeMap<u64, Parting>,
+    ) -> Result<(), String> {
+        let old = self.cluster(root)?;
+        let edges = joints
+            .iter()
+            .map(|id| self.spec.joints[id].ports)
+            .collect::<Vec<_>>();
+        let pieces = old.sever(&edges)?;
+        if pieces.len() != joints.len() + 1 {
+            return Err("tree edges did not split".into());
+        }
+        for (&id, children) in joints.iter().zip(successive_children(&pieces, &edges)) {
+            let [a, b] = self.spec.joints[&id].ports.map(|p| {
+                let part = &old.parts()[&p.0];
+                part.pose * part.sockets[&p.1].offset_m
+            });
+            let point = nalgebra::center(&a, &b);
+            parted.insert(id, Parting { children, point });
+        }
+        self.retire(root)?;
+        for piece in pieces {
+            self.install(piece)?;
+        }
+        for id in joints {
+            let state = self.joints.get_mut(id).unwrap();
+            state.latched = false;
+            state.broken = true;
+            state.pending = false;
+            state.waiting = None;
+        }
+        Ok(())
     }
 
     pub(crate) fn split(
@@ -450,6 +546,38 @@ impl Simulation {
         self.end_internal_contacts(event, journal)?;
         Ok(Ok(event))
     }
+}
+
+/// What the event of one break in a batch reports.
+struct Parting {
+    children: [u64; 2],
+    point: Point,
+}
+
+/// The two bodies on either side of each edge, had the edges broken one after
+/// another in the given order. Joining the pieces again from the last edge to
+/// the first passes through the same bodies.
+fn successive_children(pieces: &[Cluster], edges: &[[Port; 2]]) -> Vec<[u64; 2]> {
+    let mut index = BTreeMap::new();
+    let mut lowest = Vec::with_capacity(pieces.len());
+    for (i, piece) in pieces.iter().enumerate() {
+        index.extend(piece.parts().keys().map(|&id| (id, i)));
+        lowest.push(*piece.parts().keys().next().unwrap());
+    }
+    let mut joined = UnionFind::<usize>::new(pieces.len());
+    let mut children = edges
+        .iter()
+        .rev()
+        .map(|edge| {
+            let sides = edge.map(|p| joined.find(index[&p.0]));
+            let bodies = sides.map(|i| lowest[i]);
+            joined.union(sides[0], sides[1]);
+            lowest[joined.find(sides[0])] = bodies[0].min(bodies[1]);
+            bodies
+        })
+        .collect::<Vec<_>>();
+    children.reverse();
+    children
 }
 
 struct SocketFrame {

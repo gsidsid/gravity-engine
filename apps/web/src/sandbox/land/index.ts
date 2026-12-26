@@ -407,8 +407,8 @@ export function createLand(
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
-      if (growth) growth.dispose()
-      else ledger?.texture.dispose()
+      growth?.dispose()
+      ledger?.texture.dispose()
       open.dispose()
     },
   }

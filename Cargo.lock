@@ -1669,6 +1669,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "gravity-aero",
+ "gravity-assembly",
  "gravity-contact",
  "gravity-content",
  "gravity-dynamics",
