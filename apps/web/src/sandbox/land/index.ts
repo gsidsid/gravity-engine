@@ -27,6 +27,7 @@ import { maskExtent } from './groundcover'
 import { relief, skin } from './relief'
 import { bedSize, woodlandSoil } from './duff'
 import * as groundSource from './ground'
+import { outcrop, strata } from './outcrop'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 
@@ -103,6 +104,15 @@ export function createLand(
   skinMap.name = 'Basin • mineral skin'
   skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
   skinMap.anisotropicFilteringLevel = 4
+  const load = (name: string, pixels: Uint8Array, width: number, high: number) => {
+    const t = RawTexture.CreateRGBATexture(pixels, width, high, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+    t.name = name
+    t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE
+    return t
+  }
+  const broken = load('Basin • broken rock', outcrop(data.seed, size), size, size)
+  broken.anisotropicFilteringLevel = 4
+  const beds = load('Basin • beds', strata(data.seed, 1024), 1024, 1)
   const tile = RawTexture.CreateRGBATexture(
     veins,
     size,
@@ -215,6 +225,8 @@ export function createLand(
         samplers: [
           ...common.samplers,
           'skin',
+          'outcrop',
+          'strata',
           ...(charted ? ['chart'] : []),
           'cover',
           'shadows',
@@ -232,6 +244,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
+    slopes.setTexture('outcrop', broken).setTexture('strata', beds)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     // No cover is charted until the plants are there.
@@ -407,6 +420,8 @@ export function createLand(
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
+      broken.dispose()
+      beds.dispose()
       growth?.dispose()
       ledger?.texture.dispose()
       open.dispose()
