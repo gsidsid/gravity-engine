@@ -16,9 +16,9 @@ import { splice, surface } from '../light/splice'
 import { air, lighting } from '../land/atmosphere'
 import { planting } from '../land/foliage'
 import { locate } from '../land/detail'
-import { frosted } from '../land/frost'
+import { frost as hold } from '../land/frost'
 import { reading } from '../land/reading'
-import { beach, clearance, elevation, portSite, sown, type LandData } from '../land/field'
+import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
   across,
@@ -536,7 +536,8 @@ export function habitat(
 ) {
   const { axis, south: down = axis, biomes, theme } = data
   const n = axis.length,
-    ground = reading(data)
+    ground = reading(data),
+    frosted = hold(data)
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
     [0.13, 0.09, 0.055],
@@ -581,7 +582,8 @@ export function habitat(
       [
         top,
         water,
-        (1 - 0.55 * roof) * (1 - 0.45 * near),
+        // Under leaves that never fall it is too dark for grass.
+        (1 - (0.55 + 0.4 * lush(kelvin, wet)) * roof) * (1 - 0.45 * near),
         room <= 0
           ? 0
           : 0.7 *
@@ -646,7 +648,7 @@ export function lawn(
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const at = habitat(data, climate, level, feet(woods), crowns(woods))
   const trees = shedders(woods)
-  const world = data.seed >>> 0
+  const world = sowing(data) >>> 0
   const each = steps + 1
   const table = RawTexture.CreateRGBATexture(
     new Float32Array((wrap * each) ** 2 * 4),

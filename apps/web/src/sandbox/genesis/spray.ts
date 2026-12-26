@@ -140,18 +140,19 @@ vec4 frond(vec2 uv,uint key){
   float w=.5*organCut.x*pow(1.-t,.42)*min(1.,.45+t*4.),shine=1.-smoothstep(0.,.16,abs(c)/max(.05,w));
   float cover=1.;
   if(organCut.y>1.5){
-    // Divided again: each leaflet is a small frond.
-    w=.5*min(1.02,.35+.75*(1.-t))*min(1.,.4+t*5.);
-    float M=floor(6.+5.*h.z),q=t*M-abs(c)*1.5,j=floor(q),e=abs(q-j-.5);
-    float gap=smoothstep(.27,.33+foot*N,e)*smoothstep(.05,.12,abs(c));
-    if(j<0.)gap*=.5;
-    cover-=gap*mix(1.,.8,blur);
+    // Divided again: each leaflet is a small frond that runs out to a point, and
+    // its own leaflets are rounded tongues that lean outwards.
+    w=.6*pow(1.-t,.6)*min(1.,.45+t*4.);
+    float M=floor(9.+5.*h.z),side_=abs(c)/max(.02,w),q=t*M-abs(c)*1.6+(c>0.?.5:0.),e=abs(fract(q)-.5);
+    float fine_=foot*M*2./max(.02,W*reach_),wide_=.47*pow(max(0.,1.-side_*side_),.45);
+    cover-=smoothstep(wide_-fine_*.5,wide_+fine_*.5+.03,e)*smoothstep(.02,.05,abs(c))*mix(1.,.8,blur)*(1.-smoothstep(.5,1.4,fine_)*.6);
+    shine=max(shine*.6,1.-smoothstep(0.,.14+fine_,e));
   }
   float in_=1.-smoothstep(w-foot*N*.6,w+foot*N*.6+1e-4,abs(c));
   // Too far off to tell leaflets apart, the frond is whole and darker. A share of
   // light through every pixel would make it a veil.
   cover*=mix(in_,smoothstep(.36,.6,2.*w),blur);
-  leafHue=vec3(.9+.2*h.z);
+  leafHue=vec3(.8,1.,.62)*(.84+.2*h.z);
   leafLean=vec3((h.y-.5)*.5+sign(c)*.18,.2*(h.x-.5),(h.z-.5)*.5);
   return vec4(.47+.12*shine*(1.-blur)+.08*h.z,1.,0.,cover);
 }
@@ -232,6 +233,19 @@ vec4 flesh(vec2 uv,vec3 n,uint key){
 vec4 strap(vec2 uv,uint key){
   float x=uv.x*2.-1.,fine_=1.-smoothstep(.015,.07,fwidth(uv.x));
   vec4 r=fate(key,3u);
+  if(organCut.y>.105&&organCut.y<.99){
+    float half_=floor(organ.z*1023.98+.5);
+    if(half_>.5)x=half_<1.5?uv.x-1.:uv.x;
+    // A broad blade: a pale midrib, and veins that run from it to the edge with
+    // the leaf bulging between them. Most of the light it sends back is green.
+    float v=(uv.y-.16*abs(x)*(1.+abs(x)))*(11.+5.*r.x)+(x>0.?.37:0.)+.12*sin(9.*uv.y+6.*r.y),c=fract(v)-.5;
+    float seen=1.-smoothstep(.12,.45,fwidth(v)),rib=1.-smoothstep(.015,.04+fwidth(x),abs(x));
+    float vein=seen*smoothstep(.36,.5,abs(c));
+    leafLean=vec3(-x*.3,0.,-.75*c*seen);
+    float worn_=smoothstep(.9,1.,abs(x))*smoothstep(.45,.8,r.w);
+    leafHue=mix(mix(vec3(.86,1.,.8)*(.9+.2*r.z),vec3(1.55,1.45,1.3),.55*max(rib,.45*vein)),vec3(.8,.5,.3),.7*worn_);
+    return vec4(.44,1.,0.,1.);
+  }
   float fibre=sin(uv.x*(37.+20.*r.x)+6.*r.y)*.6+sin(uv.x*91.+9.*r.z)*.4;
   organFlesh=organCut.w<-.5;
   leafLean=vec3(-x*.55,0.,.25*(r.w-.5));
@@ -477,7 +491,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         'q.xz+=h*h*direction*bend;',
       ],
       ['q.y+=radial*.213*sin(14.*h+seed*6.);', ''],
-      ['*trait.y*(.72+.42*h);', '*trait.y*1.604*(.72+.42*h);'],
+      ['*trait.y*(.72+.42*h);', '*trait.y*(genes&&habit.w<.5?1.05:1.604)*(.72+.42*h);'],
     ]),
     fragmentSource: splice(fragmentSource, [
       [

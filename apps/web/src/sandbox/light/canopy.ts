@@ -143,6 +143,14 @@ float caught(vec3 at,float above,float flat_){
  * what faces up and returns the share covered, 0 to 1. Above about .6 light no
  * longer passes through the leaf, so the surface is a solid one (kind 1). */
 export const plantSnowGLSL = String.raw`
+// Leaves hold snow together: long heaps along the tops of the boughs, bare and
+// dark below each. -1 to 1 for the place, 0 where a heap is smaller than a pixel.
+float snowHeap(vec3 world){
+  vec3 site=world+ladenPlace.xyz;
+  float px=max(length(dFdx(world)),length(dFdy(world)));
+  float heap=ladenNoise(site*vec3(1.7,3.9,1.7)+ladenNoise(site*.8)*2.)*.68+ladenNoise(site*vec3(4.3,8.1,4.3)+9.)*.32;
+  return clamp((heap-.5)*3.4,-1.,1.)*(1.-smoothstep(.12,.4,px));
+}
 float snowPlant(vec3 world,vec3 normal,float share,float hold,float shelter,inout vec3 tone,inout float rough,inout vec3 n){
   vec3 site=world+ladenPlace.xyz;
   float px=max(length(dFdx(world)),length(dFdy(world)));

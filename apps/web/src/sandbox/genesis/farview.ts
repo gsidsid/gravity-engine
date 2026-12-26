@@ -52,7 +52,8 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
         `{
   bool leafy=scale.x>.5;
   // gN is the side of this leaf or needle that is seen.
-  vec3 up=leafy?normalize(gN*vec3(1.,.8,1.)+vec3(0.,.3,0.)):n;
+  // Its own tilt counts little: the heap on the bough lies over many of them.
+  vec3 up=leafy?vec3(gN.x*.3,clamp(.22+.25*gN.y+.62*snowHeap(ladenAt),-1.,1.),gN.z*.3):n;
   float hold=leafy?.8:.3;
   if(laden.x+laden.y>.002&&snowPlant(ladenAt,up,leafy?.4+.6*scale.w:0.,hold,.85*(1.-smoothstep(.06,.42,bough.y)),gTone,gRough,gN)>.6)gKind=1.;
  }
@@ -460,7 +461,7 @@ void pose(){
   gKind=stem?1.:3.;gRough=stem?.9:.55;
   vec2 body=told?vec2(.8+.2*out_,.6+.4*out_):crownLightAt(here/vec3(1.),sun,crownKind.z*crownForm.x,cone?1.:0.);
   float shade=underneath*(1.-smoothstep(.08,.72,h));
-  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:-.2)+.62*shelf+.5*max(0.,lookAt.y),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.4,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
+  if(laden.x+laden.y>.002&&snowPlant(ladenAt+here*crownTall,stem?gN:normalize(vec3(bulge.x,(conifer?-.12:0.)+.62*shelf+.5*max(0.,lookAt.y)+.45*snowHeap(ladenAt+here*crownTall),bulge.z)),stem?0.:.7,stem?.3:told?.85:conifer?.62:.55,.6*sat(1.-body.y),gTone,gRough,gN)>.6)gKind=1.;
   gSun=illumination.r*body.x*(1.-.57*shade)*(1.+.8*shelf)*(1.+crownMass*.22-.62*gap);gAo=illumination.g*body.y*(1.-.18*shade)*(1.-.45*deep)*(1.+.45*shelf)*(1.+crownMass*.2-.5*gap);
 }
 `

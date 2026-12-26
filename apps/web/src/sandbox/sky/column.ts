@@ -30,21 +30,12 @@ export function opticalColumn(heightKm: number, visibilityKm: number, sunUp: num
   return [air, mist, beamAir, beamMist] as const
 }
 
-// Match the ground shader's cloud-base chart (land/atmosphere.ts). The
-// column above the crest is independent of the observer. Climbing through
-// a bank should change the intervening haze, never the light on the bank.
-export function cloudLayer(
-  theme: import('../view/planet').PlanetWeather['theme'],
-  coverage: number,
-  precipitation: number,
-  visibilityKm: number,
-  sunUp: number,
-) {
-  const cloud = Math.min(1, Math.max(0, coverage))
-  const wet = Math.min(1, Math.max(0, precipitation))
-  const level = theme === 'ocean' ? 2.38 : theme === 'marsh' ? 1.46 : theme === 'badlands' ? 1.93 : 3.24
-  const bottom = level + 0.85 * (1 - cloud) - 0.48 * wet
-  const thickness = 1.25 + 1.95 * cloud
-  const [, , air, mist] = opticalColumn(bottom + 0.57 * thickness, visibilityKm, sunUp)
-  return [bottom, thickness, air, mist] as const
+/** Base and depth of a layer of cloud in km, and what dims the sun on its way to
+ * it. The column above the crest is independent of the observer. Climbing
+ * through a bank should change the haze in between, never the light on the bank. */
+export function cloudLayer(baseKm: number, topKm: number, visibilityKm: number, sunUp: number) {
+  // The layer is drawn through at most eight kilometres.
+  const thickness = Math.min(8, Math.max(0.3, topKm - baseKm))
+  const [, , air, mist] = opticalColumn(baseKm + 0.57 * thickness, visibilityKm, sunUp)
+  return [baseKm, thickness, air, mist] as const
 }
