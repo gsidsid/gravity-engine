@@ -274,7 +274,7 @@ function build(scene: Scene, ship: TransformNode) {
         const [u, , w] = air.at([x, jet.ground_m + 1, z]), y = jet.ground_m + oy
         puffs.add({
           x: ox + x, y: y + 1, z: oz + z, vx: u * 0.6, vy: 1.5, vz: w * 0.6,
-          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13),
+          age: 0, life: between(2.6, 5), size: between(2, 3.4), spread: between(0.9, 1.6), matter: between(6, 13) * Math.min(1, 0.25 + cold),
           tone: [0.86, 0.88, 0.9], lift: between(2.5, 5.5), seed: rand(), floor: y,
         })
       }

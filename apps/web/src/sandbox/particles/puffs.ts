@@ -138,7 +138,7 @@ void main(){
   float facing=.86+.14*dot(normalize(vec3(vAt,1.2)),vSun);
   // Fine dust sends most light onward, so it glows against the sun.
   float forward=.75+1.3*pow(max(0.,-vSun.z*.98),5.)*exp(-1.5*vState.z*d);
-  vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.35+.65*deepIn)*(.55+.45*exp(-toward*3.2*min(1.5,vState.z)));
+  vec3 light=sunLight*.3183*(shade*facing*forward*(.45+.55*deepIn)+.1)+skyLight*(.55+.45*deepIn)*(.7+.3*exp(-toward*3.2*min(1.5,vState.z)));
   vec3 gap=flameAt-vCentre;
   light+=flameLight/(dot(gap,gap)+vSize*vSize*.6)*.3183*(.35+.65*exp(-d*vState.z));
   vec3 seen=vTone.rgb*light*(.72+.56*grain);
@@ -289,7 +289,12 @@ export function createPuffs(scene: Scene) {
     if (f) material.setVector3('sunward', f.sunward).setColor3('sunLight', f.sun)
     const lin = (v: number) => (v ** 2.2 * 0.6) / Math.max(0.12, 1.05 - v ** 2.2)
     tint.set(lin(c.r), lin(c.g), lin(c.b))
-    tint.scaleToRef(0.62, sky)
+    // Light reaches a cloud from all of the sky, so it is paler than the haze at
+    // the horizon, most of all when that is blue with depth.
+    const even = 0.3 * tint.x + 0.59 * tint.y + 0.11 * tint.z
+    sky.set(even, even, even)
+    Vector3.LerpToRef(tint, sky, 0.6, sky)
+    sky.scaleInPlace(0.8)
     material.setVector3('skyLight', sky).setVector3('airTint', tint)
     material.setVector4('fog', { x: scene.fogMode ? scene.fogDensity : 0, y: 0, z: 0, w: 0 } as never)
     material.setVector3('flameAt', flame?.at ?? Vector3.ZeroReadOnly)

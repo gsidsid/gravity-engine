@@ -423,6 +423,8 @@ void main(){
   float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
   float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
   foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.12*smoothstep(.45,1.,wash)),.55*gale*gale)));
+  // Right under it the water is white with bubbles.
+  foam=max(foam,1.05*smoothstep(.12,.6,wash));
   // A line of froth marks the edge of the sheet on the sand.
   // It is a hand wide, and small waves leave gaps in it.
   float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
