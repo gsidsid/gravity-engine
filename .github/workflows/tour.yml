@@ -69,7 +69,7 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium
           sysctl -n machdep.cpu.brand_string
           cd apps/web
-          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive branch=../../sites/site-branch
+          PROFILE=1 node scripts/arrive.mjs spaceport 1280x720 1 artifacts/arrive branch=$(dirname $(find ../../sites -name sandbox.html))
       - if: always()
         uses: actions/upload-artifact@v7
         with:
