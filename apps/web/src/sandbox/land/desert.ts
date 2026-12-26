@@ -229,9 +229,12 @@ Bed sandAt(vec2 p,float footing,vec3 v,vec3 sun){
  * the colour of the stone. left_: light that the stones leave to the sand. */
 Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
   Bed o=level();left_=vec2(1.);
-  vec4 slow=swell(p/9.7+7.3),mid=vec4(0.);
-  if(footing<.6)mid=(1.-smoothstep(.3,.6,footing))*swell(p/1.3+2.9);
-  float many=close_*sat(.95+1.2*slow.x+.8*mid.x);
+  // The floor has holes of every width. If one width were left alone far off,
+  // it would show as spots.
+  float many=.95+.7*swell(p/83.+1.7).x+.6*swell(oblique*p/27.+4.9).x;
+  if(footing<1.5)many+=.8*(1.-smoothstep(.3,1.5,footing))*swell(p/9.7+7.3).x;
+  if(footing<.6)many+=.8*(1.-smoothstep(.2,.6,footing))*swell(p/1.3+2.9).x;
+  many=close_*sat(many);
   strew(p,floorOfStones,many,3u+sown,footing,v,sun,o,left_);
   return o;
 }

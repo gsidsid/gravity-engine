@@ -469,7 +469,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
       failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
-      heightAt:around.heightAt,
+      heightAt:around.heightAt,heatAt:site?undefined:surface?.heatAt,
       groundAt:(e,s)=>{
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})

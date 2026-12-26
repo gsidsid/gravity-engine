@@ -31,8 +31,8 @@ fn east(p: &Planet, at: [f64; 2], x: f64) -> Surface {
     p.surface((up * r + east * x).normalize()).unwrap()
 }
 /// A meadow and a wood of the globe.
-const MEADOW: [f64; 2] = [38.0527, -1.3704];
-const WOOD: [f64; 2] = [46.1522, 86.0270];
+const MEADOW: [f64; 2] = [-10.5883, -99.8597];
+const WOOD: [f64; 2] = [49.0764, -13.6179];
 
 fn with(at: [f64; 2], rest: &str) -> Planet {
     globe(&format!(
@@ -125,7 +125,7 @@ fn trees_make_room_for_grass() {
 
 #[test]
 fn the_list_has_no_order_and_survives_every_format() {
-    let one = r#"{"id":"b","kind":"land","at":[38.0527,-1.3704],"area":{"round_m":900,"edge_m":3000},
+    let one = r#"{"id":"b","kind":"land","at":[-10.5883,-99.8597],"area":{"round_m":900,"edge_m":3000},
         "ground":{"level":{"height_m":300}},"data":{"look":["x",1.5]}}"#;
     let two = r#"{"id":"a","kind":"land","at":[38.06,-1.36],"turn_deg":30,"area":{"half_m":[2000,100],"edge_m":2000},
         "ground":{"raise":{"by_m":90}},"weather":{"storms":{"thunder":0},"fog":4}}"#;
