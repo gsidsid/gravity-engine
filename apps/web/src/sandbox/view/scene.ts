@@ -71,6 +71,7 @@ function grid(scene:Scene){
 export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void){
  const engine=new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  const scene=new Scene(engine)
+ Object.assign(window,{__scene:scene})
  scene.useRightHandedSystem=true
  scene.clearColor=new Color4(.002,.006,.014,1)
  const camera=new Observer('observer',2.3,1.26,42,V.Zero(),scene)
@@ -233,6 +234,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
   const foot=site?13:world?Math.min(13,2.25+Math.abs(horizon.project(axis.nose)[1])*10.75+Math.abs(horizon.project(axis.right)[1])*6.5):0
   const lens=dolly(level,exterior,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h)
+  const fixed=(window as {__lens?:{eye:Triple,at:Triple,fov?:number}}).__lens
+  if(fixed){
+    const eye=from(fixed.eye),nose=from(fixed.at).subtract(eye).normalize()
+    const right=V.Cross(nose,V.Up()).normalize()
+    lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
+  }
   const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
