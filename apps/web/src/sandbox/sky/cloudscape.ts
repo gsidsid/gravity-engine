@@ -304,7 +304,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
-      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42)?3.2:1.6);
+      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
       slow--;
       continue;
     }
