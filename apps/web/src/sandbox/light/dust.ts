@@ -37,6 +37,7 @@ export type Soils = {
   pale(): number
   pan(): number
   sand(): number
+  heat(): number
   cover(kind: number): number
   /** Metres of still water, under 0 on dry ground. */
   pool?(): number

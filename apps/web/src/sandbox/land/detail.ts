@@ -1,3 +1,4 @@
+import { soilBytes } from '../simulation/survey.ts'
 import { smooth, triangle, type grid, type LandData } from './field.ts'
 
 export type LandDetail = {
@@ -56,7 +57,7 @@ export function refine(
     south.length !== n ||
     vertices.length !== n * n * 4 ||
     (biomes && biomes.length !== n * n * 8) ||
-    (soils && soils.length !== n * n * 8)
+    (soils && soils.length !== n * n * soilBytes)
   )
     throw new RangeError('Invalid surface detail dimensions')
   const nested = n === 257 && east[1] - east[0] === 4 && east[129] - east[128] === 0.25
@@ -69,7 +70,8 @@ export function refine(
   const grass = new Float32Array(n * n * 4),
     mineral = new Float32Array(n * n * 4),
     earth = new Float32Array(n * n * 4),
-    state = new Float32Array(n * n * 4)
+    state = new Float32Array(n * n * 4),
+    burnt = new Float32Array(n * n * 4)
   const indices = new Uint32Array(6 * (n - 1) * (n - 1))
   const heights = new Float32Array(n * n)
   let t = 0
@@ -113,8 +115,10 @@ export function refine(
         mineral[k * 4 + c] = biomes ? hard + (biomes[8 * k + c + 4] - hard) * amount : hard
         const made = triangle(base.earth, width, cell, x, z, c)
         const kept = triangle(base.state, width, cell, x, z, c)
-        earth[k * 4 + c] = soils ? made + (soils[8 * k + c] / 255 - made) * amount : made
-        state[k * 4 + c] = soils ? kept + (soils[8 * k + c + 4] / 255 - kept) * amount : kept
+        earth[k * 4 + c] = soils ? made + (soils[soilBytes * k + c] / 255 - made) * amount : made
+        state[k * 4 + c] = soils ? kept + (soils[soilBytes * k + c + 4] / 255 - kept) * amount : kept
+        const fired = triangle(base.burnt, width, cell, x, z, c)
+        burnt[k * 4 + c] = soils ? fired + (soils[soilBytes * k + c + 8] / 255 - fired) * amount : fired
       }
       if (i + 1 < n && j + 1 < n) {
         indices[t++] = k
@@ -143,5 +147,5 @@ export function refine(
       normal[3 * k + 1] = s
       normal[3 * k + 2] = b * s
     }
-  return { normal, position, uv, climate, grass, mineral, earth, state, indices, heights, east, south, nested }
+  return { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
 }

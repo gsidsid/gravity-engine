@@ -152,6 +152,7 @@ export function createTiles(
           earth: four(d.earth),
           state: four(d.state),
           shape: four(d.shape),
+          burnt: four(d.burnt),
         },
         indices: tileIndices(),
       },
@@ -200,6 +201,7 @@ export function createTiles(
     bytes(cut('earth', d.earth), 'earth', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('state', d.state), 'state', VertexBuffer.UNSIGNED_BYTE)
     bytes(cut('shape', d.shape), 'shape', VertexBuffer.UNSIGNED_BYTE)
+    bytes(cut('burnt', d.burnt), 'burnt', VertexBuffer.UNSIGNED_BYTE)
     const fade = (parent?: Covers) => {
       const far = coarsened(n, d, parent)
       // A tile with a hole has other vertices. It keeps its own covers.
