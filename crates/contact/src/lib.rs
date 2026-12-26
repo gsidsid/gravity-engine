@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 
 pub mod query;
 mod rigid;
+pub mod strike;
 pub use rigid::{ImpactPoint, Placed};
 
 #[derive(Serialize, Deserialize, Default, Clone)]

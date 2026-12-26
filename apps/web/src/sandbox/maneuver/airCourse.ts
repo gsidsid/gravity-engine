@@ -74,7 +74,8 @@ export function cruise(
   const axes: Triple = [
     clamp(1.85 * dot(right, basis.up) - 1.2 * rollRate, -1, 1),
     clamp(-(3.7 + 1.3 * authority) * dYaw - 1.55 * yawRate, -1, 1),
-    clamp((6 + 6 * clamp(pressure)) * dPitch - 1.7 * pitchRate, -1, 1),
+    // Quick enough to turn into a gust before it has changed the climb.
+    clamp((12 + 12 * clamp(pressure)) * dPitch - 2.6 * pitchRate, -1, 1),
   ]
   const direction = unit(add(along, add(scale(up, pitch), scale(side, yaw))))
   const locked = target && turnTo(t, basis, target, direction, timeLeft)

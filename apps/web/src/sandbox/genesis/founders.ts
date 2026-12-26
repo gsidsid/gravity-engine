@@ -147,6 +147,48 @@ export const founders = {
     height_m: 0.12, stout: 0.016, units: 6, stems: 3, splay: 0.4, orders: 0, leaves: 2, holds: 0.8, leaf_m: 0.12, lean: 0.9, leaflets: 9, slim: 0.12, widest: 0.5, tip: 0.8, teeth: 6, bite: 0.15, stalk: 0.3, curl: 0.4,
     green: 0.4, dark: 0.3, hairy: 0.25, bloom: 0.8, scape: 3, petals: 4, petal_m: 0.034, disc: 0.3, hue: 0.4, warm_k: 288, width_k: 10, wet: 0.3, shade: 0.05, root_m: 0.08, wood: 0.1,
   }),
+  // Dry ground
+  saltbush: founder({ // a grey mound of felted leaves on crooked wood
+    height_m: 0.8, stout: 0.014, units: 8, stems: 8, splay: 0.95, bare: 0.1, whorl: 2.2, fork: 0.7, reach: 0.5, apical: 0.3, middle: 0.5, orders: 1, ratio: 0.5, crowd: 1.6, up: 0.45, kink: 0.5, weep: 0.05,
+    leaf_m: 0.02, leaves: 5, tuft: 2, lean: 0.7, slim: 0.17, widest: 0.62, tip: 0.6, curl: 0.1, ripple: 0, gloss: 0.1, green: 0.55, dark: 0.02, hairy: 1, bark: 0.3, pale: 0.55,
+    warm_k: 298, width_k: 14, wet: 0.13, shade: 0.05, root_m: 0.12, wood: 0.6, hue: 0.05,
+  }),
+  needlegrass: founder({ // tussock of stiff rolled blades, most of them last year's
+    height_m: 0.1, stout: 0.03, units: 4, stems: 13, splay: 0.75, bare: 0, orders: 0, up: 0.3, kink: 0.08, leaf_m: 0.42, leaves: 2, holds: 0.9, lean: 0.36, slim: 0.0085, widest: 0.2, tip: 1.6, parallel: 1, roll: 0.4, fold: 0.4, curl: 0.5, ripple: 0.02,
+    green: 0.1, dark: 0.05, hairy: 0.5, turned: 0.15, skirt: 0.55, bloom: 0, scape: 0, hue: 0,
+    warm_k: 297, width_k: 15, wet: 0.15, shade: 0.05, root_m: 0.06, wood: 0.2,
+  }),
+  // Wet ground
+  bogmyrtle: founder({ // knee-high thicket on ground that never dries
+    height_m: 0.95, stout: 0.009, units: 9, stems: 13, splay: 0.45, bare: 0.2, whorl: 1.2, fork: 0.6, reach: 0.35, apical: 0.5, middle: 0.6, orders: 2, ratio: 0.5, crowd: 1.3, up: 0.5, kink: 0.25,
+    leaf_m: 0.036, leaves: 3, lean: 0.7, slim: 0.2, widest: 0.7, tip: 0.6, teeth: 5, bite: 0.04, gloss: 0.3, green: 0.4, dark: 0.35, hairy: 0.2, bark: 0.8, pale: 0.2,
+    warm_k: 281, width_k: 12, wet: 0.85, shade: 0.25, root_m: 0.12, wood: 0.5,
+  }),
+  flag: founder({ // fans of sword leaves and a few wide flowers
+    height_m: 0.1, stout: 0.07, units: 5, stems: 5, splay: 0.4, orders: 0, up: 0.4, kink: 0, leaf_m: 0.6, leaves: 1.7, holds: 0.8, lean: 0.24, slim: 0.024, widest: 0.35, tip: 1.3, parallel: 1, thick: 0.1, fold: 0.15, curl: 0.25, ripple: 0.02, gloss: 0.3,
+    green: 0.6, dark: 0.35, bloom: 0.75, scape: 0.95, petals: 6, petal_m: 0.036, disc: 0.1, hue: 0.6, warm_k: 285, width_k: 11, wet: 0.85, shade: 0.3, root_m: 0.1, wood: 0.2,
+  }),
+  // Cold ground: low, dense, and out of the wind
+  cottongrass: founder({ // thin blades and white tufts on bare stalks
+    height_m: 0.06, stout: 0.05, units: 4, stems: 9, splay: 0.35, orders: 0, up: 0.4, kink: 0.05, leaf_m: 0.24, leaves: 2.4, holds: 0.9, lean: 0.3, slim: 0.011, widest: 0.2, tip: 1.6, parallel: 1, curl: 0.4, green: 0.25, dark: 0.35, turned: 0.8, skirt: 0.35,
+    bloom: 0.8, scape: 1.3, petals: 26, petal_m: 0.013, disc: 0, hue: 1, warm_k: 268, width_k: 13, wet: 0.75, shade: 0.05, root_m: 0.04, wood: 0.2,
+  }),
+  cushion: founder({ // hundreds of short shoots pressed into a dome
+    height_m: 0.055, stout: 0.02, units: 5, stems: 60, splay: 0.7, orders: 0, up: 0.35, kink: 0.1, leaf_m: 0.011, leaves: 5, tuft: 3, holds: 0.5, lean: 0.75, slim: 0.13, widest: 0.4, tip: 1, curl: 0.1, green: 0.3, dark: 0.4,
+    bloom: 0.75, scape: 0.3, petals: 5, petal_m: 0.0055, disc: 0.1, hue: 0.8, warm_k: 264, width_k: 13, wet: 0.35, shade: 0.05, root_m: 0.015, wood: 0.2, mat: 0.45,
+  }),
+  moss: founder({
+    height_m: 0.04, stout: 0.012, units: 7, stems: 60, splay: 0.7, orders: 0, up: 0.4, kink: 0.25, leaf_m: 0.008, leaves: 5, tuft: 4, holds: 0.7, lean: 0.8, slim: 0.2, widest: 0.35, tip: 1.6, curl: 0.3, green: 0.1, dark: 0.35, turned: 0.3,
+    warm_k: 268, width_k: 19, wet: 0.6, shade: 0.9, root_m: 0.01, wood: 0.1, mat: 0.7,
+  }),
+  reindeerlichen: founder({ // pale lace, forked again and again
+    height_m: 0.06, stout: 0.02, units: 4, stems: 30, splay: 0.8, orders: 0, up: 0.4, kink: 0.4, leaf_m: 0.032, leaves: 5, tuft: 3, lean: 0.8, leaflets: 11, again: 2, slim: 0.16, widest: 0.7, tip: 0.6, curl: 0.35, ripple: 0.15, stalk: 0.1, gloss: 0.05, turned: 0,
+    pigment: 1, dark: 0.25, pale: 0.9, mat: 0.45, warm_k: 262, width_k: 17, wet: 0.2, shade: 0.4, root_m: 0.01, wood: 0.1,
+  }),
+  dwarfwillow: founder({ // a tree that creeps, no higher than the wind allows
+    height_m: 0.16, stout: 0.03, units: 8, stems: 9, splay: 1.35, bare: 0.1, whorl: 1.3, fork: 0.8, reach: 0.7, apical: 0.3, middle: 0.6, orders: 1, ratio: 0.6, crowd: 1.4, flat: 0.8, up: 0.2, seek: 0.2, kink: 0.6, weep: 0.3,
+    leaf_m: 0.026, leaves: 3, lean: 0.8, slim: 0.36, widest: 0.5, tip: 0.6, gloss: 0.6, green: 0.4, dark: 0.4, turned: 0.8, bark: 0.8, warm_k: 268, width_k: 11, wet: 0.45, shade: 0.1, root_m: 0.03, wood: 0.5, mat: 0.3,
+  }),
   lotus: founder({ // the stalk joins the middle of the blade
     height_m: 0.1, stout: 0.05, units: 4, stems: 8, splay: 0.35, orders: 0, leaves: 0.7, holds: 0.6, leaf_m: 0.42, lean: 0.35, slim: 0.5, palm: 1, shield: 0.45, lobes: 17, cut: 0, curl: -0.65, fold: 0.05, ripple: 0.16, stalk: 1.4,
     green: 0.65, dark: 0.3, hairy: 0.15, bloom: 0.45, scape: 2, petals: 18, petal_m: 0.085, hue: 0.83, warm_k: 296, width_k: 9, wet: 1, shade: 0.1, root_m: 0.1, wood: 0.1,
