@@ -268,7 +268,7 @@ async function shoot(s: Shot) {
     if (ready() || performance.now() - t > 40000) break
     await new Promise((r) => setTimeout(r, 15))
   }
-  close.show(near.map((n) => n.id), s.eye)
+  close.show(near.map((n) => n.id))
   far.update(eye.x, eye.y, eye.z, gaze, cone)
   const w = engine.getRenderWidth(),
     h = engine.getRenderHeight()

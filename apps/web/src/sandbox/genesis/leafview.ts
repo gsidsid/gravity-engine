@@ -1,5 +1,5 @@
 import { before, splice, spliced } from '../light/splice.ts'
-import { box, needleOf, wide } from './leafage.ts'
+import { box, corners, needleOf, wide } from './leafage.ts'
 import { natives, organs } from './natives.ts'
 import { skinned, type Source } from './spray.ts'
 
@@ -28,16 +28,19 @@ varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat vary
 vec4 leafLight=vec4(1.,0.,0.,0.);
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
 vec3 unfold(vec2 e){vec3 v=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(0.,-v.z);v.xy+=vec2(v.x>=0.?-t:t,v.y>=0.?-t:t);return normalize(v);}
-void leafAt(int room,float height,vec3 toEye,float d,int kind){
-  int i=gl_VertexID>>2,c=gl_VertexID&3,rank=int(sheaf.y)*256+i;
+void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
+  int i=gl_VertexID>>2,c=gl_VertexID&3,rank=int(sheaf.y)*256+i,block=corners*256;
   position=vec3(0.);treeNormal=vec3(0.,1.,0.);trait=vec4(0.);own=vec4(0.);
   leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);leafOwn=vec3(0.);
   float held=min(sheaf.w,float(room)),near_=sheaf.z/d,keep=min(held,sheaf.w*near_*near_);
-  // The last few of those drawn grow in, so none appears at once.
-  float open=keep>=held?1.:clamp((keep-float(rank))/(.15*keep),0.,1.);
-  if(open<=0.||float(rank)>=held)return;
+  if(float(rank)>=held||float(rank/block*block)>=keep)return;
   int at=int(sheaf.x)*room+rank;
   uvec4 w=texelFetch(leafage,ivec2(at&${wide - 1},at/${wide}),0);
+  // A block is a fair sample, and so is any share of it by the keys. The last
+  // few of those drawn grow in, so none appears at once.
+  float turn_=float(rank/block*block)+float(w.w&16383u)*float(block)/16384.;
+  float open=keep>=held?1.:clamp((keep-turn_)/(.15*keep),0.,1.);
+  if(open<=0.)return;
   float larger=sqrt(sheaf.w/max(1.,keep));
   vec3 foot=vec3(part(w.x,0,16,-${box.side.toFixed(3)},${box.side.toFixed(3)}),part(w.y,0,16,${box.low.toFixed(3)},${box.high.toFixed(3)}),part(w.x,16,16,-${box.side.toFixed(3)},${box.side.toFixed(3)}));
   vec3 way=unfold(vec2(part(w.z,0,10,-1.,1.),part(w.z,10,10,-1.,1.)));
@@ -71,7 +74,7 @@ void leafAt(int room,float height,vec3 toEye,float d,int kind){
     vec2 uv=vec2(side,t*2.-1.)*wide_;
     position=foot+way*long_*.5+(across*uv.x+along*uv.y)*one*open;
     // Shoots keep their length to the thickness of their needles.
-    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*max(1.,larger/3.2)*1.05/(one*height),.06,.3):leafOwn.z>0.?.36:kindBlade[kind].x*.95,shoot?1.:0.);
+    leafForm=vec4(3.,wide_,shoot?clamp(kindNeedle[kind].x*max(1.,larger/3.2)*1.05/(one*height),.06,.3):leafOwn.z>0.?-1.:kindBlade[kind].x*.95,shoot?1.:0.);
     leafUv=uv;leafAcross=across;treeNormal=shoot?normalize(toEye+.6*face):face;
     return;
   }
@@ -129,7 +132,14 @@ vec4 bunch(vec3 n){
     vec2 d=vec2(sin(a),cos(a)),q=p-at;
     float t=dot(q,d)+.5,off=q.x*d.y-q.y*d.x;
     if(t<-.1||t>1.1)continue;
-    float w=half_*mix(3.6*t*(1.-t)*(1.25-.5*t),min(1.,2.2*(1.08-t))*min(1.,2.+4.*t)*(.85+.3*h.z),shoot);
+    float w=abs(half_)*mix(3.6*t*(1.-t)*(1.25-.5*t),min(1.,2.2*(1.08-t))*min(1.,2.+4.*t)*(.85+.3*h.z),shoot);
+    // The leaves of a maple have five points around the middle of the blade.
+    float lobes=leafForm.z<-.5?1.:0.;
+    if(lobes>.5){
+      vec2 m=vec2(off,t-.42);float R=length(m),A=atan(m.x,m.y),f=abs(fract(A*.7957747+.5)-.5)*2.;
+      float rim=mix(.2,.52-.05*abs(A),pow(1.-f,1.4))*step(abs(A),2.75)*(1.+.12*sin(A*17.));
+      w=abs(off)+(rim-R)*.8;
+    }
     if(w<=0.)continue;
     // Needles in rows, as far as they can be told apart.
     float comb=0.;
@@ -288,7 +298,7 @@ export const leaves = (room: number) =>
           'organ=own;',
           `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz-vec3(0.,.55*origin.w,0.);
   int kind_=kindAt(detail.w);leafNeedle=kindNeedle[kind_];
-  leafAt(${room},origin.w,normalize(stood),max(1.,length(stood)),kind_);
+  leafAt(${room},${corners(room)},origin.w,normalize(stood),max(1.,length(stood)),kind_);
   organ=own;`,
         ],
         ['void main(){', needles + hands + table + 'flat varying vec4 leafNeedle;void main(){'],
