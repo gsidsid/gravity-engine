@@ -722,7 +722,10 @@ export class Pipeline {
     this.draw()
     this.soaked = true
   }
-<<<<<<< HEAD
+  /** Share of the snow at a place on the site that exhaust has blown away. */
+  bared(x: number, z: number) {
+    return this.wash.gone(x, z)
+  }
   /** Where the strongest exhaust strikes the site, and the radius it sweeps. */
   private cleared(): [number, number, number] {
     let best: [number, number, number] = [0, 0, 0]
@@ -734,11 +737,6 @@ export class Pipeline {
       best = [at.x, at.z, patch.radius_m]
     }
     return best
-=======
-  /** Share of the snow at a place on the site that exhaust has blown away. */
-  bared(x: number, z: number) {
-    return this.wash.gone(x, z)
->>>>>>> origin/work/snow-grass
   }
   /** Exhaust that strikes the ground takes the snow with it. */
   private scour(snow: SnowSheets) {
