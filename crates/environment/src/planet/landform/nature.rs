@@ -57,6 +57,7 @@ impl Shape {
             glaciers: None,
             volcanoes: None,
             dunes: None,
+            rivers: None,
         })
     }
 }

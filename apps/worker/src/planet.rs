@@ -72,6 +72,7 @@ impl WorldKey {
             glaciers: None,
             volcanoes: None,
             dunes: None,
+            rivers: None,
         })
     }
     fn recipe(self) -> Definition {
