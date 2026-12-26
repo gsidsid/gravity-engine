@@ -23,7 +23,7 @@ const FINEST: u32 = 8;
 
 /// Part of the sphere that a chart shows.
 #[derive(Clone, Copy)]
-enum View {
+pub(super) enum View {
     /// Longitude and latitude, twice as wide as high, the south first.
     Whole { width: u32 },
     /// Part of the plane that touches the sphere in the middle of a face.
@@ -132,7 +132,7 @@ fn planet(input: &str) -> Result<(WorldKey, Rc<Planet>), String> {
     })
 }
 
-type Rgb = [f64; 3];
+pub(super) type Rgb = [f64; 3];
 fn mix(a: Rgb, b: Rgb, k: f64) -> Rgb {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
 }
@@ -314,10 +314,20 @@ pub(super) fn tile(input: &str, which: [u32; 2], at: [i32; 2]) -> Result<Vec<u8>
 }
 
 fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String> {
-    let [wide, _] = view.size();
     let (key, planet) = planet(input)?;
+    chart(&planet, key.sea_level_m(), |s| colour(key, s), view, [from, end])
+}
+
+/// Rows of a chart of any planet, with the look of its land.
+pub(super) fn chart(
+    planet: &Planet,
+    sea: Option<f64>,
+    colour: impl Fn(&Surface) -> Rgb,
+    view: View,
+    [from, end]: [i64; 2],
+) -> Result<Vec<u8>, String> {
+    let [wide, _] = view.size();
     let radius = planet.definition().radius_m;
-    let sea = key.sea_level_m();
     let mut memo = Memo::default();
     let mut look = |x: f64, y: f64| -> Result<Spot, String> {
         let (n, step) = view.sample(x, y);
@@ -328,7 +338,7 @@ fn rows(input: &str, view: View, from: i64, end: i64) -> Result<Vec<u8>, String>
         let wet = sea.is_some() && over < 0.;
         let mut spot = Spot {
             height_m: over,
-            colour: colour(key, &s),
+            colour: colour(&s),
             ice: s.cover.snow.clamp(0., 1.),
         };
         if wet {
