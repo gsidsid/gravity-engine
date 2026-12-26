@@ -68,7 +68,8 @@ float dapple(vec3 p,vec3 sun,float shade){
   // A low sun draws the spots out.
   q=vec2(dot(q,vec2(axis.y,-axis.x)),dot(q,axis)*mix(1.,low,.7));
   float gaps=.62*glade(q*1.1)+.38*glade(q*3.7+17.3);
-  float limit=mix(.2,.76,shade);
+  // Even a closed wood lets a tenth of the sun through, as small spots.
+  float limit=mix(.2,.67,shade);
   return mix(shade,1.-smoothstep(limit-.05,limit+.07,gaps),seen*.92);
 #else
   return shade;
