@@ -94,7 +94,7 @@ export function coastTime(s: State, point: Triple, period: number) {
 }
 // Damped steering command, never an orientation assignment. The same RCS
 // actuator and propellant limits apply as for a manual turn.
-export function align(pose: Pose, toward: Triple): Triple {
+export function align(pose: Pose, toward: Triple, authority = 1): Triple {
   const { nose, roof, right } = body(pose)
   const q = unit(toward)
   const yaw = dot(right, q),
@@ -103,11 +103,14 @@ export function align(pose: Pose, toward: Triple): Triple {
   const transverse = Math.hypot(yaw, pitch)
   const e = Math.atan2(transverse, f)
   if (e < 0.00012) return zero
+  // A weakened jet takes longer to stop a rotating load. Reduce the
+  // desired turn rate as the square root of available acceleration.
+  const response = Math.sqrt(clamp(authority))
   const turn = (displacement: number, rate: number) => {
     const wanted =
       Math.sign(displacement) *
-      Math.min(0.98, Math.sqrt(Math.abs(displacement) * 2.7), Math.abs(displacement) * 4)
-    return clamp((wanted - rate) * 6, -1, 1)
+      Math.min(0.98, Math.sqrt(Math.abs(displacement) * 2.7) * response, Math.abs(displacement) * 4 * response)
+    return clamp((wanted - rate) * 6 / Math.max(.05, response), -1, 1)
   }
   if (transverse < 1e-8) return [0, 1, 0]
   return [

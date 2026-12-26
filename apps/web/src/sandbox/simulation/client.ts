@@ -8,6 +8,13 @@ export function simulator(accept:(reply:Reply)=>void) {
   let pending:Request|undefined, preview:Request|undefined
   function send(q:Request){
     if(busy){
+      if(q.kind==='systems'){
+        // A control switch survives an outstanding flight step, even
+        // when a second switch or clearance was requested on the same frame.
+        if(pending?.kind==='reset'||pending?.kind==='restore')return false
+        pending=pending?.kind==='systems'?{...pending,...q}:q
+        return true
+      }
       if(q.kind==='step'||q.kind==='pilot'){
         if(q.dt!==0)return false
         // Resampling the live orbit is allowed while paused. A restore or
