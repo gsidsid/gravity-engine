@@ -716,6 +716,10 @@ export class Pipeline {
     this.draw()
     this.soaked = true
   }
+  /** Share of the snow at a place on the site that exhaust has blown away. */
+  bared(x: number, z: number) {
+    return this.wash.gone(x, z)
+  }
   /** Exhaust that strikes the ground takes the snow with it. */
   private scour(snow: SnowSheets) {
     const air = airflowOf(this.scene),
