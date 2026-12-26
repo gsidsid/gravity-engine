@@ -923,11 +923,15 @@ pub fn outlook(input: &str) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
-/// The nearest level, dry and open ground around a place of the landing chart,
-/// with the altitude to cross to it. `null` if there is none in reach. `trees`
-/// holds east, south, crown radius and height of the top for each tree near it.
+thread_local! {
+    static SOUGHT: RefCell<Option<haven::Seek>> = const { RefCell::new(None) };
+}
+
+/// Begins a search for the nearest level, dry and open ground around a place of
+/// the landing chart. It replaces the one before. `trees` holds east, south,
+/// crown radius and height of the top for each tree near it.
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn haven(input: &str, trees: &[f32]) -> Result<String, String> {
+pub fn seek_haven(input: &str, trees: &[f32]) -> Result<(), String> {
     if input.len() > 512 {
         return Err("oversize landing request".into());
     }
@@ -940,13 +944,25 @@ pub fn haven(input: &str, trees: &[f32]) -> Result<String, String> {
     {
         return Err("landing request outside limits".into());
     }
-    let found = q.world.resolve()?.haven(
-        q.offset_m,
-        q.altitude_m,
-        q.reach_m,
-        &haven::Trees::new(trees),
-    );
-    serde_json::to_string(&found).map_err(|e| e.to_string())
+    SOUGHT.set(Some(haven::Seek::new(q, haven::Trees::new(trees))?));
+    Ok(())
+}
+
+/// Tries up to `places` more places. Nothing comes back while the search goes
+/// on. Its answer is the place, with the altitude to cross to it, or `null` if
+/// there is none in reach.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn haven(places: u32) -> Result<Option<String>, String> {
+    SOUGHT.with_borrow_mut(|slot| {
+        let seek = slot.as_mut().ok_or("no landing search")?;
+        let Some(found) = seek.advance(places) else {
+            return Ok(None);
+        };
+        *slot = None;
+        serde_json::to_string(&found)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// South-first equirectangular albedo in sRGB. The surface materials blend

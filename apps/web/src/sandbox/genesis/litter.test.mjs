@@ -102,3 +102,19 @@ test('nothing falls where nothing sheds', () => {
   assert.equal(L.leaves(key, bare, from, floor, 0, 0, 0.4, fine).count, 0)
   assert.equal(L.twigs(key, bare, from, floor, 0, 0, 4, 4, fine).positions.length, 0)
 })
+
+test('plates carry the place on the leaf for the shader that cuts them', () => {
+  const lay = () => L.leaves(key, land, from, floor, 0, 0, 0.8, () => 0.018, 0.016, true).sheet
+  const a = lay(),
+    many = a.positions.length / 3
+  assert.ok(many > 100)
+  assert.equal(a.cuts.length, 3 * many)
+  for (let v = 0; v < many; v++) {
+    const [who, spot, own] = a.cuts.slice(3 * v, 3 * v + 3)
+    assert.equal(who, 0, 'needles are not leaves')
+    assert.ok(spot >= 0 && spot <= 242 && spot % 4 < 3)
+    assert.ok(own >= 0 && own < 256)
+  }
+  assert.ok(a.indices.every((i) => i < many))
+  assert.deepEqual(a.positions, lay().positions)
+})

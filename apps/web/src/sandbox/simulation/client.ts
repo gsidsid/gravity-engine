@@ -34,6 +34,9 @@ export function simulator(accept:(reply:Reply)=>void, lands=false) {
     return true
   }
   worker.onmessage=({data}:MessageEvent<Reply>)=>{
+    // Not an answer: a search between the steps has found where to land. The
+    // next tick shows it, and a paused flight has to ask for that.
+    if(data.kind==='landing'){send({kind:'systems'});return}
     busy=false
     if(data.kind==='tick'){
       started=true
@@ -47,8 +50,7 @@ export function simulator(accept:(reply:Reply)=>void, lands=false) {
   worker.onerror=(event)=>{busy=false;accept({kind:'error',message:event.message||'Flight worker unavailable'})}
   const unwatch=lands?watchTrees(trees=>{
     worker.postMessage({kind:'trees',...trees} satisfies Request)
-    // A paused flight asks for nothing by itself and would keep the landing
-    // place from before the trees.
+    // A paused flight asks for nothing by itself and would not look again.
     if(started)send({kind:'systems'})
   }):undefined
   return {send,dispose:()=>{unwatch?.();worker.terminate()},busy:()=>busy}

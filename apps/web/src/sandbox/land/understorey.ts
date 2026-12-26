@@ -1,4 +1,5 @@
 import { beach, clearance, clamp, lattice, random, smooth, elevation, triangle, type LandData } from './field.ts'
+import type { Company } from './company.ts'
 import { locate } from './detail.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 
@@ -6,7 +7,7 @@ import { maskSize, maskExtent } from './groundcover.ts'
 // colonies. Keep each seeded 8 m tile while it intersects the moving view.
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
-export function thickets(data: LandData, groves: Woodland, rooted = (kind: number) => kind < 4) {
+export function thickets(data: LandData, groves: Woodland, rooted = (kind: number) => kind < 4, company?: Company) {
   const { axis, south: down = axis, vertices, biomes } = data
   const n = axis.length,
     noise = lattice(data.seed ^ 0xab921)
@@ -89,8 +90,13 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
         continue
       }
       grass.push(x, h, z, height, u0, v0, rnd(), gold)
-      if (rnd() < (0.024 + 0.183 * woods + 0.063 * wet) * dense)
-        ferns.push(x, h, z, (0.4 + 0.91 * rnd()) * (0.56 + 0.66 * spread), u0, v0, rnd(), gold)
+      if (rnd() < (0.024 + 0.183 * woods + 0.063 * wet) * dense) {
+        const tall = (0.4 + 0.91 * rnd()) * (0.56 + 0.66 * spread),
+          own = rnd()
+        const kind = company ? company.kind('fern', x, z) : -1
+        if (!company) ferns.push(x, h, z, tall, u0, v0, own, gold)
+        else if (kind >= 0 && own < 0.4) ferns.push(x, h, z, company.height(kind, own * 2.5, x, z), u0, v0, (own * 97) % 1, kind)
+      }
       if (rnd() < 0.0062 * woods * woods && slope < 0.22 && clearance(data, x, z) > 3.8)
         fallen.push(x, h, z, 0.43 + 1.07 * rnd(), u0, v0, rnd(), gold)
     }
