@@ -39,7 +39,7 @@ export function drawable(scene:Scene){
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts:Part[],fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas(),coming=[...parts]
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,
-   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now(),nextWarmup=0
+   work:Slices<void>|undefined,trying:Slices<void>|undefined,rested=performance.now(),warmed=0,stood=false
  function unveil(show:()=>void,fades:boolean){
    // A drawing buffer can only be read in the task that drew it.
    if(fades&&canvas!.parentElement&&canvas!.width){
@@ -61,28 +61,31 @@ export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,parts
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
      const seen=canvas?.dataset.state==='ready',stands=standing()
+     // Let the loading screen lift first.
+     if(stands&&!seen&&!veiled())return
+     // Shaders and textures get their time once the ground is there.
+     if(stands&&!stood){stood=true;rested=performance.now()}
      const part=coming[0]
      if(!part){scene.onAfterRenderObservable.remove(after);return}
-     // Pausing on survey data is not time spent drawing the previous
-     // frame. A builder can hit a dependency partway through its work.
-     if((stands&&!seen&&!veiled())||(part.when&&!part.when())){
-       rested=performance.now()
-       return
+     if(!work){
+       if(part.when&&!part.when()){rested=performance.now();return}
+       work=part.work()
      }
-     work??=part.work()
+     // Asking what is ready also starts the shaders of the newest pieces. Those
+     // of the ground come first.
+     // Going through all meshes takes a while, so not with every piece.
+     const now=performance.now(),look=built||now>=warmed
+     if(look)warmed=now+135
+     const ready=!part.show||look&&stands&&scene.isReady()&&substancesReady(scene)
      if(!built){
-       // Start compiling new materials during assembly without rechecking
-       // every already-complete mesh and shadow on every slice.
-       const now=performance.now()
-       if(stands&&now>=nextWarmup){scene.isReady();nextWarmup=now+135}
-       const drawing=now-rested
-       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early,part.when)
+       const drawing=performance.now()-rested
+       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):stands?most:early)
        rested=performance.now()
        if(!built||part.show)return
      }
      if(part.show){
        // One that never comes must not hide the rest for good.
-       if(!stands||!(scene.isReady()&&substancesReady(scene))&&performance.now()-rested<1000*patience)return
+       if(!stands||!ready&&performance.now()-rested<1000*patience)return
        // Nobody sees a long frame behind the loading screen.
        if(seen&&part.trial){
          trying??=part.trial()

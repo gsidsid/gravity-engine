@@ -146,7 +146,7 @@ function make(
       gap = Infinity
       air = 0
       time = seconds
-      place({ main: 0, lift: 0, vanes: zero, jets, trim: zero })
+      place({ main: 0, lift: 0, vanes: [0, 0], jets, trim: zero })
     },
     bind(effect: Effect, classicEye?: Vector3) {
       if (classicEye) illuminate(effect, sources, classicEye)

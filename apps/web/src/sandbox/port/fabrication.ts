@@ -3,7 +3,7 @@ import {Fronts} from './fenestration'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import { coarsen, gather, lump } from '../light/coarse'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
-import { finish } from '../view/slices'
+import { finish, patient } from '../view/slices'
 import { fixedAlternatives } from '../visibility/facing'
 import { writeDrive, powered } from '../motorpool/traction'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -52,6 +52,46 @@ export function place([x, z, rx, rz, h]: Footprint, u: number, v: number, y: num
   const base = elevation(x, z)
   return [x, base, z, turn, rx / u, (h - base) / y, rz / v]
 }
+
+/** Write the matrix of a pose at `k`. */
+function pitch(pose: Pose, buffer: Float32Array, k: number) {
+  const [x, y, z, turn = 0, sx = 1, sy = 1, sz = 1] = pose
+  const a = (turn * Math.PI) / 2,
+    c = Math.cos(a),
+    s = Math.sin(a)
+  // Forward follows the road tangent. Up is normal to the
+  // measured contact plane. Their cross product gives an
+  // orthonormal axle direction on a banked hillside.
+  const fall = pose[7] ?? 0,
+    grade = pose[8] ?? 0
+  const right = fall || grade
+  const upScale = right ? 1 / Math.sqrt(1 + fall * fall + grade * grade) : 1
+  const forward = grade ? 1 / Math.sqrt(1 + grade * grade) : 1
+  const ux = -(c * fall + s * grade) * upScale
+  const uz = (s * fall - c * grade) * upScale
+  buffer[k] = (upScale * c - uz * grade) * forward * sx
+  buffer[k + 1] = (uz * s - ux * c) * forward * sx
+  buffer[k + 2] = (ux * grade - upScale * s) * forward * sx
+  buffer[k + 4] = ux * sy
+  buffer[k + 5] = upScale * sy
+  buffer[k + 6] = uz * sy
+  buffer[k + 8] = s * forward * sz
+  buffer[k + 9] = grade * forward * sz
+  buffer[k + 10] = c * forward * sz
+  buffer[k + 12] = x
+  buffer[k + 13] = y
+  buffer[k + 14] = z
+  buffer[k + 15] = 1
+}
+/** Matrices of several poses. */
+export function stand(poses: Pose[]) {
+  const buffer = new Float32Array(16 * poses.length)
+  poses.forEach((pose, i) => pitch(pose, buffer, 16 * i))
+  return buffer
+}
+
+/** Parts whose light is baked ahead of the one that is built. */
+const lookahead = 6
 
 // The coarse collision volumes and all structure positions are in metres.
 // Geometry is shared per manufactured part, not per district. This also
@@ -167,7 +207,22 @@ export class Yard {
     if (this.levels.size || this.paths.size || pipelineOf(root.getScene())) this.detailRoot = root
     const facade=new Fronts()
     facade.collect(this.lights.faces)
-    for (const { name, g, poses, tracks, detail } of this.parts()) {
+    const source = this.parts(),
+      line = []
+    for (let more = true; ; ) {
+      // The next few parts bake on other threads while this one is built.
+      while (more && line.length <= (patient() ? lookahead : 0)) {
+        const { value, done } = source.next()
+        if (done) more = false
+        else {
+          if (patient()) value.g.bake()
+          line.push(value)
+          yield
+        }
+      }
+      const part = line.shift()
+      if (!part) break
+      const { name, g, poses, tracks, detail } = part
       const pavement = name === 'Lower apron' || name === 'Deck plates'
       const road =
         name === 'District streets' || name === 'Quay • stands' || name.startsWith('Surface • service lanes')
@@ -194,29 +249,8 @@ export class Yard {
           const a = (turn * Math.PI) / 2,
             c = Math.cos(a),
             s = Math.sin(a)
-          // Forward follows the road tangent. Up is normal to the
-          // measured contact plane. Their cross product gives an
-          // orthonormal axle direction on a banked hillside.
-          const fall = pose[7] ?? 0,
-            grade = pose[8] ?? 0
-          const right = fall || grade
-          const upScale = right ? 1 / Math.sqrt(1 + fall * fall + grade * grade) : 1
-          const forward = grade ? 1 / Math.sqrt(1 + grade * grade) : 1
-          const ux = -(c * fall + s * grade) * upScale
-          const uz = (s * fall - c * grade) * upScale
-          buffer[k] = (upScale * c - uz * grade) * forward * sx
-          buffer[k + 1] = (uz * s - ux * c) * forward * sx
-          buffer[k + 2] = (ux * grade - upScale * s) * forward * sx
-          buffer[k + 4] = ux * sy
-          buffer[k + 5] = upScale * sy
-          buffer[k + 6] = uz * sy
-          buffer[k + 8] = s * forward * sz
-          buffer[k + 9] = grade * forward * sz
-          buffer[k + 10] = c * forward * sz
-          buffer[k + 12] = x
-          buffer[k + 13] = y
-          buffer[k + 14] = z
-          buffer[k + 15] = 1
+          const right = pose[7] || pose[8]
+          pitch(pose, buffer, k)
           k += 16
           for (const {
             at: [u, h, v],

@@ -325,8 +325,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         ...airUniforms,
       ],
       samplers: [
+        ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast'] : ['early', 'late', 'mirrorMap']),
         'washMap',
-        ...(rays ? ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'terrain'] : ['early', 'late', 'mirrorMap']),
+        ...(rays ? ['terrain'] : []),
         'shelf',
         'shallows',
       ],

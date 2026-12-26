@@ -29,7 +29,7 @@ uniform highp sampler2D bottom;
 uniform vec3 positionLocal,weatherDrift,tint;
 uniform mat4 cameraWorld;
 uniform vec4 weather,projection,grid;
-uniform float altitudeMix,shown,inside;
+uniform float altitudeMix,shown,inside,beat;
 float linearDepth(vec2 uv){
   float z=textureLod(sceneDepth,uv,0.).r;
 #ifdef USE_REVERSE_DEPTHBUFFER
@@ -103,7 +103,9 @@ void main(){
   if(inside>.5)plate=ventilate(plate);
 #endif
   if(altitudeMix<.001 && dustSite.w<=0.){gl_FragColor=plate;return;}
-  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // A new pattern each frame, which the temporal pass averages away. A still
+  // one shows as a weave in the sky and in far haze.
+  float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*beat,vec2(.06711056,.00583715))));
   vec3 lit=valley(unpack(plate.rgb),ray,range,jitter);
   vec4 dustColumn=liftDust(ray,range,jitter);
   gl_FragColor=vec4(pack(lit*dustColumn.a+dustColumn.rgb*shown),plate.a);
@@ -137,6 +139,7 @@ export function installAtmosphere(
       'shown',
       'altitudeMix',
       'inside',
+      'beat',
     ],
     samplerNames: [
       'textureSampler',
@@ -160,6 +163,7 @@ export function installAtmosphere(
       effect.setFloat2('clipRange', camera.minZ, camera.maxZ)
       effect.setFloat('altitudeMix', amount())
       effect.setFloat('shown', light.frame.shown)
+      effect.setFloat('beat', scene.getFrameId() % 64)
       if (hasDeck) {
         const deck = room()
         effect.setFloat('inside', Number(!!deck))

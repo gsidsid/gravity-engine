@@ -12,12 +12,18 @@ import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 
-/** Tiles kept on the graphics card, about 45 MB. */
-const keep = 420
+/** Tiles kept on the graphics card, about 85 MB. */
+const keep = 800
 /** The shader lowers far ground. A box must hold it wherever the ship is. */
 const deepest = fall(75_000)
-/** Requests on their way at any moment. */
+/** A whole sibling group. Each reply immediately fills the free slot. */
 const flying = 4
+/** Seconds ahead of the ship whose ground is loaded once all that is in view
+ * is here. */
+const ahead = [2, 5, 10, 18]
+/** How far ahead that may be, in metres. Faster ships are high up, where the
+ * ground in view is coarse and changes slowly. */
+const reach = 12_000
 
 type Node = TileKey & {
   name: string
@@ -28,6 +34,7 @@ type Node = TileKey & {
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
   asked: boolean
+  queued?: number
   used: number
 }
 
@@ -113,7 +120,6 @@ export function createTiles(
     n.asked = false
     waiting--
     stale = true
-    dispatch()
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
@@ -161,6 +167,7 @@ export function createTiles(
     )
     mesh.setEnabled(false)
     n.mesh = mesh
+    dispatch()
     const heights = (n.heights = new Float32Array((quads + 1) ** 2))
     for (let k = 0; k < heights.length; k++) heights[k] = d.position[3 * k + 1]
     if (n.level === 0) {
@@ -175,6 +182,8 @@ export function createTiles(
   }
 
   const wanted: { n: Node; rank: number }[] = []
+  const later: { n: Node; rank: number }[] = []
+  const place = new Vector3()
   // Refill a free worker between frames from the last view's queue. Moving
   // or turning replaces the unsent part, never the four jobs in flight.
   function dispatch() {
@@ -190,7 +199,10 @@ export function createTiles(
   // the four the same priority. Finish the chain under the camera before
   // refining distant ridges, including after a rapid camera change.
   function want(n: Node, rank: number) {
-    if (!n.asked) wanted.push({ n, rank })
+    if (!n.asked) {
+      n.queued = frame
+      wanted.push({ n, rank })
+    }
   }
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
@@ -224,8 +236,18 @@ export function createTiles(
     return true
   }
 
-  /** `eye` in site metres. */
-  function update(eye: Vector3) {
+  /** Collect what a later place will need below a node. */
+  function foresee(n: Node, eye: Vector3, seconds: number) {
+    if (!n.asked && !n.mesh && n.queued !== frame) {
+      n.queued = frame
+      later.push({ n, rank: seconds })
+    }
+    if (n.level > 0 && distance(n, eye) < detail * n.size)
+      for (let k = 0; k < 4; k++) foresee(node(n.level - 1, 2 * n.x + (k & 1), 2 * n.z + (k >> 1), n), eye, seconds)
+  }
+
+  /** `eye` in site metres, `velocity` in metres per second. */
+  function update(eye: Vector3, velocity?: Vector3) {
     const stationary = !stale && Vector3.DistanceSquared(eye, last) < 9
     if (stationary && !wanted.length) return
     scene.activeCamera?.getDirectionToRef(forward, gaze)
@@ -243,17 +265,41 @@ export function createTiles(
     shown = next
     // First cover the planet, then descend into the nearest blocks.
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
+    // The way ahead comes after all of that, and soonest first.
+    later.length = 0
+    const speed = velocity?.length() ?? 0
+    if (velocity && speed > 5 && wanted.length < flying)
+      for (const seconds of ahead) {
+        velocity.scaleToRef(Math.min(seconds, reach / speed), place).addInPlace(eye)
+        // A ship on its way down slows before the ground.
+        place.y = Math.max(place.y, Math.min(eye.y, ground(place.x, place.z) + 30))
+        for (let z = -1; z < 1; z++) for (let x = -1; x < 1; x++) foresee(node(top, x, z), place, seconds)
+      }
+    later.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)
+    for (const item of later) wanted.push(item)
     stale = false
     dispatch()
+    // A direction change abandons speculative and visible requests alike.
+    // Empty nodes should never evict a finished page from the GPU cache.
+    if (nodes.size > keep / 2)
+      for (const n of nodes.values())
+        if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
     if (nodes.size > keep) {
-      // Abandoned views also leave unsent nodes without a mesh. Only retain
-      // an old request while it is in flight so its reply can free a slot.
       const old = [...nodes.values()].filter((n) => n.used < frame && !n.asked && !shown.has(n))
       old.sort((a, b) => a.used - b.used)
       for (const n of old.slice(0, nodes.size - keep)) drop(n)
     }
   }
 
+  /** The ground at a place as well as it is known. */
+  function ground(x: number, z: number) {
+    for (let level = 0; level <= top; level++) {
+      const size = quads * cell * 2 ** level
+      const n = nodes.get(nameOf(level, Math.floor(x / size), Math.floor(z / size)))
+      if (n?.mesh) return n.low
+    }
+    return 0
+  }
   function within(n: Node, h: Float32Array, x: number, z: number) {
     const step = cell * 2 ** n.level
     const u = x / step,

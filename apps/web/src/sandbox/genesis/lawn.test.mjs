@@ -124,11 +124,14 @@ test('classic lawn is limited to vegetated sites and available sampler slots', (
     maxCombinedTexturesImageUnits: 10,
   }
   const scene = { getEngine: () => ({ version: 2, getCaps: () => caps }) }
-  for (const biome of ['meadow', 'alpine', 'marsh']) assert.ok(lawned(scene, biome))
-  for (const biome of ['ice', 'badlands', 'dune']) assert.ok(!lawned(scene, biome))
+  // Four numbers for a place. The third is its warmth.
+  const warm = new Float32Array([0, 0, 290, 0]), frozen = new Float32Array([0, 0, 230, 0])
+  for (const biome of ['meadow', 'alpine', 'marsh']) assert.ok(lawned(scene, warm, biome))
+  assert.ok(!lawned(scene, frozen, 'ice'))
+  for (const biome of ['badlands', 'dune']) assert.ok(!lawned(scene, warm, biome))
   globalThis.location.search = '?lawn=old'
-  assert.ok(!lawned(scene, 'meadow'))
+  assert.ok(!lawned(scene, warm, 'meadow'))
   globalThis.location.search = ''
   caps.maxVertexTextureImageUnits--
-  assert.ok(!lawned(scene, 'meadow'))
+  assert.ok(!lawned(scene, warm, 'meadow'))
 })

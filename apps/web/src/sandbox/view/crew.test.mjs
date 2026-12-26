@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as pause } from 'node:timers/promises'
 import test from 'node:test'
 import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gravity.js'
+import { grid } from '../land/field.ts'
+import { groundOf, mix } from '../land/groundwork.ts'
 import { keepRoads } from '../simulation/roadPlan.ts'
 import { seating, surveyAhead, unpack } from '../simulation/survey.ts'
 import { crew } from './crew.ts'
@@ -80,6 +82,8 @@ class Hand {
     }
     if (q.kind === 'seat')
       return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0])) }
+    if (q.kind === 'paint') return { kind: q.kind, paint: mix(q.world.theme, q.world.seed) }
+    if (q.kind === 'ground') return { kind: q.kind, geometry: grid(groundOf(q.world, q.data, q.at)) }
     return { kind: q.kind, tile: q.tile, data: {} }
   }
   terminate() {
@@ -130,6 +134,11 @@ for (const world of [
     while (of('seat').length < 2 || of('terrain').length < 2) await pause(5)
     same(of('seat')[1].heights, ground_seat(key, 2, seating.half, 0, seating.rows, ...at))
     const middle = data.east.length >> 1
+    // What is drawn of a survey comes with it, and belongs to it.
+    const [first, second] = of('terrain')
+    same(first.made.geometry.normal, grid(groundOf(world, first.data)).normal)
+    same(second.made.geometry.position, grid(groundOf(world, second.data, at)).position)
+    assert.equal(first.made.paint, second.made.paint)
     assert.deepEqual([of('terrain')[1].data.east[middle], of('terrain')[1].data.south[middle]], at)
 
     // Every worker of a port gets the road plan before any other work.

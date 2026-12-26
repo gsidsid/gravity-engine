@@ -15,6 +15,8 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
+import { stock, stocked } from '../genesis/stock'
+import { company } from './company'
 import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
@@ -389,6 +391,18 @@ export function* stands(
     herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
     herb40 = hire && own('Grown plants further off', 100, 220, false)
   // Every tree beyond them, from its own branches and then its own outline.
+  // Flowers, ferns and reeds: at most 90,000 triangles in two more draws.
+  const friends = hire && company(data)
+  const shelf = hire && stock(scene, (mesh) => {
+    mesh.parent = root
+    return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], stocked)
+  }, 4101, hire)
+  const crowd = { plants: [] as (Float32Array | number[])[], x: Infinity, y: 0, z: 0 }
+  function gather(x: number, y: number, z: number, fresh = false) {
+    if (!shelf || (!fresh && Math.hypot(x - crowd.x, y - crowd.y, z - crowd.z) < 1.5)) return
+    Object.assign(crowd, { x, y, z })
+    shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m)
+  }
   const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
   if (wild) {
     laden.push(painted!.mat)
@@ -405,7 +419,10 @@ export function* stands(
       if (due) return
       due = window.setTimeout(() => {
         due = 0
-        if (close) groves(...last)
+        if (close) {
+          groves(...last)
+          gather(crowd.x, crowd.y, crowd.z, true)
+        }
       }, 60)
     }
   function groves(x: number, y: number, z: number, angle: number | null) {
@@ -460,7 +477,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9))) : undefined
+    data.theme === 'alpine' || data.theme === 'meadow' ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
   const brush = groundLayer
     ? [
         'Turf and leaves',
@@ -473,7 +490,7 @@ export function* stands(
       ].map((name, i) => layer(name, i + 9))
     : []
   yield
-  const local = nursery(data)
+  const local = nursery(data, friends)
   const light = Vector3.Up(),
     ahead = Vector3.Forward(true)
   let bank: ReturnType<typeof understoryWindow> | undefined
@@ -495,6 +512,7 @@ export function* stands(
         close55?.show([])
         herb10?.show([])
         herb40?.show([])
+        shelf?.show([], x, y, z, () => 0)
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -520,17 +538,18 @@ export function* stands(
     )
     if (turf) plants.grasses = []
     contacts(traces, plants, a, b, light)
-    if (groundLayer) {
-      const floor = groundLayer(a, c, b, angle, Math.abs(c - h) < 52)
+    const floor = groundLayer?.(a, c, b, angle, Math.abs(c - h) < 52)
+    if (floor) {
       floorContacts(traces, floor, a, b, light)
       brush[0](turf ? [] : [floor.near])
       brush[1](turf ? [] : [floor.far])
-      brush[2]([floor.bracken])
+      brush[2](shelf ? [] : [floor.bracken])
       // Grown trees bring their own roots.
       brush[3](hire ? [] : [floor.roots])
       brush[4]([floor.debris])
-      brush[5]([floor.heath])
-      brush[6]([floor.shoots])
+      // Grown bushes and herbs stand there instead.
+      brush[5](shelf ? [] : [floor.heath])
+      brush[6](shelf ? [] : [floor.shoots])
     }
     focus.set(a, b, maskExtent, 1)
     shadows.update(traces)
@@ -559,8 +578,13 @@ export function* stands(
     blades?.([long])
     leaves?.([medium])
     mantle?.([fine])
-    flowers?.([visible(plants.flowers, 39)])
-    reeds?.([visible(plants.reeds, 60)])
+    if (shelf) {
+      crowd.plants = [...plants.flowers, ...plants.reeds, ...(floor ? [floor.bracken] : [])]
+      gather(x, y, z, true)
+    } else {
+      flowers?.([visible(plants.flowers, 39)])
+      reeds?.([visible(plants.reeds, 60)])
+    }
     groves(a, c, b, angle)
     close = key
   }
@@ -640,6 +664,7 @@ export function* stands(
       }
       approaches(x, y, z)
       ground(x, y, z)
+      if (close) gather(x, y, z)
       turf?.update(x, y, z)
       if (!branches || !grass) return
       const i = Math.round(x / 77),
@@ -673,6 +698,7 @@ export function* stands(
       close55?.dispose()
       herb10?.dispose()
       herb40?.dispose()
+      shelf?.dispose()
       wild?.dispose()
       elevation.dispose()
       if (!drawn) terrain.dispose()

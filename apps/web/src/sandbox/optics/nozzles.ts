@@ -11,7 +11,7 @@ const totalArea = drives.reduce((sum, [, radius]) => sum + radius * radius, 0)
 export type Delivery = {
   main: number
   lift: number
-  vanes: readonly number[]
+  vanes: readonly [number, number]
   jets: readonly number[]
   trim: Triple
 }
@@ -38,7 +38,7 @@ export function delivered(t: Tick, fallback = 0): Delivery {
   return {
     main: fuel ? fraction(main) : 0,
     lift: fuel ? fraction(actuators?.ventral ?? (air?.ventral_n ?? 0) / liftN) : 0,
-    vanes: actuators?.vanes ?? zero,
+    vanes: actuators?.vanes ?? [0, 0],
     jets: gas ? pose.jets : zero,
     trim: gas ? (actuators?.trim ?? zero) : zero,
   }

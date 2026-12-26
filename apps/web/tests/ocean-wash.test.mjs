@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { seas } from '../src/sandbox/ocean/liquids.ts'
 import { cells, emitters, foamLife, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
 import {
   bands,
@@ -260,6 +261,7 @@ test('both water materials consume the spray history after lift cuts, including 
       const [map] = spray.material.getActiveTextures()
       assert.ok(water.getActiveTextures().includes(map))
       assert.ok(water.options.samplers.includes('washMap'))
+      // Each surface has its own way to draw the marks, from the same map.
       assert.match(water.shaderPath.vertexSource, traced ? /marks\(plane\)/ : /washHeight\(plane,r\)/)
       assert.match(water.shaderPath.fragmentSource, traced ? /marks\(p\)/ : /washAt\(p\)/)
       let pixels
