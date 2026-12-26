@@ -1,3 +1,4 @@
+import { spliced } from '../light/splice.ts'
 import type { P } from './exact.ts'
 
 // The stones of a landscape, written twice from one rule: once for the
@@ -107,7 +108,7 @@ float rockCut(uint key,float bedded,float travel){
 `
 export type Source = { vertexSource: string; fragmentSource: string }
 /** Gives the shared stone shader its own block for every stone. */
-export function blocks({ vertexSource, fragmentSource }: Source): Source {
+export const blocks = spliced(({ vertexSource, fragmentSource }) => {
   const from = vertexSource.indexOf('vec3 box=q*q;'),
     last = 'norm.xz=turn*norm.xz;',
     to = vertexSource.indexOf(last)
@@ -130,4 +131,4 @@ export function blocks({ vertexSource, fragmentSource }: Source): Source {
     vertexSource: vertexSource.slice(0, at) + blockGlsl + vertexSource.slice(at, from) + body + vertexSource.slice(to),
     fragmentSource: fragmentSource.replace('facet*sign(dot(facet,radial)),.24)', 'facet*sign(dot(facet,radial)),.4)'),
   }
-}
+})

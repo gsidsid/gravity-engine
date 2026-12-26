@@ -12,7 +12,7 @@ import { camera, response } from './glsl'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
-import { daylight as shares } from '../view/planet'
+import { daylight as shares } from '../sky/daylight'
 
 /** What the air between the lens and a lamp is like. */
 export type Air = {

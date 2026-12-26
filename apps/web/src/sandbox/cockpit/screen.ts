@@ -11,7 +11,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { centerFace, plot } from './face'
 import { pipelineOf } from '../light/pipeline'
 import { response } from '../light/glsl'
-import { before, splice } from '../light/splice'
+import { before, splice, spliced } from '../light/splice'
 
 export { centerFace }
 
@@ -104,8 +104,9 @@ void main(){
 
 // Blended over the finished light, the plot must undo the film to keep its
 // own colours.
-const adopted = () =>
-  splice(fragmentSource, [
+const adopted = spliced(({ vertexSource, fragmentSource }) => ({
+  vertexSource,
+  fragmentSource: splice(fragmentSource, [
     before('float luminance(vec3 c)', response.replace(/float luminance.*\n/, '')),
     [
       'gl_FragColor=vec4(outputLight+sheen,coverage);',
@@ -115,7 +116,8 @@ const adopted = () =>
   outputLight*=mix(1.,.3+.7*smoothstep(.06,.2,trace),seated);
   gl_FragColor=vec4(adopt(outputLight+sheen),coverage);`,
     ],
-  ])
+  ]),
+}))
 
 const clamp = (x: number) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
 
@@ -134,7 +136,7 @@ export function createManeuverScreen(
   const material = new ShaderMaterial(
     'Maneuver · bonded display',
     scene,
-    { vertexSource, fragmentSource: pipelineOf(scene) ? adopted() : fragmentSource },
+    pipelineOf(scene) ? adopted({ vertexSource, fragmentSource }) : { vertexSource, fragmentSource },
     {
       attributes: ['position', 'uv'],
       samplers: ['chart'],
