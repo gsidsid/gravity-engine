@@ -26,6 +26,9 @@ core_checks() {
   node --test tests/engine.mjs
 }
 
+# The type check of the web app also reads the online kit, which needs its own build.
+kit() { tools/wasm.sh predictive,foresight apps/host/sdk/pkg; }
+
 client_checks() {
   apps/host/check-bindings.sh
   GRAVITY_WASM_PROFILE=release tools/wasm.sh
@@ -39,6 +42,7 @@ client_checks() {
   python3 -m unittest tools.test_session
   # Small programs must stay free of the physics engine, SQL and the server.
   python3 gravity profiles
+  kit
   npm run build --prefix apps/web
   node apps/web/scripts/budget.mjs --size
   python3 tools/coverage/test_coverage.py --browser
@@ -49,6 +53,7 @@ client_checks() {
 # Needs a graphics card: software drawing is far too slow for its time limits.
 sandbox_checks() {
   GRAVITY_WASM_PROFILE=release tools/wasm.sh
+  kit
   npm run build --prefix apps/web
   node apps/web/scripts/sandbox.mjs
 }
@@ -88,6 +93,7 @@ changed_checks() {
   fi
   if grep -q '^apps/web/' <<<"$files"; then
     tools/wasm.sh
+    kit
     (cd apps/web && node scripts/pack.mjs && node_modules/.bin/tsc --noEmit)
     node --test $(find apps/web/src -name '*.test.mjs')
   fi

@@ -55,6 +55,8 @@ gh run list --workflow sandbox.yml --branch work/TASK
 gh run download RUN_ID --name browser-sandbox
 ```
 
+Workflows that take pictures use the same few Macs. Start them by hand, or on pushes to branches made for that kind of picture, such as `work/snow-*`. Never let them start on every push.
+
 Run this for every change that players can see, and look at the pictures yourself. Nobody else does it for you. Never quote speed from these machines.
 
 ## Get it into main

@@ -1,9 +1,11 @@
 # Pictures of snow, frost and rain from fixed cameras, for a look at every
 # change. They judge nothing by themselves and say nothing about speed.
+# Only branches about snow start them. Others can start them by hand, so that a
+# merge of main does not fill the few computers that can take pictures.
 name: Weather pictures
 on:
   push:
-    branches: ['work/**']
+    branches: ['work/snow-*']
     paths:
       - apps/web/src/sandbox/light/snow.ts
       - apps/web/src/sandbox/light/rain.ts
