@@ -444,6 +444,9 @@ impl Writer {
                 Input::Leave(s) => ensure!(s.actor > 0, "reserved actor"),
                 Input::Resume => ensure!(inputs.len() == 1, "exclusive resume required"),
                 Input::Hold { .. } => bail!("a single writer cannot pause a multi-domain clock"),
+                Input::Depart { .. } | Input::Arrive { .. } => {
+                    bail!("tickets move assemblies here")
+                }
             }
         }
         enum Answer {
