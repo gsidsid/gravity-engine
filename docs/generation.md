@@ -28,8 +28,11 @@ No picture of a species stands in for a tree. Each form is made from the same ke
 | --- | --- | --- |
 | to 47 m | grown in full | `grove.ts` |
 | 38 to 164 m | every branch from a table, with sprays drawn by formula. Fewer and wider sprays further off | 3 KB, 350 to 1150 triangles |
+| 38 to 330 m, form `fronds` or `stems` | the same table holds long leaves, bunches of small ones and stems, measured on the grown plant | 3 KB, 350 to 1150 triangles |
 | from 128 m | one quad. The shader looks for the crown along the line of sight in a small body: reach and cover for 16 sides and 24 heights | 900 bytes, 2 triangles |
 | beyond the 4536 nearest | the same quad. The body is the habit of the species with noise from the seed | 4 bytes, 2 triangles |
+
+The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `natives.ts` picks the way it is measured, so a new kind of tree needs no code here.
 
 Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
 

@@ -243,7 +243,7 @@ export function dress(o: Order, s: Native, g: Genome, key: Key): Omit<Grown, 'ms
     const face = shield ? unit(add([0, 1, 0], l.along, 0.35)) : l.face
     const ahead = shield ? unit(add(l.along, face, -dot(l.along, face))) : l.along
     const side = unit(cross(ahead, face)),
-      r = l.length * Math.min(1.4, wider)
+      r = l.length * Math.min(1.8, wider)
     // Where the veins meet, as a share of the card from its lower edge.
     const base = shield ? 0.5 : 0.34,
       deep = shield ? 1.1 : 1.52

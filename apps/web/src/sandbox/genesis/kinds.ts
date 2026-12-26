@@ -41,7 +41,7 @@ export const kindsGLSL =
 bool kindGrown(float species){return species>${grown - 0.5};}
 /** Mean colour of a mass of leaves, which shade each other and turn their
  * edges to the light. A stem that is green itself keeps the colour of its skin. */
-vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.5?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*.64;}
+vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.5?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
 /** Drawn as a tree, with a crown of its own. */
 bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
 /** How far off a smaller plant is drawn from its own shape. */

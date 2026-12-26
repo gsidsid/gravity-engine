@@ -110,6 +110,14 @@ function plant() {
           z = (j + draw(k, 1)) * cell
         const grove_ = fractal(child(key, 9), x / 150, 0, z / 150, 3)
         if (draw(k, 2) > 0.75 + 0.8 * grove_ || Math.hypot(x, z) < 16) continue
+        if (query.has('kinds')) {
+          // The kinds asked for, in groves of their own.
+          const kinds = query.get('kinds')!.split(',').map(Number)
+          const pick = fractal(child(key, 12), x / 120, 0, z / 120, 2) + 0.5 + 0.25 * (draw(k, 3) - 0.5)
+          const kind = kinds[Math.min(kinds.length - 1, Math.max(0, Math.floor(pick * kinds.length)))]
+          add(x, z, Math.max(4.6, natives[kind].genome.height_m * (0.55 + 0.5 * draw(k, 4))), kind, draw(k, 5))
+          continue
+        }
         const s = 0.5 + 0.8 * fractal(child(key, 12), x / 260, 0, z / 260, 2) + 0.35 * (draw(k, 3) - 0.5)
         const kind = s < 0.238 ? 2 : s > 0.704 ? 3 : s > 0.43 ? 0 : 1
         add(x, z, (4.6 + 12 * draw(k, 4) ** 0.8 + 3) * (kind === 3 ? 0.8 : 1), kind, draw(k, 5))

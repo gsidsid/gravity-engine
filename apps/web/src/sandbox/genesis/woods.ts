@@ -8,7 +8,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { fullness, habits, levels, most, sides, type Far, type Tree } from './far'
+import { fullness, levels, most, sides, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { bodyRoom, handover, share, tile } from './farview'
 import { natives, wooded } from './natives'
@@ -23,7 +23,7 @@ const slots = (n: number): Slots => ({ of: new Map(), id: new Int32Array(n).fill
 /** Trees made of branches held at once, and requests under way. */
 const limbRoom = 1536,
   batch = 24
-export const forest = (species: number, height: number) => wooded(species, height) && natives[species].form === 'boughs'
+export const forest = (species: number, height: number) => wooded(species, height)
 
 export type Woods = ReturnType<typeof woods>
 export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number) {
@@ -36,7 +36,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const W = tile.wide * tile.across,
     bodies = picture(new Uint8Array(W * tile.high * tile.down * 2), W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
-  const common = picture(habits(world), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
+  const common = picture(new Uint8Array(natives.length * levels * 4), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   const limbs = new RawTexture(new Uint32Array(most * limbRoom * 4), most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
@@ -59,7 +59,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
 
   // Near, middle and far share one table and differ in how many sprays and
   // bends they can show.
-  const reaches = [64, 112, handover.far[1]]
+  const reaches = [64, 112, handover.open[1]]
   const rings = reaches.map((_, i) => {
     const mesh = new Mesh('Woods ' + i, scene)
     const from = i ? reaches[i - 1] : handover.near[0]
@@ -98,7 +98,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
   const worker = new Worker(new URL('./far.worker.ts', import.meta.url), { type: 'module' })
   const stats = { grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
   let clock = 1,
-    wanted: { id: number; d: number }[] = [],
+    wanted: { id: number; d: number; branches: boolean }[] = [],
     changed = false
   const read = (id: number): { r: Float32Array; k: number } => ({ r: stands[Math.floor(id / 65536)].trees, k: (id % 65536) * 8 })
   const treeOf = (id: number): Tree => {
@@ -156,15 +156,15 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       }
     }
   }
-  const limit = handover.far[1] + 14
-  /** Trees up to here have branches: fewer than the limit in a dense wood. */
-  let close: number = limit
+  const limit = handover.open[1] + 14
+  /** How far the branches of a tree are drawn. */
+  const reachOf = (species: number) => (natives[species].form === 'boughs' ? handover.far : handover.open)[1] + 14
   function ask() {
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       for (const w of wanted) {
         if (trees.length >= batch) break
-        if (asked.has(w.id) || (all.of.has(w.id) && (w.d > close || near.of.has(w.id)))) continue
+        if (asked.has(w.id) || (all.of.has(w.id) && (!w.branches || near.of.has(w.id)))) continue
         asked.set(w.id, true)
         trees.push({ id: w.id, tree: treeOf(w.id) })
       }
@@ -173,17 +173,21 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
     }
     stats.waiting = asked.size
   }
+  // Taking the mean of every species needs about 200 ms, so the worker does it.
+  worker.postMessage({ world, trees: [] } satisfies Request)
   worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+    if (data.habits) common.update(data.habits)
     stats.grown += data.ids.length
     stats.ms += data.ms
     data.ids.forEach((id, i) => {
       asked.delete(id)
-      keep(id, data.grown[i], (distances.get(id) ?? Infinity) <= close)
+      keep(id, data.grown[i], branching.has(id))
     })
     changed = true
     ask()
   }
-  let distances = new Map<number, number>()
+  /** The nearest trees that are drawn as branches, as many as fit. */
+  const branching = new Set<number>()
   const place = { x: Infinity, y: 0, z: 0 }
   function survey(x: number, y: number, z: number) {
     clock++
@@ -195,17 +199,21 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       for (let k = 0; k < t.length; k += 8) {
         if (!forest(t[k + 7], t[k + 3])) continue
         const d = Math.sqrt((t[k] - x) ** 2 + (t[k + 1] + 0.5 * t[k + 3] - y) ** 2 + (t[k + 2] - z) ** 2)
-        if (d < span) found.push({ id: i * 65536 + k / 8, d })
+        if (d < span) found.push({ id: i * 65536 + k / 8, d, branches: false })
       }
     })
     found.sort((a, b) => a.d - b.d)
     wanted = found.slice(0, bodyRoom - 200)
-    close = Math.min(limit, wanted[limbRoom - 2 * batch]?.d ?? limit)
-    distances = new Map(wanted.map((w) => [w.id, w.d]))
+    branching.clear()
+    for (const w of wanted) {
+      const { r, k } = read(w.id)
+      w.branches = w.d <= reachOf(r[k + 7]) && branching.size < limbRoom - 2 * batch
+      if (w.branches) branching.add(w.id)
+    }
     for (const w of wanted) {
       const a = all.of.get(w.id)
       if (a !== undefined) all.used[a] = clock
-      const n = w.d <= close ? near.of.get(w.id) : undefined
+      const n = w.branches ? near.of.get(w.id) : undefined
       if (n !== undefined) near.used[n] = clock
     }
     ask()
@@ -218,6 +226,7 @@ export function woods(scene: Scene, stands: readonly Stand[], canopy: Mesh, pain
       const slot = near.of.get(w.id)
       if (slot === undefined) continue
       const { r, k } = read(w.id)
+      if (w.d > reachOf(r[k + 7])) continue
       const dx = r[k] - x,
         dy = r[k + 1] + 0.5 * r[k + 3] - y,
         dz = r[k + 2] - z,
