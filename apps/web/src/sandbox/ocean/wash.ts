@@ -140,7 +140,7 @@ export class Wash {
     const reach = (radius * 1.85) / cell
     // Each strength of exhaust keeps its own cover of foam, so a weak thruster
     // leaves patches however long it burns.
-    const cover = Math.min(1, 0.36 + 1.4 * Math.sqrt(hit.force))
+    const cover = Math.min(1, 0.25 + 1.5 * Math.sqrt(hit.force))
     const right = Math.min(cells - 1, cx + reach)
     const end = Math.min(cells - 1, cz + reach)
     for (let j = Math.max(0, Math.ceil(cz - reach)); j <= end; j++) {
