@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-import { curve } from '../src/sandbox/land/curve.ts'
+import { bend as bent } from '../src/sandbox/land/curve.ts'
 import { quads, top } from '../src/sandbox/land/tile.ts'
 import { body, initialPose, local } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS } from '../src/sandbox/simulation/schema.ts'
@@ -78,7 +78,7 @@ test('the skirts of drawn tiles hide the gap to a finer neighbour', (t) => {
 /** How far a drawn vertex is from where it belongs, for a ship over the site.
  * The ground falls away from a tangent plane. The vertex shader lowers far
  * ground by this factor times the distance squared. */
-const bend = Number(curve.match(/dot\(at\.xz,at\.xz\)\*([\d.e+-]+);/)[1])
+const bend = Number(bent().split(' ')[2])
 function sheet(drawn, radius) {
   const found = worst()
   for (let k = 0; k < 3 * (quads + 1) ** 2; k += 3) {

@@ -8,7 +8,7 @@
 pub mod bedrock;
 pub mod dust;
 mod ecology;
-mod globe;
+pub mod globe;
 mod kinds;
 mod known;
 mod landform;
@@ -234,6 +234,7 @@ pub struct Planet {
     /// Biomes, or the odds that a climate gives, where storms were born.
     births: Known<[u64; 3], Biome>,
     odds: Known<[u64; 3], Option<storm::Odds>>,
+    broad: Known<[i64; 3], f64>,
     roads: Option<Roadway>,
 }
 
@@ -352,6 +353,7 @@ impl Definition {
             loose: Known::default(),
             births: Known::default(),
             odds: Known::default(),
+            broad: Known::default(),
             roads,
         })
     }
@@ -382,6 +384,7 @@ impl Planet {
             return Err("invalid terrain sample spacing".into());
         }
         let up = Chart::new(direction, self.spec.radius_m)?.up;
+        memo.seen_every(spacing_m);
         Ok(self.sample(up, spacing_m, memo))
     }
 
@@ -447,11 +450,25 @@ impl Planet {
         self.dry() || self.spec.landform.is_some_and(|s| s.drained)
     }
 
+    /// Air that never carries any water, over eroded land. Nothing is wet,
+    /// white or green there: bare rock, and dust between it.
+    fn barren(&self) -> bool {
+        let d = &self.spec;
+        d.climate.humidity == 0. && d.landform.is_some() && d.globe.is_none()
+    }
+
     /// Height of the plains, as a share of the relief, and how far inland a
     /// place lies.
     fn level(&self, n: Vec3) -> (f64, f64) {
         let shelf = self.shelf(n);
         (self.base(shelf, self.warp(n)), shelf)
+    }
+    /// Height of the plain at a place, before mountains stand on it. In a sea it
+    /// is the floor, below zero, where a surface has no more height to tell.
+    pub fn plain_m(&self, direction: Vec3) -> f64 {
+        let (base, shelf) = self.level(direction);
+        let shape = self.spec.landform;
+        self.spec.relief_m * shape.map_or(base, |s| self.footing(base, shelf, s))
     }
     fn shelf(&self, n: Vec3) -> f64 {
         let land = &self.land;
@@ -643,7 +660,9 @@ impl Planet {
             let gap = full - height;
             let fill = 0.5 * (gap + (gap * gap + 0.09).sqrt());
             height += dry * fill;
-            pan = dry * fade((gap - 0.1) / 1.2);
+            // Clay lies in every small hollow. Samples far apart see the mean.
+            let blur = 0.04 * (memo.seen_m() - 150.).max(0.);
+            pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur));
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
@@ -714,11 +733,20 @@ impl Planet {
         let w = self.warp(n);
         let field = n * d.radius_m;
         let shelf_gain = fade(shelf / 0.19);
-        let broken = noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4));
-        let stand = (0.5
-            + 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
-            + 0.26 * noise(land, field / 113.5))
-        .clamp(0., 1.);
+        // Samples far apart would show chance hits of these, not the land.
+        let fine = 1. - fade((memo.seen_m() - 150.) / 450.);
+        let broken = if fine > 0. {
+            fine * noise(land, field / 89.2 + Vec3::new(7.23, 1.59, -0.4))
+        } else {
+            0.
+        };
+        let stand = if fine > 0. {
+            (0.5 + fine * 0.57 * noise(wet, field / 322.7 + Vec3::new(1.8, 9.4, 4.1))
+                + fine * 0.26 * noise(land, field / 113.5))
+            .clamp(0., 1.)
+        } else {
+            0.5
+        };
         let base = self.base(shelf, w);
         let climate = d.climate;
         let plain_k = self.plain_k(n);
@@ -809,6 +837,7 @@ impl Planet {
         }
         // Roots reach the water under a valley floor.
         let seep = 0.12 * (1. - fade(above / 35.));
+        let rain = if self.barren() { -1. } else { rain };
         let moisture =
             (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
         let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
@@ -825,8 +854,10 @@ impl Planet {
             } else {
                 Biome::Ocean
             }
-        } else if sand > 0.5 {
+        } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
             Biome::Dune
+        } else if self.barren() {
+            Biome::Basalt
         } else if temperature <= 265. {
             Biome::Glacier
         } else if temperature < 276. && relief > 0.26 {
@@ -846,6 +877,8 @@ impl Planet {
         };
         let cover = if d.globe.is_some() {
             Globe::cover(temperature, moisture, outcrop, bank, stand)
+        } else if self.barren() && !d.air.layers.is_empty() {
+            Cover::bare(outcrop)
         } else {
             Cover::resolve(
                 temperature,

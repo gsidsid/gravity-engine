@@ -7,7 +7,7 @@ import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { castingCrowns, scattering, understory, coverExtent } from './scatter'
+import { bedSide, castingCrowns, scattering, undergrowth, coverExtent } from './scatter'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { clumpReach, vertexSource, fragmentSource } from './foliage'
@@ -552,8 +552,8 @@ export function* stands(
   let close = '',
     previous = '',
     below = false,
-    clumps: ReturnType<typeof inView> | undefined,
     lightDirty = false
+  const clumps = inView(undergrowth(data, !hire), bedSide, clumpReach)
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     if (Math.abs(y - h) > 87) {
@@ -713,7 +713,10 @@ export function* stands(
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       wild?.update(x, y, z, lens.getDirection(ahead), cone)
       const low = () => {
-        const list = clumps?.(x, y, z, lens.getDirection(ahead), cone)
+        if (!below) return
+        // More time after a jump, when hundreds of squares are missing.
+        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))
+        const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
         if (list) grass?.([list])
       }
       for (const mat of windy) airflowOf(scene).bind(mat)
@@ -740,8 +743,10 @@ export function* stands(
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
-      clumps = lower ? inView(understory(data, i * 77, j * 77, 234, !hire), clumpReach) : undefined
-      if (!lower && below) grass([])
+      if (!lower && below) {
+        grass([])
+        clumps.forget()
+      }
       below = lower
       low()
     },
