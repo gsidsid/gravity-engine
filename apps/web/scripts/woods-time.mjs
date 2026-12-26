@@ -13,14 +13,12 @@ const pages = [
   {
     query: 'flight=spaceport&quality=high',
     views: [
+      { name: 'edge', eye: [1500, 260, 1500], at: [300, 0, 200], fov: 0.7 },
+      { name: 'apron', eye: [40, 3, 160], at: [0, 8, 0] },
       { name: 'survey', eye: [-4300, 3800, -4300], at: [300, -100, 300] },
       { name: 'air', eye: [-2300, 650, 2300], at: [-5000, 60, 5500] },
       { name: 'low', eye: [2300, 560, 2300], at: [5000, 0, 900] },
     ],
-  },
-  {
-    query: 'flight=dune&at=-38.621013,-64.958604&quality=high',
-    views: [{ name: 'dune', eye: [0, -310, 0], at: [300, -420, 180], fov: 0.6 }],
   },
 ]
 const browser = await chromium.launch({
@@ -34,12 +32,20 @@ for (let round = 0; round < rounds; round++)
     for (const version of round % 2 ? [...versions].reverse() : versions) {
       const [name, port] = version.split('=')
       const page = await browser.newPage({ viewport: { width, height } })
+      const began = Date.now()
+      let where = 'loading'
+      await page.exposeFunction('__told', (what) => console.log(name, 'round', round, 'GRAPHICS', what, 'after', Date.now() - began, 'ms, in', where))
+      await page.addInitScript(() => {
+        for (const kind of ['webglcontextlost', 'webglcontextrestored'])
+          addEventListener(kind, () => { window.__lost = true; window.__told(kind) }, true)
+      })
       page.on('pageerror', (e) => console.log(name, 'PAGEERROR', e.message.slice(0, 300)))
       try {
         await page.goto(`http://127.0.0.1:${port}/sandbox.html?${job.query}`)
         await page.waitForSelector('#space[data-state=ready]', { timeout: 120000 })
         await page.waitForFunction(() => document.querySelector('[data-scenery]')?.dataset.scenery === 'whole', null, { timeout: 180000 })
         for (const view of job.views) {
+          where = view.name
           await page.evaluate((v) => {
             const place = (p) => {
               const m = window.__light.frame.site.computeWorldMatrix(true).m
@@ -76,8 +82,9 @@ for (let round = 0; round < rounds; round++)
               all.push(await frame())
             }
             const best = Math.min(...all)
-            return { frame: middle(all), best: +best.toFixed(2), withoutTrees: middle(bare), hidden: [...new Set(trees.map((m) => m.name))].join(','), drawn: window.__woods?.drawn, card: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) }
+            return { frame: middle(all), best: +best.toFixed(2), worst: +Math.max(...all).toFixed(2), withoutTrees: middle(bare), hidden: [...new Set(trees.map((m) => m.name))].join(','), drawn: window.__woods?.drawn, card: gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) }
           }, frames)
+          r.lost = await page.evaluate(() => !!window.__lost)
           rows.push({ round, view: view.name, version: name, settled, ...r })
           console.log(JSON.stringify(rows.at(-1)))
           if (!round) await page.locator('#space').screenshot({ path: `${out}/${view.name}-${name}.jpg`, quality: 85, type: 'jpeg' }).catch(() => {})

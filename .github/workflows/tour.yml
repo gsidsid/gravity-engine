@@ -1,9 +1,9 @@
-# Times wooded views with and without the far forest and the leaf masses of distant
-# crowns, in turn on one machine. The times compare versions, nothing more.
+# Looks for lost graphics at the port, with and without the leaf masses of distant
+# crowns, and times the trees. The times compare versions, nothing more.
 name: Tour
 on:
   push:
-    branches: [work/forest-time]
+    branches: [work/forest-loss]
 permissions:
   contents: read
 concurrency:
@@ -32,10 +32,19 @@ jobs:
           path: apps/web/src/pkg
           retention-days: 7
   time:
+    name: ${{ matrix.source }} ${{ matrix.turn }}
     needs: engine
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        turn: [1, 2]
+        source: [crowns, forest]
     env:
+      FRAMES: 10
+      ROUNDS: 3
+      SETTLE: 15000
       GRAVITY_BROWSER: chromium
     steps:
       - uses: actions/checkout@v7
@@ -70,16 +79,14 @@ jobs:
           serve() {
             (cd "$1/apps/web" && printf "import base from './vite.config.ts'\nexport default { ...base, cacheDir: '$RUNNER_TEMP/vite-$2', server: { ...base.server, hmr: false, watch: null, fs: { strict: false } } }\n" > vite.time.config.mjs && exec node_modules/.bin/vite --config vite.time.config.mjs --host 127.0.0.1 --port "$2" --strictPort) &
           }
-          serve .local/before 5401
-          serve .local/forest 5402
-          serve . 5403
+          serve ${{ matrix.source == 'forest' && '.local/forest' || '.' }} 5402
           sleep 20
           cd apps/web
-          node scripts/woods-time.mjs artifacts/time before=5401 forest=5402 crowns=5403
+          node scripts/woods-time.mjs artifacts/time ${{ matrix.source }}=5402
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: woods-time
+          name: woods-${{ matrix.source }}-${{ matrix.turn }}
           path: apps/web/artifacts/time
           if-no-files-found: ignore
           retention-days: 7
