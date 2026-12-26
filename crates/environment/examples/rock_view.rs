@@ -258,13 +258,8 @@ fn main() {
                     )
                 }
             }
-<<<<<<< HEAD
             for c in col {
                 let x = c * 0.5;
-=======
-            for x in col {
-                let x = x * 0.42;
->>>>>>> 1cf3a16f254f665edaa17b9e1450e9adf2396316
                 let m = x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14);
                 out.push((m.clamp(0., 1.).powf(1. / 2.2) * 255.) as u8)
             }
