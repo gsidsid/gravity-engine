@@ -129,6 +129,13 @@ async function run(build,flight,round,mode='flight'){
     const ready=await Promise.race([page.waitForSelector('#space[data-state=ready]'),failure])
     if(ready instanceof Error)throw ready
     data.readyMs=Math.round(performance.now()-t0)
+    if(/^(spaceport|snowport|dustport)\b/.test(flight)){
+      // First terrain can precede the terminal by seconds. Include its
+      // cost in the load report and keep it present for the whole flight.
+      const complete=await Promise.race([page.waitForSelector('#space[data-scenery=whole]',{timeout:90000}),failure])
+      if(complete instanceof Error)throw complete
+      data.wholeMs=Math.round(performance.now()-t0)
+    }
     await page.mouse.move(1,1)
     if(mode==='sun'){
       const x=viewport.width*.5,y=viewport.height*.5
