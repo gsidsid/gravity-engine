@@ -140,7 +140,7 @@ void apronWeather(inout Worn s,vec2 p,float busy,float grain,float px){
   float bare=smoothstep(.5,.62,broad*.55+mid*.5+.16*(mix_-.5)-.03);
   // Wheels and boots close the pores in patches, more where work is done.
   float shine=smoothstep(.5,.7,broad*.6+apronField(p*.37+41.,px*.37)*.4)*(1.-bare)*(.45+.55*busy);
-  rough-=shine*(.2+.16*mid);
+  rough-=shine*(.16+.12*mid);
   rough=mix(rough,.95,bare*.8);
   // Dust drifts into hollows, thin and pale.
   float dust=smoothstep(.48,.72,apronField(w*.12+27.,px*.12)*.6+mid*.4);
