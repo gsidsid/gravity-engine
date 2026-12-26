@@ -268,53 +268,6 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
   })
   const seen = new Set()
-  await page.addInitScript(() => {
-    for (const kind of ['webglcontextlost', 'webglcontextrestored'])
-      addEventListener(kind, () => console.error(`${kind} after ${(performance.now() / 1000).toFixed(1)} s`), true)
-  })
-  // Slow frames: how long the page worked, how long the graphics card did, and
-  // what was sent to it.
-  await page.addInitScript(() => {
-    const sums = { link: 0, vertex: 0, texels: 0, draws: 0 }
-    const wrap = (name, note) => {
-      const own = WebGL2RenderingContext.prototype[name]
-      WebGL2RenderingContext.prototype[name] = function (...a) {
-        note(a)
-        window.__gl = this
-        return own.apply(this, a)
-      }
-    }
-    wrap('linkProgram', () => sums.link++)
-    wrap('bufferData', ([, d]) => (sums.vertex += d?.byteLength ?? 0))
-    for (const n of ['texImage2D', 'texSubImage2D', 'texImage3D', 'texSubImage3D'])
-      wrap(n, (a) => (sums.texels += a.at(-1)?.byteLength ?? 0))
-    for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) wrap(n, () => sums.draws++)
-    const ask = window.requestAnimationFrame.bind(window)
-    let last = 0
-    window.requestAnimationFrame = (f) =>
-      ask((now) => {
-        const from = performance.now()
-        for (const k in sums) sums[k] = 0
-        f(now)
-        const cpu = performance.now() - from,
-          gap = from - last,
-          gl = window.__gl,
-          sent = { ...sums }
-        last = from
-        if (!gl || !sent.draws || gl.isContextLost()) return
-        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-        gl.flush()
-        const look = () => {
-          if (gl.isContextLost()) return
-          if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(look, 4)
-          gl.deleteSync(fence)
-          const gpu = performance.now() - from - cpu
-          if (cpu > 200 || gpu > 350) console.warn(`SLOW ${(from / 1000).toFixed(1)} s gap ${gap | 0} page ${cpu | 0} card ${gpu | 0} ${JSON.stringify(sent)}`)
-        }
-        setTimeout(look, 0)
-      })
-  })
-  page.on('console', (m) => m.text().startsWith('SLOW') && say(flight, m.text()))
   page.on('pageerror', (e) => (failed++, say(flight, 'PAGE ERROR', e.message.slice(0, 600))))
   page.on('console', (m) => {
     const text = m.text().slice(0, 900)
@@ -402,7 +355,6 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       await page.waitForTimeout(2000)
       const fault = await page.evaluate(() => document.body.innerText.match(/\w*Error: .*/)?.[0])
       if (fault) throw Error(fault)
-      say(v.name, 'ground', JSON.stringify(await page.evaluate(() => ({ ...window.__tiles?.(), scenery: document.querySelector('[data-scenery]')?.dataset.scenery, textures: window.__scene?.textures.length }))).slice(0, 400))
       const [median, best] = await page.evaluate(pace)
       await page.screenshot({ path: `${out}/${v.name}.jpg`, type: 'jpeg', quality: 90 })
       say(
