@@ -345,6 +345,12 @@ export const kept = (width: number, fine: number) =>
 export type Surface = (x: number, z: number) => number
 /** Share of a full growing season: 0 where a summer day stays at freezing. */
 const summer = (s: Spot) => rise(s.kelvin, 269, 288)
+/** Keeps a size below `most`, however far a line has drifted. */
+const lowly = (v: number, most: number) =>
+  v < most * 0.6 ? v : most * (1 - 0.4 * exp((0.6 - v / most) / 0.4))
+/** The longest blades that a summer has time for. */
+const tallest = (s: Spot) => mix(0.12, 1.4, pow(summer(s), 2))
+const broadest = (s: Spot) => mix(0.003, 0.008, summer(s))
 /** Plants of short summers are olive, and turn ochre and red as they wither. */
 const wan = (c: P, season: number, turn: number): P => [
   c[0] * mix(1.5 + 1.1 * turn, 1, season),
@@ -428,8 +434,8 @@ export function canopy(
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour)
-      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
+      long += w * lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s))
+      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
     })
     turned /= sum
     stems /= sum
@@ -534,8 +540,10 @@ export function* grass(
       // Rich, moist ground grows long blades, wear and drought keep them short.
       const { vigour, thirst, rich, tall } = how
       const dry = thirst * (0.45 + 0.55 * g.turned)
-      const long = 0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour) * (0.8 + 0.4 * draw(k, 4))
-      const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, 0.008)
+      const long =
+        lowly(0.75 * tall * g.height_m * mix(0.22, 1, vigour * vigour), tallest(s)) *
+        (0.8 + 0.4 * draw(k, 4))
+      const wide0 = clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
       const share = thin ? thin.share : kept(wide0, fine(x, z))
       const swell = thin ? 1 : Math.min(9, 1 / Math.max(share, 1e-3))
       const hue = 1 + 0.16 * bell(k, 5)
@@ -700,10 +708,15 @@ export function herbs(
       const vigour =
         clamp(0.35 + 0.6 * s.moist + 0.5 * noise(child(t.key, 5), x / 0.8, 0, z / 0.8)) *
         (1 - 0.5 * s.worn)
-      const size = mix(0.4, 1.15, vigour * draw(k, 6)) / Math.sqrt(share)
+      const season = summer(s),
+        turn = turning(t, x, z)
+      const small = mix(0.2, 1, season)
+      const size = (small * mix(0.4, 1.15, vigour * draw(k, 6))) / Math.sqrt(share)
       const g = {
         ...h.g,
-        leaf_m: h.g.leaf_m * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
+        height_m: lowly(h.g.height_m, 0.2),
+        leaf_m:
+          small * lowly(h.g.leaf_m, 0.18) * mix(0.6, 1.1, vigour) * (0.8 + 0.4 * draw(k, 7)),
         bloom: draw(k, 8) < h.g.bloom * vigour * 0.5 ? h.g.bloom : 0,
       }
       const p = grow(
@@ -726,6 +739,7 @@ export function herbs(
         bark: false,
       })
       const ink = palette(g, k)
+      ink.leaf = wan(ink.leaf, season, turn)
       const first = out.positions.length / 3
       const y = floor(x, z) - 0.001
       for (let v = 0; v < one.positions.length; v += 3) {
