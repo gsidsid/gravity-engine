@@ -32,4 +32,7 @@ export function groundOf(world: WorldKey, d: Region, at?: Spot): LandData {
     roads: d.site?.roads,
   }
 }
-export const prepare = (data: LandData): Groundwork => ({ geometry: grid(data), paint: mix(data.theme, data.seed) })
+export const prepare = (data: LandData): Groundwork => ({
+  geometry: grid(data),
+  paint: mix(data.theme, data.seed),
+})
