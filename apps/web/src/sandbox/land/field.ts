@@ -185,6 +185,28 @@ export function clearance(data: LandData, x: number, z: number, low = false) {
   return Math.min(perimeter, approach)
 }
 
+/** The share of a place under trees. Clearings follow slow noise, slope,
+ * height and the survey, and keep off every graded site. The ground tiles and
+ * the single trees both ask here, so far woods stand where near trees do. */
+export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandData>) {
+  const noise = lattice(data.seed)
+  const site = data as LandData
+  return (x: number, z: number, h: number, up: number, wet: number, rock: number, woods: number) => {
+    const suitable = smooth((up - 0.7) / 0.18) * (1 - smooth((h - 1090) / 580))
+    if (!suitable || !woods) return 0
+    const warp = 184 * noise(x / 289, z / 390)
+    const band =
+      0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
+      0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
+      0.144 * noise(x / 63, z / 92) +
+      0.139 * noise(z / 27, x / 46)
+    const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
+    const share = suitable * water * woods * smooth((band + 0.159 * wet - 0.112 * rock - 0.57 + 0.205 * woods) / 0.204)
+    if (!share) return 0
+    return share * smooth(clearance(site, x, z) / (54 + 135 * noise(x / 184, z / 143)))
+  }
+}
+
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes } = data
   const n = axis.length
@@ -202,7 +224,7 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
-  const noise = lattice(data.seed)
+  const wooded = woodland(data)
   let head = 0
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -289,14 +311,6 @@ export function grid(data: LandData) {
       }
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
-        const warp = 184 * noise(x / 289, z / 390)
-        const band =
-          0.43 * noise((x + warp) / 682, (z - x * 0.33) / 273) +
-          0.287 * noise((x + 0.55 * warp) / 191, z / 132) +
-          0.144 * noise(x / 63, z / 92) +
-          0.139 * noise(z / 27, x / 46)
-        const suitable = smooth((up - 0.746) / 0.191) * (1 - smooth((h - 1090) / 580))
-        const preserve = smooth(clearance(data, x, z) / (54 + 135 * noise(x / 184, z / 143)))
         const woods = biomes
           ? clamp(
               0.186 * grass[4 * k] +
@@ -307,13 +321,7 @@ export function grid(data: LandData) {
           : theme === 'dune' || theme === 'badlands'
             ? 0
             : 1
-        const water = data.sea === undefined ? 1 : smooth((h - data.sea + 0.29) / 1.86)
-        woodland =
-          suitable *
-          preserve *
-          water *
-          woods *
-          smooth((band + 0.159 * wet - 0.112 * rock - 0.457) / 0.204)
+        woodland = wooded(x, z, h, up, wet, rock, woods)
       }
       climate[k * 4] = wet
       climate[k * 4 + 1] = rock

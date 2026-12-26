@@ -6,10 +6,12 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
+import { climates, roof, roofSize, tints } from '../genesis/forest'
 import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
@@ -28,7 +30,7 @@ import { maskExtent } from './groundcover'
 import { relief, skin } from './relief'
 import { bedSize, woodlandSoil } from './duff'
 import * as groundSource from './ground'
-import { outcrop, strata } from './outcrop'
+import { crag } from './outcrop'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 
@@ -106,15 +108,29 @@ export function createLand(
   skinMap.name = 'Basin • mineral skin'
   skinMap.wrapU = skinMap.wrapV = Texture.WRAP_ADDRESSMODE
   skinMap.anisotropicFilteringLevel = 4
-  const load = (name: string, pixels: Uint8Array, width: number, high: number) => {
-    const t = RawTexture.CreateRGBATexture(pixels, width, high, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
-    t.name = name
-    t.wrapU = t.wrapV = Texture.WRAP_ADDRESSMODE
-    return t
-  }
-  const broken = load('Basin • broken rock', outcrop(data.seed, size), size, size)
-  broken.anisotropicFilteringLevel = 4
-  const beds = load('Basin • beds', strata(data.seed, 1024), 1024, 1)
+  // Broken rock and its beds share one sampler, of which the ground has few.
+  const crags = new RawTexture2DArray(
+    crag(data.seed, size),
+    size,
+    size,
+    2,
+    Constants.TEXTUREFORMAT_RGBA,
+    scene,
+    true,
+    false,
+    Texture.TRILINEAR_SAMPLINGMODE,
+  )
+  crags.name = 'Basin • broken rock'
+  crags.wrapU = crags.wrapV = Texture.WRAP_ADDRESSMODE
+  crags.anisotropicFilteringLevel = 4
+  // The roof of far woods, and what they are made of in each climate.
+  const crowns = RawTexture.CreateRGBATexture(roof(data.seed), roofSize, roofSize, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  crowns.name = 'Basin • forest roof'
+  crowns.wrapU = crowns.wrapV = Texture.WRAP_ADDRESSMODE
+  crowns.anisotropicFilteringLevel = 4
+  const kinds = RawTexture.CreateRGBATexture(climates(), 2 * tints, tints, scene, false, false, Texture.BILINEAR_SAMPLINGMODE)
+  kinds.name = 'Basin • forest kinds'
+  kinds.wrapU = kinds.wrapV = Texture.CLAMP_ADDRESSMODE
   const tile = RawTexture.CreateRGBATexture(
     veins,
     size,
@@ -162,8 +178,11 @@ export function createLand(
     ],
     samplers: ['exposure', ...(volume ? ['bank'] : []), ...(forestFloor ? ['crownLight'] : [])],
   }
-  let guide: RawTexture | undefined
-  if (site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
+  // The town and the port read this map as well, so the next ground takes it over.
+  let guide = scene.textures.find(
+    (t) => t.name === routeMapName && data.districts && t.metadata?.districts === data.districts,
+  ) as RawTexture | undefined
+  if (!guide && site && data.districts?.length && scene.getEngine().getCaps().textureFloat) {
     const { pixels, rows } = routes(data).packing()
     guide = RawTexture.CreateRGBATexture(
       pixels,
@@ -176,8 +195,9 @@ export function createLand(
       Constants.TEXTURETYPE_FLOAT,
     )
     guide.name = routeMapName
-    guide.metadata = { districts: data.districts }
+    guide.metadata = { districts: data.districts, grounds: 0 }
   }
+  if (guide) guide.metadata.grounds++
   function substrate() {
     const maps = woodlandSoil(data.seed)
     const load = (name: string, pixels: Uint8Array) => {
@@ -281,10 +301,11 @@ export function createLand(
         samplers: [
           ...common.samplers,
           'skin',
-          'outcrop',
-          'strata',
+          'crags',
           ...(charted ? ['chart'] : []),
           'cover',
+          'forest',
+          'forestKinds',
           'shadows',
           'gravel',
           'strewn',
@@ -303,8 +324,9 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
-    slopes.setTexture('outcrop', broken).setTexture('strata', beds)
+    slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
+    slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     slopes
       .setTexture('gravel', gravel)
@@ -531,16 +553,17 @@ export function createLand(
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()
-      guide?.dispose()
+      if (guide && !--guide.metadata.grounds) guide.dispose()
       tile.dispose()
       duff?.litter.dispose()
       duff?.loam.dispose()
       skinMap.dispose()
+      crowns.dispose()
+      kinds.dispose()
       gravel.dispose()
       strewn.dispose()
       pebbled.dispose()
-      broken.dispose()
-      beds.dispose()
+      crags.dispose()
       growth?.dispose()
       ledger?.texture.dispose()
       open.dispose()
