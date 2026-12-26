@@ -306,7 +306,9 @@ export function* scattering(data: LandData, climate: Float32Array) {
             0.41 * grove + 0.59 * noise((X + u * 15) / 42, (Z + v * 19) / 37) + 0.347 * (rand() - 0.5)
           const was = species < 0.238 ? 2 : species > 0.704 ? 3 : species > 0.43 ? 0 : 1
           const won = settle((tall ??= rivals(site(), 'tall')), seed, xx, zz, was)
-          const kind = won < 0 ? was : won
+          // No tree that is known lives here.
+          if (won < 0) continue
+          const kind = won
           const large = 3.2 + 11.8 * rand() + 3.8 * cohorts + 3.1 * stand
           // The wood sends its young out first.
           const age = 1 - (1 - smooth((stand + 0.25 * v) / 0.4)) * 0.75
