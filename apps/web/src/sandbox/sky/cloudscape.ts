@@ -1,5 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/Extensions/engine.multiRender'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -138,6 +140,13 @@ export type CloudCover = {
   /** Tall, span, bite, water. */ style: Vector4
   /** Rolls, anvil, veil, standing waves. */ kind: Vector4
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
+  /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
+}
+export type CloudView = {
+  camera: Camera
+  /** Light, and the share of what lies behind that comes through. */ light: BaseTexture
+  /** Mean distance in km, times the share that the cloud covers. */ away: BaseTexture
+  /** World directions to the picture. */ toScreen: Matrix
 }
 const covers = new WeakMap<Scene, CloudCover>()
 export const cloudCoverOf = (scene: Scene) => covers.get(scene)
@@ -435,7 +444,10 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
   cloudGap*=mid.a;
-  return origin.y>H&&d.y<0.?vec4(mid.rgb+mid.a*low.rgb,mid.a*low.a):vec4(low.rgb+low.a*mid.rgb,low.a*mid.a);
+  bool over=origin.y>H&&d.y<0.;
+  float first=(1.-low.a)*(over?mid.a:1.),second=(1.-mid.a)*(over?1.:low.a);
+  away=(away*first+t*second)/max(1e-4,first+second);
+  return over?vec4(mid.rgb+mid.a*low.rgb,mid.a*low.a):vec4(low.rgb+low.a*mid.rgb,low.a*mid.a);
 }
 `
 
@@ -457,13 +469,17 @@ export function createCloudPicture(
     useShaderStore: false,
   })
   let target: RenderTargetWrapper | undefined
-  const texture = new BaseTexture(scene)
-  texture.name = 'Clouds'
-  texture.wrapU = texture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+  const [texture, away] = ['Clouds', 'Distance of the clouds'].map((name) => {
+    const map = new BaseTexture(scene)
+    map.name = name
+    map.wrapU = map.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+    return map
+  })
   const toScreen = new Matrix(),
     fromScreen = new Matrix()
   return {
     texture,
+    away,
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, nudge: readonly [number, number], set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady()) return false
@@ -471,18 +487,21 @@ export function createCloudPicture(
         h = Math.max(8, Math.ceil(engine.getRenderHeight(true) / 2))
       if (target?.width !== w || target.height !== h) {
         target?.dispose()
-        target = engine.createRenderTargetTexture(
+        target = engine.createMultipleRenderTarget(
           { width: w, height: h },
           {
             generateDepthBuffer: false,
             generateMipMaps: false,
-            type: Constants.TEXTURETYPE_HALF_FLOAT,
-            format: Constants.TEXTUREFORMAT_RGBA,
-            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
+            textureCount: 2,
+            types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
+            formats: [Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_R],
+            samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
             label: 'cloud picture',
           },
+          false,
         )
-        texture._texture = target.texture
+        texture._texture = target.textures![0]
+        away._texture = target.textures![1]
       }
       camera.getViewMatrix().getRotationMatrixToRef(toScreen)
       toScreen.multiplyToRef(camera.getProjectionMatrix(), toScreen)
@@ -499,6 +518,8 @@ export function createCloudPicture(
       toScreen.invertToRef(fromScreen)
       const before = engine._currentRenderTarget
       engine.bindFramebuffer(target)
+      const gl = (engine as Engine)._gl as WebGL2RenderingContext
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
       quad.saveStates()
       quad.setViewport()
       quad.applyEffectWrapper(wrapper)
