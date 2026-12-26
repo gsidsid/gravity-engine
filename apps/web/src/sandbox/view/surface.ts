@@ -482,9 +482,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      creep.dry=0
      const [ex,ez]=[eye.x+east,eye.z+south]
      if(active&&a&&data&&sheltered<1&&eye.y+craft.altitude_m+foot-elevation(data,ex,ez)<highest_m){
-       const wind=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
+       const high=a.steady_m_s??a.wind_m_s,lift=-craft.altitude_m-foot,soil=world.globe?soilsOf(data):undefined,ground=data
        const fresh=clamp(lies.snowDepth/.03),sandy=world.theme==='dune'||world.theme==='badlands'?1:0
-       creep.at=[east,south];creep.lift=lift;creep.wind=[wind[0],wind[2]]
+       creep.at=[east,south];creep.lift=lift;creep.wind=[...a.ground_wind_m_s??[high[0],high[2]] as const]
        creep.run=[airborne.run[0],airborne.run[2]]
        creep.snow_m_s=liftsSnow(a.temperature_k);creep.sand_m_s=liftsSand
        // Rain and wet ground hold everything down.

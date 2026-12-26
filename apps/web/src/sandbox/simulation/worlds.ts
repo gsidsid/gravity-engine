@@ -42,6 +42,8 @@ export function siteFor(mission:string,lot=0):{seed:number,place:Place,globe:tru
 export type Environment={
   offset_m:[number,number],water:boolean,obstruction:boolean,wave_speed_m_s:number,
   speed_m_s:number,relative_air_m_s:[number,number,number],wind_m_s:[number,number,number],steady_m_s:[number,number,number],
+  /** Without gusts, ten metres above the ground, east and south. */
+  ground_wind_m_s?:[number,number],
   cloud:number,precipitation:number,visibility_m:number,temperature_k:number,humidity:number,
   rain_mm_h:number,snow_mm_h:number,dust_kg_m3:number,water_kg_m3:number,snow_kg_m3:number,
   turbulence_m_s:number,severity:number,inclemency:'calm'|'light'|'moderate'|'severe'|'extreme',

@@ -139,6 +139,7 @@ async function crew(flight) {
     const env = read(stage.env)
     if (env.wind_m_s) {
       env.steady_m_s ??= env.wind_m_s
+      env.ground_wind_m_s ??= [env.wind_m_s[0], env.wind_m_s[2]]
       for (const k of [0, 1, 2]) run[k] += env.wind_m_s[k] * Math.max(0, t - last)
       env.transport_m = [...run]
     }
