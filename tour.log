@@ -1,0 +1,42 @@
+24s dune dune10 loaded
+file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49
+  if(j.from)await p.evaluate(e=>{window.__view.eye=e},[j.from[0],saves[save].around[j.from[0]+','+j.from[1]]-(/10$/.test(save)?14:34)+j.from[2],j.from[1]])
+                                                                                   ^
+
+TypeError: Cannot read properties of undefined (reading '-30,26')
+    at file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49:84
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:472:9)
+
+Node.js v24.16.0
+11s ice ice10 loaded
+file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49
+  if(j.from)await p.evaluate(e=>{window.__view.eye=e},[j.from[0],saves[save].around[j.from[0]+','+j.from[1]]-(/10$/.test(save)?14:34)+j.from[2],j.from[1]])
+                                                                                   ^
+
+TypeError: Cannot read properties of undefined (reading '-24,22')
+    at file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49:84
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:472:9)
+
+Node.js v24.16.0
+13s dune dune10 loaded
+file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49
+  if(j.from)await p.evaluate(e=>{window.__view.eye=e},[j.from[0],saves[save].around[j.from[0]+','+j.from[1]]-(/10$/.test(save)?14:34)+j.from[2],j.from[1]])
+                                                                                   ^
+
+TypeError: Cannot read properties of undefined (reading '-30,26')
+    at file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49:84
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:472:9)
+
+Node.js v24.16.0
+13s dune dune10 loaded
+file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49
+  if(j.from)await p.evaluate(e=>{window.__view.eye=e},[j.from[0],saves[save].around[j.from[0]+','+j.from[1]]-(/10$/.test(save)?14:34)+j.from[2],j.from[1]])
+                                                                                   ^
+
+TypeError: Cannot read properties of undefined (reading '-30,26')
+    at file:///Users/runner/work/gravity-engine/gravity-engine/apps/web/pictures/take.mjs:49:84
+
+Node.js v24.16.0
