@@ -141,6 +141,7 @@ export type CloudCover = {
   /** Rolls, anvil, veil, standing waves. */ kind: Vector4
   /** The lens in the chart that the wind moves, and its height, km. */ lens: Vector3
   /** The clouds as this frame's camera sees them, once they are drawn. */ view?: CloudView
+  /** The middle of the planet from the lens, metres, and the height of the lens. */ planet?: Vector4
 }
 export type CloudView = {
   camera: Camera
@@ -455,7 +456,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   float trans=1.,mean=0.,from=start;
   vec3 sum=vec3(0.);
   if(place.c>.002)for(int i=0;i<12;i++){
-    float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*shift;
+    float to=(from+.25)*grow-.25,walk=to-from,t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
     from=to;
     vec3 q=origin+d*t;
     q.y=y+e*t+a*t*t;
@@ -476,7 +477,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
     float body=1.1*w+.05-.45*(1.-w)*heapy-.7*max(0.,room)*room-(1.-n.b)*mix(.5,1.05,heapy)*(1.-.5*w)+.2*heapy;
-    float near=1.-smoothstep(.2,.8,walk),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
+    float near=1.-smoothstep(5.,18.,t),rho=smoothstep(0.,mix(.45,.3,heapy)*(1.-.4*near),body);
     if(rho<=.003)continue;
     float over=max(0.,crown-h)*deep/max(.3,toSun.y);
     float side=waterOver(place,q.xz+toSun.xz/max(.22,toSun.y)*min(.5*deep,.3*cloudCell),lod);

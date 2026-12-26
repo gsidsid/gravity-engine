@@ -358,6 +358,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const lens = new Vector3()
   const toSun = new Vector3()
   const middleOf = new Vector3()
+  const planet = new Vector4()
+  let cover: CloudCover | undefined
   let aloft = 0,
     low = false,
     themed = false,
@@ -394,8 +396,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
-    const cover: CloudCover = { map: scape.map, body, style, kind, lens }
-    setCloudCover(scene, cover)
+    const over: CloudCover = (cover = { map: scape.map, body, style, kind, lens })
+    setCloudCover(scene, over)
     const picture = createCloudPicture(
       scene,
       cloudOnly,
@@ -418,7 +420,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     shader.setTexture('cloudPicture', noise).setTexture('bankLight', noise).setTexture('bankPlace', noise)
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
-      drawn = above = cover.view = undefined
+      drawn = above = over.view = undefined
       if (planetary && scape.ready && sky.isEnabled()) {
         const { axes, sky: chart } = globe.weather
         const km = aloft / 1000,
@@ -454,7 +456,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       })
       if (!ready) return
       drawn = camera
-      cover.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
+      over.view = { camera, light: picture.texture, away: picture.away, toScreen: picture.toScreen }
     }, undefined, true)
     shader.onBindObservable.add(() => {
       const effect = shader.getEffect()
@@ -588,6 +590,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     // Below, the low sky fills the whole picture.
     planetary = mode < 1.5 && !(themed && mode < 0.5 && height > 0 && height < 3800)
     middleOf.copyFrom(center)
+    if (cover) cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
     sky.position.copyFrom(eye)
     shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)

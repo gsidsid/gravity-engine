@@ -279,8 +279,8 @@ export class Pipeline {
       resolve: stage(
         'supersampling',
         resolveShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'reset', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
@@ -1096,6 +1096,14 @@ export class Pipeline {
     effect.setFloat('gale', Math.hypot(...frame.weather.wind))
     effect.setFloat('bodies', this.motion.used)
     if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
+    const aloft = this.view ? undefined : cloudCoverOf(this.scene),
+      clouds = aloft?.view?.camera === this.scene.activeCamera ? aloft?.view : undefined
+    if (aloft?.planet) effect.setVector4('planet', aloft.planet)
+    else effect.setFloat4('planet', 0, 0, 0, 0)
+    effect.setFloat('cloudy', clouds ? 1 : 0)
+    effect.setTexture('cloudLight', clouds?.light ?? null)
+    effect.setTexture('cloudAway', clouds?.away ?? null)
+    if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
     this.draw()
 
     let source = t.image[now]
