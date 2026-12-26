@@ -83,7 +83,7 @@ for (const flight of flights.split(','))
         const row = { flight, name, turn, visit }
         try {
           if (cdp) {
-            await page.waitForFunction(() => window.__log.ground, null, { timeout: 100000 })
+            await page.waitForFunction(() => window.__log.whole, null, { timeout: 150000 })
             const { profile } = await cdp.send('Profiler.stop')
             writeFileSync(join(out, `${flight}-${name}-${turn}-${visit}.cpuprofile`), JSON.stringify(profile))
           }
