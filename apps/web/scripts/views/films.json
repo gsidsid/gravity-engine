@@ -86,18 +86,18 @@
       {
         "name": "roofs",
         "on": "site",
-        "eye": [-200, 60, -1100],
+        "eye": [-215, 48, -1040],
         "at": [-320, 0, -700],
         "seconds": 8,
         "hover": [[0, 90]],
         "stage": {
           "times": [0, 0.5, 4, 8],
           "env": {
-            "precipitation": 0.45,
-            "snow_mm_h": 3,
+            "precipitation": [0.3, 0.3, 0.15, 0.02],
+            "snow_mm_h": [2, 2, 0.8, 0.1],
             "rain_mm_h": 0,
             "cloud": 1,
-            "visibility_m": 2500,
+            "visibility_m": [2500, 2500, 6000, 14000],
             "temperature_k": 262,
             "humidity": 0.95,
             "wind_m_s": [15, 0, 6],
@@ -136,11 +136,11 @@
         "stage": {
           "times": [0, 1, 8, 16],
           "env": {
-            "precipitation": 1,
-            "snow_mm_h": 9,
+            "precipitation": [0.6, 0.6, 0.6, 0.05],
+            "snow_mm_h": [4, 4, 4, 0.3],
             "rain_mm_h": 0,
             "cloud": 1,
-            "visibility_m": 700,
+            "visibility_m": [700, 700, 900, 9000],
             "temperature_k": 262,
             "humidity": 0.95,
             "wind_m_s": [10, 0, 4],
@@ -168,11 +168,11 @@
         "stage": {
           "times": [0, 1, 8, 16],
           "env": {
-            "precipitation": 1,
-            "snow_mm_h": 9,
+            "precipitation": [0.6, 0.6, 0.6, 0.05],
+            "snow_mm_h": [4, 4, 4, 0.3],
             "rain_mm_h": 0,
             "cloud": 1,
-            "visibility_m": 700,
+            "visibility_m": [700, 700, 900, 9000],
             "temperature_k": 262,
             "humidity": 0.95,
             "wind_m_s": [10, 0, 4],
