@@ -336,7 +336,7 @@ layout(location=0) out vec4 outColor;
 void main(){
   // A soft point with the light of an even disc of the lamp's own size.
   float r=dot(vAcross,vAcross),d=r*vWide*vWide*5.76;
-  vec3 dazzle=vGlare*max(0.,.13*exp(-4.8*r)+.75*exp(-34.*r)-.00108);
+  vec3 dazzle=vGlare*max(0.,.19*exp(-4.8*r)+1.05*exp(-34.*r)-.00157);
   outColor=vec4(vCore*max(0.,exp(-d)-.00315)+dazzle,1.);
 }`
 
