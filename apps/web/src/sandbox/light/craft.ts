@@ -66,7 +66,11 @@ const fans: Record<AirLane['fleet'], [RGB, RGB]> = {
   ],
 }
 
+/** Where the radome joins the nose, on the craft's own x axis. */
+const noses: Record<AirLane['fleet'], number> = { lighter: 9.8, ferry: 10.2, tender: 9.3 }
+
 export type Dress = {
+  nose: number
   /** Linear hull, second, stripe and equipment colours, 12 numbers. */
   coats: Float32Array
   /** Worn paint, dirt, soot and the age of the paint, each 0 to 1. */
@@ -100,6 +104,7 @@ export function dress(theme: Theme, fleet: AirLane['fleet'], seed: number, place
     coats,
     wear: [0.15 + 0.85 * age * next(), 0.25 + 0.75 * next(), 0.3 + 0.7 * next(), age],
     fans: Float32Array.from(fans[fleet].flat()),
+    nose: noses[fleet] + 0.2 * (next() - 0.5),
   }
 }
 
@@ -150,6 +155,7 @@ export const craftUniforms = [
   'wear',
   'coats',
   'fans',
+  'nose',
 ]
 export const craftSamplers = ['badges', 'grainMap', 'finishMap']
 
@@ -176,13 +182,44 @@ void main(){
 precision highp float;
 varying vec3 vPositionW,vNormalW;
 varying vec4 finish,base;
-uniform float seconds,serial,size,body,rows;
+uniform float seconds,serial,size,body,rows,nose;
 uniform vec4 wear;
 uniform vec3 coats[4],fans[2];
 uniform sampler2D badges;
 ` +
     portDefinitions +
     String.raw`
+struct Sheet{float seam,rivets,id;vec2 at,half_;};
+// Sheets cut to fit: every bay is split again and again at its own places,
+// some along a slant, so no two are alike and no joint runs on for long.
+Sheet sheets(vec2 p,vec2 bay,float seed,float px){
+  float row=floor(p.y/bay.y);
+  p.x+=bay.x*lumenHash(vec2(row,seed+2.3));
+  vec2 cell=vec2(floor(p.x/bay.x),row),lo=cell*bay,hi=lo+bay;
+  vec2 e0=min(p-lo,hi-p);
+  float edge=min(e0.x,e0.y),along=e0.x<e0.y?p.y:p.x,id=lumenHash(cell*1.7+seed);
+  for(int i=0;i<5;i++){
+    vec2 s=hi-lo;
+    float a=lumenHash(vec2(id*91.7,float(i)+3.1)),b=lumenHash(vec2(id*57.3,float(i)+9.4)),c=lumenHash(vec2(id*73.9,float(i)+5.7));
+    if(i>1&&a<.3)break;
+    // Mostly across the long side. Long thin strips stay possible.
+    bool x=s.x*(.55+.9*c)>s.y*1.5;
+    if((x?s.x:s.y)<.42)break;
+    float cut=mix(.27,.73,b),slant=c>.86?(a-.65)*.9:0.;
+    float mid=x?lo.x+s.x*cut:lo.y+s.y*cut;
+    float over=x?p.y-.5*(lo.y+hi.y):p.x-.5*(lo.x+hi.x);
+    float d=((x?p.x:p.y)-mid-slant*over)/sqrt(1.+slant*slant);
+    if(abs(d)<edge){edge=abs(d);along=x?p.y:p.x;}
+    if(d>0.){if(x)lo.x=mid;else lo.y=mid;}else{if(x)hi.x=mid;else hi.y=mid;}
+    id=lumenHash(vec2(id*37.1+float(i),d>0.?7.7:1.3));
+  }
+  float seen=1.-smoothstep(.05,.5,px);
+  float seam=(1.-smoothstep(.004,.008+px,edge))*min(1.,.011/(.004+px)+.2)*seen;
+  // A third of the sheets are bonded and show no fasteners.
+  float pitch=mix(.07,.15,fract(id*13.7)),dot_=length(vec2(fract(along/pitch)-.5,(edge-.04)/pitch))*pitch;
+  float rivets=step(.33,fract(id*7.1))*(1.-smoothstep(.006,.008+px,dot_))*(1.-smoothstep(.004,.012,px));
+  return Sheet(seam,rivets,id,p-.5*(lo+hi),.5*(hi-lo));
+}
 void main(){
   vec3 N=normalize(vNormalW),n=normalize(lumenN);
   // Everything on the skin is measured in metres of the finished craft.
@@ -229,19 +266,22 @@ void main(){
   // Sheets with butt joints and flush fasteners. Now and then one is new.
   float rivets=0.,seam=0.,sheet=0.,hatch=0.;
   if(painted){
-    vec4 plate=lumenPlates(st+vec2(.37,.21),vec2(1.72,.94),px,rivets);
-    seam=plate.x;sheet=plate.y;
-    bump+=(su*plate.z+sv*plate.w)*.03*close;
-    vec2 cell=floor((st+vec2(.37,.21))/vec2(1.72,.94));
-    float lot=lumenHash(cell+serial*7.3+float(major)*3.);
+    Sheet part=sheets(st+vec2(.37,.21),vec2(4.3,2.7),serial*7.3+float(major)*3.,px);
+    vec2 cell=vec2(part.id*211.,part.id*97.);
+    seam=part.seam;rivets=part.rivets;sheet=lumenHash(cell+11.)-.5;
+    // Thin sheet bows between its frames, so a flat face never shines evenly.
+    vec2 bow=clamp(part.at/max(part.half_,vec2(.1)),-1.,1.);
+    bow*=(1.-bow*bow)*(.05+.06*lumenHash(cell+41.));
+    bump+=(su*(bow.x+.026*(lumenHash(cell+31.)-.5))+sv*(bow.y+.026*(lumenHash(cell+57.)-.5)))*close;
+    float lot=lumenHash(cell+23.);
     // A replaced sheet keeps the shade of its own batch, or bare primer.
     if(lot>.9)albedo*=mix(vec3(.8),vec3(1.22,1.2,1.14),lumenHash(cell+5.));
     else if(lot<.018*wear.w)albedo=vec3(.2,.21,.12);
     // Service doors: a rounded outline, two latches and their stencil.
     float door=lumenHash(cell*1.31+17.);
-    if(door>.72){
-      vec2 q=(fract((st+vec2(.37,.21))/vec2(1.72,.94))-.5)*vec2(1.72,.94);
-      vec2 half_=vec2(.22+.3*lumenHash(cell+61.),.13+.13*lumenHash(cell+67.));
+    vec2 half_=min(vec2(.22+.3*lumenHash(cell+61.),.13+.13*lumenHash(cell+67.)),part.half_-.09);
+    if(door>.6&&min(half_.x,half_.y)>.1){
+      vec2 q=part.at;
       vec2 d=abs(q)-half_+.045;
       float edge=length(max(d,0.))+min(max(d.x,d.y),0.)-.045;
       hatch=(1.-smoothstep(.003,.006+px,abs(edge)))*min(1.,.008/(.003+px)+.15)*close;
@@ -274,10 +314,42 @@ void main(){
     albedo*=1.+.12*sheet;
   }else{
     // Bare frames and composites: machined joints, handled and oiled unevenly.
-    vec4 plate=lumenPlates(st+vec2(.6,.1),vec2(1.13,.61),px,rivets);
-    seam=.6*plate.x;
-    rough=clamp(mix(rough,skin.rough,.5)+.22*(cloudy(st*1.3+serial)-.5)+.1*plate.y,.12,1.);
-    albedo*=.82+.4*cloudy(st*.9+serial*3.)+.25*plate.y;
+    Sheet part=sheets(st+vec2(.6,.1),vec2(2.9,1.9),serial*5.1+float(major)*7.,px);
+    rivets=part.rivets;seam=.6*part.seam;sheet=lumenHash(vec2(part.id*211.,11.))-.5;
+    vec2 bow=clamp(part.at/max(part.half_,vec2(.1)),-1.,1.);
+    bow*=(1.-bow*bow)*.05;
+    bump+=(su*bow.x+sv*bow.y)*close;
+    rough=clamp(mix(rough,skin.rough,.5)+.22*(cloudy(st*1.3+serial)-.5)+.1*sheet,.12,1.);
+    albedo*=.82+.4*cloudy(st*.9+serial*3.)+.25*sheet;
+  }
+  // The nose: a radome of bare composite behind its own joint, and flush
+  // windows, static ports and probes ahead of the cabin.
+  float glassy=0.,radome=0.;
+  if(coat!=2&&lumenP.x>4.6){
+    float tip=nose-.16*lumenP.y,ring=(lumenP.x-tip)*size;
+    radome=smoothstep(-.004-px,.004+px,ring)*(1.-step(1.25,lumenP.y));
+    float joint=(1.-step(1.25,lumenP.y))*(1.-smoothstep(.007,.012+px,abs(ring)))*min(1.,.016/(.004+px)+.2);
+    // Conductors that lead lightning back to the hull.
+    float strip=1.-smoothstep(.008,.012+px,abs(abs(at.z)-.34*size));
+    albedo=mix(albedo,vec3(.235,.225,.19)*(.8+.3*cloudy(st*1.9+serial)),radome*(.3+.5*smoothstep(.42,.66,cloudy(st*5.3+serial))*smoothstep(0.,1.1,ring)));
+    albedo=mix(albedo,vec3(.33,.32,.3),radome*strip*.7*close);
+    rough=mix(rough,.58,radome);metal*=1.-radome;
+    seam=max(seam*(1.-radome),joint);rivets*=1.-radome;hatch*=1.-radome;
+    if(major!=1||n.y<0.){
+      vec2 q=vec2(lumenP.x-7.45-.5*lumenHash(vec2(serial,83.)),(major==1?abs(lumenP.z)-.45:lumenP.y+.42))*size;
+      vec2 d=abs(q-vec2(q.y*.3,0.))-vec2(.33,.12)+.05;
+      float rim=length(max(d,0.))+min(max(d.x,d.y),0.)-.05;
+      float frame=1.-smoothstep(0.,.006+px,rim-.045);
+      glassy=1.-smoothstep(0.,.006+px,rim);
+      albedo=mix(albedo,vec3(.07,.072,.07),frame*.85);rough=mix(rough,.45,frame);seam*=1.-frame;
+      hatch=max(hatch*(1.-frame),(1.-smoothstep(.003,.007+px,abs(rim-.05)))*close);
+      // Air data ports in a bare ring that must stay unpainted.
+      vec2 k=vec2(q.x+1.05,q.y-.1);k.x=abs(k.x)-.11;
+      float hole=length(k),bare=1.-smoothstep(.052,.056+px,hole);
+      albedo=mix(albedo,vec3(.42,.42,.41),bare*close);metal=mix(metal,.9,bare*close);rough=mix(rough,.35,bare);
+      albedo*=1.-.9*(1.-smoothstep(.012,.016+px,hole))*fine;
+      albedo=mix(albedo,vec3(.34,.03,.02),(1.-smoothstep(.004,.007+px,abs(hole-.085)))*.8*fine);
+    }
   }
   albedo*=mix(vec3(1.),skin.tint,painted?.55:.8);
   bump+=skin.bump*(painted?.45:.8)*close;
@@ -321,6 +393,9 @@ void main(){
   soot*=wear.z;
   albedo=mix(albedo,vec3(.02,.019,.018),soot*.78);
   rough=mix(rough,.8,soot*.7);metal*=1.-.7*soot;
+
+  albedo=mix(albedo,vec3(.006,.008,.01),glassy);rough=mix(rough,.05+.08*film,glassy);
+  metal*=1.-glassy;bump*=1.-glassy;
 
   // Tilt the world normal by the slope found in the craft's own axes.
   if(dot(bump,bump)>1e-7){

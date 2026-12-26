@@ -280,7 +280,7 @@ function litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],b
  paint.onBindObservable.add(mesh=>{
    const effect=paint.getEffect(),i:number=mesh?.metadata?.registration??0,{look,scale,body}=craft[i]
    effect?.setFloat('serial',i).setFloat('size',scale).setFloat('body',body)
-     .setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans)
+     .setFloat4('wear',...look.wear).setFloatArray3('coats',look.coats).setFloatArray3('fans',look.fans).setFloat('nose',look.nose)
  })
  return {
    routes:craft.map(c=>c.track),
