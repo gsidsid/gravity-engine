@@ -48,8 +48,10 @@ pub struct History {
     /// Sine of the latitude where ice around the poles begins, 1 for none.
     pub cap: f64,
     /// How far winds have cut that ice into spirals, 0 to 1. It takes air and dust.
+    #[serde(default)]
     pub cut: f64,
     /// Width of dimples between a net of ridges, as on Triton, 0 for none.
+    #[serde(default)]
     pub dimple_m: f64,
     /// Lines where the crust broke, the oldest first.
     pub faults: [Option<Faults>; 3],
@@ -649,5 +651,13 @@ mod tests {
         let back = found((0..2400).rev(), &mut Scars::default());
         let same = |a: &Scar, b: &Scar| a.on == b.on && a.width == b.width && a.age == b.age;
         assert!(on.len() == back.len() && on.iter().zip(&back).all(|(a, b)| same(a, b)));
+    }
+
+    #[test]
+    fn a_history_from_before_the_cut_ice_still_loads() {
+        let old = r#"{"flood":0.2,"flood_m":0.0,"dark":1.0,"rays":0.3,"swell":0.4,
+            "iron":0.1,"patchy":0.4,"vents":0.0,"cap":1.0,"faults":[null,null,null]}"#;
+        let history: History = serde_json::from_str(old).unwrap();
+        assert!(history.validate() && history.cut == 0. && history.dimple_m == 0.);
     }
 }
