@@ -1,3 +1,4 @@
+import { chartPalette, type TerrainPalette } from '../avionics/terrainPalette'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { pretty, type Forecast, type Knot, type Tick, type Triple } from '../simulation/schema'
 import type { Sounding } from '../simulation/relief'
@@ -21,9 +22,9 @@ import { strokeRoute, trace, windows } from './trace'
 
 type Pointer = { id: number; x: number; y: number; pan: boolean }
 
-export function survey(scan: ReturnType<typeof scanner>) {
+export function survey(scan: ReturnType<typeof scanner>, palette: TerrainPalette = chartPalette) {
   const view = lens(),
-    relief = contours()
+    relief = contours(palette)
   let drag: Pointer | undefined
   let prior = ''
   function down(e: PointerEvent) {
@@ -122,7 +123,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
       factor,
       plane,
       ...surface,
-      support: t.air?.support_m,
+      support: kind === 'surface' ? t.air?.support_m ?? 0 : undefined,
       visible: rect,
       scope: view,
       screen:p=>{const q=project(p);return {...q,x:q.x+left,y:q.y+top}},
@@ -223,7 +224,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
     const coastVisible = coast.filter((k) => mag(sub(k.p, ship)) < maxRange)
     route(
       trace(coastVisible, project, now),
-      course ? '#91c1d556' : '#92edfa',
+      course ? palette.drift : palette.coast,
       course ? 1 : 1.5,
       course ? [2, 6] : [],
     )
@@ -258,18 +259,18 @@ export function survey(scan: ReturnType<typeof scanner>) {
         }
       }
       const planned = trace(trajectory(course.nodes), project, now)
-      route(planned, '#001217bf', 4)
-      route(planned, risky ? '#b6dcea' : '#89fadd', 1.65, risky ? [6, 5] : [])
+      route(planned, palette.pathHalo, 4)
+      route(planned, risky ? palette.request : palette.path, 1.65, risky ? [6, 5] : [])
     }
     if (track?.planned?.length) {
       const computed = trace(track.planned, project, now, windows(forecast?.maneuver, track))
       // A successful solution often lies within a stroke of the request.
       // Showing both curves in that case creates a flickering dashed line.
       if (risky || !course || (report?.worstError ?? 0) * factor > 2.4) {
-        route(computed, risky ? '#ff9477' : '#eac290', 1.33, risky ? [] : [6, 5])
+        route(computed, risky ? palette.hazard : palette.trial, 1.33, risky ? [] : [6, 5])
         if (risky && computed.length > 1) {
           const tail = computed.at(-1)!
-          ring(tail, 5, '#ff9477')
+          ring(tail, 5, palette.hazard)
           if (Math.hypot(tail.x - project(ship).x, tail.y - project(ship).y) > 72) {
             c.save()
             c.fillStyle = '#ffac8d'
@@ -279,8 +280,11 @@ export function survey(scan: ReturnType<typeof scanner>) {
           }
         }
       }
-      strokeRoute(c, computed, span, terrain, risky ? '#ff947782' : '#74efd272', 5.6, [], 1)
-      strokeRoute(c, computed, span, terrain, '#ffb35e89', 5.6, [], -1)
+      c.save()
+      if (risky) c.globalAlpha *= .53
+      strokeRoute(c, computed, span, terrain, risky ? palette.hazard : palette.thrust, 5.6, [], 1)
+      c.restore()
+      strokeRoute(c, computed, span, terrain, palette.retro, 5.6, [], -1)
     }
     const sky = local(t.craft.state.position_m)
     const chart = frame.basis(t)
@@ -295,7 +299,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
     route([p,base], '#9ed7e7b0', 1, [2, 4])
     if (!terrain?.hidden(base)) ring(base, 4, '#8ce1dd')
     c.restore()
-    const hull = clamp(12 * factor, clamp(size*.045,21,48), Math.max(size*.086,24))
+    const hull = clamp(scan.markerM * factor, clamp(size*.045,21,48), Math.max(size*.086,24))
     // A zoomed-in pilot still needs a bearing to the target and the next
     // gate. Clip their pennants to the clear area around the live ship.
     const direction=(at:Point, label:string, color:string)=>{
@@ -337,6 +341,7 @@ export function survey(scan: ReturnType<typeof scanner>) {
         }
       } else {
         c.save()
+        if (terrain?.hidden(m)) c.globalAlpha *= .48
         c.translate(m.x, m.y)
         c.strokeStyle = '#ffdc9a'
         c.lineWidth = 1.3
@@ -396,7 +401,8 @@ export function survey(scan: ReturnType<typeof scanner>) {
     c.closePath()
     c.fill()
     c.restore()
-    if (course) onChart(c, project, course, now, level, true, plot, left, top, rect.w-(rect.right??0), geometry, terrain)
+    if (course) onChart(c, project, course, now, level, true, plot, left, top, rect.w-(rect.right??0),
+      {ground:geometry,relief:terrain,palette})
     if (rect.h > 360 && w>620) scaleAndAxes(c,{...rect,x:14,w:w-30},az,el,grid,factor,level,fs,w<960?136:80)
     if (terrain && w > 620 && h > 420) {
       const y = h - (w < 960 ? 155 : 98)
@@ -405,14 +411,16 @@ export function survey(scan: ReturnType<typeof scanner>) {
       c.shadowColor = '#021319'
       c.shadowBlur = 4
       c.textAlign = 'left'
-      c.fillStyle = '#a4cece'
-      const label = pretty(terrain.interval, terrain.interval < 1 ? 1 : 0) + ' m contours'
+      c.fillStyle = palette.legend
+      const spacing = pretty(terrain.interval, terrain.interval < 1 ? 1 : 0) + ' m'
+      const label = map?.sea !== undefined && !map.base.east.length ? 'Mean sea level' :
+        el < .001 ? 'Section · '+spacing : spacing + ' contours'
       c.fillText(label, 126, y)
       if (el > .001 && map?.sea === undefined && span < 18_000) {
         const x = 150 + c.measureText(label).width
-        c.fillStyle = '#70bf94'
+        c.fillStyle = palette.gentleChip
         c.fillRect(x, y - fs*.67, fs*.65, fs*.65)
-        c.fillStyle = '#a1dbb9'
+        c.fillStyle = palette.gentleText
         c.fillText('Gentle slope', x + fs + 2, y)
       }
       c.restore()

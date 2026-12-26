@@ -202,8 +202,7 @@ export function pavement(data:Pick<LandData,'theme'>){
 // roads. Keep this local network out of the through-traffic dispatcher.
 export function serviceLanes(data:LandData){
   if(!data.port||!data.districts?.some(d=>d.openGround))return []
-  const {lanes,gates}=pavement(data)
-  const piers=new Set(gates.map(({x,z})=>[x,z].join()))
+  const {lanes}=pavement(data)
   const degree=new Map<string,number>()
   for(const {path} of lanes)for(let i=1;i<path.length;i++){
     for(const p of [path[i-1],path[i]])degree.set(p.join(),(degree.get(p.join())??0)+1)
@@ -216,12 +215,7 @@ export function serviceLanes(data:LandData){
       const width=(at:number)=>half+(entryHalf-half)*Math.max(0,1-at/96)
       // The final texture channel distinguishes a local lane and flags
       // the ends where yield lines interrupt the continuous edge paint.
-      // The two low bits identify intersections. Higher bits distinguish
-      // a pierced headhouse kerb from a landing dock or a carrier throat.
-      // The county end gets its own flag, even on a single-span lane.
-      const threshold=i===0&&degree.get(a.join())===1 ? (piers.has(a.join())?4:entryHalf>half?12:8) : 0
-      const depot=i===path.length-2&&degree.get(b.join())===1?16:0
-      const service=1+fork(a)+2*fork(b)+threshold+depot
+      const service=1+fork(a)+2*fork(b)
       const road={a,b,half:width(offset),endHalf:width(offset+length),offset,service,deck:[180,180] as [number,number]}
       offset+=length
       return road

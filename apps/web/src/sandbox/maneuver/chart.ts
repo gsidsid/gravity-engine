@@ -1,3 +1,4 @@
+import { chartPalette, type TerrainPalette } from '../avionics/terrainPalette.ts'
 import { strokeRoute } from './trace.ts'
 import type { Relief } from '../view/contours.ts'
 import { displace, maxRange, type Plane, type Scope } from './lens.ts'
@@ -5,7 +6,7 @@ import { clamp, mag, sub } from '../simulation/frames.ts'
 import { obstacleAt } from '../simulation/sites.ts'
 import type { Stand } from '../berths/operations.ts'
 import { apronDatum } from '../berths/operations.ts'
-import { soundingAt, type Sounding } from '../simulation/relief.ts'
+import { elevation, soundingAt, type Sounding } from '../simulation/relief.ts'
 import { rangeLabel, pretty, type Triple } from '../simulation/schema.ts'
 import type { Point } from '../view/gizmo.ts'
 import { legible } from '../view/reader.ts'
@@ -34,13 +35,14 @@ export type Chart = {
   visible?: { x: number; y: number; w: number; h: number }
 }
 
-type Ground = Pick<Chart, 'chart' | 'ground' | 'stand'>
+type Ground = Pick<Chart, 'chart' | 'ground' | 'stand' | 'support'>
 export function height(q: Ground, p: Triple) {
   // Match the working deck. Its altitude can differ from the terrain
   // return by hundreds of metres inside a capital bay.
   const stand = q.stand
   if (stand && Math.hypot(p[0] - stand.x, p[2] - stand.z) < stand.radius) return apronDatum + stand.deck
-  const h = q.chart ? soundingAt(q.chart, p[0], p[2]) : NaN
+  let h = q.chart ? soundingAt(q.chart, p[0], p[2]) : NaN
+  if (!Number.isFinite(h) && q.chart?.regional) h = elevation(q.chart.regional, p[0], p[2])
   return Number.isFinite(h)
     ? Math.max(h, q.chart?.sea ?? -Infinity, obstacleAt(q.chart?.site, p[0], p[2]))
     : q.ground
@@ -94,14 +96,11 @@ export function onChart(
   left: number,
   top: number,
   limit = c.canvas.clientWidth,
-  ground?: Ground,
-  relief?: Relief,
+  { ground, relief, palette = chartPalette }: { ground?: Ground; relief?: Relief; palette?: TerrainPalette } = {},
 ) {
   const root = editing && document.getElementById('maneuver-path')
   const focus = editing?.focus ?? -1
-  const ice = '#baf8fb',
-    green = '#74efd2',
-    gold = '#ffdba5'
+  const ice = palette.approach, green = palette.path, gold = palette.selection
   c.save()
   c.font = legible(12) + 'px "IBM Plex Mono", monospace'
   c.textAlign = 'left'
@@ -187,7 +186,7 @@ export function onChart(
         const label = (course.points.length>1?String(i + 1).padStart(2, '0')+'  ':'')+(tip.orbit?'ORBIT · '+rangeLabel(tip.orbit.radius):tip.land?'TOUCHDOWN':tip.speed===0?course.anchor.kind==='station'?'MATCH':'STOP':speed+' m/s')
         const distance =
           '+' + pretty(Math.max(0, node.time - now), 1) + ' s   ' + rangeLabel(mag(sub(node.p, from.p))) +
-          (obscured ? '  ·  HIDDEN' : surface && !tip.land ? '  ·  ' + rangeLabel(Math.max(0, tip.p[1] - floor)) + ' AGL' : '')
+          (obscured ? '  ·  HIDDEN' : surface && !tip.land ? '  ·  ' + rangeLabel(Math.max(0, tip.p[1] - floor - (ground?.support ?? 0))) + ' AGL' : '')
         const gap = legible(16)
         const width = Math.max(c.measureText(label).width, selected ? c.measureText(distance).width : 0)
         // Select a free corner around the knob, testing the actual adjacent

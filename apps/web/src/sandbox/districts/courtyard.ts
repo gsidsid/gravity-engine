@@ -1,19 +1,7 @@
 import type { District, Envelope } from '../simulation/sites.ts'
 
 type Point = [x: number, z: number]
-// Negative guide codes are reserved for local paved courts. The unsigned
-// collector and service-network records still follow their physical lanes.
-// The road surface shares the vehicle survey, but a frontage is a destination
-// for pedestrians or a loading apron, never a new line-haul traffic route.
-type Walk = { a: Point; b: Point; half: number; endHalf: number; offset: number; service: number }
-const street = -1, path = -2, loading = -3, porch = -4, converter = -5
-export type Arrival = {
-  block: Envelope
-  kind: 'porch' | 'loading' | 'converter'
-  court: Point
-  sill: Point
-  half: number
-}
+type Walk = { a: Point; b: Point; half: number; endHalf: number; offset: number }
 
 // A line between the snapshots must not shave the corner of a structure.
 // Axis clipping also handles the steeper diagonals on the arterial routes.
@@ -153,14 +141,14 @@ function detour(
 // Branch from the loading court to real frontages. Try a perpendicular
 // connection to an existing street before building another branch. In
 // close quarters a pedestrian lane can turn a corner a truck cannot.
-type Frontage = { paths: Walk[]; door: Map<Envelope, number>; arrivals: Arrival[] }
+type Frontage = { paths: Walk[]; door: Map<Envelope, number> }
 const planned = new WeakMap<District, Frontage>()
 export function courtyard(d: District): Frontage {
   const found = planned.get(d)
   if (found) return found
   const paths: Walk[] = [],
     door = new Map<Envelope, number>()
-  const court: Frontage = { paths, door, arrivals: [] }
+  const court = { paths, door }
   planned.set(d, court)
   if (!d.openGround || !d.hub || d.outpost) return court
   const hub = receiving(d)
@@ -170,16 +158,15 @@ export function courtyard(d: District): Frontage {
   const occupied = [...blocks, ...landing(d)]
   const len = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
   const clear = (a: Point, b: Point) => !occupied.some((lot) => cuts(a, b, lot, radius))
-  const attach = (a: Point, b: Point, offset: number, half: number, service: number) => {
+  const attach = (a: Point, b: Point, offset: number, half: number) => {
     if (len(a, b) < 0.1) return
-    paths.push({ a, b, half, endHalf: half, offset, service })
+    paths.push({ a, b, half, endHalf: half, offset })
   }
   function route(block: Envelope, retry = false) {
     const [x, z, u, v] = block
     // Access to an array terminates at its inverter, not under a panel.
     const index = d.blocks.indexOf(block)
-    const role = d.uses?.[index] ?? d.kind
-    const power = role === 'array'
+    const power = (d.uses?.[index] ?? d.kind) === 'array'
     const turn = [Math.PI * 0.5, -Math.PI * 0.5, 0, Math.PI]
     let half = radius,
       stand = radius + 0.65
@@ -232,29 +219,13 @@ export function courtyard(d: District): Frontage {
     }
     if (!choice.length) return false
     const end = choice.at(-1)!
-    // A public connection finishes at the bottom of the entrance ramp.
-    // Industrial traffic stops on the apron with a perpendicular run to
-    // the shutter. A converter sits inside the array lot in a dedicated
-    // service alley. Its cast base is 14.68 × 12.10 m, 8.1 m from the edge.
-    const axial = Math.abs(Math.sin(head)) > 0.5
-    const recess = power ? (axial ? 8.1 - 7.34 : Math.max(0, v - 6.05)) : 0
-    const sill: Point = [
-      end[0] + Math.sin(head) * (stand + recess),
-      end[1] + Math.cos(head) * (stand + recess),
-    ]
-    // Do not point a double lane at a lobby. Preserve the surveyed width
-    // for verge, drainage and a passenger walk beside the vehicle drive.
-    const pedestrian = half < 2 || role === 'habitat' || (axial ? v : u) < 7.48 ||
-      (axial ? u : v) < 9 || block[4] < 5
-    const kind = power ? 'converter' : pedestrian ? 'porch' : 'loading'
-    const throat = power ? converter : pedestrian ? porch : loading
-    court.arrivals.push({block, kind, court:end, sill, half})
-    choice.push(sill)
+    const inset = power ? (Math.abs(Math.sin(head)) > 0.5 ? 1.04 : v - 5.76) : 0.23
+    choice.push([end[0] + Math.sin(head) * (stand + inset), end[1] + Math.cos(head) * (stand + inset)])
     let offset = 0
     for (let j = 1; j < choice.length; j++) {
       const a = choice[j - 1],
         b = choice[j]
-      attach(a, b, offset, half, j===choice.length-1 ? throat : pedestrian ? path : street)
+      attach(a, b, offset, half)
       offset += len(a, b)
     }
     door.set(block, head)

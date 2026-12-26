@@ -42,12 +42,22 @@ jobs:
           rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      # Reads what the core check on main compiled.
+      # Match the web branch of changed_checks. The client cache on main
+      # already contains wasm-bindgen and the worker dependencies.
+      - id: scope
+        run: |
+          base=$(git merge-base "$BASE" HEAD)
+          if git diff --quiet "$base" -- apps/web/; then
+            echo "suite=core" >> "$GITHUB_OUTPUT"
+          else
+            echo "suite=client" >> "$GITHUB_OUTPUT"
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: core
+          shared-key: ${{ steps.scope.outputs.suite }}
           save-if: false
-      - run: cargo install wasm-bindgen-cli --locked --version 0.2.105
+      - if: steps.scope.outputs.suite == 'client'
+        run: cargo install wasm-bindgen-cli --locked --version 0.2.105
       - name: Check what changed
         run: tools/ci.sh changed "$BASE"
 

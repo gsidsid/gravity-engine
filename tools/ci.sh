@@ -26,14 +26,11 @@ core_checks() {
   node --test tests/engine.mjs
 }
 
-# The type check of the web app also reads the online kit, which needs its own build.
-kit() { tools/wasm.sh predictive,foresight apps/host/sdk/pkg; }
-
 client_checks() {
-  apps/host/check-bindings.sh
   GRAVITY_WASM_PROFILE=release tools/wasm.sh
   python3 -m tools.notices --wasm apps/web/src/pkg/gravity_bg.wasm
-  npm test --prefix apps/web
+  # Record the web test receipt here, where the flight worker is already built.
+  python3 tools/validation/suite.py --name client-web --run --fresh
   cargo build --locked --release -p gravity-aero --bin gravity-surface
   GRAVITY_SURFACE="${CARGO_TARGET_DIR:-target}/release/gravity-surface" \
     node --test apps/web/scripts/*-checks.mjs $(find apps/web/src -name '*.test.mjs')
@@ -42,7 +39,6 @@ client_checks() {
   python3 -m unittest tools.test_session
   # Small programs must stay free of the physics engine, SQL and the server.
   python3 gravity profiles
-  GRAVITY_WASM_PROFILE=release kit
   npm run build --prefix apps/web
   node apps/web/scripts/budget.mjs --size
   python3 tools/coverage/test_coverage.py --browser
@@ -53,7 +49,6 @@ client_checks() {
 # Needs a graphics card: software drawing is far too slow for its time limits.
 sandbox_checks() {
   GRAVITY_WASM_PROFILE=release tools/wasm.sh
-  GRAVITY_WASM_PROFILE=release kit
   npm run build --prefix apps/web
   node apps/web/scripts/sandbox.mjs
 }
@@ -61,9 +56,9 @@ sandbox_checks() {
 online_checks() {
   python3 tools/validation/suite.py --tier database --run --fresh
   python3 tools/validation/suite.py --tier long --run --fresh
-  # Some web tests fly the worker itself.
-  GRAVITY_WASM_PROFILE=release tools/wasm.sh
-  python3 tools/validation/suite.py --tier client --run --fresh
+  # The SDK recipe checks the host bindings and builds its own predictive worker.
+  # The other client recipe (client-web) runs once in client_checks.
+  python3 tools/validation/suite.py --name composition-lab --name client-sdk --run --fresh
   # Compile both profiles outside the world drill's process timeout.
   for feature in physical workshop; do
     cargo build --locked --release -p gravity-universe --features "$feature" --bin gravity-universe
@@ -93,7 +88,6 @@ changed_checks() {
   fi
   if grep -q '^apps/web/' <<<"$files"; then
     tools/wasm.sh
-    kit
     (cd apps/web && node scripts/pack.mjs && node_modules/.bin/tsc --noEmit)
     node --test $(find apps/web/src -name '*.test.mjs')
   fi

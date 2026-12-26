@@ -11,12 +11,9 @@ import {Color3,Color4} from '@babylonjs/core/Maths/math.color'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
-import {createVessel} from '../vessel'
-import {createUndercarriage} from '../undercarriage'
+import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
 import {captureHorizon} from '../vessel/environment'
-import {createThrusters} from '../thrusters'
-import {createHeat} from '../heat'
 import {createEffects} from '../particles'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
@@ -46,7 +43,6 @@ import {reference} from '../simulation/neighborhood'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
-import {createCockpit,createManeuverScreen,createShipComputers,pilotRegions} from '../cockpit'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
@@ -84,7 +80,9 @@ function grid(scene:Scene){
  return mesh
 }
 const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
-export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void){
+export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly){
+ const {ship, cockpit:deck}=assembly
+ const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
  const params=new URLSearchParams(location.search)
  const modern=params.get('light')!=='classic'
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
@@ -131,12 +129,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // `glow=off` in the address leaves out the light of lamps in the air.
  if(lumen)lumen.haze.on=params.get('glow')!=='off'
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
- const vessel=createVessel(scene),port=createStation(scene),floor=grid(scene)
- const thrusters=createThrusters(scene,vessel.root),heat=createHeat(scene,vessel.root)
+ const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
+ const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
  const effects=lumen?createEffects(scene,vessel.root):undefined
  let sounding:Sounding|undefined
- const gear=createUndercarriage(scene,vessel.root)
+ const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
  const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
  if(lumen)lumen.frame.ship=vessel.root
@@ -156,7 +154,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const warnings=equipment()
  let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
- const radar=localPlot(chart)
+ const radar=localPlot(chart,deck.plate,deck.palette,ship.scan)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
     globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
  })

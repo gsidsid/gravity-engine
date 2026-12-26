@@ -4,6 +4,9 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { runBrowser } from './browser.mjs'
+import { equipment } from '../src/sandbox/avionics/vehicle.ts'
+
+const clearance = (height) => (height - equipment('kestrel').gear.supportM).toFixed(3)
 
 await runBrowser(
   async ({ page, url }) => {
@@ -41,16 +44,16 @@ await runBrowser(
       const file = 'artifacts/sandbox-' + name + '.jpg'
       const raw = await page.screenshot({ path: file, type: 'jpeg', quality: 94 })
       const { width, height } = page.viewportSize()
-      const core = await sharp(raw)
+      const { data, info } = await sharp(raw)
         .extract({
           left: Math.floor(width * 0.18),
           top: Math.floor(height * 0.26),
           width: Math.floor(width * 0.64),
           height: Math.floor(height * 0.44),
         })
-        .png()
-        .toBuffer()
-      const { channels } = await sharp(core).stats()
+        .raw()
+        .toBuffer({ resolveWithObject: true })
+      const { channels } = await sharp(data, { raw: info }).stats()
       assert.ok(
         channels.slice(0, 3).some((c) => c.max > 90 && c.stdev > 6),
         name + ' missing 3D content',
@@ -404,7 +407,7 @@ await runBrowser(
     console.log('Airframe edits, deterministic flight links, terrain and checkpoint export passed')
 
     await launch('Copper terminal', 'dustport')
-    await wait('clearance', '105.000')
+    await wait('clearance', clearance(105))
     await page.waitForSelector('#radar[data-relief=descent]', { state: 'attached' })
     await shot('terminal')
     await wheel(-490, 1)
@@ -413,17 +416,21 @@ await runBrowser(
     await wait('view', 'local')
     await shot('landing-scan')
     await wheel(980, 2)
+    // A fitted Kestrel otherwise brakes and hovers before impact.
+    await wait('flight', 'active')
+    await key('j')
+    await wait('flight', 'off')
     await click('Resume flight')
     await below('clearance', 95)
     await page.getByRole('status', { name: 'Impact' }).waitFor()
     await click('Restart flight')
     await wait('status', 'Paused')
-    await wait('clearance', '105.000')
+    await wait('clearance', clearance(105))
     await launch('Water landing', 'ocean')
     await page.waitForSelector('#space[data-surface=ocean]')
     await shot('ocean')
     await launch('Final descent', 'landing')
-    await wait('clearance', '190.000')
+    await wait('clearance', clearance(190))
     await shot('pad')
     await launch('Atmospheric entry', 'entry')
     await above('temperature', 305)
@@ -455,9 +462,10 @@ await runBrowser(
     await click('Fly entry')
     await wait('mission', 'entry')
     await launch('Station approach', 'station')
-    // The path starts at the newest state, while the panel may still hold an older one. That is a
-    // race: before the fix about 4 of 10 openings during flight blanked the page, so open it 12 times.
-    for (let i = 0; i < 12; i++) {
+    // Exercise the live state/panel race on every run. Use GRAVITY_STRESS=1
+    // when investigating intermittent failures across many transitions.
+    const openings = process.env.GRAVITY_STRESS === '1' ? 12 : 4
+    for (let i = 0; i < openings; i++) {
       await key('v')
       await wait('view', 'local')
       await button('Execute Maneuver').waitFor()

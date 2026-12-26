@@ -1,10 +1,7 @@
 import { PODS, airAt, type Tick } from '../simulation/schema.ts'
-import { gearTime, liftN } from '../flightdeck/regulation.ts'
+import { equipment } from './vehicle.ts'
+import { clearance, fuelFraction } from './telemetry.ts'
 import { clamp } from '../simulation/frames.ts'
-
-export const fuelFraction = (t: Tick) => clamp(t.craft.state.fuel_kg / PODS[t.setup.pod].fuel)
-export const clearance = (t: Tick) =>
-  Math.max(0, t.craft.altitude_m - (t.air?.ground_m ?? 0) - (t.air?.support_m ?? 0))
 
 // Severity changes have their own identity. Silencing a low fuel chime
 // cannot silence a subsequent critical fuel or pull-up warning.
@@ -30,13 +27,29 @@ export type Warning = {
 export type Warnings = readonly Warning[]
 export const sounding = (list: Warnings) => list.find(w => !w.acknowledged && !w.quiet)
 
-export function flightMonitor() {
+// Paired entry/recovery thresholds give every pilot display the same
+// hysteresis. An installation can supply a different envelope.
+export type AlertPolicy = Readonly<{
+  fuel: readonly [number, number]
+  critical: readonly [number, number]
+  trimKg: readonly [number, number]
+  lowM: readonly [number, number]
+  gearM: readonly [number, number]
+  terrainS: readonly [number, number]
+}>
+export const standardAlerts: AlertPolicy = {
+  fuel: [.15, .17], critical: [.05, .065], trimKg: [10, 12],
+  lowM: [30, 38], gearM: [40, 48], terrainS: [3, 4.5],
+}
+export function flightMonitor(policy = standardAlerts) {
   let active: Warnings = []
   let last: { time: number, ground: number, rise: number } | undefined
   function sample(t: Tick): Warnings {
     const air = airAt(t)
     const next: Warning[] = []
-    const has = (code: WarningCode) => active.some(w => w.code === code)
+    const limit = (code: WarningCode, pair: readonly [number, number]) =>
+      pair[Number(active.some(w => w.code === code))]
+    const fit = equipment(t.setup.vehicle)
     const add = (code: WarningCode, urgent = false, quiet = false) => {
       const acknowledged = !!active.find(w => w.code === code)?.acknowledged
       next.push({ code, title: messages[code], urgent, acknowledged, quiet })
@@ -55,32 +68,33 @@ export function flightMonitor() {
       last = { time, ground, rise }
       const closing = Math.max(0, (env?.water ? env.wave_speed_m_s : rise) - air.vertical_m_s)
       const speed = Math.hypot(air.horizontal_m_s, closing)
-      const cannotLand = speed > 5 || !!env?.obstruction || (air.tilt_deg ?? 0) > 15
+      const cannotLand = speed > fit.contact.maxSpeedMps || !!env?.obstruction || (air.tilt_deg ?? 0) > fit.contact.maxTiltDeg
       const timeToGo = h / Math.max(.01, closing)
-      const unlocked = t.setup.vehicle === 'kestrel' && gear < 1
-      const lateGear = unlocked && (!t.systems?.switches.down || timeToGo < (1 - gear) * gearTime + .4)
+      const lateGear = fit.gear && gear < 1 &&
+        (!t.systems?.switches.down || timeToGo < (1 - gear) * fit.gear.travelS + .4)
       const mass = PODS[t.setup.pod].dry + (t.setup.shield ?? 0) + t.craft.state.fuel_kg
-      const braking = Math.max(1, liftN * (t.hardware?.thrust_fraction ?? 1) / mass - 9.81)
+      const rated = fit.airControl ? fit.engines.liftN : fit.engines.mainN
+      const braking = Math.max(1, rated * (t.hardware?.thrust_fraction ?? 1) / mass - 9.81)
       const stop = closing * (.8 + closing / (2 * braking))
       const urgent = (cannotLand || lateGear) && (
-        closing > .3 && (timeToGo < (has('terrain') ? 4.5 : 3) || h < stop) ||
-        h < 1.5 && (speed > 5 || closing > .1))
+        closing > .3 && (timeToGo < limit('terrain', policy.terrainS) || h < stop) ||
+        h < 1.5 && (speed > fit.contact.maxSpeedMps || closing > .1))
       if (urgent) add('terrain', true)
     } else last = undefined
 
     if (ratio <= 0) add('dry', true)
-    else if (ratio <= (has('critical') ? .065 : .05)) add('critical', true)
+    else if (ratio <= limit('critical', policy.critical)) add('critical', true)
     if (t.pose.rcs_kg <= 0) add('trim')
-    if (air && h < (has('gear') ? 48 : 40) && t.setup.vehicle === 'kestrel' && gear < 1 && !t.systems?.switches.down)
+    if (air && h < limit('gear', policy.gearM) && fit.gear && gear < 1 && !t.systems?.switches.down)
       add('gear')
     if (air && t.systems?.limited) add('lift')
-    if (ratio > 0 && !next.some(w => w.code === 'critical') && ratio <= (has('reserve') ? .17 : .15))
+    if (ratio > 0 && !next.some(w => w.code === 'critical') && ratio <= limit('reserve', policy.fuel))
       add('reserve')
-    if (t.pose.rcs_kg > 0 && t.pose.rcs_kg <= (has('jets') ? 12 : 10)) add('jets')
-    if (air && h < (has('low') ? 38 : 30) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
+    if (t.pose.rcs_kg > 0 && t.pose.rcs_kg <= limit('jets', policy.trimKg)) add('jets')
+    if (air && h < limit('low', policy.lowM) && !next.some(w => w.code === 'terrain' || w.code === 'gear')) {
       // Keep the indication on a deliberate approach, without sounding
       // an altitude chime throughout a stable flare.
-      add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < 5)
+      add('low', false, gear === 1 && air.vertical_m_s >= -3 && air.horizontal_m_s < fit.contact.maxSpeedMps)
     }
     const same = next.length === active.length && next.every((v, i) =>
       v.code === active[i].code && v.quiet === active[i].quiet)

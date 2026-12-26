@@ -1,13 +1,13 @@
 .waypoint {
   display:flex;align-items:center;gap:10px;position:absolute;z-index:4;
-  color:#e8f0f3;background:#081923dc;border-block:1px solid #efcf8a4a;
+  color:#e8f0f3;background:var(--hud-glass,#081923dc);border-block:1px solid #efcf8a4a;
   white-space:nowrap;font:400 .715rem/1.3 var(--mono);letter-spacing:.025em;
   font-variant-numeric:tabular-nums;text-shadow:none;
 }
 .waypoint button,.waypoint-turn,.waypoint-invite {display:flex;align-items:center;justify-content:center}
 .waypoint button {width:30px;height:30px;color:#d1e5ef}
 .waypoint button:hover {color:#fff;background:#d9e9f126}
-.waypoint-name,.waypoint-bearing,.waypoint-turn,.waypoint-invite,.waypoint button[aria-label="Center on waypoint"] {color:#ffcf82}
+.waypoint-name,.waypoint-bearing,.waypoint-turn,.waypoint-invite,.waypoint button[aria-label="Center on waypoint"] {color:var(--hud-pin,#ffcf82)}
 .waypoint-name,.waypoint-invite {text-transform:uppercase;letter-spacing:.075em}
 .waypoint-invite {padding-right:14px;gap:8px}
 .waypoint-location {font-size:.68rem;color:#b5cbd4}
