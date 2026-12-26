@@ -1,52 +1,56 @@
 [
  {
-  "name": "sand-calm",
+  "name": "sand-clear",
   "save": "gsand10",
   "flight": "dune",
   "eye": [
-   -50,
-   16,
-   -40
+   -46,
+   13,
+   34
   ],
   "at": [
-   120,
-   6,
-   90
-  ],
-  "query": "&globe=1&at=-23.188,52.9814"
- },
- {
-  "name": "sand-breeze",
-  "save": "gsand10",
-  "flight": "dune",
-  "eye": [
-   50,
-   16,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
+   60,
+   4,
+   -44
   ],
   "air": {
-   "wind_m_s": [
-    9.200000000000001,
-    0,
-    3.9000000000000004
+   "cirrus": 0.12962497555993846,
+   "cloud": 0.0,
+   "cloud_base_m": 2747.772663272623,
+   "cloud_cell_m": 2531.749117319446,
+   "cloud_kg_m3": 6e-05,
+   "cloud_kind": "clear",
+   "cloud_shear_m_s": [
+    8.99994585091911,
+    4.329296034171926
    ],
+   "cloud_top_m": 3097.772663272623,
+   "convection": 0.2947854620912703,
+   "dust_kg_m3": 1.1880598004982046e-07,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.16871274775276057,
+   "inclemency": "calm",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.0,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
    "steady_m_s": [
-    9.200000000000001,
-    0,
-    3.9000000000000004
+    -3.0002932262419013,
+    0.004238281008936539,
+    -2.565083162473225
    ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 6e-07,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
+   "storm": null,
+   "temperature_k": 299.40376046413706,
+   "turbulence_m_s": 1.7495939886456349,
+   "visibility_m": 31510.662507540645,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    -4.073070941280716,
+    0.0010253422706241494,
+    -2.7524770826758327
+   ],
    "ground": {
     "wet": 0,
     "water_mm": 0,
@@ -60,33 +64,53 @@
   "save": "gsand10",
   "flight": "dune",
   "eye": [
-   50,
-   16,
-   -60
+   -46,
+   13,
+   34
   ],
   "at": [
-   -200,
-   10,
-   280
+   60,
+   4,
+   -44
   ],
   "air": {
-   "wind_m_s": [
-    22.080000000000002,
-    0,
-    9.36
+   "cirrus": 0.47566903112153514,
+   "cloud": 0.1722522029298601,
+   "cloud_base_m": 2581.637004797245,
+   "cloud_cell_m": 5310.711730625117,
+   "cloud_kg_m3": 0.00021901324694900028,
+   "cloud_kind": "cumulus",
+   "cloud_shear_m_s": [
+    13.301611612776886,
+    4.642356284707176
    ],
+   "cloud_top_m": 3579.9201966422725,
+   "convection": 0.3892018462804118,
+   "dust_kg_m3": 5.7614861125659995e-06,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.22187615846488162,
+   "inclemency": "light",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.13714566626420832,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
    "steady_m_s": [
-    22.080000000000002,
-    0,
-    9.36
+    -2.8417206550815095,
+    -0.0077581825366453945,
+    -2.174661541246208
    ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.35,
-   "visibility_m": 3000,
-   "dust_kg_m3": 1.5e-05,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
+   "storm": "dust",
+   "temperature_k": 301.42425044177475,
+   "turbulence_m_s": 1.9333614727303183,
+   "visibility_m": 1111.1671084100412,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    -0.48066989270627214,
+    -0.0010259190201634552,
+    -1.9772021383994305
+   ],
    "ground": {
     "wet": 0,
     "water_mm": 0,
@@ -96,109 +120,57 @@
   "query": "&globe=1&at=-23.188,52.9814"
  },
  {
-  "name": "pan-calm",
-  "save": "gpan10",
-  "flight": "dune",
-  "eye": [
-   -50,
-   16,
-   -40
-  ],
-  "at": [
-   120,
-   6,
-   90
-  ],
-  "query": "&globe=1&at=25.8649,-104.7515"
- },
- {
-  "name": "pan-wind",
-  "save": "gpan10",
-  "flight": "dune",
-  "eye": [
-   50,
-   16,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "air": {
-   "wind_m_s": [
-    12.88,
-    0,
-    5.46
-   ],
-   "steady_m_s": [
-    12.88,
-    0,
-    5.46
-   ],
-   "precipitation": 0,
-   "temperature_k": 308,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 2.6e-06,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
-   "ground": {
-    "wet": 0,
-    "water_mm": 0,
-    "snow_m": 0
-   }
-  },
-  "query": "&globe=1&at=25.8649,-104.7515"
- },
- {
-  "name": "stone",
-  "save": "gstone10",
-  "flight": "dune",
-  "eye": [
-   50,
-   16,
-   -60
-  ],
-  "at": [
-   -200,
-   10,
-   280
-  ],
-  "query": "&globe=1&at=26.2901,-124.8136"
- },
- {
-  "name": "meadow",
+  "name": "meadow-clear",
   "save": "gmeadow10",
-  "flight": "dune",
+  "flight": "meadow",
   "eye": [
-   50,
-   16,
-   -60
+   -46,
+   13,
+   34
   ],
   "at": [
-   -200,
-   10,
-   280
+   60,
+   4,
+   -44
   ],
   "air": {
-   "wind_m_s": [
-    4.6000000000000005,
-    0,
-    1.9500000000000002
+   "cirrus": 0.0,
+   "cloud": 0.2973539669677059,
+   "cloud_base_m": 2064.985736974162,
+   "cloud_cell_m": 1901.1869335888541,
+   "cloud_kg_m3": 0.00017306509532996283,
+   "cloud_kind": "stratus",
+   "cloud_shear_m_s": [
+    -1.5334741809678556,
+    -5.892441352126744
    ],
+   "cloud_top_m": 2719.860432331587,
+   "convection": 0.11462483816824401,
+   "dust_kg_m3": 0.0,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.3872045641682682,
+   "inclemency": "calm",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.0,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
    "steady_m_s": [
-    4.6000000000000005,
-    0,
-    1.9500000000000002
+    2.7085222292344318,
+    0.004727019872230933,
+    1.6350265319151813
    ],
-   "precipitation": 0,
-   "temperature_k": 288,
-   "cloud": 0.15,
-   "visibility_m": 30000,
-   "dust_kg_m3": 0,
-   "rain_mm_h": 0,
-   "snow_mm_h": 0,
+   "storm": null,
+   "temperature_k": 284.01068022637645,
+   "turbulence_m_s": 1.7481176861050338,
+   "visibility_m": 54631.713285668,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    2.6766537894243623,
+    -0.0711899320828659,
+    1.1913852841584764
+   ],
    "ground": {
     "wet": 0,
     "water_mm": 0,
@@ -206,5 +178,365 @@
    }
   },
   "query": "&globe=1&at=42.2281,-139.4487"
+ },
+ {
+  "name": "meadow-fog",
+  "save": "gmeadow10",
+  "flight": "meadow",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.024885892384812508,
+   "cloud": 0.16756075717756178,
+   "cloud_base_m": 2117.0810379362642,
+   "cloud_cell_m": 1928.248888530481,
+   "cloud_kg_m3": 0.00012461976875779187,
+   "cloud_kind": "stratus",
+   "cloud_shear_m_s": [
+    -1.0816338247649915,
+    0.40464437652775
+   ],
+   "cloud_top_m": 2649.7530657809375,
+   "convection": 0.12235682529442318,
+   "dust_kg_m3": 0.0,
+   "fog": 0.5747683026943483,
+   "fog_top_m": 98.22451329637832,
+   "humidity": 0.37053406786039544,
+   "inclemency": "calm",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.0,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
+   "steady_m_s": [
+    2.3490063904649388,
+    0.003841112590253759,
+    -1.9133429467805367
+   ],
+   "storm": null,
+   "temperature_k": 282.299751843568,
+   "turbulence_m_s": 1.7481176861050338,
+   "visibility_m": 535.2841396526339,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    1.8645178743601047,
+    0.007383140875446787,
+    0.20880763212130313
+   ],
+   "ground": {
+    "wet": 0.4,
+    "water_mm": 0,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=42.2281,-139.4487"
+ },
+ {
+  "name": "meadow-rain",
+  "save": "gmeadow10",
+  "flight": "meadow",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.0,
+   "cloud": 1.0,
+   "cloud_base_m": 581.4176967817621,
+   "cloud_cell_m": 22930.078076222897,
+   "cloud_kg_m3": 0.0015922094115923236,
+   "cloud_kind": "storm",
+   "cloud_shear_m_s": [
+    -1.7517306421311474,
+    -6.210076776200149
+   ],
+   "cloud_top_m": 11500.0,
+   "convection": 0.4334579830906689,
+   "dust_kg_m3": 0.0,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.8619463370298361,
+   "inclemency": "moderate",
+   "precipitation": 0.8975289881649009,
+   "rain_mm_h": 27.338103981206842,
+   "severity": 0.4100894485133334,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
+   "steady_m_s": [
+    4.707608445086718,
+    -0.007061746499219618,
+    1.2738772210955285
+   ],
+   "storm": "thunder",
+   "temperature_k": 286.4164367696064,
+   "turbulence_m_s": 3.98022223230447,
+   "visibility_m": 1282.6765994105656,
+   "water_kg_m3": 0.0013233925349740436,
+   "wind_m_s": [
+    4.022719685208763,
+    -0.016439613080990147,
+    0.6001636567296236
+   ],
+   "ground": {
+    "wet": 1,
+    "water_mm": 1.2,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=42.2281,-139.4487"
+ },
+ {
+  "name": "tropic-day",
+  "save": "gtropic10",
+  "flight": "forest",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.12823310455692485,
+   "cloud": 0.45286817962908144,
+   "cloud_base_m": 1408.094801265778,
+   "cloud_cell_m": 4503.778054441266,
+   "cloud_kg_m3": 0.00044532011552584223,
+   "cloud_kind": "cumulus",
+   "cloud_shear_m_s": [
+    12.574833249432789,
+    -0.04182710659645828
+   ],
+   "cloud_top_m": 4332.632755410973,
+   "convection": 0.7869198173467735,
+   "dust_kg_m3": 0.0,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.5974096635949511,
+   "inclemency": "calm",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.0,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
+   "steady_m_s": [
+    -3.7441002887730424,
+    -0.005034339648389232,
+    -1.5773290716756436
+   ],
+   "storm": null,
+   "temperature_k": 299.68920392363356,
+   "turbulence_m_s": 1.7487663290564206,
+   "visibility_m": 48047.60994177134,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    -4.079369312083166,
+    -0.040519663701482224,
+    -2.495607659967632
+   ],
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=-4.342,-137.086"
+ },
+ {
+  "name": "tropic-storm",
+  "save": "gtropic10",
+  "flight": "forest",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.6332713942484971,
+   "cloud": 1.0,
+   "cloud_base_m": 265.8379037375687,
+   "cloud_cell_m": 14038.452024631895,
+   "cloud_kg_m3": 0.00235423791622434,
+   "cloud_kind": "storm",
+   "cloud_shear_m_s": [
+    13.863319798305847,
+    0.4009684407806392
+   ],
+   "cloud_top_m": 11500.0,
+   "convection": 0.8870463787049643,
+   "dust_kg_m3": 0.0,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.962931870803978,
+   "inclemency": "severe",
+   "precipitation": 0.9888927750338872,
+   "rain_mm_h": 54.00191381469571,
+   "severity": 0.5751436515202255,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
+   "steady_m_s": [
+    -7.8023242291183035,
+    0.0023181386245050414,
+    -3.213708926651239
+   ],
+   "storm": "thunder",
+   "temperature_k": 292.3053388085637,
+   "turbulence_m_s": 5.227312402001086,
+   "visibility_m": 846.5550914023145,
+   "water_kg_m3": 0.002409087363767783,
+   "wind_m_s": [
+    -7.054862736463178,
+    -0.04684879655017388,
+    -2.8755737413558955
+   ],
+   "ground": {
+    "wet": 1,
+    "water_mm": 1.2,
+    "snow_m": 0
+   }
+  },
+  "query": "&globe=1&at=-4.342,-137.086"
+ },
+ {
+  "name": "snow-clear",
+  "save": "gsnow10",
+  "flight": "ice",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.0,
+   "cloud": 0.007401832732866375,
+   "cloud_base_m": 2093.5773310695367,
+   "cloud_cell_m": 1500.0,
+   "cloud_kg_m3": 6.222054981985991e-05,
+   "cloud_kind": "clear",
+   "cloud_shear_m_s": [
+    -2.5833561605680346,
+    -4.245710592792765
+   ],
+   "cloud_top_m": 2450.2389805291164,
+   "convection": 0.0,
+   "dust_kg_m3": 0.0,
+   "fog": 0.0,
+   "fog_top_m": 35.0,
+   "humidity": 0.3780552540577482,
+   "inclemency": "calm",
+   "precipitation": 0.0,
+   "rain_mm_h": 0.0,
+   "severity": 0.0,
+   "snow_kg_m3": 0.0,
+   "snow_mm_h": 0.0,
+   "steady_m_s": [
+    2.8863052351850147,
+    -0.00030370710783916773,
+    1.6324642905382054
+   ],
+   "storm": null,
+   "temperature_k": 262.85679625392544,
+   "turbulence_m_s": 1.7326807453611999,
+   "visibility_m": 73358.33366412875,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    3.230008083672372,
+    -0.026617018021522165,
+    1.8045657368428094
+   ],
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0.05
+   }
+  },
+  "query": "&globe=1&at=-52.186,39.852"
+ },
+ {
+  "name": "snow-fall",
+  "save": "gsnow10",
+  "flight": "ice",
+  "eye": [
+   -46,
+   13,
+   34
+  ],
+  "at": [
+   60,
+   4,
+   -44
+  ],
+  "air": {
+   "cirrus": 0.2542980464316886,
+   "cloud": 0.9733868905683618,
+   "cloud_base_m": 1098.1050429470965,
+   "cloud_cell_m": 36026.778186138356,
+   "cloud_kg_m3": 0.0005209152880757624,
+   "cloud_kind": "stratus",
+   "cloud_shear_m_s": [
+    0.7146278319813766,
+    -6.383698519723479
+   ],
+   "cloud_top_m": 3616.772222291507,
+   "convection": 0.031654762743143584,
+   "dust_kg_m3": 0.0,
+   "fog": 0.009871755783847802,
+   "fog_top_m": 36.085893136223255,
+   "humidity": 0.696606386256929,
+   "inclemency": "light",
+   "precipitation": 0.1891789579555716,
+   "rain_mm_h": 0.0,
+   "severity": 0.13995739438358556,
+   "snow_kg_m3": 0.0001165043958556779,
+   "snow_mm_h": 0.41941582508044045,
+   "steady_m_s": [
+    4.0492743593106955,
+    0.0031168887663747253,
+    3.1090091929917625
+   ],
+   "storm": "snow",
+   "temperature_k": 257.47393456503994,
+   "turbulence_m_s": 1.8191808526606947,
+   "visibility_m": 2011.2775552893602,
+   "water_kg_m3": 0.0,
+   "wind_m_s": [
+    5.697239440541664,
+    0.016685909758973338,
+    4.097379250189295
+   ],
+   "ground": {
+    "wet": 0,
+    "water_mm": 0,
+    "snow_m": 0.12
+   }
+  },
+  "query": "&globe=1&at=-52.186,39.852"
  }
 ]
