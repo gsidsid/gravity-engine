@@ -162,6 +162,22 @@ vec4 beads(vec3 at,vec3 g,float size,float amount){
   float radius=.12+.2*fract(d*5.3),t=length(off)/radius;
   return t<1.?vec4(off/radius,sqrt(1.-t*t)):vec4(0.);
 }
+// Water that has found its way down: its height, 0 between the runs, and how far
+// it leans to the side. Runs wander, swell and end, and some lanes stay empty.
+vec2 rivulet(float lane,float along,float size,float amount){
+  float q=lane/size,id=floor(q),own=hash(vec2(id,size*91.)),way=along/size;
+  float middle=.5+.5*(smoothed(vec2(way*.33,id*7.31))-.5)+.12*(smoothed(vec2(way*1.3,id*5.7+40.))-.5);
+  float wide=mix(.05,.15,smoothed(vec2(way*.5-fall.w*.6,id*3.7+80.)));
+  float there=smoothstep(.5,.6,own*.55+.45*smoothed(vec2(way*.08+own*40.,id*5.1))+.3*(amount-.5));
+  float x=(q-id-middle)/wide;
+  return abs(x)<1.?vec2(1.-x*x,x*(1.-x*x)*2.)*there:vec2(0.);
+}
+vec2 rivulets(float lane,float along,float px,float amount){
+  vec2 sum=vec2(0.);
+  if(px<.024)sum=rivulet(lane,along,.17,amount)*(1.-smoothstep(.01,.024,px));
+  if(px<.009)sum+=rivulet(lane+.37,along,.062,amount)*(1.-sum.x)*(1.-smoothstep(.004,.009,px));
+  return sum;
+}
 vec3 spot(ivec2 q){return worldAt((vec2(q)+.5)/full,metres(texelFetch(depthMap,q,0).r));}
 // The flat face under a pixel, without the relief its material painted on.
 vec3 face(ivec2 p,vec3 P,vec3 N,vec3 V){
@@ -358,25 +374,25 @@ void main(){
     float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
     float runs=steep>0.?smoothed(vec2(across*1.7,at.y*.11))*.5+smoothed(vec2(across*7.,at.y*.31+3.))*.5:0.;
     // While it rains a closed film runs down.
-    damp*=mix(1.,smoothstep(.28,.58,runs),steep*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
+    damp*=mix(1.,smoothstep(.28,.58,runs),(ship?0.:steep)*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
     // Hulls and walls are painted or sealed. Open ground drinks.
     float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
     // On paint and metal the film gathers in runs down the slope. They are darker
     // and smoother than the thin film between them, and they dry last.
-    float sealed=1.-porous,slide=length(g.xz),run=.5,near_=1.-smoothstep(.012,.035,px);
+    float sealed=1.-porous,slide=length(g.xz),run=.5;
     if(sealed>.01&&slide>.05){
-      vec2 d=g.xz/slide,q=vec2(dot(at.xz,vec2(-d.y,d.x)),dot(at.xz,d)*g.y-at.y*slide);
-      float bands=smoothed(vec2(q.x*2.1,q.y*.14))*.5+smoothed(vec2(q.x*7.7,q.y*.31+5.))*.32+smoothed(vec2(q.x*21.,q.y*.9+11.))*.18;
-      run=mix(.5,smoothstep(.43,.6,bands),smoothstep(.05,.2,slide)*(1.-smoothstep(.05,.2,px)));
+      // Lanes keep to the axes of the ship or the site. Lanes across the slope of
+      // each pixel would bend into rings on a curved hull.
+      vec2 d=abs(g.xz)/slide;
+      float turned=smoothstep(.62,.78,d.x),share=smoothstep(.12,.4,slide),along=-at.y+.25*(at.x+at.z)*(1.-slide);
+      vec3 trails=vec3(0.);
+      if(turned<1.)trails.xy+=rivulets(at.x,along,px,damp)*(1.-turned);
+      if(turned>0.)trails.xz+=rivulets(at.z,along,px,damp)*turned;
+      float seen=share*(1.-smoothstep(.02,.06,px));
+      run=mix(.5,max(trails.x,.4*smoothstep(.35,.75,broad+.3*(fine-.5))),seen);
       damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
-      if(near_>0.){
-        // The rim of a run is round and catches light from the side.
-        vec2 e=vec2(.008,0.);
-        float rim=(smoothed(vec2((q.x+e.x)*7.7,q.y*.31+5.))-smoothed(vec2((q.x-e.x)*7.7,q.y*.31+5.)))*.32+
-          (smoothed(vec2((q.x+e.x)*21.,q.y*.9+11.))-smoothed(vec2((q.x-e.x)*21.,q.y*.9+11.)))*.18;
-        rim*=smoothstep(.4,.47,bands)*(1.-smoothstep(.58,.68,bands));
-        N=normalize(N-(vec3(-d.y,0.,d.x)*axes)*clamp(rim*7.,-.4,.4)*near_*sealed*min(1.,damp*2.)*smoothstep(.05,.2,slide));
-      }
+      // A run is round, so it catches light from the side.
+      N=normalize(N+(vec3(trails.y,0.,trails.z)*axes)*.55*seen*sealed*min(1.,damp*2.));
     }
     float grey=dot(albedo,vec3(.3,.6,.1));
     // Water in the pores traps light: darker and a little more saturated.
