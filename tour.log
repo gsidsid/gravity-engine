@@ -1,0 +1,32 @@
+meadow ready after 25.9 s
+meadow has no light map
+show-meadow median 110.8 ms, best 93.0 ms, load 25
+show-meadow-air median 63.1 ms, best 59.8 ms, load 21
+plants-meadow-near median 77.0 ms, best 72.3 ms, load 21
+forest ready after 16.7 s
+forest has no light map
+show-forest median 79.3 ms, best 69.5 ms, load 25
+dune ready after 13.4 s
+dune has no light map
+plants-dune median 56.0 ms, best 46.8 ms, load 30
+plants-dune-away median 60.3 ms, best 47.9 ms, load 32
+plants-dune-air median 64.5 ms, best 45.6 ms, load 29
+marsh ready after 17.8 s
+marsh has no light map
+plants-marsh median 96.8 ms, best 75.5 ms, load 24
+plants-marsh-air median 86.8 ms, best 81.1 ms, load 23
+marsh&at=-40.501113,86.120838 ready after 13.6 s
+marsh&at=-40.501113,86.120838 has no light map
+plants-marsh2 median 103.3 ms, best 86.9 ms, load 24
+plants-marsh2-air median 88.2 ms, best 83.1 ms, load 24
+alpine&at=-15.01277,73.834784 ready after 15.6 s
+alpine&at=-15.01277,73.834784 has no light map
+plants-clearing median 101.2 ms, best 93.4 ms, load 28
+plants-clearing-air median 75.5 ms, best 71.2 ms, load 26
+dune&at=-38.621013,-64.958604 ready after 12.9 s
+dune&at=-38.621013,-64.958604 has no light map
+plants-steppe median 93.3 ms, best 56.6 ms, load 26
+plants-steppe-air median 54.4 ms, best 52.9 ms, load 26
+badlands ready after 14.3 s
+badlands has no light map
+plants-badlands median 85.1 ms, best 67.7 ms, load 28
