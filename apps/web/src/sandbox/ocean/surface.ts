@@ -43,7 +43,8 @@ float shoreDepth(vec2 at){
 varying vec3 location;
 varying vec3 worldPoint;
 varying vec4 blow;
-uniform vec2 ice;          // share of the surface under ice, thickness in metres
+uniform vec4 ice;          // share of the surface under ice, its growth per metre, thickness in metres
+float iced(vec2 chart){return clamp(ice.x+dot(chart,ice.yz),0.,1.);}
 float saturate(float x){return clamp(x,0.,1.);}
 float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 float value(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -207,7 +208,7 @@ void main(){
   float away=smoothstep(14.,70.,r);
   Shore s=shoreAt(plane);
   float depth=shoreDepth(plane);
-  float longest=grown(s.fetch_*(1.-.97*ice.x));
+  float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
   if(away>0.){
     y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
@@ -306,7 +307,7 @@ void main(){
     still-=min(.34,2.6*slant+.05)*lumps*(1.-smoothstep(.2,1.5,still));
   }
   float depth=still+location.y;
-  float longest=grown(s.fetch_*(1.-.97*ice.x));
+  float icy=iced(chart),longest=grown(s.fetch_*(1.-.97*icy));
 
   // Gusts darken the water in cat's paws. Films gathered in rows along the
   // wind calm it. Both reach the horizon, where single waves no longer show.
@@ -343,7 +344,7 @@ void main(){
 
   float damp=smoothstep(-.1,1.2,still/max(.1,surf.y));
   // Ice takes the short waves out of the water between the floes.
-  slope*=mix(.25,1.,damp)*(1.-.65*ice.x);
+  slope*=mix(.25,1.,damp)*(1.-.65*icy);
   vec4 wave=vec4(0.);
   if(still<14.*max(surf.y,s.tall)+1.){
     wave=breaker(p,s,still);
@@ -505,7 +506,7 @@ void main(){
   vec3 white=mix(vec3(.76,.79,.79),vec3(.88,.9,.9),fresh)*mix(.62+.2*fresh,1.,thick)*mix(1.,mix(.3+1.1*smoothstep(.12,.8,grain),.74+.4*smoothstep(.12,.7,grain),fresh),smoothstep(.02,.3,cover));
   float film2=smoothstep(0.,.06,depth);
   float veil=saturate(thick*1.15);
-  if(ice.x>0.){
+  if(icy>0.){
     Pack pack=seeIce(chart,v,sun,down,pixel);
     if(pack.on>.5){
       lumenSurface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.,0.);

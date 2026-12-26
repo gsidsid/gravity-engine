@@ -603,15 +603,36 @@ impl World {
     }
 }
 
+impl World {
+    /// Ice on the sea around the middle of the chart: its share there, how much
+    /// that grows per metre east and south, and how thick it is where the share
+    /// is full. Not a number on worlds whose weather alone decides.
+    fn pack_ice(&self) -> [f64; 4] {
+        let (Some(s), Some(_)) = (&self.seat, self.planet.definition().globe) else {
+            return [f64::NAN; 4];
+        };
+        // As far as one can see from low over the water.
+        const REACH_M: f64 = 15_000.;
+        let turn = REACH_M / self.planet.definition().radius_m;
+        let at = |way: Vec3| self.planet.sea_ice((s.up + way * turn).normalize());
+        let [share, thick] = self.planet.sea_ice(s.up);
+        let grows = |way: Vec3| (at(way)[0] - at(-way)[0]) / (2. * REACH_M);
+        // Beyond the edge the ice in view is as thick as the nearest.
+        let near = [s.east, -s.east, s.north, -s.north].map(at);
+        let thick = near.iter().fold(thick, |m, v| m.max(v[1]));
+        [share, grows(s.east), -grows(s.north), thick]
+    }
+}
+
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
-    // LE header: revision, rows, wave count, cover channels, mean water level
-    // and the wind, east and south. The aligned double arrays precede the two
+    // LE header: revision, rows, wave count, cover channels, mean water level,
+    // the wind, east and south, and the ice on the sea. The aligned double arrays precede the two
     // packed float textures, and eight bytes of soil for each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 56 * surface.len());
+    let mut out = Vec::with_capacity(72 + 40 * count + 16 * east.len() + 56 * surface.len());
     out.extend(
-        [2, east.len() as u32, count as u32, 8]
+        [3, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -619,6 +640,7 @@ fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8
     let up = w.seat.map_or(Vec3::x(), |s| s.up);
     let [e, n] = w.planet.climate_at(up).map_or([1., 0.], |z| z.wind_m_s);
     out.extend([e, -n].into_iter().flat_map(f64::to_le_bytes));
+    out.extend(w.pack_ice().into_iter().flat_map(f64::to_le_bytes));
     if let Some(sea) = sea {
         for v in &sea.waves {
             out.extend(

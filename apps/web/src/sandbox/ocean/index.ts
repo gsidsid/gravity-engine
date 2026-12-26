@@ -348,7 +348,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const shore = rays ? shores(scene, water, sea) : undefined
   const surf = new Vector4()
   const gustOrigin = new Vector2()
-  const frozen = new Vector2()
+  const frozen = new Vector4()
   let beat = 0,
     ashore = false
   // Stays with the water while the root follows the ship.
@@ -387,7 +387,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
       const trial = (
-        window as { __sea?: { wind?: OceanFrame['wind']; swell?: number; look?: keyof typeof seas; ice?: [number, number] } }
+        window as { __sea?: { wind?: OceanFrame['wind']; swell?: number; look?: keyof typeof seas; ice?: [number, number, number, number] } }
       ).__sea
       if (trial?.look) tint(seas[trial.look])
       if (trial)
@@ -440,7 +440,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       // the air and the weaker the pull are. Its swell is long and does not get
       // through ice.
       const swell = 0.85 * Math.min(2.5, likeEarth(sea, 1) ** 2),
-        roller = swell * (1 - frozen.x)
+        roller = swell * (1 - Math.min(1, Math.max(0, frozen.x + offset[0] * frozen.y + offset[1] * frozen.z)))
       const long = Math.max(near, 8 * Math.sqrt(9.81 / sea.gravity)),
         far = swell ** 2 / (swell ** 2 + height ** 2)
       surf.set(near + (long - near) * far, height, sea.gravity, sea.foams)
@@ -453,9 +453,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       else if (state.air_k !== undefined && clearance < 9000) {
         const cold = sea.freezes - state.air_k - 6.6e-4 * sea.gravity * clearance
         const cover = Math.min(1, Math.max(0, cold / 14))
-        frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0.15 + 0.05 * Math.max(0, cold))
+        frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
       }
-      water.setVector2('ice', frozen)
+      water.setVector4('ice', frozen)
       water.setVector4('surf', surf).setFloat('rain', light!.frame.weather.rain)
       params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
     } else {

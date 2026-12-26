@@ -13,6 +13,9 @@ export type Region={
  soils:Uint8Array,
  /** Wind of the chart, east and south, m/s. */
  wind:[number,number],
+ /** Ice on the sea in the middle of the chart: its share, how much that grows
+  * per metre east and south, and its thickness in metres. Without it the weather decides. */
+ ice?:readonly [number,number,number,number],
  sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[]
 }
 /** Plants and rocks reach 4.55 km from the middle of a survey. Their ground is a grid of
@@ -44,14 +47,14 @@ export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwor
 // lengths and alignment are checked here before we allocate any GPU resources.
 // One share of the survey has all of the axes and some of the `rows`.
 export function unpack(data:Uint8Array,share?:{part:number,parts:number}):Region{
- if(data.byteOffset%8||data.byteLength<40)throw Error('Truncated landscape')
+ if(data.byteOffset%8||data.byteLength<72)throw Error('Truncated landscape')
  const h=new DataView(data.buffer,data.byteOffset,data.byteLength)
  const size=h.getUint32(4,true),count=h.getUint32(8,true)
  const edge=(k:number)=>Math.floor(size*k/share!.parts)
  const cells=size*(share?edge(share.part+1)-edge(share.part):size)
- if(h.getUint32(0,true)!==2||h.getUint32(12,true)!==8||size>513||count>32||
-    data.byteLength!==40+40*count+16*size+56*cells)throw Error('Unsupported landscape format')
- let i=data.byteOffset+40
+ if(h.getUint32(0,true)!==3||h.getUint32(12,true)!==8||size>513||count>32||
+    data.byteLength!==72+40*count+16*size+56*cells)throw Error('Unsupported landscape format')
+ let i=data.byteOffset+72
  const waves:Wave[]=[]
  for(let k=0;k<count;k++){
    const [e,s,a,l,p]=new Float64Array(data.buffer,i,5)
@@ -62,6 +65,7 @@ export function unpack(data:Uint8Array,share?:{part:number,parts:number}):Region
  const vertices=new Float32Array(data.buffer,i,4*cells);i+=16*cells
  const biomes=new Float32Array(data.buffer,i,8*cells);i+=32*cells
  const soils=new Uint8Array(data.buffer,i,8*cells)
- return {east,south,vertices,biomes,soils,waves,sea:h.getFloat64(16,true),wind:[h.getFloat64(24,true),h.getFloat64(32,true)]}
+ const ice=[40,48,56,64].map(k=>h.getFloat64(k,true)) as [number,number,number,number]
+ return {east,south,vertices,biomes,soils,waves,sea:h.getFloat64(16,true),wind:[h.getFloat64(24,true),h.getFloat64(32,true)],ice:ice.every(Number.isFinite)?ice:undefined}
 }
 
