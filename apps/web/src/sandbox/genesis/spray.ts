@@ -249,39 +249,72 @@ export type Source = { vertexSource: string; fragmentSource: string }
 export function sprays({ vertexSource, fragmentSource }: Source): Source {
   return {
     vertexSource: splice(vertexSource, [
-      ['attribute vec4 origin,detail;', 'attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;varying vec4 organ;'],
-      ['vec3 p=landPoint(origin.xyz);', `int slot=int(own.y*65535.+.5);
+      [
+        'attribute vec4 origin,detail;',
+        'attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;varying vec4 organ;',
+      ],
+      [
+        'vec3 p=landPoint(origin.xyz);',
+        `int slot=int(own.y*65535.+.5);
   origin=texelFetch(roots,ivec2(slot,0),0);detail=texelFetch(roots,ivec2(slot,1),0);form=texelFetch(roots,ivec2(slot,2),0);
   organ=own;
-  vec3 p=landPoint(origin.xyz);`],
+  vec3 p=landPoint(origin.xyz);`,
+      ],
       ['void main(){', kindsGLSL + dressing + 'void main(){'],
       ['float angle=6.283185*seed;', 'float angle=0.;'],
-      ['float bend=sat(prevailing.w*.091)', 'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)'],
+      [
+        'float bend=sat(prevailing.w*.091)',
+        'float code=floor(trait.x*255.+.5),leafy=code>.5?1.:0.;bool genes=kindGrown(species);vec4 habit=kindForm[kindAt(species)];float bend=habit.z*sat(prevailing.w*.091)',
+      ],
       ['q.y+=trait.x*.008*', 'q.y+=leafy*.008*'],
       // Small plants need not be seen as far as trees.
-      ['shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;', `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
-  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`],
-      ['vec3 leaf=leafTint(species,seed)*lively(species,seed);', `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
+      [
+        'shown=species<3.5&&origin.w>=4.5?1.-smoothstep(38.,47.,d):grow;grow=shown>0.?species<3.5&&origin.w>=4.5?1.:grow:0.;',
+        `bool tall=kindTree(species,origin.w);float near_=kindSeen(species,origin.w);
+  shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;grow=shown>0.?tall||genes?1.:grow:0.;`,
+      ],
+      [
+        'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
+        `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
   organKind=organShow(code);organCut=kindCut[kindAt(species)];organMiddle=kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`],
-      ['vec3 wood=barkTint(species);', 'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);'],
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=eye;broadLeaved=kindBroad(species)?1.:0.;`,
+      ],
+      [
+        'vec3 wood=barkTint(species);',
+        'vec3 wood=genes?kindBark[kindAt(species)]*1.25:barkTint(species);',
+      ],
       ['mix(wood,leaf,trait.x)', 'mix(wood,leaf,leafy)'],
       ['scale=vec4(trait.x,species,trait.zw);', 'scale=vec4(leafy,species,trait.zw);'],
       ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
-      ['reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);', '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));'],
+      [
+        'reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);',
+        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));',
+      ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
       ['q.xz*=mix(1.,fullness,smoothstep(.01,.069,radial));', ''],
-      ['q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;', 'q.xz+=h*h*direction*bend;'],
+      [
+        'q.xz+=h*vec2(seed-.5,fract(23.21*seed)-.5)*.092+h*h*direction*bend;',
+        'q.xz+=h*h*direction*bend;',
+      ],
       ['q.y+=radial*.213*sin(14.*h+seed*6.);', ''],
       ['*trait.y*(.72+.42*h);', '*trait.y*1.604*(.72+.42*h);'],
     ]),
     fragmentSource: splice(fragmentSource, [
       ['void main(){', organs + cuts + 'void main(){'],
-      ['vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));', 'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);'],
-      ['if(scale.x>.5&&twig.a<.412)discard;', 'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;'],
-      ['gTone=natural(skin*mix(.9,1.22,leaf));', `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
+      [
+        'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
+        'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',
+      ],
+      [
+        'if(scale.x>.5&&twig.a<.412)discard;',
+        'if(scale.x>.5&&twig.a<=.04+.92*grainAt(gl_FragCoord.xy+vec2(37.,17.),prevailing.z))discard;\n // These colours are not weighted by their cover, which tree.ts would take out.\n if(scale.x>.5)twig.a=1.;',
+      ],
+      [
+        'gTone=natural(skin*mix(.9,1.22,leaf));',
+        `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
  // Genes give measured colours, the older kinds display colours.
- gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*mix(vec3(1.),leafHue,leaf);`],
+ gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*mix(vec3(1.),leafHue,leaf);`,
+      ],
       ['gKind=scale.x>.5?3.:1.;', 'gKind=scale.x>.5&&!organFlesh?3.:1.;'],
     ]),
   }

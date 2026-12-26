@@ -8,8 +8,28 @@ import { clamp, type P } from './exact.ts'
 export const stride = 28
 /** What a quad shows. 0 is bark, and the shaders in `spray.ts` know the rest.
  * A quarter of the age is added in steps of 32. */
-export const shows = { bark: 0, frond: 1, fan: 2, strap: 3, flesh: 4, spines: 5, flower: 6, seed: 7, spray: 255 } as const
-export type Put = (p: P, n: P, show: number, tone: number, across: number, along: number, own: number, organs: number, wide: number) => void
+export const shows = {
+  bark: 0,
+  frond: 1,
+  fan: 2,
+  strap: 3,
+  flesh: 4,
+  spines: 5,
+  flower: 6,
+  seed: 7,
+  spray: 255,
+} as const
+export type Put = (
+  p: P,
+  n: P,
+  show: number,
+  tone: number,
+  across: number,
+  along: number,
+  own: number,
+  organs: number,
+  wide: number,
+) => void
 export function sheet(room: number, height: number, slot: number) {
   const data = new ArrayBuffer(room * 4 * stride)
   const f = new Float32Array(data),

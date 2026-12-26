@@ -84,11 +84,13 @@ export function settle(list: readonly Rival[], seed: number, x: number, z: numbe
   let best = -1,
     most = -Infinity
   for (const { species, well } of list) {
-    const first = 0.693 * log2(well) + 5 * patch(f, species, x / 190, z / 190) + (species === was ? 0.8 : 0)
+    const first =
+      0.693 * log2(well) + 5 * patch(f, species, x / 190, z / 190) + (species === was ? 0.8 : 0)
     // Not even the best patch and chance would let it win.
     if (first + 3.2 < most) continue
     const chance = here * (species + 1)
-    const score = first + 2.2 * patch(f, species, x / 41 + 31.7, z / 41 + 11.3) + chance - Math.floor(chance)
+    const score =
+      first + 2.2 * patch(f, species, x / 41 + 31.7, z / 41 + 11.3) + chance - Math.floor(chance)
     if (score > most) {
       most = score
       best = species
@@ -98,6 +100,9 @@ export function settle(list: readonly Rival[], seed: number, x: number, z: numbe
 }
 /** Height of one plant: `age` 0 young to 1 old. */
 export const heightOf = (species: number, age: number, seed: number, x: number, z: number) =>
-  natives[species].genome.height_m * (0.42 + 0.68 * Math.min(1, Math.max(0, age))) * (0.88 + 0.24 * draw(child(child(root(seed), Math.round(x * 8)), Math.round(z * 8)), 7))
+  natives[species].genome.height_m *
+  (0.42 + 0.68 * Math.min(1, Math.max(0, age))) *
+  (0.88 + 0.24 * draw(child(child(root(seed), Math.round(x * 8)), Math.round(z * 8)), 7))
 /** A number from 0 to 1 that belongs to a place, apart from any other draw. */
-export const seeded = (seed: number, x: number, z: number) => draw(child(child(root(seed), Math.round(x * 8)), Math.round(z * 8)), 11)
+export const seeded = (seed: number, x: number, z: number) =>
+  draw(child(child(root(seed), Math.round(x * 8)), Math.round(z * 8)), 11)

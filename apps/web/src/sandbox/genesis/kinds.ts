@@ -16,19 +16,52 @@ const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
 const col = (pick: (i: (typeof inks)[number]) => P) => inks.map(pick)
 
 export const kindsGLSL =
-  array('vec3', 'kindLeaf', col((i) => i.leaf)) +
-  array('vec3', 'kindOld', col((i) => i.old)) +
-  array('vec3', 'kindBark', col((i) => i.bark)) +
-  array('vec3', 'kindPetal', col((i) => i.petal)) +
-  array('vec3', 'kindMiddle', col((i) => i.middle)) +
-  array('vec3', 'kindSpine', col((i) => i.spine)) +
-  array('vec3', 'kindSeed', col((i) => i.seed)) +
+  array(
+    'vec3',
+    'kindLeaf',
+    col((i) => i.leaf),
+  ) +
+  array(
+    'vec3',
+    'kindOld',
+    col((i) => i.old),
+  ) +
+  array(
+    'vec3',
+    'kindBark',
+    col((i) => i.bark),
+  ) +
+  array(
+    'vec3',
+    'kindPetal',
+    col((i) => i.petal),
+  ) +
+  array(
+    'vec3',
+    'kindMiddle',
+    col((i) => i.middle),
+  ) +
+  array(
+    'vec3',
+    'kindSpine',
+    col((i) => i.spine),
+  ) +
+  array(
+    'vec3',
+    'kindSeed',
+    col((i) => i.seed),
+  ) +
   // Reach of the crown per height; 1 a cone, 0 a ball, -1 no crown to speak
   // of; how far it gives way to wind; height that counts as a tree or 0.
   array(
     'vec4',
     'kindForm',
-    natives.map((s, i) => [spread[i], s.form !== 'boughs' ? -1 : s.leaf === organs.needles && s.genome.apical > 0.7 ? 1 : 0, s.give, s.tree ? 1 : 0]),
+    natives.map((s, i) => [
+      spread[i],
+      s.form !== 'boughs' ? -1 : s.leaf === organs.needles && s.genome.apical > 0.7 ? 1 : 0,
+      s.give,
+      s.tree ? 1 : 0,
+    ]),
   ) +
   // How the leaves are cut: width of a leaflet per gap, how often divided,
   // depth of the lobes, 1 where the stalk joins inside the blade
@@ -36,7 +69,14 @@ export const kindsGLSL =
   array(
     'vec4',
     'kindCut',
-    natives.map(({ genome: g }) => [g.leaflets < 2 ? 0.6 : Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)), g.again, g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split), g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0]),
+    natives.map(({ genome: g }) => [
+      g.leaflets < 2
+        ? 0.6
+        : Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)),
+      g.again,
+      g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
+      g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
+    ]),
   ) +
   `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
 bool kindGrown(float species){return species>${grown - 0.5};}

@@ -1276,7 +1276,9 @@ export function palette(g: Genome, key: Key) {
   ]
   const i = Math.min(4, Math.floor(Math.max(0, h)))
   const petal = wheel[i].map((c, q) => mix(c, wheel[i + 1][q], smooth(h - i))) as P
-  const seed: P = [mix(0.3, 0.16, g.turned), mix(0.22, 0.085, g.turned), mix(0.13, 0.04, g.turned)]
+  // Seeds packed along a spike hide their pale stalks and are as dark as felt.
+  const husk = Math.max(g.turned, smooth(g.cob * 3))
+  const seed: P = [mix(0.3, 0.16, husk), mix(0.22, 0.085, husk), mix(0.13, 0.04, husk)].map((c) => c * mix(1, 0.6, smooth(g.cob * 3))) as P
   const middle: P = g.hue > 0.45 && g.hue < 0.65 ? [0.12, 0.07, 0.03] : [0.72, 0.42, 0.03]
   const inner = bark.map((c, q) => mix(c * 1.5, [0.42, 0.24, 0.12][q], 0.6)) as P
   return {
