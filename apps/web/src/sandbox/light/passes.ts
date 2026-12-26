@@ -86,6 +86,8 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   }
   return outgoing+m.glow*kindled;
 }
+// Read from the bits, because a compiler may assume that every number is valid.
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -171,6 +173,10 @@ void main(){
     seen*=min(1.,14./max(.001,luminance(seen)));
     mirror=vec4(seen,min(far,3000.));
   }else mirror=rest?vec4(0.,0.,0.,-1.):vec4(light,60.);
+  // One path without a value would blot out a whole square once it is smoothed.
+  // It counts as resting instead, and the past or the neighbours stand in.
+  if(broken(bounce))bounce=vec4(0.,0.,0.,-1.);
+  if(broken(mirror))mirror=vec4(0.,0.,0.,-1.);
   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*depth,sun);
 }`.replaceAll('turn_()', 'turn')
 
