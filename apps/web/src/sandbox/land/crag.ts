@@ -61,13 +61,19 @@ vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,
   vec3 along=(v-n*dot(n,v))/max(dot(n,v),.2);
   f=vec2(dot(p,a),dot(p,b))+from;g=vec2(dot(along,a),dot(along,b));
   fx=vec2(dot(px,a),dot(px,b));fy=vec2(dot(py,a),dot(py,b));
-  // About a third of the height the picture stands for, and less for the largest
-  // blocks. At full height they swim, because the outline of the land stays flat.
-  float h1=.13*share.y*depth/s1,h2=.05*share.x*depth/s2,top=.42*(h1+h2);
+  // Two sides that show alike would shift apart, so there it stays flat.
+  depth*=smoothstep(.5,.7,max(way.x,max(way.y,way.z)));
+  // About a third of the height the picture stands for. At full height the blocks
+  // swim, because the outline of the land stays flat. One size hands over to the
+  // next with the distance, or a step in height would follow the viewer around.
+  float h1=.1*share.z*depth/s1,h2=.1*share.x*depth/s2,top=.42*(h1+h2);
   mat2 m1=t1*s1,m2=t2*s2;
   float o1=(size+1.)*.37,o2=(size+2.)*.37;
-  float gap=0.,was=0.,at=top,step_=top/9.;
-  for(int i=0;i<19;i++){
+  float gap=0.,was=0.,at=top;
+  // The more slanted the view, the more there is to cross.
+  int many=int(mix(6.,19.,min(1.,.4*length(g))));
+  float step_=2.*top/float(many-1);
+  for(int i=0;i<many;i++){
     vec2 q=f+g*at;
     float h=h1*(outcropAt(m1*q+o1,m1*fx,m1*fy).z-.5)+h2*(outcropAt(m2*q+o2,m2*fx,m2*fy).z-.5);
     gap=at-h;
@@ -78,7 +84,7 @@ vec3 deeper(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,vec3 way,float size,vec3 share,
   return p+along*clamp(at,-top,top);
 }
 
-Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,vec4 broad,vec4 patchy){
+Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,float bare,vec4 broad,vec4 patchy){
   // The finest tile covers about 360 pixels.
   float level=clamp(log(max(range,1.)*.33)*.62133,0.,4.2);
   float size=floor(level),part=level-size;
@@ -93,7 +99,7 @@ Rock rockAt(vec3 p,vec3 n,vec3 v,vec3 px,vec3 py,float range,vec4 broad,vec4 pat
   float east=smoothstep(.36,.64,turn.x/max(1e-6,turn.x+turn.y)+.25*(patchy.z-.5));
   vec3 way=vec3(east*(1.-flat_),(1.-east)*(1.-flat_),flat_);
   float depth=1.-smoothstep(60.,160.,range);
-  if(depth>0.)p=deeper(p,n,v,px,py,way,size,share,t1,t2,depth);
+  if(depth>0.&&bare>.05)p=deeper(p,n,v,px,py,way,size,share,t1,t2,depth);
   vec4 low=vec4(0.),mid=low,high=low,l,m,h;
   Rock o;
   o.lean=vec3(0.);
