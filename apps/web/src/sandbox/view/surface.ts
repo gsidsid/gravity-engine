@@ -29,7 +29,7 @@ import type {Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
 import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
-import {offsetOn,sameChart} from '../simulation/stations'
+import {offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {crew} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
@@ -171,6 +171,12 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
   * how far to shift them, so that a new chart doesn't change those over the ship. */
  const slip:[number,number]=[0,0]
  let state:Tick['craft']['state']|undefined
+ /** Where the port stands on the drawn chart, in metres east and south. */
+ let seen:[number,number]=[0,0]
+ function settle(){
+   for(const node of [wings,sketch?.root])if(node){node.position.x=seen[0];node.position.z=seen[1]}
+   wings?.setEnabled(ported&&(chart.port||!!chart.town))
+ }
  /** From now on the flight is over the ground that was coming. */
  function change(next:NonNullable<typeof coming>,d:Region){
    data=d;middle=next.at;current=next.id;coming=undefined
@@ -180,6 +186,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      slip[0]+=to[0]-from[0];slip[1]+=to[1]-from[1]
    }
    chart=next.world;turns++
+   // Near a port the axes of all charts are parallel within a few centimetres
+   // across its buildings, so it only has to move.
+   seen=chart.town?offsetOn(chart.place,{position_m:directionOn(undefined,0,0),time_s:0}):[0,0]
    focus=closeup=undefined;working=regionalRequested=false
    sounding=sound(d)
  }
@@ -190,7 +199,8 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const world=coming?.world??chart
    if(world.port)town??=d.site
    const theme=world.theme as Exclude<Theme,'ocean'>
-   const data=groundData(world,{...d,site:world.port?town:d.site},at)
+   const data=groundData(world,{...d,site:world.port?town:d.site},at,
+     world.town&&town?{theme,seed:world.seed,port:true,districts:town.districts,roads:town.roads}:undefined)
    const ask=(tile:TileKey)=>{
      const known=made.get(nameOf(world,tile))
      // Asked from inside a frame, so answer after it, as a worker would.
@@ -303,7 +313,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land=fresh;change(next,data)
      if(focus&&closeup)land.setDetail(closeup)
      if(digs(data))(excavate=excavation(land.root,portTheme(world.theme)))()
-     if(wings){wings.parent=land.root;wings.setEnabled(chart.port&&ported)}
+     if(wings){wings.parent=land.root;settle()}
      if(sketch)sketch.root.parent=land.root
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea)
      if(land.heights)ocean?.setGround(land.heights)
@@ -317,7 +327,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!whole||coming)return
    let next=chart
    if(!sameChart(setup.place,chart.place)){
-     next=sameChart(setup.place,world.place)?world:{...world,port:false,place:setup.place};
+     next=sameChart(setup.place,world.place)?world:worldFor(setup)!;
      [east,south]=offsetOn(next.place,craft.state)
    }
    const speed=Math.hypot(velocity[0],velocity[2])
@@ -410,11 +420,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       if(!standing)close=docked&&clearance<60
       standing=!!land.tiles?.shown
       const built=port?.root??sketch?.root
-      if(built&&chart.port&&data?.site){
+      if(built&&(chart.port||chart.town)&&town){
         // Far ground sinks with the planet. The port sinks as a whole, never
         // further than the ground under its nearest edge.
-        const away=Math.hypot(land.root.position.x,land.root.position.z)-Math.hypot(...portHalfExtents(world.theme))
-        built.position.y=data.site.base-fall(Math.max(0,away))
+        const away=Math.hypot(land.root.position.x+seen[0],land.root.position.z+seen[1])-Math.hypot(...portHalfExtents(world.theme))
+        built.position.y=town.base-fall(Math.max(0,away))
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       if(docked)approach?.update(sample,time,sun.y,panel)
@@ -452,7 +462,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        f.g+=(.216-f.g)*sheltered
        f.b+=(.262-f.b)*sheltered
      }
-     const observerPosition:Triple=[east+eye.x,craft.altitude_m+foot+eye.y,south+eye.z]
+     const observerPosition:Triple=[east-seen[0]+eye.x,craft.altitude_m+foot+eye.y,south-seen[1]+eye.z]
      districts?.update(time,observerPosition)
      streetscape?.update(time,observerPosition,sun,weather.wind_m_s)
    }

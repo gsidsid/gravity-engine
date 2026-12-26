@@ -3,7 +3,7 @@ import init,{landscape,landscape_share,atlas,site_plan,lay_roads,ground_seat,gro
 import {decodeSite} from '../simulation/sites.ts'
 import {decode,woodland} from '../land/tile.ts'
 import {groundOf,mix} from '../land/groundwork.ts'
-import {grid} from '../land/field.ts'
+import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
@@ -36,14 +36,27 @@ const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as Array
 // and trees on the chart. A flight uses two charts for a while.
 type Site={wood:ReturnType<typeof woodland>,clear:ReturnType<typeof offSite>}
 const sites=new Map<string,Site>()
+const towns=new Map<string,LandData['town']>()
+/** The port that this land was levelled for, if it shows from here. */
+function townOf({theme,seed,town}:SurveyRequest['world']){
+ if(!town)return
+ const key=JSON.stringify({theme,seed,port:true})
+ let data=towns.get(key)
+ if(!data){
+  const {districts,roads}=decodeSite(site_plan(key))
+  towns.set(key,data={theme:theme as LandData['theme'],seed,port:true,districts,roads})
+ }
+ return data
+}
 function siteOf(key:string,world:SurveyRequest['world']){
  let site=sites.get(key)
  if(!site){
   const plan=world.port?decodeSite(site_plan(key)):undefined
-  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,
+  const town=townOf(world)
+  const data={theme:world.theme as Exclude<typeof world.theme,'ocean'>,seed:world.seed,port:world.port,place:world.place,town,
    districts:plan?.districts,roads:plan?.roads}
   if(sites.size>3)sites.clear()
-  sites.set(key,site={wood:woodland(data),clear:world.port?offSite(data):undefined})
+  sites.set(key,site={wood:woodland(data),clear:world.port||town?offSite(data):undefined})
  }
  return site
 }
@@ -63,7 +76,8 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       return
     }
     if(q.kind==='ground'){
-      const geometry=grid(groundOf(q.world,q.data,q.at))
+      if(q.world.town)await ready
+      const geometry=grid(groundOf(q.world,q.data,q.at,townOf(q.world)))
       await send({kind:q.kind,geometry},arrays(geometry))
       return
     }

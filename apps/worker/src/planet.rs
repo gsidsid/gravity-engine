@@ -32,6 +32,10 @@ pub(crate) struct WorldKey {
     pub seed: u32,
     #[serde(default)]
     pub port: bool,
+    /// The land that a port levelled, seen from another station. The port itself
+    /// is only solid on its own chart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub town: bool,
     /// Latitude and longitude of the station in millionths of a degree. Ground
     /// is known on a square chart around it. A flight changes to another
     /// station on its way, and its own position does not change with that.
@@ -195,13 +199,28 @@ impl WorldKey {
             if self.port && self.place.is_some() {
                 return Err("a spaceport has its own place".into());
             }
+            if self.town && (self.port || self.place.is_none()) {
+                return Err("a port is seen from another station".into());
+            }
             let seat = self.place.map(Seat::new).transpose()?;
             let axis: Vec<_> = (-HALF..=HALF).map(|i| f64::from(i) * CELL_M).collect();
             let mut recipe = self.recipe();
-            let laid = LAID.take().filter(|(key, _)| *key == self);
-            let laid = laid.map(|(_, roads)| roads);
-            let facilities = settlement::Site::design(self, &mut recipe, &axis, laid)?;
-            let planet = recipe.build()?;
+            let (facilities, planet) = if self.town {
+                let port = Self {
+                    port: true,
+                    town: false,
+                    place: None,
+                    ..self
+                };
+                let planet = port.resolve()?.planet.definition().clone().build()?;
+                let site = settlement::Site::design(self, &mut recipe, &axis, None)?;
+                (site, planet)
+            } else {
+                let laid = LAID.take().filter(|(key, _)| *key == self);
+                let laid = laid.map(|(_, roads)| roads);
+                let site = settlement::Site::design(self, &mut recipe, &axis, laid)?;
+                (site, recipe.build()?)
+            };
             let land = if self.theme == Theme::Ocean {
                 None
             } else {
@@ -268,7 +287,8 @@ impl WorldKey {
             });
             let mut worlds = slot.borrow_mut();
             worlds.insert(0, result.clone());
-            worlds.truncate(2);
+            // The two charts of a crossing, and a port that both may see.
+            worlds.truncate(3);
             Ok(result)
         })
     }
@@ -1045,11 +1065,42 @@ mod tests {
     }
 
     #[test]
+    fn a_port_levels_the_land_that_other_stations_see() {
+        let world = |port, town, place| WorldKey {
+            theme: Theme::Alpine,
+            seed: 7,
+            port,
+            town,
+            place,
+        };
+        let away = Some([0, 90_000]);
+        let port = world(true, false, None).resolve().unwrap();
+        let [town, wild] = [true, false].map(|t| world(false, t, away).resolve().unwrap());
+        let mut most = 0.0_f64;
+        for i in 0..200 {
+            let [east, south] = [f64::from(i % 20), f64::from(i / 20)].map(|v| v * 160. - 1500.);
+            let up = Vec3::new(RADIUS_M, east, -south).normalize();
+            let [p, t, w] = [&port, &town, &wild].map(|w| {
+                w.planet
+                    .view(up, CELL_M, &mut Memo::default())
+                    .unwrap()
+                    .height_m
+            });
+            assert_eq!(p, t);
+            most = most.max((p - w).abs());
+        }
+        assert!(most > 5., "{most}");
+        assert!(world(true, true, None).resolve().is_err());
+        assert!(world(false, true, None).resolve().is_err());
+    }
+
+    #[test]
     fn two_stations_agree_on_the_ground_between_them() {
         let world = |place| WorldKey {
             theme: Theme::Alpine,
             seed: 7,
             port: false,
+            town: false,
             place,
         };
         let [a, b] = [None, Some([90_000, 0])].map(|p| world(p).resolve().unwrap());
@@ -1109,6 +1160,7 @@ mod tests {
             theme: Theme::Meadow,
             seed: 7,
             port: false,
+            town: false,
             place: None,
         };
         let w = world.resolve().unwrap();

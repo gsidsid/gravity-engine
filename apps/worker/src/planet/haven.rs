@@ -279,6 +279,7 @@ mod tests {
                 theme,
                 seed,
                 port: true,
+                town: false,
                 place: None,
             }
             .resolve()
@@ -323,6 +324,7 @@ mod tests {
             theme: Theme::Alpine,
             seed: 7,
             port: true,
+            town: false,
             place: None,
         }
         .resolve()
@@ -368,6 +370,7 @@ mod tests {
             theme,
             seed,
             port: false,
+            town: false,
             place: None,
         };
         let sea = key(Theme::Ocean, 1).resolve().unwrap();

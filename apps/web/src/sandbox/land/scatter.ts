@@ -122,7 +122,7 @@ export function* scattering(data: LandData, climate: Float32Array) {
       const lowBank = species === 3 || species === 4
       if (h < sea + (lowBank ? 0.25 : 0.84)) return
     }
-    if (data.port && shape > smooth(clearance(data, x, z) / 48)) return
+    if ((data.port || data.town) && shape > smooth(clearance(data, x, z) / 48)) return
     // Soil slides off steep ground. Low wood holds on where trees no longer do.
     const hardy = species >= grown ? !natives[species].tree : species > 3
     if (seeded(seed ^ 0x51ab, east, south) < smooth((steepness(x, z) - (hardy ? 0.85 : 0.7)) / 0.65))
