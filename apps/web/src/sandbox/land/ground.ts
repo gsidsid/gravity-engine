@@ -422,7 +422,7 @@ void main(){
   // At the rim of a desert there is water for a part of the ground only, and on
   // thin soil for as much as its cracks hold. Plants stand in patches there,
   // with bare soil and stones between them.
-  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*(1.-smoothstep(.3,.62,depth_))));
+  living*=mix(1.,smoothstep(-.25,.35,living-.55+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
   // Wheels and feet keep the ground bare at the edge of a paved yard. Grass
   // wins it back in patches.
   float trodden=0.;
