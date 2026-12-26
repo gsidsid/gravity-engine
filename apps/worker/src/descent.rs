@@ -15,7 +15,6 @@
 //! Touchdown requires 5 m/s or less and a locked landing axis within 15°
 //! of the ground normal. Missions without a support kit use axial contact.
 mod support;
-pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 use crate::planet::{Sensors, World, WorldKey};
 use gravity_dynamics::{Body, Field, PointMass, integrate};
 use gravity_environment::{
@@ -26,12 +25,24 @@ use gravity_environment::{
 use gravity_spatial::{Motion, Rotation, Vec3, rotation};
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
+pub(crate) use support::{LIFT_EXHAUST, VENTRAL_N};
 
 const R: f64 = 6_371_000.;
 const MU: f64 = 3.986_004_418e14;
 const SPIN: f64 = 7.292_115e-5;
 const FULL: f64 = 200_000.;
-const EXHAUST: f64 = 460. * 9.80665;
+use crate::sandbox::Drive;
+#[cfg(test)]
+use crate::sandbox::EXHAUST;
+
+impl Drive {
+    pub(super) fn lift_exhaust(self) -> f64 {
+        match self {
+            Self::Standard => LIFT_EXHAUST,
+            Self::Kestrel => 1150. * 9.80665,
+        }
+    }
+}
 const SKIN_CAPACITY: f64 = 120_000.;
 const LATENT: f64 = 12_000_000.;
 const ABLATE_K: f64 = 850.;
@@ -92,6 +103,8 @@ struct Loads {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default)]
+    drive: Drive,
     state: State,
     dry_kg: f64,
     shield_kg: f64,
@@ -336,6 +349,7 @@ struct Descent<'a> {
     nose: Vec3,
     dry: f64,
     command: f64,
+    drive: Drive,
     kit: support::Kit,
     epoch: f64,
     site: Option<range::Site>,
@@ -591,7 +605,7 @@ impl Descent<'_> {
 
     fn flow(&self, lit: bool) -> f64 {
         if lit {
-            self.command / EXHAUST + self.kit.lift_n / support::LIFT_EXHAUST
+            self.command / self.drive.exhaust() + self.kit.lift_n / self.drive.lift_exhaust()
         } else {
             0.
         }
@@ -996,6 +1010,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         nose: axis.normalize(),
         dry: q.dry_kg,
         command: FULL * q.throttle,
+        drive: q.drive,
         kit: support::Kit::read(q.support.as_ref(), axis.normalize())?,
         epoch: q.state.time_s,
         site: q.pad.map(range::Site::new).transpose()?,
@@ -1084,7 +1099,7 @@ mod tests {
     fn no_unrated_translation_support_or_arbitrary_thrust_axis() {
         for (field, value) in [
             ("ventral", json!(1.2)),
-            ("vanes", json!([0.25,0.25])),
+            ("vanes", json!([0.25, 0.25])),
             ("extension", json!(-0.1)),
             ("belly", json!(false)),
             ("attitude_xyzw", json!([0., 0., 0., 1.])),

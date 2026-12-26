@@ -199,19 +199,23 @@ export function dispatch(before:FlightState,p:Input){
  const vanes:[number,number]=[0,0]
  const match=!inAir&&station&&mag(sub(station.position_m,craft.position_m))<13500
  if(!s.brake||inAir||match||controls.inhibit)out.drift=zero
- if((s.brake||final)&&authority&&dt>0&& !controls.inhibit&&main===0&&!mag(p.axes)){
+ let required:Triple=zero
+ if((s.brake||final)&&authority&&dt>0&&!controls.inhibit&&main===0&&!mag(p.axes)){
    let error=inAir?flat:match?sub(craft.velocity_m_s,station.velocity_m_s):out.drift
    if(final&&air?.environment){
      const [x,z]=air.environment.offset_m
      const lead=add(scale(east,clamp((final[0]-x)*.303,-2.9,2.9)),scale(north,clamp((z-final[1])*.303,-2.9,2.9)))
      error=sub(error,lead)
    }
-   const speed=mag(error)
-   let required=scale(unit(error),-Math.max(0,speed-.004)*mass*(inAir?1.17:1.38))
+   required=scale(unit(error),-Math.max(0,mag(error)-.004)*mass*(inAir?1.17:1.38))
+ }else if(controls.inhibit&&controls.trim&&dt>0&&inAir){
+   required=scale(controls.trim,mass)
+ }
+ if(mag(required)>0){
    if(aero&&out.lift>0){
-     // Use the collective vanes before spending the small translation
-     // tank. Keep the upward component undiminished. Giving the exhaust
-     // a sideways component costs extra flow out of the same feed.
+     // Both guided and manual braking use collective vectoring first.
+     // Retain the vertical component, pay for the entire resultant in
+     // support(), and respect both the gimbal stop and the rated thrust.
      const vertical=liftN*out.lift
      const budget=Math.sqrt(Math.max(0,(liftN*drive)**2-vertical**2))
      const limit=Math.min(.334*vertical,budget)
@@ -223,8 +227,6 @@ export function dispatch(before:FlightState,p:Input){
    }
    const rate=Math.min(authority*trimN,mag(required),pose.rcs_kg*translationIsp/dt)
    trim=scale(unit(required),rate)
- }else if(controls.inhibit&&controls.trim&&authority&&dt>0&&inAir){
-   trim=scale(controls.trim,Math.min(mass,authority*trimN/Math.max(mag(controls.trim),1e-9)))
  }
  return {axes,power,trim,vanes,state:out,assist:steady,track:!inAir&&!match&&s.brake&&!controls.inhibit}
 }

@@ -124,7 +124,7 @@ export function ScannerTools({ chart, tick, path }: ScannerProps) {
           >
             <Minus />
           </Key>
-          <output aria-label="Scan radius" title="Scroll or pinch to zoom the chart">
+          <output aria-label="Scan radius" title="Alt + wheel or pinch to zoom · Scroll out to cockpit">
             {rangeLabel(state.range)}
           </output>
           <Key
@@ -193,7 +193,7 @@ export function ScannerTools({ chart, tick, path }: ScannerProps) {
                 Auto
               </button>
             </div>
-            <p>Scan limit {rangeLabel(maxRange)} · Scroll to zoom</p>
+            <p>Scan limit {rangeLabel(maxRange)} · Alt + wheel to zoom</p>
           </div>
         )}
       </section>

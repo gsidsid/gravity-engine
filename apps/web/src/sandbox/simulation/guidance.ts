@@ -4,6 +4,7 @@ import { cutoff, delivered, elapsed, interrupted } from './burn.ts'
 
 import { canStart, compile, demand, endState, gateMiss, trim, type Trim } from '../maneuver/path.ts'
 import { selectedStand } from '../berths/operations.ts'
+import { nextCircuit } from '../avionics/orbit.ts'
 import { courseCommand } from '../maneuver/forecast.ts'
 
 export type Program={node:Maneuver,left:Triple,automatic:boolean,started:boolean,wind?:Trim,missed?:boolean}
@@ -100,7 +101,17 @@ export function advanceProgram(p:Program,before:Tick,after:Tick){
  if(p.node.course){
    const course=p.node.course
    const status=endState(after,course)
-   if(status==='complete')return
+   if(status==='complete'){
+     const next=nextCircuit(course)
+     if(!next)return
+     // Budget each new lap conservatively using the checked first lap,
+     // which included the intercept. Never loop through a depleted tank.
+     const estimate=p.node.evaluation
+     if(!estimate||after.craft.state.fuel_kg<=estimate.fuel||after.pose.rcs_kg<=estimate.rcs)return
+     const at=elapsed(after),duration=next.nodes[1].time-at
+     const node={...p.node,course:next,at,duration,path:{anchor:next.anchor,points:next.points}}
+     return {...p,node,wind:trim(before,after,course,p.wind)}
+   }
    if(status==='missed'||gateMiss(after,course))return {...p,missed:true}
    const wind=trim(before,after,course,p.wind)
    return {...p,wind,started:true,left:demand(after,course,wind).direction}

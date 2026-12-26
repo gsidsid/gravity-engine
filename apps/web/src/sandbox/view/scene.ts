@@ -32,6 +32,8 @@ import {trackside} from './trackside'
 import {dolly,mapLens,type Lens} from './dolly'
 import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
+import type {SurfaceMark} from '../avionics/waypoint'
+import {reference} from '../simulation/neighborhood'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
@@ -40,7 +42,7 @@ import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
 
 export type Camera='track'|'chase'|'station'|'range'|'pilot'
-export type Controls={pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
+export type Controls={surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
 export type EntryFrame={altitude:number,time:number,angle:number,pitch:number,heat:number,skin:number,shield:number,failed:boolean}
 const V=Vector3,tau=2*Math.PI
 const from=(a:Triple)=>new V(...a)
@@ -127,7 +129,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const warnings=equipment()
  let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
- const radar=localPlot(chart,document.getElementById('node')!,planAt)
+ const radar=localPlot(chart)
  const plot=orbitalPlot(document.querySelector('#plot')!,document.getElementById('node')!,(a,b)=>{
     globe.alpha=a;globe.beta=b;enter(globe);route.go(4)
  })
@@ -182,8 +184,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       const pull=clamp(pixels,-400,400)*camera.radius*.000136
       if(still.matches)camera.radius+=pull/(1-camera.inertia)
       else camera.inertialRadiusOffset-=pull
-    }else if(ctrl.local)radar.zoom(pixels)
-    else route.scroll(pixels)
+    }else route.scroll(pixels)
     return true
  })
  const resize=()=>{
@@ -445,7 +446,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   warnings(sample,p=>project(V.TransformCoordinates(from(p),vessel.root.getWorldMatrix())),w,h,near&&!stationView&&!ctrl.local,seated)
   if(map){
     const projection=ctrl.forecast?.maneuver?.scope==='orbit'?ctrl.forecast:undefined
-    plot.draw(craft.path_m.length?craft:{...craft,path_m:storedPath},sample.station,projection,projectWorld,lens.eciEye)
+    plot.draw(craft.path_m.length?craft:{...craft,path_m:storedPath},sample.station,projection,projectWorld,lens.eciEye,reference(sample)==='surface',ctrl.surfacePin)
   }else if(oldMap)plot.reset()
   oldMap=map
   ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight)
@@ -475,15 +476,23 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   }
  }
 
- let pressPoint:{x:number,y:number}|undefined
- const press=(e:PointerEvent)=>{pressPoint=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY}:undefined}
+ let pressPoint:{id:number,x:number,y:number,view:View}|undefined
+ const press=(e:PointerEvent)=>{pressPoint=e.isPrimary&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY,view:ctrl.view}:undefined}
+ const dragged=(e:PointerEvent)=>!pressPoint||pressPoint.id!==e.pointerId||ctrl.view!==pressPoint.view||
+   Math.hypot(e.clientX-pressPoint.x,e.clientY-pressPoint.y)>5
+ const cancelPress=()=>{pressPoint=undefined}
  const release=(e:PointerEvent)=>{
-  if(!pressPoint||Math.hypot(e.clientX-pressPoint.x,e.clientY-pressPoint.y)>5)return
-  pressPoint=undefined
+  const ignore=dragged(e)
+  cancelPress()
+  if(ignore)return
   if(ctrl.view==='map'){
-    if(plot.select(e.clientX,e.clientY))return
-    const t=plot.delayAt(e.clientX,e.clientY)
-    if(t!==undefined)planAt(t)
+    const bounds=canvas.getBoundingClientRect(),x=e.clientX-bounds.left,y=e.clientY-bounds.top
+    // The orbital track retains priority where it crosses the globe.
+    const t=plot.delayAt(x,y)
+    if(t!==undefined){planAt(t);return}
+    const ray=scene.createPickingRay(x,y,axes,camera).direction
+    const mark=plot.select(x,y,[ray.x,ray.y,ray.z])
+    if(mark)ctrl.placePin?.(mark)
     return
   }
   const other=ctrl.camera==='station'?vessel.root:port.root
@@ -491,8 +500,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const hit=scene.pick(e.clientX,e.clientY,mesh=>mesh.isEnabled()&&mesh.isVisible&&(mesh.isDescendantOf(vessel.root)||mesh.isDescendantOf(port.root)))
   if(hit?.pickedMesh?.isDescendantOf(other))onPick()
  }
- const hover=(e:PointerEvent)=>{if(ctrl.view==='map')plot.hover(e.clientX,e.clientY)}
+ const hover=(e:PointerEvent)=>{
+   if(pressPoint&&dragged(e))cancelPress()
+   if(ctrl.view==='map')plot.hover(e.clientX,e.clientY)
+ }
  canvas.addEventListener('pointermove',hover)
+ canvas.addEventListener('pointercancel',cancelPress)
  canvas.addEventListener('pointerdown',press);canvas.addEventListener('pointerup',release)
  engine.runRenderLoop(render)
  return {
@@ -522,6 +535,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   dispose(){
    roadside.dispose();unbind();canvas.removeEventListener('pointermove',hover);radar.dispose();computers?.dispose();screen?.dispose();cockpit?.dispose()
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
+   canvas.removeEventListener('pointercancel',cancelPress)
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    engine.stopRenderLoop();observer.disconnect()
    pane.dispose();glass.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
