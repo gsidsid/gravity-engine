@@ -16,7 +16,8 @@ export function distantPort(scene: Scene, world: WorldKey) {
   const paint = new StandardMaterial('Port • skyline', scene)
   paint.specularColor.setAll(0.04)
   const worker = new Worker(new URL('./skyline.worker.ts', import.meta.url), { type: 'module' })
-  let gone = false
+  let gone = false,
+    stands = false
   worker.onmessage = ({ data }: MessageEvent<Block[]>) => {
     if (gone) return
     data.forEach(({ position, normal, color, index, matrix }, i) => {
@@ -31,6 +32,7 @@ export function distantPort(scene: Scene, world: WorldKey) {
       mesh.setIndices(index)
       mesh.thinInstanceSetBuffer('matrix', matrix, 16, true)
     })
+    stands = true
     setTimeout(() => worker.terminate(), linger)
   }
   // The port comes anyway, only later.
@@ -38,6 +40,10 @@ export function distantPort(scene: Scene, world: WorldKey) {
   worker.postMessage(world)
   return {
     root,
+    /** Whether it is there. */
+    get stands() {
+      return stands
+    },
     dispose() {
       if (gone) return
       gone = true

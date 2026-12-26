@@ -70,7 +70,8 @@ const mist:Record<Theme,Triple>={
 function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>void){
  // Ground stands as soon as its survey is here. The port and plants follow.
  let whole=world.theme==='ocean',standing=false,ported=false
- // A port's deck is solid from the start. A ship close above it must see it.
+ // A port's deck is solid from the start. A ship close above it must see it,
+ // at least in its simple version.
  let close=false
  let wings:TransformNode|undefined,hub:Built<typeof createPort>|undefined
  // What stands in for the port until it is built.
@@ -280,7 +281,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    workers.move(at)
  }
  const parts=scenery()
- const conceal=reveal(scene,()=>standing,()=>close&&!ported,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
+ const conceal=reveal(scene,()=>standing,()=>close&&!ported&&!sketch?.stands,[...parts,{*work(){whole=true}}],e=>onFailure(String(e)))
  const workers=crew(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
@@ -391,7 +392,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(!active||ocean&&!land)standing=!!data
    return {weather,sounding,ground:active?land?.root:undefined,apron:active?port?.root??(standing?wings:undefined):undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
-     ready:standing&&(ported||!close),whole,detail:!!focus,chart:atlas?.getSize().width??0}
+     ready:standing&&(ported||!close||!!sketch?.stands),whole,detail:!!focus,chart:atlas?.getSize().width??0}
  }
  return {world,update,get sounding(){return sounding},get fleet(){
     return port&&data?{routes:port.routes,flights:flights?.routes,base:data.site!.base}:undefined

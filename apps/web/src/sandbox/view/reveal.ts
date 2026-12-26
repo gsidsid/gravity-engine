@@ -27,7 +27,7 @@ export type Part={
 /** Whether all that is enabled can be drawn. What is still built out of sight
  * doesn't count, unlike in `scene.isReady`. */
 export function drawable(scene:Scene){
- let all=!scene.getWaitingItemsCount()&&substancesReady(scene)
+ let all=!scene.getWaitingItemsCount()
  for(const mesh of scene.meshes)if(mesh.isEnabled()&&mesh.isVisible&&mesh.subMeshes?.length&&!mesh.isReady(true))all=false
  return all
 }
