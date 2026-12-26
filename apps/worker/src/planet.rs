@@ -756,12 +756,18 @@ fn earth(s: &Soil) -> [u8; 12] {
     .map(unit)
 }
 
+/// Still water from half a metre below the ground, 0, to 1.5 m above it, 255.
+fn pool(s: &Surface) -> u8 {
+    unit((s.pool_m + 0.5) / 2.)
+}
+
 /// What plants ask of the ground.
 fn growth(s: &Surface) -> [u8; 24] {
     let mut out = [0; 24];
     out[0] = unit(s.moisture);
     out[1] = unit(s.rock);
     out[2] = unit((s.temperature_k - 200.) / 127.5);
+    out[3] = pool(s);
     out[4..12].copy_from_slice(&s.cover.layers().map(unit));
     out[12..].copy_from_slice(&earth(&s.soil));
     out
@@ -770,7 +776,7 @@ fn growth(s: &Surface) -> [u8; 24] {
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
 /// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
-/// moisture, bare rock, temperature above 200 K, zero, eight covers and twelve of
+/// moisture, bare rock, temperature above 200 K, still water, eight covers and twelve of
 /// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
@@ -827,7 +833,7 @@ const TOP: u8 = 6;
 /// count, lowest and highest ground, then per channel for all vertices height
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
 /// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
-/// of the range's height, scarp face, fallen rock, zero (4 x u8), and `earth`
+/// of the range's height, scarp face, fallen rock, still water (4 x u8), and `earth`
 /// (12 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
@@ -896,7 +902,7 @@ pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     }
     for k in inner() {
         let s = &samples[k];
-        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), 0]);
+        out.extend([unit(s.uplift), unit(s.face), unit(s.loose), pool(s)]);
     }
     for k in inner() {
         out.extend(earth(&samples[k].soil));

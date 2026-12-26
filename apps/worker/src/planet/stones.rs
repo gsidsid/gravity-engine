@@ -116,7 +116,10 @@ impl Lie for Land<'_> {
             0.5 * s.soil.lava * ((s.soil.rough - 0.35) / 0.3).clamp(0., 1.) * (1. - s.soil.ash);
         // Sand that the wind moves buries every stone, and none gets to the
         // middle of a clay pan.
-        let open = (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan);
+        // Mud under still water and on a tidal flat has swallowed them.
+        let mire = ((s.pool_m + 0.5) / 0.3).clamp(0., 1.);
+        let open =
+            (1. - s.soil.sand / 0.35).clamp(0., 1.) * (1. - 0.95 * s.soil.pan) * (1. - 0.97 * mire);
         Ground {
             height: s.height_m,
             normal,

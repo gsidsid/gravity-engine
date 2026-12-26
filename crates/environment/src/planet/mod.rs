@@ -14,6 +14,7 @@ mod kinds;
 mod known;
 mod landform;
 mod layers;
+mod marsh;
 pub mod mesh;
 mod patch;
 pub mod place;
@@ -158,6 +159,10 @@ pub struct Surface {
     /// near. Below zero the ground is under its water.
     #[serde(default = "far_above", skip_serializing_if = "is_far_above")]
     pub above_m: f64,
+    /// Depth of still water in metres, -0.5 where none is near. Between that
+    /// and zero the ground lies so little above the water that it is mud.
+    #[serde(default = "no_pool", skip_serializing_if = "is_no_pool")]
+    pub pool_m: f64,
     pub biome: Biome,
     pub cover: Cover,
     #[serde(default)]
@@ -170,6 +175,13 @@ fn far_above() -> f64 {
 }
 fn is_far_above(m: &f64) -> bool {
     *m == HIGH_M
+}
+
+fn no_pool() -> f64 {
+    marsh::DRY_M
+}
+fn is_no_pool(m: &f64) -> bool {
+    *m == marsh::DRY_M
 }
 
 #[derive(Clone, Copy)]
@@ -230,6 +242,9 @@ struct Terrain {
     above: f64,
     crust: Crust,
     pan: f64,
+    pool: f64,
+    /// Water left by the tide, 0 to 1.
+    ebb: f64,
     /// Of a world of craters, see `Ground`.
     tint: Option<[f64; 3]>,
 }
@@ -250,6 +265,7 @@ impl Terrain {
         }
         self.crust = self.crust.fade(keep);
         self.above = HIGH_M + (self.above - HIGH_M) * keep;
+        self.pool = marsh::DRY_M + (self.pool - marsh::DRY_M) * keep;
     }
 }
 
@@ -477,6 +493,8 @@ impl Planet {
             above: HIGH_M,
             crust: Crust::default(),
             pan: 0.,
+            pool: marsh::DRY_M,
+            ebb: 0.,
             tint: None,
         }
     }
@@ -728,7 +746,7 @@ impl Planet {
         // highest peak of any seed keeps its shape and is not cut flat.
         let ground = self.footing(base, shelf, swell, shape);
         let field = (n * d.radius_m).into();
-        let g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
+        let mut g = land.ground(memo, field, d.relief_m * ground, [open, bedded], spacing);
         let share = ground + g.height.v / d.relief_m;
         let over = (share - 0.7).max(0.) / 0.3;
         let share = share.min(0.7) + 0.3 * over / (1. + over);
@@ -740,7 +758,10 @@ impl Planet {
             share.max(0.)
         };
         let height = d.relief_m * share;
-        let strand = shape.shores.map(|s| s.wear(d.seed, field, height));
+        let strand = shape.shores.map(|s| match d.globe {
+            Some(_) => s.carve(d.seed, field, height, g.height.slope()),
+            None => s.wear(d.seed, field, height),
+        });
         let height = strand.map_or(height, |s| s.height_m);
         // Loose stone and soil cannot rest above their angle of repose. Spurs
         // are swept bare a little earlier, hollows fill first.
@@ -764,6 +785,30 @@ impl Planet {
             pan = dry * fade((gap - 0.1 + 0.5 * blur) / (1.2 + blur)) * (1. - g.sand);
             slope *= 1. - pan;
         }
+        // Clay fills a dry coast to a level as well, and the tide wets its edge.
+        let level = pan.max(strand.map_or(0., |s| s.flat));
+        let ebb = match shape.shores {
+            Some(s) if d.globe.is_some() && level > 0. => level * s.ebb(d.seed, field, height),
+            _ => 0.,
+        };
+        // Where more rain falls than the air takes back, water stands in the same
+        // low ground all year.
+        let mut pool = marsh::DRY_M;
+        let plain = fade((shelf - 0.02) / 0.06);
+        if d.globe.is_some() && spare > 0. && plain > 0. {
+            let own = noise(&self.moisture, n * (d.radius_m / 47_000.));
+            let full = d.relief_m * (0.022 + 0.093 * shelf + 0.004 * own);
+            // The water sinks away towards drier land instead of thinning out.
+            let sunk = 44. * (1. - plain * fade(spare / 0.1));
+            let wet = marsh::flood(d.seed, field, height, full + 9. - sunk, spacing);
+            // Land that the marsh has raised is no longer a beach.
+            filled += (wet.height_m - height).max(0.);
+            height = wet.height_m;
+            slope *= wet.slope;
+            pool = wet.pool_m;
+            // Peat and mud bury fallen rock.
+            g.loose *= 1. - fade((pool - marsh::DRY_M) / 0.4);
+        }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
         let relief = (base + g.uplift).clamp(0., 1.);
         // Water gathers in the beds, and lies where the bed is nearly level.
@@ -784,6 +829,7 @@ impl Planet {
         // Wide coasts are level for miles, and wet only along the water itself.
         let reach_m = if d.globe.is_some() { 1.5 } else { 7. };
         let bank = bank + (1. - bank) * (1. - fade(g.above_m / reach_m));
+        let bank = bank.max(fade((pool - marsh::DRY_M) / 0.4));
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (
@@ -815,10 +861,12 @@ impl Planet {
                 Crust::default()
             },
             pan,
+            pool,
+            ebb,
             tint: g.tint,
             // Ice hides fallen rock and carries its own.
             loose: if height > 0. {
-                (g.loose * (1. - ice)).max(till)
+                (g.loose.max(strand.map_or(0., |s| s.loose)) * (1. - ice)).max(till)
             } else {
                 0.
             },
@@ -874,7 +922,8 @@ impl Planet {
                         open * arid * g.sandy(d.seed, d.radius_m, at),
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
-                        rain - need - 0.12,
+                        // Water that never thaws is ice, not a pool.
+                        (rain - need - 0.12).min(0.05 * (plain_k - 273.)),
                     ]
                 }
                 None => [open, 1., 0., 0.],
@@ -931,6 +980,8 @@ impl Planet {
             face,
             mut loose,
             above,
+            pool,
+            ebb,
             mut crust,
             mut pan,
             tint,
@@ -988,6 +1039,16 @@ impl Planet {
                 stand,
                 d.air.layers.is_empty(),
             )
+        };
+        let cover = if pool > marsh::DRY_M {
+            let wood = marsh::wood(d.seed, field.into(), temperature, pool) * cover.riparian;
+            Cover {
+                forest: cover.forest + wood,
+                riparian: cover.riparian - wood,
+                ..cover
+            }
+        } else {
+            cover
         };
         let mut dark = 0.;
         // Between the cones wide plains lie under the ash of them all.
@@ -1096,6 +1157,8 @@ impl Planet {
             face,
             loose,
             above_m: above,
+            // No plant of the marsh grows in what the tide leaves.
+            pool_m: pool.max(marsh::DRY_M + 0.7 * ebb * (1. - ice)),
             cover,
             soil: {
                 let soil = self.soil(

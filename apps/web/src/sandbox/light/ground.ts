@@ -60,7 +60,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
 #ifdef CHARTED
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
-  low.a*=(1.-pan)*(1.-.95*raw)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+  low.a*=(1.-max(mere.water,.85*mere.mud))*(1.-pan)*(1.-.95*raw)*(1.-.8*floor_)*(1.-trodden)*(1.-claimed)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
   low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
@@ -81,6 +81,28 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   // Crowns are not in the traced scene. They hide most of the sky from the soil,
   // its light as well as its mirror image in wet ground.
   gAo*=1.-.55*sat(1.3*biome.w);
+  // Mud is dark and smooth, and hides the stones in it. It shines in the hollows
+  // only. A tussock is moss and sedge down to the water.
+  float mire=sat(mere.mud+mere.water);
+  gTone=mix(gTone,mix(vec3(.026,.018,.011),vec3(.066,.047,.028),sat(.5+.6*fleck.x+.8*(mid.z-.5))),.95*mire);
+  gTone=mix(gTone,mix(vec3(.03,.045,.012),vec3(.095,.12,.03),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
+  gRough=mix(gRough,mix(.47,.85,smoothstep(.3,.6,.5+.5*fleck.x+.6*(fine.z-.5))),mire);gRough=mix(gRough,.9,mere.mound);
+  gN=normalize(mix(gN,normalize(side.xyz),.6*mire));gAo*=1.-.35*mire*sat(1.3*biome.w);
+  if(mere.water>.5){
+    // Water is one surface, whatever the ground under it is like.
+    gTone=mere.tone;gRough=mere.rough;gCrease=1.;
+    gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
+    gAo=sat(illumination.g*(1.-.92*shade));
+    if(mere.raft<.5){
+      // Between two leaves the water is as smooth as anywhere.
+      lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
+      gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      return;
+    }
+    // Leaves are never a mirror, or their rims would show a bright sky that the
+    // trees over them hide.
+    gRough=max(gRough,.5);
+  }
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
       ],
     ]),

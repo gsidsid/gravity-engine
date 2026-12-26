@@ -31,6 +31,7 @@ fn color(r: Region) -> [u8; 3] {
     match r {
         Sea => [28, 60, 96],
         SeaIce => [150, 185, 205],
+        Lake => [40, 90, 130],
         Beach => [240, 225, 170],
         Glacier => [190, 225, 245],
         SnowField => [245, 248, 252],

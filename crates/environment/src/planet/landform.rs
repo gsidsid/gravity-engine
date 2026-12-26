@@ -15,6 +15,7 @@
 /// Height above water beyond which it no longer matters, in metres.
 pub(super) const HIGH_M: f64 = 60.;
 
+mod coast;
 mod coat;
 mod drain;
 mod dunes;
