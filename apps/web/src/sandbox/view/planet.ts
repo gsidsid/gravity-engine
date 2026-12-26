@@ -146,6 +146,11 @@ void main(){
     bool ground;
     vec3 light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
+    float low=lowShare();
+    if(low>0.){
+      vec4 near=lowClouds(d,angular);
+      color=mix(color,sqrt(max(vec3(0.),near.rgb+color*color*near.a)),low);
+    }
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
     if(visibility>0.)color+=cosmos(d,pixel)*behind*smoothstep(24.,69.,km)*(1.-.69*orbit*smoothstep(-.28,.118,sun.y));
     // Skip the disc and both glare lobes when the planet hides the sun.
@@ -470,7 +475,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     } else body.z = middle.z = kind.w = 0
     toSun.copyFrom(sun)
     aloft = height
-    low = mode < 0.5 && height < 10600
+    low = mode < 0.5 && height < 44000
     sky.position.copyFrom(eye)
     shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)
