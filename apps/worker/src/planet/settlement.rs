@@ -175,7 +175,7 @@ impl District {
                 } else {
                     (shoulder * rng.range(0.5, 0.99)).max(12.)
                 };
-                let role = if j > 0 && (civil || factory) && rng.word() % 2 == 0 {
+                let role = if j > 0 && (civil || factory) && rng.word().is_multiple_of(2) {
                     "cargo"
                 } else {
                     self.kind
@@ -232,7 +232,7 @@ impl District {
                     let half = b * rng.range(0.64, 1.);
                     u += rng.range(-0.15, 0.15) * a;
                     let role = match (self.kind, j % 3, k) {
-                        ("habitat", _, 0) if polar || rng.word() % 4 != 0 => "habitat",
+                        ("habitat", _, 0) if polar || !rng.word().is_multiple_of(4) => "habitat",
                         ("habitat", _, _) if dense => "habitat",
                         ("habitat", 0, _) | ("power", 0, _) => "yards",
                         ("plant", 0, _) | ("power", 2, _) => "plant",
