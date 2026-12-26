@@ -151,10 +151,25 @@ that has held craft before, the solver of the group begins anew from the same mo
 ## Several machines
 
 Passages and the fence of a journal already work between processes that share a database.
+`crates/store/src/placement.rs` decides which machine runs a region. No server uses it yet.
+
+- The table `placements` has one row per region with its machine and a deadline. A `Host`
+  claims regions for its machine, and a `Holding` renews the deadline.
+- After the deadline any machine can take the region over from its last commit. The same
+  transaction raises the fence, so the old writer cannot commit again, also when it was only
+  paused. A machine that ends in order lets go, and nobody has to wait.
+- Only the clock of the database counts. A region stands still for at most about one term
+  plus the time of the replay.
+- A machine that stops inside a transaction keeps its rows locked. PostgreSQL ends such a
+  transaction after one term, so every write has to use the connections of the `Host`.
+- `Holding::left` is zero before the deadline in the database. From then on a machine must not
+  show its region to pilots, because another one may be ahead of it.
+- A machine asks for `free` regions and claims as many as it has room for. Nothing balances
+  the load beyond that.
+
 What is missing:
 
-- which machine runs a region, as a row with a deadline that is renewed. When it runs out,
-  another machine takes the region over from its last commit,
+- the server that claims, renews and takes over,
 - the published states of regions on other machines, for the views of pilots,
 - the way of a pilot to the machine with their ship.
 

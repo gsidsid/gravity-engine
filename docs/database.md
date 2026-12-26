@@ -48,9 +48,10 @@ It prints `schema ready`. Running it again changes nothing. Then connect as `gra
 GRANT USAGE ON SCHEMA gravity TO gravity_runtime;
 GRANT SELECT ON ALL TABLES IN SCHEMA gravity TO gravity_runtime;
 GRANT INSERT ON gravity.frontier, gravity.cuts, gravity.history, gravity.outcomes,
-  gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed TO gravity_runtime;
+  gravity.mail, gravity.deliveries, gravity.consumer_offsets, gravity.packed,
+  gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
 GRANT UPDATE ON gravity.frontier, gravity.cuts, gravity.history,
-  gravity.consumer_offsets TO gravity_runtime;
+  gravity.consumer_offsets, gravity.passages, gravity.regions, gravity.placements TO gravity_runtime;
 GRANT DELETE ON gravity.history, gravity.cuts TO gravity_runtime;
 ```
 
@@ -75,7 +76,7 @@ Development builds used the name `gravity.physical.1.5.0` before fast collisions
 
 - `synchronous_commit` and `fsync` must both read `on`. Any other value is refused.
 - Connect to the primary server directly or through a pooler in session mode. Transaction pooling breaks prepared statements and the search path.
-- Each server process opens up to 6 connections.
+- Each server process opens up to 6 connections. One that shares its regions with other machines through a `Host` opens up to 12.
 - Optional modules that keep their own tables are separate. [custody](../crates/custody) installs its schema with its own `install` call. The [cosmos](../crates/cosmos) catalog does the same with `Catalog::install`, and [its guide](cosmos.md) lists the rights to grant.
 - `./gravity world --backup` and `--restore` work on local worlds only. Use your provider's backups for a managed database.
 

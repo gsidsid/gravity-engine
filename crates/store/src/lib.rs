@@ -16,6 +16,8 @@ mod connect;
 pub use connect::{Managed, connect, migrate};
 mod maintenance;
 pub use maintenance::Maintenance;
+mod placement;
+pub use placement::{Holding, Host, Placement, placements};
 mod regions;
 pub use regions::{close_region, position, regions};
 pub use sqlx::PgPool as Pool;
