@@ -14,44 +14,23 @@ import { slewTime } from '../orbital/slew.ts'
 import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
-import {pieceName,pieces} from './pieces.ts'
 import {airframeOf} from './airModel.ts'
 import {treesNear,type Trees} from './trees.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
-import plans from './releasePlans.ts'
-import {unpackRoads} from './roadEncoding.ts'
+import {releasedRoads,storeRoads,takeRoads} from './releasedRoads.ts'
 
 const ready=init()
 /** The port whose kept plan was looked for, or that has one already. */
 let looked=''
 let opening:Promise<unknown>|undefined
 // The simulator and its queued commands share a single initialization.
-// Contact uses this plan. Verify the decoded doubles against the exact
-// release worker's output before installing any of them.
-function start(q:Exclude<Request,{kind:'trees'}>){
- const world=plans&&q.kind==='reset'&&q.setup?worldFor(q.setup):undefined
+async function start(q:Exclude<Request,{kind:'trees'}>){
+ const world=q.kind==='reset'&&q.setup?worldFor(q.setup):undefined
  const key=world?.port?JSON.stringify(world):''
- const entry=plans?.[key]
- if(!entry||!globalThis.crypto?.subtle||typeof DecompressionStream==='undefined')return ready
- const controller=new AbortController()
- const pending=fetch(entry.url,{redirect:'error',signal:controller.signal})
-   .then(r=>r.ok?r.arrayBuffer():undefined).catch(()=>undefined)
- return ready.then(async()=>{
-   // A slow asset can overlap WASM startup. Allow little extra wait after it.
-   const timer=setTimeout(()=>controller.abort(),180)
-   try{
-     const bytes=await pending
-     if(!bytes)return
-     const stream=new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'))
-     const data=unpackRoads(new Uint8Array(await new Response(stream).arrayBuffer()))
-     const hash=await crypto.subtle.digest('SHA-256',data)
-     if(btoa(String.fromCharCode(...new Uint8Array(hash)))!==entry.digest)return
-     lay_roads(key,data)
-     looked=key
-   }catch{/* The ordinary planner reconstructs the same world from its seed. */}
-   finally{clearTimeout(timer)}
- })
+ const plan=key?await releasedRoads(key,ready):undefined
+ await ready
+ if(plan){lay_roads(key,plan);looked=key}
 }
 let now:Tick|undefined
 function solve(setup:Setup,state?:State,step_s=0,throttle=0,aim:Aim|{inertial:Triple}='prograde',samples=160,coating=setup.shield??0){
@@ -591,13 +570,12 @@ function apply(q:Exclude<Request,{kind:'trees'}>):Reply {
 }
 // Planning the roads of a port takes about a second. Plans that didn't come
 // with the release are kept.
-const kept=pieces('roads',import.meta.env?.PROD?new URL('../../pkg/gravity_bg.wasm',import.meta.url).href:'')
 async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
  const world=setup?worldFor(setup):undefined,key=world?.port?JSON.stringify(world):''
  if(!world||!key||key===looked)return
  looked=key
- const plan=await kept.take<Float64Array>(pieceName(world,'roads'))
+ const plan=await takeRoads(world)
  if(plan)lay_roads(key,plan)
 }
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
@@ -605,7 +583,7 @@ self.onmessage=async({data:q}:MessageEvent<Request>)=>{
  try{
    await (opening??=start(q));await roadsFor(q)
    const reply=apply(q)
-   if(reply.kind==='tick'&&reply.roads)void kept.keep(pieceName(reply.roads.world,'roads'),reply.roads.numbers)
+   if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
  }
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}

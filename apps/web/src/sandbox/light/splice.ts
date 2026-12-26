@@ -50,9 +50,17 @@ vec3 natural(vec3 c){
   float g=dot(c,vec3(.25,.6,.15));
   return mix(vec3(g)*vec3(1.06,1.,.82),c,.76);
 }
+// The palette of the rocks was mixed for a sky that lit them by itself, and in
+// linear light its greys are as dark as coal. Bare rock returns a tenth to a
+// third of the light; pale sandstone stays as it is.
+vec3 weathered(vec3 c){
+  float g=max(dot(c,vec3(.25,.6,.15)),1e-3);
+  return c*max(1.,(1.5*g+.05)/((1.+1.1*g)*g));
+}
 void grow(){
   gTone*=1.-.3*climateAir.y;
   gRough=mix(gRough,gRough*.62,climateAir.y);
-  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),clamp(gAo,0.,1.),gKind,0.);
+  // What hides the sky is land and leaves, and they send some light back.
+  lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),.25+.75*clamp(gAo,0.,1.),gKind,0.);
 }
 `
