@@ -606,12 +606,12 @@ impl World {
 fn encode(w: &World, east: &[f64], south: &[f64], surface: &[Surface]) -> Vec<u8> {
     // LE header: revision, rows, wave count, cover channels, mean water level
     // and the wind, east and south. The aligned double arrays precede the two
-    // packed float textures, and eight bytes of soil for each vertex come last.
+    // packed float textures, and twelve bytes of soil for each vertex come last.
     let sea = w.sea.as_ref();
     let count = sea.map_or(0, |s| s.waves.len());
-    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 56 * surface.len());
+    let mut out = Vec::with_capacity(40 + 40 * count + 16 * east.len() + 60 * surface.len());
     out.extend(
-        [2, east.len() as u32, count as u32, 8]
+        [3, east.len() as u32, count as u32, 8]
             .into_iter()
             .flat_map(u32::to_le_bytes),
     );
@@ -745,18 +745,20 @@ fn unit(v: f64) -> u8 {
 }
 
 /// What the ground is made of: rust red iron, paleness, grain and depth of soil,
-/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K.
-fn earth(s: &Soil) -> [u8; 8] {
+/// then dried clay, glacier ice, blown sand and the yearly mean above 200 K, then
+/// young lava, how blocky it is, loose cinders and warm ground.
+fn earth(s: &Soil) -> [u8; 12] {
     let yearly = (s.yearly_k - 200.) / 127.5;
     [
-        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly,
+        s.iron, s.pale, s.grain, s.depth, s.pan, s.ice, s.sand, yearly, s.lava, s.rough, s.ash,
+        s.heat,
     ]
     .map(unit)
 }
 
 /// What plants ask of the ground.
-fn growth(s: &Surface) -> [u8; 20] {
-    let mut out = [0; 20];
+fn growth(s: &Surface) -> [u8; 24] {
+    let mut out = [0; 24];
     out[0] = unit(s.moisture);
     out[1] = unit(s.rock);
     out[2] = unit((s.temperature_k - 200.) / 127.5);
@@ -767,8 +769,8 @@ fn growth(s: &Surface) -> [u8; 20] {
 
 /// Heights of every `stride`-th lattice vertex, `half` strides to each side of
 /// a place `at` metres east and south of the site, in rows `from..to`. Plants and
-/// rocks stand on it. Behind the heights (f32) come twenty bytes for each vertex:
-/// moisture, bare rock, temperature above 200 K, zero, eight covers and eight of
+/// rocks stand on it. Behind the heights (f32) come 24 bytes for each vertex:
+/// moisture, bare rock, temperature above 200 K, zero, eight covers and twelve of
 /// `earth`, as in a tile. The coarse survey is too wide away from the site to say what grows.
 pub fn seat(
     input: &str,
@@ -789,7 +791,7 @@ pub fn seat(
     let mut memo = w.memo.borrow_mut();
     let count = (2 * half as usize + 1) * (to - from) as usize;
     let mut out = Vec::with_capacity(24 * count);
-    let mut ground = Vec::with_capacity(20 * count);
+    let mut ground = Vec::with_capacity(24 * count);
     for j in from as i32 - half..to as i32 - half {
         for i in -half..=half {
             let s = land.vertex(&mut memo, x + i * step, z + j * step, stride);
@@ -826,7 +828,7 @@ const TOP: u8 = 6;
 /// (f32), normal x and z with crest and skylight (4 x i8), eight covers
 /// (8 x u8), moisture, bare rock, temperature above 200 K, site (4 x u8), share
 /// of the range's height, scarp face, fallen rock, zero (4 x u8), and `earth`
-/// (8 x u8).
+/// (12 x u8).
 pub fn tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if level > TOP {
         return Err("invalid ground tile".into());
@@ -1215,7 +1217,7 @@ mod tests {
                 for i in 4..row {
                     let (a, b) = (j * row + i, (j + 2) * row + i - 4);
                     assert_eq!(here[4 * a..4 * a + 4], moved[4 * b..4 * b + 4]);
-                    let (a, b) = (4 * row * row + 20 * a, 4 * row * row + 20 * b);
+                    let (a, b) = (4 * row * row + 24 * a, 4 * row * row + 24 * b);
                     assert_eq!(here[a..a + 20], moved[b..b + 20]);
                 }
             }

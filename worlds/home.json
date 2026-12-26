@@ -25,7 +25,7 @@
       "id": "copper-terminal",
       "kind": "spaceport",
       "name": "Copper terminal",
-      "at": [23.8859, -137.2823],
+      "at": [25.8012, 36.3046],
       "area": { "round_m": 9000, "edge_m": 9000 },
       "climate": { "kelvin": 301, "moist": 0.14 },
       "light": { "strength": 0.9, "colour": [1, 0.72, 0.45], "width_m": 9000 },
@@ -51,7 +51,7 @@
       "id": "copper-crater",
       "kind": "land",
       "name": "Verdigris Crater",
-      "at": [25.3173, -136.97],
+      "at": [27.2325, 36.61],
       "area": { "round_m": 1500, "edge_m": 2400 },
       "ground": { "crater": { "depth_m": 330, "rim_m": 80 } }
     }

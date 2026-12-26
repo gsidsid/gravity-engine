@@ -26,8 +26,8 @@ mod scarp;
 mod shore;
 mod vent;
 mod volcano;
-use super::globe::Globe;
 use super::place::Places;
+use super::{fire::Fire, globe::Globe};
 pub use dunes::{Dunes, Sand};
 pub use fault::Faults;
 pub use glacier::{Cold, Glaciers, Ice};
@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 pub use shore::Shores;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-pub use volcano::{Magma, Volcanoes};
+pub use volcano::{Crust, Magma, Volcanoes};
 
 type V = [f64; 3];
 
@@ -146,6 +146,11 @@ fn spread(h: u32) -> V {
         f64::from((h >> 10) & 1023) * S - 1.,
         f64::from((h >> 20) & 1023) * S - 1.,
     ]
+}
+
+/// Three numbers in -1..1 for the `at`-th of some things.
+pub(super) fn spread_of(seed: u32, at: u32) -> V {
+    spread(mix(seed ^ mix(0x1f35 + at)))
 }
 
 /// Gradient noise with its exact derivative, about -1..1.
@@ -335,8 +340,8 @@ pub struct Ground {
     pub face: f64,
     /// Share of the ground under fallen rock, 0 to 1.
     pub loose: f64,
-    /// Depth of lava in metres.
-    pub lava: f64,
+    /// What volcanoes left on top.
+    pub crust: Crust,
     /// On a world of craters: dark lava plains to bright rays, and grey to
     /// rust red, and sulfur, all 0 to 1.
     pub tint: Option<[f64; 3]>,
@@ -503,6 +508,7 @@ struct Rough {
     crest: f64,
     /// Depth of lava.
     lava: f64,
+    crust: Crust,
     tint: Option<[f64; 3]>,
     carved: Option<glacier::Carved>,
 }
@@ -1049,16 +1055,15 @@ impl Land<'_> {
         // is measured by the slope would then stand in steps.
         let old = height;
         let mut lava = 0.;
-        let fire = self
-            .globe
-            .map_or(1., |g| g.fiery(self.seed, self.radius_m, field));
-        if let Some(volcanoes) = s.volcanoes.as_ref().filter(|_| fire > 0.) {
-            let mut raised = volcanoes.raise(self.seed, self.radius_m, field, spacing);
-            if fire < 1. {
-                raised.height = raised.height.scale(fire);
-                raised.pile = raised.pile.scale(fire);
-                raised.crest *= fire;
-            }
+        let mut crust = Crust::default();
+        if let Some(volcanoes) = &s.volcanoes {
+            let fire = |at: V| {
+                self.globe
+                    .map_or(Fire::default(), |g| g.fire(self.seed, self.radius_m, at))
+            };
+            let fire: Option<&dyn Fn(V) -> Fire> = self.globe.is_some().then_some(&fire);
+            let raised = volcanoes.raise(self.seed, self.radius_m, field, spacing, fire);
+            crust = raised.crust;
             height = raised.bury(height, self.relief_m);
             height.g = tangent(base.n, height.g);
             crest += raised.crest;
@@ -1071,6 +1076,7 @@ impl Land<'_> {
             lean,
             crest,
             lava,
+            crust,
             tint,
             carved: carved.map(|(_, work)| work),
         }
@@ -1361,6 +1367,7 @@ impl Land<'_> {
             mut lean,
             mut crest,
             lava,
+            crust,
             tint,
             carved,
         } = self.rough(memo, field, plain, spacing);
@@ -1555,7 +1562,7 @@ impl Land<'_> {
             uplift: up.v,
             face: base.face,
             loose: above * rests * gathers * (1. - sand),
-            lava,
+            crust,
             tint,
             above_m: {
                 let rise = height.v + plain - valley.water_m;

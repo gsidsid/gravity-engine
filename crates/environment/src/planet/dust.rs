@@ -143,7 +143,7 @@ mod tests {
             Vec3::new(c * x, c * y, s)
         };
         let sand_sea = planet.loose_at(at(-25.7906, -98.1515)).unwrap();
-        let clay_pan = planet.loose_at(at(28.8979, 34.0686)).unwrap();
+        let clay_pan = planet.loose_at(at(21.7310, 24.3326)).unwrap();
         let stony = planet.loose_at(at(22.6386, 163.6493)).unwrap();
         println!("{sand_sea:?} {clay_pan:?} {stony:?}");
         let hangs = |[sand, clay]: [f64; 2]| fair_kg_m3(sand, clay, 0., 12.);
