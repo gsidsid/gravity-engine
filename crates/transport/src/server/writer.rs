@@ -137,7 +137,7 @@ impl<M: Model> Crossing<M> {
             self.leaving.push_front((ids, target, done));
         } else if ids.is_empty() {
             let _ = done.send(Ok(false));
-        } else if let Err(error) = state.may_depart(&ids) {
+        } else if let Err(error) = state.may_depart(&ids, guide) {
             let _ = done.send(Err(anyhow::Error::msg(error)));
         } else {
             inputs.push(Input::Depart {
