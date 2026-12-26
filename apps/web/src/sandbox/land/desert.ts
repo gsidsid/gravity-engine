@@ -58,8 +58,9 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
   vec2 q=p+.6*mid.xy+.24*bent.xy+.11*small.xy;
   // Crumbs break from the brim, so no edge is a clean cut.
   float rough=0.;
-  if(footing<.03){vec4 a=swell(p/.075+2.7);rough+=.011*a.x*(1.-smoothstep(.01,.03,footing));}
-  if(footing<.008){vec4 a=swell(p/.019+5.9);rough+=.0045*a.x*(1.-smoothstep(.003,.008,footing));}
+  vec4 chip=vec4(0.),grit=vec4(0.);
+  if(footing<.03){chip=(1.-smoothstep(.01,.03,footing))*swell(p/.075+2.7);rough+=.021*chip.x;}
+  if(footing<.008){grit=(1.-smoothstep(.003,.008,footing))*swell(p/.019+5.9);rough+=.0085*grit.x;}
   float seep=thick+.35*slow.x+.16*mid.y;
   o.whole=smoothstep(.12,.34,seep);
   if(o.whole<=0.)return o;
@@ -98,7 +99,7 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     // The rim is worn round, and where the skin is thin it curls up.
     float seen=1.-smoothstep(.06,.3,footing/size);
     if(seen>0.&&k>0){
-      float past=max(0.,edge-half_),round_=(k==1?.013:.005)*(1.+own.x);
+      float past=max(0.,edge-half_),round_=(k==1?.021:.007)*(1.+own.x);
       o.lean+=seen*(1.-within)*c.out_*(k==3?.1:.55)*smoothstep(0.,.002,half_)*exp(-past/round_);
       float lift=k==1?.1:k==2?.42*curls:0.;
       o.lean-=seen*(1.-within)*c.out_*lift*exp(-past/(.2*size));
@@ -114,6 +115,23 @@ Bed driedAt(vec2 p,float thick,float footing,vec3 v,vec3 sun){
     }
     top*=1.-within;
     size=k==0?.82:k==1?.27:.085;
+  }
+  // The skin of a plate weathers: it is lumpy, and thin sheets of it flake off
+  // and leave a low step, with fresh and darker clay below.
+  if(footing<.03){
+    float seen=1.-smoothstep(.01,.03,footing);
+    vec4 sheet=(1.-smoothstep(.02,.05,footing))*swell(p/vec2(.31,.23)+bent.xy+11.3);
+    float at=sheet.x+.34*chip.x+.12*grit.x-.1-.25*slow.y;
+    // Metres to the step, by how fast the noise changes.
+    vec2 rise=sheet.zw/vec2(.31,.23)+.34*chip.zw/.075+.12*grit.zw/.019;
+    float fast=max(1.5,length(rise)),far=at/fast,wide=max(.0022,1.2*footing);
+    float step_=exp(-far*far/(wide*wide));
+    float gone=smoothstep(-wide,wide,far)*seen;
+    o.lean-=seen*step_*.62*min(1.,.0022/wide)*rise/fast;
+    float back=dot(sun.xz,rise)/fast/max(.1,sun.y);
+    lit*=1.-.7*seen*smoothstep(.2,.9,back)*step_;
+    shade*=1.-.11*gone+.05*seen*chip.y;
+    o.lean-=seen*(.085+.05*gone)*chip.zw+.11*(1.-.4*gone)*grit.zw;
   }
   // Tiny pits and crumbs, and stains that water left as it shrank.
   float s=1.-smoothstep(.2,.7,footing/.021);
