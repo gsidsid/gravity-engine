@@ -46,6 +46,33 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     planet::landscape(input, detail, east, south)
 }
 
+/// Some rows of the contact survey, for workers that share it.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn landscape_share(input: &str, part: u32, parts: u32) -> Result<Vec<u8>, String> {
+    planet::share(input, part, parts)
+}
+
+/// Heights on an even grid, for whatever stands on the ground.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_seat(
+    input: &str,
+    stride: u32,
+    half: u32,
+    from: u32,
+    to: u32,
+) -> Result<Vec<f32>, String> {
+    planet::seat(input, stride, half, from, to)
+}
+
+/// One tile of the ground to draw, on the vertices that contact uses.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn ground_tile(input: &str, level: u8, x: i32, z: i32) -> Result<Vec<u8>, String> {
+    planet::tile(input, level, x, z)
+}
+
 /// A body-fixed equirectangular map generated from the surface recipe.
 #[cfg(all(feature = "trajectory", feature = "surface"))]
 #[wasm_bindgen]

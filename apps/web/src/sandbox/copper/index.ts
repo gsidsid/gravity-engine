@@ -1,3 +1,5 @@
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { finish, type Slices } from '../view/slices'
 import { weighStations } from '../dispatch/scales'
 import type { Scene } from '@babylonjs/core/scene'
 import { Works } from '../port/kit'
@@ -11,12 +13,17 @@ import { refinery } from './refinery'
 import { transit } from './transit'
 import { copperFinish, copperSheet } from './paving'
 
-export function planTerminal(): PortPlan {
+export const planTerminal = () => finish(planningTerminal())
+/** The same, piece by piece. */
+function* planningTerminal(): Slices<PortPlan> {
   const works = new Works(),
     yard = new Yard(works)
   refinery(yard)
+  yield
   docks(yard)
+  yield
   annex(yard)
+  yield
   const routes = transit(yard)
   weighStations(yard, routes, true)
   const outlets: Outlet[] = []
@@ -26,6 +33,14 @@ export function planTerminal(): PortPlan {
   for (const [x, z] of plates.dispatch) outlets.push([x - 21, 24, z + 32, 0.44])
   return { works, yard, routes, outlets }
 }
-export function createCopper(scene: Scene) {
-  return mountPort(scene, 'Copper • solar works', copperFinish, 2, planTerminal, copperSheet)
+export function createCopper(scene: Scene, parent?: TransformNode) {
+  return mountPort(
+    scene,
+    'Copper • solar works',
+    copperFinish,
+    2,
+    planningTerminal,
+    copperSheet,
+    parent,
+  )
 }

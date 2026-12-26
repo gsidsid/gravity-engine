@@ -7,13 +7,14 @@ import { lattice, random } from '../land/field'
 /** Periodic salt aggregate and broken ice. R drives reflectance, GA
  * perturbs the highlight and B stores the embedded grit distribution.
  * The same texture at a lower frequency breaks the edges of the drifts. */
-export function brine(scene: Scene) {
+export function* brine(scene: Scene) {
   const n = 512,
     noise = lattice(3711),
     rng = random(712)
   const height = new Float32Array(n * n)
   const pixels = new Uint8ClampedArray(4 * n * n)
   for (let i = 0; i < n * n; i++) {
+    if (i % (64 * n) === 0) yield
     const x = (i % n) / n,
       z = (i >> 9) / n
     const ledge = noise(x * 4, z * 4, 4)
@@ -34,6 +35,7 @@ export function brine(scene: Scene) {
     pixels[4 * i + 1] = 128 + 1.761 * (height[(i + n) % (n * n)] - height[i])
     pixels[4 * i + 3] = 128 + 1.761 * (height[i % n === n - 1 ? i + 1 - n : i + 1] - height[i])
   }
+  yield
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer), n, n, scene, true, false)
   texture.coordinatesIndex = 1
   texture.anisotropicFilteringLevel = 8

@@ -139,5 +139,19 @@
     "origin": "Timing records from tools/iteration",
     "terms": "Made in this project. Apache-2.0, like the rest of the project.",
     "third_party": false
+  },
+  {
+    "files": {
+      "apps/web/src/sandbox/streetscape/art/aster.webp": "3db823599c987177add4b416abd25bdea182c5174cef3866bd40462fb5375470",
+      "apps/web/src/sandbox/streetscape/art/copper.webp": "8f3a7aa752276a4b5d5da92c70fa1b2dcf99d3366e8b980b0159d5d7816ad36d",
+      "apps/web/src/sandbox/streetscape/art/frost.webp": "2529fc41694642df25dbb02f15ffe693563f9adadc9b5b8c812a932a90612b25",
+      "apps/web/src/sandbox/streetscape/art/oiled-ash.webp": "c758ed1b59e0c3d9496e8cd14753001d462cf7935a2e52c0600a7d6962d27851",
+      "apps/web/src/sandbox/streetscape/art/range.webp": "1b879622e8d73b11b7c4a6c0a6ba727d51d323baf61910d4747d76478ba01668",
+      "apps/web/src/sandbox/streetscape/art/riverstone.webp": "8b0f329271b138e11f22941babf56320092a3aeb192a2f41b3158ae09216b9fa",
+      "apps/web/src/sandbox/streetscape/art/summit.webp": "70a52a11df5e297c18912165522b25c15457273eb7a9ec5f03101ec83f13625c"
+    },
+    "origin": "Original artwork for the spaceport streets, drawn or synthesized mathematically for this project, as its README states. The lettering was rasterized with the system fonts Avenir Next and Didot. No font files, photos or third-party assets are included.",
+    "terms": "Made in this project. Apache-2.0, like the rest of the project.",
+    "third_party": false
   }
 ]

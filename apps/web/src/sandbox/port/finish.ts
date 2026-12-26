@@ -1,3 +1,6 @@
+import { pipelineOf } from '../light/pipeline'
+import { substances } from '../light/substance'
+import { portDefinitions, portSurface, portVertex } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
 import { reliefs, transferShader } from './relief'
@@ -18,7 +21,7 @@ import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
 import { deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
-import { lightField, movingSpill, type Flux } from './irradiance'
+import { lampField, lightField, movingSpill, type Flux } from './irradiance'
 import { ApronVisibility } from '../view/apronLight'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -304,17 +307,23 @@ const lockLight = String.raw`
 
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux
+  private readonly surfaces?: ReturnType<typeof substances>
   constructor(material: StandardMaterial, kind: 'deck' | 'metal' | 'street', field: Flux) {
     super(
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
     this.field = field
-    new ApronVisibility(material)
+    const scene = material.getScene()
+    if (pipelineOf(scene)) {
+      this.surfaces = substances(scene)
+      material.disableLighting = true
+      material.fogEnabled = false
+    } else new ApronVisibility(material)
     let style = 0
     if (field.site) {
       const { code, name, extent, wash, deck, roof } = field.site
@@ -331,6 +340,10 @@ export class PortFinish extends MaterialPluginBase {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.isVerticesDataPresent('motorPhase')) attributes.push('motorPhase', 'motorDemand')
   }
+  // The light stage wants normals although no light is evaluated here.
+  override prepareDefinesBeforeAttributes(defines: MaterialDefines) {
+    if (this.surfaces) defines._needNormals = true
+  }
   override prepareDefines(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
     // Material plugins can inject distinct source into identical StandardMaterial
     // effects. Keep their shader cache keys distinct during world switches.
@@ -340,6 +353,7 @@ export class PortFinish extends MaterialPluginBase {
       )
     }
     Object.assign(defines, {
+      LUMEN: !!this.surfaces,
       SURVEYED_PARTS:reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
@@ -350,6 +364,7 @@ export class PortFinish extends MaterialPluginBase {
   }
   override getSamplers(samplers: string[]) {
     samplers.push('portFlux','portScene','portInk','portHeights')
+    if (this.surfaces) samplers.push('grainMap', 'finishMap')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
@@ -421,6 +436,10 @@ export class PortFinish extends MaterialPluginBase {
     }
     if (this.guide) ubo.setTexture('guideways', this.guide)
     if (this.field.texture) ubo.setTexture('portFlux', this.field.texture)
+    if (this.surfaces) {
+      ubo.setTexture('grainMap', this.surfaces.grain)
+      ubo.setTexture('finishMap', this.surfaces.finish)
+    }
     ubo.updateFloat('portTime', this.field.time)
     ubo.updateFloat('portClimate', this.field.climate)
   }
@@ -428,7 +447,7 @@ export class PortFinish extends MaterialPluginBase {
     const deck = this.name === 'PortDeck'
     if (stage === 'vertex')
       return {
-        CUSTOM_VERTEX_DEFINITIONS: String.raw`
+        CUSTOM_VERTEX_DEFINITIONS: (this.surfaces ? portVertex.definitions : '') + String.raw`
           varying vec3 siteP,siteN,componentP;
           #ifdef PORT_FACE
             attribute vec4 portFace;
@@ -489,7 +508,7 @@ export class PortFinish extends MaterialPluginBase {
         siteP=position;
         siteN=normal;
       #endif
-      `,
+      ` + (this.surfaces ? portVertex.end : ''),
       }
     const site = this.field?.site
     const regional = this.name !== 'PortMetal'
@@ -498,6 +517,24 @@ export class PortFinish extends MaterialPluginBase {
     const roadCode = regional
       ? '\n#if defined(PORT_ROUTES)\n#define STREETS\n' + weather + '\n' + streets + '\n#endif\n'
       : ''
+    if (this.surfaces) {
+      const marks = deck
+        ? (site?.deck ?? ground + infield + yardDeposit)
+        : this.name === 'PortStreet'
+          ? street + (site ? '' : access + yardDeposit)
+          : ''
+      return {
+        CUSTOM_FRAGMENT_DEFINITIONS: functions + deposits + serviceFloor + roadCode + portDefinitions,
+        CUSTOM_FRAGMENT_BEFORE_FOG:
+          (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
+          marks +
+          (regional ? feeder : vehicleFinish) +
+          lampField(site),
+        CUSTOM_FRAGMENT_MAIN_END: portSurface(
+          deck ? 'deck' : this.name === 'PortStreet' ? 'street' : 'metal',
+        ),
+      }
+    }
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: functions + transferShader + reflector + lensLibrary + deposits + serviceFloor + roadCode,
       CUSTOM_FRAGMENT_BEFORE_FOG:
@@ -513,6 +550,8 @@ export class PortFinish extends MaterialPluginBase {
         (regional ? feeder : '') +
         lightField(site) + illuminate + (site ? lockLight : '') +
         (deck || site ? '' : movingSpill),
+      // Babylon asks for the names before this plugin knows its scene.
+      CUSTOM_FRAGMENT_MAIN_END: '',
     }
   }
 }

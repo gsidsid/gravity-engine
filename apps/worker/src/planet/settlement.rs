@@ -1,8 +1,8 @@
 //! An authored apron surrounded by seeded industries. Parcel boundaries
 //! follow actual mesh edges. The survey, renderer and collision solver share
 //! the resulting building prisms. All coordinates are in local metres.
-use super::{Theme, WorldKey, APRON_M};
-use gravity_environment::planet::{Definition, Grade, Planet};
+use super::{APRON_M, CELL_M, Theme, WorldKey};
+use gravity_environment::planet::{Definition, Grade, Memo, Planet};
 use gravity_spatial::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -175,7 +175,7 @@ impl District {
                 } else {
                     (shoulder * rng.range(0.5, 0.99)).max(12.)
                 };
-                let role = if j > 0 && (civil || factory) && rng.word() % 2 == 0 {
+                let role = if j > 0 && (civil || factory) && rng.word().is_multiple_of(2) {
                     "cargo"
                 } else {
                     self.kind
@@ -232,7 +232,7 @@ impl District {
                     let half = b * rng.range(0.64, 1.);
                     u += rng.range(-0.15, 0.15) * a;
                     let role = match (self.kind, j % 3, k) {
-                        ("habitat", _, 0) if polar || rng.word() % 4 != 0 => "habitat",
+                        ("habitat", _, 0) if polar || !rng.word().is_multiple_of(4) => "habitat",
                         ("habitat", _, _) if dense => "habitat",
                         ("habitat", 0, _) | ("power", 0, _) => "yards",
                         ("plant", 0, _) | ("power", 2, _) => "plant",
@@ -453,7 +453,17 @@ fn airfield(theme: Theme) -> Result<Airfield, String> {
 // when this simulation is already at rest. The traffic chart and flight
 // collision both see the equipment at the receiving stop.
 fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
-    type Row = (f64, f64, f64, f64, f64, f64, serde::de::IgnoredAny, serde::de::IgnoredAny, f64);
+    type Row = (
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        serde::de::IgnoredAny,
+        serde::de::IgnoredAny,
+        f64,
+    );
     #[derive(Deserialize)]
     struct Survey {
         ice: Vec<Row>,
@@ -462,16 +472,20 @@ fn service_kit(theme: Theme) -> Result<Vec<[f64; 8]>, String> {
     }
     let chart: Survey = serde_json::from_str(include_str!(
         "../../../web/src/sandbox/servicing/footprints.json"
-    )).map_err(|e| e.to_string())?;
+    ))
+    .map_err(|e| e.to_string())?;
     let entries = match theme {
         Theme::Ice => chart.ice,
         Theme::Badlands => chart.badlands,
         _ => chart.alpine,
     };
-    Ok(entries.into_iter().map(|(x,z,u,v,y,h,_,_,turn)| {
-        let (s,c) = (turn * std::f64::consts::FRAC_PI_2).sin_cos();
-        [x,z,u,v,y,h,c,s]
-    }).collect())
+    Ok(entries
+        .into_iter()
+        .map(|(x, z, u, v, y, h, _, _, turn)| {
+            let (s, c) = (turn * std::f64::consts::FRAC_PI_2).sin_cos();
+            [x, z, u, v, y, h, c, s]
+        })
+        .collect())
 }
 
 impl Airfield {
@@ -582,21 +596,6 @@ fn apron(theme: Theme) -> (f64, f64, f64, f64, &'static str) {
         ),
     }
 }
-/// Pin the last interior row on each apron. Prevent the exterior slope
-/// and its sub-metre detail from leaking through the pavement at coarse LOD.
-pub(super) fn pin_edges(theme: Theme, axis: &mut [f64]) {
-    let (x, z, w, d, _) = apron(theme);
-    for edge in [x - w + 2., x + w - 2., z - d + 2., z + d - 2.] {
-        let i = axis.partition_point(|&p| p < edge);
-        let nearest = if edge - axis[i - 1] < axis[i] - edge {
-            i - 1
-        } else {
-            i
-        };
-        axis[nearest] = edge;
-    }
-}
-
 pub(super) fn hub(theme: Theme) -> Grade {
     let (x, z, w, d, _) = apron(theme);
     Grade {
@@ -667,6 +666,9 @@ impl Site {
             [u.max(b[0].abs() + b[2]), v.max(b[1].abs() + b[3])]
         });
         let source = recipe.clone().build()?;
+        // Lots lie close together. What one probe works out saves time for the
+        // next and never changes a height.
+        let mut memo = Memo::default();
         let (salt, count, sky, kinds) = match key.theme {
             Theme::Ice => (
                 0xdb1e_09e3,
@@ -725,7 +727,7 @@ impl Site {
             {
                 continue;
             }
-            let Some(base) = datum(&source, x, z, half_x, half_z)? else {
+            let Some(base) = datum(&source, &mut memo, x, z, half_x, half_z)? else {
                 continue;
             };
             let d = District {
@@ -913,15 +915,17 @@ impl Site {
         // Test the two axes of the swept chart box followed by the
         // two axes of the part. An axis-aligned approximation alone
         // would make invisible corners on the diagonal service roads.
-        for &[a,b,w,d,y,h,c,s] in &self.services {
-            if self.base + y + h <= top || (a-x).abs() > w+d+dx || (b-z).abs() > w+d+dz {
+        for &[a, b, w, d, y, h, c, s] in &self.services {
+            if self.base + y + h <= top || (a - x).abs() > w + d + dx || (b - z).abs() > w + d + dz
+            {
                 continue;
             }
-            let (m,n) = (c.abs(), s.abs());
-            let (p,q) = (x-a, z-b);
-            if overlaps(a,b,m*w+n*d,n*w+m*d)
-                && (c*p-s*q).abs() <= w+m*dx+n*dz
-                && (s*p+c*q).abs() <= d+n*dx+m*dz {
+            let (m, n) = (c.abs(), s.abs());
+            let (p, q) = (x - a, z - b);
+            if overlaps(a, b, m * w + n * d, n * w + m * d)
+                && (c * p - s * q).abs() <= w + m * dx + n * dz
+                && (s * p + c * q).abs() <= d + n * dx + m * dz
+            {
                 top = self.base + y + h;
             }
         }
@@ -945,9 +949,17 @@ impl Site {
                 if let (true, Some(r), Some([tx, tz])) = (d.open_ground, d.pad, d.stop) {
                     let [a, b] = d.hub;
                     let (s, c) = ((tx - a) / (r + 20.), (tz - b) / (r + 20.));
-                    let (u, v) = if s.abs() > 0.5 { (0.98, 1.98) } else { (1.98, 0.98) };
-                    if overlaps(a + c * 5.71 + s * (r + 1.648),
-                                b - s * 5.71 + c * (r + 1.648), u, v) {
+                    let (u, v) = if s.abs() > 0.5 {
+                        (0.98, 1.98)
+                    } else {
+                        (1.98, 0.98)
+                    };
+                    if overlaps(
+                        a + c * 5.71 + s * (r + 1.648),
+                        b - s * 5.71 + c * (r + 1.648),
+                        u,
+                        v,
+                    ) {
                         top = top.max(d.base - 3. + 1.772);
                     }
                 }
@@ -971,7 +983,14 @@ fn parcel(axis: &[f64], center: f64, half: f64) -> (f64, f64) {
     let (a, b) = (axis[i], axis[j]);
     ((a + b) / 2., (b - a) / 2. - 6.)
 }
-fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>, String> {
+fn datum(
+    planet: &Planet,
+    memo: &mut Memo,
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+) -> Result<Option<f64>, String> {
     let r = planet.definition().radius_m;
     let mut lo = f64::INFINITY;
     let mut hi = 0_f64;
@@ -983,7 +1002,9 @@ fn datum(planet: &Planet, x: f64, z: f64, w: f64, d: f64) -> Result<Option<f64>,
         (x + w, z + d),
         (x - w, z + d),
     ] {
-        let h = planet.surface(Vec3::new(r, u, -v).normalize())?.height_m;
+        let h = planet
+            .view(Vec3::new(r, u, -v).normalize(), CELL_M, memo)?
+            .height_m;
         lo = lo.min(h);
         hi = hi.max(h);
         mean += h * 0.2;

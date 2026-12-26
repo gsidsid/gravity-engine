@@ -1,3 +1,6 @@
+import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import { pipelineOf } from '../light/pipeline'
+import { webOf } from '../light/web'
 import { registerReveal, setReveal } from './reveal'
 import { attachCoating } from './environment'
 import { resolveHull, type HullShape } from './shape'
@@ -27,8 +30,52 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   function createChassis() {
     const body = new Shell(true)
     chassis(body, shape)
-    return body.upload('Kestrel • flight chassis', root, scene, coat.material, true)
+    const mesh = body.upload('Kestrel • flight chassis', root, scene, coat.material, true)
+    expose(mesh)
+    return mesh
   }
+  // Rays meet the ship as one moving solid for the hull and one for its load.
+  const solids = new Map<Mesh, { pose: Float32Array; drop: () => void }>()
+  function expose(mesh: Mesh) {
+    const web = webOf(scene)
+    if (!web) return
+    const color = mesh.getVerticesData('color')!,
+      finishes = mesh.getVerticesData('uv2')!
+    const pose = new Float32Array(16)
+    const drop = web.follow(
+      mesh,
+      pose,
+      () => (mesh.isEnabled() ? 1 : 0),
+      (t, index, out) => {
+        const a = index[t * 3],
+          kind = finishes[a * 2 + 1]
+        out.r = color[a * 4]
+        out.g = color[a * 4 + 1]
+        out.b = color[a * 4 + 2]
+        out.rough = finishes[a * 2]
+        out.metal = kind > 1 && kind < 1.5 ? 0 : kind > 1.5 && kind < 2.5 ? 1 : Math.min(1, kind)
+        if (kind > 3.5) out.glow = 5
+        else if (kind > 2.5) out.metal = 0
+      },
+    )
+    solids.set(mesh, { pose, drop })
+    reshaped = true
+    mesh.onDisposeObservable.addOnce(() => {
+      drop()
+      solids.delete(mesh)
+    })
+  }
+  let reshaped = false
+  const place = scene.onBeforeRenderObservable.add(() => {
+    if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled()))
+    reshaped = false
+    const frame = pipelineOf(scene)?.frame
+    if (!solids.size || !frame) return
+    const ground = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : undefined
+    const local = root.computeWorldMatrix(true)
+    const pose = ground ? local.multiply(Matrix.Invert(ground)) : local
+    for (const solid of solids.values()) pose.copyToArray(solid.pose)
+  })
   let body = createChassis()
   let plume = exhaust(scene, root, shape)
   const modules = new Map<Pod, Mesh>()
@@ -38,7 +85,9 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (!modules.has(pod)) {
       const shell = new Shell(true)
       moduleShell(shell, pod, shape)
-      modules.set(pod, shell.upload('Kestrel • ' + pod, root, scene, coat.material, true))
+      const mesh = shell.upload('Kestrel • ' + pod, root, scene, coat.material, true)
+      modules.set(pod, mesh)
+      expose(mesh)
     }
     for (const [id, mesh] of modules) mesh.setEnabled(id === pod)
   }
@@ -79,6 +128,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     },
     update,
     dispose() {
+      place.remove()
       root.dispose()
       modules.clear()
       plume.dispose()

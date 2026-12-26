@@ -1,4 +1,5 @@
-import { bakeVisibility } from './occlusion'
+import { finish } from '../view/slices'
+import { bakeSlices } from './occlusion'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -295,7 +296,10 @@ export class Shell {
     this.face([p(-1, 1), p(1, 1), p(1, -1), p(-1, -1)], m, cross(right, up), undefined, row)
   }
   upload(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
-    const light = bakeVisibility(
+    return finish(this.build(name, parent, scene, mat, hardware))
+  }
+  *build(name: string, parent: TransformNode, scene: Scene, mat: Material, hardware = false) {
+    const light = yield* bakeSlices(
       this.pos,
       this.idx,
       this.norm,

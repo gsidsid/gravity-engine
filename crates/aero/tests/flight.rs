@@ -308,6 +308,7 @@ fn stormy(mut sc: Scenario, severity: f64) -> Scenario {
         },
         air: std::mem::take(&mut p.air),
         grades: vec![],
+        landform: None,
         weather: Some(Systems {
             biomes: BTreeMap::new(),
             placed: vec![Placed {

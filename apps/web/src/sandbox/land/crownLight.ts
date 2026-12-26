@@ -1,5 +1,4 @@
-import { clamp, triangle, type LandData } from './field.ts'
-import { locate } from './detail.ts'
+import { elevation, type LandData } from './field.ts'
 
 // Half-metre receiver texels near the camera. The broad basin map is
 // retained beyond the overlap and remains the sole caster above the valley.
@@ -50,23 +49,10 @@ vec2 crownShade(vec2 xz,vec2 broad){
 // Orient the local image along the projected sun vector. Snapping its origin
 // in receiver space preserves every overlapping texel when the window moves.
 export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array) {
-  const { axis, vertices } = data
-  const n = axis.length
   const map = new Uint8Array(crownSize * crownSize * 2)
   const origin = { x: 0, y: 0, z: 0, w: 0 }
   let spacing = 0
-  function at(x: number, z: number) {
-    const i = locate(axis, x),
-      j = locate(axis, z)
-    return triangle(
-      vertices,
-      n,
-      j * n + i,
-      clamp((x - axis[i]) / (axis[i + 1] - axis[i])),
-      clamp((z - axis[j]) / (axis[j + 1] - axis[j])),
-      0,
-    )
-  }
+  const at = (x: number, z: number) => elevation(data, x, z)
   function update(x: number, z: number, light: { x: number; y: number; z: number }, active: boolean) {
     if (!active || light.y <= 0) {
       origin.z = origin.w = 0

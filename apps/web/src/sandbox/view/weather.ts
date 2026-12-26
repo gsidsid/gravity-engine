@@ -8,7 +8,8 @@ import type {Region} from '../simulation/survey'
 import type {Theme} from '../simulation/worlds'
 import type {PlanetWeather} from './planet'
 import {clamp} from '../simulation/frames'
-import {shadeGround} from '../optics/geology'
+import { pipelineOf } from '../light/pipeline'
+import { litValley } from '../light/valley'
 import {smooth} from './navigation'
 
 // Height and suspended aerosol are in metres. The RGB triplet is the forward
@@ -91,8 +92,9 @@ export const airFor = (scene: Scene) => fields.get(scene)
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
  const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.is3D)
  if(scene.getEngine().version<2||!volume)return
- shadeGround(scene)
  const floor=poolMap(scene,region,sun)
+ const light=pipelineOf(scene)
+ if(light)return litValley(light,camera,floor,volume,phases[theme],theme==='marsh',sun)
  const [height,density,r,g,b]=phases[theme]
  const port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
  const basin=region.site && scene.getTransformNodeByName('Basin • '+theme)

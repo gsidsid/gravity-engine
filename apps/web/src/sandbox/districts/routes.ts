@@ -3,7 +3,7 @@ import { entrances, type Entrance } from './entrances.ts'
 import type { District } from '../simulation/sites'
 import type { LandData } from '../land/field.ts'
 import { settlementAtlas } from '../settlementLight/atlas.ts'
-import { elevation } from '../simulation/relief.ts'
+import { elevation } from '../land/field.ts'
 import { aprons, reserve } from '../berths/reserve.ts'
 
 // A single field feeds the clearance query and both resolutions of the
@@ -25,7 +25,6 @@ export function chartedPad(d: District) {
 function connections(data: LandData, terminal: Terminal) {
   const apron = reserve(data.theme, data.districts, true)
   const obstruction = occupied(data.districts)
-  const survey = { east: data.axis, south: data.axis, vertices: data.vertices }
   const [cx, cz, hx, hz] = terminal.apron
   const n = 289,
     spacing = 68
@@ -57,7 +56,7 @@ function connections(data: LandData, terminal: Terminal) {
   // vehicle drivability are outside this surface treatment.
   for (let k = 0; k < n * n; k++) {
     const p = point(k)
-    heights[k] = elevation(survey, ...p)
+    heights[k] = elevation(data, ...p)
   }
   // Check short chords along each candidate. A small net height change
   // cannot justify passing through a cliff between sample points.
@@ -75,16 +74,16 @@ function connections(data: LandData, terminal: Terminal) {
     // a crossfall greater than one metre from the centre to either side.
     const du = (-dz / length) * 8,
       dv = (dx / length) * 8
-    let prev = elevation(survey, ...a)
+    let prev = elevation(data, ...a)
     for (let i = 1; i <= n; i++) {
       const u = a[0] + (dx * i) / n,
         v = a[1] + (dz * i) / n
       if (apron(u, v) < 0 || obstruction(u, v)) return false
-      const h = elevation(survey, u, v)
+      const h = elevation(data, u, v)
       if (!Number.isFinite(h) || Math.abs(h - prev) * n > 0.14 * length) return false
       if (i % 3 === 1 || i === n) {
-        const left = elevation(survey, u - du, v - dv),
-          right = elevation(survey, u + du, v + dv)
+        const left = elevation(data, u - du, v - dv),
+          right = elevation(data, u + du, v + dv)
         if (!Number.isFinite(left + right) || Math.max(Math.abs(left - h), Math.abs(right - h)) > 1)
           return false
       }
