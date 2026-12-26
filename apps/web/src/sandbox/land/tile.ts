@@ -7,6 +7,8 @@ export const cell = 8
 export const top = 6
 const side = quads + 1
 const ring = 4 * quads
+/** How far a tile hangs down at its edges, in its own cells. */
+export const skirt = 4.5
 export const corners = side * side + ring
 
 export type TileKey = { level: number; x: number; z: number }
@@ -132,8 +134,9 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       const grove = clamp((0.186 * c(0) + 1.23 * c(1) + 0.72 * c(2) + 0.067 * c(4)) / 255)
       climate[4 * k + 3] = 255 * woods(x, z, h, up, wet / 255, rock / 255, grove)
     }
-  // A finer neighbour can lie below this edge by a part of one cell.
-  const drop = step * 0.9
+  // Where levels meet, an edge can stand above its neighbour's. On the most
+  // broken land that is 2.7 cells for one level and 4 for two.
+  const drop = step * skirt
   for (let k = 0; k < ring; k++) {
     const a = rim(k),
       b = n + k
