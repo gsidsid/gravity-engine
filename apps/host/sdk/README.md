@@ -79,6 +79,7 @@ Nothing is sent before `measureTime`. A server that ignores the question leaves 
 The kit names its prediction rules when it joins. A server that knows them sends a section only when the prediction would look wrong from where the pilot is. `link.cut` always holds the full view at the time of its frame, so your code does not need to know which parts were sent and which were predicted.
 
 - Other ships are at most half a pixel off in a view 60 degrees high on 1,080 lines. Your own ship is within 1 mm and 1 cm/s. Fuel, plans and flags are exact.
+- In a world with ship hulls, each contact in `sensors` also tells how it is turned. `orientationE6` holds x, y, z and w, from the frame of its design. Divide them by the length of all four. `spinE5` is its rate of turn in 1/100000 rad/s, and `radiusM` its size. An older server leaves them empty.
 - On a slow connection, the ships that look most wrong are sent first. The others can then be further off for a moment. Your own ship's state never waits.
 - The view can hold up to 1,024 contacts instead of 10.
 - A server without these rules sends the older updates, and nothing changes for your code.

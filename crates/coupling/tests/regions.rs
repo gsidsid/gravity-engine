@@ -2,7 +2,7 @@
 use gravity_authority::{Domain, Input, Sealed};
 use gravity_coupling::{Physical, Reference, Way, fixture};
 use gravity_dynamics::Body;
-use gravity_fleet::{Access, Action, Manual, flight_slot};
+use gravity_fleet::{Access, Action, Manual, Outside, flight_slot};
 use gravity_flight::{Burn, Plan, Power, Vector};
 use gravity_runtime::Phase;
 
@@ -351,6 +351,11 @@ fn a_slow_region_is_seen_at_the_time_of_the_universe() {
         let gap = (a.r_m - now[&1].body.r_m).norm();
         let own = (state(&slow, id).r_m - state(&slow, 1).r_m).norm();
         assert!((gap - own).abs() < 1e-6);
+        // Two ships side by side stay turned the same way towards each other.
+        let turn = |id: u64| slow.model.rigs[&id].orientation;
+        let own = turn(1).angle_to(&turn(id));
+        let gap = now[&1].orientation.angle_to(&now[&id].orientation);
+        assert!((gap - own).abs() < 1e-7);
     }
     // From inside, a craft outside is as far away as the other way round.
     let inside = Region {
@@ -653,16 +658,22 @@ fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
         (from_sky.unwrap(), from_slow.unwrap())
     };
     let (before, after) = (view(0), view(1));
-    let check = |a: Body, b: Body, dt: f64| {
+    let check = |craft: &Outside, later: &Outside, dt: f64| {
+        let (a, b) = (craft.body, later.body);
         let moved = (b.r_m - a.r_m) / dt;
         let said = (a.v_m_s + b.v_m_s) * 0.5;
         assert!((moved - said).norm() < 0.02, "{}", (moved - said).norm());
+        // It also turns as fast as it is said to, up to the order of two small turns.
+        let turned = (later.orientation * craft.orientation.inverse()).scaled_axis() / dt;
+        let miss = (turned - (craft.spin + later.spin) * 0.5).norm();
+        assert!(miss < 1e-5 && craft.spin.norm() > 1e-3, "{miss}");
+        assert!(craft.radius_m > 0.);
     };
     for id in 1..=3 {
-        check(before.0[&id].body, after.0[&id].body, seconds(&far));
+        check(&before.0[&id], &after.0[&id], seconds(&far));
     }
     for (id, craft) in &before.1 {
-        check(craft.body, after.1[id].body, seconds(&near));
+        check(craft, &after.1[id], seconds(&near));
     }
 }
 

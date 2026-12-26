@@ -5,6 +5,7 @@ import { opening } from './opening.ts'
 import { manifold } from './layout.ts'
 import { landingGeometry } from '../undercarriage/layout.ts'
 import { liftN, mainN } from '../flightdeck/regulation.ts'
+import { driftAt, type shutterWake } from '../optics/aerosol.ts'
 
 function blend(low: number, high: number, value: number) {
   const s = clamp((value - low) / (high - low))
@@ -13,7 +14,7 @@ function blend(low: number, high: number, value: number) {
 
 // All times are reconstructed from the solver and the lift's handling
 // clock, never the time a particular camera has spent inside the hangar.
-export function flow(t: Tick, power: number, includeSealedRoom = false) {
+export function flow(t: Tick, power: number, includeSealedRoom = false, wake?: ReturnType<typeof shutterWake>) {
   const air = t.air
   if (!air?.environment || air.crashed || air.failed) return
   const landed = air.landed
@@ -33,7 +34,7 @@ export function flow(t: Tick, power: number, includeSealedRoom = false) {
   if (open <= 0 && !(includeSealedRoom && landed && lane.inside)) return
   const frame = local(t.craft.state.position_m)
   let cloud: ReturnType<typeof opening>
-  if (!lane.inside && !landed && lane.openRate >= 0) {
+  if (!lane.inside && !landed) {
     // Material already airborne takes a few seconds to settle. Estimate
     // the preceding sweep from local velocity rather than retaining old
     // frames that would leave a ghost cloud after a replay seek.
@@ -42,7 +43,8 @@ export function flow(t: Tick, power: number, includeSealedRoom = false) {
     const [east, south] = air.environment.offset_m
     const prior = laneAt(bay, east - u * dt, south - w * dt, height - v * dt)
     const rate = 0.64 * lane.openRate + (0.36 * (open - prior.open)) / dt
-    cloud = opening(bay, open, rate)
+    const source = lane.openRate >= 0 ? Math.max(0,rate) : 0
+    cloud = opening(bay, open, wake?.(bay.id,t.craft.state.time_s,open,source,!!capital)??source)
   }
   if (!cloud && aperture <= 0) return
   const axis = body(t.pose)
@@ -78,6 +80,9 @@ export function flow(t: Tick, power: number, includeSealedRoom = false) {
   const pull = landed ? blend(0, 1, Math.sqrt((1 - open) / (capital ? 0.019 : 0.125))) : 0
   const drive = landed ? (0.737 + 0.21 * impact) * (1 - 0.39 * coast) : wash
   const strength = drive * (1 - blend(0.76, 1, pull))
+  // Lift jets leave their own persistent trails. Add just the short,
+  // speed-dependent pressure wave as the struts take the landing load.
+  const pressure=landed?strength*(.19+.36*impact)*blend(0,.32,age)*Math.exp(-age*.39):0
   const front = landed
     ? 22.1 + 3 * impact + (1 - Math.exp(-age * 1.17)) * (26 + 8 * impact)
     : 10 + 17 * wash
@@ -103,10 +108,12 @@ export function flow(t: Tick, power: number, includeSealedRoom = false) {
     clearance,
     cloud,
     wind: air.environment.wind_m_s,
+    drift: driftAt(air.environment, t.craft.state.time_s, aperture*(1-.46*open)),
     aperture,
     open,
     roof,
     age,
+    pressure,
     pull,
     front,
     strength,

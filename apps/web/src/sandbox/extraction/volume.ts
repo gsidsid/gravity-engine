@@ -12,7 +12,7 @@ uniform highp sampler3D turbulence;
 uniform mat4 inverseProjection,cameraToLift;
 uniform vec2 clipRange,nozzles,foreJets;
 uniform vec4 belly;
-uniform float packedFlow,phaseShift;
+uniform float packedFlow,phaseShift,settling;
 uniform vec3 jets,eye,extent,sun,shutter;
 uniform vec4 thrust,room,ducts;
 const float angle=${(2 * Math.PI) / count};
@@ -62,7 +62,9 @@ vec2 dust(vec3 p){
   float clock=thrust.x,front=thrust.z,pull=thrust.w;
   float seam;
   p=entrain(p,pull,seam);
-  vec2 d=p.xz-nozzles;
+  float age=min(settling,3.);
+  vec2 downwind=airflow.xy*(.13+.36*age+.24*p.y);
+  vec2 d=p.xz-nozzles-downwind;
   float r=length(d);
   if(r>front*1.62+5.||seam<=0.||p.y>8.)return vec2(0.);
   vec2 dir=d/max(.1,r);
@@ -72,22 +74,25 @@ vec2 dust(vec3 p){
     vec2 inPair=engine-(dot(engine,foreJets)>0.?1.:-1.)*foreJets;
     proximity=dot(inPair,inPair);
   }else proximity=min(dot(engine,engine),1.74*r*r);
-  // A curved pressure front fed by the pair of outboard jets. Advect
-  // the angular eddies slowly, preserving elongated radial dirt trails
-  // in the wake. Time only enters as an offset into a periodic field.
-  vec4 flow=textureLod(turbulence,vec3(dir*.233+d*.005,.013*r+.044*p.y-.071*clock),0.);
-  float roll=r-front*(.62+.519*flow.r+.106*flow.a);
-  float height=exp(-roll*roll/(11.+.61*front));
-  vec2 swirl=.144*dir+.095*flow.gb;
-  vec3 at=vec3(swirl+d*.033,p.y*.091-.247*clock+.021*r+.11*flow.a);
+  // Drag slows the floor jet. Backtrace its streamlines with a soft
+  // crosswind, broadening them in the lee of the undercarriage. A
+  // separate curl in the thin upper layer tears the front into wisps.
+  vec2 q=d-.21*advection.xy;
+  vec4 flow=textureLod(turbulence,vec3(q*.009,.016*r+.039*p.y-.031*clock),0.);
+  float drift=dot(dir,airflow.xy);
+  float edge=front*(.51+.58*flow.r+.13*flow.a)+.45*drift;
+  float roll=r-edge;
+  float height=exp(-roll*roll/(16.+.77*front));
+  vec2 swirl=(.063+.067*advection.z)*dir+.125*flow.gb;
+  vec3 at=vec3(swirl+q*.023,p.y*.129-.091*clock+.012*r+.14*flow.a);
   vec4 eddy=textureLod(turbulence,at,0.);
-  float layer=.66+height*(1.52+2.31*flow.b)+.77*eddy.r;
-  float v=(p.y+.893*(.5-eddy.a))/layer;
-  float shell=1.-smoothstep(.0,.284*front+4.,roll+2.4*eddy.g);
+  float layer=.49+height*(.78+.94*flow.b)+.69*eddy.r+.061*max(0.,drift);
+  float v=(p.y+.37*(.5-eddy.a))/layer;
+  float shell=1.-smoothstep(-.19*front,.24*front+2.,roll+2.4*eddy.g);
   float jet=smoothstep(.31,5.17,proximity);
-  float froth=smoothstep(.245,.772,.307*flow.g+.46*eddy.r+.31*eddy.a);
-  float profile=(.043+.827*froth)*exp(-v*v*1.39);
-  float mass=jet*seam*shell*profile*(.56+1.14*height)*(1.+pull*3.8);
+  float froth=smoothstep(.16,.87,.448*flow.g+.37*eddy.r+.259*eddy.a);
+  float profile=(.106+.612*froth)*exp(-v*v*1.23);
+  float mass=jet*seam*shell*profile*(.38+.89*height)*(1.+pull*2.13)*advection.w;
   return vec2(mass,mass*jets.z*exp(-.042*proximity-.341*p.y));
 }
 
@@ -176,7 +181,7 @@ void main(){
         vec3 p=eye+ray*(start+(float(i)+jitter)*dt);
         mass+=dust(p);
       }
-      float opacity=1.-exp(-mass.x*dt*.092*thrust.y*room.y);
+      float opacity=1.-exp(-mass.x*dt*.066*thrust.y*room.y);
       vec3 mineral=mix(vec3(.562,.434,.337),vec3(.453,.557,.621),room.w);
       float forward=pow(max(dot(ray,sun),0.),4.);
       vec3 glow=light*.88+mineral*(.64+.29*room.z+.48*forward);

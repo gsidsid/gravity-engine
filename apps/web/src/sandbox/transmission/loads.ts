@@ -1,5 +1,6 @@
 import { body, dot, mag, surfaceVelocity } from '../simulation/frames.ts'
 import { airAt, PODS, type Tick, type Triple } from '../simulation/schema.ts'
+import { observeAirframe } from './observation.ts'
 
 /** Camera-local metres and radians. Sound and optics consume this same
  * observation. Nothing here writes to a controller, pose or checkpoint. */
@@ -150,6 +151,7 @@ export function airframe() {
   }
 
   function sample(t: Flight, active: boolean, cockpit: boolean, seconds: number): Vibration {
+    observeAirframe(t)
     // An observer entering mid-burn will hear steady transmission without
     // a fresh ignition. A paused frame is not an engine cutoff.
     if (
