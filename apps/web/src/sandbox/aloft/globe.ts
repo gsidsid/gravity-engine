@@ -6,6 +6,7 @@ import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
 import type {Scene} from '@babylonjs/core/scene'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
+import {RADIUS} from '../simulation/body.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {globeSeed,type WorldKey} from '../simulation/worlds.ts'
 import type {AloftRequest,AloftResult} from './requests.ts'
@@ -17,8 +18,9 @@ const swath=32
 const weatherWidth=512
 /** Seconds of the flight after which the weather is looked up again. */
 const spell=1500
-/** Below this height, in radii, the ground itself fills the picture. */
-const under=.0036
+/** Below this height in metres the low sky and the ground fill the picture. It is
+ * the same on a planet of any size. */
+const under=3600
 
 export const globeUniforms=['globeAxes','faceAxes','charts']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
@@ -43,7 +45,9 @@ function whole(world?:WorldKey):WorldKey{
 type Held=Tile&{since:number}
 /** Keeps the maps of the planet from above, and makes them finer around the
  * place below the eye. They come from a few workers and are drawn as they come. */
-export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void,onFault:(s:string)=>void){
+export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void){
+ // A flight goes on without a finer map, so none of this may stop it.
+ const report=(s:string)=>console.error(s)
  const engine=scene.getEngine() as Engine,gl=engine._gl as WebGL2RenderingContext
  const {TEXTUREFORMAT_RGBA:rgba,TEXTUREFORMAT_R:red,TEXTURETYPE_HALF_FLOAT:half,TEXTURETYPE_UNSIGNED_BYTE:byte}=Constants
  const wide=side*span
@@ -81,7 +85,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  let stage=0,rows:Uint8Array|undefined,left=0
  let weather:{next:Uint8Array,left:number,seconds:number}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
- let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false
+ let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
  const hands:{worker:Worker,busy:number}[]=[]
  const nameOf=(q:AloftRequest)=>q.kind==='tile'?[turn,q.face,q.level,q.x,q.y].join():''
 
@@ -91,11 +95,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   while(hands.length<count){
    const h={worker:new Worker(new URL('./aloft.worker.ts',import.meta.url),{type:'module'}),busy:0}
    h.worker.onmessage=({data}:MessageEvent<AloftResult>)=>{h.busy--;if(!closed){receive(data);hand()}}
-   h.worker.onerror=e=>{if(!closed)onFault(e.message||'The planet could not be mapped')}
+   h.worker.onerror=e=>{if(!closed)report(e.message||'The planet could not be mapped')}
    hands.push(h)
   }
  }
  function hand(){
+  if(resting)return
   for(const deep of [0,1])for(const h of hands)if(h.busy===deep){
    const q=queue.shift()
    if(!q)return
@@ -125,7 +130,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(JSON.stringify(ask.world)!==name)return
   if('fault' in reply){
    // One bad piece leaves the coarser one below it on screen.
-   if(!faulty++)onFault('A part of the planet could not be mapped: '+reply.fault)
+   if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)
+   // The next weather comes in time. Waiting for this one would never end.
+   if(ask.kind==='sky'){weather=undefined;queue=queue.filter(q=>q.kind!=='sky')}
    return
   }
   const {pixels}=reply
@@ -191,7 +198,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     below:Triple,height:number,pixel:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    // Close to the ground nothing of this shows, and its workers need the time.
-   const idle=height<under&&!hands.length
+   const idle=resting=height*RADIUS<under
    if(!idle){
     if(!hands.length)hire()
     if(key!==name)start(next,key)
@@ -263,7 +270,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   },
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
-   return stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
+   return resting||stage>=2&&!!shown&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
   dispose(){

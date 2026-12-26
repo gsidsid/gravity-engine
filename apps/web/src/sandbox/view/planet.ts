@@ -298,7 +298,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       maps.land = land
       maps.sky = sky
     },
-    onFault,
   )
   maps.globe = globe
   scene.onDisposeObservable.addOnce(() => globe.dispose())
