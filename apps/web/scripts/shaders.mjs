@@ -17,7 +17,7 @@ const jobs = [
   ['drifts vertex', 0, v3(drifts.vertexSource.replace(/attribute/g, 'in').replace(/varying/g, 'out'))],
   ['drifts fragment', 1, v3(drifts.fragmentSource.replace(/varying/g, 'in').replace(/gl_FragColor/g, 'glFragColor').replace('precision highp int;', 'precision highp int;\nlayout(location=0) out vec4 glFragColor;'))],
   ['ground of mountains', 1, modern(lit.fragmentSource, ['TILED', 'WOODLAND'])],
-  ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE', 'STREETS'])],
+  ['ground of ice', 1, modern(lit.fragmentSource, ['TILED', 'GLACIAL', 'GRADED_SITE'])],
   ...Object.entries({ ...snow, ...rain }).filter(([, s]) => typeof s === 'string' && /void main/.test(s)).map(([k, s]) => [k, 1, v3(s.trimStart())]),
 ]
 await server.close()
