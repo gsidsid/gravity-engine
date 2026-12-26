@@ -1,10 +1,8 @@
 import {
   at,
-  bell,
   child,
   clamp,
   cos,
-  draw,
   exp,
   fractal,
   mix,
@@ -16,6 +14,7 @@ import {
   type Key,
   type P,
 } from './exact.ts'
+import { bell, draw } from './swift.ts'
 import { flora, founder, individual, thrives, type Genome, type Species } from './genome.ts'
 import { founders } from './founders.ts'
 import { grow, palette, skin } from './grow.ts'
