@@ -14,6 +14,7 @@ import {onChart,type Chart,type Plot} from '../maneuver/chart'
 import { type Tick, type Triple, type Forecast, type Knot, rangeLabel } from '../simulation/schema'
 import { add, body, clamp, mag, scale, sub, surfaceVelocity, zero } from '../simulation/frames'
 import { relativeFrame } from '../simulation/neighborhood'
+import { sameChart } from '../simulation/stations'
 import { fitCanvas, type Point } from './gizmo'
 import {legible} from './reader'
 
@@ -109,7 +110,7 @@ export function localPlot(canvas:HTMLCanvasElement,profile=defaultPlate,palette:
    const target=kind==='station'?zero:kind==='surface'?destination(t):track?.target
    const extended=large&&!!track
    const ref=coast.at(-1)?.p??ship
-   const chart=kind==='surface'?(surface??(t.setup.mission==='landing'?landingRange():undefined)):undefined
+   const chart=kind==='surface'?((surface&&sameChart(surface.place,frame.place)?surface:undefined)??(t.setup.mission==='landing'?landingRange():undefined)):undefined
    if(editing){
      const rect=canvas.getBoundingClientRect()
      center={x:rect.left,y:rect.top}
