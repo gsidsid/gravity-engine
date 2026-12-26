@@ -21,7 +21,26 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         'wet,1.,.46,prevailing.z);\n  open=mix(open,color,paved);open_=1.-paved;gN=normalize(mix(gN,normalize(side.xyz),.85*paved));gRough=mix(gRough,.78,paved);',
       ],
       // The darkest turf is meant for a sky that also lit it by itself.
-      [finish, 'gTone=natural(open);gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));\n#ifdef CHARTED\n  vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;\n#ifdef MARSH\n  low.a*=smoothstep(120.02,120.5,p.y+.8*(fine.z-.5)+.6*(mid.z-.5));\n#endif\n  gTone=mix(gTone,mix(low.rgb*weave*tufts(p.xz,max(length(px),length(py))),natural(brush.rgb),brush.a),low.a);gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));\n#endif\n  grow();gl_FragColor=vec4(0.);'],
+      [
+        finish,
+        `gTone=natural(open);
+  gTone+=.032*vec3(.8,1.,.42)*living*(1.-rock)*(1.-snow)*(1.-sat(dot(gTone,vec3(6.))));
+#ifdef CHARTED
+  vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
+  low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
+#ifdef SHORE
+  low.a*=smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
+#endif
+  float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
+  float turfy=mix(tufts(p.xz,coarse),upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),smoothstep(3.,9.,range)*rich);
+  vec3 cover_=fallen(low.rgb*weave*turfy,p.xz,.9*sat(biome.w),biome.x,coarse);
+  gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
+  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);
+  gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
+  gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
+#endif
+  grow();gl_FragColor=vec4(0.);`,
+      ],
     ]),
   }
 })
