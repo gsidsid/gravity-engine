@@ -105,10 +105,11 @@ export function createTiles(
 
   /** Gives the contact heights when a tile of the finest level comes in. */
   function receive(key: TileKey, d: TileData): ((x: number, z: number) => number) | undefined {
+    const n = nodes.get(nameOf(key.level, key.x, key.z))
+    if (!n?.asked || n.mesh) return
+    n.asked = false
     waiting--
     stale = true
-    const n = nodes.get(nameOf(key.level, key.x, key.z))
-    if (!n) return
     n.low = d.low
     n.high = d.high
     const mesh = new Mesh('Ground ' + n.name, scene)
@@ -212,6 +213,7 @@ export function createTiles(
     wanted.sort((a, b) => b.n.level - a.n.level || a.rank - b.rank)
     for (const { n } of wanted) {
       if (waiting >= flying) break
+      if (n.asked || n.mesh) continue
       n.asked = true
       waiting++
       ask({ level: n.level, x: n.x, z: n.z })

@@ -65,7 +65,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let close=false
  let wings:TransformNode|undefined
  // The survey and the ground under plants arrive in any order.
- let seated=0
+ let seated=0,needsSeats=false
  const seat={step:seating.step,heights:new Float32Array(world.theme==='ocean'?0:seating.rows**2)}
  const observer=new Vector3()
  let fallout:ReturnType<typeof createFallout>|undefined
@@ -96,7 +96,6 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(reply.kind==='rubble'){land?.receiveRubble(reply.tile,reply.data);return}
    if(reply.kind==='seat'){
      seat.heights.set(reply.heights,reply.from*seating.rows);seated+=reply.heights.length
-     furnish()
      return
    }
    if(reply.kind==='atlas'){texture(reply.width,reply.pixels);return}
@@ -127,14 +126,19 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    furnish()
  }
  function* build(d:Region,ground:ReturnType<typeof createLand>){
-   yield* ground.plant(seat)
-   if(!world.port)return
+   if(!world.port){yield* ground.plant(seat);return}
    if(!d.site)throw Error('Settlement survey missing')
    wings=new TransformNode('Settlement',scene)
    wings.parent=ground.root;wings.setEnabled(false)
    const web=webOf(scene)
    web?.hide(wings)
    const belt=yield* buildDistricts(scene,world,d.site.districts,ground.data,wings)
+   // Districts only consume the regional survey. Build them while the
+   // workers finish the denser height samples for trees and feeder roads.
+   // Yield at the dependency boundary instead of spinning a generator.
+   needsSeats=true
+   yield
+   yield* ground.plant(seat)
    const hub=yield* world.theme==='ice'?createArctic(scene,wings):world.theme==='badlands'?createCopper(scene,wings):createPort(scene,world.theme,wings)
    hub.root.position.y=d.site.base
    yield
@@ -148,16 +152,17 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(web)yield* web.prepare()
    districts=belt;port=hub
  }
- /** Plants and the port take longer than the ground they stand on. */
+ /** Start once, whichever survey message arrived first. */
  function furnish(){
-   if(!data||!land||seated<seat.heights.length)return
-   conceal=reveal(scene,()=>standing,()=>close,build(data,land),()=>{
+   if(!data||!land)return
+   needsSeats=!world.port
+   conceal=reveal(scene,()=>standing&&(!needsSeats||seated===seat.heights.length),()=>close,build(data,land),()=>{
      land!.unveil();wings?.setEnabled(true);webOf(scene)?.show();whole=true
    },e=>onFailure(String(e)))
  }
  const workers=crew(world,receive,onFailure)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
    const {air,craft}=sample
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
      send({world,kind:'region'});regionalRequested=true
@@ -170,6 +175,19 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const weather:PlanetWeather={
      theme:world.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),map:atlas
+   }
+   // Picture tests must set precipitation before the terrain, particles
+   // and atmospheric scattering consume the same conditions.
+   let temperature=a?.temperature_k??293
+   const staged=import.meta.env.DEV?(window as {__weather?:{rain?:number,snowfall?:number}}).__weather:undefined
+   if(staged){
+     const rain=clamp((staged.rain??0)/22), snow=clamp((staged.snowfall??0)/7)
+     const falls=rain+snow
+     if(falls>0){
+       weather.precipitation=clamp(falls)*(1-sheltered)
+       weather.cloud=Math.max(weather.cloud,clamp(3*falls))
+       temperature=275.15-4*snow/falls
+     }
    }
    weather.transport_m=transport(world.theme,time,weather.wind_m_s)
    const active=low&&!!a
@@ -233,7 +251,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,a?.temperature_k??293,observer,speed,sun,amount*(1-sheltered))
+     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
    }
    airlight?.update(active&&panel<.97&&sheltered<1,weather,eye,sun,east,craft.altitude_m+foot,south)
    scrub?.update(sample,power)

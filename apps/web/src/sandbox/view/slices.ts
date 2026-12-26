@@ -15,9 +15,9 @@ export function finish<T>(work: Slices<T>): T {
 }
 
 /** Do pieces until `spare` milliseconds have passed. True once all is done. */
-export function advance(work: Slices<unknown>, spare: number): boolean {
+export function advance(work: Slices<unknown>, spare: number, available?: () => boolean): boolean {
   const end = performance.now() + spare
   do if (work.next().done) return true
-  while (performance.now() < end)
+  while (performance.now() < end && (!available || available()))
   return false
 }

@@ -16,21 +16,24 @@ const patience=30
 export function reveal(scene:Scene,standing:()=>boolean,veiled:()=>boolean,work:Slices<void>,show:()=>void,fail:(e:unknown)=>void){
  const canvas=scene.getEngine().getRenderingCanvas()
  let still:HTMLCanvasElement|undefined,stopped=false,built=false,rested=performance.now()
+ let nextWarmup=0
  const after=scene.onAfterRenderObservable.add(()=>{
    try{
      // Otherwise let the loading screen lift first.
      const seen=canvas?.dataset.state==='ready'
      if(!standing()||!seen&&!veiled())return
-     // Asking what is ready also starts the shaders of the newest pieces.
-     const ready=scene.isReady()
      if(!built){
+       // Start compiling new materials during assembly without rechecking
+       // every already-complete mesh and shadow on every slice.
+       const now=performance.now()
+       if(now>=nextWarmup){scene.isReady();nextWarmup=now+135}
        const drawing=performance.now()-rested
-       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):most)
+       built=advance(work,seen?Math.min(most,Math.max(spare,drawing)):most,standing)
        rested=performance.now()
        return
      }
      // One that never comes must not hide the rest for good.
-     if(!ready&&performance.now()-rested<1000*patience)return
+     if(!scene.isReady()&&performance.now()-rested<1000*patience)return
      scene.onAfterRenderObservable.remove(after)
      // A drawing buffer can only be read in the task that drew it.
      if(seen&&canvas.parentElement&&canvas.width){

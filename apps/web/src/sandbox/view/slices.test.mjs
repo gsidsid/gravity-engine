@@ -23,6 +23,20 @@ test('work in pieces ends with the same result', () => {
   assert.equal(advance(count(1000), 1000), true)
 })
 
+test('assembly yields immediately at a survey dependency and resumes once', () => {
+  let stage=0
+  function* assemble() {
+    stage++
+    yield
+    stage++
+  }
+  const work=assemble()
+  assert.equal(advance(work, 100, () => false), false)
+  assert.equal(stage, 1)
+  assert.equal(advance(work, 100, () => true), true)
+  assert.equal(stage, 2)
+})
+
 test('light baked in pieces is the light baked at once', () => {
   const box = () => [
     [-4, 0, -4, 4, 0, -4, 4, 0, 4, -4, 0, 4, 1, 0, -4, 1, 5, -4, 1, 5, 4, 1, 0, 4],
