@@ -96,6 +96,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ // Pictures are unpacked on another thread. The map of the planet held the page
+ // for over a second otherwise.
+ engine._features.forceBitmapOverHTMLImageElement=true
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
  scene.clearColor=new Color4(.002,.006,.014,1)
