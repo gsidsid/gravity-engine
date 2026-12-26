@@ -8,6 +8,11 @@ const streams:Record<Theme,[number,number]>={
   alpine:[6,-3],ice:[-9,-4],marsh:[4,7],badlands:[-17,-8],
   dune:[14,4],meadow:[5,-2],ocean:[11,-5]
 }
+/** Unit vector, east and south, of the wind that shapes the snow and sand of a place. */
+export function prevailing(theme:Theme):[number,number]{
+  const [x,z]=streams[theme],l=Math.hypot(x,z)
+  return [x/l,z/l]
+}
 export function transport(theme:Theme,seconds:number,wind:readonly number[]):Triple{
   if(seconds===0)return [0,0,0]
   const [x,z]=streams[theme]

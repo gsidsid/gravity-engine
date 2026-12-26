@@ -10,6 +10,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
+import { prevailing } from '../simulation/weather'
 import { castShadows, clamp, grid, portSite, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { locate } from './detail'
@@ -195,7 +196,7 @@ export function createLand(
   const aperture = new Vector4()
   const charted = lawned(scene, data.theme)
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', ...(charted ? ['chartAt'] : [])]
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', 'lay', ...(charted ? ['chartAt'] : [])]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
@@ -232,6 +233,7 @@ export function createLand(
     if (guide) slopes.setTexture('guideways', guide)
     if (duff) slopes.setTexture('litter', duff.litter).setTexture('loam', duff.loam)
     slopes.backFaceCulling = false
+    slopes.setVector2('lay', new Vector2(...prevailing(data.theme)))
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setFloat('extent', coverExtent)
     slopes.setTexture('shadows', open).setVector4('focus', nowhere)
     // No cover is charted until the plants are there.
