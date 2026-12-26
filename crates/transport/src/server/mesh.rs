@@ -38,7 +38,7 @@ const SEARCH: Duration = Duration::from_millis(500);
 /// Connections that have not proved yet that they come from a machine.
 const STRANGERS: usize = 32;
 const STRANGER_LIMIT: usize = 256;
-/// Some 40 000 craft.
+/// Some 30 000 craft.
 const MESSAGE_LIMIT: usize = 4 * 1024 * 1024;
 
 /// What all machines of a universe know and nobody else. It has no way to print it.
