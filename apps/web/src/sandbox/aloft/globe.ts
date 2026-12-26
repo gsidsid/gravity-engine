@@ -25,7 +25,7 @@ const under=3600
 export const globeUniforms=['globeAxes','faceAxes','charts']
 export const globeSamplers=['tileColour','tileRelief','tileShare','baseColour','baseRelief','skyMap']
 
-/** Colour with ice, and height with slopes and rock, of a run of samples. */
+/** Colour with ice, and height with slopes and the share of land, of a run of samples. */
 function split(bytes:Uint8Array){
  const n=bytes.length/grain,words=new Uint32Array(bytes.buffer,bytes.byteOffset,3*n)
  const colour=new Uint32Array(n),relief=new Uint32Array(2*n)
@@ -164,8 +164,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function reflect(land:Uint8Array,relief:Uint16Array,width:number){
   const pixels=land.slice()
   for(let i=0;i<pixels.length;i+=4){
-   const wet=relief[i]&0x8000?1-land[i+3]/255:0
-   for(let k=0;k<3;k++)pixels[i+k]+=(([20,45,70])[k]-pixels[i+k])*wet
+   // The share of land, a number of 16 bits between 0 and 1. The colour holds it already.
+   const v=relief[i+3],share=v<0x400?0:(1+(v&1023)/1024)*2**((v>>10)-15),ice=land[i+3]/255
+   for(let k=0;k<3;k++)pixels[i+k]+=(1-share)*(([20,45,70])[k]*(1-ice)+([222,230,236])[k]*ice)
    pixels[i+3]=255
   }
   mirror.dispose();mirror=chart(pixels,width,byte,true)
