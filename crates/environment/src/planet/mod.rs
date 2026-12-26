@@ -68,7 +68,7 @@ pub struct Definition {
     pub grades: Vec<Grade>,
     /// Eroded land. A definition without it keeps the first generator, bit
     /// for bit, so a stored world never moves.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub landform: Option<Shape>,
     /// Storms by biome. Without this the air has only the climate's own wind,
     /// clouds and showers.

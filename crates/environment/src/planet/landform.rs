@@ -179,9 +179,9 @@ pub struct Shape {
     pub gully_m: f64,
     /// Height of one bed of hard and soft rock. Zero has no steps.
     pub strata_m: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub impacts: Option<Impacts>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub scarps: Option<Scarps>,
 }
 
