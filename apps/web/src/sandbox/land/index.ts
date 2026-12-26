@@ -172,7 +172,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
   const growth = stands(root, data, geometry.climate, tile, common)
   const aperture = new Vector4()
   function geology(name: string, tiled = false) {
-    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus']
+    const uniforms = [...common.uniforms, 'extent', 'aperture', 'focus', ...(growth.turf ? ['chartAt'] : [])]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
       name,
@@ -183,6 +183,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         defines: [
           ...defines,
           ...(tiled ? ['#define TILED'] : []),
+          ...(growth.turf ? ['#define CHARTED'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -191,6 +192,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
         samplers: [
           ...common.samplers,
           'skin',
+          ...(growth.turf ? ['chart'] : []),
           'cover',
           'shadows',
           ...(duff ? ['litter', 'loam'] : []),
@@ -209,6 +211,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
     slopes.backFaceCulling = false
     slopes.setTexture('skin', skinMap).setTexture('cover', growth.cover).setFloat('extent', coverExtent)
     slopes.setTexture('shadows', growth.shadows)
+    if (growth.turf) slopes.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     return slopes
   }
   const slopes = geology('Mountain ecology', !!ask)
@@ -240,6 +243,7 @@ export function createLand(scene: Scene, data: LandData, ask?: (key: TileKey) =>
       },
       ask,
     )
+  if (growth.turf && tiles) growth.turf.drawn.height = tiles.height
   function setDetail(input?: LandDetail) {
     if (!input) {
       growth.place()
