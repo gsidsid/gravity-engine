@@ -7,6 +7,8 @@
 - **The sandbox ship flies on its own shape.** Lift, drag and steering come from the drawn hull, wings and fins, and the elevons and rudders turn with the stick. Above 900 m/s it keeps the drag of its heat shield.
 - **Saved states.** States saved by `gravity-aero` or `gravity-avionics` 0.1.0 are refused, because the format changed. Start the run again.
 - **Exact numbers from JSON.** Every package now reads a number back from JSON with the same bits it was written with. Before, some builds, such as `gravity-surface`, read some numbers one bit off, so the last digits of their reports can change.
+- **A slow world starts again in about a second.** The server saves an extra checkpoint once the ticks since the last one took a second to compute, and deletes it at the next one. Before, a restart could take as long as the slow part itself.
+- **To upgrade an existing installation**, run the new `gravity-migrate` and then apply [`deploy/grants.sql`](deploy/grants.sql) again before the first start. The server's role now has to delete from `gravity.cuts`, and the server refuses to start without that right. The Compose file does both by itself.
 
 ## 0.1.0, first public version (25 December 2026)
 

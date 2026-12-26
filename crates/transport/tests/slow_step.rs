@@ -74,6 +74,7 @@ impl Model for Crowd {
 }
 impl Adapter for Crowd {
     type Simulation = Self;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &["crowd/1"]
     }

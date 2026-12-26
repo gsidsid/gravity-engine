@@ -2,7 +2,7 @@
 //! So a region is slow by the same amount on every machine.
 use anyhow::Result;
 use gravity_authority::*;
-use gravity_coupling::Physical;
+use gravity_coupling::{Outline, Physical};
 use gravity_fleet::{Action, Manual};
 use gravity_runtime::Phase;
 use gravity_transport::{Adapter, Sections, Seen, wire};
@@ -19,6 +19,8 @@ pub const CONTENT: &str = "heavy.1";
 /// What each step of a heavy region takes besides its own work, in milliseconds. A replay
 /// should not wait like the server did.
 pub static WAIT_MS: AtomicU64 = AtomicU64::new(0);
+/// How long the next step of a region with somebody in it takes, once.
+pub static ENTRY_MS: AtomicU64 = AtomicU64::new(0);
 
 /// The real physical world, where a region besides the sky has too much to do.
 #[derive(Clone, Serialize, Deserialize)]
@@ -44,7 +46,9 @@ impl Model for Heavy {
     }
     fn arrive(&mut self, from: i64, out: &mut Emit) -> Checked<()> {
         if self.heavy {
-            std::thread::sleep(Duration::from_millis(WAIT_MS.load(Relaxed)));
+            let first = !self.world.members().is_empty();
+            let more = if first { ENTRY_MS.swap(0, Relaxed) } else { 0 };
+            std::thread::sleep(Duration::from_millis(WAIT_MS.load(Relaxed) + more));
         }
         self.world.arrive(from, out)
     }
@@ -89,6 +93,7 @@ fn plain(d: &Domain<Heavy>) -> Domain<Physical> {
 }
 impl Adapter for Wrapped {
     type Simulation = Heavy;
+    type Outline = Outline;
     fn features(&self) -> &[&str] {
         &[FEATURE, ENGINEERING]
     }
@@ -110,25 +115,27 @@ impl Adapter for Wrapped {
     fn home(&self, d: &Domain<Heavy>, actor: Actor) -> bool {
         d.model.world.fleet.subject(actor).is_some()
     }
+    fn outline(&self, d: &Domain<Heavy>) -> Result<Outline> {
+        Combined::Physical.outline(&plain(d))
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
+    }
     fn look(
         &self,
-        own: Seen<Heavy>,
-        all: &[Seen<Heavy>],
+        own: Seen<Domain<Heavy>>,
+        others: &[Seen<Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
-        fn other<'a>(s: &Seen<'a, Heavy>, state: &'a Domain<Physical>) -> Seen<'a, Physical> {
-            Seen {
-                state,
-                universe_us: s.universe_us,
-                rate: s.rate,
-                sky: s.sky,
-                only: s.only,
-            }
-        }
-        let states: Vec<_> = all.iter().map(|s| plain(s.state)).collect();
-        let others: Vec<_> = all.iter().zip(&states).map(|(s, d)| other(s, d)).collect();
-        let state = plain(own.state);
-        Combined::Physical.look(other(&own, &state), &others, actor, ahead)
+        let own = Seen {
+            state: &plain(own.state),
+            universe_us: own.universe_us,
+            rate: own.rate,
+            sky: own.sky,
+            ahead_us: own.ahead_us,
+            only: own.only,
+        };
+        Combined::Physical.look(own, others, actor, ahead)
     }
 }

@@ -68,6 +68,17 @@ closed with `moved` and joins again.
 others. Each of those is continued to the present by its speed, for at most 200 ms, carried
 to the time of the universe along its orbit, and from there to the time of the viewer.
 
+Ships between two regions are drawn from the last state before they left. Their own time
+stands still until the step that lets them in begins, and then goes on, also while that step
+is still computed. The orbit of the region that sets their way carries them all the time. So
+beside the group they stop for a tick or two and never step back. Two limits remain:
+
+- Another machine can't tell in time when it lets them in. Their time goes on at once then,
+  and the ships step back by the few milliseconds that it took.
+- A slow region is drawn up to 200 ms ahead of its last state. When its ships leave, they
+  step back by what it had not computed: 1.3 m for ships that part at 20 m/s, at a third of
+  the normal speed.
+
 ## Speed
 
 `Pace` in `server/pace.rs` measures whole passes of the writer. The mean of the last eight,
@@ -151,20 +162,68 @@ that has held craft before, the solver of the group begins anew from the same mo
 ## Several machines
 
 Passages and the fence of a journal already work between processes that share a database.
+`crates/store/src/placement.rs` decides which machine runs a region.
+
+- The table `placements` has one row per region with its machine and a deadline. A `Host`
+  claims regions for its machine, and a `Holding` renews the deadline.
+- After the deadline any machine can take the region over from its last commit. The same
+  transaction raises the fence, so the old writer cannot commit again, also when it was only
+  paused. A machine that ends in order lets go, and nobody has to wait.
+- Only the clock of the database counts. A region stands still for at most about one term
+  plus the time of the replay.
+- A machine that stops inside a transaction keeps its rows locked. PostgreSQL ends such a
+  transaction after one term, so every write has to use the connections of the `Host`.
+- `Holding::left` is zero before the deadline in the database. From then on a machine must not
+  show its region to pilots, because another one may be ahead of it.
+- A machine asks for `free` regions and claims as many as it has room for. Nothing balances
+  the load beyond that.
+
+### One view from all machines
+
+`crates/transport/src/server/mesh.rs` connects the machines. The name of a machine in
+`placements` is the address where the others reach it. `server::run_mesh` starts a server
+that takes part.
+
+- Each machine asks every other one for the outlines of its regions, 20 times a second. An
+  `Outline` holds what another region may know of a craft: place, speed, beacon, frame and
+  whether it stands on the ground, in 67 bytes. `Adapter::look` alone reads it, and no
+  pilot ever gets one, because it also holds what they can't see.
+- At most three reports are on their way to a machine. A slow connection gets fewer, and
+  never a queue of old ones.
+- The sky's machine also tells the time of the universe. The others follow it and add
+  half of the quickest round trip.
+- The craft of a silent machine fly on along their orbits for one term. Then they are gone
+  from all views, until some machine has the region again.
+- During a passage the last state of the craft goes to all machines, so they stay visible.
+
+Every machine accepts every pilot and checks the grant. If their ship is on another machine,
+`stream/relay.rs` passes the packets on. When the ship changes machines, the first machine
+opens the next connection, and a client with `regions.1` only sees the usual second
+`Welcome`. If the machine with the ship dies, the pilot is closed with `stopping`.
+
+Both sides of a connection prove that they know `GRAVITY_MACHINE_SECRET`, which has at least
+32 characters. It has no option on the command line, and nothing prints it. What follows is
+neither encrypted nor signed, so the machines belong on a private network. A listener that
+is not on loopback needs `private_network: true`.
+
 What is missing:
 
-- which machine runs a region, as a row with a deadline that is renewed. When it runs out,
-  another machine takes the region over from its last commit,
-- the published states of regions on other machines, for the views of pilots,
-- the way of a pilot to the machine with their ship.
+- a server that takes over free regions while it runs, or runs regions besides the sky's
+  that others can take. `split` and `merge` only work where the sky runs.
+- After a crash of the sky's machine, the time of the universe goes on from the last commit
+  of the sky. That can be behind the other regions.
 
 ## Known limits
 
+- An outsider sees ships step once when they enter a region, and once when they return. The
+  view carries them on at full speed during the passage, but their clocks stand still until
+  the new region runs. The step is the length of the passage times the speed of a ship
+  relative to the orbit of its region. In one run with ships at 5.2 m/s it was 0.46 m on the
+  way in, for 87 ms, and 0.19 m on the way back, for 36 ms. At 100 m/s, 87 ms are 9 m.
+  Between crossings no step was above 0.12 m, which is the half pixel that a client may be
+  off at that distance.
 - One very long tick is a visible freeze at any speed. Damage work has to keep single ticks
   near 50 ms.
 - The return is exact for circular orbits. At an eccentricity of 0.1, 60 s lost and 1 km from
   the middle of the region, the error in orbital energy equals about 65 mm/s.
-- A restart computes the steps since the last checkpoint again before it lets pilots in. A
-  checkpoint comes every 30 s of a region's own time, so a region that ran at a tenth of
-  the speed can take minutes.
 - Reinforcements arrive sooner, as a slow fight sees it.

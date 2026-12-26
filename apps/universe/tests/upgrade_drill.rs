@@ -100,6 +100,7 @@ fn done(code: &str) -> bool {
 struct NextBuild;
 impl Adapter for NextBuild {
     type Simulation = Counted;
+    type Outline = ();
     fn features(&self) -> &[&str] {
         &[FEATURE]
     }

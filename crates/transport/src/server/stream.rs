@@ -7,8 +7,12 @@ use gravity_authority::Slot;
 use std::convert::Infallible;
 use tokio::sync::OwnedSemaphorePermit;
 
+mod relay;
+use relay::{Line, Pilot, relay};
+pub(super) use relay::{Onward, receive};
+
 struct Link {
-    socket: WebSocket,
+    line: Line,
     session: String,
     /// Set once a grant was accepted. Until then the client is a stranger.
     actor: Option<Actor>,
@@ -25,7 +29,7 @@ struct Link {
 impl Link {
     async fn read(&mut self) -> Result<Body> {
         loop {
-            let frame = self.socket.recv().await.transpose().map_err(|error| {
+            let frame = self.line.recv().await.transpose().map_err(|error| {
                 self.deaf = true;
                 broken(error)
             })?;
@@ -46,6 +50,7 @@ impl Link {
                 End::Malformed
             );
             self.incoming = p.sequence;
+            self.line.has_read(p.sequence);
             return Ok(p.body.ok_or(End::Malformed)?);
         }
     }
@@ -59,9 +64,12 @@ impl Link {
             body,
         )
         .encode_to_vec();
+        self.transmit(data).await
+    }
+    async fn transmit(&mut self, data: Vec<u8>) -> Result<usize> {
         let n = data.len();
         ensure!(n <= FRAME_LIMIT, "outbound frame limit");
-        timeout(TIMEOUT, self.socket.send(Frame::Binary(data.into())))
+        timeout(TIMEOUT, self.line.send(Frame::Binary(data.into())))
             .await
             .map_err(|_| End::Slow)?
             .map_err(|_| End::Lost)?;
@@ -75,8 +83,8 @@ impl Link {
     /// resets it, and a reset can destroy what the client has not read yet.
     async fn part(&mut self, frame: CloseFrame) {
         let _ = timeout(PARTING, async {
-            self.socket.send(Frame::Close(Some(frame))).await?;
-            while let Some(Ok(_)) = self.socket.recv().await {}
+            self.line.send(Frame::Close(Some(frame))).await?;
+            while let Some(Ok(_)) = self.line.recv().await {}
             if self.deaf && self.actor.is_some() {
                 // The answer cannot be read, so leave the pilot the whole time.
                 std::future::pending::<()>().await;
@@ -98,7 +106,7 @@ impl Link {
 /// Serves one socket until it ends, then says why: to the client, the log and the metrics.
 pub(super) async fn join<A: Adapter>(socket: WebSocket, pass: Pass, app: Arc<App<A>>) {
     let mut link = Link {
-        socket,
+        line: Line::Pilot(Box::new(socket), VecDeque::new()),
         session: String::new(),
         actor: None,
         place: None,
@@ -167,21 +175,32 @@ async fn attend<A: Adapter>(link: &mut Link, pass: &Pass, app: &App<A>) -> Resul
         ahead: ahead.then(|| (rules, Forward::default(), Flow::default())),
         ..Default::default()
     };
-    let mut region = match app.home(actor) {
-        Some(region) => region,
-        None => app.regions.borrow()[0].clone(),
+    let follows = named(REGIONS);
+    let mut place = match app.place(actor) {
+        Some(place) => place,
+        None => app.sky().ok_or(End::Late)?,
     };
     let mut moved = false;
     loop {
-        let next = visit(app, link, &session, &mut stream, &region, moved).await?;
-        ensure!(named(REGIONS), End::Moved);
-        region = next;
+        place = match place {
+            Place::Here(region) => visit(app, link, &session, &mut stream, &region, moved).await?,
+            Place::There(machine, home) => {
+                let session = &session;
+                let pilot = Pilot {
+                    session,
+                    follows,
+                    moved,
+                };
+                relay(app, link, &mut stream, pilot, &machine, home).await?
+            }
+        };
+        ensure!(follows, End::Moved);
         moved = true;
         stream.restart();
     }
 }
 /// Serves a pilot for as long as the pilot's own entity is in this region, and returns
-/// the region it went to.
+/// the place it went to.
 async fn visit<A: Adapter>(
     app: &App<A>,
     link: &mut Link,
@@ -189,7 +208,7 @@ async fn visit<A: Adapter>(
     stream: &mut Stream,
     region: &Region<A::Simulation>,
     moved: bool,
-) -> Result<Arc<Region<A::Simulation>>> {
+) -> Result<Place<A::Simulation>> {
     let actor = session.actor;
     let mut view = region.view.clone();
     region.enqueue(&app.stats, Ingress::Join(session.clone(), moved))?;
@@ -281,20 +300,29 @@ fn look<A: Adapter>(
     ahead: bool,
 ) -> Result<Sections> {
     let open = app.regions.borrow().clone();
-    let sky = |domain: &str| open.first().is_none_or(|r| r.domain == domain);
-    let others: Vec<_> = open
-        .iter()
-        .filter(|r| r.domain != region.domain)
-        .map(|r| (sky(&r.domain), r.view.borrow().clone()))
-        .collect();
-    let passing = app.passing.all();
+    let sky = |domain: &str| app.domain == domain;
+    let mut others = Vec::new();
+    for other in open.iter().filter(|r| r.domain != region.domain) {
+        let (view, sky) = (other.view.borrow().clone(), sky(&other.domain));
+        let shown = app.outlines.of(&app.adapter, &other.domain, &view, sky)?;
+        others.push(shown);
+    }
+    if let Some(peers) = &app.peers {
+        others.extend(peers.others(&open));
+    }
     // A region that has an entity knows better than the state from before its passage.
-    let between = passing.iter().map(|p| Seen {
-        only: Some(&p.ids),
-        ..p.view.seen(p.sky)
-    });
-    let others = others.iter().map(|(sky, v)| v.seen(*sky));
-    let others: Vec<_> = between.chain(others).collect();
+    let mut between = Vec::new();
+    let passing = app.passing.all();
+    app.outlines.keep(&open, &passing);
+    for passed in &*passing {
+        between.push(app.outlines.between(&app.adapter, passed)?);
+    }
+    if let Some(peers) = &app.peers {
+        between.extend(peers.passing());
+        between.sort_by_key(|p| p.universe_us);
+    }
+    let shown = between.iter().chain(&others);
+    let others: Vec<_> = shown.map(|o| o.seen(v.universe_us)).collect();
     let own = v.seen(sky(&region.domain));
     app.adapter.look(own, &others, actor, ahead)
 }
@@ -507,7 +535,7 @@ async fn serve<A: Adapter>(
     stream: &mut Stream,
     region: &Region<A::Simulation>,
     mut view: watch::Receiver<Arc<View<A::Simulation>>>,
-) -> Result<Arc<Region<A::Simulation>>> {
+) -> Result<Place<A::Simulation>> {
     let actor = session.actor;
     let mut entered = app.entered.clone();
     let mut here = app.adapter.home(&view.borrow().state, actor);
@@ -519,7 +547,7 @@ async fn serve<A: Adapter>(
     let (mut total, mut actions, mut samples, mut queries) = (0, 0, 0, 0);
     loop {
         if let Some(since) = away {
-            if let Some(next) = app.home(actor) {
+            if let Some(next) = app.place(actor) {
                 return Ok(next);
             }
             ensure!(since.elapsed() < TIMEOUT, End::Late);
@@ -528,8 +556,8 @@ async fn serve<A: Adapter>(
             _=entered.changed(),if away.is_some()||!here=>{
                 // This pilot joined while their own entity was on its way elsewhere.
                 if away.is_none()
-                    && let Some(next)=app.home(actor)
-                    && next.domain!=region.domain
+                    && let Some(next)=app.place(actor)
+                    && !matches!(&next,Place::Here(r) if r.domain==region.domain)
                 {
                     return Ok(next);
                 }
