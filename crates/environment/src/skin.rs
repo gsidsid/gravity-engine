@@ -54,12 +54,8 @@ pub struct Flow {
     #[serde(default)]
     pub sun_w_m2: Vec3,
     /// The gas and what rains and freezes. Without it, Earth's.
-    #[serde(default, skip_serializing_if = "is_earth")]
+    #[serde(default)]
     pub medium: Medium,
-}
-
-fn is_earth(m: &Medium) -> bool {
-    *m == Medium::EARTH
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

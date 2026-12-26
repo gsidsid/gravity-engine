@@ -62,7 +62,8 @@ pub struct Definition {
     pub weather: Option<Systems>,
     /// The gas, and what rains and freezes. Without this it is Earth's air
     /// and water. The ground does not depend on it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // Never skip a field when writing: a flight cut is binary and has no names.
+    #[serde(default)]
     pub medium: Option<Medium>,
 }
 

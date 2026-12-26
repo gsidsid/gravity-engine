@@ -1,10 +1,12 @@
 //! Lifting surfaces, automatic hull drag and weather in a complete flight.
 mod common;
 use common::*;
-use gravity_aero::{Control, Providers, Scenario, Simulation};
+use gravity_aero::{Control, Member, Providers, Scenario, Simulation, hull::weights};
+use gravity_assembly::{Port, Socket};
 use gravity_dynamics::PointMass;
 use gravity_environment::{
     Air, RotatingAir,
+    medium::{Gas, Medium, Substance},
     planet::{Climate, Definition, Kind, Placed, Systems},
     wing::{Flap, Wing},
 };
@@ -79,10 +81,12 @@ fn every_hull_has_drag_in_air_and_none_in_vacuum() {
         air: &air(1.),
     };
     let s = sim.sample_in(env).unwrap();
-    // Front of a box of 3 by 1.6 by 1.6 m, below the drag rise.
-    let mach = 120. / 340.;
-    let expected = 0.5 * 120_f64.powi(2) * 2.56 * (0.8 + 0.1 * mach / 0.8);
-    assert!((s.aero_force_n + Vec3::x() * expected).norm() < 1e-6);
+    // A box of 3 by 1.6 by 1.6 m: pressure on its front, suction behind it and
+    // friction along its sides.
+    let w = weights(120. / 340., 0.);
+    let along = 4. * 3. * 1.6;
+    let expected = 0.5 * 120_f64.powi(2) * (2.56 * (w[0] + w[6] + w[3]) + along * w[4]);
+    assert!((s.aero_force_n + Vec3::x() * expected).norm() < 1e-5 * expected);
     fly(&mut sim, 2_000_000, Vec3::zeros(), 1.);
     assert!(sim.sample().unwrap().velocity_m_s.x < 110.);
 
@@ -147,6 +151,97 @@ fn wings_lift_steady_the_nose_and_stall() {
     // Five times the angle, far less than five times the lift, more drag.
     assert!(stalled.aero_force_n.y < 2.5 * first.aero_force_n.y);
     assert!(stalled.aero_force_n.x < 2. * first.aero_force_n.x);
+}
+
+/// The craft with two wings and two tail fins that are ordinary parts.
+fn parts_only() -> Scenario {
+    let mut sc = bare();
+    let craft = &mut sc.model.craft;
+    let fin = |id, center_m, half_extents_m| Member {
+        id,
+        dry_kg: 20.,
+        half_extents_m,
+        center_m,
+        orientation_xyzw: None,
+        sockets: BTreeMap::new(),
+        form: None,
+        lifting: true,
+    };
+    let first = craft.members.iter().map(|m| m.id).max().unwrap() + 1;
+    let wing = Vec3::new(0.8, 0.05, 1.);
+    let tail = Vec3::new(0.4, 0.03, 0.8);
+    let parts = [
+        (Vec3::new(-0.4, 0., 1.8), wing),
+        (Vec3::new(-0.4, 0., -1.8), wing),
+        (Vec3::new(-1.9, 0., 0.9), tail),
+        (Vec3::new(-1.9, 0., -0.9), tail),
+    ];
+    let hull = craft.members[0].id;
+    for (i, (at, half)) in parts.into_iter().enumerate() {
+        let id = first + i as u32;
+        craft.members.push(fin(id, at, half));
+        let side = Vec3::z() * at.z.signum();
+        let socket = |offset_m, outward| Socket {
+            kind: "fin".into(),
+            offset_m,
+            outward,
+        };
+        let root = at - side * half.z;
+        let main = &mut craft.members[0];
+        main.sockets
+            .insert(900 + id, socket((root - main.center_m).into(), side));
+        craft
+            .members
+            .last_mut()
+            .unwrap()
+            .sockets
+            .insert(1, socket((root - at).into(), -side));
+        craft
+            .welds
+            .push([Port(hull.into(), 900 + id), Port(id.into(), 1)]);
+    }
+    sc
+}
+
+#[test]
+fn a_craft_of_parts_glides_and_a_saved_copy_follows_it() {
+    let env = Providers {
+        gravity: &ZERO,
+        air: &air(1.),
+    };
+    let mut sc = parts_only();
+    sc.initial.attitude_xyzw = [0., 0., 0.05, (1_f64 - 0.0025).sqrt()];
+    let mut sim = sc.start().unwrap();
+    let first = sim.sample_in(env).unwrap();
+    let mut plain = bare();
+    plain.initial.attitude_xyzw = sc.initial.attitude_xyzw;
+    let plain = plain.start().unwrap().sample_in(env).unwrap();
+    // The wings lift far more than the box, and the tail turns the nose down.
+    assert!(first.aero_force_n.y > 5. * plain.aero_force_n.y.abs());
+    assert!(first.aero_torque_nm.z < 0. && first.aero_force_n.x < 0.);
+    fly(&mut sim, 500_000, Vec3::zeros(), 1.);
+    let mut copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
+    fly(&mut sim, 1_500_000, Vec3::zeros(), 1.);
+    fly(&mut copy, 1_500_000, Vec3::zeros(), 1.);
+    assert!(sim.cut().unwrap() == copy.cut().unwrap());
+    // The nose swings about the flow, less and less.
+    let mut widest = [0_f64; 2];
+    for i in 0..60 {
+        let now = sim.sample().unwrap();
+        let nose = rotation(now.attitude_xyzw).unwrap() * Vec3::x();
+        let off = nose.angle(&now.velocity_m_s);
+        widest[i / 30] = widest[i / 30].max(off);
+        fly(&mut sim, 100_000, Vec3::zeros(), 1.);
+    }
+    println!("widest swing: {widest:?}");
+    assert!(widest[0] < 0.05 && widest[1] < 0.7 * widest[0]);
+    let b = sim.balance().unwrap();
+    assert!(b.momentum_residual_ns.norm() < 1e-6 && b.spin_residual_nms.norm() < 1e-6);
+
+    // Authored facets and lifting parts would count the same air twice.
+    let mut both = parts_only();
+    both.model.craft.cells = launch().model.craft.cells;
+    assert!(both.start().is_err());
 }
 
 #[test]
@@ -259,6 +354,22 @@ fn a_world_supplies_the_air_and_must_match_the_planet() {
     assert!(sim.sample().unwrap().density_kg_m3 > 0.1);
     let copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
     assert_eq!(copy.sample().unwrap(), sim.sample().unwrap());
+
+    // The same with a gas and a liquid of its own.
+    let mut strange = sc.clone();
+    strange.model.planet.world.as_mut().unwrap().medium = Some(Medium {
+        gas: Gas::NITROGEN,
+        condensate: Some(Substance::METHANE),
+        ..Medium::EARTH
+    });
+    let mut sim = strange.start().unwrap();
+    let mut copy = Simulation::restore(&sim.cut().unwrap()).unwrap();
+    let medium = |s: &Simulation| s.model().planet.world.as_ref().unwrap().medium;
+    assert!(medium(&sim).is_some() && medium(&copy) == medium(&sim));
+    for s in [&mut sim, &mut copy] {
+        s.advance(s.now() + 200_000, &Control::default()).unwrap();
+    }
+    assert!(copy.cut().unwrap() == sim.cut().unwrap());
 
     let mut bad = sc.clone();
     bad.model.planet.omega_rad_s *= 2.;

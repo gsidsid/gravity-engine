@@ -3,6 +3,7 @@
 //! boundaries. Only the caller can commit a branch or publish its records.
 mod contact;
 mod control;
+pub mod hull;
 mod model;
 mod run;
 mod solver;
@@ -21,4 +22,4 @@ pub use state::{
 pub const VERSION: u32 = 1;
 /// Layout of the binary cut of a [`Simulation`]. Raise it when a stored type
 /// changes. Cuts of 0.1.0 have no such number and read as 1.
-pub const CUT_VERSION: u32 = 2;
+pub const CUT_VERSION: u32 = 6;

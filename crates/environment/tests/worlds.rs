@@ -419,9 +419,15 @@ fn earth_is_the_default_and_bad_media_are_refused() {
     let mut d = MARS.definition(Kind::Rain);
     d.medium = None;
     assert_eq!(d.medium(), Medium::EARTH);
-    assert!(!serde_json::to_string(&d).unwrap().contains("medium"));
-    let flow = serde_json::to_string(&Flow::default()).unwrap();
-    assert!(!flow.contains("medium"));
+    // Files from before there was a medium still load.
+    let mut old = serde_json::to_value(&d).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("medium").is_some());
+    let old: Definition = serde_json::from_value(old).unwrap();
+    assert_eq!(old.medium, None);
+    let mut flow = serde_json::to_value(Flow::default()).unwrap();
+    assert!(flow.as_object_mut().unwrap().remove("medium").is_some());
+    let flow: Flow = serde_json::from_value(flow).unwrap();
+    assert_eq!(flow, Flow::default());
     let ground = Layer {
         height_m: 0.,
         density_kg_m3: 1.2,
