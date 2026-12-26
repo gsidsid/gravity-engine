@@ -4,6 +4,7 @@
 mod haven;
 mod roads;
 mod settlement;
+mod solid;
 mod stones;
 mod sweep;
 use gravity_environment::planet::{
@@ -1038,6 +1039,25 @@ pub fn haven(places: u32) -> Result<Option<String>, String> {
             .map(Some)
             .map_err(|e| e.to_string())
     })
+}
+
+/// Loose rocks that a ship can run into, with their middle in a square of the
+/// landing chart `side` metres wide from its low corner: low and high half of
+/// the key, east, south and width of each.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn solid_rocks(world: &str, east: f64, south: f64, side: f64) -> Result<Vec<f64>, String> {
+    let key: WorldKey = serde_json::from_str(world).map_err(|e| e.to_string())?;
+    if ![east, south].iter().all(|v| v.is_finite()) || !(0. ..=128.).contains(&side) {
+        return Err("rocks outside limits".into());
+    }
+    solid::rocks(key, [east, south], side)
+}
+
+/// What a step of flight runs into among the rocks and trunks near the ship.
+/// Nothing comes back for a free way.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn bump(input: &str) -> Result<Option<String>, String> {
+    solid::bump(input)
 }
 
 /// South-first equirectangular albedo in sRGB. The surface materials blend

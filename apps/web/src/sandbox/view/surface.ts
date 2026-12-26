@@ -25,11 +25,11 @@ import {webOf} from '../light/web'
 import {createOcean} from '../ocean'
 import {seas,type Sea} from '../ocean/liquids'
 import {shoreline} from '../ocean/inView'
-import type {Tick,Triple} from '../simulation/schema'
+import type {Felled,Tick,Triple} from '../simulation/schema'
 import type {Sounding} from '../simulation/relief'
 import {seating,type Region,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey'
-import {worldFor,type WorldKey,type Theme} from '../simulation/worlds'
-import {offsetOn,sameChart,directionOn} from '../simulation/stations'
+import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
+import {felledOn,offsetOn,sameChart,directionOn} from '../simulation/stations'
 import {summon} from './crew'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
@@ -65,6 +65,7 @@ const roaming={away:1500,height:6000,speed:450,lead:8,step:128}
 /** Metres from the middle of its chart at which a ground is out of sight for
  * good, and height below which a ship needs one. */
 const gone=30000,needed=9000
+const unbroken:readonly never[]=[]
 const mist:Record<Theme,Triple>={
  alpine:[.63,.687,.698],dune:[.806,.606,.432],ice:[.729,.814,.865],
  meadow:[.71,.746,.713],badlands:[.66,.48,.365],marsh:[.511,.607,.539],ocean:[.578,.711,.764]
@@ -238,6 +239,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean.setSeabed(d,d.sea)
    if(land?.heights)ocean.setGround(land.heights)
  }
+ let moved:{list:readonly Felled[],from?:Place,to?:Place,on:readonly Felled[]}|undefined
+ /** The trees that the ship broke, on the drawn chart. */
+ function brokenTrees({felled,setup}:Tick):readonly Felled[]{
+   const {place}=chart
+   if(!felled||sameChart(setup.place,place))return felled??unbroken
+   if(moved?.list!==felled||!sameChart(moved.from,setup.place)||!sameChart(moved.to,place))
+     moved={list:felled,from:setup.place,to:place,on:felledOn(setup.place,place,felled)}
+   return moved.on
+ }
  const tellTrees=()=>{if(land)keepTrees({world:chart,list:treesOf(land.plants,spread)})}
  let shore:ReturnType<typeof shoreline>|undefined,surveyed:Region|undefined
  const ahead=new Vector3()
@@ -385,6 +395,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    weather.transport_m=[x+slip[0],y,z+slip[1]]
    const active=low&&!!a&&Math.hypot(east,south)<gone
    if(land)land.root.setEnabled(active)
+   if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
    if(wet&&!ocean)flood(data!)
    if(ocean)ocean.root.setEnabled(wet)

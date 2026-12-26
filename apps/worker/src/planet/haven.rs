@@ -99,15 +99,15 @@ pub(super) struct Haven {
     pub gate_m: Option<f64>,
 }
 
-struct Spot {
-    height: f64,
+pub(super) struct Spot {
+    pub height: f64,
     tilt_deg: f64,
     water: bool,
     obstruction: bool,
 }
 
 impl World {
-    fn spot(&self, [east, south]: [f64; 2]) -> Option<Spot> {
+    pub(super) fn spot(&self, [east, south]: [f64; 2]) -> Option<Spot> {
         if east.abs().max(south.abs()) >= CELL_M * f64::from(HALF) {
             return None;
         }
