@@ -14,6 +14,8 @@ import { createFaces, type Faces, type Rocks } from './rockface'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
+import { stones } from '../light/stones'
+import { pipelineOf } from '../light/pipeline'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
@@ -55,7 +57,7 @@ export function createBoulders(
       uniforms: [...common.uniforms, 'origin', 'aperture', 'smallest', 'extent', 'faced'],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
     }
-  const rock = new ShaderMaterial('Loose rock', scene, rubbleShader, options)
+  const rock = new ShaderMaterial('Loose rock', scene, pipelineOf(scene) ? stones(rubbleShader) : rubbleShader, options)
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,

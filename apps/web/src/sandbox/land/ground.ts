@@ -356,16 +356,22 @@ void main(){
     joint=chips.y;
     // Wind and water sort it into drifts, with sand or soil between.
     float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
-    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Hollows gather it and crests lose it.
+    drift=sat(drift-.45*crest+.35*(.5-mid.z));
+    float share=bed.a*(.3+.7*bed.a)*(.45+1.3*drift)+(.45+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Wind takes the sand from between the stones and leaves a thin pavement.
+    share=max(share,.5*smoothstep(.2,.9,drift)*(.35+.65*sat(parched))*step(.002,bed.a));
     // Turf grows over all but the thick heaps. Bare walls keep none.
     share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
     if(share>.01){
       Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
-      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      // Pieces of one rock differ in light and in rust.
+      vec3 chip=belong(bed.rgb)*(.22+1.35*g.tone);
+      chip=mix(chip,chip.r*vec3(.98,.96,.95),.55*smoothstep(.45,.75,fract(g.tone*7.3)));
       pebbles=g.cover;
       ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
       grad*=1.-.7*pebbles;
-      grad.xz+=g.lean*1.2;
+      grad.xz+=g.lean*1.5;
     }
   }
 
