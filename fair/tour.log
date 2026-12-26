@@ -1,0 +1,4 @@
+spaceport ready after 45.9 s
+sky-a median 90.9 ms, best 81.5 ms, load 32
+sky-b median 111.1 ms, best 99.9 ms, load 30
+sky-d median 124.0 ms, best 92.1 ms, load 31
