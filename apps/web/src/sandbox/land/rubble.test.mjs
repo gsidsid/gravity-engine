@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { rubbleShader, shadeShader } from './rubble.glsl.ts'
 import { least, offSite, row, side, smallest, split, stride, top, unpackRubble } from './rubble.ts'
 
 /** Stones of two triangles each. The first `casting` of them cast a shade. */
@@ -71,4 +72,13 @@ test('no stone lies on the port', () => {
   const clear = offSite({ theme: 'alpine', seed: 7, port: true })
   assert.equal(clear(0, 0, 0.2), false)
   assert.equal(clear(9000, 9000, 0.2), true)
+})
+
+test('stones and their shade bend down with far ground', () => {
+  // The ground is drawn lower the farther it is from the ship, 5 m at 8 km.
+  for (const { vertexSource } of [rubbleShader, shadeShader]) {
+    assert.match(vertexSource, /s\.sunk=vec3\(0\.,fall\(\(world\*vec4\(s\.foot,1\.\)\)\.xyz\),0\.\)/)
+    const drawn = [...vertexSource.matchAll(/worldViewProjection\*vec4\(([^)]*),1\.\)/g)].map((m) => m[1])
+    assert.deepEqual(drawn, ['p-s.sunk'])
+  }
 })
