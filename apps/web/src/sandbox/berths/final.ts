@@ -1,6 +1,6 @@
 import { equipment } from '../avionics/vehicle.ts'
 import {align, body, clamp, mag, local, scale, add, mu, spin, surfaceVelocity, dot} from '../simulation/frames.ts'
-import {PODS,type Tick,type Request} from '../simulation/schema.ts'
+import {dryOf,type Tick,type Request} from '../simulation/schema.ts'
 import {selectedStand} from './operations.ts'
 
 // Manual takeover is handled in the input event, including between RAFs.
@@ -12,7 +12,7 @@ export function finalApproach(t:Tick,dt:number):Extract<Request,{kind:'pilot'}>|
   if(!stand||!a?.environment||a.ground_m===undefined||a.environment.obstruction||
     a.crashed||a.failed||a.landed||t.hardware?.failed||t.craft.impact)return
   const {state,altitude_m}=t.craft
-  const mass=state.fuel_kg+PODS[t.setup.pod].dry+a.thermal.coating_kg
+  const mass=state.fuel_kg+dryOf(t.setup,t.hardware)+a.thermal.coating_kg
   const level=!!equipment(t.setup.vehicle).airControl&&!!t.systems
   const {liftN,mainN}=equipment(t.setup.vehicle).engines
   const available=(level?liftN:mainN)*(t.hardware?.thrust_fraction??1)/mass

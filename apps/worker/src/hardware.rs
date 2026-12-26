@@ -28,7 +28,7 @@ const COLD: f64 = 295.;
 const SIGMA: f64 = 5.670_374_419e-8;
 use crate::airframe::{PARTS_LIMIT, design};
 use crate::descent::{LIFT_EXHAUST, VENTRAL_N};
-use crate::harm::{Blow, Frame, Harm, Level, Load, Mark};
+use crate::harm::{Blow, Frame, Harm, Hit, Level, Load, Mark};
 
 use crate::sandbox::{Drive, EXHAUST};
 const LATENT: f64 = 12_000_000.;
@@ -59,6 +59,12 @@ struct Hardware {
     parts: Vec<Level>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     marks: Vec<Mark>,
+    /// Share of the dry mass that broke off.
+    #[serde(default, skip_serializing_if = "whole")]
+    shed: f64,
+}
+fn whole(shed: &f64) -> bool {
+    *shed == 0.
 }
 
 #[derive(Clone, Deserialize)]
@@ -89,6 +95,11 @@ struct Input {
     /// Height of the mass centre on its legs.
     #[serde(default)]
     support_m: f64,
+    /// What the hull ran into, in body axes, with the dry mass of the whole craft.
+    #[serde(default)]
+    hits: Vec<Hit>,
+    #[serde(default)]
+    dry_kg: f64,
     /// Parts of the airframe, with the roof of the craft in the axes of its nose.
     #[serde(default)]
     parts: Option<Box<RawValue>>,
@@ -123,6 +134,7 @@ impl Default for Hardware {
             failed: false,
             parts: vec![],
             marks: vec![],
+            shed: 0.,
         }
     }
 }
@@ -132,7 +144,8 @@ impl Hardware {
         [self.nose, self.cabin, self.pod, self.drive]
     }
 
-    fn with(self, harm: Harm) -> Self {
+    fn with(self, harm: Harm, frame: &Frame) -> Self {
+        let shed = harm.shed(frame);
         let (parts, marks) = if harm.is_none() {
             (vec![], vec![])
         } else {
@@ -141,6 +154,7 @@ impl Hardware {
         Self {
             parts,
             marks,
+            shed,
             ..self
         }
     }
@@ -292,7 +306,7 @@ impl Input {
         let mut harm = Harm::new(frame, &state.parts, &state.marks, reserve)?;
         state.refresh(harm.reserve(frame));
         if self.step_s == 0. || state.failed {
-            return Ok(state.with(harm));
+            return Ok(state.with(harm, frame));
         }
 
         let axis = Vec3::from(self.nose);
@@ -397,8 +411,18 @@ impl Input {
             harm.strike(frame, up.map_or(0., |up| axis.dot(&up)), &blow);
             state.refresh(harm.reserve(frame));
         }
+        if !self.hits.is_empty() {
+            if !(self.dry_kg.is_finite() && self.dry_kg > 0.) {
+                return Err("hits need the dry mass of the craft".into());
+            }
+            for hit in &self.hits {
+                hit.check(frame)?;
+                harm.hit(frame, hit, self.dry_kg);
+            }
+            state.refresh(harm.reserve(frame));
+        }
         state.check()?;
-        Ok(state.with(harm))
+        Ok(state.with(harm, frame))
     }
 }
 
@@ -432,6 +456,8 @@ mod tests {
             impact_m_s: 0.,
             up: None,
             support_m: 0.,
+            hits: vec![],
+            dry_kg: 0.,
             parts: None,
             roof: None,
         }
@@ -743,6 +769,107 @@ mod tests {
         q.support_m = 20.;
         let held = q.advance().unwrap();
         assert!(held.marks.is_empty() && held.parts[5].damage > 0.);
+    }
+
+    /// Which parts are still on the craft.
+    fn held(h: &Hardware) -> Vec<usize> {
+        let parts = h.parts.iter().enumerate();
+        parts.filter(|(_, p)| p.away == 0).map(|p| p.0).collect()
+    }
+
+    #[test]
+    fn overloaded_wings_bend_and_then_snap_off_whole() {
+        let mut q = winged(0.05);
+        q.velocity_m_s = [100., -300., 0.];
+        q.dynamic_pressure_pa = 110_000.;
+        let mut bent = 0.;
+        let mut out = q.advance().unwrap();
+        for _ in 0..200 {
+            if out.parts[4].away > 0 {
+                break;
+            }
+            assert_eq!((out.shed, held(&out).len()), (0., 6));
+            // The wind comes from below and pushes the wings up.
+            assert!(out.parts[4].bend.y > bent, "{:?}", out.parts[4]);
+            bent = out.parts[4].bend.y;
+            q.prior = Some(out);
+            out = q.advance().unwrap();
+        }
+        assert!(bent > 0.3 && out.parts[4].damage < 1.);
+        // Each is a solid piece of its own.
+        let mut away = [out.parts[4].away, out.parts[5].away];
+        away.sort_unstable();
+        assert_eq!(away, [1, 2]);
+        assert!(!out.failed && out.shed > 0.1 && out.shed < 0.6);
+        assert_eq!(held(&out), [0, 1, 2, 3]);
+        // They take no more harm and come through a checkpoint.
+        let text = serde_json::to_string(&out).unwrap();
+        q.prior = Some(serde_json::from_str(&text).unwrap());
+        let later = q.advance().unwrap();
+        assert_eq!(later.parts[4], out.parts[4]);
+        assert!(later.parts[1].damage > out.parts[1].damage);
+    }
+
+    #[test]
+    fn a_tree_harms_the_wing_that_it_meets() {
+        let mut q = winged(0.01);
+        let trunk = |energy_j: f64| {
+            serde_json::json!([{
+                "part": 4, "at_m": [0.5, 0., -6.], "normal": [-1., 0., 0.],
+                "speed_m_s": 30., "energy_j": energy_j, "width_m": 0.6, "kind": "trunk",
+            }])
+        };
+        q.dry_kg = 20_000.;
+        q.hits = serde_json::from_value(trunk(2e4)).unwrap();
+        let brushed = q.advance().unwrap();
+        assert!(brushed.parts[4].damage > 0. && brushed.parts[4].damage < 0.2);
+        assert_eq!(brushed.parts[0].damage, 0.);
+        assert_eq!(held(&brushed).len(), 6);
+        q.hits = serde_json::from_value(trunk(1.5e6)).unwrap();
+        let torn = q.advance().unwrap();
+        assert!(torn.parts[4].away > 0 && torn.parts[5].away == 0);
+        assert_eq!((torn.marks.len(), torn.marks[0].part), (1, 4));
+        // The same tree does nothing to a wing that is gone.
+        q.prior = Some(torn.clone());
+        assert_eq!(q.advance().unwrap().parts[1].damage, torn.parts[1].damage);
+        q.dry_kg = 0.;
+        assert!(q.advance().is_err());
+    }
+
+    #[test]
+    fn a_craft_that_breaks_in_two_keeps_the_heavier_half() {
+        let mut q = winged(0.01);
+        let mut level = Level::default();
+        let mut worn = q.advance().unwrap();
+        worn.parts = vec![level; 6];
+        level.damage = 0.9999;
+        worn.parts[2] = level;
+        worn.cabin.integrity = 0.0001;
+        q.prior = Some(worn);
+        q.nose = [0., 1., 0.];
+        q.roof = Some([-1., 0., 0.]);
+        q.velocity_m_s = [100., 0., 0.];
+        q.dynamic_pressure_pa = 100_000.;
+        let out = q.advance().unwrap();
+        // The broken section is debris, the nose ahead of it a piece, the rest flies on.
+        assert_eq!(held(&out), [0, 1, 4, 5]);
+        assert_eq!((out.parts[2].away, out.parts[3].away), (u8::MAX, 1));
+        assert!(out.failed && out.nose.integrity == 0.);
+    }
+
+    #[test]
+    fn a_craft_without_a_sound_part_keeps_one() {
+        let mut q = winged(0.01);
+        q.up = Some([0., 1., 0.]);
+        q.impact_m_s = 300.;
+        let out = q.advance().unwrap();
+        assert!(out.parts.iter().all(|p| p.damage == 1.));
+        assert_eq!(held(&out).len(), 1);
+        // Marks with a number that no piece can have are refused.
+        let mut bad = out.clone();
+        bad.parts[0].away = 9;
+        q.prior = Some(bad);
+        assert!(q.advance().is_err());
     }
 
     #[test]
