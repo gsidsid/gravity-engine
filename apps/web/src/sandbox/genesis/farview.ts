@@ -390,7 +390,7 @@ void pose(){
   crownFoot=max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
-  crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.04,.12,crownFoot);
+  crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.02,.05,crownFoot);
   // Most pixels of a card miss the crown or lie well inside it, and thousands
   // of cards overlap. So one look decides, where the line of sight lies deepest
   // in a plain cone or a plain ellipsoid. Seen from the side that is
@@ -412,7 +412,9 @@ void pose(){
   vec3 here=crownSpot(q,dir,t);
   float least=length(here.xz),side_=turnOf(here),rag=0.,knot=0.;
   vec3 heap=vec3(0.);
-  bool leafy=!told&&!conifer&&!cone;
+  // Heaps and sprays are looked up once for a pixel, at the rim or where the
+  // line of sight enters.
+  bool leafy=!told&&!conifer&&!cone,heaped=false,sprayed=false;float spray=0.;
   vec2 found=crownAtSide(side_,here.y);
   float best=found.x-least;
   if(crownFine>0.&&abs(best)<.3*found.x+.06){
@@ -421,8 +423,8 @@ void pose(){
     found.x*=max(.12,1.+.27*rag);
     best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
   }
-  if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);best+=found.x*.42*(heap.z-.55*crownMass);}
-  if(leafy&&crownFine>0.&&abs(best)<.6*found.x)best-=.45*thin(found)*crownFine*found.x*(.5-.5*sprays(here));
+  if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);heaped=true;best+=found.x*.42*(heap.z-.55*crownMass);}
+  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.45*thin(found)*crownFine*found.x*(.5-.5*spray);}
   bool in_=best>0.;
   if(in_){
     // Where the line of sight enters: first as if the crown were a cylinder,
@@ -438,7 +440,7 @@ void pose(){
       from=mix(from,t,clamp(-g/(f-g),0.,1.));
     }
     if(crownFine>0.){rag=crownRag(turnOf(here),here.y);knot=tufts(here);}
-    if(crownMass>0.)heap=heaps(turnOf(here),here.y);
+    if(crownMass>0.&&!heaped)heap=heaps(turnOf(here),here.y);
   }
   float sparse=leafy?thin(found):0.;
   // The bare stem shows below and between the branches.
@@ -447,7 +449,8 @@ void pose(){
   if(!stem){
     float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     // Few boughs that reach far leave gaps to see through.
-    if(sparse>0.)cover*=1.-min(.93,1.25*sparse)*(1.-smoothstep(-.16,.16,crownFine*sprays(here)+.35*knot+.3*(heap.z-.45*crownMass)+.2-.5*sparse));
+    if(sparse>0.&&crownFine>0.&&!sprayed)spray=sprays(here);
+    if(sparse>0.)cover*=1.-min(.93,1.25*sparse)*(1.-smoothstep(-.16,.16,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.2-.5*sparse));
     if(cover<=third*.98+.01)discard;
   }
   float r=length(here.xz),h=clamp(here.y,0.,1.);
