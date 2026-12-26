@@ -17,6 +17,8 @@ const seated = seating.step * seating.half
 const wanted = Object.entries(worlds).map(([theme, seed]) => ({ theme, seed, port: true }))
 // The three ports that flights use, on land that nobody chose.
 for (const theme of ['alpine', 'ice', 'badlands']) wanted.push({ theme, seed: 1234, port: true })
+// Trucks go far out at few ports, and this is one of them.
+wanted.push({ theme: 'ice', seed: 7, port: true })
 const measure = (world) =>
   new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./landing-port.mjs', import.meta.url), { workerData: world })
