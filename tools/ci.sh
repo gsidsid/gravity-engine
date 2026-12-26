@@ -3,14 +3,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-core_checks() {
-  python3 tools/repository.py
-  python3 -m tools.profile_audit
+tool_tests() {
   python3 -m unittest tools.test_repository tools.test_tasks tools.test_desk \
     tools.test_target_paths tools.profile_audit.test_profiles tools.validation.test_suite \
     tools.debrief.test_debrief tools.validation_index.test_index \
     tools.supply_chain.test_supply_chain tools.notices.test_notices \
     tools.scaffold.test_scaffold
+}
+
+core_checks() {
+  python3 tools/repository.py
+  python3 -m tools.profile_audit
+  tool_tests
   python3 tools/coverage/test_coverage.py
   PYTHONPATH=tools/iteration python3 -m unittest wasm.test_matrix
   node --test tests/*.test.mjs examples/orbital/{reference/flight,acceptance/contract}.test.mjs
@@ -60,11 +64,39 @@ online_checks() {
   python3 tools/test_world.py
 }
 
+# A short check of what differs from another branch. It does not test packages
+# that depend on the changed ones, examples, databases, or anything in a browser.
+changed_checks() {
+  local files packages="" name
+  files="$(git diff --name-only "$(git merge-base "$1" HEAD)")"
+  python3 tools/repository.py
+  for name in $(grep -E '^(crates|apps)/[^/]+/' <<<"$files" | cut -d/ -f1,2 | sort -u); do
+    if [[ -f "$name/Cargo.toml" ]]; then packages="$packages -p gravity-${name#*/}"; fi
+  done
+  if grep -q '^tools/' <<<"$files"; then tool_tests; fi
+  cargo fmt --all -- --check
+  if grep -qE '^Cargo\.(toml|lock)$' <<<"$files"; then
+    cargo check --locked --workspace --all-features --all-targets
+  fi
+  if [[ -n "$packages" ]]; then
+    # shellcheck disable=SC2086
+    cargo clippy --locked --all-features --all-targets $packages -- -D warnings
+    # shellcheck disable=SC2086
+    cargo test --locked --all-features --no-fail-fast $packages -- --test-threads=1
+  fi
+  if grep -q '^apps/web/' <<<"$files"; then
+    tools/wasm.sh
+    (cd apps/web && node scripts/pack.mjs && node_modules/.bin/tsc --noEmit)
+    node --test $(find apps/web/src -name '*.test.mjs')
+  fi
+}
+
 case "${1:-all}" in
   all) core_checks; client_checks; sandbox_checks; online_checks ;;
   core) core_checks ;;
   client) client_checks ;;
   sandbox) sandbox_checks ;;
   online) online_checks ;;
-  *) echo "usage: tools/ci.sh [core|client|sandbox|online]" >&2; exit 2 ;;
+  changed) changed_checks "${2:-origin/main}" ;;
+  *) echo "usage: tools/ci.sh [core|client|sandbox|online|changed [BRANCH]]" >&2; exit 2 ;;
 esac
