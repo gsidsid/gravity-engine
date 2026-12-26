@@ -12,15 +12,19 @@
 //!
 //! Only + - * /, square root and floor are used on numbers that reach a
 //! height, so a server and a browser get the same bits.
+#[cfg_attr(not(test), expect(dead_code, reason = "no world has dunes yet"))]
+mod dunes;
 mod impact;
 mod nature;
 mod scarp;
+mod volcano;
 pub use impact::Impacts;
 pub use nature::Nature;
 pub use scarp::Scarps;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+pub use volcano::{Magma, Volcanoes};
 
 type V = [f64; 3];
 
@@ -592,7 +596,9 @@ impl Land {
                 let at = mul(field, (1. + height.v / self.radius_m) / size);
                 let q = noise(self.seed ^ mix(0x4cf5 + octave), at).soft_abs(0.06);
                 // A block stands out from a wall and not up from it.
-                let deep = (0.29 + 0.08 * (slope - 1.).clamp(0., 2.)) * size * bare * shown;
+                // The smallest blocks stay low, or they add up to needles.
+                let part = 0.22 + 0.05 * (slope - 1.).clamp(0., 2.);
+                let deep = part * size * bare * shown * ramp(size, 0., 60.);
                 height.v += (0.3 - q.v) * deep;
                 height.g = add(height.g, tangent(base.n, mul(q.g, -deep / size)));
                 size *= 0.5;
