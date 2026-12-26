@@ -249,7 +249,9 @@ export function leaves(
   const out = piece()
   if (plates) out.cuts = []
   // Large leaves cover the ground sooner.
-  const size = from.reduce((s, f) => s + f.share * f.genome.leaf_m ** 2 * outline(f.genome)[0], 0) / from.reduce((s, f) => s + f.share, 1e-9)
+  const size =
+    from.reduce((s, f) => s + f.share * f.genome.leaf_m ** 2 * outline(f.genome)[0], 0) /
+    from.reduce((s, f) => s + f.share, 1e-9)
   const fewer = plates ? clamp(0.0017 / Math.max(size, 1e-6), 0.2, 1.6) : 1
   // On a coarse bed a few points of a leaf touch every square below it.
   const coarse = cell >= 0.012
@@ -332,7 +334,17 @@ export function leaves(
           // does not depend on the view, so neither does what lies on it.
           const foot0: P = [x, 0, z]
           const rough = piece()
-          lay(rough, { ...b, bite: 0, worn: 0 }, foot0, along, face, length, coarse ? 3 : 8, 1, coarse ? 1 : 2)
+          lay(
+            rough,
+            { ...b, bite: 0, worn: 0 },
+            foot0,
+            along,
+            face,
+            length,
+            coarse ? 3 : 8,
+            1,
+            coarse ? 1 : 2,
+          )
           const r0 = rough.positions
           const gaps: number[] = []
           for (let v = 0; v < r0.length; v += 3) gaps.push(rests(ground, r0[v], r0[v + 2]) - r0[v + 1])

@@ -14,6 +14,7 @@ Every plant, leaf, stone and slab of rock is a pure function of a seed and a pla
 | Plants in the engine | `pack.ts`, `dress.ts`, `feet.ts`, `quads.ts`, `gardener.worker.ts`, `grove.ts`, `spray.ts`, `kinds.ts` | each near plant grown in a worker into a slot of one buffer, see below |
 | Who grows where | `settle.ts` | every kind is asked how well it does at a place, and the best takes it |
 | Distant trees | `far.ts`, `far.worker.ts`, `farview.ts`, `order.ts`, `woods.ts` | the same trees from 38 m to the horizon, see below |
+| Far forest | `forest.ts` | the roof of a wood on the ground from 320 m to the horizon, see below |
 | Stones | `rocks.ts`, `stone.ts`, `blocks.ts` | blocks between beds and cracks |
 | Solid rock | `crates/environment/src/planet/bedrock.rs` | distance to cliffs with roofs, cracks and debris |
 | Loose rock | `crates/environment/src/planet/rubble.rs` | broken blocks from grit to house size, resting on the ground and on each other. The terrain supplies height, normal, `crest`, `face` and `loose`. One query has a fixed cost ceiling |
@@ -40,6 +41,10 @@ That is 450,000 triangles and 25 MB at most, in four draws.
 
 `feet.ts` draws the last metre of a trunk: ribs over five to eight main roots, which wander, fork and sink into the soil. Its heights are above the ground, and `spray.ts` moves each low corner of a near plant by the drawn ground under it, so roots and creeping stems follow a slope. `scatter.ts` sets small plants between the roots and thins plants out on steep ground, trees between 35° and 53° and low wood a little later. `lawn.ts` piles up leaves around each trunk and lets less grass grow there.
 
+Flowers, ferns, reeds and low bushes between the grass stand by the hundred. `stock.ts` holds up to 84 grown plants, seven of each kind, in one texture, and every place takes one of them, turns it and gives its leaves a pattern of its own: 90 near ones and 420 up to 34 m, 90,000 triangles at most in two draws. `land/company.ts` asks `settle.ts` which kind grows at a place. Reeds stand only at a shore or where the ground is soaked.
+
+The shape of a leaf is four numbers of its genome (`outline` in `leaf.ts`). `bladeHalf` in `kinds.ts` turns them into an edge, for the leaves of near trees and for those on the ground. A fallen leaf is a curled plate of a few triangles, which the shader of `lawn.ts` cuts out, and it comes from the trees that stand within a tree's height of it.
+
 `settle.ts` picks the kind for each place that `scatter.ts` plants. `thrives` in `genome.ts` weighs warmth, water, soil, slope and light. What saves water grows slowly and loses where water is plenty. Every kind has its own wide patches, so neighbours tend to be alike. There is no list per biome.
 
 ## Distant trees
@@ -59,6 +64,16 @@ The colours, stiffness and crown of a kind come from `kinds.ts`, and `form` in `
 Two forms share one grain while they change over, so each pixel shows exactly one of them. `burden` in `farview.ts` adds exhaust, wakes, snow and dust to every form from `airflow.ts` and `canopy.ts`.
 
 `node tools/genesis/far.mjs NAME QUERY 'JSON shots' 960x540` draws them in a browser with a plain sun and sky, for example `far.mjs row "scene=row&n=8" '[{"name":"L","eye":[0,7,90],"at":[0,7,0],"fov":0.23,"only":1,"bare":true}]'`. `only` picks one form: 0 grown, 1 branches, 2 bodies. The tool also prints the covered area, mean tone and triangles. In the sandbox `?shared=1` shows the old shared pictures.
+
+## Far forest
+
+Single trees shrink away between 2.9 and 3.9 km from the eye. Beyond them, and between them from 320 m on, `land/ground.ts` draws the roof of the wood on the ground itself. It costs no triangles.
+
+- Where: the tree cover from `woodland()` in `land/field.ts`, which ground tiles and the single trees of `scatter.ts` both ask. Land that the climate calls forest is mostly wooded, and woods open into glades as the climate gets less sure.
+- Shape: `roof()` makes one relief of about 14,000 crowns in 768 m. The shader steps along the line of sight until it meets a crown, so crowns hide what is behind them, edges stand up, and gaps are dark. Two more lookups towards the sun give the shade on crowns and on the ground beyond an edge.
+- Edges: every crown has a share of tree cover from which it stands. Woods lose their crowns one by one up a slope, and the same order brings them in at 320 to 1150 m.
+- Colour and height: `climates()` asks `settle.ts` who grows at each warmth and moisture. A new kind of tree appears in far woods without code.
+- A pixel wider than a crown gets the mean of what stands in it, with the shade that crowns give each other, so a wood keeps its brightness at any distance.
 
 ## Rules
 

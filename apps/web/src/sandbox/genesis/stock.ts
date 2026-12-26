@@ -60,7 +60,12 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
 
 type Slot = { kind: number; used: number; ready: boolean }
 
-export function stock(scene: Scene, make: (mesh: Mesh) => ShaderMaterial, world: number, hire: Gardener) {
+export function stock(
+  scene: Scene,
+  make: (mesh: Mesh) => ShaderMaterial,
+  world: number,
+  hire: Gardener,
+) {
   const engine = scene.getEngine() as Engine
   const layers = sizes.map(({ quads, fine, most }) => {
     const width = quads * 4 * texels
@@ -68,14 +73,22 @@ export function stock(scene: Scene, make: (mesh: Mesh) => ShaderMaterial, world:
     // Babylon wants positions. The shader reads its own from the texture.
     mesh.setVerticesData('position', new Float32Array(quads * 12))
     const index = new Uint16Array(quads * 6)
-    for (let q = 0; q < quads; q++) index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6)
+    for (let q = 0; q < quads; q++)
+      index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6)
     mesh.setIndices(index)
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
     const texture = new RawTexture(
-      new Uint32Array(width * held * 4), width, held, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false,
-      Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER,
+      new Uint32Array(width * held * 4),
+      width,
+      held,
+      Constants.TEXTUREFORMAT_RGBA_INTEGER,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+      Constants.TEXTURETYPE_UNSIGNED_INTEGER,
     )
     texture.name = 'Meadow • stock'
     const list = new Float32Array(most * 9)
@@ -88,7 +101,18 @@ export function stock(scene: Scene, make: (mesh: Mesh) => ShaderMaterial, world:
     material.setTexture('stock', texture)
     mesh.material = material
     const slots: Slot[] = Array.from({ length: held }, () => ({ kind: -1, used: 0, ready: false }))
-    return { mesh, texture, width, list, stream, slots, where: new Map<number, number>(), quads, fine, most }
+    return {
+      mesh,
+      texture,
+      width,
+      list,
+      stream,
+      slots,
+      where: new Map<number, number>(),
+      quads,
+      fine,
+      most,
+    }
   })
   let clock = 0
   type Layer = (typeof layers)[number]
@@ -108,12 +132,24 @@ export function stock(scene: Scene, make: (mesh: Mesh) => ShaderMaterial, world:
       const slot = at
       hire.ask(
         // Not the address of any plant that stands in the land.
-        { id: kind, species, x: 90000 + 40 * n, z: 90000, height, fullness: 1, fine: l.fine, slot, quads: l.quads, world },
+        {
+          id: kind,
+          species,
+          x: 90000 + 40 * n,
+          z: 90000,
+          height,
+          fullness: 1,
+          fine: l.fine,
+          slot,
+          quads: l.quads,
+          world,
+        },
         (g) => {
           // Seven numbers for a corner in the packed plant, eight here.
           const from = new Uint32Array(g.data),
             to = new Uint32Array(l.width * 4)
-          for (let v = 0; v < g.quads * 4; v++) to.set(from.subarray((v * stride) / 4, ((v + 1) * stride) / 4), v * texels * 4)
+          for (let v = 0; v < g.quads * 4; v++)
+            to.set(from.subarray((v * stride) / 4, ((v + 1) * stride) / 4), v * texels * 4)
           const texture = l.texture.getInternalTexture()
           if (texture) engine.updateTextureData(texture, to, 0, slot, l.width, 1)
           l.slots[slot].ready = true
@@ -127,7 +163,13 @@ export function stock(scene: Scene, make: (mesh: Mesh) => ShaderMaterial, world:
   return {
     meshes: layers.map((l) => l.mesh),
     /** Records as in `scatter.ts`, those within reach of the camera. */
-    show(plants: Iterable<Float32Array | number[]>, x: number, y: number, z: number, height: (species: number) => number) {
+    show(
+      plants: Iterable<Float32Array | number[]>,
+      x: number,
+      y: number,
+      z: number,
+      height: (species: number) => number,
+    ) {
       clock++
       const near: { list: ArrayLike<number>; k: number; far: number }[] = []
       const reach = sizes[1].to

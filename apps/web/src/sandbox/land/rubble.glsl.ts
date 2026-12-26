@@ -82,7 +82,7 @@ flat varying float face;
 varying vec3 inBox,own;
 ${rock_patch_glsl}
 vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-uniform float extent;
+uniform vec3 extent;
 varying vec3 facing,local,seenFrom;
 varying vec4 skin;
 varying vec2 side;
@@ -107,26 +107,31 @@ void main(){
   tone=skin.rgb*(.62+.76*relief);rough=skin.a;
   }
 
+  tone=belong(tone);
+
   // Earth of the place: washed against the foot, dry dust on top and in pits.
   float dry=sat(1.3-1.6*rest.w);
   vec3 earth=mix(soilLow,soilHigh,sat(.8-.6*rest.w))*(.68+.24*relief);
   float high=min(.16,.02+.2*rest.z)*(.35+1.1*relief);
-  float dust=.3*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.14*dry;
+  float dust=.5*dry*smoothstep(.25,.95,n.y)*(1.3-relief)+.2*dry;
   tone=mix(tone,earth,sat(max(dust,1.-smoothstep(0.,high,rest.x*rest.z))));
 
   float clear=smoothstep(-.02,.5,rest.x);
   float hold=smoothstep(.55,.85,n.y+.5*(relief-.5))*smoothstep(.15,.5,rest.y)*smoothstep(.02,.2,rest.x);
   tone=mix(tone*(1.-.22*climateAir.y),vec3(.86,.89,.92),hold);
-  vec2 g=local.xz/extent+.5;
+  vec2 g=(local.xz-extent.xy)/extent.z+.5;
   vec2 trees=crownShade(local.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
   float shaded=step(max(abs(g.x-.5),abs(g.y-.5)),.5)*sat(trees.g*.72+trees.r)*(1.-smoothstep(2370.,5390.,range));
   float beam=illumination.r*(1.-.91*shaded);
   float ao=illumination.g*(1.-.5*shaded)*mix(.4,1.,clear)*(.7+.6*relief)*(1.-.6*hollow);
   float direct=max(0.,dot(n,sun))*smoothstep(-.1,.12,dot(round,sun)+.1);
   vec3 ambient=vec3(.367,.429,.5)*ao*(.5+.5*n.y)+vec3(.17,.14,.09)*(.5-.5*n.y)*illumination.g*(1.+beam);
-  vec3 color=tone*(ambient+beamTint()*beam*1.36*direct);
+  // A low sun is drawn redder than it is, for the sake of level ground that it
+  // barely grazes. A stone meets it face on and would glow like an ember.
+  vec3 ray=mix(beamTint(),vec3(dot(beamTint(),vec3(.3,.59,.11))),.6);
+  vec3 color=tone*(ambient+ray*beam*1.2*direct);
   float gloss=max(1.-rough,.5*climateAir.y);
-  color+=beamTint()*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
+  color+=ray*beam*direct*.25*gloss*gloss*pow(sat(dot(n,normalize(sun+v))),mix(6.,160.,gloss*gloss));
   gl_FragColor=vec4(haze(color),1.);
 }
 `,

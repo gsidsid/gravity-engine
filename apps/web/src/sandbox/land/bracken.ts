@@ -384,7 +384,8 @@ export const floorVertex =
   `
 attribute vec3 position,treeNormal;
 attribute vec4 origin,detail,trait;
-uniform float layer,extent;
+uniform float layer;
+uniform vec3 extent;
 uniform vec2 direction;
 uniform vec4 focus;
 uniform sampler2D cover,shadows;
@@ -460,7 +461,7 @@ void main(){
     leaf=mix(leaf,vec3(.157,.213,.076),smoothstep(.34,.9,.61*tension+.37*treeNormal.y)*.81);
   }
   illuminate(p,detail.xy);
-  vec2 stamp=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+  vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   vec2 nearUv=(p.xz-focus.xy)/focus.z;
   vec2 contact=texture2D(shadows,nearUv+.5).rg*(1.-smoothstep(.395,.494,length(nearUv)));
   illumination.r*=1.-.817*sat(stamp.r+.54*stamp.g+.41*contact.r);

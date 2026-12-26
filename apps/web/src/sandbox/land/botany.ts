@@ -191,7 +191,7 @@ attribute vec4 trait;
 uniform float layer;
 uniform vec2 direction;
 uniform sampler2D cover;
-uniform float extent;
+uniform vec3 extent;
 varying vec3 albedo;
 varying float softness;
 varying vec2 blade;
@@ -261,7 +261,7 @@ void main(){
   part.xz+=part.y*(seed-.5)*.34*r;
   p+=part*height;
   illuminate(p,detail.xy);
-  vec2 stamp=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+  vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
   illumination.g*=1.-.26*stamp.g;
   float bloom=step(.5,trait.x);

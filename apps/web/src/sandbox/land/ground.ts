@@ -3,12 +3,15 @@ import { traceDuff } from './duff'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
+import { forestGLSL } from '../genesis/forest'
+import { gravelShader } from './gravel'
 import { siteNoise, yardOutline } from '../port/weathering'
 
 /** Material of the ground tiles. Where rock, scree, snow and soil lie comes
  * from the vertices: slope, crest or hollow, climate and eight covers. The
  * pixel breaks up the borders with noise that belongs to the place, at every
- * scale it can show, and adds the scanned grain of one small texture nearby. */
+ * scale it can show, and adds the scanned grain of one small texture nearby.
+ * Far woods come from a relief of crowns, see genesis/forest.ts. */
 export const vertexSource =
   lighting +
   curve +
@@ -43,13 +46,15 @@ export const fragmentSource =
   traceDuff +
   streets +
   palette +
+  forestGLSL +
+  gravelShader +
   `
 varying vec3 landPoint,eye;
 varying vec4 side,biome,green,dry;
 // skin: slope x and z, height, slow variation. One lookup serves all four.
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
-uniform float extent;
+uniform vec3 extent;
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -339,13 +344,33 @@ void main(){
   }
   weave=clamp(weave,.35,1.4);
   ground=mix(ground*weave,brush.rgb,brush.a);
-#ifdef MARSH
-  float strand=1.-smoothstep(119.9,121.8,p.y+1.1*(fine.z-.5)+.7*(mid.z-.5));
+#ifdef SHORE
+  float strand=1.-smoothstep(-.1,1.8,p.y-SHORE+1.1*(fine.z-.5)+.7*(mid.z-.5));
   ground=mix(ground,vec3(.17,.14,.1),.8*strand);
 #endif
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
+  // Stones too small for triangles, thicker around the large ones.
+  float joint=0.,pebbles=0.;
+  if(range<290.&&pebbledFrame.w>0.){
+    vec4 bed=pebbledAt(p.xz);
+    vec2 chips=strewnAt(p.xz);
+    joint=chips.y;
+    // Wind and water sort it into drifts, with sand or soil between.
+    float drift=smoothstep(.28,.74,.45*mid.w+.3*broad.w+.25*fine.w);
+    float share=bed.a*(.1+.5*bed.a)*(.35+1.3*drift)+(.4+.5*bed.a)*chips.x*step(.004,bed.a);
+    // Turf grows over all but the thick heaps. Bare walls keep none.
+    share*=(1.-.7*sat(living)*(1.-sat(2.*share)))*smoothstep(.62,.74,n.y)*(1.-smoothstep(200.,280.,range))*(1.-trodden);
+    if(share>.01){
+      Gravel g=gravelAt(p.xz,px,py,min(share,.95),range,sun);
+      vec3 chip=belong(bed.rgb)*(.5+1.*g.tone);
+      pebbles=g.cover;
+      ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
+      grad*=1.-.7*pebbles;
+      grad.xz+=g.lean*1.2;
+    }
+  }
 
   // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
   float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
@@ -357,6 +382,24 @@ void main(){
 #endif
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
   float strength=mix(mix(.5,.95,rock),.2,snow);
+
+  // Beyond the plants near the eye the woods close to a roof of crowns. They
+  // come one by one, in the order in which each stands in thinner woods.
+  float woods=biome.w*smoothstep(320.,1150.,range);
+  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+  if(woods>.015){
+    vec3 even=normalize(side.xyz);
+    wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),biome.xz);
+    vec3 crowns=wood.hue*(.22+.8*smoothstep(.08,.85,wood.depth));
+    crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
+    // Litter and shrubs under the trees.
+    ground=mix(ground,ground*vec3(.62,.66,.6),sat(1.3*woods)*(1.-snow));
+    ground=mix(ground,crowns,wood.cover);
+    grad=mix(grad,-wood.slope*.8,wood.cover);
+    strength=mix(strength,1.,wood.cover);
+    float bare=1.-wood.cover;
+    rock*=bare;snow*=bare;living*=bare;
+  }
 
 #if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
@@ -383,15 +426,17 @@ void main(){
 #endif
   n=normalize(n+(grad-dot(n,grad)*n)*strength);
   float hollow=1.-.32*sat(-crest*1.6)*(1.-.5*snow);
+  hollow*=1.-.5*joint;
   float cavity=mix(1.,.66+.68*mix(mid.z,.5*(crag.z+chip.z),wall),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=p.xz/extent+.5;
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
   float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
   float shade=0.;
   if(inside>0.){
     vec2 c=crownShade(p.xz,textureLod(cover,g,log2(1.+range*.0011)).rg);
     shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   }
+  shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
   vec2 roots=range<48.?texture2D(shadows,(p.xz-focus.xy)/focus.z+.5).rg*focus.w*(1.-smoothstep(27.,48.,range)):vec2(0.);
   float direct=max(0.,dot(n,sun));
   float beam=illumination.r*(1.-.91*shade)*(1.-.92*roots.x)*soilLight.x;
@@ -400,7 +445,7 @@ void main(){
   ground*=1.-.247*wet;
   vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));
   float slick=smoothstep(.22,.72,wet)*smoothstep(.76,.965,n.y)*smoothstep(.14,.53,biome.x);
-#ifdef MARSH
+#ifdef SHORE
   slick=max(slick,strand);
 #endif
   slick=max(slick,.6*soilLight.z);

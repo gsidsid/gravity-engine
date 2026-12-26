@@ -18,14 +18,14 @@ export const soaked = (moist: number) => smooth((moist - 0.62) / 0.2)
 
 export type Company = ReturnType<typeof company>
 export function company(data: LandData) {
-  const { axis, vertices, biomes, seed } = data,
+  const { axis, south = axis, vertices, biomes, seed } = data,
     n = axis.length
   const known = new Map<string, ReturnType<typeof rivals>>()
   const read = (x: number, z: number) => {
     const i = locate(axis, x),
-      j = locate(axis, z)
+      j = locate(south, z)
     const u = (x - axis[i]) / (axis[i + 1] - axis[i]),
-      v = (z - axis[j]) / (axis[j + 1] - axis[j])
+      v = (z - south[j]) / (south[j + 1] - south[j])
     const k = j * n + i
     const at = (c: number) => triangle(vertices, n, k, u, v, c)
     return {
@@ -46,8 +46,10 @@ export function company(data: LandData) {
       if (!list) {
         const room: Room = part === 'wet' ? 'wet' : 'low'
         const x0 = Math.min(axis[n - 1], Math.max(axis[0], (Math.floor(x / 16) + 0.5) * 16)),
-          z0 = Math.min(axis[n - 1], Math.max(axis[0], (Math.floor(z / 16) + 0.5) * 16))
-        list = rivals(read(x0, z0), room).filter(({ species: s }) => s >= grown && !natives[s].tree && fits[part](s))
+          z0 = Math.min(south[n - 1], Math.max(south[0], (Math.floor(z / 16) + 0.5) * 16))
+        list = rivals(read(x0, z0), room).filter(
+          ({ species: s }) => s >= grown && !natives[s].tree && fits[part](s),
+        )
         if (known.size > 6000) known.clear()
         known.set(key, list)
       }

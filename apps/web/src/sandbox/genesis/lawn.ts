@@ -57,7 +57,7 @@ const f = (v: number) => v.toFixed(6)
 const spread = ([low, high]: readonly [number, number]) => `${f(low)}+${f(high - low)}*`
 const ground = String.raw`
 uniform sampler2D cover;
-uniform float extent;
+uniform vec3 extent;
 uniform highp sampler2D table;
 // Height of the drawn ground, and where the site's light map is read there.
 // The table has the samples of each plot, and wraps round.
@@ -77,7 +77,7 @@ vec3 groundAt(vec2 xz,vec2 tile){
 vec2 plotAt(vec2 e){return e*${f(span + 1)}-.5;}
 void lit(vec3 p,vec2 grid){
   illuminate(p,grid);
-  vec2 stamp=crownShade(p.xz,texture2D(cover,p.xz/extent+.5).rg);
+  vec2 stamp=crownShade(p.xz,texture2D(cover,(p.xz-extent.xy)/extent.z+.5).rg);
   illumination.r*=1.-.79*sat(stamp.r+.51*stamp.g);
   illumination.g*=1.-.26*stamp.g;
 }
@@ -377,7 +377,7 @@ export function habitat(
   height: (x: number, z: number) => number,
   foot: (x: number, z: number) => number = () => 0,
 ) {
-  const { axis, vertices, biomes, theme } = data
+  const { axis, south: down = axis, vertices, biomes, theme } = data
   const n = axis.length
   const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
   const soils = [
@@ -389,11 +389,11 @@ export function habitat(
   const c = (v: number) => Math.min(1, Math.max(0, v))
   return (x: number, z: number, out: Float32Array, at: number) => {
     x = Math.min(axis[n - 1], Math.max(axis[0], x))
-    z = Math.min(axis[n - 1], Math.max(axis[0], z))
+    z = Math.min(down[n - 1], Math.max(down[0], z))
     const i = locate(axis, x),
-      j = locate(axis, z)
+      j = locate(down, z)
     const u = (x - axis[i]) / (axis[i + 1] - axis[i]),
-      v = (z - axis[j]) / (axis[j + 1] - axis[j])
+      v = (z - down[j]) / (down[j + 1] - down[j])
     const k = j * n + i
     const read = (l: number) => triangle(climate, n, k, u, v, l)
     const share = (l: number) => (biomes ? triangle(biomes, n, k, u, v, l, 8) : 0)
@@ -455,7 +455,8 @@ export function lawn(
   climate: Float32Array,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
   cover: RawTexture,
-  extent: number,
+  /** Middle of the map of shade, east and south, and its width. */
+  sheet: Vector3,
   /** Heights of the drawn tiles, from `land/footings.ts`. */
   terrain: BaseTexture,
   woods: readonly { trees: Float32Array }[] = [],
@@ -480,8 +481,8 @@ export function lawn(
     Constants.TEXTURETYPE_FLOAT,
   )
   table.name = 'Lawn • heights'
-  const { axis } = data
-  const chartU = (v: number) => {
+  const { axis, south: down = axis } = data
+  const chartU = (v: number, axis: Float64Array) => {
     const i = locate(axis, v)
     return (i + (v - axis[i]) / (axis[i + 1] - axis[i]) + 0.5) / axis.length
   }
@@ -511,7 +512,7 @@ export function lawn(
       },
     )
     m.backFaceCulling = false
-    m.setTexture('cover', cover).setTexture('table', table).setTexture('terrain', terrain).setFloat('extent', extent)
+    m.setTexture('cover', cover).setTexture('table', table).setTexture('terrain', terrain).setVector3('extent', sheet)
     return m
   }
   const bladed = levels.map((l, k) =>
@@ -616,8 +617,8 @@ export function lawn(
       if (Math.abs(slot[4 * k] - y) > 0.001) moved = true
       slot[4 * k] = y
       if (!p.slot) {
-        slot[4 * k + 1] = chartU(x)
-        slot[4 * k + 2] = chartU(z)
+        slot[4 * k + 1] = chartU(x, axis)
+        slot[4 * k + 2] = chartU(z, down)
       }
     }
     p.slot = slot

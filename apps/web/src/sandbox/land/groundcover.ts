@@ -15,13 +15,15 @@ import { locate } from './detail.ts'
 // window retains the same flowers, shape, height and wind phase in the overlap.
 /** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
 export function nursery(data: LandData, company?: Company) {
-  const { axis, vertices, theme, biomes } = data
+  const { axis, south: down = axis, vertices, theme, biomes } = data
   const n = axis.length
   const soil = lattice(data.seed + 11041)
+  const sea = data.sea ?? -Infinity
   const ice = theme === 'ice',
     dry = theme === 'dune' || theme === 'badlands'
   const space = 2.75
-  const limit = axis[n - 1]
+  const limit = axis[n - 1],
+    end = down[n - 1]
   const span = space * 4
   function sow(col: number, row: number) {
     const grasses: number[] = [],
@@ -32,12 +34,12 @@ export function nursery(data: LandData, company?: Company) {
         const rand = random(Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ data.seed)
         const a = (i + rand()) * space,
           b = (j + rand()) * space
-        if (a < axis[0] || b < axis[0] || a >= limit || b >= limit) continue
+        if (a < axis[0] || b < down[0] || a >= limit || b >= end) continue
         const u = locate(axis, a),
-          v = locate(axis, b)
+          v = locate(down, b)
         const k = v * n + u,
           du = (a - axis[u]) / (axis[u + 1] - axis[u]),
-          dv = (b - axis[v]) / (axis[v + 1] - axis[v])
+          dv = (b - down[v]) / (down[v + 1] - down[v])
         const weight = (channel: number, fallback: number) =>
           biomes ? triangle(biomes, n, k, du, dv, channel, 8) : fallback
         const h = elevation(data, a, b)
@@ -47,7 +49,7 @@ export function nursery(data: LandData, company?: Company) {
         const wet = weight(2, theme === 'marsh' ? 0.9 : 0)
         const steppe = weight(3, dry ? 0.18 : 0.09),
           scrub = weight(4, dry ? 0.32 : 0)
-        const shore = theme === 'marsh' ? 1 - smooth((Math.abs(h - 120.3) - 0.44) / 2.5) : 0
+        const shore = 1 - smooth((Math.abs(h - sea - 0.3) - 0.44) / 2.5)
         const thicket =
           0.63 * soil((a + 0.73 * b) * 0.078, (b - a * 0.4) * 0.183) + 0.37 * soil(a * 0.388, b * 0.239)
         const fertility = clamp(meadow * 1.9 + woods * 0.9 + wet * 0.64 + steppe * 0.72 + scrub * 0.48)
@@ -62,16 +64,16 @@ export function nursery(data: LandData, company?: Company) {
             clearance(data, east, south) <= 0 ||
             east < axis[0] ||
             east >= limit ||
-            south < axis[0] ||
-            south >= limit
+            south < down[0] ||
+            south >= end
           )
             return
           const col = locate(axis, east),
-            row = locate(axis, south)
+            row = locate(down, south)
           const s = (east - axis[col]) / (axis[col + 1] - axis[col]),
-            t = (south - axis[row]) / (axis[row + 1] - axis[row])
+            t = (south - down[row]) / (down[row + 1] - down[row])
           const y = elevation(data, east, south)
-          if (theme === 'marsh' && y + height < 119.48) return
+          if (y + height < sea - 0.52) return
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
         if (ice) continue

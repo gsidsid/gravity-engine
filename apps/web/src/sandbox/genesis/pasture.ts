@@ -123,9 +123,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
       stone: v[4],
       // Litter ends in tongues and islands, not along the smooth survey.
       shed:
-        v[5] > 0
-          ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4))
-          : 0,
+        v[5] > 0 ? clamp(v[5] + 3.2 * v[5] * (1 - v[5]) * fractal(edge, x / 2.6, 0.3, z / 2.6, 4)) : 0,
       worn: v[6],
       frozen: v[7],
       kelvin: v[8],

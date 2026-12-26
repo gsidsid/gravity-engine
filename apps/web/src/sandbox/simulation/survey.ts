@@ -10,14 +10,17 @@ export type Region={
  east:Float64Array,south:Float64Array,vertices:Float32Array,biomes:Float32Array,
  sea:number,waves:Wave[],site?:SitePlan,flights?:AirLane[]
 }
-/** Plants and rocks reach 4.55 km from the site. Their ground is a grid of
+/** Plants and rocks reach 4.55 km from the middle of a survey. Their ground is a grid of
  * 16 m, every second contact vertex, `rows` to a side. */
 export const seating={step:16,half:288,rows:577}
+/** Middle of a survey, metres east and south of the site. */
+export type Spot=readonly [number,number]
+/** `to` comes back with a tile, and tells which of two grounds asked for it. */
 export type SurveyRequest={world:WorldKey}&(
  {kind:'roads',plan:Float64Array}|
- {kind:'terrain',part:number,parts:number}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey}|{kind:'seat',from:number,to:number}|{kind:'rocks'}|{kind:'rubble',tile:RubbleKey}
+ {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region'}|{kind:'detail',east:number,south:number}|{kind:'atlas',width:number}|{kind:'tile',tile:TileKey,to?:number}|{kind:'seat',from:number,end:number,at?:Spot}|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'rubble',tile:RubbleKey,data:RubbleData}|{kind:'failure',message:string}
+export type SurveyResult={kind:'terrain',part:number,data:Region}|{kind:'detail'|'region',data:Region}|{kind:'atlas',pixels:Uint8Array,width:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|{kind:'seat',from:number,heights:Float32Array}|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.
