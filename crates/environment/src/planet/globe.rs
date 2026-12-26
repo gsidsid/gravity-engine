@@ -181,7 +181,8 @@ impl Globe {
         let p = z * z;
         let own = wave(seed, 6, field, 0.42 * radius_m).v * 0.075
             + wave(seed, 7, field, 0.09 * radius_m).v * 0.03;
-        (0.12 * p + 0.88 * p * p * p * p.sqrt() + own * (1. - 0.4 * p)).clamp(0., 1.)
+        // Sunlight over a year falls with the square of the sine of latitude.
+        (p + own * (1. - 0.4 * p)).clamp(0., 1.)
     }
 
     /// How far the land of a place lies above the edge of the continents.
@@ -282,7 +283,7 @@ impl Globe {
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
         let at = wave(seed, 18, field, 0.08 * radius_m).v
             + 0.4 * wave(seed, 19, field, 0.027 * radius_m).v;
-        fade((at - 0.1) / 0.25) * (1. - fade((moist - 0.3) / 0.2))
+        fade((at + 0.12) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
     }
 
     /// How much iron the rock holds.
@@ -310,6 +311,17 @@ impl Globe {
     pub(super) fn basin(self, seed: u32, field: V) -> f64 {
         let at = wave(seed, 22, field, 21_000.).v + 0.35 * wave(seed, 23, field, 5300.).v;
         fade((at - 0.12) / 0.22)
+    }
+
+    /// How much of a sea is under pack ice where the year has a mean of `kelvin`.
+    pub fn packed(kelvin: f64) -> f64 {
+        1. - fade((kelvin - 258.5) / 5.)
+    }
+
+    /// How much ice sheets own the land where a summer day has a mean of
+    /// `kelvin`, so that not all of the snow melts.
+    pub(super) fn sheet(kelvin: f64) -> f64 {
+        1. - fade((kelvin - 268.) / 5.)
     }
 
     /// Moisture at which half of the fertile land is under trees. Warm air
@@ -366,7 +378,11 @@ impl super::Surface {
         let (c, k, m, s) = (self.cover, self.temperature_k, self.moisture, self.soil);
         if let Some(sea) = sea_m {
             if self.height_m < sea {
-                return if k < 271. { SeaIce } else { Sea };
+                return if Globe::packed(s.yearly_k) > 0.5 {
+                    SeaIce
+                } else {
+                    Sea
+                };
             }
             if self.height_m < sea + 6. && s.sand > 0.4 {
                 return Beach;
@@ -383,7 +399,8 @@ impl super::Surface {
         } else if most(s.pan) {
             ClayPan
         } else if most(c.stone) {
-            if s.pale < 0.12 {
+            // Level stone that nothing fell on is a flow.
+            if s.pale < 0.12 || self.rock < 0.1 && self.loose < 0.1 {
                 LavaField
             } else if s.iron > 0.6 && m < 0.35 {
                 RedBeds
@@ -458,8 +475,8 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
     let gravity_m_s2 = GRAVITY_M_S2;
     let climate = Climate {
         seed: seed ^ 0x3f01_8f92,
-        equator_k: 303.5,
-        pole_k: 244.,
+        equator_k: 299.,
+        pole_k: 257.,
         lapse_k_per_km: 6.3,
         humidity: 0.5,
         wind_east_m_s: 6.,
@@ -509,8 +526,9 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
                 Cold {
                     ice: Ice::WATER,
                     gravity_m_s2,
-                    equator_k: climate.equator_k,
-                    pole_k: climate.pole_k,
+                    // Ice melts in summer.
+                    equator_k: climate.equator_k + 2.,
+                    pole_k: climate.pole_k + 9.,
                     lapse_k_per_km: climate.lapse_k_per_km,
                     snow_m: 0.5,
                     colder_k: 10.,

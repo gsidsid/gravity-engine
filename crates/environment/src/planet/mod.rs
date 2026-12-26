@@ -571,8 +571,9 @@ impl Planet {
             Some(g) => g.cold(d.seed, d.radius_m, (n * d.radius_m).into()),
             None => n.z * n.z,
         };
+        let summer = d.seasons.map_or(0., |s| s.summer(n.z));
         self.places
-            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold)
+            .kelvin(n, c.equator_k + (c.pole_k - c.equator_k) * cold + summer)
     }
 
     /// Water that falls here, before the shape of the land moves it.
@@ -654,7 +655,7 @@ impl Planet {
         let moist = self.rain(n, self.warp(n)).clamp(0., 1.);
         Ok(Zone {
             kelvin,
-            yearly_k: self.yearly_k(kelvin, kelvin),
+            yearly_k: self.yearly_k(n, kelvin, kelvin),
             moist,
             wind_m_s: self.places.wind(
                 n,
@@ -666,21 +667,31 @@ impl Planet {
         })
     }
 
+    /// Ice on the sea at a place: its share of the water, 0 to 1, and how many
+    /// metres thick it is. It follows the climate alone and changes over some
+    /// hundred kilometres. Floes and ragged edges are up to who draws it.
+    pub fn sea_ice(&self, direction: Vec3) -> [f64; 2] {
+        let n = direction;
+        let kelvin = self.plain_k(n) + self.patchy_k(n);
+        let yearly_k = self.yearly_k(n, kelvin, kelvin);
+        let share = Globe::packed(yearly_k);
+        // It grows with the root of the cold, because it keeps the warmth in.
+        [share, share * 0.5 * (271.3 - yearly_k).max(0.).sqrt()]
+    }
+    /// Warm and cold stretches of a climate.
+    fn patchy_k(&self, n: Vec3) -> f64 {
+        3.5 * noise(&self.moisture, n * 9.7)
+    }
+
     /// Mean of the year where a summer day has a mean of `kelvin`. Winters
     /// differ from summers more the further a place lies from the equator.
-    fn yearly_k(&self, kelvin: f64, plain_k: f64) -> f64 {
+    fn yearly_k(&self, n: Vec3, kelvin: f64, plain_k: f64) -> f64 {
+        if let Some(s) = self.spec.seasons {
+            return kelvin - s.summer(n.z);
+        }
         let c = &self.spec.climate;
-        // Where a pole is the warmest place, the count goes the other way.
-        let span = c.equator_k - c.pole_k;
-        let cold = ((c.equator_k - plain_k)
-            / if span < 0. {
-                span.min(-1.)
-            } else {
-                span.max(1.)
-            })
-        .clamp(0., 1.);
-        let swing = self.spec.seasons.map_or(1., Seasons::swing);
-        kelvin - 2. - 17. * swing * fade(cold / 0.5)
+        let cold = ((c.equator_k - plain_k) / (c.equator_k - c.pole_k).max(1.)).clamp(0., 1.);
+        kelvin - 2. - 17. * fade(cold / 0.5)
     }
 
     fn soil(
@@ -693,7 +704,7 @@ impl Planet {
         moist: f64,
     ) -> Soil {
         let d = &self.spec;
-        let yearly_k = self.yearly_k(kelvin, plain_k);
+        let yearly_k = self.yearly_k(field / d.radius_m, kelvin, plain_k);
         let Some(g) = d.globe else {
             return Soil {
                 ice,
@@ -733,7 +744,7 @@ impl Planet {
         n: Vec3,
         [base, shelf]: [f64; 2],
         shape: Shape,
-        [open, bedded, arid, spare]: [f64; 4],
+        [open, bedded, arid, spare, sheet]: [f64; 5],
         spacing: f64,
         memo: &mut Memo,
     ) -> Terrain {
@@ -794,6 +805,29 @@ impl Planet {
             slope *= 1. - pan;
         }
         let outcrop = fade((slope + 0.13 * g.crest - 0.42) / 0.62);
+        // Snow that never melts buries land under one smooth dome of ice, from
+        // the coast up. Only high mountains stand out of it.
+        let mut buried = 0.;
+        if sheet > 0. && shelf > 0. {
+            let own = noise(&self.moisture, n * (d.radius_m / 9000.));
+            let far = shelf / 0.3;
+            // It ends at the sea in a cliff, and thins out where summers melt it.
+            let thin = 1300. * (1. - sheet) + 60. * (1. - fade(shelf / 0.008));
+            let top = 14. + 1150. * far / (far + 0.03).sqrt() * (1. + 0.02 * own) - thin;
+            let gap = top - height;
+            if top > 0. {
+                buried = fade((gap + 5.) / 20.);
+                height += 0.5 * (gap + (gap * gap + 80.).sqrt()) * fade(top / 9.);
+            }
+            slope *= 1. - buried;
+        }
+        let g = landform::Ground {
+            crest: g.crest * (1. - buried),
+            uplift: g.uplift * (1. - buried),
+            loose: g.loose * (1. - buried),
+            face: g.face * (1. - buried),
+            ..g
+        };
         // The faces of mountains are lost between samples far apart. How high
         // the range stands tells how much of it is bare.
         let outcrop = if d.globe.is_some() {
@@ -831,9 +865,9 @@ impl Planet {
         // The sea takes what glaciers and wind bring down to it.
         let (ice, till, sand) = if height > 0. {
             (
-                fade(g.ice / 4.),
-                g.till.clamp(0., 1.),
-                g.sand.max(strand.map_or(0., |s| s.sand)),
+                fade(g.ice / 4.).max(buried),
+                g.till.clamp(0., 1.) * (1. - buried),
+                g.sand.max(strand.map_or(0., |s| s.sand)) * (1. - buried),
             )
         } else {
             (0., 0., 0.)
@@ -911,9 +945,10 @@ impl Planet {
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
                         rain - need - 0.12,
+                        Globe::sheet(plain_k),
                     ]
                 }
-                None => [open, 1., 0., 0.],
+                None => [open, 1., 0., 0., 0.],
             };
             self.eroded(n, [base, shelf], shape, kind, spacing, memo)
         } else {
@@ -976,20 +1011,19 @@ impl Planet {
         let rain = if self.barren() { -1. } else { rain };
         let moisture =
             (rain + 0.23 * bank + 0.23 * (stand - 0.5) + seep - 0.21 * relief).clamp(0., 1.);
-        let temperature = (plain_k - climate.lapse_k_per_km * height * 0.001
-            + 3.5 * noise(wet, n * 9.7)
-            + 2.1 * broken)
-            .max(1.);
+        let temperature =
+            (plain_k - climate.lapse_k_per_km * height * 0.001 + self.patchy_k(n) + 2.1 * broken)
+                .max(1.);
         let natural = if ice > 0.5 {
             Biome::Glacier
         } else if d.air.layers.is_empty() {
             Biome::Basalt
         } else if height == 0. && !self.drained() && (shelf <= 0. || d.landform.is_some()) {
-            if temperature < 271. {
-                Biome::SeaIce
-            } else {
-                Biome::Ocean
-            }
+            let packed = match d.globe {
+                Some(_) => Globe::packed(self.yearly_k(n, temperature, plain_k)) > 0.5,
+                None => temperature < 271.,
+            };
+            if packed { Biome::SeaIce } else { Biome::Ocean }
         } else if sand > 0.5 || self.barren() && outcrop < 0.5 {
             Biome::Dune
         } else if self.barren() {
