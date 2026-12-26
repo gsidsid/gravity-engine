@@ -270,7 +270,10 @@ void main(){
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
-    face.lean*=bare;face.high*=bare;face.tone*=bare;
+    // Flat pictures of blocks turn into streaks where the eye skims over them.
+    // Real ones hide the gaps behind each other there and look even.
+    float facing=smoothstep(.04,.42,dot(n,v)),clear_=bare*mix(.22,1.,facing);
+    face.lean*=clear_;face.high*=clear_;face.tone*=clear_;
   }
   grad.xz+=level*(1.-.7*wall)*(1.-.6*bare)*.62;
 
