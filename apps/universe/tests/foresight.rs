@@ -6,7 +6,7 @@ use gravity_coupling::Physical;
 use gravity_fleet::{Access, Ship};
 use gravity_flight::{Burn, Plan, Power, Vector};
 use gravity_transport::{
-    Adapter, Sections,
+    Adapter, Sections, Seen as Region,
     foresight::{Foresight, Forward, Held, Kept},
     replication::{Publisher, Replica},
     wire,
@@ -221,6 +221,50 @@ fn turning_ships_are_foreseen() {
         },
     );
     assert!((1..4).contains(&(pushed.sent - seen.sent)));
+}
+/// The first split of a crowd must not cost anyone the view of the others.
+#[test]
+fn ships_in_another_region_are_seen_turned() {
+    let app = Combined::Physical;
+    let whole = tumbling(6, 200., 0.5).propose(&[]).unwrap().0;
+    let gone = [2, 3, 5];
+    let mut near = whole.clone();
+    near.model = whole.model.region(whole.now, &gone).unwrap();
+    let mut sky = whole.clone();
+    let (cargo, _) = sky.model.depart(&gone, false).unwrap();
+    near.model.admit(&cargo, whole.now, near.now).unwrap();
+    let seen = |state, sky| Region {
+        state,
+        universe_us: whole.now,
+        rate: 1.,
+        sky,
+        only: None,
+    };
+    let contacts = |s: &Sections| {
+        s.iter()
+            .filter(|(k, _)| k.starts_with("contact."))
+            .map(|(k, p)| (k.clone(), api::Measurement::decode(&p.data[..]).unwrap()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    // Pilot 1 stayed and pilot 2 left. Each sees all five others.
+    for actor in [1, 2] {
+        for ahead in [true, false] {
+            let (own, other) = match actor {
+                1 => (seen(&sky, true), seen(&near, false)),
+                _ => (seen(&near, false), seen(&sky, true)),
+            };
+            let view = contacts(&app.look(own, &[other], actor, ahead).unwrap());
+            let truth = contacts(&app.survey(&whole, actor).unwrap());
+            assert!(view.len() == 5 && view.keys().eq(truth.keys()));
+            for (key, m) in &view {
+                let old = &truth[key];
+                assert!(angle(&m.orientation_e6, &old.orientation_e6) < 1e-5);
+                assert!(m.radius_m == old.radius_m && m.radius_m > 0.);
+                let spin = m.spin_e5.iter().zip(&old.spin_e5);
+                assert!(spin.map(|(a, b)| (a - b).abs()).all(|e| e <= 1));
+            }
+        }
+    }
 }
 #[test]
 fn a_client_from_before_orientations_sees_the_same_motion() {

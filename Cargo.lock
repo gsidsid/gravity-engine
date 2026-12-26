@@ -1360,6 +1360,7 @@ dependencies = [
  "gravity-flight",
  "gravity-regions",
  "gravity-runtime",
+ "gravity-spatial",
  "serde",
  "serde_json",
 ]

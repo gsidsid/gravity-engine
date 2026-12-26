@@ -199,13 +199,24 @@ pub fn survey_fleet(
     actor: Actor,
     cap: usize,
 ) -> Result<Sections> {
+    survey_among(fleet, now, leases, actor, cap, &Default::default())
+}
+/// Like [`survey_fleet`], with craft that are in other regions of the world.
+pub fn survey_among(
+    fleet: &Fleet,
+    now: i64,
+    leases: &Leases,
+    actor: Actor,
+    cap: usize,
+    others: &std::collections::BTreeMap<u64, gravity_fleet::Outside>,
+) -> Result<Sections> {
     let mut view = Sections::new();
 
     let Some(subject) = fleet.subject(actor) else {
         return Ok(view);
     };
     let observation = fleet
-        .observe_up_to(actor, subject, cap)
+        .observe_among(actor, subject, cap, others)
         .map_err(anyhow::Error::msg)?;
     let ship = observation.ship;
     let mut own = api::OwnShip {

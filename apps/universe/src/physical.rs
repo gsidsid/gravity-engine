@@ -1,9 +1,11 @@
 //! The combined profile is an optional composition. The smaller wire and
 //! database packages compile without Rapier or this application root.
 use crate::*;
-use gravity_coupling::{Physical, fixture, traffic::Survey};
+use gravity_coupling::{Physical, Region, fixture, traffic::Survey};
+use gravity_fleet::Outside;
 use gravity_foresight::{facing, turning};
 use gravity_spatial::canonical;
+use gravity_transport::Seen;
 use serde_json::{Value, json};
 
 pub const ENGINEERING: &str = "engineering.v1";
@@ -88,7 +90,8 @@ pub fn report(d: &Domain<Physical>) -> Result<Value> {
             "comparisons":s.comparisons,"refreshes":s.refreshes}))}),
     )
 }
-fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections {
+type Others = std::collections::BTreeMap<u64, Outside>;
+fn with_systems(mut view: Sections, world: &Physical, actor: Actor, others: &Others) -> Sections {
     if let Some(id) = world.fleet.subject(actor) {
         let r = &world.rigs[&id];
         let reading = api::Engineering {
@@ -107,11 +110,15 @@ fn with_systems(mut view: Sections, world: &Physical, actor: Actor) -> Sections 
     }
     for (id, handle) in world.fleet.scopes.get(&actor).into_iter().flatten() {
         if let Some(seen) = view.get_mut(&format!("contact.{}", handle.0)) {
-            let r = &world.rigs[&id.0];
+            let (orientation, spin, radius_m) = match (world.rigs.get(&id.0), others.get(&id.0)) {
+                (Some(r), _) => (r.orientation, r.spin, world.radius_m(id.0)),
+                (None, Some(o)) => (o.orientation, o.spin, Some(o.radius_m)),
+                _ => continue,
+            };
             let turned = api::Measurement {
-                orientation_e6: facing(&r.orientation),
-                spin_e5: turning(r.spin),
-                radius_m: world.radius_m(id.0).unwrap_or_default() as f32,
+                orientation_e6: facing(&orientation),
+                spin_e5: turning(spin),
+                radius_m: radius_m.unwrap_or_default() as f32,
                 ..Default::default()
             };
             // Encoded messages of one type add up, and these fields come last.
@@ -147,7 +154,7 @@ impl Adapter for Combined {
     fn project(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
         let fleet = &world.model.fleet;
         let view = project_fleet(fleet, world.now, &world.leases, actor)?;
-        Ok(with_systems(view, &world.model, actor))
+        Ok(with_systems(view, &world.model, actor, &Others::new()))
     }
     fn foresight(&self) -> &'static dyn Foresight {
         &gravity_foresight::Orbit
@@ -155,7 +162,40 @@ impl Adapter for Combined {
     fn survey(&self, world: &Domain<Physical>, actor: Actor) -> Result<Sections> {
         let fleet = &world.model.fleet;
         let view = survey_fleet(fleet, world.now, &world.leases, actor, IN_SIGHT)?;
-        Ok(with_systems(view, &world.model, actor))
+        Ok(with_systems(view, &world.model, actor, &Others::new()))
+    }
+    fn home(&self, world: &Domain<Physical>, actor: Actor) -> bool {
+        world.model.fleet.subject(actor).is_some()
+    }
+    fn look(
+        &self,
+        own: Seen<Physical>,
+        others: &[Seen<Physical>],
+        actor: Actor,
+        ahead: bool,
+    ) -> Result<Sections> {
+        fn region<'a>(s: &Seen<'a, Physical>) -> Region<'a> {
+            Region {
+                world: &s.state.model,
+                universe_us: s.universe_us,
+                rate: s.rate,
+                sky: s.sky,
+                left: s.only.is_some(),
+            }
+        }
+        let (state, own) = (own.state, region(&own));
+        let mut outside = Others::new();
+        for other in others {
+            let mut seen = own.sees(&region(other)).map_err(anyhow::Error::msg)?;
+            if let Some(ids) = other.only {
+                seen.retain(|id, _| ids.contains(id));
+            }
+            outside.extend(seen);
+        }
+        let cap = if ahead { IN_SIGHT } else { 10 };
+        let fleet = &state.model.fleet;
+        let view = survey_among(fleet, state.now, &state.leases, actor, cap, &outside)?;
+        Ok(with_systems(view, &state.model, actor, &outside))
     }
     fn event(&self, e: &gravity_authority::Event) -> Result<wire::Event> {
         Orbital.event(e)

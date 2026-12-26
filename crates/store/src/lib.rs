@@ -16,6 +16,9 @@ mod connect;
 pub use connect::{Managed, connect, migrate};
 mod maintenance;
 pub use maintenance::Maintenance;
+mod regions;
+pub use regions::{close_region, position, regions};
+pub use sqlx::PgPool as Pool;
 mod replay;
 pub use replay::{Audit, audit};
 mod upgrade;
@@ -113,6 +116,43 @@ struct Candidate<M> {
     checkpoint: Option<Vec<u8>>,
     effects: Effects,
     receipts: Vec<(Vec<u8>, Vec<u8>)>,
+    passages: Vec<Passage>,
+}
+/// One row to write or to mark in `passages`.
+enum Passage {
+    Depart {
+        id: String,
+        target: String,
+        cargo: Vec<u8>,
+    },
+    Arrive {
+        id: String,
+        cargo: Vec<u8>,
+    },
+}
+impl Passage {
+    /// What a step does to the table, from its inputs and the cargo they made.
+    fn list<M: Model>(inputs: &[Sealed<M>], cargo: Vec<Vec<u8>>) -> Result<Vec<Self>> {
+        let mut cargo = cargo.into_iter();
+        let mut all = Vec::new();
+        for input in inputs {
+            match input {
+                Input::Depart {
+                    passage, target, ..
+                } => all.push(Self::Depart {
+                    id: passage.clone(),
+                    target: target.clone(),
+                    cargo: cargo.next().context("missing cargo")?,
+                }),
+                Input::Arrive { passage, cargo } => all.push(Self::Arrive {
+                    id: passage.clone(),
+                    cargo: cargo.clone(),
+                }),
+                _ => {}
+            }
+        }
+        Ok(all)
+    }
 }
 impl<M: Model> Journal<M> {
     pub fn state(&self) -> &Domain<M> {
@@ -169,6 +209,23 @@ impl<M: Model> Journal<M> {
                 .await?;
         }
         tx.commit().await?;
+        Self::recover(pool, key, rules, fence).await
+    }
+    /// Take over a domain that is already saved, at its own time.
+    pub async fn resume(pool: PgPool, key: Key, rules: &str) -> Result<Self> {
+        let fence: Option<i64> = sqlx::query_scalar(
+            "UPDATE frontier SET fence=fence+1 WHERE universe=$1 AND domain=$2 AND rules=$3
+             RETURNING fence",
+        )
+        .bind(&key.universe)
+        .bind(&key.domain)
+        .bind(rules)
+        .fetch_optional(&pool)
+        .await?;
+        let fence = fence.context("no such domain under these rules")?;
+        Self::recover(pool, key, rules, fence).await
+    }
+    async fn recover(pool: PgPool, key: Key, rules: &str, fence: i64) -> Result<Self> {
         let (current, audit) = replay::read::<M>(&pool, &key, rules, false).await?;
         ensure!(audit.fence == fence, "writer superseded during recovery");
         Ok(Self {
@@ -179,6 +236,17 @@ impl<M: Model> Journal<M> {
             current,
             digest: audit.digest,
         })
+    }
+    /// Passages that wait to enter this domain, the oldest first, with their cargo.
+    pub async fn waiting(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        Ok(sqlx::query_as(
+            "SELECT id,cargo FROM passages WHERE universe=$1 AND target=$2 AND entered IS NULL
+             ORDER BY departed,id",
+        )
+        .bind(&self.key.universe)
+        .bind(&self.key.domain)
+        .fetch_all(&self.pool)
+        .await?)
     }
     pub async fn outcome(&self, actor: Actor, id: &str) -> Result<Option<Receipt>> {
         let reply: Option<Vec<u8>> = sqlx::query_scalar(
@@ -258,7 +326,12 @@ impl<M: Model> Journal<M> {
     /// The caller resolves retries before sealing. A racing cross-domain duplicate
     /// cannot be committed twice, even if both writers initially see no receipt.
     fn prepare(&self, inputs: &[Sealed<M>], force: bool) -> Result<Candidate<M>> {
-        let (next, effects) = internal(self.current.propose(inputs))?;
+        let gravity_authority::Proposal {
+            next,
+            effects,
+            cargo,
+        } = internal(self.current.compute(inputs))?;
+        let passages = Passage::list::<M>(inputs, cargo)?;
         let state = encode(&next)?;
         let hash = digest(&state);
         let checkpoint = (force || next.tick.is_multiple_of(next.hz as u64 * 30)).then_some(state);
@@ -303,6 +376,7 @@ impl<M: Model> Journal<M> {
             checkpoint,
             effects,
             receipts,
+            passages,
         })
     }
     /// Commit one step. A command that already has a receipt fails the whole step.
@@ -509,6 +583,31 @@ impl<M: Model> Journal<M> {
             .bind(bodies)
             .execute(&mut **tx)
             .await?;
+        }
+        for passage in &c.passages {
+            let changed = match passage {
+                Passage::Depart { id, target, cargo } => {
+                    sqlx::query("INSERT INTO passages VALUES($1,$2,$3,$4,$5,NULL,$6)")
+                        .bind(&k.universe)
+                        .bind(id)
+                        .bind(&k.domain)
+                        .bind(s.tick)
+                        .bind(target)
+                        .bind(cargo)
+                }
+                Passage::Arrive { id, cargo } => sqlx::query(
+                    "UPDATE passages SET entered=$1 WHERE universe=$2 AND id=$3 AND target=$4
+                     AND entered IS NULL AND cargo=$5",
+                )
+                .bind(s.tick)
+                .bind(&k.universe)
+                .bind(id)
+                .bind(&k.domain)
+                .bind(cargo),
+            }
+            .execute(&mut **tx)
+            .await?;
+            ensure!(changed.rows_affected() == 1, "PASSAGE_USED_OR_UNKNOWN");
         }
         if let Some(state) = &c.checkpoint {
             sqlx::query("INSERT INTO cuts VALUES($1,$2,$3,$4,$5,$6,$7)")

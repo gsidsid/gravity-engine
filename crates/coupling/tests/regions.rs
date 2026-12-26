@@ -1,0 +1,452 @@
+//! Craft change between regions of one world whose clocks differ.
+use gravity_authority::{Domain, Input, Sealed};
+use gravity_coupling::{Physical, Reference, Way, fixture};
+use gravity_dynamics::Body;
+use gravity_fleet::{Access, Action, Manual, Outside, flight_slot};
+use gravity_flight::{Burn, Plan, Power, Vector};
+use gravity_runtime::Phase;
+
+const E: i64 = 9_007_199_254_740_993;
+const RIG: u32 = 4;
+type World = Domain<Physical>;
+
+/// Six craft. The first three fly close together, the others are far away.
+fn sky() -> World {
+    let mut p = fixture(E, 6, 0, RIG, Access::SharedService).unwrap();
+    let lead = p.fleet.ships[&1].vehicle.state().unwrap();
+    for (id, at) in [(2, 12.), (3, 24.)] {
+        let ship = p.fleet.ships.get_mut(&id).unwrap();
+        let side = Vector::z() * at;
+        ship.vehicle
+            .set_motion(lead.r_m + side, lead.v_m_s)
+            .unwrap();
+    }
+    for (id, rig) in &mut p.rigs {
+        rig.spin = Vector::new(0.01, 0.02, 0.003) * *id as f64;
+    }
+    Domain::new(E, 60, p).unwrap()
+}
+fn step(world: &World, inputs: &[Sealed<Physical>]) -> (World, Vec<Vec<u8>>) {
+    let p = world.compute(inputs).unwrap();
+    (p.next, p.cargo)
+}
+fn run(mut world: World, ticks: u64) -> World {
+    for _ in 0..ticks {
+        world = step(&world, &[]).0;
+    }
+    world
+}
+fn depart(ids: &[u64], guide: bool) -> Sealed<Physical> {
+    Input::Depart {
+        passage: "p".into(),
+        target: "t".into(),
+        ids: ids.into(),
+        guide,
+    }
+}
+fn arrive(cargo: &[u8]) -> Sealed<Physical> {
+    Input::Arrive {
+        passage: "p".into(),
+        cargo: cargo.into(),
+    }
+}
+fn region(from: &World, ids: &[u64]) -> World {
+    let orbit = from.model.centre(ids).unwrap();
+    let model = from.model.along(from.now, orbit).unwrap();
+    Domain::new(from.now, from.hz, model).unwrap()
+}
+fn bytes(value: &impl serde::Serialize) -> Vec<u8> {
+    bincode::serialize(value).unwrap()
+}
+/// Fuel aboard and spent, energy stored and used, and mass, all exact.
+fn stock(world: &World, id: u64) -> (u64, u64, u64, u64, u64) {
+    let (v, r) = (
+        &world.model.fleet.ships[&id].vehicle,
+        &world.model.rigs[&id],
+    );
+    let h = &world.model.definitions[&r.hardware];
+    let left = r.bus.ports[&h.source].units;
+    (
+        v.fuel_mg(),
+        v.spent_mg(),
+        left,
+        r.consumed_mj,
+        v.mass_kg().to_bits(),
+    )
+}
+fn state(world: &World, id: u64) -> Body {
+    world.model.fleet.ships[&id].vehicle.state().unwrap()
+}
+
+#[test]
+fn a_new_region_computes_what_the_whole_world_would_have() {
+    let start = run(sky(), 90);
+    let mut near = region(&start, &[1, 2, 3]);
+    let (mut far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    near.may_arrive(&cargo[0]).unwrap();
+    near = step(&near, &[arrive(&cargo[0])]).0;
+    let mut whole = step(&start, &[]).0;
+    for _ in 0..180 {
+        for (id, ship) in &whole.model.fleet.ships {
+            let part = if *id <= 3 { &near } else { &far };
+            assert_eq!(
+                bytes(ship),
+                bytes(&part.model.fleet.ships[id]),
+                "craft {id}"
+            );
+            assert_eq!(bytes(&whole.model.rigs[id]), bytes(&part.model.rigs[id]));
+        }
+        assert_eq!(
+            near.model.fleet.ships.len() + far.model.fleet.ships.len(),
+            6
+        );
+        (whole, near, far) = (run(whole, 1), run(near, 1), run(far, 1));
+    }
+}
+
+#[test]
+fn a_minute_lost_leaves_no_jump_and_keeps_every_stock() {
+    let start = run(sky(), 30);
+    let near = region(&start, &[1, 2, 3]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    // The slow region has done 60 ticks when the rest is a minute ahead of it.
+    let near = run(step(&near, &[arrive(&cargo[0])]).0, 60);
+    let far = run(far, 60 + 3_600);
+    let lost = far.now - near.now;
+    assert!((lost - 60_000_000).abs() < 20_000, "{lost}");
+
+    let (empty, cargo) = step(&near, &[depart(&[1, 2, 3], true)]);
+    assert!(empty.model.fleet.ships.is_empty() && empty.model.rigs.is_empty());
+    let joined = far.compute(&[arrive(&cargo[0])]).unwrap().next;
+    // The cut of the arrival itself, without the tick after it.
+    let way = Way::along(&near.model.reference, near.now, far.now).unwrap();
+    // The region did the same work in its own tick after that cut.
+    let after = run(near.clone(), 1);
+    for id in 1..=3 {
+        assert_eq!(stock(&joined, id), stock(&after, id), "craft {id}");
+        let moved = way.body(&state(&near, id));
+        let dt = (joined.now - far.now) as f64 / 1e6;
+        let now = state(&joined, id);
+        let free = moved.r_m + moved.v_m_s * dt;
+        assert!((now.r_m - free).norm() < 1e-3, "craft {id} jumped");
+        // Seen from the first craft nothing changed but the direction of the axes.
+        let was = way.turn() * (state(&after, id).r_m - state(&after, 1).r_m);
+        let is = now.r_m - state(&joined, 1).r_m;
+        assert!(
+            (was - is).norm() < 1e-6,
+            "craft {id}: {}",
+            (was - is).norm()
+        );
+    }
+    run(joined, 60).validate().unwrap();
+}
+
+/// What a craft has planned stays where it was, seen from the craft.
+#[test]
+fn burns_and_controls_follow_the_clock_of_the_craft() {
+    let mut start = run(sky(), 5);
+    let prograde = |w: &World, id| state(w, id).v_m_s.normalize();
+    let burn = Burn {
+        id: "b".into(),
+        start_us: start.now + 2_000_000,
+        duration_us: 500_000,
+        reserve_mg: 0,
+        power: Power {
+            axis: prograde(&start, 1),
+            throttle_ppm: 500_000,
+        },
+    };
+    let ships = &mut start.model.fleet.ships;
+    let plan = Plan {
+        id: "plan".into(),
+        legs: [burn.clone()].into(),
+    };
+    let now = start.now;
+    let first = &mut ships.get_mut(&1).unwrap().vehicle;
+    first.arm(plan, now + 1).unwrap();
+    let held = Power {
+        axis: Vector::z(),
+        throttle_ppm: 1_000_000,
+    };
+    let second = &mut ships.get_mut(&2).unwrap().vehicle;
+    assert!(second.set_manual(Some(held.clone())).unwrap());
+
+    let mut near = region(&start, &[1, 2]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2], false)]);
+    near = step(&near, &[arrive(&cargo[0])]).0;
+    let far = run(far, 1_200);
+    let lost = far.now - near.now;
+    let cargo = step(&near, &[depart(&[1, 2], true)]).1;
+    let way = Way::along(&near.model.reference, near.now, far.now).unwrap();
+    let joined = step(&far, &[arrive(&cargo[0])]).0;
+    let craft = |w: &World, id| w.model.fleet.ships[&id].vehicle.clone();
+    let moved = craft(&joined, 1).pending().next().unwrap().legs[0].clone();
+    assert_eq!(moved.start_us, burn.start_us + lost);
+    assert!((moved.power.axis - way.turn() * burn.power.axis).norm() < 1e-12);
+    assert!((way.turn() * burn.power.axis - burn.power.axis).norm() > 0.01);
+    // The second craft never stopped thrusting, at 1 mg per microsecond. Ticks of the two
+    // clocks can differ by a microsecond, so compare with the time that passed in each.
+    let alone = run(near.clone(), 1);
+    assert!(craft(&joined, 2).burning());
+    let (a, b) = (run(joined.clone(), 200), run(alone.clone(), 200));
+    for (world, since) in [
+        (&joined, far.now),
+        (&a, far.now),
+        (&alone, near.now),
+        (&b, near.now),
+    ] {
+        let (now, then) = (craft(world, 2), craft(&near, 2));
+        let passed = (world.now - since) as u64;
+        assert_eq!(now.spent_mg() - then.spent_mg(), passed);
+        assert_eq!(then.fuel_mg() - now.fuel_mg(), passed);
+        // The first one burns at half throttle for its whole planned half second.
+        let planned = if world.now - since > 3_000_000 {
+            250_000
+        } else {
+            0
+        };
+        assert_eq!(craft(world, 1).spent_mg(), planned);
+    }
+}
+
+#[test]
+fn a_lease_goes_along_and_old_controls_do_not() {
+    use gravity_authority::{Op, Order, Request, Sample, Session};
+    let start = run(sky(), 5);
+    let session = Session {
+        actor: 1,
+        id: "s".into(),
+    };
+    let claim = |world: &World| Request {
+        session: session.clone(),
+        issue: "lease".into(),
+        rtt_us: 50_000,
+        order: Order::<Action> {
+            id: "claim".into(),
+            slot: flight_slot(1),
+            epoch: 1,
+            config: 1,
+            lease: String::new(),
+            expires_us: world.now + 1_000_000,
+            op: Op::Claim,
+        },
+    };
+    let sample = |issued_us, generation, sequence, power: Option<Power>| {
+        Input::Sample(Sample {
+            session: session.clone(),
+            slot: flight_slot(1),
+            lease: "lease".into(),
+            generation,
+            sequence,
+            issued_us,
+            value: Manual(power),
+        })
+    };
+    let push = |axis| {
+        Some(Power {
+            axis,
+            throttle_ppm: 1_000_000,
+        })
+    };
+    assert_eq!(
+        <Physical as gravity_authority::Model>::phase(&Action::Takeover),
+        Phase::Cancel
+    );
+    let mut world = step(&start, &[Input::Command(claim(&start))]).0;
+    world = step(&world, &[sample(world.now, 1, 1, None)]).0;
+    world = step(&world, &[sample(world.now, 1, 2, push(Vector::z()))]).0;
+    let near = region(&world, &[1]);
+    let events = world.cursors[&1];
+    let (far, cargo) = step(&world, &[depart(&[1], false)]);
+    assert!(far.leases.is_empty());
+    // It enters a clock that is a second behind.
+    let near = Domain::new(
+        near.now - 1_000_000,
+        60,
+        near.model
+            .along(
+                near.now - 1_000_000,
+                near.model.reference.at(near.now - 1_000_000).unwrap(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let near = step(&near, &[arrive(&cargo[0])]).0;
+    let lease = &near.leases[&flight_slot(1)];
+    assert_eq!((lease.generation, near.cursors[&1]), (2, events));
+    assert!(near.model.fleet.ships[&1].vehicle.burning());
+    // A control sent under the other clock has no effect, a new one has.
+    let old = step(&near, &[sample(world.now, 1, 3, push(Vector::x()))]).0;
+    assert_eq!(bytes(&old), bytes(&run(near.clone(), 1)));
+    let new = step(&near, &[sample(near.now, 2, 3, push(Vector::x()))]).0;
+    assert_ne!(bytes(&new), bytes(&old));
+    // Without an answer the watchdog ends the thrust in half a second as always.
+    assert!(!run(near, 31).model.fleet.ships[&1].vehicle.burning());
+}
+
+#[test]
+fn nothing_leaves_in_the_middle_of_a_contact() {
+    let start = fixture(E, 3, 2, RIG, Access::SharedService).unwrap();
+    let start = Domain::new(E, 60, start).unwrap();
+    assert!(start.model.is_active(1));
+    start.may_depart(&[1]).unwrap_err();
+    start.may_depart(&[3]).unwrap();
+    for ids in [&[][..], &[3, 3], &[9]] {
+        start.may_depart(ids).unwrap_err();
+    }
+    // The same craft can't enter twice.
+    let cargo = step(&start, &[depart(&[3], false)]).1;
+    start.may_arrive(&cargo[0]).unwrap_err();
+    start.may_arrive(b"nonsense").unwrap_err();
+}
+
+#[test]
+fn a_way_leads_back_to_where_it_began() {
+    let world = sky();
+    let guide = Reference {
+        orbit: world.model.centre(&[1, 2, 3]).unwrap(),
+        ..world.model.reference
+    };
+    let there = Way::along(&guide, E, E + 60_000_000).unwrap();
+    let back = Way::along(&guide, E + 60_000_000, E).unwrap();
+    for id in 1..=3 {
+        let was = state(&world, id);
+        let is = back.body(&there.body(&was));
+        assert!((is.r_m - was.r_m).norm() < 1e-8);
+        assert!((is.v_m_s - was.v_m_s).norm() < 1e-10);
+    }
+}
+
+/// Everybody sees a slow region where its orbit would have carried it, and it moves
+/// smoothly there, whichever of its states was published last.
+#[test]
+fn a_slow_region_is_seen_at_the_time_of_the_universe() {
+    use gravity_coupling::Region;
+    let start = run(sky(), 30);
+    let near = region(&start, &[1, 2, 3]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    let near = step(&near, &[arrive(&cargo[0])]).0;
+    let sky = |world, universe_us| Region {
+        world,
+        universe_us,
+        rate: 1.,
+        sky: true,
+        left: false,
+    };
+    // It has done 60 ticks in the time of 240, evenly.
+    let (slow, far) = (run(near.clone(), 60), run(far, 240));
+    let view = sky(&far.model, far.now);
+    let seen = |world: &World, late_us: i64| {
+        let due = far.now - late_us;
+        let other = Region {
+            world: &world.model,
+            universe_us: due,
+            rate: 0.25,
+            sky: false,
+            left: false,
+        };
+        view.sees(&other).unwrap()
+    };
+    let now = seen(&slow, 0);
+    let older = seen(&run(near, 59), 66_667);
+    for id in 1..=3 {
+        let (a, b) = (now[&id].body, older[&id].body);
+        assert!((a.r_m - b.r_m).norm() < 1e-3, "{}", (a.r_m - b.r_m).norm());
+        // Not where the ship is on its own clock: that is 3 s of flight behind.
+        assert!((a.r_m - state(&slow, id).r_m).norm() > 1_000.);
+        let gap = (a.r_m - now[&1].body.r_m).norm();
+        let own = (state(&slow, id).r_m - state(&slow, 1).r_m).norm();
+        assert!((gap - own).abs() < 1e-6);
+        // Two ships side by side stay turned the same way towards each other.
+        let turn = |id: u64| slow.model.rigs[&id].orientation;
+        let own = turn(1).angle_to(&turn(id));
+        let gap = now[&1].orientation.angle_to(&now[&id].orientation);
+        assert!((gap - own).abs() < 1e-7);
+    }
+    // From inside, a craft outside is as far away as the other way round.
+    let inside = Region {
+        world: &slow.model,
+        universe_us: far.now,
+        rate: 0.25,
+        sky: false,
+        left: false,
+    };
+    let out = inside.sees(&view).unwrap();
+    let there = (out[&4].body.r_m - state(&slow, 1).r_m).norm();
+    let back = (state(&far, 4).r_m - now[&1].body.r_m).norm();
+    assert!((there - back).abs() < 1e-6, "{there} {back}");
+}
+
+/// The speed shown is that of the place shown. Otherwise every prediction would be wrong.
+#[test]
+fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
+    use gravity_coupling::Region;
+    const RATE: f64 = 0.25;
+    let start = run(sky(), 30);
+    let near = region(&start, &[1, 2, 3]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    let near = step(&near, &[arrive(&cargo[0])]).0;
+    // One tick of the region takes four of the sky.
+    let near = [run(near.clone(), 60), run(near, 61)];
+    let far = [run(far.clone(), 240), run(far, 244)];
+    let seconds = |w: &[World; 2]| (w[1].now - w[0].now) as f64 / 1e6;
+    let view = |n: usize| {
+        let universe_us = far[n].now;
+        let sky = Region {
+            world: &far[n].model,
+            universe_us,
+            rate: 1.,
+            sky: true,
+            left: false,
+        };
+        let slow = Region {
+            world: &near[n].model,
+            universe_us,
+            rate: RATE,
+            sky: false,
+            left: false,
+        };
+        (sky.sees(&slow).unwrap(), slow.sees(&sky).unwrap())
+    };
+    let (before, after) = (view(0), view(1));
+    let check = |craft: &Outside, later: &Outside, dt: f64| {
+        let (a, b) = (craft.body, later.body);
+        let moved = (b.r_m - a.r_m) / dt;
+        let said = (a.v_m_s + b.v_m_s) * 0.5;
+        assert!((moved - said).norm() < 0.02, "{}", (moved - said).norm());
+        // It also turns as fast as it is said to, up to the order of two small turns.
+        let turned = (later.orientation * craft.orientation.inverse()).scaled_axis() / dt;
+        let miss = (turned - (craft.spin + later.spin) * 0.5).norm();
+        assert!(miss < 1e-5 && craft.spin.norm() > 1e-3, "{miss}");
+        assert!(craft.radius_m > 0.);
+    };
+    for id in 1..=3 {
+        check(&before.0[&id], &after.0[&id], seconds(&far));
+    }
+    for (id, craft) in &before.1 {
+        check(craft, &after.1[id], seconds(&near));
+    }
+}
+
+/// Nobody computes a craft during its passage. A slow region can take long to let it in.
+#[test]
+fn a_craft_between_two_regions_flies_on() {
+    use gravity_coupling::Region;
+    let start = run(sky(), 30);
+    let now = run(start.clone(), 60);
+    let seen = |left| {
+        let sky = |world, universe_us, left| Region {
+            world,
+            universe_us,
+            rate: 1.,
+            sky: true,
+            left,
+        };
+        let view = sky(&now.model, now.now, false);
+        let craft = view.sees(&sky(&start.model, start.now, left)).unwrap();
+        let miss = |id: &u64| (craft[id].body.r_m - state(&now, *id).r_m).norm();
+        craft.keys().map(miss).fold(0., f64::max)
+    };
+    assert!(seen(true) < 1e-3, "{}", seen(true));
+    assert!(seen(false) > 100.);
+}
