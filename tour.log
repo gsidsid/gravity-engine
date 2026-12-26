@@ -1,0 +1,18 @@
+meadow&globe=1&at=5.8112,93.3696 ready after 31.3 s
+meadow&globe=1&at=5.8112,93.3696 has no light map
+plants-jungle-0-eye median 114.1 ms, best 92.5 ms, load 59
+plants-jungle-0-mid median 103.4 ms, best 84.6 ms, load 57
+plants-jungle-0-high median 93.4 ms, best 87.3 ms, load 53
+meadow&globe=1&at=2.7943,116.3587 ready after 20.2 s
+meadow&globe=1&at=2.7943,116.3587 has no light map
+plants-jungle-1-eye median 323.0 ms, best 98.1 ms, load 52
+plants-jungle-1-mid median 115.8 ms, best 87.7 ms, load 53
+plants-jungle-1-high median 203.2 ms, best 143.4 ms, load 52
+meadow&globe=1&at=1.1699,111.6227 ready after 20.9 s
+meadow&globe=1&at=1.1699,111.6227 has no light map
+plants-jungle-2-eye median 395.2 ms, best 175.4 ms, load 65
+plants-jungle-2-high median 140.5 ms, best 118.5 ms, load 61
+meadow&globe=1&at=-4.0858,117.4767 ready after 21.1 s
+meadow&globe=1&at=-4.0858,117.4767 has no light map
+plants-jungle-3-eye median 186.0 ms, best 109.7 ms, load 46
+plants-jungle-3-high median 101.2 ms, best 94.7 ms, load 44
