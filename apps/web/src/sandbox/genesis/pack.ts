@@ -1,16 +1,17 @@
 import { add, at as address, bell, child, clamp, cos, cross, dot, draw, mix, root, sin, size, turn, unit, beside, type P } from './exact.ts'
+import { plates } from './bark.ts'
 import { individual } from './genome.ts'
 import { grow, type Axis } from './grow.ts'
-import { natives, spread } from './natives.ts'
+import { dress, needle, sunk } from './dress.ts'
+import { grown, natives, spread } from './natives.ts'
+import { sheet, stride } from './quads.ts'
 
 // A grown tree as quads for the graphics card. Limbs are real tubes. The last
 // twigs are one bent card each, and `spray.ts` draws their needles or leaves
 // from a formula, with the key of that very twig. So no picture is shared.
-//
-// Bytes of a vertex: position 3 x f32; leaf, tone, across, along as u8;
-// normal 3 x i8 and a spare; key, slot, organs along, width / length as u16.
-export const stride = 28
-export type Order = { id: number; species: number; x: number; z: number; height: number; fullness: number; fine: boolean; slot: number; quads: number; world: number }
+// The other kinds are built in `dress.ts`.
+export { stride }
+export type Order = { id: number; species: number; x: number; z: number; height: number; fullness: number; fine: boolean; slot: number; quads: number; world: number; gravity?: number }
 export type Grown = { id: number; slot: number; quads: number; data: ArrayBuffer; reach: number; ms: number }
 
 export function pack(o: Order): Omit<Grown, 'ms'> {
@@ -18,64 +19,42 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
   // A tree is addressed by the place it stands on, so it is always the same.
   const key = address(child(root(o.world), 71), Math.round(o.x * 8), Math.round(o.z * 8))
   const g = individual(s, key, o.x, o.z)
+  if (o.species >= grown) return dress(o, s, g, key)
   g.leaves = 0
   g.bloom = 0
   g.orders = s.genome.orders
   g.reach = s.genome.reach * o.fullness
   const plant = grow(g, key, { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8 }, o.height, o.fine ? 2 : 1)
-  const data = new ArrayBuffer(o.quads * 4 * stride)
-  const f = new Float32Array(data),
-    u8 = new Uint8Array(data),
-    i8 = new Int8Array(data),
-    u16 = new Uint16Array(data)
-  let v = 0,
-    quads = 0,
-    reach = 0
-  const H = 1 / o.height
-  const put = (p: P, n: P, leaf: number, tone: number, a: number, t: number, own: number, organs: number, wide: number) => {
-    const w = v * 7
-    f[w] = p[0] * H
-    f[w + 1] = p[1] * H
-    f[w + 2] = p[2] * H
-    const q = w * 4
-    u8[q + 12] = leaf * 255
-    u8[q + 13] = clamp(tone, 0, 1.6) * 159
-    u8[q + 14] = a * 255
-    u8[q + 15] = t * 255
-    i8[q + 16] = n[0] * 127
-    i8[q + 17] = n[1] * 127
-    i8[q + 18] = n[2] * 127
-    u16[w * 2 + 10] = own
-    u16[w * 2 + 11] = o.slot
-    u16[w * 2 + 12] = Math.min(65535, organs * 64)
-    u16[w * 2 + 13] = Math.min(65535, wide * 8192)
-    v++
-    reach = Math.max(reach, Math.sqrt(p[0] * p[0] + p[2] * p[2]) * H)
-  }
+  const out = sheet(o.quads, o.height, o.slot),
+    { data, put } = out
+  let quads = 0
   const room = () => quads < o.quads
   function limb(x: Axis, sides: number, every: number, tone: number) {
     const pick = x.points.map((_, i) => i).filter((i) => i % every === 0 || i === x.points.length - 1)
     let a = beside(unit(add(x.points[1], x.points[0], -1)))
     let last: { p: P; n: P }[] | undefined
+    const own = Math.floor(draw(x.key, 80) * 65535),
+      [around, rows] = plates(g, x.radii[0], size(add(x.points[x.points.length - 1], x.points[0], -1)))
     pick.forEach((i, m) => {
       const along = unit(add(x.points[Math.min(x.points.length - 1, i + 1)], x.points[Math.max(0, i - 1)], -1))
       a = unit(add(a, along, -dot(a, along)))
       const b = cross(along, a)
       const flare = x.order === 0 && i < 3 ? 1 + 0.5 * (1 - i / 3) : 1
       const now: { p: P; n: P }[] = []
+      const foot = x.order === 0 && i === 0 ? add(x.points[0], along, -sunk * x.radii[0]) : x.points[i]
       for (let k = 0; k <= sides; k++) {
         const t = ((k % sides) * 6.283185307179586) / sides
         const n: P = [a[0] * cos(t) + b[0] * sin(t), a[1] * cos(t) + b[1] * sin(t), a[2] * cos(t) + b[2] * sin(t)]
-        now.push({ p: add(x.points[i], n, x.radii[i] * flare * (1 + 0.12 * bell(x.key, k % sides))), n })
+        now.push({ p: add(foot, n, x.radii[i] * flare * (1 + (i || x.order ? 0.12 : 0.3) * bell(x.key, k % sides))), n })
       }
       if (last)
         for (let k = 0; k < sides && room(); k++) {
           const t0 = (m - 1) / pick.length,
             t1 = m / pick.length
-          put(last[k].p, last[k].n, 0, tone, k / sides, t0, 0, 0, 0)
-          put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, 0, 0, 0)
-          put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, 0, 0, 0)
-          put(now[k].p, now[k].n, 0, tone, k / sides, t1, 0, 0, 0)
+          put(last[k].p, last[k].n, 0, tone, k / sides, t0, own, around, rows / 32)
+          put(last[k + 1].p, last[k + 1].n, 0, tone, (k + 1) / sides, t0, own, around, rows / 32)
+          put(now[k + 1].p, now[k + 1].n, 0, tone, (k + 1) / sides, t1, own, around, rows / 32)
+          put(now[k].p, now[k].n, 0, tone, k / sides, t1, own, around, rows / 32)
           quads++
         }
       last = now
@@ -107,10 +86,10 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
         t1 = (i + 1) / rows
       const a = at(t0),
         b = at(t1)
-      put(add(a, wide, -half), normal, 1, tone * (0.84 + 0.28 * t0), 0, t0, own, long / organ, width)
-      put(add(a, wide, half), normal, 1, tone * (0.84 + 0.28 * t0), 1, t0, own, long / organ, width)
-      put(add(b, wide, half), normal, 1, tone * (0.84 + 0.28 * t1), 1, t1, own, long / organ, width)
-      put(add(b, wide, -half), normal, 1, tone * (0.84 + 0.28 * t1), 0, t1, own, long / organ, width)
+      put(add(a, wide, -half), normal, 255, tone * (0.84 + 0.28 * t0), 0, t0, own, long / organ, width)
+      put(add(a, wide, half), normal, 255, tone * (0.84 + 0.28 * t0), 1, t0, own, long / organ, width)
+      put(add(b, wide, half), normal, 255, tone * (0.84 + 0.28 * t1), 1, t1, own, long / organ, width)
+      put(add(b, wide, -half), normal, 255, tone * (0.84 + 0.28 * t1), 0, t1, own, long / organ, width)
       quads++
     }
   }
@@ -128,12 +107,12 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
       // From further off one branch is one or two cards of the same twigs.
       if (o.fine) spray(x, 0.4 * bell(x.key, 71), 0.3, 2, g.leaf_m, 0)
       else {
-        const organ = leafy ? g.leaf_m * 2 : Math.max(g.leaf_m * 2.6, long * 0.055)
+        const organ = leafy ? g.leaf_m * 2 : needle(g.leaf_m, long)
         spray(x, 0.35 * bell(x.key, 72), leafy ? 0.95 : 0.72, 3, organ, 1)
         spray(x, 1.35 + 0.3 * bell(x.key, 73), leafy ? 0.85 : 0.42, 2, organ, 2)
       }
     }
     if (x.order === 0) for (let i = 0; i < 2; i++) spray({ ...x, points: x.points.slice(-4) }, i * 1.57, 0.5, 2, g.leaf_m * (o.fine ? 1 : 2.4), 5 + i)
   }
-  return { id: o.id, slot: o.slot, quads, data, reach: mix(reach, spread[o.species] * o.fullness, 0.35) }
+  return { id: o.id, slot: o.slot, quads, data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35) }
 }

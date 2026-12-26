@@ -7,6 +7,7 @@
 #   tools/genesis/draw.sh rubble kinds|hand|knee|slope|far [WIDTH HEIGHT SEED]   loose rock by itself, from 75 cm to 130 m
 #   tools/genesis/draw.sh variety [n]                  likeness of nearest neighbours, old against new
 #   tools/genesis/draw.sh survey NAME [n]              heights and covers of a settled region, as numbers
+#   tools/genesis/draw.sh far NAME QUERY SHOTS [SIZE]   distant trees, in a browser (docs/generation.md)
 # Pictures go to target/genesis. Needs node 24, a C++ compiler with zlib, rustc and python3.
 set -e
 cd "$(dirname "$0")/../.."
@@ -25,5 +26,6 @@ case "$1" in
     python3 tools/genesis/png.py $out/rubble-$2.ppm $out/rubble-$2.png ;;
   variety) node tools/genesis/measure.mjs "${2:-8}" ;;
   survey) node tools/genesis/survey.mjs "$2" "${3:-128}" ;;
+  far) shift; node tools/genesis/far.mjs "$@" ;;
   *) sed -n '2,11p' "$0" ;;
 esac

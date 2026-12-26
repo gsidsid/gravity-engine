@@ -1,0 +1,105 @@
+import { skin } from './bark.ts'
+import { child, smooth, type P } from './exact.ts'
+import { palette } from './grow.ts'
+import { grown, natives, organs, spread } from './natives.ts'
+
+// The table of kinds for shaders: colours and shapes from the genes, by the
+// species number of a plant record. Functions of the number only, so near
+// plants, branches and distant crowns agree without passing anything along.
+
+const float = (v: number) => {
+  const s = (Math.round(v * 1e4) / 1e4).toString()
+  return /[.e]/.test(s) ? s : s + '.'
+}
+const array = (type: string, name: string, rows: number[][]) =>
+  `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.map((r) => (r.length > 1 ? `${type}(${r.map(float).join(',')})` : float(r[0]))).join(',')});\n`
+const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
+const col = (pick: (i: (typeof inks)[number]) => P) => inks.map(pick)
+
+export const kindsGLSL =
+  array(
+    'vec3',
+    'kindLeaf',
+    col((i) => i.leaf),
+  ) +
+  array(
+    'vec3',
+    'kindOld',
+    col((i) => i.old),
+  ) +
+  array(
+    'vec3',
+    'kindBark',
+    col((i) => i.bark),
+  ) +
+  array(
+    'vec3',
+    'kindPetal',
+    col((i) => i.petal),
+  ) +
+  array(
+    'vec3',
+    'kindMiddle',
+    col((i) => i.middle),
+  ) +
+  array(
+    'vec3',
+    'kindSpine',
+    col((i) => i.spine),
+  ) +
+  array(
+    'vec3',
+    'kindSeed',
+    col((i) => i.seed),
+  ) +
+  // Reach of the crown per height; 1 a cone, 0 a ball, -1 no crown to speak
+  // of; how far it gives way to wind; height that counts as a tree or 0.
+  array(
+    'vec4',
+    'kindForm',
+    natives.map((s, i) => [
+      spread[i],
+      s.form !== 'boughs' ? -1 : s.leaf === organs.needles && s.genome.apical > 0.7 ? 1 : 0,
+      s.give,
+      s.tree ? 1 : 0,
+    ]),
+  ) +
+  // Bark of an old stem: how far it cracks, how deep, how easily plates fall,
+  // and how far pores and scars are pulled into bands.
+  array(
+    'vec4',
+    'kindRind',
+    natives.map(({ genome: g }) => {
+      const { cracked, cork } = skin(g, 0.2)
+      return [cracked, Math.min(1, 0.35 + 60 * cork), g.sheds, smooth(g.yields * 2 - 0.5)]
+    }),
+  ) +
+  // How the leaves are cut: width of a leaflet per gap, how often divided,
+  // depth of the lobes, 1 where the stalk joins inside the blade
+  // and -1 for thick flesh that lets no light through.
+  array(
+    'vec4',
+    'kindCut',
+    natives.map(({ genome: g }) => [
+      g.leaflets < 2
+        ? 0.6
+        : Math.min(0.92, Math.max(0.3, g.slim * 0.72 * Math.max(3, g.leaflets) * 0.5)),
+      g.again,
+      g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
+      g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
+    ]),
+  ) +
+  `int kindAt(float species){return clamp(int(species+.5),0,${natives.length - 1});}
+bool kindGrown(float species){return species>${grown - 0.5};}
+/** Mean colour of a mass of leaves, which shade each other and turn their
+ * edges to the light. A stem that is green itself keeps the colour of its skin. */
+vec3 kindFoliage(int k){vec3 c=kindLeaf[k];return kindForm[k].z<.05?c*.9:mix(vec3(dot(c,vec3(.25,.6,.15))),c,.86)*(kindForm[k].w>.5?.8:.6);}
+/** Drawn as a tree, with a crown of its own. */
+bool kindTree(float species,float height){return kindGrown(species)?kindForm[kindAt(species)].w>.5:species<3.5&&height>=4.5;}
+/** How far off a smaller plant is drawn from its own shape. */
+float kindSeen(float species,float height){return clamp(45.*height*max(1.,2.*kindForm[kindAt(species)].x),16.,47.);}
+bool kindBroad(float species){return species>2.5&&!(kindGrown(species)&&(${natives
+    .map((s, i) => (i >= grown && s.leaf === organs.needles ? `kindAt(species)==${i}` : ''))
+    .filter(Boolean)
+    .join('||')}));}
+`

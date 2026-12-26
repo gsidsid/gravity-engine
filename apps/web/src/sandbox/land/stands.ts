@@ -15,9 +15,14 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
+import { grown as genes, like, natives, seen, wooded } from '../genesis/natives'
 import { sprays } from '../genesis/spray'
 import { blocks } from '../genesis/blocks'
 import { lawn } from '../genesis/lawn'
+import { burden, crowns, limbs, type Source } from '../genesis/farview'
+import { woods } from '../genesis/woods'
+import { canopyOf, canopyUniforms } from '../light/canopy'
+import { airflowOf, airUniforms } from '../particles/airflow'
 
 import { contacts, maskExtent, maskSize, nursery } from './groundcover'
 import { plantShape, plantVertex, plantFragment } from './botany'
@@ -112,7 +117,10 @@ export function* stands(
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
-  const album = pipelineOf(scene) && atlasSize > 1 ? portraits(scene, shoots) : undefined
+  // `?shared` keeps the shared shapes, to compare pictures and frame times.
+  const lively = !!pipelineOf(scene) && atlasSize > 1,
+    hire = lively && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
+  const album = lively && !hire ? portraits(scene, shoots) : undefined
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -165,8 +173,6 @@ export function* stands(
   }
   let elevation = heights(new Float32Array(1), 1)
   const bounds = new Vector4()
-  // `?shared` keeps the shared shapes, to compare pictures and frame times.
-  const hire = album && !new URLSearchParams(location.search).has('shared') ? gardener() : undefined
   const materials: ShaderMaterial[] = []
   const turf =
     lawned(scene, data.theme)
@@ -174,9 +180,10 @@ export function* stands(
       : undefined
   if (turf) materials.push(...turf.materials)
   const streams = new Set<Buffer>()
+  let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
-    const { positions, indices, traits, normals } = shape(index, species, !!album)
+    const { positions, indices, traits, normals } = shape(index, species, lively)
     mesh.setVerticesData('position', positions)
     if (traits) mesh.setVerticesData('trait', traits, false, 4)
     if (normals) mesh.setVerticesData('treeNormal', normals, false, 3)
@@ -195,20 +202,21 @@ export function* stands(
             ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
             : ([{ vertexSource, fragmentSource }, growth.cards] as const)
     const plain = pipelineOf(scene) ? lit(drawn) : drawn
-    const shader = index < 0 && hire ? blocks(plain) : plain
+    const own = index === 0 && hire
+    const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
       attributes: [
         'position',
-        'origin',
-        'detail',
+        ...(own ? ['pick'] : ['origin', 'detail']),
         ...(traits ? ['trait'] : []),
         ...(normals ? ['treeNormal'] : []),
       ],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
-      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(album ? ['crownTone', 'crownShape'] : [])],
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...(own ? [...canopyUniforms, ...airUniforms] : [])],
+      samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
-    if (album) mat.setTexture('crownTone', album.tone).setTexture('crownShape', album.shape)
+    if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
+    if (own) painted = { mesh, mat }
     if (index >= 9) mat.setTexture('shadows', shadows).setVector4('focus', focus)
     mat.setTexture('shoots', shoots).setTexture('cover', cover).setFloat('extent', coverExtent)
     mat
@@ -244,7 +252,8 @@ export function* stands(
     }
   }
   const forest = data.theme !== 'ice'
-  if (forest) layer('Canopy', 0)(patches.map((p) => p.trees))
+  // Unique trees bring their own table of records, in `woods.ts`.
+  if (forest) layer('Canopy', 0)(hire ? [] : patches.map((p) => p.trees))
   const branches = forest ? layer('Branch layers', 1) : undefined
   const grass = forest ? layer('Understory', 2) : undefined
   const blades = forest ? layer('Sward', 3) : undefined
@@ -262,11 +271,22 @@ export function* stands(
 
   // Portraits take over where the near trees end.
   const mediumTrees: typeof timber = []
-  if (cascade && !album)
+  if (cascade && !lively)
     for (const [i, name] of species.slice(0, 4).entries()) {
       yield
       mediumTrees.push(layer(name + ' boughs', 6.5, i))
     }
+  /** Records of the shared shapes alone. */
+  const sorted = new Map<Float32Array, Float32Array>()
+  const old = (trees: Float32Array) => {
+    let out = sorted.get(trees)
+    if (!out) {
+      const keep: number[] = []
+      for (let i = 0; i < trees.length; i += 8) if (trees[i + 7] < genes) for (let k = i; k < i + 8; k++) keep.push(trees[k])
+      sorted.set(trees, (out = keep.length === trees.length ? trees : new Float32Array(keep)))
+    }
+    return out
+  }
   let canopyKey = ''
   function approaches(x: number, y: number, z: number) {
     if (!mediumTrees.length) return
@@ -297,28 +317,48 @@ export function* stands(
   }
   // Near trees with a body of their own. The shared shapes above stand in
   // for a tree that has not been grown yet.
+  const laden: ShaderMaterial[] = []
+  function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
+    const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
+    const mat = new ShaderMaterial(name, scene, change(source), {
+      ...common,
+      attributes,
+      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', ...canopyUniforms, ...airUniforms],
+      samplers: [...common.samplers, 'heightfield', 'cover', 'roots', ...table],
+    })
+    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
+    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
+    mat.backFaceCulling = false
+    materials.push(mat)
+    laden.push(mat)
+    return mat
+  }
   function own(name: string, slots: number, room: number, fine: boolean) {
     const mesh = new Mesh(name, scene)
     mesh.isPickable = false
     mesh.parent = root
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    const mat = new ShaderMaterial(name, scene, sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })), {
-      ...common,
-      attributes: ['position', 'own', 'trait', 'treeNormal'],
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus'],
-      samplers: [...common.samplers, 'heightfield', 'cover', 'roots'],
-    })
-    mat.setTexture('cover', cover).setFloat('extent', coverExtent).setFloat('layer', 6)
-    mat.setTexture('heightfield', elevation).setVector4('bounds', bounds)
-    mat.backFaceCulling = false
+    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [])
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!)
     mesh.material = mat
-    materials.push(mat)
     return plot
   }
-  const close20 = hire && own('Grown trees', 14, 6144, true),
-    close55 = hire && own('Grown trees further off', 110, 1200, false)
+  type Plot = ReturnType<typeof grove>
+  // At most 450,000 triangles when every slot is full: 98, 240, 67 and 44.
+  const slots = { trees: 8, herbs: 14 }
+  const close20 = hire && own('Grown trees', slots.trees, 6144, true),
+    close55 = hire && own('Grown trees further off', 100, 1200, false),
+    herb10 = hire && own('Grown plants', slots.herbs, 2400, true),
+    herb40 = hire && own('Grown plants further off', 100, 220, false)
+  // Every tree beyond them, from its own branches and then its own outline.
+  const wild = hire && painted ? woods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs'], limbs), 4101) : undefined
+  if (wild) {
+    laden.push(painted!.mat)
+    for (const mesh of wild.meshes) mesh.parent = root
+    wild.last()
+    ;(window as unknown as { __woods: unknown }).__woods = wild.stats
+  }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
   // Trees that arrive together are taken up together.
@@ -335,6 +375,7 @@ export function* stands(
     if (!timber.length) return
     last.splice(0, 4, x, y, z, angle)
     const near: Near[] = []
+    const herbs: Near[] = []
     const trees: number[][] = timber.map(() => [])
     const east = angle === null ? 0 : Math.cos(angle * 0.25),
       south = angle === null ? 0 : Math.sin(angle * 0.25)
@@ -346,24 +387,37 @@ export function* stands(
           dy = p.trees[i + 1] - y,
           dz = p.trees[i + 2] - z
         if (dx * dx + dy * dy + dz * dz > 55 * 55 || east * dx + south * dz < -12) continue
-        if (hire && p.trees[i + 7] < 4 && p.trees[i + 3] >= 4.5) {
-          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far: dx * dx + dy * dy + dz * dz })
+        const kind = p.trees[i + 7],
+          tall = p.trees[i + 3],
+          far = dx * dx + dy * dy + dz * dz
+        if (hire && wooded(kind, tall)) {
+          near.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
           continue
         }
-        const bucket = trees[Math.min(5, p.trees[i + 7])]
+        if (hire && kind >= genes) {
+          if (far < seen(kind, tall) ** 2) herbs.push({ id: patch * 65536 + i / 8, record: p.trees, at: i, far })
+          continue
+        }
+        const bucket = trees[like(kind)]
         for (let k = i; k < i + 8; k++) bucket.push(p.trees[k])
       }
     }
     if (close20 && close55) {
-      near.sort((a, b) => a.far - b.far)
-      const first = near.filter((n) => n.far < 22 * 22).slice(0, 14)
-      close20.want(first)
-      close55.want(near)
-      const fine = new Set(first.filter((n) => close20.has(n.id)).map((n) => n.id))
-      close20.show([...fine])
-      close55.show(near.filter((n) => !fine.has(n.id)).map((n) => n.id))
-      for (const n of near)
-        if (!fine.has(n.id) && !close55.has(n.id)) for (let k = 0; k < 8; k++) trees[n.record[n.at + 7]].push(n.record[n.at + k])
+      /** The nearest in full, the rest in fewer quads. */
+      const share = (list: Near[], fine: Plot, coarse: Plot, to: number, slots: number) => {
+        list.sort((a, b) => a.far - b.far)
+        const first = list.filter((n) => n.far < to * to).slice(0, slots)
+        fine.want(first)
+        coarse.want(list)
+        const full = new Set(first.filter((n) => fine.has(n.id)).map((n) => n.id))
+        fine.show([...full])
+        coarse.show(list.filter((n) => !full.has(n.id)).map((n) => n.id))
+        return list.filter((n) => !full.has(n.id) && !coarse.has(n.id))
+      }
+      // The shared shapes stand in for trees that are still growing.
+      for (const n of share(near, close20, close55, 22, slots.trees))
+        if (n.record[n.at + 7] < genes || natives[n.record[n.at + 7]].form === 'boughs') for (let k = 0; k < 8; k++) trees[like(n.record[n.at + 7])].push(n.record[n.at + k])
+      if (herb10 && herb40) share(herbs, herb10, herb40, 12, slots.herbs)
     }
     timber.forEach((draw, i) => draw([trees[i]]))
   }
@@ -401,6 +455,8 @@ export function* stands(
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
+        herb10?.show([])
+        herb40?.show([])
         for (const draw of brush) draw([])
         close = ''
         focus.w = 0
@@ -519,6 +575,15 @@ export function* stands(
         const strength = smooth((515 - local) / 227)
         shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
       }
+      if (wild) {
+        const lens = scene.activeCamera!
+        const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
+        wild.update(x, y, z, lens.getDirection(ahead), cone)
+      }
+      for (const mat of laden) {
+        canopyOf(scene).bind(mat)
+        airflowOf(scene).bind(mat)
+      }
       approaches(x, y, z)
       ground(x, y, z)
       turf?.update(x, y, z)
@@ -532,7 +597,7 @@ export function* stands(
       const near = patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      branches(near.map((p) => p.trees))
+      branches(near.map((p) => old(p.trees)))
       const lower = near.some(
         (p) => Math.abs(p.x - x) < 476 && Math.abs(p.z - z) < 476 && y < p.yMax + 242,
       )
@@ -547,6 +612,9 @@ export function* stands(
       turf?.dispose()
       close20?.dispose()
       close55?.dispose()
+      herb10?.dispose()
+      herb40?.dispose()
+      wild?.dispose()
       elevation.dispose()
       atlas.dispose()
       album?.dispose()

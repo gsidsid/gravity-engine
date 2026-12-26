@@ -1,3 +1,4 @@
+import { grown, like, spread } from '../genesis/natives.ts'
 import { elevation, type LandData } from './field.ts'
 
 // Half-metre receiver texels near the camera. The broad basin map is
@@ -113,8 +114,9 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         const u = (east * dz - south * dx - origin.x) * scale + mid
         const v = (east * dx + south * dz - origin.y) * scale + mid
         const seed = trees[i + 6],
-          kind = trees[i + 7]
-        const breadth = kind < 3 ? 0.647 : kind === 3 ? 0.784 : 1.63
+          species = trees[i + 7],
+          kind = like(species)
+        const breadth = species >= grown ? 2 * spread[species] : kind < 3 ? 0.647 : kind === 3 ? 0.784 : 1.63
         const radius = (0.665 + 0.691 * ((seed * 72.347) % 1)) * breadth * height * 0.5 * scale
         const reach = height * length
         // Keep the smallest trees' fractional coverage at the edge of a

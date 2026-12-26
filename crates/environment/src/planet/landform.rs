@@ -185,11 +185,11 @@ pub struct Shape {
     pub impacts: Option<Impacts>,
     #[serde(default)]
     pub scarps: Option<Scarps>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub glaciers: Option<Glaciers>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub volcanoes: Option<Volcanoes>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub dunes: Option<Dunes>,
 }
 

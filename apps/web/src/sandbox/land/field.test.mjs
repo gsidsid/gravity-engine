@@ -1,3 +1,4 @@
+import { natives } from '../genesis/natives.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { clearance, castShadows, grid, triangle, portHalfExtents, portSite } from './field.ts'
@@ -204,6 +205,7 @@ test('tuft detail preserves every rooted blade and attaches seed heads to the sa
   }
 })
 
+const wading = new Set(['reed', 'cattail', 'lotus'])
 test('shoreline reeds span the waterline while woody stems occupy the dry bank', () => {
   const data = terrain(
     Array.from({ length: 26 }, (_, i) => (i - 13) * 18),
@@ -220,7 +222,7 @@ test('shoreline reeds span the waterline while woody stems occupy the dry bank',
       const y = trees[i + 1],
         kind = trees[i + 7]
       assert.ok(Math.abs(y - (120 + trees[i] * 0.19)) < 0.0001)
-      if (kind === 7) {
+      if (kind === 7 || wading.has(natives[kind].id)) {
         assert.ok(119.4 < y && y <= 122.1)
         if (y < 120) emergent = true
       } else {
