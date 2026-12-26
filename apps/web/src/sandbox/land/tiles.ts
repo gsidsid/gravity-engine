@@ -13,6 +13,7 @@ import type { Drawn, Footings } from './footings'
 import { cell, corners, quads, tileIndices, top, type TileData, type TileKey } from './tile'
 import { groundIndex } from './bands'
 import { ridges } from './ridges'
+import { terrainChanged } from './revisions'
 
 /** Tiles kept on the graphics card, about 85 MB. */
 const keep = 800
@@ -287,7 +288,10 @@ export function createTiles(
     const next = new Set(out)
     for (const n of shown) if (!next.has(n)) n.mesh?.setEnabled(false)
     for (const n of next) if (!shown.has(n)) n.mesh?.setEnabled(true)
-    if (next.size !== shown.size || out.some((n) => !shown.has(n))) ledger?.show(out as Drawn[])
+    if (next.size !== shown.size || out.some((n) => !shown.has(n))) {
+      ledger?.show(out as Drawn[])
+      if (root.isEnabled()) terrainChanged(scene)
+    }
     shown = next
     // First cover the planet, then descend into the nearest blocks.
     wanted.sort((a, b) => a.rank - b.rank || b.n.level - a.n.level)

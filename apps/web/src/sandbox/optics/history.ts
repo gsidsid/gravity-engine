@@ -6,6 +6,7 @@ import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Medium } from '../view/weather'
+import { terrainFrame } from '../land/revisions.ts'
 
 // Halton (bases 2 and 3), centred over the cycle. Offset the opaque scene,
 // never the HUD, the picking ray, the six cube faces or the shadow maps.
@@ -36,6 +37,7 @@ export function temporalHistory(scene: Scene, camera: Camera, output: PostProces
   let width = 0, height = 0
   let medium: Medium | undefined, last: Medium | undefined
   let frame = 0, time = 0, enabled = false, ready = false, still = 0
+  let terrain = -1
   let jx = 0, jy = 0
   let deck: number | undefined, previousDeck: number | undefined
   let original: Matrix | undefined
@@ -130,8 +132,10 @@ export function temporalHistory(scene: Scene, camera: Camera, output: PostProces
     // Compare the restored, unjittered lens. Paused flight still allows
     // panning, scrubbing, moving the service lift and streaming scenery.
     scene.getViewMatrix().multiplyToRef(scene.getProjectionMatrix(),current)
-    const fixed=ready && current.equals(previous) && medium.anchor.equals(anchor) &&
+    const ground=terrainFrame(scene)
+    const fixed=ready && terrain===ground && current.equals(previous) && medium.anchor.equals(anchor) &&
       previousHull.equals(currentHull) && deck===previousDeck && time===medium.time
+    terrain=ground
     still=fixed?Math.min(48,still+1):0
     effect.setFloat('stillFrames',still)
     previousDeck=deck

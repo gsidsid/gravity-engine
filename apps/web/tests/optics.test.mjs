@@ -15,6 +15,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { frameBudget, readQuality } from '../src/sandbox/optics/budget.ts'
 import { temporalHistory } from '../src/sandbox/optics/history.ts'
+import { terrainChanged } from '../src/sandbox/land/revisions.ts'
 import { frameTargets } from '../src/sandbox/optics/targets.ts'
 import { basinFloor, basinStep } from '../src/sandbox/optics/basin.ts'
 import { elevation } from '../src/sandbox/simulation/relief.ts'
@@ -189,11 +190,17 @@ test('history separates site translation from hull motion, and restores the pick
   history.dispose()
 })
 
-test('subpixel accumulation follows an unchanged camera, time and berth',()=>{
-  const {render,medium,projection,hull,history}=harness()
+test('subpixel accumulation follows an unchanged camera, time, berth and visible ground',()=>{
+  const {render,scene,medium,projection,hull,history}=harness()
   assert.equal(render().stillFrames,0)
   for(let i=0;i<72;i++)render()
   assert.equal(render().stillFrames,48)
+  scene.getFrameId=()=>74
+  terrainChanged(scene)
+  const swap=render()
+  assert.equal(swap.stillFrames,0)
+  assert.equal(swap.resolve[2],1,'a swap still reprojects unaffected surfaces')
+  assert.equal(render().stillFrames,1)
   projection.setRowFromFloats(2,.013,-.11,projection.m[10],projection.m[11])
   assert.equal(render().stillFrames,0)
   assert.equal(render().stillFrames,1)

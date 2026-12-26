@@ -3,6 +3,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { pipelineOf } from '../light/pipeline'
+import { terrainFrame } from '../land/revisions'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -43,6 +44,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  })
  probe.refreshRate=0
  let warmed=false,last=-Infinity,lastView='',root:TransformNode|undefined
+ let captured=-1,previousTime=-Infinity
  const off=()=>{const i=scene.customRenderTargets.indexOf(rtt);if(i!==-1)scene.customRenderTargets.splice(i,1)}
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
@@ -59,7 +61,12 @@ export function createRadiance(scene:Scene,station:TransformNode){
    const moved=focus?Vector3.DistanceSquared(probe.position,focus)>(lumen?50*50:8*8):probe.position.lengthSquared()>0
    // Throttle cube capture independently from direct and specular lighting.
    // A time jump, payload or camera change invalidates the previous capture.
-   if(!warmed||moved||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
+   // The first capture can predate most of the terrain. Let a burst of
+   // uploads settle, then replace that picture even on a stopped clock.
+   const terrain=terrainFrame(scene)
+   const settled=time===previousTime&&terrain!==captured&&scene.getFrameId()-terrain>=6
+   previousTime=time
+   if(!warmed||moved||settled||Math.abs(time-last)>(ground?.25:.8)||!scene.metadata.gravityRadiance){
      // The sample origin is the last capture, not the live eye. Updating
      // it every frame would lose cumulative movement while time is paused.
      if(focus)probe.position.copyFrom(focus)
@@ -68,6 +75,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
      // A mesh that reads the capture must never draw into it.
      probe.renderList=[sky,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
      rtt.resetRefreshCounter()
+     captured=terrain
      last=time
    }
  }

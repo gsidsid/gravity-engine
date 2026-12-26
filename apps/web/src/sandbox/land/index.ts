@@ -16,6 +16,7 @@ import { prevailing } from '../simulation/weather'
 import { roofSize, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
+import { terrainChanged } from './revisions'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { createBoulders } from './boulders'
@@ -387,6 +388,7 @@ export function createLand(
   for (const material of boulders?.materials ?? [])
     material.setTexture('cover', open).setTexture('grit', skinMap).setVector3('extent', sheet)
   function setDetail(input?: LandDetail) {
+    if ((input || fine) && root.isEnabled()) terrainChanged(scene)
     if (!input) {
       fine = undefined
       growth?.place()
