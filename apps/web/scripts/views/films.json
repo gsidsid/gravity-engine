@@ -465,5 +465,174 @@
         }
       }
     ]
+  },
+  "hull": {
+    "flight": "spaceport",
+    "start": {
+      "east": 420,
+      "south": 420,
+      "height": 26,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "flank",
+        "on": "ship",
+        "eye": [-11, 3.5, 10],
+        "at": [0, 0.5, 0],
+        "seconds": 16,
+        "hover": [
+          [0, 26]
+        ],
+        "stage": {
+          "times": [0, 2, 8, 9.5, 16],
+          "env": {
+            "cloud": [0.7, 1, 1, 0.6, 0.25],
+            "precipitation": [0, 1, 1, 0, 0],
+            "rain_mm_h": [0, 24, 24, 0, 0],
+            "snow_mm_h": 0,
+            "visibility_m": [30000, 8000, 8000, 30000, 50000],
+            "dust_kg_m3": 0,
+            "temperature_k": 287,
+            "humidity": 0.8,
+            "wind_m_s": [4, 0, 2]
+          },
+          "ground": {
+            "wet": [0, 0.4, 1, 1, 0.1],
+            "water_mm": [0, 0.4, 3, 2.6, 0],
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": [0, 0.6, 1, 0.9, 0]
+          }
+        }
+      },
+      {
+        "name": "close",
+        "on": "ship",
+        "eye": [-4.5, 2.6, 5],
+        "at": [0, 0.8, 0],
+        "seconds": 16,
+        "hover": [
+          [0, 26]
+        ],
+        "stage": {
+          "times": [0, 2, 8, 9.5, 16],
+          "env": {
+            "cloud": [0.7, 1, 1, 0.6, 0.25],
+            "precipitation": [0, 1, 1, 0, 0],
+            "rain_mm_h": [0, 24, 24, 0, 0],
+            "snow_mm_h": 0,
+            "visibility_m": [30000, 8000, 8000, 30000, 50000],
+            "dust_kg_m3": 0,
+            "temperature_k": 287,
+            "humidity": 0.8,
+            "wind_m_s": [4, 0, 2]
+          },
+          "ground": {
+            "wet": [0, 0.4, 1, 1, 0.1],
+            "water_mm": [0, 0.4, 3, 2.6, 0],
+            "snow_m": 0
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": 0,
+            "wet": [0, 0.6, 1, 0.9, 0]
+          }
+        }
+      }
+    ]
+  },
+  "thaw-wild": {
+    "flight": "forest",
+    "start": {
+      "east": -778,
+      "south": -2300,
+      "height": 62,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "trees",
+        "on": "land",
+        "eye": [-600, 4, -2524],
+        "at": [-570, 7, -2610],
+        "seconds": 14,
+        "hover": [
+          [0, 60]
+        ],
+        "stage": {
+          "times": [0, 2, 12, 14],
+          "env": {
+            "precipitation": 0,
+            "snow_mm_h": 0,
+            "rain_mm_h": 0,
+            "cloud": [0.95, 0.3, 0.15, 0.15],
+            "visibility_m": [15000, 40000, 60000, 60000],
+            "dust_kg_m3": 0,
+            "temperature_k": [271, 272, 275, 276],
+            "humidity": 0.6,
+            "wind_m_s": [2, 0, 1]
+          },
+          "ground": {
+            "wet": [0, 0.2, 0.9, 0.5],
+            "water_mm": [0, 0.1, 1.4, 0.4],
+            "snow_m": [0.25, 0.25, 0, 0]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0.03, 0.03, 0, 0],
+            "wet": [0, 0.2, 0.4, 0]
+          }
+        }
+      }
+    ]
+  },
+  "thaw": {
+    "flight": "spaceport",
+    "start": {
+      "east": 420,
+      "south": 420,
+      "height": 92,
+      "velocity": [0, 0, 0]
+    },
+    "films": [
+      {
+        "name": "port",
+        "on": "site",
+        "eye": [40, 3, 160],
+        "at": [0, 8, 0],
+        "seconds": 14,
+        "hover": [
+          [0, 90]
+        ],
+        "stage": {
+          "times": [0, 2, 12, 14],
+          "env": {
+            "precipitation": 0,
+            "snow_mm_h": 0,
+            "rain_mm_h": 0,
+            "cloud": [0.95, 0.3, 0.15, 0.15],
+            "visibility_m": [15000, 40000, 60000, 60000],
+            "dust_kg_m3": 0,
+            "temperature_k": [271, 272, 275, 276],
+            "humidity": 0.6,
+            "wind_m_s": [2, 0, 1]
+          },
+          "ground": {
+            "wet": [0, 0.2, 0.9, 0.5],
+            "water_mm": [0, 0.1, 1.4, 0.4],
+            "snow_m": [0.12, 0.12, 0, 0]
+          },
+          "coat": {
+            "ice_m": 0,
+            "snow_m": [0.03, 0.03, 0, 0],
+            "wet": [0, 0.2, 0.4, 0]
+          }
+        }
+      }
+    ]
   }
 }

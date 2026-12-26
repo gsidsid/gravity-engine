@@ -336,7 +336,7 @@ void main(){
 #endif
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
-    face=rockAt(p,n,ddx,ddy,range,broad,mid);
+    face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);
     // Flat pictures of blocks turn into streaks where the eye skims over them.
     // Real ones hide the gaps behind each other there and look even.
     // At the feet of the viewer every block is large enough to be seen.
