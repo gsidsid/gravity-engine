@@ -19,7 +19,7 @@ float wearNoise(vec2 p){
 float wearCloud(vec3 p,float px){
   float s=0.,a=.5,k=0.;
   for(int i=0;i<4;i++){
-    s+=a*mix(wearNoise(p),.5,smoothstep(.35,1.1,px));k+=a;a*=.52;
+    s+=a*(px>1.1?.5:mix(wearNoise(p),.5,smoothstep(.35,1.1,px)));k+=a;a*=.52;
     p=mat3(.0,1.61,1.21,-1.61,.73,-.97,-1.21,-.97,1.29)*p+7.3;px*=2.02;
   }
   return s/k;
