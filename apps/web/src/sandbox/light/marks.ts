@@ -9,6 +9,8 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Ink, bar, bare, inkGLSL, letters, ring, type Bounds, type Shape } from './ink'
 
 type Point = [number, number]
+type Six = [number, number, number, number, number, number]
+const matrix = (m: DOMMatrix): Six => [m.a, m.b, m.c, m.d, m.e, m.f]
 type Piece =
   { from: Point; to: Point; joined: boolean } | { at: Point; r: number; a: number; b: number }
 
@@ -137,11 +139,14 @@ export class Marking {
     shapes: () => Omit<Shape, 'rgb' | 'alpha'>[] | undefined,
     draw: (c: CanvasRenderingContext2D) => void,
     always = false,
+    traced = false,
   ) {
     const colour = tint(style)
     if (colour && (always || this.paint.has(colour[0]))) {
-      for (const s of shapes() ?? []) this.put(s, ...colour)
-      draw(this.far)
+      const all = shapes() ?? []
+      for (const s of all) this.put(s, ...colour)
+      if (traced) this.trace(all)
+      else draw(this.far)
       return
     }
     draw(this.bareGround)
@@ -150,6 +155,39 @@ export class Marking {
     this.far.globalCompositeOperation = 'destination-out'
     draw(this.far)
     this.far.globalCompositeOperation = 'source-over'
+  }
+
+  /** Letters differ from those of the canvas, so the small picture gets the
+   * recorded ones, or a word would shift when the picture takes over. */
+  private trace(shapes: Omit<Shape, 'rgb' | 'alpha'>[]) {
+    const c = this.far
+    c.save()
+    c.transform(...matrix(this.base.multiply(this.bareGround.getTransform()).inverse()))
+    c.beginPath()
+    for (const s of shapes as Shape[]) {
+      if ('r' in s) {
+        const mid = Math.atan2(s.az, s.ax),
+          half = Math.min(s.half, Math.PI)
+        c.moveTo(s.x + (s.r + s.w) * Math.cos(mid - half), s.z + (s.r + s.w) * Math.sin(mid - half))
+        c.arc(s.x, s.z, s.r + s.w, mid - half, mid + half)
+        c.arc(s.x, s.z, Math.max(0, s.r - s.w), mid + half, mid - half, true)
+      } else {
+        const corner = (u: number, v: number): Point => {
+          const along = u * s.hx + s.lean * v * s.hy,
+            across = v * s.hy
+          return [s.x + along * s.ax - across * s.az, s.z + along * s.az + across * s.ax]
+        }
+        c.moveTo(...corner(-1, -1))
+        c.lineTo(...corner(1, -1))
+        c.lineTo(...corner(1, 1))
+        c.lineTo(...corner(-1, 1))
+      }
+      c.closePath()
+      // One shape at a time: strokes of a letter overlap and may turn either way.
+      c.fill()
+      c.beginPath()
+    }
+    c.restore()
   }
 
   private outline(width: number) {
@@ -343,6 +381,7 @@ export class Marking {
             },
             (c) => (most ? c.fillText(text, x, y, most) : c.fillText(text, x, y)),
             this.anyText,
+            true,
           )
     }
   }
