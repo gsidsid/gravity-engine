@@ -666,25 +666,61 @@ fn a_craft_in_another_region_moves_as_fast_as_it_is_said_to() {
     }
 }
 
-/// Nobody computes a craft during its passage. A slow region can take long to let it in.
+/// Nobody computes a craft during its passage, which can take long. It stands still beside
+/// the region that carries it, as before it left and after it entered.
 #[test]
-fn a_craft_between_two_regions_flies_on() {
-    use gravity_coupling::Region;
-    let start = run(sky(), 30);
-    let now = run(start.clone(), 60);
-    let last = start.model.outline().unwrap();
-    let seen = |ahead_us| {
+fn a_craft_makes_no_step_between_two_regions() {
+    use gravity_coupling::{Outline, Region};
+    let mut start = run(sky(), 30);
+    let ship = start.model.fleet.ships.get_mut(&1).unwrap();
+    let fast = ship.vehicle.state().unwrap();
+    let v_m_s = fast.v_m_s + Vector::z() * 100.;
+    ship.vehicle.set_motion(fast.r_m, v_m_s).unwrap();
+    let near = region(&start, &[1, 2, 3]);
+    let (far, cargo) = step(&start, &[depart(&[1, 2, 3], false)]);
+    // Beside the middle of the region, seen from the sky.
+    let place = |from: &Outline, at: i64, rate: f64, sky: bool, now: i64| {
         let view = Region {
-            now: now.now,
-            orbit: &now.model.reference,
-            universe_us: now.now,
+            now,
+            orbit: &far.model.reference,
+            universe_us: now,
             rate: 1.,
             sky: true,
         };
-        let craft = view.sees(&last, start.now, 1., true, ahead_us).unwrap();
-        let miss = |id: &u64| (craft[id].body.r_m - state(&now, *id).r_m).norm();
-        craft.keys().map(miss).fold(0., f64::max)
+        let craft = view.sees(from, at, rate, sky, 200_000).unwrap()[&1].clone();
+        let way = Way::along(&near.model.reference, now, start.now).unwrap();
+        way.body(&craft.body)
     };
-    assert!(seen(2_000_000) < 1e-3, "{}", seen(2_000_000));
-    assert!(seen(200_000) > 100.);
+    let last = start.model.outline().unwrap();
+    let left = place(&last, start.now, 1., true, start.now);
+    assert!((left.v_m_s - near.model.reference.at(start.now).unwrap().v_m_s).norm() > 50.);
+    let same = |b: Body| {
+        let off = (b.r_m - left.r_m).norm();
+        assert!(off < 1e-3, "a step of {off} m");
+    };
+    let out = last.guided(&near.model.outline().unwrap());
+    let moves = |from: &Outline, at: i64, now: i64| {
+        let [a, b] = [now, now + 16_667].map(|t| place(from, at, 0., false, t));
+        same(a);
+        same(b);
+    };
+    for wait in [0, 50_000, 3_000_000] {
+        moves(&out, start.now, start.now + wait);
+    }
+    // It goes on from there when it enters, and only its own time counts.
+    let entered = start.now + 90_000;
+    let inside = step(&near, &[arrive(&cargo[0])]).0;
+    let first = inside.model.outline().unwrap();
+    let mut first = place(&first, entered, 0.5, false, entered);
+    let own_s = (inside.now - near.now) as f64 / 1e6;
+    first.r_m -= (left.v_m_s - near.model.reference.at(start.now).unwrap().v_m_s) * own_s;
+    same(first);
+    // On the way back the region it left still carries it.
+    let back = run(step(&near, &[arrive(&cargo[0])]).0, 60);
+    let view = back.model.outline().unwrap();
+    let before = place(&view, entered, 0.5, false, entered);
+    for wait in [0, 90_000] {
+        let after = place(&view, entered, 0., false, entered + wait);
+        assert!((after.r_m - before.r_m).norm() < 1e-3);
+    }
 }
