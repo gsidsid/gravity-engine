@@ -132,6 +132,9 @@ pub(super) struct Network {
     side: [Map<Cell, Option<Valley>>; LEVELS],
     held: usize,
     views: Vec<View>,
+    /// Distance in metres between the places that are asked for. Rivers, glaciers
+    /// and dunes on the way there read the land at wider spacings of their own.
+    pub(super) asked_m: f64,
 }
 impl Network {
     pub(super) fn is_light(&self) -> bool {
@@ -473,14 +476,17 @@ pub(super) fn high(
     spacing: f64,
 ) -> High {
     if net.blocks.len() >= REMEMBER || net.held >= HELD {
-        *net = Network::default();
+        *net = Network {
+            asked_m: net.asked_m,
+            ..Network::default()
+        };
     }
     let mut lie = lie(land, at);
     // From far above even the largest valleys are smaller than a sample. Working
     // them out would cost most of all there, since no two samples share any.
-    // Rivers, glaciers and large dunes lie on the land as it is at spacings of
-    // their own. Those are finer than this, so none of them moves.
-    let seen = 1. - ramp(spacing / size(land, 0), 0.87, 1.);
+    // What only reads the land coarsely on its own account gets it whole, or
+    // dunes would move with the height of the eye.
+    let seen = 1. - ramp(spacing.min(net.asked_m) / size(land, 0), 0.24, 0.36);
     let mean = Grad {
         v: lie.base.v + lie.steep.v * MEAN * size(land, 0),
         g: add(lie.base.g, mul(lie.steep.g, MEAN * size(land, 0))),
@@ -604,6 +610,10 @@ mod tests {
     fn land_from_far_above_keeps_its_height_and_costs_no_memory() {
         for land in [land(6_371_000., 7), land(60_000., 40)] {
             let mut net = Network::default();
+            let mut wide = Network {
+                asked_m: 1e4,
+                ..Network::default()
+            };
             let (mut near, mut far, mut rise) = (0., 0., 0.);
             for i in 0..4000_i32 {
                 let at = spot(
@@ -612,13 +622,14 @@ mod tests {
                     f64::from(i * 733 % 49_999),
                 );
                 near += high(&land, &mut net, at, ROUND, 0.).sharp.v / 4000.;
-                far += high(&land, &mut Network::default(), at, ROUND, 1e4).sharp.v / 4000.;
+                far += high(&land, &mut wide, at, ROUND, 1e4).sharp.v / 4000.;
                 rise += lie(&land, at).steep.v * size(&land, 0) / 4000.;
             }
             println!("{near} {far} {rise} {}", MEAN + (near - far) / rise);
             assert!((near - far).abs() < 0.01, "{near} {far}");
             // Apart from this one, no sample shares a valley with another.
             let mut most = 0;
+            net.asked_m = 900.;
             for i in 0..3000 {
                 let q = f64::from(i) * 2.4;
                 let z = 1. - (2. * f64::from(i) + 1.) / 3000.;

@@ -1026,6 +1026,7 @@ impl Land<'_> {
         [open, bedded]: [f64; 2],
         spacing: f64,
     ) -> Ground {
+        memo.valleys.asked_m = spacing;
         let s = self.shape;
         let Rough {
             base,
