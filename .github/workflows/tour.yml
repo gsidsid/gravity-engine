@@ -64,21 +64,6 @@ jobs:
           retention-days: 14
       - name: Take the views
         run: cd apps/web && node scripts/tour.mjs artifacts/tour --only "${ONLY:-tree,show}" --query quality=high
-      - name: Try one suspect at a time
-        continue-on-error: true
-        run: |
-          cd apps/web
-          g=src/sandbox/light/growth.ts s=src/sandbox/genesis/spray.ts
-          try() {
-            git diff --stat -- src/sandbox | cat
-            node scripts/tour.mjs "artifacts/$1" --only tree-spruce-far --query quality=high || true
-            mkdir -p artifacts/tour
-            for f in artifacts/$1/*.jpg; do cp "$f" "artifacts/tour/try-$1.jpg"; done
-            git checkout -q -- src/sandbox
-          }
-          perl -pi -e 's/^uniform float tick;/const float tick=0.;/' $g; try tick
-          perl -pi -e 's/\+organ\.x\*397\.//' $s; try offset
-          perl -pi -e 's/organEye=cameraPosition-\(world\*vec4\(p,1\.\)\)\.xyz/organEye=eye/' $s; try eye
       - name: Publish the pictures on their own branch
         if: always()
         env:
