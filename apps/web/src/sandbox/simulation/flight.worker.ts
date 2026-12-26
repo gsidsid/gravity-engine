@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {selectedStand,standApproach} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,haven,planned_roads} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,hardware,skin,outlook,haven,lay_roads,planned_roads} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Skin,type Ground,type Haven} from './schema.ts'
 import {approachFor,morning,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
@@ -13,6 +13,8 @@ import { slewTime } from '../orbital/slew.ts'
 import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
+import {pieceName,pieces} from './pieces.ts'
+import engine from '../../pkg/gravity_bg.wasm?url'
 import {airframeOf} from './airModel.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces} from './airframe.ts'
 
@@ -495,7 +497,23 @@ function apply(q:Request):Reply {
  now.haven=havenOf(now)
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
+// Planning the roads of a port takes about a second, so they are kept.
+const kept=pieces('roads',import.meta.env.DEV?'':engine)
+let looked=''
+async function roadsFor(q:Request){
+ const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
+ const world=setup?worldFor(setup):undefined,key=world?.port?JSON.stringify(world):''
+ if(!world||!key||key===looked)return
+ looked=key
+ const plan=await kept.take<Float64Array>(pieceName(world,'roads'))
+ if(plan)lay_roads(key,plan)
+}
 self.onmessage=async({data:q}:MessageEvent<Request>)=>{
- try{await ready;self.postMessage(apply(q))}
+ try{
+   await ready;await roadsFor(q)
+   const reply=apply(q)
+   if(reply.kind==='tick'&&reply.roads)void kept.keep(pieceName(reply.roads.world,'roads'),reply.roads.numbers)
+   self.postMessage(reply)
+ }
  catch(e){self.postMessage({kind:'error',message:String(e)} satisfies Reply)}
 }
