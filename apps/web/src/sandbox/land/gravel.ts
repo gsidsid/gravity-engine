@@ -102,7 +102,8 @@ export const mapTexels = 192
 export const mapMetres = 3
 
 /** For the ground. Stones that shrink out of the triangles go on here, so the
- * picture gets wider with the distance, in steps of two that fade over. */
+ * picture gets wider with the distance, in steps of two that fade over, until a
+ * pixel holds many stones. */
 export const gravelShader = `
 uniform sampler2D gravel,strewn,pebbled;
 uniform vec4 strewnFrame,pebbledFrame;
@@ -115,7 +116,7 @@ vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float s
   mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
   vec2 q=turn*at*k+.37*step,x=turn*dx*k,y=turn*dy*k;
   vec4 s=textureGrad(gravel,q,x,y);
-  float blur=clamp(log2(sqrt(length(x)*length(y))*${bedTexels.toFixed(1)})*.45,0.,1.);
+  float blur=clamp(log2(sqrt(length(x)*length(y))*${bedTexels.toFixed(1)})*.5-.75,0.,1.);
   float least=1.-share;
   float shown=smoothstep(least-.12,least+.02,s.b);
   shade=smoothstep(least-.12,least+.02,textureGrad(gravel,q+turn*toSun*k*exp2(step),x,y).b)*(1.-shown);
@@ -126,7 +127,9 @@ vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float s
 }
 /** share: how much of the ground is under gravel. sun: where its light comes from. */
 Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
-  float o=max(0.,log2(max(smallest*range,.12)/.12)),i=floor(o),f=o-i;
+  // It stops at pieces of 40 cm: wider ones are rare, and a slope
+  // full of them would look like slabs from the air.
+  float o=min(1.8,max(0.,log2(max(smallest*range,.12)/.12))),i=floor(o),f=o-i;
   float thick=min(share*1.9,.97);
   vec2 way=sun.xz/max(sun.y,.25)*.008;
   float near=0.,wide=0.;

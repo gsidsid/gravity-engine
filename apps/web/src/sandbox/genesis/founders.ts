@@ -178,7 +178,7 @@ export const founders = {
     bloom: 0.75, scape: 0.3, petals: 5, petal_m: 0.0055, disc: 0.1, hue: 0.8, warm_k: 264, width_k: 13, wet: 0.35, shade: 0.05, root_m: 0.015, wood: 0.2, mat: 0.45,
   }),
   moss: founder({
-    height_m: 0.04, stout: 0.012, units: 7, stems: 60, splay: 0.7, orders: 0, up: 0.4, kink: 0.25, leaf_m: 0.008, leaves: 6, tuft: 4, holds: 0.7, lean: 0.8, slim: 0.2, widest: 0.35, tip: 1.6, curl: 0.3, green: 0.1, dark: 0.35, turned: 0.3,
+    height_m: 0.04, stout: 0.012, units: 7, stems: 60, splay: 0.7, orders: 0, up: 0.4, kink: 0.25, leaf_m: 0.008, leaves: 5, tuft: 4, holds: 0.7, lean: 0.8, slim: 0.2, widest: 0.35, tip: 1.6, curl: 0.3, green: 0.1, dark: 0.35, turned: 0.3,
     warm_k: 268, width_k: 19, wet: 0.6, shade: 0.9, root_m: 0.01, wood: 0.1, mat: 0.7,
   }),
   reindeerlichen: founder({ // pale lace, forked again and again

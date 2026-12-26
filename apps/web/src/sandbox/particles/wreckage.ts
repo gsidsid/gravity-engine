@@ -14,14 +14,15 @@ export function createWreckage(effects: ReturnType<typeof createEffects>, ship: 
     turn = 0
   const at = new Vector3(),
     way = new Vector3()
-  function find(mark: Mark) {
-    const world = ship.getWorldMatrix()
+  /** A mark goes with the part that it is on. */
+  function find(mark: Mark, carrier?: (part: number) => TransformNode) {
+    const world = (carrier?.(mark.part) ?? ship).getWorldMatrix()
     Vector3.TransformCoordinatesFromFloatsToRef(...mark.at_m, world, at)
     Vector3.TransformNormalFromFloatsToRef(...mark.way, world, way)
   }
   return {
     /** `dt` runs on when the flight has ended. `speed_m_s` is that of the blow. */
-    update(dt: number, marks: readonly Mark[] = [], speed_m_s: number) {
+    update(dt: number, marks: readonly Mark[] = [], speed_m_s: number, carrier?: (part: number) => TransformNode) {
       if (!marks.length) {
         struck = false
         return
@@ -48,7 +49,7 @@ export function createWreckage(effects: ReturnType<typeof createEffects>, ship: 
       owed += dt * 5 * Math.max(0, 1 - age / SMOKE_S)
       for (; owed >= 1; owed--) {
         const mark = marks[turn++ % marks.length]
-        find(mark)
+        find(mark, carrier)
         effects.smoke(at.asArray() as Triple, [0, 1.2, 0], { size_m: mark.size_m * 0.45, life_s: 7 })
       }
     },

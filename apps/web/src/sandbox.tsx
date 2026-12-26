@@ -19,6 +19,8 @@ import './sandbox/flightdeck/flightdeck.css'
 import {HullEditor} from './sandbox/shipyard'
 import {display,type Camera,type Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
+import {foresee} from './sandbox/view/crew'
+import {worldFor} from './sandbox/simulation/worlds'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
@@ -37,6 +39,8 @@ const SAVE='gravity.sandbox.kestrel.v1'
 const deck=themed(kestrelDeck,themeFor(new URLSearchParams(window.location.search).get('hud')))
 const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor,OrbitGrips}=deck.panels
 const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
+const destination=worldFor(initial)
+if(destination)foresee(destination)
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
 const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
@@ -625,12 +629,19 @@ function App(){
     // flight waits. This listener comes before the engine's own.
     const screen=canvas.current!
     let losses=0
-    const lost=()=>{freeze();loaded.current=false;show(false)}
+    const lost=(e:Event)=>{
+     // Without this the browser would not give the graphics back.
+     e.preventDefault()
+     freeze();loaded.current=false;show(false)
+     // Ground and plants keep arriving, and nothing can be made of them now.
+     const last=ui.current;ui.current=null
+     try{last?.dispose()}catch(e){fail(String(e))}
+     screen.dataset.state='lost'
+    }
     const regain=(e:Event)=>{
      e.stopImmediatePropagation()
      if(++losses>3){fail('Graphics were interrupted several times');return}
      try{
-      ui.current?.dispose()
       screen.dataset.state='loading'
       const next=ui.current=mount()
       if(orders.current)next.control(orders.current)

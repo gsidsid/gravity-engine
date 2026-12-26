@@ -34,6 +34,7 @@ import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
+import {offsetOn,sameChart} from '../simulation/stations'
 import {createSurface,morning,surfaceLens} from './surface'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
@@ -95,6 +96,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const params=new URLSearchParams(location.search)
  const modern=traced(params)
  const engine=new Engine(canvas,!modern,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
+ // Pictures are unpacked on another thread. The map of the planet held the page
+ // for over a second otherwise.
+ engine._features.forceBitmapOverHTMLImageElement=true
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
  scene.clearColor=new Color4(.002,.006,.014,1)
@@ -176,6 +180,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let sample:Tick|undefined,storedPath:Tick['craft']['path_m']=[],entry:EntryFrame|undefined
  const nightWatch=new URLSearchParams(location.search).get('watch')==='night'
  let vibration:Vibration|undefined
+ let flown=0
+ /** Sparks and dust where a piece tears off. */
+ const shed=(at:Triple,velocity:Triple,size_m:number)=>{
+  effects?.sparks(at,velocity,Math.round(14+30*size_m),{spread:3+5*size_m})
+  effects?.sparks(at,velocity,Math.round(10+20*size_m),{spread:4,hot_k:0,size_m:.05})
+  if(sample?.air?.environment)effects?.smoke(at,velocity.map(v=>v*.7) as Triple,{size_m:.5+.5*size_m,life_s:5})
+ }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
  let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
@@ -316,8 +327,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // map remains the fallback while a world or contact tile loads.
   const rot=spin*t
   const legacy=site?horizon.project(sub([RADIUS*Math.cos(rot),RADIUS*Math.sin(rot),0],craft.state.position_m)):undefined
-  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:air?.environment?.offset_m??[NaN,NaN]
+  // The drawn ground can be on another chart than the flight for a while.
   const survey=legacy?landingRange():surface?.sounding
+  const seat=surface?.sounding&&!sameChart(surface.sounding.place,sample.setup.place)?offsetOn(surface.sounding.place,craft.state):air?.environment?.offset_m
+  const [chartE,chartS]=legacy?[-legacy[0],-legacy[2]]:seat??[NaN,NaN]
   const drawn=surface?.displayedHeight
   const landBehind=survey&&Number.isFinite(chartE+chartS)&&!stationView&&!lane?.inside
       ?(x:number,z:number)=>{
@@ -334,7 +347,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const right=V.Cross(nose,V.Up()).normalize()
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
-  const following=roadside.apply(lens,exterior,surface?.fleet,air?.environment?.offset_m,
+  const following=roadside.apply(lens,exterior,surface?.fleet,seat,
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   const seated=flight&&lens.seat>0,low=flight&&lens.height<7500&&lens.range<11500
   const factor=inFlight?lens.factor:1
@@ -398,27 +411,37 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   floor.setEnabled(hangar)
 
   const intensity=air?clamp(Math.sqrt(Math.max(0,air.heat_w)/14000000)):0
+  const env=air?.environment,column=airColumn(altitude),[toEast,toSouth]=seat??[0,0]
+  const relief=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
+  const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
+  // The wind of a picture test moves the air as well, not only the flakes.
+  const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
+  const down=!!air?.crashed,lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
+  const around={
+    origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,
+    velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
+    heightAt:(e:number,s:number)=>{const h=relief?soundingAt(relief,e,s):NaN;return relief?.sea===undefined?h:h>relief.sea?h:relief.sea},
+    // The clock of the flight stands still once it is over. What broke off goes on.
+    restored:Math.abs(t-flown)>5,ended:down,adrift:!down&&(lostShip||!env),step_s:down||lostShip?dt:clamp(t-flown,0,.25),blow_m_s:env?.speed_m_s??air?.airspeed_m_s??0,
+    flex:.08*clamp((sample.air?.airframe?.lift_n??0)/560000)*Math.sign(sample.air?.airframe?.angle_rad[0]??0),
+  }
+  flown=t
   if(effects){
-    const env=air?.environment,column=airColumn(altitude),[east,south]=env?.offset_m??[0,0]
-    const map=site?landingRange():sounding,theme=site?'range':world?.theme??'range'
-    const [x,,z]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-east,0,-south]
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
-    // The wind of a picture test moves the air as well, not only the flakes.
-    const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
     effects.feed({
-      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:[-x,altitude+foot,-z],
-      wind_m_s:breeze??env?.wind_m_s??[0,0,0],...column,temperature_k:env?.temperature_k??288,
-      velocity_m_s:horizon.project(surfaceVelocity(craft.state)),
+      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:around.origin_m,
+      wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
+      velocity_m_s:around.velocity_m_s,
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
       lift:gas?.lift?{thrust_n:gas.lift*liftN,speed_m_s:engines(sample.setup).liftExhaust,vanes:gas.vanes}:undefined,
-      failed:flight&&!!air?.failed,near:low&&!stationView&&!!map&&clearance<400,
-      heightAt:(e,s)=>{const h=map?soundingAt(map,e,s):NaN;return map?.sea===undefined?h:h>map.sea?h:map.sea},
-      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!world?.port&&paved(e,s),deep,wet,
-        sea:map?.sea!==undefined&&!(soundingAt(map,e,s)>map.sea+.05)}),
+      failed:flight&&!!air?.failed,near:low&&!stationView&&!!relief&&clearance<400,
+      heightAt:around.heightAt,
+      groundAt:(e,s)=>lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,
+        sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)}),
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
-  if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s)
+  if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
   if(lab){
@@ -452,7 +475,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     sun.diffuse.set(.38,.51,.76);sun.intensity=.042
     rim.intensity=.105;fill.intensity=.131
   }
-  vessel.update(elapsed,flight?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt)
+  vessel.update(elapsed,flight&&!down&&!lostShip?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt,undefined,flight?around:undefined,shed)
   port.update(t)
   scene.fogMode=low?Scene.FOGMODE_EXP2:Scene.FOGMODE_NONE
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=.000188*clamp((7500-lens.height)/3000)
