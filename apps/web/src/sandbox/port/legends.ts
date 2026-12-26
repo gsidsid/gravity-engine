@@ -1,7 +1,7 @@
 import type { Scene } from '@babylonjs/core/scene'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { add, mul, cross, unit, type V, type Shell, X,Y } from '../vessel/geometry'
+import { inkGLSL } from '../light/ink'
+import { inkTextures, Marking } from '../light/marks'
 
 // Units for the line shop are 512 x 128. One cell has a four-texel quiet
 // margin in the sampling transform. The same graphics go on cast plates,
@@ -12,12 +12,27 @@ export const label={
   wayOut:11, door:12, pull:13, return:14, cargo:15,
 } as const
 
+/** The reader of the plates. Fittings also carry signs of their own, whose
+ * names it must not share. */
+export const legendGLSL=
+  'uniform highp sampler2D legendMap;uniform sampler2D legendFar;'+
+  inkGLSL.replace(/\bink(?=[A-Z])/g,'legend')
+
+/** Every plate is kept as outlines, its backing included. */
 export function plates(scene:Scene,station:string){
   const c=document.createElement('canvas')
   c.width=2048;c.height=2048
-  const g=c.getContext('2d',{alpha:false})!
-  g.scale(2,2)
   const warm='#f8ac3e', ink='#10191c',stripe='#f1592e',paper='#eeeadd',ice='#96edf4'
+  const bare=c.getContext('2d',{willReadFrequently:true})!
+  bare.scale(2,2)
+  const marking=new Marking(bare,[0,0,1024,1024],[
+    warm,ink,stripe,paper,ice,
+    '#343c3e','#1c2020','#c4c5b9','#b2bbbc','#415050','#293438','#c6d6cd','#182227','#759293','#13463f','#182827',
+  ],4,true)
+  marking.zone([0,0,1024,1024])
+  bare.setTransform(1,0,0,1,0,0)
+  const g=marking.ctx
+  g.scale(2,2)
   const fill=(col:string,x:number,y:number,w:number,h:number)=>{
     g.fillStyle=col;g.fillRect(x,y,w,h)
   }
@@ -33,12 +48,13 @@ export function plates(scene:Scene,station:string){
   }
   function path(tone:string,points:number[]){
     g.fillStyle=tone;g.beginPath()
-    for(let i=0;i<points.length;i+=2)g.lineTo(points[i],points[i+1])
+    for(let i=0;i<points.length;i+=2)g[i?'lineTo':'moveTo'](points[i],points[i+1])
     g.closePath();g.fill()
   }
   function arrow(x:number,y:number,color:string,reverse=false){
     g.save();g.translate(x,y);if(reverse)g.scale(-1,1)
-    path(color,[0,-8,42,-8,26,-26,45,-26,72,0,45,26,26,26,42,8,0,8])
+    fill(color,0,-8,58,16)
+    path(color,[26,-26,51,0,72,0,47,-26]);path(color,[26,26,51,0,72,0,47,26])
     g.restore()
   }
   function draw(n:number,bg:string,paint:()=>void){
@@ -84,8 +100,8 @@ export function plates(scene:Scene,station:string){
     type('SUPPLY',248,39,86,16);type('A',465,41,21,20)
   })
   draw(label.warning,warm,()=>{
-    path(ink,[18,108,73,15,127,108])
-    path(warm,[32,101,73,30,114,101])
+    path(ink,[18,108,65,15,81,15,34,108]);path(ink,[111,108,65,15,81,15,127,108])
+    fill(ink,24,99,98,9)
     fill(ink,69,55,9,26);fill(ink,69,86,9,8)
     type('KEEP CLEAR',145,77,332,50,ink,900)
     type('DOOR UNDER AUTOMATIC CONTROL',146,104,330,13,ink,500)
@@ -115,12 +131,9 @@ export function plates(scene:Scene,station:string){
     type(via,x,106,237,15,i===3?paper:ice)
     arrow(reverse?104:410,62,i===3?paper:ice,reverse)
   }))
-  const bytes=g.getImageData(0,0,c.width,c.height).data
-  const atlas=RawTexture.CreateRGBATexture(new Uint8Array(bytes.buffer),c.width,c.height,scene,true,false)
-  atlas.name='Airside • engraved safety and wayfinding plates'
-  atlas.anisotropicFilteringLevel=8
-  atlas.wrapU=atlas.wrapV=Texture.CLAMP_ADDRESSMODE
-  return atlas
+  const plate=inkTextures(scene,marking)
+  plate.small.name='Airside • engraved safety and wayfinding plates'
+  return plate
 }
 
 /** Markings are printed on a surveyed front face. No z-offset material or

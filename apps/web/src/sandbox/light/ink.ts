@@ -628,6 +628,31 @@ const face: Record<string, readonly [size: number, ...Stroke[]]> = {
       [1, 1],
     ],
   ],
+  '.': [
+    0.05,
+    [
+      [0, 0],
+      [0, 0.05],
+    ],
+  ],
+  '•': [
+    0.05,
+    [
+      [0, 0.42],
+      [0, 0.58],
+    ],
+  ],
+  '₂': [
+    0.34,
+    [
+      [0, 0.42],
+      [1, 0.42],
+      [1, 0.21],
+      [0, 0.21],
+      [0, 0],
+      [1, 0],
+    ],
+  ],
   '-': [
     0.35,
     [
@@ -642,7 +667,7 @@ const face: Record<string, readonly [size: number, ...Stroke[]]> = {
 export function letters(text: string, [cx, cz]: Point, right: Point, up: Point): (Bar | Arc)[] {
   const W = 2 * Math.hypot(...right),
     H = 2 * Math.hypot(...up)
-  const signs = [...text.toUpperCase()].map((c) => face[c] ?? [0.12]),
+  const signs = [...text.toUpperCase().replaceAll('–', '-')].map((c) => face[c] ?? [0.12]),
     gap = 0.13
   const heavy = 0.19
   let natural = -gap

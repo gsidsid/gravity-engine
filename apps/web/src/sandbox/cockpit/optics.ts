@@ -48,8 +48,14 @@ float frost(vec2 p){
 vec3 laminate(vec2 uv,vec3 beam,vec3 halo,vec3 point,vec3 normal,float amount){
   if(amount<.001)return beam;
   vec3 V=normalize(-point);
-  float grit=grain(floor(uv*vec2(523.,301.)));
-  float fine=frost(uv*vec2(118.,653.));
+  // As the pilot moves, unresolved grain used to change the brightness
+  // of individual pixels across the entire instrument. Attenuate each
+  // frequency with its screen-space footprint before applying it to
+  // both the normal and the transmitted light.
+  vec2 cells=uv*vec2(523.,301.),scratches=uv*vec2(118.,653.);
+  vec2 dg=fwidth(cells),df=fwidth(scratches);
+  float grit=grain(floor(cells))*(1.-smoothstep(.33,.91,max(dg.x,dg.y)));
+  float fine=frost(scratches)*(1.-smoothstep(.33,.91,max(df.x,df.y)));
   float haze=frost(uv*vec2(11.,24.));
   vec3 N=normalize(normal+.027*vec3(.24*haze+.35*grit,fine,-.46*grit));
   vec3 R=reflect(-V,N);

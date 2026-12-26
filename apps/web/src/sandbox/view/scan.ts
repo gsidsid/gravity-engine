@@ -1,3 +1,5 @@
+import { kestrelScan, type HullScan } from '../avionics/hullScan.ts'
+import { chartPalette, type TerrainPalette } from '../avionics/terrainPalette.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Triple } from '../simulation/schema'
@@ -10,7 +12,7 @@ import { add, clamp } from '../simulation/frames.ts'
 function sample(mesh: AbstractMesh, budget: number) {
   const points = mesh.getVerticesData('position')
   const indices = mesh.getIndices()
-  if (!points || !indices) return new Float32Array()
+  if (!points?.length || !indices || indices.length < 3 || budget <= 0) return new Float32Array()
   const n = Math.floor(indices.length / 3)
   const areas = new Float64Array(n)
   let sum = 0,
@@ -29,6 +31,7 @@ function sample(mesh: AbstractMesh, budget: number) {
     sum += Math.sqrt((v * z - w * y) ** 2 + (w * x - u * z) ** 2 + (u * y - v * x) ** 2)
     areas[i] = sum
   }
+  if (sum <= 0) return new Float32Array()
   const result = new Float32Array(budget * 7)
   let tri = 0
   for (let k = 0; k < budget; k++) {
@@ -63,7 +66,13 @@ function sample(mesh: AbstractMesh, budget: number) {
   return result
 }
 
-export function scanner() {
+export function scanner(profile: HullScan = kestrelScan, palette: TerrainPalette = chartPalette) {
+  if (!Number.isFinite(profile.extentM + profile.markerM) || profile.extentM <= 0 || profile.markerM <= 0)
+    throw new RangeError('Hull scan needs a positive extent and marker size')
+  const samples = (mesh: AbstractMesh) => {
+    const n = profile.samples(mesh)
+    return Number.isFinite(n) ? clamp(Math.floor(n), 0, 65_536) : 0
+  }
   const cache = new WeakMap<AbstractMesh, Float32Array>()
   const returns = new WeakMap<TransformNode, { key: string; canvas: HTMLCanvasElement }>()
   const image = new ImageData(256, 256)
@@ -82,7 +91,8 @@ export function scanner() {
   ) {
     const p = project(location)
     if (!Number.isFinite(p.x + p.y + radius) || radius < 3) return
-    const extent = station ? 115 : 15
+    const extent = station ? 115 : profile.extentM
+    const [red, green, blue] = station ? [77, 217, 249] : palette.hull
     const unit = (axis: Triple) => {
       const q = project(add(location, axis))
       const d = project(add(location, [1, 0, 0]))
@@ -98,11 +108,10 @@ export function scanner() {
       [zx, zy] = unit(axes?.[2] ?? [0, 0, 1])
     const sweep = (seconds * 0.194) % 1
     const inv = 1 / Math.max(0.001, object.scaling.x)
+    // Babylon types the shared traversal callback as Node, although
+    // getChildMeshes only invokes it for descendants that are meshes.
     const nodes = object.getChildMeshes(false, (mesh) =>
-      station
-        ? mesh.name.endsWith('.hull')
-        : mesh.isEnabled(false) &&
-          (mesh.name.includes('chassis') || /• (freight|tanker|survey)/.test(mesh.name)),
+      station ? mesh.name.endsWith('.hull') : mesh.isEnabled(false) && samples(mesh as AbstractMesh) > 0,
     )
     // Pan, range and waypoint edits reuse the same scan when the pilot
     // pauses. Include child transforms, since the station hub rotates
@@ -133,7 +142,7 @@ export function scanner() {
       for (const [index, mesh] of nodes.entries()) {
         let set = cache.get(mesh)
         if (!set) {
-          set = sample(mesh, station ? 19900 : mesh.name.includes('chassis') ? 12500 : 4000)
+          set = sample(mesh, station ? 19_900 : samples(mesh))
           cache.set(mesh, set)
         }
         const m = matrices[index]
@@ -170,9 +179,9 @@ export function scanner() {
             )
           const exposure = clamp(0.41 * ly - 0.27 * lx + 0.12 * lz)
           const strength = 0.24 + 0.25 * set[i + 3] + 0.37 * pulse + 0.34 * edge + exposure
-          raw[k] = (station ? 77 : 171) * strength
-          raw[k + 1] = 217 * strength
-          raw[k + 2] = 249 * strength
+          raw[k] = red * strength
+          raw[k + 1] = green * strength
+          raw[k + 2] = blue * strength
           raw[k + 3] = 255 * (v % 3 ? 0.84 : 1)
         }
       }
@@ -194,5 +203,5 @@ export function scanner() {
     c.drawImage(buffer, -r, 0.67 - r, 2 * r, 2 * r)
     c.restore()
   }
-  return { draw }
+  return { draw, markerM: profile.markerM }
 }

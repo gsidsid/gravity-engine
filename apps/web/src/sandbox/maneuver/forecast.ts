@@ -1,3 +1,5 @@
+import { circuitViolation } from '../avionics/orbit.ts'
+import { equipment } from '../avionics/vehicle.ts'
 import { contactReason, type Rejection } from '../avionics/rejection.ts'
 import type { Maneuver, NodeSpec, Reply, Tick, Track, Request, Knot } from '../simulation/schema.ts'
 import { accumulate } from './impulses.ts'
@@ -48,7 +50,7 @@ export function courseCommand(
   const instruments = command.instruments ?? { inhibit: true }
   // Request the real 3.8 s extension in preview and live flight alike. A
   // lock too late for first contact must still fail in the contact solver.
-  if (course.points.at(-1)?.land && t.setup.vehicle === 'kestrel' && t.systems && !t.systems.switches.down)
+  if (course.points.at(-1)?.land && equipment(t.setup.vehicle).gear && t.systems && !t.systems.switches.down)
     instruments.settings = { ...t.systems.switches, down: true }
   return {
     kind: 'pilot',
@@ -179,8 +181,10 @@ export function flyPreview(start: Tick, spec: NodeSpec, revision: number, pilot:
   let rejection: Rejection | undefined
   if (reason === 'impact')
     rejection = contactReason(t, !!course.points.at(-1)?.land, until(course) - elapsed(t))
-  else if (reason === 'precision' && t.pose.rcs_kg <= 0)
-    rejection = {cause: 'jets'}
+  else if (reason === 'precision') {
+    rejection = circuitViolation(t, course, mag(deviation(t, course).delta))
+    if (!rejection && t.pose.rcs_kg <= 0) rejection = {cause: 'jets'}
+  }
   const evaluation = {
     ...(rejection ? {rejection} : {}),
     ...residual(t, course),
