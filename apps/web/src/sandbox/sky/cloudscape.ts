@@ -164,16 +164,26 @@ vec3 drawn(vec3 q,float h,float much){
 }
 // Share of full water at a point; h is its height in the layer.
 float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
-  float k=h/max(.05,g.y);
-  float profile=1.28*smoothstep(0.,.8,g.x)-k*sqrt(k)-1.3*smoothstep(.62,1.,h)*(1.-smoothstep(.6,1.,g.z));
+  float k=h/max(.05,g.y),wide=smoothstep(0.,.65,g.z);
+  // Heaps narrow towards their tops, a flat sheet stays full up to its lid.
+  float even=smoothstep(.4,1.,cloudBody.w*(1.-cloudKind.y));
+  float profile=1.28*smoothstep(0.,.8,g.x)-mix(k*sqrt(k),k*k*k*k*k,even)-1.3*smoothstep(mix(.62,.84,even),1.,h)*(1.-smoothstep(.6,1.,wide));
+  if(k>=1.2)profile=0.;
+  // The tower swells and narrows on its way up and opens into the ice. Bulges
+  // kilometres wide push its sides in and out, which only shows near the sides.
+  if(g.z>.2&&h>0.&&h<.85){
+    float side=g.z-.44-.14*smoothstep(.05,.45,h)+.14*smoothstep(.4,.72,h);
+    if(side>.26)profile=1.7;
+    else if(side>-.26)profile=max(profile,.5+4.5*side+1.35*(textureLod(cloudBase,q*vec3(.05,.065,.05)+.2,lod).g-.5));
+  }
   edge=0.;
   float ice=0.;
   // Where a storm meets the lid of the weather it runs out flat to all sides,
   // thinner and more torn the further it gets.
-  if(g.z>0.&&h>.42&&h<1.){
+  if(g.z>0.&&h>.42&&h<1.&&profile<1.25){
     // Its underside comes down to the tower like a funnel.
-    float under=.9-.28*g.z*g.z-.14*smoothstep(.72,1.,g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
-    float most=1.25*sqrt(g.z)*plate;
+    float under=.9-.28*wide*wide-.2*smoothstep(.4,.75,g.z),plate=smoothstep(under,under+.1,h)*(1.-smoothstep(.92,1.,h));
+    float most=1.25*sqrt(wide)*plate;
     if(most>.12){
       vec4 f=textureLod(cloudBase,q*vec3(.045,.1,.045),lod),e=textureLod(cloudBase,q*vec3(.17,.2,.17)+.4,lod);
       ice=smoothstep(.0,.75,most-.62*(1.-f.g)-.38*(1.-e.r));
@@ -181,7 +191,7 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
       if(ice>.8*max(0.,profile)){crease=.25+.3*f.g+.3*e.r;edge=2.;return .5*ice;}
     }
   }
-  if(profile<=0.||h<=0.||k>=1.2){edge=2.;return .5*ice;}
+  if(profile<=0.||h<=0.){edge=2.;return .5*ice;}
   // Water condenses at one height, so the lowest part goes straight down to a
   // level base instead of closing to a ball.
   // Large clouds sag and billow below.
@@ -192,7 +202,6 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   // Small clouds have small heads, and those of a storm are kilometres wide.
   float small=1.-smoothstep(.3,.85,cloudStyle.y);
   if(small>.05)n=mix(n,textureLod(cloudBase,q*vec3(.31,.36,.31)+.6,lod+1.),.7*small);
-  if(g.z>.05)n=mix(n,textureLod(cloudBase,q*vec3(.055,.065,.055)+.2,lod),.65*g.z);
   float shape=1.35*(.44*n.r+.33*n.g+.23*n.b)-.16;
   crease=.55*n.g+.45*n.b;
   // A level base, hanging a little lower here and there.
@@ -290,8 +299,8 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(g.x>0.||g.z>0.)rho=densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
-      bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4;
-      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42)?3.2:1.6);
+      bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
+      t+=walk*(slow>0?1.:open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
       slow--;
       continue;
     }
