@@ -1,0 +1,5 @@
+spaceport ready after 98.4 s
+sky-a still waits for ground, stones or grass
+sky-a  median 129.6 ms, best 113.7 ms, load 45
+sky-c  median 129.9 ms, best 106.8 ms, load 52
+sky-d  median 110.3 ms, best 89.1 ms, load 51
