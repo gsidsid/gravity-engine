@@ -171,7 +171,7 @@ const fragmentSource=`
 function registrations(scene:Scene,theme:Theme,lanes:AirLane[]){
  const canvas=document.createElement('canvas')
  canvas.width=384;canvas.height=12*128
- const c=canvas.getContext('2d')!
+ const c=canvas.getContext('2d',{willReadFrequently:true})!
  const letters=theme==='ice'?'FR':theme==='badlands'?'CP':'RG'
  lanes.slice(0,12).forEach(({seed,fleet},i)=>{
     const code=String((seed>>>0)%8192).padStart(4,'0')
