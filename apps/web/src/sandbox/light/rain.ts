@@ -484,6 +484,20 @@ void main(){
     }
   }
   outMeta.g=mix(meta.g,1.,smoothstep(.2,.95,o.cover))*o.sun;
+  // Rays do not know the banks of deep snow, so their shadow on what stands or
+  // lies beside them comes from the sheets.
+  if(settled&&!ship&&fall.z>.04&&site.y<1.3&&site.y>-.2&&(sheet==3||sheet==4)){
+    vec3 l=mat3(toSite)*sunward;float flat_=length(l.xz);
+    if(l.y>.01&&flat_>.05){
+      vec2 way=l.xz/flat_;float climb=l.y/flat_,dark=0.,base=max(site.y,min(o.deep,.05));
+      for(int i=1;i<=9;i++){
+        float t=.1+.11*float(i*i);vec2 q=site.xz+way*t;
+        float s=sheet==3?textureLod(nearBed,q/NEAR,0.).a:textureLod(wideBed,q/WIDE,0.).a;
+        dark=max(dark,(s-base-climb*t-.05)/(.04+.05*t));
+      }
+      outMeta.g*=1.-clamp(dark,0.,1.);
+    }
+  }
   // Seams under a full cover must not shade it.
   outMeta.b=mix(meta.b,1.,smoothstep(.2,.95,o.cover))*o.ao;
 
