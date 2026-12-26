@@ -13,7 +13,7 @@ import { spread } from '../src/sandbox/genesis/natives.ts'
 import { grid } from '../src/sandbox/land/field.ts'
 import { row, unpackRubble } from '../src/sandbox/land/rubble.ts'
 import { scatter } from '../src/sandbox/land/scatter.ts'
-import { seating, unpack, unseat } from '../src/sandbox/simulation/survey.ts'
+import { seating, unpack } from '../src/sandbox/simulation/survey.ts'
 import { treesNear, treesOf } from '../src/sandbox/simulation/trees.ts'
 
 const replies = []
@@ -89,7 +89,7 @@ for (const mission of Object.keys(approaches).filter((name) => name !== 'forest'
 function growth(world) {
   const key = JSON.stringify(world)
   const survey = unpack(landscape(key, false, 0, 0))
-  const seat = unseat(ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0))
+  const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0)
   const data = {
     ...world,
     axis: survey.east,
@@ -97,7 +97,7 @@ function growth(world) {
     vertices: survey.vertices,
     biomes: survey.biomes,
     sea: survey.waves.length ? survey.sea : undefined,
-    seat: { step: seating.step, ...seat },
+    seat: { step: seating.step, heights },
   }
   const list = treesOf(scatter(data, grid(data).climate).patches, spread)
   const tiles = new Map()

@@ -5,14 +5,14 @@ import { ground_seat, landscape, site_plan } from '../src/pkg/gravity.js'
 import { serviceLanes } from '../src/sandbox/districts/serviceRoad.ts'
 import { portSite } from '../src/sandbox/land/field.ts'
 import { decodeSite, obstacleAt } from '../src/sandbox/simulation/sites.ts'
-import { seating, unpack, unseat } from '../src/sandbox/simulation/survey.ts'
+import { seating, unpack } from '../src/sandbox/simulation/survey.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 import { contact, finest, solve, state, stream } from './landing.mjs'
 
 const key = JSON.stringify(world)
 const site = decodeSite(site_plan(key))
 const survey = unpack(landscape(key, false, 0, 0))
-const seat = unseat(ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0))
+const heights = ground_seat(key, seating.step / 8, seating.half, 0, seating.rows, 0, 0)
 // The same data that the renderer plans its roads from.
 const data = {
   ...world,
@@ -20,7 +20,7 @@ const data = {
   vertices: survey.vertices,
   districts: site.districts,
   roads: site.roads,
-  seat: { step: seating.step, ...seat },
+  seat: { step: seating.step, heights },
 }
 // The paving. The graded land reaches at least 40 m further on every side.
 const [cx, cz, width, depth] = portSite(world.theme).apron
