@@ -113,6 +113,11 @@ export function preset(mission:Mission):Setup{
 export function saveFrame(t:Tick):Save{
  return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{}}
 }
+/** The flight that a save belongs to, without its state. */
+export function setupOf({mission,vehicle,stand,hull,seed,place,globe,height,pod,fuel,shield}:Save):Setup{
+ const all:Setup={mission,vehicle,stand,hull,seed,place,globe,height,pod,fuel,shield}
+ return Object.fromEntries(Object.entries(all).filter(([,v])=>v!==undefined)) as Setup
+}
 export function clock(t:number) {
  const n=Math.floor(Math.max(0,t))
  return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(k=>String(k).padStart(2,'0')).join(':')

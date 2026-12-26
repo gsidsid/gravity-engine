@@ -475,7 +475,11 @@ pub fn terra(seed: u32, air: Column) -> Result<Definition, String> {
             }),
         }),
         roads: None,
-        weather: Some(Systems::temperate(40_000.)),
+        weather: Some(Systems {
+            // Long enough to see one come and go.
+            lifetime_s: 10_800.,
+            ..Systems::temperate(40_000.)
+        }),
         medium: None,
         globe: Some(Globe::default()),
         places: vec![],

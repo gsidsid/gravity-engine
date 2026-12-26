@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { initSync } from '../src/pkg/gravity.js'
 import { mag, sub, zero, local, dot } from '../src/sandbox/simulation/frames.ts'
-import { saveFrame, preset, validSave } from '../src/sandbox/simulation/schema.ts'
+import { saveFrame, preset, setupOf, validSave } from '../src/sandbox/simulation/schema.ts'
 import { relativeFrame } from '../src/sandbox/simulation/neighborhood.ts'
 
 initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
@@ -236,6 +236,15 @@ test('flight links roundtrip seeds and isolate camera settings from a subsequent
     const again = flightAddress('http://localhost/sandbox.html', old)
     assert.deepEqual(launchParameters(again.search).setup, old)
   }
+})
+
+test('the address of a restored save leads back to its own place', async () => {
+  const flight = nextSetup(preset('station'), 'meadow', 3)
+  const saved = saveFrame(await send({ kind: 'reset', setup: flight }))
+  assert.ok(validSave(saved))
+  const link = flightAddress('http://localhost/sandbox.html', setupOf(saved))
+  const again = launchParameters(link.search).setup
+  assert.deepEqual([again.place, again.globe, again.seed], [flight.place, true, flight.seed])
 })
 
 test('port approaches include orthogonal flight and a recoverable vertical landing', async () => {

@@ -11,6 +11,7 @@ mod ecology;
 pub mod globe;
 mod known;
 mod landform;
+mod layers;
 pub mod mesh;
 mod patch;
 pub mod place;
@@ -31,6 +32,7 @@ pub use landform::{
     Volcanoes,
 };
 use landform::{HIGH_M, Land};
+pub use layers::{Layers, Middle};
 
 /// Height of clay pans above the mean of a plain, in metres.
 const PAN_M: f64 = 0.;

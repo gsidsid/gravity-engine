@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Belts and rings to fly through.** Asteroid belts and planet rings list the pieces around a ship, however large they are. What is hit flies off, strikes others and breaks into solid parts and dust. Nothing draws them yet. See [Belts and rings](docs/debris.md).
 - **Star systems from data.** One settings file, written by hand or from a seed, gives a star, its planets and moons, their air, warmth, seas, spin, rings and belts. Values that cannot exist at a place are refused unless the file says why. Our solar system is the first example. Nothing draws these worlds yet. See [Star systems from data](docs/star-systems.md).
 - **Weather and wings.** Worlds have rain, snow, thunder, dust storms and gales by biome, with gusts and wet ground. A world without air has none. Ships can have wings and control surfaces that lift, steer and stall. Their skin heats up, ices over, gets wet and dries. See [Planets](docs/planets.md) and [Surface flight](docs/surface.md).
 - **Roads in the ground.** The generator plans the roads of a port and cuts and banks them into the land, so ships, trucks and pictures use the same ground. A planet definition can have its own `roads`.
