@@ -49,6 +49,7 @@ varying vec4 side,biome,green,dry;
 uniform sampler2D skin,cover,shadows;
 uniform vec4 focus,prevailing,aperture;
 uniform float extent;
+uniform vec2 lay;           // where the wind that lays the snow blows to
 #ifdef GRADED_SITE
 uniform vec4 apronBounds;
 uniform float apronCorner;
@@ -201,14 +202,44 @@ void main(){
   ground=mix(ground,gravel,sat(scree));
   ground=mix(ground,stone,rock);
 
-  // Snow keeps to what is nearly level or hollow. Wind sweeps the crests.
-  float hold=smoothstep(.36,.16,grade+.1*jitter+.14*crest);
-  float snow=hold*smoothstep(.12,.42,dry.z+.34*(mid.w-.5)+.18*(broad.w-.5)-.12*crest);
+  // The climate says how much snow falls, the land where it stays. It fills
+  // hollows and the chutes that run down a face, lies on ledges, on the lee
+  // and on the side that sees little sun. Crests are blown bare and steep
+  // faces shed it. So the snow line reaches far down a gully and ends high up
+  // on a rib.
+  float supply=max(dry.z,smoothstep(280.5,270.5,biome.z)*(.35+.65*smoothstep(0.,.39,biome.x)));
+  float snow=0.,lip=0.;
+  if(supply>.02){
+    float gully=sat(-crest*1.5),rib=sat(crest*1.5),lean=smoothstep(.02,.2,grade);
+    float chute=.5;
+    if(lean>0.){
+      vec2 s=vec2(.0093,.0019),w=vec2(p.y,p.y)*s.y+bend*.4;
+      float east=smoothstep(.3,.7,n.x*n.x/max(1e-6,1.-n.y*n.y));
+      float ex=dFdx(p.y)*s.y,ey=dFdy(p.y)*s.y;
+      float a=east>.01?varied(vec2(p.z*s.x,w.x),vec2(px.y*s.x,ex),vec2(py.y*s.x,ey),broad.w+mid.z).z:.5;
+      float b=east<.99?varied(vec2(p.x*s.x+.37,w.x),vec2(px.x*s.x,ex),vec2(py.x*s.x,ey),broad.w+mid.z).z:.5;
+      chute=mix(.5,mix(b,a,east),lean);
+    }
+    vec2 faces=n.xz/max(.05,length(n.xz));
+    float lee=dot(faces,lay)*lean,cold=-faces.y*lean;
+    // A ledge is where the grain of a wall tilts to the sky.
+    float ledge=sat(grad.y*1.4)*wall+(chip.z-.5)*.5*wall;
+    float kept=gully*.9+(.5-chute)*1.7+.22*lee+.17*cold-.75*rib+.35*ledge;
+    float broken=.10*(mid.z-.5)+.12*(fine.z-.5)*near+.05*(broad.w-.5);
+    float limit=.25+.16*sat(kept)-.07*sat(-kept)+.05*lee;
+    float sheds=smoothstep(limit+.035,limit-.035,grade+broken*.5);
+    float edge=supply*1.25+.34*kept+broken-.42;
+    // Sharp nearby. Far away a pixel holds snow and rock side by side.
+    float soft=.025+.05*smoothstep(500.,9000.,range);
+    snow=sheds*smoothstep(-soft,soft,edge);
+    // At its rim the snow is thin, and rock and grit show through.
+    lip=snow*(1.-smoothstep(0.,.22,edge));
+  }
 #ifdef GLACIAL
   float ice=smoothstep(.25,.7,dry.z+.3*(mid.z-.5))*(1.-snow)*(1.-.7*rock);
   ground=mix(ground,mix(vec3(.2,.39,.48),vec3(.62,.79,.85),tone),ice*.8);
 #endif
-  ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow);
+  ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
   float strength=mix(mix(.5,.95,rock),.2,snow);
 
 #ifdef GRADED_SITE
