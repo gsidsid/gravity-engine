@@ -1,5 +1,6 @@
 //! How sunlight falls on a body over its year, from its tilt and its orbit.
 use super::{Body, BodySettings, G, Kind, SUN_KG, Spin, Star, chance};
+use gravity_environment::planet::season::anomaly;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
@@ -104,13 +105,7 @@ impl Seasons {
 
     /// Angle from the nearest point of the orbit (Kepler).
     fn angle(&self, phase: f64) -> f64 {
-        let e = self.eccentricity;
-        let mean = (phase - self.near_phase + 0.5).rem_euclid(1.) * TAU - PI;
-        let mut a = if e > 0.7 { PI * mean.signum() } else { mean };
-        for _ in 0..12 {
-            a -= (a - e * a.sin() - mean) / (1. - e * a.cos());
-        }
-        2. * ((1. + e).sqrt() * (0.5 * a).sin()).atan2((1. - e).sqrt() * (0.5 * a).cos())
+        anomaly(self.eccentricity, (phase - self.near_phase) * TAU)
     }
 
     /// How much more light the equator gets than the poles, 1 as on the Earth.

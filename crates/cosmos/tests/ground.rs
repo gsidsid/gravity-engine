@@ -340,6 +340,36 @@ fn a_moon_caught_from_elsewhere_has_young_ground() {
 }
 
 #[test]
+fn what_lies_on_a_moon_follows_from_where_it_is() {
+    let made = sol();
+    let history = |name: &str| {
+        let body = made.bodies.iter().find(|b| b.name == name).unwrap();
+        let ground = made.ground(body).unwrap();
+        ground.landform.unwrap().impacts.unwrap().history.unwrap()
+    };
+    let stain = |name: &str| history(name).stains.into_iter().flatten().next();
+    // Tar around the equator of Pluto, at the poles of its moon, on the side of
+    // Iapetus that flies ahead and on the side of Europa that trails.
+    assert!(stain("Pluto").unwrap().belt);
+    assert_eq!(stain("Charon").unwrap().axis, [0., 0., 1.]);
+    assert_eq!(stain("Iapetus").unwrap().axis, [0., 1., 0.]);
+    assert_eq!(stain("Europa").unwrap().axis, [0., -1., 0.]);
+    for name in ["Moon", "Mercury", "Callisto", "Rhea", "Triton", "Oberon"] {
+        assert!(stain(name).is_none(), "{name}");
+    }
+    // Ice split where a moon was warm for a while, and only there.
+    for (name, split) in [
+        ("Ganymede", true),
+        ("Callisto", false),
+        ("Enceladus", false),
+    ] {
+        assert_eq!(history(name).lanes.is_some(), split, "{name}");
+    }
+    // Pluto has plains of bright ice, the Moon has dark ones.
+    assert!(history("Pluto").dark < 0. && history("Moon").dark > 0.);
+}
+
+#[test]
 fn the_moon_of_the_game_is_the_one_of_the_factory() {
     let made = sol();
     let body = made.bodies.iter().find(|b| b.name == "Moon").unwrap();
