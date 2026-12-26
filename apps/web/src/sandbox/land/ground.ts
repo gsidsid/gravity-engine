@@ -282,6 +282,13 @@ void main(){
   // Rock begins well below the slope where it is bare everywhere, since its
   // ledges and steps decide where anything can lie.
   float bare=smoothstep(.09,.2,grade+.05*(mid.w-.5));
+#ifdef GLOBE
+  // The steep back of a dune is sand at rest, however much it looks like a face.
+  float heaped=smoothstep(.12,.45,lasting.z);
+  bare*=1.-heaped;
+#else
+  const float heaped=0.;
+#endif
   Rock face=Rock(vec3(0.),0.,0.,.5);
   if(bare>0.){
     face=rockAt(p,n,ddx,ddy,range,broad,mid);
@@ -310,6 +317,7 @@ void main(){
   float torn=1.6*fleck.x+.9*ragged.y;
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
+  rock*=1.-heaped;scree*=1.-heaped;
 
   float tone=sat(.53+.85*face.tone+.55*face.high+.25*(mid.z-.5)*(1.-bare));
   vec3 stone=mix(rockLow,rockHigh,tone);
@@ -428,7 +436,7 @@ void main(){
   }
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
-  float sand=smoothstep(.08,.45,dry.y)*(.12+.88*blown)*(1.-pan)*(1.-.6*sat(living))*(1.-smoothstep(.16,.32,grade));
+  float sand=smoothstep(.08,.45,dry.y)*(.12+.88*blown)*(1.-pan)*(1.-.6*sat(living))*(1.-(1.-.9*heaped)*smoothstep(.16,.32,grade));
 #ifdef GLOBE
   // Grains roll until a dune is smooth. It has none of the lumps that soil has.
   float dune=sand*blown;
