@@ -102,7 +102,7 @@ export const kindsGLSL =
       g.leaflets < 2
         ? 0.6
         : Math.min(0.92, Math.max(0.3, g.slim * leafletOf(g) * Math.max(3, g.leaflets))),
-      g.again,
+      g.leaflets < 2 ? g.slim : g.again,
       g.fan > 0.5 && g.leaflets >= 2 ? 0.93 : Math.max(g.cut, g.split),
       g.shield > 0.12 ? 1 : g.thick > 0.3 ? -1 : 0,
     ]),
