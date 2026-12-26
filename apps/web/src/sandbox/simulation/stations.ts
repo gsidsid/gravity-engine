@@ -1,4 +1,4 @@
-import {RADIUS,type Quat,type State,type Triple} from './schema.ts'
+import {RADIUS,type Felled,type Quat,type State,type Triple} from './schema.ts'
 import {add,cross,dot,scale,spin,unit} from './frames.ts'
 import {approaches,worldFor,type Place} from './worlds.ts'
 
@@ -72,6 +72,14 @@ export function nearestStation(direction:Triple):Place{
 
 /** Whether two flights, or a flight and its ground, use the same chart. */
 export const sameChart=(a?:Place,b?:Place)=>a===b||!!a&&!!b&&a[0]===b[0]&&a[1]===b[1]
+/** Broken trees of one chart on another. Those beyond its horizon are left out. */
+export function felledOn(from:Place|undefined,to:Place|undefined,list:readonly Felled[]):Felled[]{
+ const across=(east:number,south:number)=>offsetOn(to,{position_m:directionOn(from,east,south),time_s:0})
+ return list.map((f):Felled=>{
+  const [x,z]=across(...f.at),[u,v]=across(f.at[0]+100*f.way[0],f.at[1]+100*f.way[1]),long=Math.hypot(u-x,v-z)
+  return {...f,at:[x,z],way:[(u-x)/long,(v-z)/long]}
+ }).filter(f=>f.way.every(Number.isFinite))
+}
 type Seated={mission:string,seed?:number,place?:Place}
 /** The same flight on the chart that fits where the ship is now. The triangles
  * of two charts differ by a metre or so, so a ship close to the ground keeps

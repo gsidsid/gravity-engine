@@ -1681,6 +1681,7 @@ dependencies = [
  "gravity-spatial",
  "gravity-timers",
  "gravity-transport",
+ "nalgebra",
  "prost",
  "serde",
  "serde_json",
