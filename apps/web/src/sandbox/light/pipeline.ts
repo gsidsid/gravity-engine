@@ -34,6 +34,7 @@ import { light, type Lamp } from './lamps'
 import { deposits } from './matter'
 import { Drifts } from './drifts'
 import { Flakes, stillSky, type Airborne } from './flakes'
+import { cloudCoverOf } from '../sky/cloudscape'
 import { period, places } from './swarm'
 import { lifts, Wash } from './wash'
 import { canopyOf } from './canopy'
@@ -41,6 +42,7 @@ import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
 import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
+import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
 import { COARSE, Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
 
@@ -82,6 +84,8 @@ export type LightFrame = {
   ice: number
   /** Haze over open ground: amount, wetness, sight in km, height of the ground. */
   haze: [number, number, number, number]
+  /** Fine dust in the same air. */
+  dust: DustyAir
   /** The same air as the lamps see it. */
   air: Air
   /** Brightness of things painted for daylight, 1 on a clear morning. */
@@ -112,6 +116,7 @@ export class Pipeline {
   veil?: Veil
   view = 0
   exposure = 1
+  private readonly fogTint = new Color3()
   /** How far the eye may open for a dark view, 0 to 1. */
   private open = 0
   tracing = true
@@ -194,6 +199,7 @@ export class Pipeline {
       weather: calmWeather(),
       airborne: stillSky(),
       haze: [0, 0, 80, 0],
+      dust: clearAir(),
       air: { sight_m: 80000, cloud: 0, precipitation: 0, sunHeight: 0.5, sunshine: 1, forward: 0.6 },
       shown: 1,
       kindled: 1,
@@ -258,8 +264,8 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'cleared', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'sweep', 'sweepWay', 'sweepTint', 'cloudBody', 'cloudStyle', 'cloudLens'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'cloudMap'],
       ),
       resolve: stage(
         'supersampling',
@@ -720,6 +726,18 @@ export class Pipeline {
   bared(x: number, z: number) {
     return this.wash.gone(x, z)
   }
+  /** Where the strongest exhaust strikes the site, and the radius it sweeps. */
+  private cleared(): [number, number, number] {
+    let best: [number, number, number] = [0, 0, 0]
+    const air = airflowOf(this.scene)
+    for (const jet of air.burning) {
+      const patch = air.scours(jet, lifts)
+      if (!patch || patch.radius_m <= best[2]) continue
+      const at = Vector3.TransformCoordinates(Vector3.FromArray(patch.center), this.toSite)
+      best = [at.x, at.z, patch.radius_m]
+    }
+    return best
+  }
   /** Exhaust that strikes the ground takes the snow with it. */
   private scour(snow: SnowSheets) {
     const air = airflowOf(this.scene),
@@ -911,7 +929,7 @@ export class Pipeline {
     effect._bindTexture('guideMap', t.past[now].textures![2])
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
-    effect.setColor3('fogTint', this.scene.fogColor)
+    effect.setColor3('fogTint', withoutDust(this.scene.fogColor, this.fogTint))
     effect.setFloat('skyMips', frame.sky ? Math.log2(Math.max(2, frame.sky.getSize().width)) : 0)
     effect.setFloat('shown', frame.shown)
     effect.setFloat('pooled', flag(pooled))
@@ -928,8 +946,22 @@ export class Pipeline {
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('sweep', loft.run[0], loft.run[2], frame.site && gale > 1 && stock ? loft.drift * loft.amount : 0, gale)
     effect.setFloat4('sweepWay', gale > 1 ? wx / gale : 1, gale > 1 ? wz / gale : 0, 0, 0)
-    effect.setFloat3('sweepTint', loft.loose.fresh[0], loft.loose.fresh[1], loft.loose.fresh[2])
+    const blown = loft.loose === deposits.sand ? frame.dust.tone : loft.loose.fresh
+    effect.setFloat3('sweepTint', blown[0], blown[1], blown[2])
+    effect.setFloat4('dust', frame.dust.loss_per_km, 1 / dustDepth, frame.dust.run[0], frame.dust.run[1])
+    effect.setFloat4('dustTone', ...frame.dust.tone, frame.dust.foot)
+    effect.setFloat2('fogBank', frame.dust.fog_per_km < 0.02 ? 0 : frame.dust.fog_per_km, 1 / frame.dust.fog_m)
+    effect.setArray4('whirls', frame.dust.whirls)
+    effect.setArray4('whirlTurn', frame.dust.turns)
+    effect.setFloat3('cleared', ...this.cleared())
     effect.setFloat('view', this.view)
+    const cover = cloudCoverOf(this.scene)
+    effect._bindTexture('cloudMap', cover?.map.getInternalTexture() ?? engine.emptyTexture)
+    if (cover) {
+      effect.setVector4('cloudBody', cover.body)
+      effect.setVector4('cloudStyle', cover.style)
+      effect.setVector3('cloudLens', cover.lens)
+    } else effect.setFloat4('cloudBody', 0, 1, 0, 0)
     this.aboard(effect)
     effect.setFloat4('skinK', ...frame.skin)
     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)

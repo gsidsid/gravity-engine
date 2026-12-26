@@ -117,9 +117,21 @@ pub(super) struct Mix {
     pub cloud: f64,
     pub turbulence: f64,
     pub severity: f64,
+    /// Strength of the tallest thunderstorm.
+    pub tower: f64,
     pub cloud_top_m: f64,
+    /// The same without a step where one storm outgrows another.
+    pub smooth_top_m: f64,
     pub kind: Option<Kind>,
 }
+
+/// A birthplace never changes, so what the land there allows is worked out once.
+fn spot(origin: Vec3) -> [u64; 3] {
+    [origin.x, origin.y, origin.z].map(f64::to_bits)
+}
+
+/// The kinds of storm that a climate allows at one place and time.
+pub(super) type Odds = [Chance; 4];
 
 struct Traits {
     wind: f64,
@@ -347,7 +359,7 @@ impl Planet {
                 away,
             );
         }
-        if w.biomes.is_empty() {
+        if w.biomes.is_empty() && d.globe.is_none() {
             return;
         }
         let life = (w.lifetime_s * 1e6) as i64;
@@ -356,6 +368,14 @@ impl Planet {
         // half a cube, so the neighbouring cubes hold every storm overhead.
         let span = 1 + (reach / size).ceil() as i64;
         let home = here.map(|v| (v / size).floor() as i64);
+        // Where valleys make the mountains, the largest ones say enough, and
+        // each smaller size costs several times more at a new place.
+        let ridged = d.landform.is_some_and(|l| l.ridged);
+        let rough = if ridged {
+            (0.25 * d.range_m).max(500.)
+        } else {
+            500.
+        };
         for x in home.x - span..=home.x + span {
             for y in home.y - span..=home.y + span {
                 for z in home.z - span..=home.z + span {
@@ -387,9 +407,22 @@ impl Planet {
                     let origin = self.settle(center, born);
                     let mut pick = draw(id, 4);
                     // A biome needs no gullies, only the large form.
-                    let biome = self.kept.lend(|memo| self.classify(origin, 500., memo)).1;
-                    let list = w.biomes.get(&biome);
-                    let chosen = list.into_iter().flatten().find(|c| {
+                    let own;
+                    let list = if d.globe.is_some() {
+                        // On a globe the climate decides, without a table.
+                        let odds = || self.chances(origin, born).ok();
+                        let Some(born) = self.odds.at(spot(origin), odds) else {
+                            continue;
+                        };
+                        own = born;
+                        &own[..]
+                    } else {
+                        let biome = self.births.at(spot(origin), || {
+                            self.kept.lend(|memo| self.classify(origin, rough, memo)).1
+                        });
+                        w.biomes.get(&biome).map_or(&[][..], |v| v)
+                    };
+                    let chosen = list.iter().find(|c| {
                         pick -= c.odds;
                         pick < 0.
                     });
@@ -510,9 +543,18 @@ impl Planet {
     }
 
     /// `height` is above the ground, `altitude` above the reference sphere.
-    pub(super) fn storm_mix(&self, body: Chart, height: f64, altitude: f64, t: i64) -> Mix {
+    /// Dust storms and gales blow `along` the wind of the place, east and south,
+    /// or each its own way without it.
+    pub(super) fn storm_mix(
+        &self,
+        body: Chart,
+        height: f64,
+        altitude: f64,
+        along: Option<[f64; 2]>,
+        t: i64,
+    ) -> Mix {
         let mut m = Mix::default();
-        let (mut clear, mut shake, mut worst) = (1., 0., 0.);
+        let (mut clear, mut shake, mut worst, mut parts) = (1., 0., 0., 0.);
         self.each_storm(body.up, 0., t, |s, away| {
             let x = away / s.radius_m;
             let bump = (1. - x * x).max(0.).powi(2);
@@ -534,10 +576,13 @@ impl Planet {
                     m.wind[2] -= v * e;
                 }
                 Kind::Dust | Kind::Gale => {
-                    m.wind[0] += k.wind * level * s.heading.cos();
-                    m.wind[2] += k.wind * level * s.heading.sin();
+                    let [east, south] = along.unwrap_or([s.heading.cos(), s.heading.sin()]);
+                    m.wind[0] += k.wind * level * east;
+                    m.wind[2] += k.wind * level * south;
                 }
                 Kind::Thunder => {
+                    // Its ice spreads wider than its rain.
+                    m.tower = m.tower.max(force * depth * fade(bump * 6.));
                     let core = (0.3 * s.radius_m).min(2500.);
                     let [out, up] = downburst(e.hypot(z), height, core, k.wind * force);
                     let r = e.hypot(z).max(1e-6);
@@ -554,12 +599,18 @@ impl Planet {
             // Cloud covers the sky before the wind arrives.
             m.cloud = m.cloud.max(k.cloud * fade(force * bump * 4.));
             clear *= 1. - level;
+            let part = level.powi(4);
+            parts += part;
+            m.smooth_top_m += part * s.top_m;
             if level > worst {
                 worst = level;
                 m.kind = Some(s.kind);
                 m.cloud_top_m = s.top_m;
             }
         });
+        if parts > 0. {
+            m.smooth_top_m /= parts;
+        }
         m.turbulence = shake.sqrt();
         m.severity = 1. - clear;
         m
@@ -604,7 +655,14 @@ impl Planet {
         };
         let ease = Substance::WATER.fusion_j_kg / rain.fusion_j_kg;
         let heavy = rain.liquid_kg_m3 / Substance::WATER.liquid_kg_m3;
-        let ground = self.kept.lend(|memo| self.sample(chart.up, FINE_M, memo));
+        // The exact height matters little here, and it is dear at a new place.
+        let spacing = if self.spec.globe.is_some() {
+            250.
+        } else {
+            FINE_M
+        };
+        let ground = self.kept.lend(|memo| self.sample(chart.up, spacing, memo));
+        let given = self.spec.globe.map(|_| ground.height_m);
         let position = chart.up * (self.spec.radius_m + ground.height_m + 2.);
         // The newest sample covers seconds and the oldest many minutes.
         let edge = |k: i64| w.lifetime_s * 2. * (k as f64 / SAMPLES as f64).powi(2);
@@ -619,7 +677,7 @@ impl Planet {
             let hours = (old - new) / 3600.;
             let weight = (4. * (1. - (k as f64 + 0.5) / SAMPLES as f64)).min(1.) * hours;
             let inertial = rotate(position, seconds(at) * self.spec.spin_rad_s);
-            let (air, now) = self.observe(inertial, at)?;
+            let (air, now) = self.observe_over(inertial, at, given)?;
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }

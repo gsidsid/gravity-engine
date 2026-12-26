@@ -47,6 +47,7 @@ fn recipe(weather: Option<Systems>) -> Definition {
         roads: None,
         weather,
         medium: None,
+        globe: None,
     }
 }
 fn turn(v: Vec3, t: i64) -> Vec3 {

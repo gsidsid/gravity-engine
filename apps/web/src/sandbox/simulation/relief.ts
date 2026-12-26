@@ -3,7 +3,7 @@ import type { Region } from './survey.ts'
 import type { Place } from './worlds.ts'
 import { coordinate, grid, heightAt } from '../terrain/height.ts'
 
-export type Elevations = Pick<Region,'east'|'south'|'vertices'>
+export type Elevations = Pick<Region,'east'|'south'|'vertices'>&Partial<Pick<Region,'wind'|'biomes'>>
 
 // Fractional index in an increasing, possibly nonuniform, surface grid.
 // Outside coverage there is no return, never a wall clamped to the last row.
@@ -29,6 +29,12 @@ export function elevation(data:Elevations,x:number,z:number){
  const b=q[k+4],c=q[k+4*n]
  if(f+g<=1)return q[k]*(1-f-g)+f*b+g*c
  return q[k+4*n+4]*(f+g-1)+(1-g)*b+(1-f)*c
+}
+
+// Share of the ground at a place that lies under snow for good, 0 to 1.
+export function snowAt({east,south,biomes}:Elevations,x:number,z:number){
+ const i=Math.round(coordinateIndex(east,x)),j=Math.round(coordinateIndex(south,z))
+ return biomes&&Number.isFinite(i+j)?biomes[8*(j*east.length+i)+6]:0
 }
 
 export type Sounding={base:Elevations,regional?:Elevations,detail?:Elevations,sea?:number,port:boolean,site?:SitePlan,range?:boolean,

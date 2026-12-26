@@ -5,7 +5,9 @@
 export const crag = `
 // The first layer is broken rock, the second its beds, alike in every row.
 uniform mediump sampler2DArray crags;
-#if defined(BADLANDS)
+#if defined(GLOBE)
+float bedded=.55;
+#elif defined(BADLANDS)
 const float bedded=1.;
 #elif defined(DESERT)
 const float bedded=.85;
