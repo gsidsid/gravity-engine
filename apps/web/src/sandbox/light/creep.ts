@@ -169,7 +169,7 @@ export function grainTile() {
   return out
 }
 
-/** Needs `dustGlow`, `sunLight` and `dust` of the shading stage. */
+/** Needs `dustGlow`, `dustTone` and `sunLight` of the shading stage. */
 export const creepGLSL = String.raw`
 uniform highp sampler2D creepMap;
 uniform sampler2D creepGrain;
@@ -248,10 +248,11 @@ vec4 creepOver(vec3 P,vec3 N,vec3 eye,bool solid,float sunny){
   float shade=0.;
   if(sunward.y>.02){
     float dense=smoothstep(low,low+.3,creepWeave(q+sunward.xz/max(.12,sunward.y)*.6*tall,px));
-    shade=.32*sunny*smoothstep(.02,.2,sunward.y)*(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
+    shade=mix(.2,.32,stock.x/(stock.x+stock.y))*sunny*smoothstep(.02,.2,sunward.y)*(1.-exp(-(tall/max(.12,sunward.y))*(dense*dense+veil)*gain))*exp(-over/tall);
   }
   vec3 ray=-V;float toward=max(0.,dot(ray,sunward));
-  vec3 glow=dustGlow(ray);
+  // So low the dust is thick enough to throw light back at the sun as well.
+  vec3 glow=dustGlow(ray)+dustTone.rgb*sunLight*sunny*.11;
   // Snow is white and throws much of the light ahead.
   vec3 around=min(unpack(adopt(textureLod(sky,vec3(ray.x,.35,-ray.z),max(0.,skyMips-1.)).rgb)),vec3(6.));
   vec3 snow=vec3(.84,.88,.93)*((skyMips>0.?around:unpack(adopt(fogTint)))*1.1+sunLight*sunny*(.17+.1*toward*toward+.4*pow(toward,9.)));
