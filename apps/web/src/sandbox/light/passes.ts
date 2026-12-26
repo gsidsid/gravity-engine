@@ -437,7 +437,9 @@ void main(){
     if(gap<least){least=gap;nb=bb;nm=mm;}
   }
   if(w>1e-4){b/=w;m/=w;}else{b=nb;m=nm;}
-  float nv=max(.02,dot(N,V)),nl=max(0.,dot(N,sunward));
+  // Leaves of a crown, a fern or a tuft point every way, so no view of them
+  // is a glancing one.
+  float nv=max(kind==3?.5:.02,dot(N,V)),nl=max(0.,dot(N,sunward));
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float sun=b.a*meta.g;
   vec3 H=normalize(V+sunward);

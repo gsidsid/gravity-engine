@@ -2,6 +2,7 @@ import { pipelineOf } from '../light/pipeline'
 import { response, surfaceOutputs } from '../light/glsl'
 import { plating } from '../light/plating'
 import { wear } from '../light/wear'
+import { foldUniforms, foldVertex } from './folds'
 import { scarFragment, scarUniforms } from './scars'
 import { coverageGLSL } from './reveal'
 import { cladding } from './cladding'
@@ -65,15 +66,18 @@ varying vec3 n,p,local,skyFill,indirectTint;
 varying vec4 surface,detail;
 #ifndef STATION
 varying vec3 sheet;
+${foldVertex}
 #endif
 void main(){
+  vec3 place=position,facing=normal;
 #ifndef STATION
   sheet=plate;
+  fold(place,facing);
 #endif
-  gl_Position=worldViewProjection*vec4(position,1.);
+  gl_Position=worldViewProjection*vec4(place,1.);
   local=position;
-  n=mat3(world)*normal;
-  p=(world*vec4(position,1.)).xyz;
+  n=mat3(world)*facing;
+  p=(world*vec4(place,1.)).xyz;
   surface=color;detail=vec4(uv,uv2);
   vec3 b=normalize(mat3(world)*bent);
   skyFill=skyIrradiance[0]+skyIrradiance[1]*b.y+skyIrradiance[2]*b.z+skyIrradiance[3]*b.x+
@@ -644,7 +648,7 @@ export function hardware(
         'transfer',
         ...(station ? [] : ['plate']),
       ],
-      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'linerHeat', 'inkGrid', 'inkPlace', ...(station ? [] : scarUniforms)],
+      uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'linerHeat', 'inkGrid', 'inkPlace', ...(station ? [] : [...scarUniforms, ...foldUniforms])],
       samplers: ['marks', ...(labels ? ['inkMap', 'inkFar'] : [])],
       defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
     },

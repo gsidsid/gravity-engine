@@ -29,12 +29,13 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
   low.a*=(1.-trodden)*(1.-smoothstep(25.,95.,range))*(1.-rock)*(1.-snow)*(1.-scree)*open_;
 #ifdef SHORE
-  low.a*=smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
+  low.a*=(1.-sandy)*smoothstep(.02,.5,p.y-SHORE+.8*(fine.z-.5)+.6*(mid.z-.5));
 #endif
   float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
   float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
   if(low.a>0.){
-    if(stands<1.)turfy=tufts(p.xz,coarse);
+    // Bare soil and sand have no tufts.
+    if(stands<1.&&rich>0.)turfy=mix(1.,tufts(p.xz,coarse),rich);
     if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
   }
   vec3 cover_=low.rgb*weave*turfy;
