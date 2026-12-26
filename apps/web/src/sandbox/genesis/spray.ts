@@ -8,6 +8,7 @@ import { grown } from './natives.ts'
 const organs = String.raw`
 varying vec4 organ;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.);
+const bool bunched=false;
 vec4 fate(uint a,uint b){
   uint h=a*0x9E3779B1u^(b+0x7F4A7C15u)*0x85EBCA77u;
   h^=h>>15;h*=0x2C1B3C6Du;h^=h>>12;h*=0x297A2D39u;h^=h>>15;
@@ -380,7 +381,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ['sun)),5.)*trait.x;', 'sun)),5.)*leafy;'],
       [
         'reachOf(species)*fullness,species<2.5?1.:0.):vec2(1.);',
-        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));',
+        '(genes?habit.x:reachOf(species))*fullness,genes?max(0.,habit.y):species<2.5?1.:0.):vec2(1.);if(genes&&habit.y<-.5)bough=vec2(1.,mix(1.,trait.y*1.604,.6));if(leafy<.5)bough=max(bough,vec2(.28,.5));',
       ],
       ['float fullness=.665+.691*fract(72.347*seed);', 'float fullness=form.x;'],
       // The foot lies on the ground under it, not on a plane through the stem.
@@ -421,7 +422,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       ],
       [
         'gTone=natural(skin*mix(.9,1.22,leaf));',
-        `if(organKind>.5)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
+        `if(organKind>.5||scale.x>.5&&bunched)gN=organN;gN=normalize(gN+.62*leafLean*leaf);
  // Genes give measured colours, the older kinds display colours.
  gTone=(scale.y>${grown - 0.5}?skin*mix(1.,1.2,leaf):natural(skin*mix(.9,1.22,leaf)))*leafHue;`,
       ],

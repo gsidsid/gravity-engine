@@ -4,5 +4,5 @@ const self_ = self as unknown as { onmessage: (e: MessageEvent<Order>) => void; 
 self_.onmessage = ({ data }) => {
   const t = performance.now()
   const grown = pack(data)
-  self_.postMessage({ ...grown, ms: performance.now() - t }, [grown.data])
+  self_.postMessage({ ...grown, ms: performance.now() - t }, grown.leaves ? [grown.data, grown.leaves.table.buffer] : [grown.data])
 }
