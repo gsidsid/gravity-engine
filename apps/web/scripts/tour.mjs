@@ -1,8 +1,9 @@
 // Take the same set of views in any version of the sandbox, to compare looks.
 //
-//   node scripts/tour.mjs OUT [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
+//   node scripts/tour.mjs OUT [--views biomes.json] [--tree FOLDER] [--only name,name] [--query light=classic] [--port 5410]
 //
-// The views are in tour.json. `on` names the axes of eye and at: the port (site), the
+// The views are in tour.json, and those of every biome in biomes.json. `world` is
+// added to the address of the page, and `sea` turns a view to the lowest land. `on` names the axes of eye and at: the port (site), the
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
 // quiet machine. Versions older than the camera hook get it while they are served.
@@ -17,6 +18,7 @@ const { values: o, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     tree: { type: 'string', default: '../..' },
+    views: { type: 'string', default: 'tour.json' },
     only: { type: 'string' },
     query: { type: 'string', default: '' },
     port: { type: 'string', default: '5410' },
@@ -26,7 +28,7 @@ const { values: o, positionals } = parseArgs({
 const out = resolve(positionals[0] ?? 'artifacts/tour')
 mkdirSync(out, { recursive: true })
 const wanted = o.only?.split(',')
-const views = JSON.parse(readFileSync(new URL('./tour.json', import.meta.url))).filter(
+const views = JSON.parse(readFileSync(new URL(o.views, import.meta.url))).filter(
   (v) => !wanted || wanted.some((w) => v.name.startsWith(w)),
 )
 const [width, height] = o.size.split('x').map(Number)
@@ -158,12 +160,13 @@ function install() {
 }
 
 /** Runs in the page: exact heights from the engine, where it can make ground tiles. */
-async function survey(flight) {
+async function survey() {
   const engine = await import('/src/pkg/gravity.js')
   if (!engine.ground_tile) return
   await engine.default()
   const { worldFor } = await import('/src/sandbox/simulation/worlds.ts')
-  const world = worldFor({ mission: flight })
+  const { launchParameters } = await import('/src/sandbox/simulation/launch.ts')
+  const world = worldFor(launchParameters(location.search).setup)
   if (!world || world.theme === 'ocean') return
   const key = JSON.stringify(world)
   window.__land = (x, z) => {
@@ -261,7 +264,8 @@ async function pace() {
 }
 
 let failed = 0
-for (const flight of new Set(views.map((v) => v.flight))) {
+const address = (v) => v.flight + (v.world ? '&' + v.world : '')
+for (const flight of new Set(views.map(address))) {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
   await page.addInitScript(() => {
     for (const kind of ['webglcontextlost', 'webglcontextrestored'])
@@ -289,12 +293,12 @@ for (const flight of new Set(views.map((v) => v.flight))) {
     say(flight, 'ready after', ((Date.now() - start) / 1000).toFixed(1), 's')
     await page.evaluate(install)
     await page.evaluate(stage)
-    await page.evaluate(survey, flight)
+    await page.evaluate(survey)
     await page.keyboard.press('h')
     await page
       .waitForFunction(() => !window.__light || window.__light.mapped, null, { timeout: 30000 })
       .catch(() => say(flight, 'has no light map'))
-    for (const v of views.filter((v) => v.flight === flight)) {
+    for (const v of views.filter((v) => address(v) === flight)) {
       for (const [what, arg] of v.steps ?? []) {
         if (what === 'key') await page.keyboard.press(arg)
         else if (what === 'wait') await page.waitForTimeout(arg)
@@ -332,6 +336,13 @@ for (const flight of new Set(views.map((v) => v.flight))) {
       const aim = () =>
         page.evaluate((v) => {
           const y = (p) => (v.above ? window.__height(p[0], p[2]) : 0)
+          if (v.sea && window.__land) {
+            const far = Math.hypot(v.at[0] - v.eye[0], v.at[2] - v.eye[2])
+            const ways = Array.from({ length: 24 }, (_, k) => [Math.cos((k * Math.PI) / 12), Math.sin((k * Math.PI) / 12)])
+            const low = ([x, z]) => [150, 300, 600].reduce((sum, d) => sum + window.__land(v.eye[0] + d * x, v.eye[2] + d * z), 0)
+            const [x, z] = ways.reduce((a, b) => (low(b) < low(a) ? b : a))
+            v = { ...v, at: [v.eye[0] + far * x, v.at[1], v.eye[2] + far * z] }
+          }
           window.__sun = v.sun
           window.__weather = v.weather
           window.__lens = v.eye && { ...v, lift: [y(v.eye), y(v.at)] }
@@ -371,7 +382,7 @@ for (const flight of new Set(views.map((v) => v.flight))) {
   } catch (e) {
     failed++
     say(flight, 'FAILED', e.message.slice(0, 500))
-    await page.screenshot({ path: `${out}/failed-${flight}.jpg`, type: 'jpeg' }).catch(() => {})
+    await page.screenshot({ path: `${out}/failed-${flight.replace(/[^\w.-]/g, '_')}.jpg`, type: 'jpeg' }).catch(() => {})
   }
   await page.close()
 }
