@@ -20,6 +20,9 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation} from '../station'
+import {takeTurns} from './compile'
+import {askForCopies} from './rehearse'
+import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -29,6 +32,7 @@ import {landingRange,soundingAt,type Sounding} from '../simulation/relief'
 import {lensLight} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
+import {sightWithout,withoutDust} from '../light/dust'
 import {windscreen} from '../canopy'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
@@ -49,6 +53,7 @@ import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
+import {downed} from '../simulation/burn'
 import type {Plot} from '../maneuver/chart'
 import {localPlot} from './radar'
 import {equipment} from './hardware'
@@ -56,6 +61,8 @@ import {prevailing} from '../simulation/weather'
 import {engines} from '../avionics/vehicle.ts'
 import {body,clamp,local,mag,rendezvous,scale,spin,sub,surfaceVelocity,unit,zero} from '../simulation/frames'
 import {RADIUS,type Triple,type Tick,type Forecast,type Pod,type View} from '../simulation/schema'
+
+const plainAir=new Color3()
 
 export type Camera='track'|'chase'|'station'|'range'|'pilot'
 export type Controls={surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
@@ -100,8 +107,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true
+ takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  scene.useRightHandedSystem=true
+ scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
  const camera=new Observer('observer',2.3,1.26,42,V.Zero(),scene)
  camera.minZ=.16;camera.maxZ=52000
@@ -270,7 +279,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-  if(t!==touched){touched=t;rested=0}else if(air?.landed||air?.crashed)rested+=dt
+  if(t!==touched){touched=t;rested=0}else if(air?.landed||downed(sample))rested+=dt
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -420,7 +429,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const [gx,,gz]=site?horizon.project(sub([RADIUS*Math.cos(spin*t),RADIUS*Math.sin(spin*t),0],craft.state.position_m)):[-toEast,0,-toSouth]
   // The wind of a picture test moves the air as well, not only the flakes.
   const breeze=import.meta.env.DEV?(window as {__weather?:{wind?:Triple}}).__weather?.wind:undefined
-  const down=!!air?.crashed,lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
+  const down=downed(sample),lostShip=!down&&!air?.landed&&!!(air?.failed||sample.hardware?.failed)
   const around={
     origin_m:[-gx,altitude+foot,-gz] as Triple,wind_m_s:breeze??env?.wind_m_s??zero,density_kg_m3:column.density_kg_m3,
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
@@ -433,7 +442,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(effects){
     const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet
     effects.feed({
-      time_s:t,dt_s:dt,ended:!!(air?.landed||air?.crashed),origin_m:around.origin_m,
+      time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
       wind_m_s:around.wind_m_s,...column,temperature_k:env?.temperature_k??288,
       velocity_m_s:around.velocity_m_s,
       throttle:flight?power:0,thrust_n:power*200000,weight_n:240000,
@@ -574,12 +583,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       if(rain||snowfall||trial.drift)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:trial.drift??(snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0),amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
     }
     const open=planetScene?.ground,seen=planetScene?.weather
-    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(seen.visibility_m*.001,frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
-    thicknessOf(scene).value=thicknessFor(frame.haze,scene.fogColor)
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(sightWithout(seen.visibility_m*.001,air?.environment?.dust_kg_m3??0),frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    const dusty=frame.haze[0]?frame.dust.loss_per_km:0
+    thicknessOf(scene).value=thicknessFor(frame.haze,withoutDust(scene.fogColor,plainAir))+dusty*.001
     // Lamps shine through the same air. Drops and flakes throw light ahead,
     // fine dust and thin haze more to the sides.
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
-    frame.air={sight_m:frame.haze[2]*1000,cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
+    frame.air={sight_m:3912/(3.912/frame.haze[2]+dusty),cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
       sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
     // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
     const hour=frame.haze[0]?adaptation(frame.air):undefined

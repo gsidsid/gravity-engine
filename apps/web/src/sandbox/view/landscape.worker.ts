@@ -8,7 +8,7 @@ import {offSite,unpackRubble} from '../land/rubble.ts'
 import {releasedRoads,takeRoads} from '../simulation/releasedRoads.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import type {Theme} from '../simulation/worlds.ts'
-import {seating,unpack,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
+import {seating,unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 
 const ready=init()
 // Both the engine and this file make the pieces, and both have the hash of what
@@ -111,8 +111,8 @@ self.onmessage=async({data:q}:MessageEvent<SurveyRequest>)=>{
       const pixels=atlas(key,q.width)
       await send({kind:q.kind,pixels,width:q.width},[pixels.buffer],name)
     }else if(q.kind==='seat'){
-      const heights=ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number])
-      await send({kind:q.kind,from:q.from,heights},[heights.buffer],name)
+      const {heights,cover}=unseat(ground_seat(key,seating.step/8,seating.half,q.from,q.end,...(q.at??[0,0]) as [number,number]))
+      await send({kind:q.kind,from:q.from,heights,cover},[heights.buffer as ArrayBuffer],name)
     }else if(q.kind==='rocks'){
       await send({kind:q.kind,rocks:JSON.parse(ground_rocks(key))},[],name)
     }else if(q.kind==='gravel'){

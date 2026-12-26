@@ -1,5 +1,5 @@
 import { groves } from './groves.ts'
-import { directionOn, offsetOn } from '../simulation/stations.ts'
+import { between, sameChart } from '../simulation/stations.ts'
 import type { Place } from '../simulation/worlds.ts'
 import { routes } from '../districts/routes.ts'
 import type { District, Road } from '../simulation/sites'
@@ -29,8 +29,8 @@ export type LandData = {
   place?: Place
   /** Middle of the survey, east and south. The site itself where it is left out. */
   at?: readonly [number, number]
-  /** Heights every `step` metres in a square around that middle, in rows. */
-  seat?: { step: number; heights: Float32Array }
+  /** Heights, and what `reading.ts` tells of the ground, every `step` metres in a square around that middle, in rows. */
+  seat?: { step: number; heights: Float32Array; cover?: Uint8Array }
 }
 
 /** Height above the water up to which bare sand is a beach and not a dune. */
@@ -102,7 +102,8 @@ export function alive({ vertices, biomes, theme }: LandData) {
   return false
 }
 /** Share of a place that is bare rock, as `ground.ts` draws it: steep faces,
- * and crests a little sooner. `stony` is the survey's own share of rock. */
+ * and crests a little sooner. Grass holds on
+ * between ledges for a while, so it comes slowly. `stony` is the survey's own share of rock. */
 export function barren(data: LandData, x: number, z: number, stony = 0) {
   const reach = 2.5
   const slope =
@@ -115,7 +116,7 @@ export function barren(data: LandData, x: number, z: number, stony = 0) {
   if (grade < 0.05) return 0
   const crest = 1 - smooth(hollow(data, x, z) / 0.2)
   return Math.max(
-    smooth((grade + 0.05 * crest - 0.14) / 0.1),
+    smooth((grade + 0.05 * crest - 0.14) / 0.19),
     smooth((stony - 0.4) / 0.4) * smooth((grade - 0.05) / 0.1),
   )
 }
@@ -213,6 +214,8 @@ function parcels(plan: Parcels, x: number, z: number) {
   return cells.get(Math.floor(x / 512) + Math.floor(z / 512) * 128)
 }
 
+/** From the chart in use to the one of the port. */
+let toPort: { place?: Place; at: ReturnType<typeof between> } | undefined
 // A 17 m crown setback keeps branches outside each physical grade. Only
 // Range 04 has a runway service corridor protruding beyond its grade.
 // The graded ground reaches past the pavement, and most of a settlement's plot
@@ -220,8 +223,9 @@ function parcels(plan: Parcels, x: number, z: number) {
 // alone and so covers the rest.
 export function clearance(data: Omit<LandData, 'axis' | 'vertices'>, x: number, z: number, low = false) {
   if (data.town) {
-    const seen = { position_m: directionOn(data.place, x, z), time_s: 0 }
-    return clearance(data.town, ...offsetOn(undefined, seen), low)
+    if (!toPort || !sameChart(toPort.place, data.place))
+      toPort = { place: data.place, at: between(data.place, undefined) }
+    return clearance(data.town, ...toPort.at(x, z), low)
   }
   if (!data.port) return Infinity
   const site = portSite(data.theme)
@@ -263,6 +267,10 @@ export function woodland(data: Pick<LandData, 'theme' | 'seed'> & Partial<LandDa
   }
 }
 
+/** Share of tree cover that the eight covers of a place allow. */
+export const wooded = (cover: (channel: number) => number) =>
+  clamp(0.186 * cover(0) + 1.23 * cover(1) + 0.72 * cover(2) + 0.067 * cover(4))
+
 export function grid(data: LandData) {
   const { axis, south = axis, vertices, theme, biomes } = data
   const n = axis.length
@@ -280,7 +288,7 @@ export function grid(data: LandData) {
   const grass = new Float32Array(4 * n * n),
     mineral = new Float32Array(4 * n * n)
   const illumination = new Uint8Array(4 * n * n)
-  const wooded = woodland(data)
+  const share = woodland(data)
   let head = 0
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -368,16 +376,11 @@ export function grid(data: LandData) {
       if (!Number.isFinite(h + wet + rock + kelvin)) throw new RangeError('Invalid surface vertex')
       if (theme !== 'ice' || biomes) {
         const woods = biomes
-          ? clamp(
-              0.186 * grass[4 * k] +
-                1.23 * grass[4 * k + 1] +
-                0.72 * grass[4 * k + 2] +
-                0.067 * mineral[4 * k],
-            )
+          ? wooded((c) => biomes[8 * k + c])
           : theme === 'dune' || theme === 'badlands'
             ? 0
             : 1
-        woodland = wooded(x, z, h, up, wet, rock, woods)
+        woodland = share(x, z, h, up, wet, rock, woods)
       }
       climate[k * 4] = wet
       climate[k * 4 + 1] = rock
@@ -439,7 +442,7 @@ export function castShadows(
 // Local barycentric interpolation matches the deck solver, including the
 // upper half of a saddle cell where bilinear interpolation would float roots.
 export function triangle(
-  values: Float32Array,
+  values: Float32Array | Uint8Array,
   n: number,
   k: number,
   x: number,

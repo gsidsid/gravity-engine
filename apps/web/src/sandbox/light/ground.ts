@@ -10,8 +10,10 @@ uniform vec4 glimpse;
 vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
   vec3 light=gTone*(glimpse.rgb*max(0.,dot(n,sun))*gSun+glimpse.a*(.6+.4*n.y)*gAo);
-  // Stored as the film would show it, like the sky beside it.
-  light=light*(2.51*light+.03)/(light*(2.43*light+.59)+.14);
+  // Stored as skyward() in passes.ts reads it: the film's curve for the
+  // brightest channel, which carries the others along and keeps the hue.
+  float m=max(light.r,max(light.g,light.b))+1e-5;
+  light*=(2.51*m+.03)/(m*(2.43*m+.59)+.14);
   return vec4(haze(pow(light,vec3(1./2.2))),1.);
 }
 `
@@ -21,13 +23,20 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
-      before('varying vec3 landPoint,eye;', surface + glimpsed + '#ifdef CHARTED\n' + chartGLSL + '#endif\n'),
-      ['vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));', 'vec3 color=ground;'],
+      before(
+        'varying vec3 landPoint,eye;',
+        surface + glimpsed + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+      ),
+      [
+        'vec3 color=ground*(ambient+beamTint()*beam*(1.36*direct+.05)*mix(1.,cavity,.5));',
+        'vec3 color=ground;',
+      ],
       before(
         'float glint=',
         `gN=n;gRough=mix(mix(mix(.95,.8,rock),.82,snow),.12,sat(slick*1.2));
   gSun=beam;
-  gAo=sat(ao);
+  float carved=max(.02,hollow*cavity);
+  gAo=sat(ao/carved);gCrease=pow(sat(carved),1.+.8*rock);
   vec3 open=color;float open_=1.;
   `,
       ),
@@ -56,9 +65,9 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     if(stands>0.)turfy=mix(turfy,upright(p.xz,v,.17*rich*(1.-.6*biome.w),narrow),stands);
   }
   vec3 cover_=low.rgb*weave*turfy;
-  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
+  if(low.a>0.&&biome.w>.01)cover_=fallen(cover_,p.xz,.9*sat(biome.w)*(.2+.8*smoothstep(.05,.5,shade))*(1.-.5*smoothstep(.5,.9,biome.x)),biome.x,min(coarse,1.6*sqrt(coarse*narrow)));
   gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
-  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);
+  gAo=mix(gAo,sat(illumination.g*(1.-.5*shade)),low.a);gCrease=mix(gCrease,1.,low.a);
   gSun=mix(gSun,illumination.r*(1.-.91*shade),low.a);
   gN=normalize(mix(gN,normalize(side.xyz),.35*low.a));
 #endif

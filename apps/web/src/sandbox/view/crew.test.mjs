@@ -6,7 +6,7 @@ import { ground_seat, initSync, landscape, landscape_share } from '../../pkg/gra
 import { grid } from '../land/field.ts'
 import { groundOf, mix } from '../land/groundwork.ts'
 import { keepRoads } from '../simulation/roadPlan.ts'
-import { seating, unpack } from '../simulation/survey.ts'
+import { seating, unpack, unseat } from '../simulation/survey.ts'
 import { crew, foresee, summon } from './crew.ts'
 
 initSync({ module: readFileSync(new URL('../../pkg/gravity_bg.wasm', import.meta.url)) })
@@ -37,7 +37,7 @@ class Hand {
       return { kind: q.kind, part: q.part, data }
     }
     if (q.kind === 'seat')
-      return { kind: q.kind, from: q.from, heights: ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0])) }
+      return { kind: q.kind, from: q.from, ...unseat(ground_seat(key, 2, seating.half, q.from, q.end, ...(q.at ?? [0, 0]))) }
     if (q.kind === 'paint') return { kind: q.kind, paint: mix(q.world.theme, q.world.seed) }
     if (q.kind === 'ground') return { kind: q.kind, geometry: grid(groundOf(q.world, q.data, q.at)) }
     return { kind: q.kind, tile: q.tile, data: {} }
@@ -70,7 +70,9 @@ for (const world of [
     same(data.vertices, whole.vertices)
     same(data.biomes, whole.biomes)
     same(data.east, whole.east)
-    same(of('seat')[0].heights, ground_seat(key, 2, seating.half, 0, seating.rows, 0, 0))
+    const seat = unseat(ground_seat(key, 2, seating.half, 0, seating.rows, 0, 0))
+    same(of('seat')[0].heights, seat.heights)
+    same(of('seat')[0].cover, seat.cover)
 
     // The first tiles are made early, yet each arrives once, when asked for.
     assert.equal(of('tile').length, 0)
@@ -88,7 +90,7 @@ for (const world of [
     team.move(at)
     assert.throws(() => team.move(at), /under way/)
     while (of('seat').length < 2 || of('terrain').length < 2) await pause(5)
-    same(of('seat')[1].heights, ground_seat(key, 2, seating.half, 0, seating.rows, ...at))
+    same(of('seat')[1].heights, unseat(ground_seat(key, 2, seating.half, 0, seating.rows, ...at)).heights)
     const middle = data.east.length >> 1
     // What is drawn of a survey comes with it, and belongs to it.
     const [first, second] = of('terrain')

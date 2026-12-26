@@ -6,6 +6,7 @@
 //! mutable random stream, global tile cache or graphics detail setting enters
 //! an authoritative query.
 pub mod bedrock;
+pub mod dust;
 mod ecology;
 mod landform;
 pub mod mesh;

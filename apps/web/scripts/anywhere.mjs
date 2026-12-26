@@ -183,8 +183,10 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
           .waitForFunction(
             () => {
               const t = window.__tiles?.(),
+                r = window.__stones?.(),
                 l = window.__lawn?.stats
-              const done = (!t || !(t.stale || t.waiting || t.wanted)) && (!l || l.whole)
+              const done =
+                (!t || !(t.stale || t.waiting || t.wanted)) && !r?.waiting && !r?.wanted && (!l || l.whole)
               window.__calm = done ? (window.__calm ?? 0) + 1 : 0
               return window.__calm > 3
             },

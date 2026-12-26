@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { add, initialPose, mag, scale, sub, surfaceVelocity } from '../src/sandbox/simulation/frames.ts'
 import { RADIUS, preset, saveFrame, validSave } from '../src/sandbox/simulation/schema.ts'
-import { attitudeOn, directionOn, offsetOn, vectorOn } from '../src/sandbox/simulation/stations.ts'
+import { attitudeOn, between, directionOn, nearestStation, offsetOn, plots, shares, vectorOn } from '../src/sandbox/simulation/stations.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
 import { solve } from './landing.mjs'
 
@@ -87,10 +87,10 @@ test('a ship leaves its port and finds it again', async () => {
 
 test('a ship close to the ground keeps the ground under it', async () => {
   const setup = preset('meadow')
-  const ground = solve(worldFor(setup), (await launch(setup, [9000, 3000], 9000, [0, 0, 0])).craft.state).ground_m
+  const ground = solve(worldFor(setup), (await launch(setup, [9000, 1000], 9000, [0, 0, 0])).craft.state).ground_m
   // The setup of a save is kept until a command moves the ship.
   const save = saveFrame(await send({ kind: 'reset', setup }))
-  const low = { ...save.craft, position_m: scale(directionOn(undefined, 9000, 3000), RADIUS + ground + 12) }
+  const low = { ...save.craft, position_m: scale(directionOn(undefined, 9000, 1000), RADIUS + ground + 12) }
   const craft = { ...low, velocity_m_s: scale(surfaceVelocity({ ...low, velocity_m_s: [0, 0, 0] }), -1) }
   await send({ kind: 'restore', save: { ...save, craft, pose: initialPose(craft, true, true) } })
   const next = await fly(0.1)
@@ -110,4 +110,38 @@ test('a flight that begins anywhere is the same flight', async () => {
   const turned = attitudeOn(b.setup.place, a.pose.attitude_xyzw)
   const same = Math.abs(turned.reduce((sum, v, i) => sum + v * b.pose.attitude_xyzw[i], 0))
   assert.ok(same > 1 - 1e-6, `${same}`)
+})
+
+test('the quick lookups for plants agree with the plain ones', () => {
+  let n = 1
+  const next = () => (n = (n * 16807) % 2147483647) / 2147483647
+  const spread = (size) => (next() - 0.5) * size
+  const charts = [undefined, [0, 180000], [-24775000, 43798000], [89990000, 1000], [90000000, 0], [100000, 179999000], [60000, -60000]]
+  for (let i = 0; i < 12; i++) charts.push(nearestStation([spread(1), spread(1), spread(1)]))
+  for (const place of charts) {
+    const all = plots(place, [spread(9000), spread(9000)], 6700)
+    for (let i = 0; i < 300; i++) {
+      const [x, z] = [spread(12000), spread(12000)]
+      const seen = { position_m: directionOn(place, x, z), time_s: 0 }
+      for (const other of charts.slice(0, 3)) {
+        const plain = offsetOn(other, seen),
+          quick = between(place, other)(x, z)
+        assert.ok(plain.every((v, k) => v === quick[k] || Math.abs(v - quick[k]) < 1e-6 * Math.max(1, Math.abs(v) / 1e4)))
+      }
+      // Every place has one owner at most, and that is the closest station.
+      const owners = all.filter((p) => p.owns(...p.from(x, z)))
+      assert.ok(owners.length <= 1)
+      const [home] = shares(undefined, 0, 0)
+      assert.deepEqual(home, [1, 0, 0])
+      const sum = shares(place, x, z).reduce((a, [w]) => a + w, 0)
+      assert.ok(Math.abs(sum - 1) < 1e-9)
+      if (!owners.length) continue
+      const [a, b] = owners[0].from(x, z)
+      const near = nearestStation(seen.position_m),
+        [east, south] = offsetOn(near, seen)
+      const first = offsetOn(undefined, seen)
+      const expected = Math.hypot(...first) < 9000 ? first : [east, south]
+      assert.ok(Math.hypot(a - expected[0], b - expected[1]) < 1e-3)
+    }
+  }
 })
