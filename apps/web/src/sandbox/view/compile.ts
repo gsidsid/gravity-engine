@@ -17,8 +17,10 @@ export function takeTurns(engine: Engine, drawing: () => boolean, cores = naviga
   const start = engine._preparePipelineContextAsync.bind(engine)
   const queue: { pipeline: WebGLPipelineContext; begin: () => void }[] = []
   let busy: WebGLPipelineContext[] = []
+  const gone = (p: WebGLPipelineContext) => (p as unknown as { _isDisposed: boolean })._isDisposed
+  // The answer for a deleted program is null.
   const compiles = (p: WebGLPipelineContext) =>
-    !!p.program && !!p.onCompiled && !gl.getProgramParameter(p.program, status)
+    !gone(p) && !!p.program && !!p.onCompiled && gl.getProgramParameter(p.program, status) === false
 
   engine._preparePipelineContextAsync = (context, vertex, fragment, ...rest) => {
     const pipeline = context as WebGLPipelineContext
@@ -32,9 +34,15 @@ export function takeTurns(engine: Engine, drawing: () => boolean, cores = naviga
     if (!free) busy = busy.filter(compiles)
     while (queue.length && (free || busy.length < most)) {
       const { pipeline, begin } = queue.shift()!
-      if ((pipeline as unknown as { _isDisposed: boolean })._isDisposed) continue
-      begin()
-      busy.push(pipeline)
+      if (gone(pipeline)) continue
+      try {
+        begin()
+        busy.push(pipeline)
+      } catch (e) {
+        // Only when the context is lost, after which all shaders are asked for
+        // again. The others must still get their turn.
+        console.error(e)
+      }
     }
   }
   engine.onBeginFrameObservable.add(() => {
