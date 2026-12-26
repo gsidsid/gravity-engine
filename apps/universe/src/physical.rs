@@ -2,11 +2,11 @@
 //! database packages compile without Rapier or this application root.
 use crate::*;
 use gravity_coupling::{
-    Damaged, Physical, Region, Space,
+    Damaged, Outline, Physical, Region, Space,
     breakup::Wreck,
-    damage::{Mark, Record, Wear},
+    damage::{Mark, Wear},
     fixture,
-    outside::{Fragment, Piece, Pose},
+    outside::{Fragment, Harm, Piece, Pose},
     traffic::Survey,
 };
 use gravity_fleet::Outside;
@@ -104,6 +104,7 @@ pub fn report<W: Wear>(d: &Domain<Space<W>>) -> Result<Value> {
 }
 impl Adapter for Combined {
     type Simulation = Physical;
+    type Outline = Outline;
     fn features(&self) -> &[&str] {
         &[FEATURE, ENGINEERING]
     }
@@ -138,10 +139,16 @@ impl Adapter for Combined {
     fn home(&self, world: &Domain<Physical>, actor: Actor) -> bool {
         world.model.fleet.subject(actor).is_some()
     }
+    fn outline(&self, world: &Domain<Physical>) -> Result<Outline> {
+        world.model.outline().map_err(anyhow::Error::msg)
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
+    }
     fn look(
         &self,
-        own: Seen<Physical>,
-        others: &[Seen<Physical>],
+        own: Seen<Domain<Physical>>,
+        others: &[Seen<Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {
@@ -207,31 +214,29 @@ fn sections<W: Wear>(world: &Domain<Space<W>>, actor: Actor, cap: usize) -> Resu
 }
 /// The same with craft in other regions of the world.
 fn look<W: Wear>(
-    own: Seen<Space<W>>,
-    others: &[Seen<Space<W>>],
+    own: Seen<Domain<Space<W>>>,
+    others: &[Seen<Outline>],
     actor: Actor,
     ahead: bool,
 ) -> Result<Sections> {
-    fn region<'a, W>(s: &Seen<'a, Space<W>>) -> Region<'a, W> {
-        Region {
-            world: &s.state.model,
-            universe_us: s.universe_us,
-            rate: s.rate,
-            sky: s.sky,
-            left: s.only.is_some(),
-        }
-    }
-    let (state, own) = (own.state, region(&own));
+    let state = own.state;
+    let own = Region {
+        now: state.now,
+        orbit: &state.model.reference,
+        universe_us: own.universe_us,
+        rate: own.rate,
+        sky: own.sky,
+    };
     let mut outside = Others::new();
     let mut pieces = vec![];
-    for other in others {
-        let there = region(other);
-        let mut seen = own.sees(&there).map_err(anyhow::Error::msg)?;
-        let mut wreckage = own.sees_wreckage(&there).map_err(anyhow::Error::msg)?;
-        if let Some(ids) = other.only {
+    for o in others {
+        let seen = own.sees(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
+        let mut seen = seen.map_err(anyhow::Error::msg)?;
+        let wreckage = own.sees_wreckage(o.state, o.universe_us, o.rate, o.sky, o.ahead_us);
+        let mut wreckage = wreckage.map_err(anyhow::Error::msg)?;
+        if let Some(ids) = o.only {
             seen.retain(|id, _| ids.contains(id));
-            let company = there.world.company(ids).map_err(anyhow::Error::msg)?;
-            wreckage.retain(|w| w.id.is_some_and(|id| company.contains(&id)));
+            wreckage.retain(|w| w.id.is_some_and(|id| o.state.follows(id, ids)));
         }
         outside.extend(seen);
         pieces.extend(wreckage);
@@ -249,16 +254,18 @@ fn look<W: Wear>(
 fn with_damage<W: Wear>(
     mut view: Sections,
     own: &Domain<Space<W>>,
-    others: &[Seen<Space<W>>],
+    others: &[Seen<Outline>],
     actor: Actor,
 ) -> Sections {
     // A ship is in one region. The last one counts, and the pilot's own before all.
     let find = |id: u64| {
-        let shown = |s: &&Seen<Space<W>>| s.only.is_none_or(|ids| ids.contains(&id));
-        let others = others.iter().rev().filter(shown).map(|s| s.state);
-        std::iter::once(own)
-            .chain(others)
-            .find(|d| d.model.rigs.contains_key(&id))
+        if own.model.rigs.contains_key(&id) {
+            return Some(damage(&own.model.harm(id)?, true));
+        }
+        let shown =
+            |o: &&Seen<Outline>| o.only.is_none_or(|ids| ids.contains(&id)) && o.state.shows(id);
+        let other = others.iter().rev().find(shown)?.state;
+        Some(damage(other.damage(id)?, false))
     };
     let fleet = &own.model.fleet;
     let scope = fleet.scopes.get(&actor).into_iter().flatten();
@@ -267,13 +274,8 @@ fn with_damage<W: Wear>(
         .map(|(id, handle)| (format!("damage.{}", handle.0), id.0));
     let mine = fleet.subject(actor).map(|id| ("damage".into(), id));
     for (key, id) in mine.into_iter().chain(seen).collect::<Vec<_>>() {
-        if let Some(domain) = find(id)
-            && let Some(record) = domain.model.wear().damage().and_then(|d| d.ship(id))
-        {
-            let lost = domain.model.rigs[&id].failed;
-            let center = domain.model.center_of_mass(id);
-            let here = std::ptr::eq(domain, own);
-            view.insert(key, damage(record, lost, center, here));
+        if let Some(shown) = find(id) {
+            view.insert(key, shown);
         }
     }
     view
@@ -336,16 +338,18 @@ fn runs(parts: impl IntoIterator<Item = u16>) -> Vec<u32> {
 fn floats<'a>(v: impl IntoIterator<Item = &'a f64>) -> Vec<f32> {
     v.into_iter().map(|&n| n as f32).collect()
 }
-fn damage(record: &Record, lost: bool, center: Option<Point>, here: bool) -> wire::Payload {
+fn damage(harm: &Harm, here: bool) -> wire::Payload {
+    let record = &harm.record;
     let all = 0..record.parts.len() as u16;
     // To 1 cm, so that burning fuel does not send all of it again each time.
-    let center = center.filter(|_| record.broken());
-    let center = center.map(|c| floats(&c.map(|n| (n * 100.).round() / 100.).coords));
+    let center = harm
+        .center_m
+        .map(|c| floats(&c.map(|n| (n * 100.).round() / 100.).coords));
     let body = api::ShipDamage {
         parts: record.parts.len() as u32,
         levels: record.parts.iter().flat_map(|p| p.bytes()).collect(),
         marks: marks(&record.marks, here),
-        lost,
+        lost: harm.lost,
         away: runs(all.filter(|&i| record.is_away(i.into()))),
         center_m: center.unwrap_or_default(),
     };
@@ -441,6 +445,7 @@ fn with_wreckage<'a, W: Wear>(
 }
 impl Adapter for Worn {
     type Simulation = Damaged;
+    type Outline = Outline;
     fn features(&self) -> &[&str] {
         &[FEATURE, ENGINEERING, DAMAGE, WRECK, DEBRIS]
     }
@@ -468,10 +473,16 @@ impl Adapter for Worn {
     fn home(&self, world: &Domain<Damaged>, actor: Actor) -> bool {
         world.model.fleet.subject(actor).is_some()
     }
+    fn outline(&self, world: &Domain<Damaged>) -> Result<Outline> {
+        world.model.outline().map_err(anyhow::Error::msg)
+    }
+    fn guided(&self, outline: Outline, guide: &Outline) -> Outline {
+        outline.guided(guide)
+    }
     fn look(
         &self,
-        own: Seen<Damaged>,
-        others: &[Seen<Damaged>],
+        own: Seen<Domain<Damaged>>,
+        others: &[Seen<Outline>],
         actor: Actor,
         ahead: bool,
     ) -> Result<Sections> {

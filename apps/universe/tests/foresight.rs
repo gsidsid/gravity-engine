@@ -233,25 +233,30 @@ fn ships_in_another_region_are_seen_turned() {
     let mut sky = whole.clone();
     let (cargo, _) = sky.model.depart(&gone, false).unwrap();
     near.model.admit(&cargo, whole.now, near.now).unwrap();
-    let seen = |state, sky| Region {
-        state,
-        universe_us: whole.now,
-        rate: 1.,
-        sky,
-        only: None,
-    };
+    fn seen<T>(state: &T, now: i64, sky: bool) -> Region<'_, T> {
+        Region {
+            state,
+            universe_us: now,
+            rate: 1.,
+            sky,
+            ahead_us: 200_000,
+            only: None,
+        }
+    }
+    let outlines = [&near, &sky].map(|w| app.outline(w).unwrap());
     let contacts = |s: &Sections| {
         s.iter()
             .filter(|(k, _)| k.starts_with("contact."))
             .map(|(k, p)| (k.clone(), api::Measurement::decode(&p.data[..]).unwrap()))
             .collect::<std::collections::BTreeMap<_, _>>()
     };
+    let now = whole.now;
     // Pilot 1 stayed and pilot 2 left. Each sees all five others.
     for actor in [1, 2] {
         for ahead in [true, false] {
             let (own, other) = match actor {
-                1 => (seen(&sky, true), seen(&near, false)),
-                _ => (seen(&near, false), seen(&sky, true)),
+                1 => (seen(&sky, now, true), seen(&outlines[0], now, false)),
+                _ => (seen(&near, now, false), seen(&outlines[1], now, true)),
             };
             let view = contacts(&app.look(own, &[other], actor, ahead).unwrap());
             let truth = contacts(&app.survey(&whole, actor).unwrap());

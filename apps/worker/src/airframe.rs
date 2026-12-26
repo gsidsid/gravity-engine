@@ -1,0 +1,371 @@
+//! Air loads on a craft that is given as convex parts. The parts are compiled
+//! once and kept by their text, so a caller can send them with every request.
+use gravity_aero::hull::{Block, Condition, HINGES, Hinge, Hull, Reading};
+use gravity_assembly::{Form, Pose};
+use gravity_environment::Air;
+use gravity_spatial::{Point, Rotation, Vec3, rotation};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub(crate) const PARTS_LIMIT: usize = 32_768;
+/// Designs kept at once. A flight and its forecasts share one.
+const KEPT: usize = 4;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    /// Corners in body axes about the mass centre, +X nose, +Y up, +Z right.
+    points_m: Vec<Vec3>,
+    /// Thin part that carries lift as a wing or fin.
+    #[serde(default)]
+    lifting: bool,
+    #[serde(default)]
+    hinge: Option<Line>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Line {
+    /// Both ends of the hinge line. A positive angle turns about the
+    /// direction from the first to the second.
+    ends_m: [Vec3; 2],
+    travel_rad: [f64; 2],
+    rate_rad_s: f64,
+}
+
+/// What an assist or an autopilot needs to know, for 1 Pa of dynamic pressure
+/// in slow flight nose first.
+#[derive(Clone, Copy, Serialize)]
+struct Summary {
+    /// Torque of full stick about each axis.
+    reach_m3: Vec3,
+    /// Torque that turns the nose back to the wind in pitch and yaw, per radian.
+    stiffness_m3: [f64; 2],
+    /// Lift and side force per radian while the controls hold the angle.
+    slope_m2: [f64; 2],
+}
+
+struct Design {
+    hull: Hull,
+    hinges: Vec<Hinge>,
+    /// Points at the tail, middle and nose, and at both sides.
+    probes: [Vec3; 5],
+    summary: Summary,
+}
+
+thread_local! {
+    static KNOWN: RefCell<Vec<(String, Rc<Design>)>> = const { RefCell::new(vec![]) };
+}
+
+fn design(text: &str) -> Result<Rc<Design>, String> {
+    let known = KNOWN.with_borrow_mut(|list| {
+        let i = list.iter().position(|(key, _)| key == text)?;
+        let found = list.remove(i);
+        list.push(found);
+        Some(list.last()?.1.clone())
+    });
+    if let Some(found) = known {
+        return Ok(found);
+    }
+    if text.len() > PARTS_LIMIT {
+        return Err("oversize airframe".into());
+    }
+    let parts = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let made = Rc::new(Design::new(parts)?);
+    KNOWN.with_borrow_mut(|list| {
+        if list.len() >= KEPT {
+            list.remove(0);
+        }
+        list.push((text.into(), made.clone()));
+    });
+    Ok(made)
+}
+
+impl Part {
+    fn block(self, id: u32) -> Result<Block, String> {
+        let count = self.points_m.len();
+        let near = |v: &Vec3| v.iter().all(|x| x.abs() <= 100.);
+        if !(4..=128).contains(&count) || !self.points_m.iter().all(near) {
+            return Err("an airframe part needs 4 to 128 points within 1 km".into());
+        }
+        let middle = self.points_m.iter().sum::<Vec3>() / count as f64;
+        let hinge = self
+            .hinge
+            .map(|h| {
+                let line = h.ends_m[1] - h.ends_m[0];
+                Ok::<_, String>(Hinge {
+                    pivot_m: h.ends_m[0],
+                    axis: line.try_normalize(1e-3).ok_or("hinge line too short")?,
+                    travel_rad: h.travel_rad,
+                    rate_rad_s: h.rate_rad_s,
+                    mix: None,
+                })
+            })
+            .transpose()?;
+        let points = self.points_m.iter().map(|p| Point::from(p - middle));
+        Ok(Block {
+            id,
+            pose: Pose::translation(middle.x, middle.y, middle.z),
+            half_extents_m: Vec3::repeat(1.),
+            form: Some(Form::Convex {
+                vertices_m: points.collect(),
+            }),
+            lifting: self.lifting,
+            hinge,
+        })
+    }
+}
+
+impl Design {
+    fn new(parts: Vec<Part>) -> Result<Self, String> {
+        if !(1..=32).contains(&parts.len()) {
+            return Err("an airframe needs 1 to 32 parts".into());
+        }
+        let blocks: Vec<Block> = parts
+            .into_iter()
+            .zip(1..)
+            .map(|(p, id)| p.block(id))
+            .collect::<Result<_, _>>()?;
+        let mut hinges: Vec<Hinge> = blocks.iter().filter_map(|b| b.hinge).collect();
+        let hull = Hull::compile(blocks)?;
+        for (h, mix) in hinges.iter_mut().zip(hull.mixes(Vec3::zeros())?) {
+            h.mix = Some(mix);
+        }
+        let [rear, front] = hull.ends();
+        let middle = 0.5 * (rear + front);
+        let side = |out: f64| {
+            let far = hull.patches().iter().map(|p| out * p.at_m.z);
+            Vec3::new(middle.x, middle.y, out * far.fold(f64::MIN, f64::max))
+        };
+        let mut made = Self {
+            probes: [rear, middle, front, side(-1.), side(1.)],
+            hinges,
+            hull,
+            summary: Summary {
+                reach_m3: Vec3::zeros(),
+                stiffness_m3: [0.; 2],
+                slope_m2: [0.; 2],
+            },
+        };
+        made.summary = made.measure()?;
+        Ok(made)
+    }
+
+    fn measure(&self) -> Result<Summary, String> {
+        const SMALL: f64 = 0.05;
+        let still = Air {
+            density_kg_m3: 1.2,
+            sound_m_s: 340.,
+            temperature_k: 288.,
+            velocity_m_s: Vec3::zeros(),
+            until_us: i64::MAX,
+        };
+        let read = |flow: Vec3, stick: Vec3| {
+            let turns: Vec<f64> = self.hinges.iter().map(|h| h.target(stick)).collect();
+            let r = self.read([still; 5], flow * 100., Vec3::zeros(), &turns)?;
+            let q = r.dynamic_pressure_pa;
+            Ok::<_, String>((r.load.force_n / q, r.load.torque_nm / q))
+        };
+        let ahead = |stick: Vec3| read(Vec3::x(), stick);
+        let mut reach_m3 = Vec3::zeros();
+        let mut moved = [Vec3::zeros(); 3];
+        for i in 0..3 {
+            let mut stick = Vec3::zeros();
+            stick[i] = 1.;
+            let (a, b) = (ahead(stick)?, ahead(-stick)?);
+            moved[i] = 0.5 * (a.0 - b.0);
+            reach_m3[i] = 0.5 * (a.1 - b.1)[i];
+        }
+        let mut stiffness_m3 = [0.; 2];
+        let mut slope_m2 = [0.; 2];
+        // Nose up and nose left, seen as flow from below and from the right.
+        for (k, (from, axis)) in [(-Vec3::y(), 2), (Vec3::z(), 1)].into_iter().enumerate() {
+            let at = |s: f64| {
+                let flow = Vec3::x() * SMALL.cos() + from * (s * SMALL.sin());
+                read(flow, Vec3::zeros())
+            };
+            let (a, b) = (at(1.)?, at(-1.)?);
+            let force = (a.0 - b.0).dot(&-from) / (2. * SMALL);
+            let torque = (a.1 - b.1)[axis] / (2. * SMALL);
+            stiffness_m3[k] = -torque;
+            // Deflection that holds the angle, and the lift that it costs.
+            let hold = if reach_m3[axis] > 1e-6 {
+                -torque / reach_m3[axis]
+            } else {
+                0.
+            };
+            slope_m2[k] = force + hold * moved[axis].dot(&-from);
+        }
+        Ok(Summary {
+            reach_m3,
+            stiffness_m3,
+            slope_m2,
+        })
+    }
+
+    /// Force and torque in body axes, for air at the probes in the same axes.
+    fn read(
+        &self,
+        air: [Air; 5],
+        velocity: Vec3,
+        spin: Vec3,
+        turns_rad: &[f64],
+    ) -> Result<Reading, String> {
+        let [rear, middle, front, left, right] = air;
+        // Air that rises on one side and sinks on the other rolls the craft
+        // like a spin the other way.
+        let width = (self.probes[4].z - self.probes[3].z).max(1e-3);
+        let curl = (right.velocity_m_s.y - left.velocity_m_s.y) / width;
+        let now = Condition {
+            loss: None,
+            turns_rad,
+        };
+        self.hull.read(
+            [&rear, &middle, &front],
+            velocity,
+            spin + Vec3::x() * curl,
+            Vec3::zeros(),
+            now,
+        )
+    }
+}
+
+/// Parts of a craft and the attitude that it is flown at.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Input {
+    attitude_xyzw: [f64; 4],
+    omega_rad_s: [f64; 3],
+    /// Requested torque about body +X nose, +Y up, +Z right, -1 to 1.
+    stick: [f64; 3],
+    inertia_kg_m2: f64,
+    parts: Box<RawValue>,
+    /// Present angle of each hinged part in the order of the parts. Without
+    /// it they start where the stick asks them to be.
+    #[serde(default)]
+    flaps_rad: Option<Vec<f64>>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Loads {
+    flaps_rad: Vec<f64>,
+    /// Mean over the step, body axes. Pass it to `steer`.
+    air_rad_s2: [f64; 3],
+    /// Angle of attack and of slip. Both are zero nose first.
+    angle_rad: [f64; 2],
+    /// Force across the flow, and against it.
+    lift_n: f64,
+    drag_n: f64,
+}
+
+pub(crate) struct Airframe {
+    design: Rc<Design>,
+    attitude: Rotation,
+    omega: Vec3,
+    stick: Vec3,
+    inertia: f64,
+    flaps_rad: Vec<f64>,
+}
+
+impl Airframe {
+    pub fn new(q: Input, nose: Vec3) -> Result<Self, String> {
+        let attitude = rotation(q.attitude_xyzw)?;
+        if !(1. ..=1e12).contains(&q.inertia_kg_m2)
+            || !q.omega_rad_s.iter().all(|v| v.abs() <= 30.)
+            || !q.stick.iter().all(|v| (-1. ..=1.).contains(v))
+            || (attitude * Vec3::x() - nose).norm() > 0.2
+        {
+            return Err("airframe attitude, stick or inertia outside limits".into());
+        }
+        let design = design(q.parts.get())?;
+        let stick = Vec3::from(q.stick);
+        let targets = || design.hinges.iter().map(|h| h.target(stick)).collect();
+        let flaps_rad: Vec<f64> = q.flaps_rad.unwrap_or_else(targets);
+        if flaps_rad.len() != design.hinges.len() || flaps_rad.len() > HINGES {
+            return Err("one angle is needed for each hinged part".into());
+        }
+        for (h, a) in design.hinges.iter().zip(&flaps_rad) {
+            if !(h.travel_rad[0]..=h.travel_rad[1]).contains(a) {
+                return Err("hinged part outside its travel".into());
+            }
+        }
+        Ok(Self {
+            attitude,
+            omega: q.omega_rad_s.into(),
+            stick,
+            inertia: q.inertia_kg_m2,
+            flaps_rad,
+            design,
+        })
+    }
+
+    pub fn flaps(&self, elapsed: f64) -> Vec<f64> {
+        let hinges = self.design.hinges.iter().zip(&self.flaps_rad);
+        hinges
+            .map(|(h, &a)| {
+                let reach = h.rate_rad_s * elapsed;
+                a + (h.target(self.stick) - a).clamp(-reach, reach)
+            })
+            .collect()
+    }
+
+    /// The caller turns the craft after this step, so the rate is held in it.
+    fn attitude(&self, elapsed: f64) -> Rotation {
+        self.attitude * Rotation::from_scaled_axis(self.omega * elapsed)
+    }
+
+    /// Places to read the air at, from the mass centre in the axes of the
+    /// flight.
+    pub fn probes(&self, elapsed: f64) -> [Vec3; 5] {
+        let turn = self.attitude(elapsed);
+        self.design.probes.map(|p| turn * p)
+    }
+
+    /// Force in the axes of the flight and torque in body axes.
+    pub fn read(
+        &self,
+        velocity: Vec3,
+        elapsed: f64,
+        air: [Air; 5],
+    ) -> Result<(Vec3, Vec3), String> {
+        let turn = self.attitude(elapsed);
+        let air = air.map(|a| Air {
+            velocity_m_s: turn.inverse_transform_vector(&a.velocity_m_s),
+            ..a
+        });
+        let velocity = turn.inverse_transform_vector(&velocity);
+        let flaps = self.flaps(elapsed);
+        let r = self.design.read(air, velocity, self.omega, &flaps)?;
+        let (force, torque) = (turn * r.load.force_n, r.load.torque_nm);
+        if !force.norm().is_finite() || !torque.norm().is_finite() {
+            return Err("airframe load overflow".into());
+        }
+        Ok((force, torque))
+    }
+
+    pub fn most_force_n(&self, density_kg_m3: f64, speed_m_s: f64) -> f64 {
+        self.design.hull.most_force_n(density_kg_m3, speed_m_s)
+    }
+
+    /// `flow` is the velocity through the air and `torque` the mean in body
+    /// axes.
+    pub fn loads(&self, elapsed: f64, flow: Vec3, force: Vec3, torque: Vec3) -> Loads {
+        let along = flow.try_normalize(1e-9).unwrap_or_else(Vec3::zeros);
+        let drag = -force.dot(&along);
+        let v = self.attitude(elapsed).inverse_transform_vector(&flow);
+        Loads {
+            flaps_rad: self.flaps(elapsed),
+            air_rad_s2: (torque / self.inertia).into(),
+            angle_rad: [(-v.y).atan2(v.x), v.z.atan2(v.x)],
+            lift_n: (force + along * drag).norm(),
+            drag_n: drag,
+        }
+    }
+}
+
+/// Compile the parts of a craft and describe how the air holds and steers it.
+pub(super) fn run(input: &str) -> Result<String, String> {
+    serde_json::to_string(&design(input)?.summary).map_err(|e| e.to_string())
+}

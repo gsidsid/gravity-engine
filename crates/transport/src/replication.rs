@@ -15,6 +15,13 @@ pub struct Publisher {
     offered: VecDeque<(u64, Sections)>,
 }
 impl Publisher {
+    /// Another machine sent the frames up to this one.
+    pub fn resume(serial: u64) -> Self {
+        Self {
+            serial,
+            ..Self::default()
+        }
+    }
     /// The next frame is complete, and none before it counts any more.
     pub fn restart(&mut self) {
         self.baseline = None;

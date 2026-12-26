@@ -298,26 +298,33 @@ fn pieces_in_another_region_are_seen_and_not_told_again() {
     let enter = Input::Arrive { passage, cargo };
     let (mut sky, mut near) = (left.next, near.compute(&[enter]).unwrap().next);
     let start = sky.now;
-    fn seen<'a>(
-        state: &'a Domain<Damaged>,
+    fn seen<'a, T>(
+        state: &'a T,
         universe_us: i64,
         rate: f64,
         sky: bool,
         only: Option<&'a [u64]>,
-    ) -> Seen<'a, Damaged> {
+    ) -> Seen<'a, T> {
         Seen {
             state,
             universe_us,
             rate,
             sky,
+            ahead_us: 200_000,
             only,
         }
     }
+    // As it comes from another machine.
+    let outline = |world: &Domain<Damaged>| -> gravity_coupling::Outline {
+        let sent = gravity_store::encode(&app.outline(world).unwrap()).unwrap();
+        gravity_store::decode(&sent).unwrap()
+    };
 
     let truth = app.survey(&whole.propose(&[]).unwrap().0, 3).unwrap();
     // On their way, and once they are there.
-    let last = seen(&whole, whole.now, 1., true, Some(&ids[..]));
-    let there = seen(&near, start, 1., false, None);
+    let (last, there) = (outline(&whole), outline(&near));
+    let last = seen(&last, whole.now, 1., true, Some(&[1, 2]));
+    let there = seen(&there, start, 1., false, None);
     for other in [last, there] {
         let own = seen(&sky, start, 1., true, None);
         let view = app.look(own, &[other], 3, true).unwrap();
@@ -349,7 +356,8 @@ fn pieces_in_another_region_are_seen_and_not_told_again() {
             near = near.propose(&[]).unwrap().0;
         }
         let own = seen(&sky, sky.now, 1., true, None);
-        let other = seen(&near, sky.now, 0.5, false, None);
+        let other = outline(&near);
+        let other = seen(&other, sky.now, 0.5, false, None);
         let view = app.look(own, &[other], 3, true).unwrap();
         for (key, new) in view.iter().filter(|(k, _)| k.starts_with("debris.")) {
             let error = rules.error(key, told.get(key), new, &view);

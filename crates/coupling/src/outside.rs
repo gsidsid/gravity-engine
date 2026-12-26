@@ -1,27 +1,174 @@
 //! How craft in one region look from another, whose clock may differ.
 use super::*;
-use crate::breakup::{Debris, Wreck};
+use breakup::{Debris, Wreck};
+use damage::{Record, Wear};
 use gravity_fleet::Outside;
 use gravity_spatial::Rotation;
 
-/// The longest time that a published state is continued, for want of a newer one.
-const AHEAD_US: f64 = 200_000.;
-/// The same for craft between two regions, where no newer state can come.
-const BETWEEN_US: f64 = 2_000_000.;
-
-/// One region at its latest published state.
-#[derive(Clone, Copy)]
-pub struct Region<'a, W = ()> {
-    pub world: &'a Space<W>,
-    /// The time of the universe when this state was due.
-    pub universe_us: i64,
-    /// How fast its clock runs, where 1 is as fast as the universe.
-    pub rate: f64,
-    /// Its clock is the time of the universe.
-    pub sky: bool,
-    /// Its craft have left it since, and are on their way to another region.
-    pub left: bool,
+/// All that the other regions of a world need of this one to show its craft. A server
+/// can send it to another machine. It holds every craft, also those that no pilot may
+/// see, so it must never reach a client.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Outline {
+    now: i64,
+    orbit: Reference,
+    /// Few craft differ in their frame, so each one only has a place in this list.
+    frames: Vec<String>,
+    /// By ascending number.
+    craft: Vec<Craft>,
+    /// Only of craft that were harmed.
+    damage: BTreeMap<u64, Harm>,
+    /// Each with the ship that it goes along with when that leaves.
+    wrecks: BTreeMap<u64, (Wreck, u64)>,
+    debris: Vec<Debris>,
 }
+/// The damage of one craft.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Harm {
+    pub record: Record,
+    /// It has failed.
+    pub lost: bool,
+    /// The center of mass in the frame of the design, once parts have broken off.
+    pub center_m: Option<Point>,
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Craft {
+    id: u64,
+    r_m: [f64; 3],
+    v_m_s: [f64; 3],
+    orientation: Rotation,
+    spin: Vec3,
+    radius_m: f32,
+    beacon_w: f64,
+    frame: u16,
+    grounded: bool,
+}
+impl<W: Wear> Space<W> {
+    pub fn outline(&self) -> Result<Outline, String> {
+        let mut frames: Vec<String> = vec![];
+        let mut craft = Vec::with_capacity(self.fleet.ships.len());
+        for (&id, ship) in &self.fleet.ships {
+            let body = ship.vehicle.state()?;
+            let name = &ship.vehicle.frame;
+            let frame = match frames.iter().position(|f| f == name) {
+                Some(place) => place,
+                None => {
+                    frames.push(name.clone());
+                    frames.len() - 1
+                }
+            };
+            let rig = self.rigs.get(&id).ok_or("missing equipment")?;
+            craft.push(Craft {
+                id,
+                r_m: body.r_m.into(),
+                v_m_s: body.v_m_s.into(),
+                orientation: rig.orientation,
+                spin: rig.spin,
+                radius_m: self.radius_m(id).unwrap_or_default() as f32,
+                beacon_w: ship.beacon_w,
+                frame: u16::try_from(frame).map_err(|_| "too many frames")?,
+                grounded: self.is_grounded(id),
+            });
+        }
+        Ok(Outline {
+            now: self.now(),
+            orbit: self.reference,
+            frames,
+            craft,
+            damage: self
+                .rigs
+                .keys()
+                .filter_map(|&id| Some((id, self.harm(id)?)))
+                .collect(),
+            wrecks: self.followers()?,
+            debris: self.debris().cloned().collect(),
+        })
+    }
+    /// `None` if it was never harmed.
+    pub fn harm(&self, id: u64) -> Option<Harm> {
+        let record = self.wear.damage()?.ship(id)?.clone();
+        let broken = record.broken();
+        Some(Harm {
+            record,
+            lost: self.rigs.get(&id)?.failed,
+            center_m: self.center_of_mass(id).filter(|_| broken),
+        })
+    }
+    fn followers(&self) -> Result<BTreeMap<u64, (Wreck, u64)>, String> {
+        let Some(all) = self.wear.damage().map(|d| d.wreckage().wrecks()) else {
+            return Ok(BTreeMap::new());
+        };
+        if all.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let with = self.follows(&[])?;
+        let wrecks = all.iter();
+        Ok(wrecks
+            .map(|(&id, w)| (id, (w.clone(), with[&id])))
+            .collect())
+    }
+    fn debris(&self) -> impl Iterator<Item = &Debris> {
+        let all = self.wear.damage().into_iter();
+        all.flat_map(|d| d.wreckage().debris(i64::MIN))
+    }
+    /// All pieces in this region.
+    pub fn wreckage(&self) -> Vec<Fragment<'_>> {
+        let wrecks = self.wear.damage().map(|d| d.wreckage().wrecks());
+        let wrecks = wrecks.into_iter().flatten().map(|(&id, w)| (id, w));
+        fragments(wrecks, self.debris(), self.now(), self.reference.mu)
+    }
+}
+/// Debris falls freely since it left.
+fn fragments<'a>(
+    wrecks: impl Iterator<Item = (u64, &'a Wreck)>,
+    debris: impl Iterator<Item = &'a Debris>,
+    now: i64,
+    mu: f64,
+) -> Vec<Fragment<'a>> {
+    let wrecks = wrecks.map(|(id, w)| Fragment {
+        id: Some(id),
+        of: Piece::Wreck(w),
+        now: Pose {
+            body: w.body,
+            orientation: w.orientation,
+            spin: w.spin,
+        },
+        here: true,
+    });
+    let debris = debris.filter_map(|d| {
+        let since = (now - d.at_us) as f64;
+        Some(Fragment {
+            id: None,
+            of: Piece::Debris(d),
+            now: Pose::of(d).later(mu, since).ok()?,
+            here: true,
+        })
+    });
+    wrecks.chain(debris).collect()
+}
+impl Outline {
+    pub fn shows(&self, id: u64) -> bool {
+        self.craft.binary_search_by_key(&id, |c| c.id).is_ok()
+    }
+    /// The damage of a craft. `None` if it was never harmed.
+    pub fn damage(&self, id: u64) -> Option<&Harm> {
+        self.damage.get(&id)
+    }
+    /// Whether this wreck goes along when these craft leave.
+    pub fn follows(&self, wreck: u64, ids: &[u64]) -> bool {
+        self.wrecks
+            .get(&wreck)
+            .is_some_and(|(_, ship)| ids.contains(ship))
+    }
+    /// The same craft on their way to the region of `guide`, whose orbit carries them.
+    pub fn guided(self, guide: &Self) -> Self {
+        Self {
+            orbit: guide.orbit,
+            ..self
+        }
+    }
+}
+
 /// Where a body is, how it is turned, and how both change.
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -68,33 +215,18 @@ pub struct Fragment<'a> {
     /// It is in the region that looks, so its times are on the same clock.
     pub here: bool,
 }
-impl<W: Wear> Space<W> {
-    /// All pieces in this region. Debris falls freely since it left.
-    pub fn wreckage(&self) -> Vec<Fragment<'_>> {
-        let Some(all) = self.wear.damage() else {
-            return vec![];
-        };
-        let wrecks = all.wreckage.wrecks().iter().map(|(&id, w)| Fragment {
-            id: Some(id),
-            of: Piece::Wreck(w),
-            now: Pose {
-                body: w.body,
-                orientation: w.orientation,
-                spin: w.spin,
-            },
-            here: true,
-        });
-        let debris = all.wreckage.debris(i64::MIN).filter_map(|d| {
-            let since = (self.now() - d.at_us) as f64;
-            Some(Fragment {
-                id: None,
-                of: Piece::Debris(d),
-                now: Pose::of(d).later(self.reference.mu, since).ok()?,
-                here: true,
-            })
-        });
-        wrecks.chain(debris).collect()
-    }
+/// Where and when one region is.
+#[derive(Clone, Copy)]
+pub struct Region<'a> {
+    /// Its own time.
+    pub now: i64,
+    pub orbit: &'a Reference,
+    /// The time of the universe when this state was due.
+    pub universe_us: i64,
+    /// How fast its clock runs, where 1 is as fast as the universe.
+    pub rate: f64,
+    /// Its clock is the time of the universe.
+    pub sky: bool,
 }
 /// The way from one region at its latest state to the present of another.
 struct Sight {
@@ -117,70 +249,100 @@ impl Sight {
         Ok(pose)
     }
 }
-impl<W: Wear> Region<'_, W> {
-    /// The orbit of `other` carries what is there to the time of the universe, and the
-    /// orbit of this region from there to its own time. Speeds are those of the places
-    /// shown, on the clock of this region. A client that draws or predicts with them is
-    /// right until the next state comes.
-    fn sight(&self, other: &Region<W>) -> Result<Sight, String> {
-        let since = (self.universe_us - other.universe_us) as f64;
+impl Region<'_> {
+    fn sight(
+        &self,
+        other: &Outline,
+        universe_us: i64,
+        rate: f64,
+        sky: bool,
+        ahead_us: i64,
+    ) -> Result<Sight, String> {
+        let since = (self.universe_us - universe_us) as f64;
         // The two were not published at the same moment. Its clock went on since.
-        let most = if other.left { BETWEEN_US } else { AHEAD_US };
-        let on_us = (since.clamp(-most, most) * other.rate.clamp(0., 1.)).round();
-        let theirs = other.world.now() + on_us as i64;
-        let there = if other.sky {
+        let most = ahead_us.max(0) as f64;
+        let on_us = (since.clamp(-most, most) * rate.clamp(0., 1.)).round();
+        let theirs = other
+            .now
+            .checked_add(on_us as i64)
+            .ok_or("region time overflow")?;
+        let there = if sky {
             None
         } else {
-            let guide = &other.world.reference;
-            Some((Way::along(guide, theirs, self.universe_us)?, other.rate))
+            let way = Way::along(&other.orbit, theirs, self.universe_us)?;
+            Some((way, rate))
         };
         let here = if self.sky {
             None
         } else {
-            let guide = &self.world.reference;
-            let way = Way::along(guide, self.universe_us, self.world.now())?;
+            let way = Way::along(self.orbit, self.universe_us, self.now)?;
             Some((way, 1. / self.rate))
         };
         Ok(Sight {
-            mu: other.world.reference.mu,
+            mu: other.orbit.mu,
             on_us,
             there,
             here,
         })
     }
-    /// The craft of `other` as this region sees them.
-    pub fn sees(&self, other: &Region<W>) -> Result<BTreeMap<u64, Outside>, String> {
-        let sight = self.sight(other)?;
+    /// The craft of `other` as this region sees them. Its orbit carries them to the time
+    /// of the universe, and the orbit of this region from there to its own time. For want
+    /// of a newer state, one is continued for at most `ahead_us`. Their speeds are those of
+    /// the places shown, on the clock of this region. A client that draws or predicts with
+    /// them is right until the next state comes.
+    ///
+    /// Craft between two regions have a `rate` of 0. Nobody computes them, so they only
+    /// move with the orbit of their outline.
+    pub fn sees(
+        &self,
+        other: &Outline,
+        universe_us: i64,
+        rate: f64,
+        sky: bool,
+        ahead_us: i64,
+    ) -> Result<BTreeMap<u64, Outside>, String> {
+        let sight = self.sight(other, universe_us, rate, sky, ahead_us)?;
         let mut seen = BTreeMap::new();
-        for (&id, ship) in &other.world.fleet.ships {
-            let rig = &other.world.rigs[&id];
+        for craft in &other.craft {
             let pose = Pose {
-                body: ship.vehicle.state()?,
-                orientation: rig.orientation,
-                spin: rig.spin,
+                body: Body {
+                    r_m: craft.r_m.into(),
+                    v_m_s: craft.v_m_s.into(),
+                    // Nobody learns the mass of a craft by looking at it.
+                    mass_kg: 1.,
+                },
+                orientation: craft.orientation,
+                spin: craft.spin,
             };
-            let pose = sight.see(pose, other.world.is_grounded(id))?;
-            let craft = Outside {
+            let pose = sight.see(pose, craft.grounded)?;
+            let frame = other.frames.get(usize::from(craft.frame));
+            let craft_seen = Outside {
                 body: pose.body,
-                beacon_w: ship.beacon_w,
-                frame: ship.vehicle.frame.clone(),
+                beacon_w: craft.beacon_w,
+                frame: frame.ok_or("unknown frame")?.clone(),
                 orientation: pose.orientation,
                 spin: pose.spin,
-                radius_m: other.world.radius_m(id).unwrap_or_default(),
+                radius_m: craft.radius_m.into(),
             };
-            seen.insert(id, craft);
+            seen.insert(craft.id, craft_seen);
         }
         Ok(seen)
     }
-}
-impl<'a, W: Wear> Region<'a, W> {
-    /// The wrecks and debris of `other` as this region sees them.
-    pub fn sees_wreckage(&self, other: &Region<'a, W>) -> Result<Vec<Fragment<'a>>, String> {
-        let mut pieces = other.world.wreckage();
+    /// The wrecks and debris of `other` in the same way.
+    pub fn sees_wreckage<'a>(
+        &self,
+        other: &'a Outline,
+        universe_us: i64,
+        rate: f64,
+        sky: bool,
+        ahead_us: i64,
+    ) -> Result<Vec<Fragment<'a>>, String> {
+        let wrecks = other.wrecks.iter().map(|(&id, (w, _))| (id, w));
+        let mut pieces = fragments(wrecks, other.debris.iter(), other.now, other.orbit.mu);
         if pieces.is_empty() {
             return Ok(pieces);
         }
-        let sight = self.sight(other)?;
+        let sight = self.sight(other, universe_us, rate, sky, ahead_us)?;
         for p in &mut pieces {
             p.now = sight.see(p.now, false)?;
             p.here = false;

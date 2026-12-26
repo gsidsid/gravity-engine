@@ -274,7 +274,7 @@ async fn current(db: &mut PgConnection) -> Result<()> {
     const RUN: &str = "Run gravity-migrate from this build with the migration role";
     let rows: Vec<(i64, Vec<u8>, bool)> =
         sqlx::query_as("SELECT version,checksum,success FROM gravity._sqlx_migrations")
-            .fetch_all(db)
+            .fetch_all(&mut *db)
             .await
             .map_err(|e| match code(&e).as_deref() {
                 Some("42P01" | "3F000") => anyhow!("the database has no Gravity schema. {RUN}"),
@@ -302,6 +302,20 @@ async fn current(db: &mut PgConnection) -> Result<()> {
     if let Some(version) = applied.keys().next() {
         bail!("the database has migration {version}, which is newer than this build")
     }
+    // A migration can need a right that the role doesn't have yet. Without this one, a
+    // world would only stop at its first extra checkpoint. A role that only reads is fine.
+    let granted: bool = sqlx::query_scalar(
+        "SELECT has_table_privilege('gravity.cuts','DELETE')
+             OR NOT has_table_privilege('gravity.cuts','INSERT')",
+    )
+    .fetch_one(db)
+    .await
+    .map_err(|e| explain(&e))?;
+    ensure!(
+        granted,
+        "this role cannot delete from gravity.cuts. \
+         Grant it the runtime rights in docs/database.md again"
+    );
     Ok(())
 }
 

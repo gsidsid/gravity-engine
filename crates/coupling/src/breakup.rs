@@ -59,7 +59,7 @@ pub struct Wreck {
     /// False while it waits for its contact shape. It coasts until then.
     pub solid: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Why {
     /// Too small, too fast or too broken to stay solid.
@@ -71,7 +71,7 @@ pub enum Why {
 }
 /// Everything that left one ship or wreck at one instant, as a single body. Each
 /// part keeps the place it had in the design, seen from `center_m`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Debris {
     /// The ship or wreck it came from.
     pub from: u64,
