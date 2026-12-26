@@ -78,7 +78,7 @@ void pose(){
 }
 `
 
-/** Rocks, distant crowns, boughs and tussocks. */
+/** Distant crowns, boughs and tussocks. */
 export function cards({ vertexSource, fragmentSource }: Source): Source {
   return {
     vertexSource:
@@ -115,12 +115,6 @@ export function cards({ vertexSource, fragmentSource }: Source): Source {
       before(
         'vec4 branch=texture2D(atlas,coordinates.xy);',
         'if(crownForm.z>1.5){pose();grow();gl_FragColor=vec4(0.);return;}\n    ',
-      ),
-      before(
-        'vec3 ambient=vec3(.41,.464,.536)',
-        `gN=n;gTone=natural(stone*(.361+.743*hue.x));gRough=.86;
-    gSun=illumination.r;gAo=illumination.g*(.55+.45*smoothstep(-.5,.4,radial.y));
-    `,
       ),
       before(
         'color=albedo*lit*(.581+.789*detail.r);',
