@@ -926,153 +926,153 @@
  },
  {
   "name": "plants-dry-0-eye",
-  "flight": "meadow&globe=1&at=19.8007,143.6569",
+  "flight": "meadow&globe=1&at=-0.1523,-168.2168",
   "on": "land",
   "eye": [
-   0,
+   80,
    1.7,
-   0
+   -80
   ],
   "at": [
-   -20,
+   60,
    1,
-   -14
+   -94
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-0-floor",
-  "flight": "meadow&globe=1&at=19.8007,143.6569",
+  "flight": "meadow&globe=1&at=-0.1523,-168.2168",
   "on": "land",
   "eye": [
-   0,
+   80,
    1.6,
-   0
+   -80
   ],
   "at": [
-   4,
+   84,
    0,
-   3
+   -77
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-0-high",
-  "flight": "meadow&globe=1&at=19.8007,143.6569",
+  "flight": "meadow&globe=1&at=-0.1523,-168.2168",
   "on": "land",
   "eye": [
-   0,
+   80,
    14,
-   0
+   -60
   ],
   "at": [
+   80,
    0,
-   0,
-   -60
+   -120
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-1-eye",
-  "flight": "meadow&globe=1&at=0.9311,79.1615",
+  "flight": "meadow&globe=1&at=35.5461,67.8605",
   "on": "land",
   "eye": [
-   0,
+   -160,
    1.7,
-   0
+   -80
   ],
   "at": [
-   -20,
+   -180,
    1,
-   -14
+   -94
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-1-floor",
-  "flight": "meadow&globe=1&at=0.9311,79.1615",
+  "flight": "meadow&globe=1&at=35.5461,67.8605",
   "on": "land",
   "eye": [
-   0,
+   -160,
    1.6,
-   0
+   -80
   ],
   "at": [
-   4,
+   -156,
    0,
-   3
+   -77
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-1-high",
-  "flight": "meadow&globe=1&at=0.9311,79.1615",
+  "flight": "meadow&globe=1&at=35.5461,67.8605",
   "on": "land",
   "eye": [
-   0,
+   -160,
    14,
-   0
+   -60
   ],
   "at": [
+   -160,
    0,
-   0,
-   -60
+   -120
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-2-eye",
-  "flight": "meadow&globe=1&at=31.0,-105.0",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
   "on": "land",
   "eye": [
-   0,
+   160,
    1.7,
-   0
+   240
   ],
   "at": [
-   -20,
+   140,
    1,
-   -14
+   226
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-2-floor",
-  "flight": "meadow&globe=1&at=31.0,-105.0",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
   "on": "land",
   "eye": [
-   0,
+   160,
    1.6,
-   0
+   240
   ],
   "at": [
-   4,
+   164,
    0,
-   3
+   243
   ],
   "above": true,
   "wait": 5
  },
  {
   "name": "plants-dry-2-high",
-  "flight": "meadow&globe=1&at=31.0,-105.0",
+  "flight": "meadow&globe=1&at=19.8007,143.6569",
   "on": "land",
   "eye": [
-   0,
+   160,
    14,
-   0
+   260
   ],
   "at": [
+   160,
    0,
-   0,
-   -60
+   200
   ],
   "above": true,
   "wait": 5
