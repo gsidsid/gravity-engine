@@ -451,12 +451,14 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
 }
 `
 
-/** Draws the clouds of one view at half size, for the sky to look up. */
+/** Draws the clouds of one view at half size, for the sky to look up. `second`
+ * is the format of what the shader says beside their light. */
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
   uniforms: string[],
   samplers: string[],
+  second: number = Constants.TEXTUREFORMAT_R,
 ) {
   const engine = scene.getEngine()
   const quad = new EffectRenderer(engine)
@@ -494,7 +496,7 @@ export function createCloudPicture(
             generateMipMaps: false,
             textureCount: 2,
             types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
-            formats: [Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_R],
+            formats: [Constants.TEXTUREFORMAT_RGBA, second],
             samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
             label: 'cloud picture',
           },

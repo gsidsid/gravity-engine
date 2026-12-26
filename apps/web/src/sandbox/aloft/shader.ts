@@ -1,6 +1,31 @@
+import {clouds} from '../sky/cloudscape.ts'
+import {cloudShift} from '../sky/approach.ts'
 import {cloudsAloft} from './clouds.ts'
 import {layers,span} from './tiles.ts'
 
+/** Sunlight through the air, for the planet and for its clouds. */
+const sunlight=`
+// Air above a place at height \`h\` in its own scale heights, along a ray that
+// climbs with the cosine c, in units of the air straight above the sea
+// (Schueler, GPU Gems 3). \`x\` is the radius in scale heights.
+float column(float x,float h,float c){
+  float k=sqrt(1.5707963*(x+h));
+  float up=k/((k-1.)*abs(c)+1.)*exp(-h);
+  if(c>=0.)return up;
+  float low=sqrt(max(0.,1.-c*c))*(x+h);
+  return 2.*sqrt(1.5707963*low)*exp(min(x-low,18.))-up;
+}
+// Clear dry air, a little thinner than over an Earth.
+const vec3 airy=rayleigh*.8,blueing=airy*8.;
+// Haze softens what lies far below. Close to the ground it is that of the place.
+float hazing=.085;
+// Sunlight that reaches a height in km, with the sun at the cosine c.
+vec3 sunAt(float km,float c){
+  float air=column(planetKm*.125,km*.125,c);
+  // Ozone takes orange light on long ways.
+  return exp(-air*(blueing+vec3(.004,.012,.001))-column(planetKm*.7,km*.7,c)*hazing);
+}
+`
 /** The planet and its air as seen from any height above the low clouds. Lengths
  * are radii of the planet and directions are those of the picture, unless a
  * name says otherwise. `globe.ts` provides the maps.
@@ -11,7 +36,7 @@ export const planetView=`
 uniform vec3 globeAxes[3],faceAxes[3];
 uniform vec4 charts[${layers}];
 uniform highp sampler2DArray tileColour,tileRelief,tileShare;
-uniform highp sampler2D baseColour,baseRelief,skyMap;
+uniform highp sampler2D baseColour,baseRelief;
 
 vec3 film(vec3 light){
   vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
@@ -108,26 +133,7 @@ float around(vec3 g,float km,float seen){
   return textureLod(cloudVolume,g*(planetKm/(9.*km)),log2(max(1.,seen*10.7/km))).g;
 }
 
-// Air above a place at height \`h\` in its own scale heights, along a ray that
-// climbs with the cosine c, in units of the air straight above the sea
-// (Schueler, GPU Gems 3). \`x\` is the radius in scale heights.
-float column(float x,float h,float c){
-  float k=sqrt(1.5707963*(x+h));
-  float up=k/((k-1.)*abs(c)+1.)*exp(-h);
-  if(c>=0.)return up;
-  float low=sqrt(max(0.,1.-c*c))*(x+h);
-  return 2.*sqrt(1.5707963*low)*exp(min(x-low,18.))-up;
-}
-// Clear dry air, a little thinner than over an Earth.
-const vec3 airy=rayleigh*.8,blueing=airy*8.;
-// Haze softens what lies far below. Close to the ground it is that of the place.
-float hazing=.085;
-// Sunlight that reaches a height in km, with the sun at the cosine c.
-vec3 sunAt(float km,float c){
-  float air=column(planetKm*.125,km*.125,c);
-  // Ozone takes orange light on long ways.
-  return exp(-air*(blueing+vec3(.004,.012,.001))-column(planetKm*.7,km*.7,c)*hazing);
-}
+${sunlight}
 // Light that the air between two places on a ray adds, and how much passes.
 // \`turn\` is where the ray comes closest to the ground: the air is thickest there.
 vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
@@ -160,7 +166,18 @@ vec3 airlight(vec3 d,float start,float end,float turn,out vec3 passes){
   return light;
 }
 
-${cloudsAloft}
+// The clouds were drawn beforehand, at half size, and are found by direction.
+uniform sampler2D bankLight,bankPlace;
+uniform mat4 bankView;
+uniform float banksDrawn;
+vec4 bankHere=vec4(0.,0.,0.,1.),bankSeat=vec4(0.,0.,1.,0.);
+void lookUpBanks(vec3 d){
+  if(banksDrawn<.5)return;
+  vec4 there=bankView*vec4(d,0.);
+  vec2 seat=there.xy/max(1e-5,there.w);
+  if(there.w<=0.||max(abs(seat.x),abs(seat.y))>=1.02)return;
+  bankHere=textureLod(bankLight,seat*.5+.5,0.);bankSeat=textureLod(bankPlace,seat*.5+.5,0.);
+}
 vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wide){
   vec3 g=onGlobe(n);
   float seen=wide*planetKm;
@@ -245,7 +262,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     lit*=mix(1.,.08+.92*open,dry);
   }
   // Land and sea under a cloud keep the light of the sky.
-  lit*=sunUnder(n,wide*planetKm);
+  lit*=bankSeat.z;
   // Loose and leafy ground is rough: it stays bright towards the edge.
   float soft=max(0.,face)*(.82+.18*sqrt(slant));
   vec3 land=albedo*(beam*soft*lit+sky)*.318;
@@ -300,16 +317,16 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   float end=met?t:far;
   vec3 haze=airlight(d,near,end,b,passes);
   behind=met?passes*(1.-cover):passes;
-  closeBy=lowShare();
+  lookUpBanks(d);
   if(met){
     vec3 n;
     light=groundLight(d,t*d-center,t,pixel,n)*cover;
   }
   if(c>0.){
-    float at;
-    vec4 banks=banksAlong(d,b,c,met?t:-1.,pixel,at);
-    float thick=1.-banks.a;
-    if(h>=.55&&!met)thick*=0.;
+    vec4 banks=bankHere;
+    float thick=1.-banks.a,at=bankSeat.x/max(1e-4,thick);
+    // A peak may stand in front of them.
+    if(h>=.55&&!met||met&&t<at-.0006)thick*=0.;
     if(thick>.004){
       // Only the air in front of a cloud lies over it.
       vec3 clear_;
@@ -321,12 +338,8 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
     float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
     if(c>kh&&b>0.&&dh>0.){
       vec3 n=normalize((c-kh)/(b+sqrt(dh))*d-center);
-      float slant=max(.05,-dot(d,n)),seen=(c-kh)/(b+sqrt(dh))*pixel*inversesqrt(slant)*planetKm,up=dot(n,sun);
-      vec3 g=fixedOn(n)*planetKm;
-      float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
+      float up=dot(n,sun),veil=bankSeat.y;
       if(!met)veil*=.5;
-      // Its edge is thinner than a pixel, so it comes in softly.
-      veil*=smoothstep(0.,.003+3.*(c-kh)/(b+sqrt(dh))*pixel,.5*dh);
       light=mix(light,(sunAt(9.5,up)*smoothstep(-.08,.06,up)*sat(up*.8+.2)*.75+vec3(.05,.07,.1)*smoothstep(-.2,.3,up))*.27,veil);
       behind*=1.-veil;
     }
@@ -335,3 +348,48 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   return (light*passes+haze)*mix(vec3(1.36,1.33,1.35),vec3(1.1),smoothstep(7.,40.,h*planetKm));
 }
 `
+
+/** The clouds of the planet alone. The first output is their light and the share
+ * that passes, the second how far they are in radii times the share they cover,
+ * the veil of ice, and the share of the sun on the sea below. */
+export const banksOnly=`
+precision highp float;precision highp int;
+layout(location=0) out vec4 light;
+layout(location=1) out vec4 seat;
+varying vec2 vUV;
+uniform mat4 fromScreen;
+uniform vec3 center,sun,advection;
+uniform vec3 globeAxes[3];
+uniform vec2 cloudOrigin;
+uniform float height,planetKm,closeBy,finest;
+uniform highp sampler2D skyMap;
+const vec3 rayleigh=vec3(.005802,.013558,.0331);
+float sat(float x){return clamp(x,0.,1.);}
+${clouds}
+${cloudShift}
+${sunlight}
+${cloudsAloft}
+void main(){
+  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec3 d=normalize(p.xyz/p.w);
+  float b=dot(center,d),h=height*.001/planetKm,c=h*(2.+h),disc=b*b-c;
+  float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.,at;
+  hazing=mix(.04,.075,smoothstep(7.,60.,h*planetKm));
+  light=banksAlong(d,b,c,sea,finest,at);
+  seat=vec4(at*(1.-light.a),0.,1.,0.);
+  float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
+  if(c>kh&&b>0.&&dh>0.){
+    float t=(c-kh)/(b+sqrt(dh));
+    vec3 n=normalize(t*d-center),g=fixedOn(n)*planetKm;
+    float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
+    float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
+    // Its edge is thinner than a pixel, so it comes in softly.
+    seat.y=veil*smoothstep(0.,.003+3.*t*finest,.5*dh);
+  }
+  if(sea>0.){
+    vec3 n=normalize(sea*d-center);
+    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm);
+  }
+}`
+/** What of it to set. */
+export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest']
