@@ -114,6 +114,10 @@ void main(){
     n=normalize(n+wide*(along*((step_.r-.5)*1.1+(stain.r-.5)*1.2)+across*((step_.g-.5)*1.1+(stain.g-.5)*1.2)));
     tone*=1.+wide*(.9*(step_.b-.5)+1.1*(stain.b-.5));
     tone*=1.-.42*wide*smoothstep(.54,.66,.6*stain.b+.4*step_.b);
+    // Grain and small chips, which the stone's own picture is too coarse for.
+    vec4 grain=texture2D(grit,side*1.3),chip=texture2D(grit,side.yx*.47+.13);
+    n=normalize(n+wide*(along*((grain.r-.5)*1.1+(chip.r-.5)*1.3)+across*((grain.g-.5)*1.1+(chip.g-.5)*1.3)));
+    tone*=1.+wide*(.75*(grain.b-.5)+.8*(chip.b-.5));
     relief=mix(relief,step_.b,.35*wide);
   }
   tone=belong(tone);
